@@ -127,6 +127,8 @@ build = function(player, location)
   cost.style.font_color = {0.75, 0.75, 0.75}
   -- Free local models have no cost: hidden, it takes no room.
   cost.visible = cost.caption ~= ""
+  titlebar.add{type = "sprite-button", name = "aie_help", sprite = "utility/questionmark", style = "frame_action_button",
+    tooltip = "Commands and settings (also /ai help)"}
   titlebar.add{type = "sprite-button", name = "aie_smaller", sprite = "utility/collapse", style = "frame_action_button",
     tooltip = "Make the window smaller"}
   titlebar.add{type = "sprite-button", name = "aie_bigger", sprite = "utility/expand", style = "frame_action_button",

@@ -111,6 +111,7 @@ Your engineer only listens to you. Other players can't talk to it or see its rep
 
 - `/ai-cam` follows your engineer with the camera. You switch to spectator mode while your character waits where you left it (it can't be hurt meanwhile). Scroll to zoom, or type `/ai-cam 0.6`. Type `/ai-cam` again to go back to your character.
 - The chat window also shows what the helper app prints in its terminal (the actions it takes, how long its turns take, the cost) as small grey lines, so viewers can follow along.
+- `/ai help`, or the **?** button in the chat window, lists every command and what the map settings allow right now.
 - `/ai name <name>` gives your engineer a name (shown above it, on the map and in chat; it answers to it from its next turn).
 - `/ai-timelapse` saves a screenshot following your engineer every 3 seconds, with your screen's windows (keep the chat window open). `/ai-timelapse wide` takes a wide shot centered where you're standing instead, and `/ai-timelapse both` takes both. A number sets the seconds between frames, and a second one the wide shot's zoom: `/ai-timelapse both 5 0.2`. Type it again to stop. Frames are JPEGs of a few hundred KB each. The screenshots go into `%APPDATA%\Factorio\script-output\ai-engineer-timelapse` (on a Mac, `~/Library/Application Support/factorio/script-output/ai-engineer-timelapse`), always at midday so night doesn't flicker. To turn them into a video, use ffmpeg (the game prints the command when you stop).
 

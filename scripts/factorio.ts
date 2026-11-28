@@ -1,7 +1,9 @@
 // Starts a disposable headless Factorio server with this mod, for integration tests.
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { unzipSync } from "fflate";
 import { Rcon } from "../app/src/rcon";
 
 export const ROOT = resolve(import.meta.dir, "..");
@@ -20,14 +22,57 @@ export function factorioBinary(): string {
   return found;
 }
 
-// With `save`, a copy of that save is loaded instead of a fresh map.
-export async function startServer(options: { spaceAge?: boolean; port?: number; save?: string } = {}) {
+/** Your Factorio mods folder (FACTORIO_MODS overrides it). */
+export function modsDir(): string {
+  return (
+    process.env.FACTORIO_MODS ||
+    (process.platform === "win32"
+      ? join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "Factorio", "mods")
+      : process.platform === "darwin"
+        ? join(homedir(), "Library", "Application Support", "factorio", "mods")
+        : join(homedir(), ".factorio", "mods"))
+  );
+}
+
+/** Mods that ship with the game: never looked for as zips. */
+const BUILT_IN = new Set(["base", "core", "space-age", "quality", "elevated-rails"]);
+
+/**
+ * The zips in your mods folder for `names` and every mod they require, by name. Optional ("?", "(?)"),
+ * incompatible ("!") and unknown-prefix dependencies are left out. Throws when a required one is missing.
+ */
+export function modZips(names: string[], dir = modsDir()): Map<string, string> {
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".zip")).sort() : [];
+  const found = new Map<string, string>();
+  const wanted = [...names];
+  while (wanted.length) {
+    const name = wanted.shift()!;
+    if (BUILT_IN.has(name) || found.has(name)) continue;
+    // name_version.zip; the last sorted is the newest for same-length versions, good enough for tests.
+    const file = files.filter((f) => f.slice(0, f.lastIndexOf("_")) === name).at(-1);
+    if (!file) throw new Error(`Mod ${name} isn't in ${dir}: download it in game first`);
+    found.set(name, join(dir, file));
+    const zip = unzipSync(readFileSync(join(dir, file)), { filter: (f) => /^[^/]+\/info\.json$/.test(f.name) });
+    const info = JSON.parse(new TextDecoder().decode(Object.values(zip)[0]!)) as { dependencies?: string[] };
+    for (const dep of info.dependencies ?? []) {
+      const m = /^\s*(~\s*)?([A-Za-z0-9_-][^<>=]*?)\s*(?:[<>=]+.*)?$/.exec(dep);
+      if (m && !/^[!?(+]/.test(dep.trim())) wanted.push(m[2]!.trim());
+    }
+  }
+  return found;
+}
+
+// With `save`, a copy of that save is loaded instead of a fresh map. `mods`: other mods from your mods folder
+// (with what they require) to load too; Space Age is turned on when one of them is given.
+export async function startServer(options: { spaceAge?: boolean; port?: number; save?: string; mods?: string[] } = {}) {
   const binary = factorioBinary();
   const root = join(ROOT, ".local", "test-server", String(Date.now()));
   const mods = join(root, "mods");
   mkdirSync(mods, { recursive: true });
   cpSync(join(ROOT, "mod"), join(mods, "ai-engineer"), { recursive: true });
-  const dlc = !!options.spaceAge;
+  const extra = modZips(options.mods ?? []);
+  for (const path of extra.values()) cpSync(path, join(mods, path.split(/[\\/]/).at(-1)!));
+  const dlc = !!options.spaceAge || (options.mods?.length ?? 0) > 0;
   writeFileSync(
     join(mods, "mod-list.json"),
     JSON.stringify({
@@ -37,6 +82,7 @@ export async function startServer(options: { spaceAge?: boolean; port?: number; 
         { name: "quality", enabled: dlc },
         { name: "space-age", enabled: dlc },
         { name: "ai-engineer", enabled: true },
+        ...[...extra.keys()].map((name) => ({ name, enabled: true })),
       ],
     }),
   );

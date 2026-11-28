@@ -94,6 +94,8 @@ script.on_event(defines.events.on_gui_click, function(event)
     if err then player.print(err) end
   elseif element.name == "aie_stop" then
     bridge.player_says(player, "stop")
+  elseif element.name == "aie_help" then
+    bridge.help(player)
   elseif element.name == "aie_clear" then
     bridge.player_says(player, "clear")
   elseif element.name == "aie_bigger" then

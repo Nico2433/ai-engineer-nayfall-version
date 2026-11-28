@@ -52,7 +52,7 @@ try {
   );
 
   // The chat window isn't built in headless tests; at least check the sprites it uses exist.
-  for (const sprite of ["utility/trash", "utility/close"])
+  for (const sprite of ["utility/trash", "utility/close", "utility/questionmark"])
     assert.equal(await lua(`rcon.print(helpers.is_valid_sprite_path("${sprite}"))`).then((s) => s.trim()), "true", `sprite ${sprite}`);
 
   const hello = await game.hello();

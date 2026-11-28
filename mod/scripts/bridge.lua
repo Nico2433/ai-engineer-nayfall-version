@@ -57,10 +57,22 @@ local function open_engineer(player)
   return best
 end
 
+-- `/ai help` (also the window's ? button): every command, and what the map settings allow right now.
+function M.help(player)
+  local s = settings.global
+  local help = {"ai-engineer.help", {"string-mod-setting.ai-engineer-access-" .. s["ai-engineer-access"].value},
+    s["ai-engineer-allow-cheats"].value and {"ai-engineer.on"} or {"ai-engineer.off"},
+    s["ai-engineer-respect-pollution"].value and {"ai-engineer.on"} or {"ai-engineer.off"}}
+  -- In the chat window when it's open (it stays readable there), else in the game's chat.
+  if engineer.get(player.index) or M.owns_app(player.index) then gui.log(player, "AI Engineer", help)
+  else player.print(help) end
+end
+
 -- Called from /ai and the chat panel; returns an error message for the player, or nil.
 function M.player_says(player, text)
   text = (text or ""):match("^%s*(.-)%s*$")
   if text == "" then return nil end
+  if text:lower() == "help" then M.help(player); return nil end
   if #text > MAX_MESSAGE then return "That message is too long (" .. MAX_MESSAGE .. " characters max)." end
   if not engineer.get(player.index) and not M.owns_app(player.index) then
     -- Another player's engineer may take this player's requests (map settings). Its owner sees them in the chat window;
