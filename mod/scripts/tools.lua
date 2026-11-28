@@ -1,5 +1,6 @@
--- Tools the helper app (and so the AI) can call for one owner's engineer. The app validates
--- argument types against the same schemas; handlers still fail cleanly on bad values.
+-- Tools the helper app (and so the AI) can call for one owner's engineer. Their schemas are in
+-- catalog.lua; the app validates argument types against them, and handlers still fail cleanly on bad values.
+local catalog = require("scripts.catalog")
 local util = require("scripts.util")
 local engineer = require("scripts.engineer")
 local jobs = require("scripts.jobs")
@@ -654,11 +655,16 @@ end
 
 ---------------------------------------------------------------------------
 
-function M.names()
-  local list = {}
-  for name in pairs(tools) do list[#list + 1] = name end
-  table.sort(list)
-  return list
+-- One handler per catalog entry: a tool the AI is offered but can't run, or one it can't see, stops the mod loading.
+do
+  local listed = {}
+  for _, def in ipairs(catalog.list) do
+    if not tools[def.name] then error("catalog.lua lists " .. def.name .. ", which tools.lua has no handler for") end
+    listed[def.name] = true
+  end
+  for name in pairs(tools) do
+    if not listed[name] then error("tools.lua has a handler for " .. name .. ", which catalog.lua doesn't list") end
+  end
 end
 
 -- Tools that move the engineer, use its hands or its inventory: refused while it builds the drills for

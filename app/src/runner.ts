@@ -2,7 +2,6 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 import { isGreeting, type Agent } from "./agent";
 import type { Game, PollItem } from "./game";
-import { CHEAT_NAMES, JOB_TOOLS } from "./tools";
 
 /** Turns the AI may take on its own (reacting to finished jobs) per owner message. */
 export const AUTO_TURNS = 12;
@@ -364,15 +363,15 @@ export class Runner {
           },
           tool: async (name, input) => {
             this.note(`  tool ${name} ${JSON.stringify(input)}`);
-            if (greetedOnly && (JOB_TOOLS.has(name) || name === "craft" || CHEAT_NAMES.has(name)))
+            if (greetedOnly && (this.agent.catalog.jobNames.has(name) || name === "craft" || this.agent.catalog.cheatNames.has(name)))
               return { ok: false as const, error: "Not started: that was only a greeting or thanks, not a request. Just reply briefly." };
-            if (CHEAT_NAMES.has(name) && !this.ownerAskedLast)
+            if (this.agent.catalog.cheatNames.has(name) && !this.ownerAskedLast)
               return {
                 ok: false as const,
                 error: "Cheats only work on your owner's requests, and the latest request is from another player. Do it the normal way.",
               };
             const result = await this.game.tool(name, input);
-            if (result.ok && (JOB_TOOLS.has(name) || name === "remind_me")) continuing = true;
+            if (result.ok && (this.agent.catalog.jobNames.has(name) || name === "remind_me")) continuing = true;
             return result;
           },
           takeMessages: () => {

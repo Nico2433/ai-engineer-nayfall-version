@@ -1,6 +1,6 @@
 # Minimal relay
 
-Target: the mod is the product; the helper is a thin pipe between RCON and a model provider. Status: **in progress**, step 1 (protocol version) done.
+Target: the mod is the product; the helper is a thin pipe between RCON and a model provider. Status: **in progress**, steps 1 (protocol version) and 2 (tool catalog) done.
 
 ## Why a relay is still needed
 
@@ -15,9 +15,9 @@ Mods cannot reach the network. The Lua sandbox has no HTTP, sockets or file read
 | API key, provider, Ollama URL | `config.json` | relay | **Never** in mod settings: those are stored in `mod-settings.dat` and in saves, and are synced to every player in multiplayer. |
 | Conversation history | `conversations/` | relay | Kept on disk: storing it in `storage` bloats saves and ships the chat to every joining player. |
 | Factorio `config.ini` RCON setup | `setup.ts` | relay | Must run while the game is closed. |
-| Tool catalog (names, descriptions, JSON schemas) | `tools.ts` **and** `tools.lua` | mod | Mod returns full schemas from the `tools` op. Removes the "one list in two places" rule. |
+| Tool catalog (names, descriptions, JSON schemas) | `catalog.lua` (done in step 2) | mod | Mod returns full schemas from the `tools` op; `tools.lua` refuses to load if its handlers differ. `app/test/tool-catalog.ts` stays as the unit tests' copy, checked by `test:game`. |
 | Input validation | `tools.ts validate` | mod | Handlers already check game state; add schema checks there. |
-| Job/cheat classification (`JOB_TOOLS`, `CHEAT_NAMES`) | `tools.ts` | mod | Sent as flags with each tool schema. |
+| Job/cheat classification | `catalog.lua` flags (done in step 2) | mod | Sent as `job` / `cheat` with each tool schema. |
 | System prompt, tips, personality | `agent.ts`, `tips.md` | mod | Sent once on `hello`. Must stay byte-stable between calls or the cached prefix is lost. |
 | Event text (`describeEvent`) | `runner.ts` | mod | Poll returns ready-to-send text. |
 | Turn policy (`AUTO_TURNS`, idle nudges, routine events, resume window) | `runner.ts` | mod | Poll returns `wake: true/false` and the reason. The relay just obeys. |
@@ -36,7 +36,7 @@ Mods cannot reach the network. The Lua sandbox has no HTTP, sockets or file read
 Each step ships on its own, keeps `bun run check` and `bun run test:game` green, and leaves the game playable.
 
 1. **Protocol version.** Add `protocol` to `hello`; relay checks it.
-2. **Tool catalog to Lua.** Port schemas from `tools.ts` to `tools.lua`, return them from `tools`, generate `claudeTools()` from the response. Keep `tools.ts` only as a test fixture until step 2 is proven, then delete it.
+2. **Tool catalog to Lua.** Done (protocol 2): schemas in `mod/scripts/catalog.lua`, returned by `tools`; the relay's `Catalog` builds each model's tools from that. The old lists live on as `app/test/tool-catalog.ts`, the unit tests' copy.
 3. **Validation to Lua.** Port `validate` and the `steps` sub-schema checks.
 4. **Event text and turn policy to Lua.** Move `describeEvent`, `ROUTINE`, `AUTO_TURNS`, idle nudge timing. Relay keeps the loop but follows `wake`.
 5. **Prompt to Lua.** Move `SYSTEM_PROMPT`, `tips.md`, `personality`. Update `promptFingerprint` to hash what `hello` returns.

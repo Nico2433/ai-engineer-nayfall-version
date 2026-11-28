@@ -3,13 +3,14 @@
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
 import { Game, PROTOCOL } from "../app/src/game";
-import { CHEAT_TOOLS, TOOLS } from "../app/src/tools";
+import { Catalog } from "../app/src/tools";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent } from "../app/src/agent";
 import { Runner } from "../app/src/runner";
 import { FakeAPI, call, text } from "../app/test/fakes";
+import { CATALOG, TOOL_DEFS } from "../app/test/tool-catalog";
 
 const server = await startServer({ spaceAge: !!process.env.TEST_SPACE_AGE });
 const game = new Game(server.rcon, "test-app");
@@ -61,8 +62,10 @@ try {
   await game.testSpawn({ x: 0, y: 0 });
   // Already wearing armor, so it doesn't craft some from plates the tests below count (test-order covers that).
   await lua('game.surfaces[1].find_entities_filtered{type="character"}[1].get_inventory(defines.inventory.character_armor).insert{name="light-armor"}');
-  const modTools = await game.toolNames();
-  assert.deepEqual(modTools, [...TOOLS, ...CHEAT_TOOLS].map((t) => t.name).sort(), "the app and the mod define the same tools");
+  // The mod's catalog is what the model sees; the unit tests' copy must match it exactly.
+  const modTools = await game.tools();
+  assert.deepEqual(modTools, TOOL_DEFS, "app/test/tool-catalog.ts matches mod/scripts/catalog.lua");
+  assert.deepEqual(new Catalog(modTools).claudeTools(), CATALOG.claudeTools(), "the tools sent to Claude are byte-stable");
   // Cheats are refused unless the app's poll turned them on.
   const cheatOff = await game.tool("cheat_items", { item: "iron-plate" });
   assert.ok(!cheatOff.ok && /Cheats are off/.test(cheatOff.error), "cheats are off by default");
@@ -614,7 +617,7 @@ try {
     { stop_reason: "tool_use", content: [text("Mining 5 iron ore."), call("t1", "mine", { name: "iron-ore", count: 5 })] },
     { stop_reason: "end_turn", content: [text("Done, I have the iron.")] },
   ]);
-  const agent = new Agent(api.asAPI(), { model: "opus", effort: "medium" }, mkdtempSync(join(tmpdir(), "aie-e2e-")), "e2e");
+  const agent = new Agent(api.asAPI(), { model: "opus", effort: "medium" }, mkdtempSync(join(tmpdir(), "aie-e2e-")), "e2e", CATALOG);
   const runner = new Runner(game, agent, (line) => console.log("  runner:", line));
   await runner.tick();
   await game.testMessage("mine 5 iron ore please");

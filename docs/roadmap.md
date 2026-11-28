@@ -7,7 +7,8 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Item | Status | Link |
 |---|---|---|
 | Minimal relay step 1: protocol version | done | [minimal-relay.md](minimal-relay.md) |
-| Minimal relay migration, steps 2-6 | planned | [minimal-relay.md](minimal-relay.md) |
+| Minimal relay step 2: tool catalog in the mod | done | [minimal-relay.md](minimal-relay.md) |
+| Minimal relay migration, steps 3-6 | planned | [minimal-relay.md](minimal-relay.md) |
 
 ## New tools
 

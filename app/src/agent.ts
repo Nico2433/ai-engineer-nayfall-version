@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { costOf, MODELS, type Config, type Humor, type LocalModel } from "./config";
-import { CHEAT_NAMES, CHEAT_TOOLS, claudeTools, JOB_TOOLS, TOOLS, validate } from "./tools";
+import type { Catalog } from "./tools";
 import type { ToolResult } from "./game";
 import tipsFile from "./tips.md" with { type: "text" };
 
@@ -133,12 +133,12 @@ export function withoutRepeats(content: Message["content"]): Message["content"] 
  * Small local models sometimes write a tool's name as their reply ("follow_me") instead of calling it.
  * For a tool that needs no arguments, that's an unambiguous call: make it one.
  */
-export function textToolCall(content: Message["content"]): Message["content"] {
+export function textToolCall(content: Message["content"], catalog: Catalog): Message["content"] {
   if (content.some((b) => b.type === "tool_use")) return content;
   const texts = content.filter((b) => b.type === "text");
   if (texts.length !== 1) return content;
   const name = texts[0]!.text.trim().replace(/[`.!()]/g, "");
-  const tool = TOOLS.find((t) => t.name === name && !t.input_schema.required?.length);
+  const tool = catalog.tools.find((t) => t.name === name && !t.input_schema.required?.length);
   if (!tool) return content;
   return content.map((b) => (b.type === "text" ? ({ type: "tool_use", id: `toolu_text_${Date.now()}`, name, input: {} } as ToolUse) : b));
 }
@@ -172,11 +172,11 @@ const asksForAction = (input: string) =>
   });
 
 /** A reply that announces an action ("I'll mine coal", "I will now place...") rather than answering. */
-const announcesAction = (text: string) =>
+const announcesAction = (text: string, catalog: Catalog) =>
   /\b(I'll|I will|I'm going to|I am going to|let me)\b/i.test(text) ||
   // "Coming over.", "Following you.", "On my way": acting in words only. A bare tool name ("follow_me") too.
   /^\W*(coming|following|heading|walking|on my way|omw)\b/i.test(text.trim()) ||
-  TOOLS.some((t) => text.trim().replace(/[`.!]/g, "") === t.name);
+  catalog.tools.some((t) => text.trim().replace(/[`.!]/g, "") === t.name);
 
 /** Sent to a local model that said it put items into a building but never called insert. */
 export const INSERT_NUDGE =
@@ -292,7 +292,7 @@ export function localHistory(messages: readonly MessageParam[], budget: number):
 }
 
 /** A local request without its messages: the same for every request, so Ollama can reuse it from its cache. */
-function localPrefix(local: LocalModel, humor: Humor | undefined) {
+function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog) {
   const think = local.think !== false;
   // Room for the reasoning too; it can run to a few thousand tokens.
   const output = Math.min(8192, Math.floor((local.context * (think ? 3 : 1)) / 8));
@@ -300,7 +300,7 @@ function localPrefix(local: LocalModel, humor: Humor | undefined) {
     model: local.model,
     max_tokens: output,
     system: SYSTEM_PROMPT + personality(humor) + localOptions(local),
-    tools: local.cheats ? [...TOOLS, ...CHEAT_TOOLS] : [...TOOLS],
+    tools: catalog.localTools(local.cheats),
     // budget_tokens is required by the format; Ollama ignores it.
     thinking: think ? { type: "enabled" as const, budget_tokens: output - 1024 } : { type: "disabled" as const },
   };
@@ -310,8 +310,8 @@ function localPrefix(local: LocalModel, humor: Humor | undefined) {
  * Loads a local model and has Ollama read the system prompt and tools, which it keeps cached for the next
  * request. Otherwise the owner's first message waits for both: 78 s for qwen3:4b-instruct beside Factorio.
  */
-export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined): Promise<void> {
-  await api.beta.messages.stream({ ...localPrefix(local, humor), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
+export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog): Promise<void> {
+  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
 }
 
 export type AgentHooks = {
@@ -331,10 +331,10 @@ export type AgentHooks = {
  * prompt and tools they were made with, so a conversation saved by an older app version, or before the humor
  * setting changed, can't replay its thinking.
  */
-export const promptFingerprint = (humor: Humor | undefined) =>
+export const promptFingerprint = (humor: Humor | undefined, catalog: Catalog) =>
   createHash("sha256")
     .update(SYSTEM_PROMPT + personality(humor))
-    .update(JSON.stringify(claudeTools()))
+    .update(JSON.stringify(catalog.claudeTools()))
     .digest("hex")
     .slice(0, 16);
 
@@ -354,6 +354,8 @@ export class Agent {
     private readonly config: Pick<Config, "model" | "effort" | "provider" | "local" | "humor">,
     directory: string,
     session: string,
+    /** The mod's tools, as it described them when the app connected. */
+    readonly catalog: Catalog,
   ) {
     mkdirSync(directory, { recursive: true });
     this.file = join(directory, `${session.replace(/[^\w-]/g, "")}.json`);
@@ -362,7 +364,7 @@ export class Agent {
         const saved: SavedConversation | MessageParam[] = JSON.parse(readFileSync(this.file, "utf8"));
         const fingerprint = Array.isArray(saved) ? undefined : saved.fingerprint;
         this.messages = Array.isArray(saved) ? saved : saved.messages;
-        if (fingerprint !== promptFingerprint(config.humor) && this.messages.length > 0) {
+        if (fingerprint !== promptFingerprint(config.humor, catalog) && this.messages.length > 0) {
           this.forgetThinking();
           this.save();
         }
@@ -435,7 +437,7 @@ export class Agent {
         message = await this.api.beta.messages.stream(this.request(), { signal }).finalMessage();
         jsonRetries = 0;
         hooks.timing?.((performance.now() - started) / 1000, message.usage?.output_tokens ?? 0);
-        if (this.local) message = { ...message, content: textToolCall(withoutRepeats(withoutReasoning(message.content))) };
+        if (this.local) message = { ...message, content: textToolCall(withoutRepeats(withoutReasoning(message.content)), this.catalog) };
         if (!this.local) hooks.cost?.(costOf(message.model, this.config.model, message.usage));
       } catch (error) {
         if (signal.aborted) return;
@@ -475,7 +477,7 @@ export class Agent {
           : claimsGiven(said) && !gave ? GIVE_NUDGE
           : this.handOver && !gave && !said.includes("?") ? HAND_OVER_NUDGE
           : claimsInserted(said) && !inserted ? INSERT_NUDGE
-          : announcesAction(said) && !waking ? NUDGE
+          : announcesAction(said, this.catalog) && !waking ? NUDGE
           : unanswered && !said.includes("?") ? REQUEST_NUDGE
           : null;
         // One nudge per reply streak without a tool call, a few per turn: a nudged model that only observed
@@ -493,7 +495,7 @@ export class Agent {
       const results: Array<ToolResultBlock | Anthropic.Beta.Messages.BetaTextBlockParam> = [];
       let jobStarted = false;
       for (const block of toolUses) {
-        if (jobStarted && JOB_TOOLS.has(block.name)) {
+        if (jobStarted && this.catalog.jobNames.has(block.name)) {
           results.push({
             type: "tool_result",
             tool_use_id: block.id,
@@ -528,7 +530,7 @@ export class Agent {
           this.handOver = false;
         }
         if (result.is_error && typeof result.content === "string") failed.set(key, result.content);
-        if (JOB_TOOLS.has(block.name) && !result.is_error) jobStarted = true;
+        if (this.catalog.jobNames.has(block.name) && !result.is_error) jobStarted = true;
         const gives = block.name === "give" || (block.name === "steps" && JSON.stringify(block.input).includes('"action":"give"'));
         if (gives && !result.is_error) gave = true;
         // Tried, even if refused: its error says what's missing, and nudging it to retry would loop.
@@ -562,8 +564,8 @@ export class Agent {
     const error = (content: string): ToolResultBlock => ({ type: "tool_result", tool_use_id: block.id, is_error: true, content });
     if (signal.aborted) return error("Stopped by your owner before this ran.");
     if (message.stop_reason === "max_tokens") return error("Your tool call was cut off; try again with less text.");
-    if (CHEAT_NAMES.has(block.name) && !this.local?.cheats) return error(`Unknown tool ${block.name}`);
-    const invalid = validate(block.name, block.input);
+    if (this.catalog.cheatNames.has(block.name) && !this.local?.cheats) return error(`Unknown tool ${block.name}`);
+    const invalid = this.catalog.validate(block.name, block.input);
     if (invalid) return error(`Invalid input: ${invalid}`);
     try {
       const result = await hooks.tool(block.name, block.input);
@@ -592,7 +594,7 @@ export class Agent {
       // The tools and system prompt never change, so they're cached for an hour: jobs and pauses often
       // run past the 5-minute cache, and rewriting this prefix every time costs more than the 2x write.
       system: [{ type: "text" as const, text: SYSTEM_PROMPT + personality(this.config.humor), cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
-      tools: claudeTools(),
+      tools: this.catalog.claudeTools(),
       messages: this.messages,
       // Short notes between tool calls arrive as "updates"; the reasoning itself stays hidden.
       // drop_block: thinking the API can't replay (e.g. saved before an app update) is skipped instead of a 400.
@@ -620,13 +622,13 @@ export class Agent {
    * Ollama keeps only the current turn's thinking in the prompt, so it doesn't fill the context.
    */
   private localRequest(local: LocalModel) {
-    const request = localPrefix(local, this.config.humor);
+    const request = localPrefix(local, this.config.humor, this.catalog);
     return { ...request, messages: localHistory(this.messages, this.localBudget(local)) };
   }
 
   /** The tokens a local model has for the conversation, after its system prompt, tools and reply. */
   private localBudget(local: LocalModel) {
-    const request = localPrefix(local, this.config.humor);
+    const request = localPrefix(local, this.config.humor, this.catalog);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }
 
@@ -636,7 +638,7 @@ export class Agent {
   }
 
   private save() {
-    const saved: SavedConversation = { fingerprint: promptFingerprint(this.config.humor), messages: this.messages };
+    const saved: SavedConversation = { fingerprint: promptFingerprint(this.config.humor, this.catalog), messages: this.messages };
     writeFileSync(this.file + ".tmp", JSON.stringify(saved));
     renameSync(this.file + ".tmp", this.file);
   }

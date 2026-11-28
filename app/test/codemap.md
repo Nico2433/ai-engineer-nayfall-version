@@ -2,7 +2,7 @@
 
 ## Responsibility and execution
 
-`bun:test` suite for the TypeScript controller, without requiring Anthropic, Ollama, or real Factorio. From the root, `bun run test` is equivalent to `bun test app`; `bun run typecheck` is a separate check, and `bun run check` combines both. In this revision, `bun run check` passed with Bun 1.4.5: 54 tests in four files, with no failures.
+`bun:test` suite for the TypeScript controller, without requiring Anthropic, Ollama, or real Factorio. From the root, `bun run test` is equivalent to `bun test app`; `bun run typecheck` is a separate check, and `bun run check` combines both. In this revision, `bun run check` passed with Bun 1.4.5: 59 tests in six files, with no failures.
 
 ## Test doubles and flow
 
@@ -47,9 +47,17 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 
 ### `setup.test.ts`
 
-Checks `writeRcon`/`readRcon`: key insertion, preservation of other lines and CRLF, reading active values, and rejection of a commented-out key. Checks `validate`: required argument, integer, maximum radius, unknown argument, and nonexistent tool.
+Checks `writeRcon`/`readRcon`: key insertion, preservation of other lines and CRLF, reading active values, and rejection of a commented-out key. Checks `Catalog.validate`: required argument, integer, maximum radius, unknown argument, and nonexistent tool.
 
 It does not run the interactive dialog, process checks, API key/Ollama queries, or modification of a real `config.ini`.
+
+### `tool-catalog.ts`, `tools.test.ts`
+
+`tool-catalog.ts` is a copy of the mod's tool catalog (`mod/scripts/catalog.lua`) as `TOOL_DEFS`, plus `CATALOG` (a `Catalog` built from it) that every `Agent` in the tests gets. `bun run test:game` fails if it differs from what the mod returns. `tools.test.ts` checks that the tools sent to the model are the same bytes whatever order the mod's JSON keys arrive in, the job/cheat flags, and that the flags and cheats never reach Claude.
+
+### `protocol.test.ts`
+
+The `hello` protocol check: same, older, newer and missing versions, through `FakeGame.hello()`.
 
 ### `instance.test.ts`
 

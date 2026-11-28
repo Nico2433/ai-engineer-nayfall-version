@@ -5,12 +5,13 @@ import { join } from "node:path";
 import { Agent } from "../src/agent";
 import { AUTO_TURNS, IDLE_NUDGE_MAX_TICKS, IDLE_NUDGE_TICKS, RESUME_TICKS, Runner, type RunnerState } from "../src/runner";
 import { FakeAPI, FakeGame, call, text } from "./fakes";
+import { CATALOG } from "./tool-catalog";
 
 function setup(responses: ConstructorParameters<typeof FakeAPI>[0]) {
   const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
   const api = new FakeAPI(responses);
   const game = new FakeGame();
-  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium" }, dir, "s"));
+  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium" }, dir, "s", CATALOG));
   return { api, game, runner, cleanup: () => rmSync(dir, { recursive: true }) };
 }
 
@@ -39,7 +40,7 @@ test("a local model is free: the status shows no cost", async () => {
   const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("Hello!")] }]);
   const game = new FakeGame();
   const local = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true };
-  const agent = new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s");
+  const agent = new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG);
   const runner = new Runner(game.asGame(), agent);
   try {
     await runner.tick();
@@ -85,7 +86,7 @@ test("a restarted app carries on with recent events and skips stale ones", async
   const game = new FakeGame();
   let state: RunnerState | null = null;
   const store = { load: () => state, save: (s: RunnerState) => void (state = s) };
-  const agent = () => new Agent(api.asAPI(), { model: "opus", effort: "medium" }, dir, "s");
+  const agent = () => new Agent(api.asAPI(), { model: "opus", effort: "medium" }, dir, "s", CATALOG);
   try {
     const first = new Runner(game.asGame(), agent(), undefined, store);
     await first.tick();
@@ -232,7 +233,7 @@ test("a local model's automatic turns aren't limited (it's free): it keeps going
   const api = new FakeAPI(Array.from({ length: AUTO_TURNS + 4 }, () => ({ stop_reason: "end_turn", content: [text("ok")] })));
   const game = new FakeGame();
   const local = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true };
-  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s"));
+  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG));
   try {
     await runner.tick();
     game.push("message", { text: "what's the plan?" }); // not a request, so the "ok" replies aren't nudged
@@ -256,7 +257,7 @@ test("finished research waits for the next turn; the owner dying wakes the engin
   const done = { stop_reason: "end_turn", content: [text("Nice work!")] };
   const api = new FakeAPI([done, done]);
   const game = new FakeGame();
-  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium" }, dir, "s"));
+  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium" }, dir, "s", CATALOG));
   try {
     await runner.tick();
     game.push("research_finished", { name: "automation" });
@@ -284,7 +285,7 @@ test("other players' messages are labelled, and cheats only run on the owner's r
   const api = new FakeAPI([cheat, done, cheat, done]);
   const game = new FakeGame();
   const local = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true, cheats: true, everyone: true };
-  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s"));
+  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG));
   const turn = async (data: Record<string, unknown>) => {
     game.push("message", data);
     await runner.tick();
@@ -315,7 +316,7 @@ test("with keep-busy off, a local model told only hello is reminded to just repl
   ]);
   const game = new FakeGame();
   const local = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true };
-  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s"));
+  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG));
   try {
     await runner.tick();
     game.push("message", { text: "Hello!" });
@@ -341,7 +342,7 @@ test("keep-busy mode: a local model isn't woken when there's nothing to do (it w
   const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("ok")] }]);
   const game = new FakeGame();
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s"));
+  const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG));
   try {
     await runner.tick();
     game.keepBusy = true;
@@ -424,7 +425,7 @@ test("the build order's new log lines are printed in the terminal, not old ones"
   const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
   const game = new FakeGame();
   const lines: string[] = [];
-  const runner = new Runner(game.asGame(), new Agent(new FakeAPI([]).asAPI(), { model: "opus", effort: "medium" }, dir, "s"), (l) => lines.push(l));
+  const runner = new Runner(game.asGame(), new Agent(new FakeAPI([]).asAPI(), { model: "opus", effort: "medium" }, dir, "s", CATALOG), (l) => lines.push(l));
   try {
     game.buildLog = [{ n: 1, text: "from before the app started" }];
     await runner.tick();

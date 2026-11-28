@@ -19,7 +19,8 @@ There is only one active job per engineer. Handcrafting also uses the character'
 | File | Role and entry points |
 |---|---|
 | `bridge.lua` | Application/mod protocol, pairing, messages, permissions, and options. `handle`, `player_says`, `push_message`, `pair`, `clear`, `set_keep_busy`. Dispatches RCON operations to `tools`. |
-| `tools.lua` | Public tool catalog. `names()` lists names and `run(owner,name,args)` checks that the engineer exists, blocks interference with orders, and dispatches the handler. |
+| `catalog.lua` | The tool catalog the model sees: names, descriptions, JSON schemas and `job`/`cheat` flags, returned by the `tools` op. |
+| `tools.lua` | Tool handlers; refuses to load unless they match `catalog.lua` one to one. `run(owner,name,args)` checks that the engineer exists, blocks interference with orders, and dispatches the handler. |
 | `engineer.lua` | Lifecycle: `get`, `require`, `spawn`, `spawn_at`, `respawn`, `halt`; private labels, starting equipment, defense, and care. |
 | `jobs.lua` | Job state machine: `start`, `cancel`, `resume`, `describe`, `tick`, `path_finished`. Resolves mineable sources and generates subjobs to gather, smelt, and deliver materials. |
 | `autopilot.lua` | Autonomous coordinator and starter-base construction. Inspects what has actually been built, maintains fuel, chooses jobs, plans power and mining lines, expands smelting, and services goals. `tick`, `finished`, `reset`, `active`, `describe`, `log`. |
@@ -234,7 +235,7 @@ Important integration events: `paired`, owner messages, `job_done`, `job_failed`
 
 ## Change guide
 
-* New tool: register a handler in `tools.lua`; coordinate the external application's schema and arguments. If physical and long-running, implement a type in `jobs.lua`, rather than blocking inside the handler.
+* New tool: add its schema to `catalog.lua` and its handler to `tools.lua` (the mod won't load with one missing), then copy the entry into `app/test/tool-catalog.ts`. If physical and long-running, implement a type in `jobs.lua`, rather than blocking inside the handler.
 * New automation capability: distinguish recipe resolution (`goals`/`plan`) from physical execution (`cells`/`autopilot`). Adding recognition alone to the planner does not enable construction.
 * Layout change: preserve frames, reserved areas, and compatibility with saved layouts; review `frame`, `bus`, `cells`, `power`, and the geometry sections of `autopilot` together.
 * Crafting queue modification: call `triggers.update` before and after; when canceling, reset the snapshot.

@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent, COMPACT_AT, personality, promptFingerprint, GIVE_NUDGE, giveCountNudge, HAND_OVER_NUDGE, INSERT_NUDGE, localHistory, NUDGE, REQUEST_NUDGE, recentTurns, withoutReasoning, type AgentHooks } from "../src/agent";
 import { costOf } from "../src/config";
-import { JOB_TOOLS, validate } from "../src/tools";
+import { CATALOG } from "./tool-catalog";
 import { FakeAPI, call, text } from "./fakes";
 
 function setup(responses: ConstructorParameters<typeof FakeAPI>[0], model: "opus" | "haiku" = "opus") {
   const dir = mkdtempSync(join(tmpdir(), "aie-agent-"));
   const api = new FakeAPI(responses);
-  const agent = new Agent(api.asAPI(), { model, effort: "medium" }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model, effort: "medium" }, dir, "save-1", CATALOG);
   const said: Array<[string, boolean]> = [];
   const tools: Array<[string, unknown]> = [];
   const inbox: string[] = [];
@@ -202,12 +202,12 @@ test("any call that failed isn't run again in the same turn", async () => {
 });
 
 test("steps are validated against the schema of each step's tool", () => {
-  expect(validate("steps", { steps: [{ action: "place", item: "stone-furnace", x: 1, y: 2 }, { action: "insert", x: 1, y: 2, item: "coal" }] })).toBeNull();
-  expect(validate("steps", { steps: [] })).toContain("1 to 20");
-  expect(validate("steps", { steps: [{ action: "follow_me" }] })).toContain("action must be one of");
-  expect(validate("steps", { steps: [{ action: "place", item: "stone-furnace", x: 1 }] })).toBe("step 1 (place): Missing y");
-  expect(validate("steps", { steps: [{ action: "take", x: 1, y: 2, radius: 3 }] })).toContain("Unknown argument radius");
-  expect(JOB_TOOLS.has("steps")).toBe(true);
+  expect(CATALOG.validate("steps", { steps: [{ action: "place", item: "stone-furnace", x: 1, y: 2 }, { action: "insert", x: 1, y: 2, item: "coal" }] })).toBeNull();
+  expect(CATALOG.validate("steps", { steps: [] })).toContain("1 to 20");
+  expect(CATALOG.validate("steps", { steps: [{ action: "follow_me" }] })).toContain("action must be one of");
+  expect(CATALOG.validate("steps", { steps: [{ action: "place", item: "stone-furnace", x: 1 }] })).toBe("step 1 (place): Missing y");
+  expect(CATALOG.validate("steps", { steps: [{ action: "take", x: 1, y: 2, radius: 3 }] })).toContain("Unknown argument radius");
+  expect(CATALOG.jobNames.has("steps")).toBe(true);
 });
 
 test("a conversation left with unanswered tool calls is repaired on load by appending", () => {
@@ -220,7 +220,7 @@ test("a conversation left with unanswered tool calls is repaired on load by appe
         { role: "assistant", content: [call("x", "observe")] },
       ]),
     );
-    const agent = new Agent(t.api.asAPI(), { model: "opus", effort: "medium" }, t.dir, "save-1");
+    const agent = new Agent(t.api.asAPI(), { model: "opus", effort: "medium" }, t.dir, "save-1", CATALOG);
     expect(agent.history).toHaveLength(3);
     expect((agent.history[2]!.content as any)[0]).toMatchObject({ tool_use_id: "x", is_error: true });
   } finally {
@@ -241,7 +241,7 @@ test("thinking saved under an older system prompt is removed once; the conversat
         { role: "assistant", content: [thinking] },
       ]),
     );
-    const agent = new Agent(t.api.asAPI(), { model: "opus", effort: "medium" }, t.dir, "save-1");
+    const agent = new Agent(t.api.asAPI(), { model: "opus", effort: "medium" }, t.dir, "save-1", CATALOG);
     expect(agent.history[1]!.content as unknown).toEqual([text("Hello!")]);
     expect(agent.history[3]!.content as unknown).toEqual([thinking]); // never left empty
     expect(JSON.parse(readFileSync(join(t.dir, "save-1.json"), "utf8")).fingerprint).toBeString();
@@ -252,7 +252,7 @@ test("thinking saved under an older system prompt is removed once; the conversat
     expect(request.betas).toContain("thinking-binding-controls-2026-08-01");
 
     // Loading again with the same prompt changes nothing.
-    const again = new Agent(t.api.asAPI(), { model: "opus", effort: "medium" }, t.dir, "save-1");
+    const again = new Agent(t.api.asAPI(), { model: "opus", effort: "medium" }, t.dir, "save-1", CATALOG);
     expect(again.history).toEqual(agent.history);
   } finally {
     t.cleanup();
@@ -265,7 +265,7 @@ test("a local model gets a plain request, no cost and no raw thinking in the cha
     { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "Long raw reasoning...", signature: "" }, text("Hi!")] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:8b", context: 16384, think: true };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const said: string[] = [];
   let spent = 0;
   try {
@@ -296,7 +296,7 @@ test("a local model's turn ends once a job starts, so the next job doesn't repla
     { stop_reason: "tool_use", content: [call("t2", "mine", { name: "coal" })] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:8b", context: 16384, think: true };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -318,7 +318,7 @@ test("a local model that only announces an action is reminded once to call the t
     { stop_reason: "end_turn", content: [text("I will place it now.")] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -343,7 +343,7 @@ test("a local model that says it handed items over without calling give is remin
     { stop_reason: "end_turn", content: [text("Gave you 6 wood.")] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -367,7 +367,7 @@ test("a local model claiming more than its give handed over is told the real num
     { stop_reason: "end_turn", content: [text("You're welcome, I have given you the plates.")] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] };
     await agent.run(
@@ -389,16 +389,16 @@ test("the humor setting adds a personality to the system prompt, for Claude and 
   const done = { stop_reason: "end_turn", content: [text("Hi!")] };
   try {
     const claudeApi = new FakeAPI([done]);
-    const claude = new Agent(claudeApi.asAPI(), { model: "sonnet", effort: "medium", humor: 3 }, dir, "a");
+    const claude = new Agent(claudeApi.asAPI(), { model: "sonnet", effort: "medium", humor: 3 }, dir, "a", CATALOG);
     await claude.run("[Your owner says] hi", { say: () => {}, tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] }, new AbortController().signal);
     expect(claudeApi.requests[0]!.system[0].text).toEndWith(personality(3));
     expect(personality(3)).toContain("stranded");
     const localApi = new FakeAPI([done]);
     const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-    const agent = new Agent(localApi.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local, humor: 0 }, dir, "b");
+    const agent = new Agent(localApi.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local, humor: 0 }, dir, "b", CATALOG);
     await agent.run("[Your owner says] hi", { say: () => {}, tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] }, new AbortController().signal);
     expect(localApi.requests[0]!.system).toContain(personality(0));
-    expect(promptFingerprint(2)).not.toBe(promptFingerprint(3));
+    expect(promptFingerprint(2, CATALOG)).not.toBe(promptFingerprint(3, CATALOG));
   } finally {
     rmSync(dir, { recursive: true });
   }
@@ -413,7 +413,7 @@ test("a local model that made the items another way is reminded to hand them ove
     { stop_reason: "tool_use", content: [call("t3", "give", { item: "stone-brick", count: 10 })] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -442,7 +442,7 @@ test("'I still don't have them' keeps an unfinished give request open; a new req
     { stop_reason: "tool_use", content: [call("t3", "mine", { name: "wood" })] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -464,7 +464,7 @@ test("a local model's repeated lines are kept once; saying it'll wait after sett
     { stop_reason: "end_turn", content: [text("I'll wait for the reminder.")] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const said: string[] = [];
   try {
     const hooks: AgentHooks = { say: (s) => void said.push(s), tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] };
@@ -484,7 +484,7 @@ test("a local model that answers a request with chat only is told to start it; c
     { stop_reason: "end_turn", content: [text("Glad you like it!")] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -505,7 +505,7 @@ test("a local model saying 'Following you.' is nudged, and a bare tool name as t
     { stop_reason: "end_turn", content: [text("follow_me")] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -525,7 +525,7 @@ test("a local model claiming it filled a chest without calling insert is told to
     { stop_reason: "tool_use", content: [call("t1", "insert", { x: 1, y: 2, item: "wood", count: 20 })] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -546,7 +546,7 @@ test("'I’ll' with a curly apostrophe counts as announcing, and 'keep filling i
     { stop_reason: "tool_use", content: [call("t2", "insert", { x: 1, y: 2, item: "wood", count: 1000 })] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -566,7 +566,7 @@ test("without cheats a local model isn't offered them, and a call to one is refu
     { stop_reason: "end_turn", content: [text("ok")] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const tools: string[] = [];
   try {
     const hooks: AgentHooks = { say: () => {}, tool: async (name) => (tools.push(name), { ok: true, result: {} }), takeMessages: () => [] };
@@ -605,7 +605,7 @@ test("reasoning a local model returns as reply text is left out of the chat and 
     { stop_reason: "tool_use", content: [text("Okay, let's see. The owner wants coal...\n</think>\n\n"), call("t1", "mine", { name: "coal" })] },
   ]);
   const local = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: false };
-  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1");
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
   const said: string[] = [];
   try {
     const hooks: AgentHooks = { say: (s) => void said.push(s), tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] };

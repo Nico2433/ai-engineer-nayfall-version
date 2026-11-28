@@ -1,4 +1,5 @@
 import type { Rcon } from "./rcon";
+import type { ToolDef } from "./tools";
 
 export type PollItem = {
   id: number;
@@ -39,7 +40,7 @@ export type Poll = {
 export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
 
 /** The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** Why this app can't talk to the mod that answered `hello`, naming the side to update; undefined when they match. */
 export function protocolMismatch(hello: { protocol?: unknown }): string | undefined {
@@ -126,8 +127,9 @@ export class Game {
       ? { ok: true, result: response.result }
       : { ok: false, error: String(response.error || "Tool failed") };
   }
-  async toolNames() {
-    return ((await this.call("tools")).names as string[]) || [];
+  /** The mod's tool catalog: schemas plus job/cheat flags. */
+  async tools(): Promise<ToolDef[]> {
+    return ((await this.call("tools")).tools as ToolDef[]) || [];
   }
   testMessage(text: string) {
     return this.call("test_message", { text });

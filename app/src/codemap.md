@@ -12,7 +12,7 @@
 | `game.ts` | `/aie` JSON adapter, `Poll`, `PollItem`, `ToolResult` types, and mod operations. |
 | `runner.ts` | Message/event orchestration, states, cancellation, turn budget, and logs. |
 | `agent.ts` | Prompts, persistent history, model requests, and tool rounds. |
-| `tools.ts` | Catalog, schemas, job/cheat classification, and input validation. |
+| `tools.ts` | `Catalog` built from the mod's `tools` op: model-ready tool lists (keys sorted for a byte-stable prompt), job/cheat names, and input validation. The schemas themselves live in `mod/scripts/catalog.lua`. |
 | `tips.md` | Game tips incorporated into the prompt; HTML comments are removed. |
 | `text.d.ts` | Declaration of Markdown imports as text for TypeScript. |
 
@@ -46,7 +46,7 @@ Normal Claude uses up to twelve automatic continuations per message. Claude with
 
 ## Tools and transport
 
-`tools.ts` groups queries (`observe`, `find`, `recipes`, `items`, `inventory`, `plan`), crafting/research/goals, reminders/stopping, and physical jobs (`walk_to`, `come_to_me`, `follow_me`, `mine`, `place`, `pick_up`, `insert`, `take`, `give`, `steps`). `steps` composes a bounded sequence of actions, also validated by each step's schemas. `cheat_items` and `run_lua` are additional tools enabled only for the local cheats option.
+The catalog (`mod/scripts/catalog.lua`) groups queries (`observe`, `find`, `recipes`, `items`, `inventory`, `plan`), crafting/research/goals, reminders/stopping, and physical jobs (`walk_to`, `come_to_me`, `follow_me`, `mine`, `place`, `pick_up`, `insert`, `take`, `give`, `steps`). `steps` composes a bounded sequence of actions, also validated by each step's schemas. `cheat_items` and `run_lua` are additional tools enabled only for the local cheats option.
 
 `Agent.run` persists input and responses, validates each call, and attaches a `tool_result` even on error. It only starts one job per response; it can run other non-job tools in that response. A started job ends the turn unless new messages arrive. It remembers exact failed calls during the turn and stops after repetitions; it also limits the size of a local turn.
 

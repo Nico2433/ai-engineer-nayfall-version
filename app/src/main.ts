@@ -10,6 +10,7 @@ import { claimInstance } from "./instance";
 import { Rcon } from "./rcon";
 import { fileStore, Runner } from "./runner";
 import { runSetup } from "./setup";
+import { Catalog } from "./tools";
 import pkg from "../../package.json";
 
 const time = () => new Date().toLocaleTimeString();
@@ -33,16 +34,15 @@ const api = local
   ? new Anthropic({ apiKey: "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 })
   : new Anthropic({ apiKey: config.apiKey, maxRetries: 3 });
 
-/** Gets the local model loaded and its prompt cached while the owner starts the game, not on their first message. */
-function warm(when: string) {
+/** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
+function warm(catalog: Catalog) {
   if (!local) return;
   const started = performance.now();
-  warmUp(api, local, config!.humor).then(
-    () => log(`Local model ready${when} (${((performance.now() - started) / 1000).toFixed(1)}s)`),
+  warmUp(api, local, config!.humor, catalog).then(
+    () => log(`Local model ready (${((performance.now() - started) / 1000).toFixed(1)}s)`),
     () => {}, // Ollama not running yet: the first request says so.
   );
 }
-warm("");
 
 async function connect(): Promise<Rcon> {
   let warned = false;
@@ -92,10 +92,11 @@ async function session(rcon: Rcon) {
   const game = new Game(rcon, config!.appId);
   const hello = await pair(game);
   log(`Paired with ${hello.owner ?? "the owner"} (save ${hello.session}). Say hi with /ai in game.`);
-  // Ollama unloads an idle model after 5 minutes, and the game may have taken a while to start.
-  warm(" for the game");
+  // The tools come from the mod, so the model sees exactly what this mod version can do.
+  const catalog = new Catalog(await game.tools());
+  warm(catalog);
   const conversations = join(dataDir(), "conversations");
-  const agent = new Agent(api, config!, conversations, hello.session);
+  const agent = new Agent(api, config!, conversations, hello.session, catalog);
   const store = fileStore(join(conversations, `${hello.session.replace(/[^\w-]/g, "")}.state`));
   const runner = new Runner(game, agent, log, store);
   while (true) {

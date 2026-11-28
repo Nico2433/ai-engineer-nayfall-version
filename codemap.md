@@ -25,7 +25,7 @@ There are two independent clocks. Factorio calls `jobs.tick` every simulation ti
 | `hello` | Protocol version (`protocol`), mod version, session, tick, and pairing status. The helper stops, naming the side to update, when `protocol` is missing or differs from `PROTOCOL` in `game.ts` (`bridge.lua` holds the mod's copy). |
 | `pair` | Registers a six-digit code. `/ai-pair` consumes it in-game, removes the player's previous pairing, and spawns the engineer if needed. |
 | `poll` | Returns the owner's events newer than the `after` cursor and build-log entries newer than `build_after`. Reports whether the engineer is alive, working, crafting, or on autopilot. Also passes the app's active options to the mod. |
-| `tools` / `tool` | Lists tool names or calls a tool. The result can be immediate or indicate that a job has started. A tool error is returned to the agent without implying that the connection failed. |
+| `tools` / `tool` | Returns the tool catalog (`catalog.lua`: schemas plus `job`/`cheat` flags; the relay builds the model's tools from it after pairing) or calls a tool. The result can be immediate or indicate that a job has started. A tool error is returned to the agent without implying that the connection failed. |
 | `say`, `status`, `log` | Publish a reply or progress update, the helper's status, and a terminal line, respectively. Progress notes stay in the panel. If shared access is enabled with a local model, final replies also appear in public chat. |
 | `test_spawn`, `test_message`, `test_keep_busy`, `test_plan` | Test operations for servers no player has joined. They let tests exercise an engineer without a player or plan against a synthetic recipe graph. |
 

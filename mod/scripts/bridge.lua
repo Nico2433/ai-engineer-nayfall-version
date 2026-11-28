@@ -4,6 +4,7 @@
 local util = require("scripts.util")
 local engineer = require("scripts.engineer")
 local tools = require("scripts.tools")
+local catalog = require("scripts.catalog")
 local jobs = require("scripts.jobs")
 local gui = require("scripts.gui")
 local autopilot = require("scripts.autopilot")
@@ -17,7 +18,7 @@ local function ai_turn(owner)
 end
 
 -- The /aie protocol version, returned by `hello`. Bump it with PROTOCOL in app/src/game.ts when the protocol changes.
-local PROTOCOL = 1
+local PROTOCOL = 2
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000
 
@@ -242,7 +243,8 @@ ops.test_spawn = function(req)
   return {}
 end
 
-ops.tools = function() return {names = tools.names()} end
+-- The whole tool catalog (schemas and job/cheat flags), built once when the mod loads, so it's the same every call.
+ops.tools = function() return {tools = catalog.list} end
 
 -- Test-only stand-in for the owner typing /ai (see test_spawn).
 ops.test_message = function(req)
