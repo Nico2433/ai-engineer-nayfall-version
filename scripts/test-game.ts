@@ -66,10 +66,14 @@ try {
   const modTools = await game.tools();
   assert.deepEqual(modTools, TOOL_DEFS, "app/test/tool-catalog.ts matches mod/scripts/catalog.lua");
   assert.deepEqual(new Catalog(modTools).claudeTools(), CATALOG.claudeTools(), "the tools sent to Claude are byte-stable");
-  // Cheats are refused unless the app's poll turned them on.
+  // Cheats are refused unless the map setting allows them and the app's poll turns them on.
   const cheatOff = await game.tool("cheat_items", { item: "iron-plate" });
   assert.ok(!cheatOff.ok && /Cheats are off/.test(cheatOff.error), "cheats are off by default");
   await game.poll(0, { cheats: true });
+  const mapOff = await game.tool("cheat_items", { item: "iron-plate" });
+  assert.ok(!mapOff.ok && /map's settings/.test(mapOff.error), "the app alone can't turn cheats on");
+  // Only the mod itself may set its map settings by script.
+  await server.rcon.command('/sc __ai-engineer__ settings.global["ai-engineer-allow-cheats"] = {value = true}');
   const ran = await game.tool("run_lua", { code: "print('hi') return engineer.name, 1 + 1" });
   assert.ok(ran.ok && (ran.result as any).returned === "\"character\"" && (ran.result as any).printed[0] === "hi", "run_lua runs code");
   const items = await game.tool("cheat_items", { item: "iron-plate", count: 5 });

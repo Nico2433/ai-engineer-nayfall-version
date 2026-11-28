@@ -601,8 +601,9 @@ tools.insert = function(rec, args) return jobs.start(rec, "insert", args) end
 tools.take = function(rec, args) return jobs.start(rec, "take", args) end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
 
--- Cheats: only when the owner turned them on in the app's setup (sent with every poll).
+-- Cheats: only when the map setting allows them and the app offers them (its setup, sent with every poll).
 local function require_cheats(rec)
+  if not settings.global["ai-engineer-allow-cheats"].value then util.fail("Cheats are off in this map's settings") end
   if not ((storage.options or {})[rec.owner] or {}).cheats then util.fail("Cheats are off") end
 end
 

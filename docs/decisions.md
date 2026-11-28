@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what was decided, why, and what would make us revisit it.
 
+## 2026-11-28: Other players: map settings, whitelist only with paid API models
+
+**Decision.** Who besides the owner may talk to an engineer is a map setting in the mod (owner only, whitelist, everyone; plus a blacklist that always wins), changed in game. With Claude (a paid API model) "everyone" counts as the whitelist. Cheats need both the map setting and the app offering them. App settings (provider, model, key, RCON) stay in `config.json`, asked only the first time or with `--setup`.
+
+**Why.** The server's admins decide who plays with the engineer, and can change it without restarting anything. Anthropic's usage policy doesn't forbid other players, but the key owner answers for every request made with it and pays for it, so with Claude only people the admins named can reach it. Keys never go in map settings (saved in the map, sent to every player).
+
+**Revisit if** a paid OpenAI-compatible provider is added (it should get `whitelist_only` too), or players ask for per-owner lists instead of one per map.
+
 ## 2026-11-28: Keep the helper in TypeScript (Bun)
 
 **Decision.** The minimal relay stays in TypeScript on Bun. No Rust rewrite.

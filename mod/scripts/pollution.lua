@@ -72,7 +72,9 @@ local function measure(rec, home, last)
   local e = rec.entity
   local surface = e.surface
   local p = {next = game.tick + CHECK_TICKS}
-  if not (game.map_settings.pollution.enabled and surface.pollutant_type) or surface.peaceful_mode then
+  -- The map setting turns the whole watch off, as if the map had no pollution (paused drills restart).
+  if not (game.map_settings.pollution.enabled and surface.pollutant_type) or surface.peaceful_mode
+    or not settings.global["ai-engineer-respect-pollution"].value then
     p.off = true
     return p
   end

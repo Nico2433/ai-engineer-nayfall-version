@@ -68,6 +68,14 @@ export function writeRcon(ini: string, socket: string, password: string): string
   return lines.join(ini.includes("\r\n") ? "\r\n" : "\n");
 }
 
+/** The models a local server offers: Ollama's `/api/tags`, else the OpenAI-style `/v1/models` (llama.cpp). Throws when unreachable. */
+export async function localModels(url: string, get: typeof fetch = fetch): Promise<string[]> {
+  const ollama = await get(`${url}/api/tags`);
+  if (ollama.ok) return ((await ollama.json()) as { models?: { name: string }[] }).models?.map((m) => m.name) ?? [];
+  const openai = (await (await get(`${url}/v1/models`)).json()) as { data?: { id: string }[] };
+  return openai.data?.map((m) => m.id) ?? [];
+}
+
 /** Prints an option's explanation the first time it's asked; after that, its question is enough. */
 const explain = (first: boolean, ...lines: string[]) => {
   if (first) for (const line of lines) console.log(line);
@@ -125,7 +133,7 @@ function askEffort(previous: Config["effort"] | undefined): Config["effort"] {
 function askProvider(previous: Config | null): NonNullable<Config["provider"]> {
   console.log("\nWho should play your engineer?");
   console.log("  1. Claude, through your Anthropic API key (recommended)");
-  console.log("  2. A local model on this computer, through Ollama (free, much less capable)");
+  console.log("  2. A local model on this computer, through Ollama or llama.cpp's llama-server (free, much less capable)");
   const fallback = previous?.provider === "local" ? "2" : "1";
   return ask(`Choose 1-2 [${fallback}]: `, fallback) === "2" ? "local" : "anthropic";
 }
@@ -134,19 +142,19 @@ async function askLocal(previous: LocalModel | undefined): Promise<LocalModel> {
   const start = previous ?? LOCAL_DEFAULTS;
   explain(
     !previous,
-    "\nA local model runs free on your own computer, using Ollama (https://ollama.com).",
+    "\nA local model runs free on your own computer, using Ollama (https://ollama.com) or llama.cpp's llama-server",
+    "(started with --jinja, for tool calls).",
     "It plays far worse than Claude: expect more mistakes, and slow turns without a graphics card.",
   );
   console.log("");
-  const url = ask(`Ollama address [${start.url}]: `, start.url).replace(/\/+$/, "");
+  const url = ask(`Model server address [${start.url}]: `, start.url).replace(/\/+$/, "");
   let installed: string[];
   while (true) {
     try {
-      const response = await fetch(`${url}/api/tags`);
-      installed = ((await response.json()) as { models?: { name: string }[] }).models?.map((m) => m.name) ?? [];
+      installed = await localModels(url);
       break;
     } catch {
-      ask(`Couldn't reach Ollama at ${url}. Install or start Ollama, then press Enter to try again.`);
+      ask(`Couldn't reach a model server at ${url}. Start Ollama or llama-server, then press Enter to try again.`);
     }
   }
   if (installed.length) {
@@ -158,16 +166,16 @@ async function askLocal(previous: LocalModel | undefined): Promise<LocalModel> {
     const answer = ask(`Model (number or name) [${start.model}]: `, start.model);
     model = installed[Number(answer) - 1] ?? answer;
     if (installed.includes(model) || installed.includes(`${model}:latest`)) break;
-    console.log(`${model} isn't installed in Ollama. To download it, open a terminal and run   ollama pull ${model}`);
+    console.log(`${model} isn't served there. With Ollama, download it with   ollama pull ${model}   (llama-server serves the model it was started with).`);
     if (ask("Use it anyway (after downloading)? [y/N] ", "n").toLowerCase().startsWith("y")) break;
   }
   explain(
     !previous,
-    "\nOllama gives models only 4K tokens of context by default, too little for the engineer.",
-    "Raise it in the Ollama app (Settings > Context length), or set the OLLAMA_CONTEXT_LENGTH",
-    "environment variable and restart Ollama. 16K suits an 8 GB graphics card; more needs more VRAM.",
+    "\nThe engineer needs at least 8K tokens of context; 16K suits an 8 GB graphics card, more needs more VRAM.",
+    "Ollama defaults to 4K: raise it in its app (Settings > Context length) or with OLLAMA_CONTEXT_LENGTH.",
+    "llama-server takes it with -c (e.g. -c 16384).",
   );
-  const context = Number(ask(`Context length you set in Ollama [${start.context}]: `, String(start.context)));
+  const context = Number(ask(`Context length the server runs the model with [${start.context}]: `, String(start.context)));
   explain(
     !previous,
     "\nThinking lets the model reason before each action. It makes far fewer mistakes, but each action",
@@ -178,16 +186,11 @@ async function askLocal(previous: LocalModel | undefined): Promise<LocalModel> {
   explain(
     previous?.cheats === undefined,
     "\nCheats let the engineer spawn items and run any Lua command in your game, which makes up for a",
-    "small model's mistakes. Only your own requests can use them; other players' requests can't.",
+    "small model's mistakes. Only your own requests can use them, and the map setting \"Allow cheats\" must be on.",
+    "(Who else may talk to the engineer is a map setting too: Settings > Mod settings > Map, in game.)",
   );
-  const cheats = yesNo("Allow cheats?", start.cheats);
-  explain(
-    previous?.everyone === undefined,
-    "\nThe engineer normally only talks to you. It can also take requests from every player in the game",
-    "(they type /ai <message>) and hand them items.",
-  );
-  const everyone = yesNo("Let all players talk to it?", start.everyone);
-  return { url, model, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think, cheats, everyone };
+  const cheats = yesNo("Offer cheats to the model?", start.cheats);
+  return { url, model, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think, cheats };
 }
 
 function askHumor(previous: Humor | undefined): Humor {

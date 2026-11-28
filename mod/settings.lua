@@ -1,3 +1,5 @@
+-- Map settings (runtime-global): only admins change them, in game, and they take effect at once.
+-- Never put an API key or anything private here: these are saved in the map and sent to every player.
 data:extend({
   {
     type = "bool-setting",
@@ -5,5 +7,45 @@ data:extend({
     setting_type = "runtime-global",
     default_value = true,
     order = "a",
+  },
+  {
+    -- Who besides the owner may talk to an engineer. With a paid API model (Claude) "everyone" counts as
+    -- "whitelist": the app says so with each poll.
+    type = "string-setting",
+    name = "ai-engineer-access",
+    setting_type = "runtime-global",
+    default_value = "owner",
+    allowed_values = {"owner", "whitelist", "everyone"},
+    order = "b",
+  },
+  {
+    type = "string-setting",
+    name = "ai-engineer-whitelist",
+    setting_type = "runtime-global",
+    default_value = "",
+    allow_blank = true,
+    order = "c",
+  },
+  {
+    type = "string-setting",
+    name = "ai-engineer-blacklist",
+    setting_type = "runtime-global",
+    default_value = "",
+    allow_blank = true,
+    order = "d",
+  },
+  {
+    type = "bool-setting",
+    name = "ai-engineer-allow-cheats",
+    setting_type = "runtime-global",
+    default_value = false,
+    order = "e",
+  },
+  {
+    type = "bool-setting",
+    name = "ai-engineer-respect-pollution",
+    setting_type = "runtime-global",
+    default_value = true,
+    order = "f",
   },
 })

@@ -14,6 +14,28 @@ function M.category(recipe)
   return list and list[1] or "crafting"
 end
 
+-- Names in a map-setting list ("alice, Bob carol"), lowercased.
+local function name_set(text)
+  local set = {}
+  for name in tostring(text or ""):gmatch("[^,%s]+") do set[name:lower()] = true end
+  return set
+end
+
+-- Whether `player` may talk to (and be given items by) the engineer of `owner`, from the map settings,
+-- read every time so admins can change them mid-game. The owner always may; the blacklist always wins.
+-- With a paid API model the app sets `whitelist_only` (sent with each poll): "everyone" then means the whitelist.
+function M.may_talk(owner, player)
+  if player.index == owner then return true end
+  local s = settings.global
+  local name = player.name:lower()
+  if name_set(s["ai-engineer-blacklist"].value)[name] then return false end
+  local access = s["ai-engineer-access"].value
+  if access == "owner" then return false end
+  local whitelist_only = ((storage.options or {})[owner] or {}).whitelist_only
+  if access == "everyone" and not whitelist_only then return true end
+  return name_set(s["ai-engineer-whitelist"].value)[name] == true
+end
+
 -- Positions sent to the app, rounded to 0.1 tiles.
 function M.pos(p)
   return {x = math.floor(p.x * 10 + 0.5) / 10, y = math.floor(p.y * 10 + 0.5) / 10}

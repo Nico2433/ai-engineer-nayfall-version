@@ -64,7 +64,7 @@ export function costOf(model: string, fallback: ModelKey, usage: Usage | undefin
 }
 
 /**
- * A model served on this computer by Ollama (its Anthropic-compatible `/v1/messages`). No caching,
+ * A model served on this computer by Ollama or llama.cpp's llama-server (their Anthropic-compatible `/v1/messages`). No caching,
  * compaction or fallback there, so the agent sends a plain request and trims old turns itself.
  */
 export type LocalModel = {
@@ -74,10 +74,8 @@ export type LocalModel = {
   context: number;
   /** Let the model reason before acting: fewer mistakes, much slower. Some models always reason. */
   think: boolean;
-  /** Cheat tools (spawn items, run any Lua in the game), used only on the owner's requests. */
+  /** Offer the cheat tools (spawn items, run any Lua in the game), used only on the owner's requests. The map setting must allow them too. */
   cheats?: boolean;
-  /** Every player can talk to the engineer with /ai and be given items, not just the owner. */
-  everyone?: boolean;
 };
 export const LOCAL_DEFAULTS: LocalModel = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true };
 

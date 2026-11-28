@@ -4,7 +4,7 @@
 
 | File | Responsibility |
 | --- | --- |
-| `main.ts` | Bun entry point, setup on every startup, provider, local warm-up, connection, pairing, and polling loop. |
+| `main.ts` | Bun entry point, setup only without a valid `config.json` or with `--setup`, provider, local warm-up, connection, pairing, and polling loop. |
 | `config.ts` | `Config`/`LocalModel` types, paths, defaults, loading/saving, and `costOf` estimation. |
 | `setup.ts` | Console questions, key verification, Ollama listing, and RCON configuration. |
 | `instance.ts` | TCP claim on `127.0.0.1:47613`; only the `ai-engineer` greeting identifies another copy. |

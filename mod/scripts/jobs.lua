@@ -1018,15 +1018,15 @@ kinds.insert = {
   end,
 }
 
--- Hand items to the owner, or to another player by name when the owner lets everyone talk to the
+-- Hand items to the owner, or to another player by name when the map settings let them talk to the
 -- engineer: walk up to them (they may be moving) and put the items in their inventory.
 local function receiver(rec, name)
   local player
   if name then
     player = game.get_player(name)
     if not player then util.fail("No player called " .. tostring(name)) end
-    if player.index ~= rec.owner and not ((storage.options or {})[rec.owner] or {}).everyone then
-      util.fail("You can only give items to your owner")
+    if not util.may_talk(rec.owner, player) then
+      util.fail("You can only give items to your owner and players allowed to talk to you")
     end
   else
     player = rec.owner > 0 and game.get_player(rec.owner) or nil

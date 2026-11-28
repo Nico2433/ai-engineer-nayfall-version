@@ -165,7 +165,8 @@ export class Runner {
     const local = this.agent.local;
     const poll = await this.game.poll(this.after, {
       cheats: local?.cheats,
-      everyone: local?.everyone,
+      // A paid API model takes requests from whitelisted players at most (the mod's map settings decide who).
+      whitelistOnly: local === undefined,
       thinking: this.turn !== null,
       buildAfter: this.buildSeen ?? 0,
     });
@@ -203,7 +204,7 @@ export class Runner {
     }
     for (const item of items) {
       if (item.kind === "message") {
-        // Other players' messages (when the owner lets everyone talk to the engineer) carry their name.
+        // Other players' messages (when the map settings let them talk to the engineer) carry their name.
         const from = typeof item.data?.from === "string" ? item.data.from : null;
         this.messages.push(`${from ? `[Player ${from} says]` : "[Your owner says]"} ${String(item.data?.text ?? "")}`);
         this.ownerAskedLast = from === null;

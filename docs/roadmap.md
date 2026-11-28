@@ -8,6 +8,8 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 |---|---|---|
 | Minimal relay step 1: protocol version | done | [minimal-relay.md](minimal-relay.md) |
 | Minimal relay step 2: tool catalog in the mod | done | [minimal-relay.md](minimal-relay.md) |
+| Config: `config.json` as the source, map settings for access/cheats/pollution, llama.cpp in setup | done | [decisions.md](decisions.md) |
+| OpenAI-compatible provider (Chat Completions) | planned | |
 | Minimal relay migration, steps 3-6 | planned | [minimal-relay.md](minimal-relay.md) |
 
 ## New tools

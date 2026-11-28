@@ -17,7 +17,7 @@ local function init_storage()
   storage.chat_log = storage.chat_log or {}
   storage.status = storage.status or {}
   storage.keep_busy = storage.keep_busy or {} -- owner index -> true
-  storage.options = storage.options or {}     -- owner index -> {cheats, everyone}, from the app's setup
+  storage.options = storage.options or {}     -- owner index -> {cheats, whitelist_only}, from the app's poll
   storage.ai_turn = storage.ai_turn or {}     -- owner index -> tick the AI was last seen in a turn
   storage.cams = storage.cams or {}           -- player index -> {body, ...} while /ai-cam follows the engineer
   storage.timelapses = storage.timelapses or {} -- player index -> {folder, interval, ...} while /ai-timelapse runs

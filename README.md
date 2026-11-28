@@ -52,7 +52,9 @@ The engineer can use a free model running on your own computer, with no account 
    Optional: setting `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` the same way roughly halves the memory that context takes.
 4. **In the helper app**, choose the local model option. Press Enter to keep Ollama's usual address, pick your model from the list, enter the context length you set, and choose whether it may think before acting (`qwen3:4b` always thinks; `qwen3:4b-instruct` never does).
 
-Older parts of the conversation are left out once it no longer fits in the context length. You can switch to Claude, or back, the next time you start the app; the settings for both are kept.
+Older parts of the conversation are left out once it no longer fits in the context length. You can switch to Claude, or back, by starting the app with `--setup`; the settings for both are kept.
+
+**llama.cpp works too:** start `llama-server` with `--jinja` (for tool calls) and `-c 16384` or more, and give the app its address (e.g. `http://127.0.0.1:8080`) instead of Ollama's.
 
 ### Option B: Claude
 
@@ -97,9 +99,14 @@ Your engineer only listens to you. Other players can't talk to it or see its rep
 - The chat window also shows what the helper app prints in its terminal (the actions it takes, how long its turns take, the cost) as small grey lines, so viewers can follow along.
 - `/ai-timelapse` saves a screenshot following your engineer every 3 seconds, with your screen's windows (keep the chat window open). `/ai-timelapse wide` takes a wide shot centered where you're standing instead, and `/ai-timelapse both` takes both. A number sets the seconds between frames, and a second one the wide shot's zoom: `/ai-timelapse both 5 0.2`. Type it again to stop. Frames are JPEGs of a few hundred KB each. The screenshots go into `%APPDATA%\Factorio\script-output\ai-engineer-timelapse` (on a Mac, `~/Library/Application Support/factorio/script-output/ai-engineer-timelapse`), always at midday so night doesn't flicker. To turn them into a video, use ffmpeg (the game prints the command when you stop).
 
-Mod setting (Settings → Mod settings → Map): **Teleport the engineer when it's stuck** (on by default). When a path can't be found, the engineer jumps to its destination instead of giving up.
+Map settings (Settings → Mod settings → Map; admins can change them during the game, and they apply at once):
 
-To change your model, key, connection or your engineer's sense of humor, restart the app and type a new answer at that question. Humor goes from 0 (all business) to 3 (jokes, puns and banter); the default, 2, is a good-humored companion for being stranded on an alien planet together. It never jokes instead of working.
+- **Teleport the engineer when it's stuck** (on). When a path can't be found, the engineer jumps to its destination instead of giving up.
+- **Who can talk to engineers** (owner only), **Whitelist**, **Blacklist**: besides each engineer's owner, the whitelisted players, or everyone; names separated by commas or spaces, and the blacklist always wins. With Claude, "everyone" counts as the whitelist.
+- **Allow cheats** (off): cheats also need the app to offer them (a local model with cheats on in setup), and only work on the owner's requests.
+- **Keep pollution away from nests** (on): with autopilot on, pause drills and hold back new buildings so the pollution cloud doesn't reach enemy nests.
+
+The app asks its questions only the first time. To change your model, key, connection or your engineer's sense of humor, start it with `--setup`, or edit its `config.json` (the app prints where it is). Humor goes from 0 (all business) to 3 (jokes, puns and banter); the default, 2, is a good-humored companion for being stranded on an alien planet together. It never jokes instead of working.
 
 ## License
 

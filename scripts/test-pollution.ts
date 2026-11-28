@@ -132,6 +132,12 @@ try {
     (await lua('rcon.print(tostring(game.surfaces[1].is_chunk_generated({6,0})))')).trim() === "true");
   console.log("scouted past the edge");
 
+  // The map setting off: the watch stops as if the map had no pollution, and paused drills restart.
+  await server.rcon.command('/sc __ai-engineer__ settings.global["ai-engineer-respect-pollution"] = {value = false}');
+  await until("the watch turned off by the map setting", 3, async () =>
+    (await paused()) === 0 && (await tool("observe", { radius: 16 })).pollution === undefined);
+  console.log("map setting off: watch stopped");
+
   // Keep-busy off: every paused drill restarts.
   await game.testKeepBusy(false);
   assert.equal(await paused(), 0, "keep-busy off restarts all paused drills");

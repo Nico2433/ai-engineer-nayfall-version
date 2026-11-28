@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
-// AI Engineer helper app: connects your Factorio game to Claude or a local model. Each start asks
-// every setting (the model, its options, humor, RCON), defaulting to the last answers.
+// AI Engineer helper app: connects your Factorio game to Claude or a local model. Its settings are in
+// config.json; the setup questions only run the first time or with --setup. Who may talk to the
+// engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, warmUp } from "./agent";
@@ -22,12 +23,14 @@ if (!(await claimInstance())) {
   process.exit(1);
 }
 
-const config = await runSetup(loadConfig());
+// config.json is the source of truth: the questions only come the first time (or with --setup).
+const saved = loadConfig();
+const config = saved && !process.argv.includes("--setup") ? saved : await runSetup(saved);
 const local = config.provider === "local" ? config.local : undefined;
 const label =
   (local ? `local model ${local.model} (${local.context} tokens of context)` : MODELS[config.model].label) +
   ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
-log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()}`);
+log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit it, or start with --setup)`);
 
 // Ollama serves the same Messages API on the user's computer and ignores the key.
 const api = local

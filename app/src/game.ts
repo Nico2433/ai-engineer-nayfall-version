@@ -40,7 +40,7 @@ export type Poll = {
 export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
 
 /** The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 /** Why this app can't talk to the mod that answered `hello`, naming the side to update; undefined when they match. */
 export function protocolMismatch(hello: { protocol?: unknown }): string | undefined {
@@ -95,14 +95,14 @@ export class Game {
     return this.call("pair", { code });
   }
   /**
-   * `options`: the owner's setup choices the mod enforces (cheat tools, other players talking to the engineer),
-   * and whether the AI is in a turn (the build order waits for it).
+   * `options`: what the mod enforces from the app's side (cheat tools offered; `whitelistOnly` for a paid API model,
+   * which other players may reach only through the whitelist), and whether the AI is in a turn (the build order waits for it).
    */
-  poll(after: number, options: { cheats?: boolean; everyone?: boolean; thinking?: boolean; buildAfter?: number } = {}) {
+  poll(after: number, options: { cheats?: boolean; whitelistOnly?: boolean; thinking?: boolean; buildAfter?: number } = {}) {
     return this.call("poll", {
       after,
       cheats: options.cheats === true,
-      everyone: options.everyone === true,
+      whitelist_only: options.whitelistOnly === true,
       thinking: options.thinking === true,
       build_after: options.buildAfter ?? 0,
     }) as Promise<Poll & { ok: true }>;

@@ -86,7 +86,7 @@ M.list = {
   },
   job {
     name = "come_to_me",
-    description = "Walk over to your owner and stop next to them (\"come here\", \"come to me\"). player: go to another player by name instead (only when all players may talk to you).",
+    description = "Walk over to your owner and stop next to them (\"come here\", \"come to me\"). player: go to another player by name instead (only players allowed to talk to you).",
     input_schema = object({player = item_name()}),
   },
   {
@@ -123,7 +123,7 @@ M.list = {
   },
   job {
     name = "give",
-    description = "Hand items from the inventory to your owner: walks up to them (following if they move) and puts the items in their inventory. All of that item if count is omitted. Short of something mined by hand (wood, stone, coal, ore), it mines the rest first, so one give fulfils \"get me 10 wood\". Short of something furnaces or assemblers nearby have ready or are making (plates, gears), it takes them from there first, waiting for ones still being made. Short of something else it makes it: hand-craftable items crafted, their plates taken from the base's furnaces and chests, or smelted from a few hand-mined ore. More than 10 ore's worth is never hand-mined: with no drills making it, you first build a drill with a furnace or chest for each ore (plus a coal loop for a big order), then do the give, all without more tool calls (the call returns \"Not started yet\": just tell your owner what you're building). One give fulfils \"give me 100 iron plates\" or \"make me 10 firearm magazines\". Chests nearby (like the crash site's) are taken from first. player: give to another player by name instead (only when all players may talk to you).",
+    description = "Hand items from the inventory to your owner: walks up to them (following if they move) and puts the items in their inventory. All of that item if count is omitted. Short of something mined by hand (wood, stone, coal, ore), it mines the rest first, so one give fulfils \"get me 10 wood\". Short of something furnaces or assemblers nearby have ready or are making (plates, gears), it takes them from there first, waiting for ones still being made. Short of something else it makes it: hand-craftable items crafted, their plates taken from the base's furnaces and chests, or smelted from a few hand-mined ore. More than 10 ore's worth is never hand-mined: with no drills making it, you first build a drill with a furnace or chest for each ore (plus a coal loop for a big order), then do the give, all without more tool calls (the call returns \"Not started yet\": just tell your owner what you're building). One give fulfils \"give me 100 iron plates\" or \"make me 10 firearm magazines\". Chests nearby (like the crash site's) are taken from first. player: give to another player by name instead (only players allowed to talk to you).",
     input_schema = object({item = item_name(), count = int(1, 10000), player = item_name()}, {"item"}),
   },
   job {

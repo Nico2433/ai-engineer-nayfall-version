@@ -18,7 +18,7 @@ local function ai_turn(owner)
 end
 
 -- The /aie protocol version, returned by `hello`. Bump it with PROTOCOL in app/src/game.ts when the protocol changes.
-local PROTOCOL = 2
+local PROTOCOL = 3
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000
 
@@ -44,15 +44,11 @@ local function stops_following(lower)
   return false
 end
 
-local function options(owner)
-  return (storage.options or {})[owner] or {}
-end
-
--- The nearest engineer on the player's surface whose owner lets every player talk to it.
+-- The nearest engineer on the player's surface that the map settings let this player talk to.
 local function open_engineer(player)
   local best, best_d
   for owner, rec in pairs(storage.engineers) do
-    if owner ~= player.index and options(owner).everyone and rec.entity and rec.entity.valid
+    if owner ~= player.index and util.may_talk(owner, player) and rec.entity and rec.entity.valid
       and rec.entity.surface == player.surface then
       local d = util.distance(rec.entity.position, player.position)
       if not best_d or d < best_d then best, best_d = owner, d end
@@ -67,7 +63,7 @@ function M.player_says(player, text)
   if text == "" then return nil end
   if #text > MAX_MESSAGE then return "That message is too long (" .. MAX_MESSAGE .. " characters max)." end
   if not engineer.get(player.index) and not M.owns_app(player.index) then
-    -- Another player's engineer may take requests from everyone. Its owner sees them in the chat window;
+    -- Another player's engineer may take this player's requests (map settings). Its owner sees them in the chat window;
     -- stop, clear and keep-busy stay the owner's.
     local owner = open_engineer(player)
     if not owner then return "You don't have an AI Engineer yet. Start the AI Engineer app and use /ai-pair <code>." end
@@ -177,7 +173,8 @@ ops.poll = function(req)
   local owner, player = owner_of(req.app)
   if not owner then return {paired = false} end
   storage.options = storage.options or {}
-  storage.options[owner] = {cheats = req.cheats == true or nil, everyone = req.everyone == true or nil}
+  -- whitelist_only: a paid API model, for which the "everyone" map setting means the whitelist.
+  storage.options[owner] = {cheats = req.cheats == true or nil, whitelist_only = req.whitelist_only == true or nil}
   local after = tonumber(req.after) or 0
   local items = {}
   for _, ev in ipairs(storage.events) do
@@ -201,13 +198,15 @@ ops.say = function(req)
   local text = tostring(req.text or "")
   local name = (storage.engineers[player.index] or {}).name or "Engineer"
   gui.log(player, name, text, req.progress)
-  -- Replies (not progress notes) also go to the game chat in the owner's chat color: shown only to the
-  -- owner, or to everyone when every player may talk to the engineer.
+  -- Replies (not progress notes) also go to the game chat in the owner's chat color: shown to the
+  -- owner and to every player the map settings let talk to the engineer.
   if not req.progress then
     local c = player.chat_color
     local color = string.format("%.2f,%.2f,%.2f", c.r, c.g, c.b)
     local line = {"", "[color=" .. color .. "]" .. name .. ":[/color] ", text}
-    if options(owner).everyone then game.print(line) else player.print(line) end
+    for _, p in pairs(game.connected_players) do
+      if util.may_talk(owner, p) then p.print(line) end
+    end
   end
   return {}
 end
