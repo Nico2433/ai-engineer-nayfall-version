@@ -524,3 +524,33 @@ test("the estimated cost is added up and shown in the status", async () => {
     t.cleanup();
   }
 });
+
+test("the engineer's name is told once on the next turn, and again after a rename, without starting a turn", async () => {
+  const t = setup([
+    { stop_reason: "end_turn", content: [text("Hi!")] },
+    { stop_reason: "end_turn", content: [text("Sure.")] },
+    { stop_reason: "end_turn", content: [text("Okay.")] },
+  ]);
+  const input = (i: number) => t.api.requests[i]!.messages.at(-1).content[0].text as string;
+  try {
+    t.game.name = "Rusty";
+    await t.runner.tick();
+    await t.runner.tick();
+    expect(t.api.requests).toHaveLength(0); // a name alone doesn't wake the AI
+    t.game.push("message", { text: "hi" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(input(0)).toContain("[Setting] Your name is Rusty");
+    t.game.push("message", { text: "mine wood" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(input(1)).not.toContain("Your name is");
+    t.game.name = "Bolt";
+    t.game.push("message", { text: "hello" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(input(2)).toContain("[Setting] Your name is Bolt");
+  } finally {
+    t.cleanup();
+  }
+});

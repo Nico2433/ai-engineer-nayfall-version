@@ -23,6 +23,8 @@ export type RunnerState = {
   spent?: number;
   /** The keep-busy setting the AI was last told about. */
   keepBusy?: boolean;
+  /** The engineer's name the AI was last told (the owner sets it with /ai name). */
+  name?: string;
 };
 
 /** Hours of play between the AI being told how long its owner has been playing (so it can suggest a break). */
@@ -115,6 +117,9 @@ export class Runner {
   private keepBusy = false;
   /** Told on the next turn: turning keep-busy on starts the mod's build order, not a turn. */
   private busyNotice: string | null = null;
+  /** The engineer's name as the AI was last told it, and whether it still needs telling. */
+  private name: string | undefined;
+  private nameNotice = false;
   /** The owner cleared the chat: start a new conversation once the current turn has stopped. */
   private resetPending = false;
   private autoTurns = 0;
@@ -191,6 +196,7 @@ export class Runner {
       this.autoTurns = saved.autoTurns;
       this.spent = saved.spent ?? 0;
       this.keepBusy = saved.keepBusy ?? false;
+      this.name = saved.name;
       const recent = (poll.tick ?? 0) - RESUME_TICKS;
       items = items.filter((item) => item.id > saved.after && item.tick >= recent);
       if (this.agent.interrupted && this.autoTurns > 0)
@@ -232,6 +238,11 @@ export class Runner {
       this.busyNotice = keepBusy ? BUSY_ON : BUSY_OFF;
       if (keepBusy) this.pausedNotice = false;
     }
+    // A new name (/ai name) is told on the next turn, without starting one.
+    if (poll.name && poll.name !== this.name) {
+      this.name = poll.name;
+      this.nameNotice = true;
+    }
     for (const item of poll.items ?? []) this.after = Math.max(this.after, item.id); // skipped ones too
     if (this.messages.length > 0) this.pausedNotice = false;
     if (this.resetPending && !this.turn) {
@@ -240,6 +251,7 @@ export class Runner {
       this.log("chat cleared: new conversation");
       // The new conversation hasn't heard about keep-busy; tell it on its first turn without starting one.
       if (this.keepBusy && !this.busyNotice) this.busyNotice = BUSY_ON;
+      if (this.name) this.nameNotice = true;
     }
     // Keep-busy: the game keeps progressing. While the mod's build order has work, it picks the jobs. After
     // that, nothing running for a while wakes the AI to pick the next job; the wait grows while those
@@ -296,6 +308,7 @@ export class Runner {
       autoTurns: this.autoTurns,
       spent: this.spent,
       keepBusy: this.keepBusy,
+      name: this.name,
     } satisfies RunnerState);
     if (state === this.savedState) return;
     this.savedState = state;
@@ -316,6 +329,8 @@ export class Runner {
     const events = this.events.splice(0);
     const busyNotice = this.busyNotice;
     this.busyNotice = null;
+    const name = this.nameNotice ? this.name : undefined;
+    this.nameNotice = false;
     this.idleSince = null;
     const abort = new AbortController();
     this.abort = abort;
@@ -323,6 +338,7 @@ export class Runner {
       await this.setStatus("Thinking...");
       const parts: string[] = [];
       if (messages.length) parts.push(...messages);
+      if (name) parts.push(`[Setting] Your name is ${name}: your owner chose it. Answer to it.`);
       if (busyNotice) parts.push(`[Setting] ${busyNotice}`);
       else if (messages.length && !this.keepBusy && this.agent.local) parts.push(`[Setting] ${REQUESTS_ONLY}`);
       // A companion notices when its human has been at it a long time.

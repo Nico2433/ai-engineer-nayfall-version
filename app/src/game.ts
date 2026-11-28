@@ -32,6 +32,8 @@ export type Poll = {
   busy?: boolean;
   crafting?: boolean;
   keep_busy?: boolean;
+  /** The engineer's name (the owner sets it with /ai name). */
+  name?: string;
   /** Keep-busy's build order (run by the mod) still has work to do. */
   autopilot?: boolean;
   /** The build order's log lines after `buildAfter` (numbered), for the terminal. */

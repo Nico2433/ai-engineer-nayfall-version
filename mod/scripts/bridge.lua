@@ -92,6 +92,8 @@ function M.player_says(player, text)
     M.clear(player)
     return nil
   end
+  local new_name = text:match("^[Nn][Aa][Mm][Ee]%s+(.+)$")
+  if new_name then return M.rename(player, new_name) end
   -- "stop following me", "stay here": small models often just say they stopped, so stop following here.
   local rec = engineer.get(player.index)
   if rec and rec.job and rec.job.kind == "follow" and stops_following(text:lower()) then jobs.cancel(rec) end
@@ -109,6 +111,21 @@ function M.clear(player)
   gui.clear(player)
   gui.log(player, "AI Engineer", "New chat started. Your engineer has forgotten the earlier conversation.")
   util.emit(player.index, "reset", {})
+end
+
+-- `/ai name <name>`: the owner names their engineer. Brackets are dropped so the name can't carry rich text
+-- into labels and chat. The app tells the AI its new name on its next turn (poll returns it).
+local MAX_NAME = 30
+function M.rename(player, name)
+  local rec = engineer.get(player.index)
+  if not rec then return "You don't have an engineer to name yet." end
+  name = name:gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
+  if name == "" then return "Give it a name: /ai name <name>." end
+  if #name > MAX_NAME then return "That name is too long (" .. MAX_NAME .. " characters max)." end
+  rec.name = name
+  engineer.decorate(player.index)
+  gui.log(player, name, "From now on I'm " .. name .. ".")
+  return nil
 end
 
 -- Keep-busy mode: between requests the engineer follows the build order in autopilot.lua.
@@ -186,7 +203,7 @@ ops.poll = function(req)
   local rec = engineer.get(owner)
   return {paired = true, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
-    crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(owner) or nil,
+    crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(owner) or nil, name = rec and rec.name or nil,
     autopilot = autopilot.active(owner, rec) or nil, build_log = autopilot.log(rec, tonumber(req.build_after) or 0)}
 end
 

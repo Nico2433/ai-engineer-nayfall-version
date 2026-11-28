@@ -68,7 +68,7 @@ The application sends `/aie <json>`. The command rejects calls with `player_inde
 |---|---|---|
 | `hello` | None. | Mod version, session, tick, pairing, and connected owner. |
 | `pair` | `code`: six digits. | Registers a pairing request; the player confirms with `/ai-pair`. Expires after ten minutes of game time. |
-| `poll` | `after`, `thinking`, `cheats`, `build_after`. | Owned events after `after`, sequence and engineer, crafting, and autopilot state; log lines after `build_after`. Updates permissions from the supplied booleans: these are not cumulative options. |
+| `poll` | `after`, `thinking`, `cheats`, `build_after`. | Owned events after `after`, sequence and engineer (with its `name`), crafting, and autopilot state; log lines after `build_after`. Updates permissions from the supplied booleans: these are not cumulative options. |
 | `tool` | `name`, `args`. | Executes a tool; wraps its return value in `result`. Requires pairing. |
 | `tools` | None. | Sorted tool names. |
 | `say` | `text`, `progress`. | Engineer message in the panel; responses not marked as progress also go to chat. |

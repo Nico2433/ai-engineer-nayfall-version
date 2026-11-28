@@ -49,6 +49,7 @@ export class FakeGame {
   tick = 0;
   busy = false;
   keepBusy = false;
+  name: string | undefined;
   autopilot = false;
   /** Whether each poll said the AI was in a turn. */
   thinking: boolean[] = [];
@@ -73,6 +74,7 @@ export class FakeGame {
       items: this.queue.filter((i) => i.id > after),
       busy: this.busy,
       keep_busy: this.keepBusy,
+      name: this.name,
       autopilot: this.autopilot,
     };
   }

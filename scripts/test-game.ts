@@ -79,7 +79,8 @@ try {
   const items = await game.tool("cheat_items", { item: "iron-plate", count: 5 });
   assert.ok(items.ok && (items.result as any).added === 5, "cheat_items adds items");
   await game.tool("run_lua", { code: "engineer.remove_item{name = 'iron-plate', count = 5}" });
-  await game.poll(0);
+  const polled = await game.poll(0);
+  assert.equal(polled.name, "Test engineer", "poll returns the engineer's name");
 
   // The item lookup: groups, one group by subgroup, and a search by what players call things.
   const groups = (await tool("items")).groups as Array<{ name: string; count: number }>;
