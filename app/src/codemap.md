@@ -1,0 +1,65 @@
+# Map of `app/src/`
+
+## Modules and contracts
+
+| File | Responsibility |
+| --- | --- |
+| `main.ts` | Bun entry point, setup on every startup, provider, local warm-up, connection, pairing, and polling loop. |
+| `config.ts` | `Config`/`LocalModel` types, paths, defaults, loading/saving, and `costOf` estimation. |
+| `setup.ts` | Console questions, key verification, Ollama listing, and RCON configuration. |
+| `instance.ts` | TCP claim on `127.0.0.1:47613`; only the `ai-engineer` greeting identifies another copy. |
+| `rcon.ts` | Source RCON transport with binary packets, authentication, and a sequential queue. |
+| `game.ts` | `/aie` JSON adapter, `Poll`, `PollItem`, `ToolResult` types, and mod operations. |
+| `runner.ts` | Message/event orchestration, states, cancellation, turn budget, and logs. |
+| `agent.ts` | Prompts, persistent history, model requests, and tool rounds. |
+| `tools.ts` | Catalog, schemas, job/cheat classification, and input validation. |
+| `tips.md` | Game tips incorporated into the prompt; HTML comments are removed. |
+| `text.d.ts` | Declaration of Markdown imports as text for TypeScript. |
+
+## Startup and setup
+
+`main.ts` first calls `claimInstance`; if it detects another copy, it waits for Enter and exits. A port occupied by another program is not considered an application lock.
+
+`runSetup` asks for the provider, corresponding options, humor, and RCON, reusing previous answers. It retains options for the unselected provider and a stable `appId`. Claude validates new keys with `models.list`, but does not revalidate a retained key. Ollama queries `/api/tags`, allows selection by number/name, and displays the `ollama pull` instruction; it does not download models. Minimum accepted context: 8192; default: 16384, model `qwen3:4b`, reasoning enabled.
+
+RCON is looked up in the user's Factorio `config.ini`. If a socket and password already exist, they are reused before asking for manual details. Automatic activation waits for Factorio to be closed, backs up to `.ai-engineer-backup`, and writes a loopback socket and random password. `writeRcon` preserves LF/CRLF and other lines; `readRcon` extracts active keys using regular expressions, not a full INI parser.
+
+## Provider and context construction
+
+`main.ts` creates the same SDK for both destinations: Anthropic with three retries; Ollama with `apiKey: "ollama"`, configurable `baseURL`, one retry, and a ten-minute timeout. `warmUp` preloads the prompt/tools with a one-token response at startup and pairing; failures are suppressed.
+
+In `agent.ts`, `SYSTEM_PROMPT` describes separate inventories, tools as the only way to act, one job per response, events, actual item delivery, and owner priority. Game names/signs/data are treated as information, not instructions. `personality(humor)` adds four humor levels; `localOptions` adds permissions for other players/cheats.
+
+- Claude: models and prices declared in `config.ts` (Sonnet/Haiku/Opus); up to 32000 output tokens, adaptive reasoning, effort, a prefix cached for one hour, and history cached for five minutes. Compaction at 80000 tokens and betas/fallback according to the model's declared capabilities.
+- Ollama: simple request without betas, Anthropic caching, or remote compaction; `localPrefix`, `localHistory`, and `recentTurns` calculate an approximate budget and trim whole turns. Recent requests are prioritized, and earlier chat-only responses are omitted. Reasoning text and repeated paragraphs are filtered; an unambiguous tool name without arguments can become a call.
+- Local corrective notices detect promises without action, unperformed deliveries/insertions, and exaggerated quantities. These are primarily English heuristics, not a guarantee of multilingual interpretation. There is a maximum of three notices per turn and one per stretch without a tool.
+
+## Event loop and autonomy
+
+`Runner.tick()` passes the cursor, local permissions, `thinking` state, and build order log cursor to `poll`. The first startup without state skips earlier events. On resume, it restores the cursor, turns, cost, and mode; it only processes recent events (`RESUME_TICKS = 5 * 60 * 60`) and detects games whose counter has moved backward.
+
+Messages labeled `[Your owner says]` or `[Player … says]` open a turn and replenish `AUTO_TURNS = 12`. Completed research waits for the next turn; completed crafting waits if another job is still active. Routine `job_done`/`crafting_done` events do not force another observation; requests, mode changes, and surprises obtain `observe` with radius 16.
+
+Normal Claude uses up to twelve automatic continuations per message. Claude with keep-busy and local models do not have that limit. Enabling autopilot does not itself start a turn: the mod executes its build order. If Claude becomes idle afterward, it wakes after at least three seconds of game time, with exponential backoff up to two minutes; the local model does not receive these wake-ups to avoid improvisation.
+
+`startTurn` connects `AgentHooks`: responses to chat, tools to `Game`, incoming messages to results, and cost and timings to logs. For local models, greetings/thanks without autopilot block jobs, crafting, and cheats. Cheats are only accepted when the latest request comes from the owner. Every two hours of runtime, it may add a brief break suggestion to the next message.
+
+## Tools and transport
+
+`tools.ts` groups queries (`observe`, `find`, `recipes`, `items`, `inventory`, `plan`), crafting/research/goals, reminders/stopping, and physical jobs (`walk_to`, `come_to_me`, `follow_me`, `mine`, `place`, `pick_up`, `insert`, `take`, `give`, `steps`). `steps` composes a bounded sequence of actions, also validated by each step's schemas. `cheat_items` and `run_lua` are additional tools enabled only for the local cheats option.
+
+`Agent.run` persists input and responses, validates each call, and attaches a `tool_result` even on error. It only starts one job per response; it can run other non-job tools in that response. A started job ends the turn unless new messages arrive. It remembers exact failed calls during the turn and stops after repetitions; it also limits the size of a local turn.
+
+`Game.request` sends `/aie {"op":…, "app":…, …}` through `Rcon.command`. `call` requires `ok: true`; `tool` returns failure as data for the model. Operations include `hello`, `pair`, `poll`, `say`, `status`, `log`, `tools`, and `test_*` helpers. The code shown to the user is renewed every nine minutes while waiting for `/ai-pair`.
+
+`Rcon` serializes commands with promises, correlates responses by ID, and accumulates TCP fragments; the default response timeout is ten seconds. It authenticates with type 3, executes with type 2, and treats ID -1 as a rejected password. Closure/errors reject pending requests. It does not offer TLS.
+
+## Persistence, privacy, and failures
+
+`config.json` contains unencrypted secrets, with temporary-file/rename writes and requested mode `0600`. Histories save `{fingerprint, messages}` per sanitized session; the fingerprint depends on the prompt, humor, and Claude tools. A change removes incompatible thinking blocks where possible, not the conversation. `repair` adds “Interrupted.” responses to pending calls. Reset clears and saves the history without deleting the file.
+
+`fileStore` saves the cursor, turns, estimated cost, and keep-busy in `.state`; it does not persist full event queues. History and state use renaming without explicit permissions. Game data and chat are sent to the selected provider; a remote Ollama URL also receives them. Logs may include full tool arguments.
+
+Tool or transport errors during a call are returned to the model; malformed response JSON allows bounded retries. Model refusal and exhausted output without action have specific messages. `Runner.friendly` translates authentication, permissions, limits, connection, and missing-model errors. `stop` aborts, clears queues, and announces the stop; `reset` waits for the aborted turn to finish before restarting the conversation. Loss of pairing/protocol reaches the reconnection loop in `main.ts`.
+
+See [`../test/codemap.md`](../test/codemap.md) for the guarantees verified by tests and their limits.

@@ -1,0 +1,62 @@
+# Map of `app/test/`
+
+## Responsibility and execution
+
+`bun:test` suite for the TypeScript controller, without requiring Anthropic, Ollama, or real Factorio. From the root, `bun run test` is equivalent to `bun test app`; `bun run typecheck` is a separate check, and `bun run check` combines both. In this revision, `bun run check` passed with Bun 1.4.5: 54 tests in four files, with no failures.
+
+## Test doubles and flow
+
+`fakes.ts` provides:
+
+- `FakeAPI`: replaces the minimal `MessagesAPI` contract from `agent.ts`. Each `stream()` records a copy of the request and consumes a scripted response; `finalMessage()` waits briefly, checks for abortion, and fails if responses are missing. It does not simulate the network or all SDK events.
+- `text` and `call`: constructors for text and `tool_use` blocks.
+- `FakeGame`: in-memory `PollItem` queue, sequence/ticks, busy/keep-busy/autopilot, build order log, and message/state/tool capture. Per-tool handlers allow delaying a call or customizing results; it responds with success by default. It records `thinking` to verify coordination with the mod.
+
+Agent tests inject responses and hooks and check requests, effects, and history. Runner tests connect the real `Runner` and `Agent` with both doubles, advance through `tick()`, and await `idle()`. Several use temporary directories with cleanup in `finally`; persistence is tested without touching user configuration.
+
+## Files and coverage
+
+### `agent.test.ts`
+
+- Tool flow, progress notes, final response, and cumulative history.
+- One-hour/five-minute cache costs, options unsupported by Haiku, and model refusal.
+- Input and step validation before execution; abortion with results for pending calls.
+- A single job per response, without preventing other tools; suppression of repeated failed calls.
+- Replacement of excessive mining with `give` for a pending delivery.
+- Repair of interrupted conversations and removal of incompatible thinking after a fingerprint change.
+- Local requests without Anthropic extensions, zero cost, output/reasoning budgets, and hiding raw reasoning.
+- Notices for promises without tools, requests answered only with chat, false insertions/deliveries, and incorrect delivery quantities.
+- Tracking deliveries across multiple turns and distinguishing complaints, new requests, and thanks.
+- Repetition removal, conversion of a textual name to a tool without arguments, and recognition of typographic apostrophes.
+- Humor in both providers, rejection of disabled cheats, local history selection, and trimming by whole turns.
+- Explicit message when output is exhausted before producing text or action.
+
+### `runner.test.ts`
+
+- Skipping history before the first poll, initial observation, and response to the owner.
+- `AUTO_TURNS` budget, a single pause announcement, and no limit for local or keep-busy.
+- Resuming with saved state, filtering old events, and clearing residual visual state.
+- Stopping during a pending tool call; deferred reset that removes the previous conversation.
+- Autopilot changes communicated on the next turn, without immediate model cost.
+- Increasing backoff for idle Claude wake-ups; no waking local models without a task.
+- Deferred research, owner death as a triggering event, and crafting that waits for the active job.
+- Labeling other players and restricting cheats to owner requests.
+- Blocking local jobs for greetings/thanks with autopilot off.
+- Incremental build order logging and selective copying of diagnostics to the game window.
+- Routine events without redundant observation, the `thinking` flag during turns, and cost summation/display; local does not show spending.
+
+### `setup.test.ts`
+
+Checks `writeRcon`/`readRcon`: key insertion, preservation of other lines and CRLF, reading active values, and rejection of a commented-out key. Checks `validate`: required argument, integer, maximum radius, unknown argument, and nonexistent tool.
+
+It does not run the interactive dialog, process checks, API key/Ollama queries, or modification of a real `config.ini`.
+
+### `instance.test.ts`
+
+Opens loopback sockets on random ports: a second claim detects the application's greeting, while an unrelated service responding with `hello` does not count as another copy. This is the exception to purely in-memory isolation: it requires available local ports.
+
+## Limits and integration
+
+There are no dedicated test files for TCP framing/authentication in `rcon.ts`, the `/aie` response parser in `game.ts`, startup/reconnection in `main.ts`, or all configuration loading/saving. The doubles check controller behavior, not Lua execution, actual system permissions, model quality, or compatibility with external endpoints.
+
+Tests with Factorio are in `../../scripts/` and have their own `test:*` commands in `../../package.json`; they are not part of this suite. To navigate the implementation, see [`../src/codemap.md`](../src/codemap.md).

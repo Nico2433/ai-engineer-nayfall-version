@@ -1,0 +1,55 @@
+{
+  "$schema": "https://unpkg.com/oh-my-opencode-slim@3.0.7/oh-my-opencode-slim.schema.json",
+  "presets": {
+    "claude-max": {
+      "orchestrator": {
+        "model": "claude-agent/sonnet"
+      },
+      "explorer": {
+        "model": "openai/gpt-6-luna",
+        "variant": "low"
+      },
+      "fixer": {
+        "model": "claude-agent/sonnet"
+      },
+      "designer": {
+        "model": "claude-agent/sonnet"
+      },
+      "oracle": {
+        "model": "claude-agent/opus"
+      },
+      "skeptic": {
+        "model": "openai/gpt-6.2-sol"
+      },
+      "documenter": {
+        "model": "claude-agent/sonnet"
+      },
+      "validator": {
+        "model": "openai/gpt-6-luna",
+        "variant": "low"
+      },
+      "paladin": {
+        "model": "claude-agent/sonnet"
+      }
+    }
+  },
+  "acpAgents": {
+    "claude-review": {
+      "command": "claude-agent-acp",
+      "description": "Ask Claude Code for a second opinion on code changes without editing files.",
+      "permissionMode": "ask",
+      "timeoutMs": 300000
+    }
+  },
+  "agents": {
+    "fixer": {
+      "skills_add": [
+        "api-designer",
+        "typescript-pro",
+        "javascript-pro",
+        "websocket-engineer",
+        "factorio-modding"
+      ]
+    }
+  }
+}

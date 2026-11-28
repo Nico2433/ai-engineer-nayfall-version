@@ -1,0 +1,242 @@
+# Mod Lua code map
+
+## Responsibility and architecture
+
+This folder implements the engineer controlled by the external application: a real Factorio character, without an associated player, owned by a player. It walks, mines, crafts, builds, and transfers items through the game's APIs. Its inventories are **not** shared with machines or its owner. Except for explicitly enabled cheat tools, resources and production come from the world.
+
+The entry point is `../control.lua`; the transport is RCON, not HTTP. The application decides which tools to invoke and presents the model's responses; the mod stores and executes jobs and automation. Three concepts should be distinguished:
+
+| Concept | Responsibility | Changes the world |
+|---|---|---|
+| `plan` | Calculates research, supplies, and machines from real recipes and technologies. | No: returns advice. |
+| `goal` | Records a persistent goal, its tasks, and its production check. | Yes, subsequently through `cells` and `autopilot`. |
+| Job (`job`) | A physical operation, possibly composite and long-running. | Yes, advancing each tick. |
+
+There is only one active job per engineer. Handcrafting also uses the character's crafting queue. Starting another job replaces the previous one; a tool call does not necessarily mean the operation has already finished. Manual jobs finish with events; internal autopilot jobs return to their own scheduler.
+
+## Module inventory
+
+| File | Role and entry points |
+|---|---|
+| `bridge.lua` | Application/mod protocol, pairing, messages, permissions, and options. `handle`, `player_says`, `push_message`, `pair`, `clear`, `set_keep_busy`. Dispatches RCON operations to `tools`. |
+| `tools.lua` | Public tool catalog. `names()` lists names and `run(owner,name,args)` checks that the engineer exists, blocks interference with orders, and dispatches the handler. |
+| `engineer.lua` | Lifecycle: `get`, `require`, `spawn`, `spawn_at`, `respawn`, `halt`; private labels, starting equipment, defense, and care. |
+| `jobs.lua` | Job state machine: `start`, `cancel`, `resume`, `describe`, `tick`, `path_finished`. Resolves mineable sources and generates subjobs to gather, smelt, and deliver materials. |
+| `autopilot.lua` | Autonomous coordinator and starter-base construction. Inspects what has actually been built, maintains fuel, chooses jobs, plans power and mining lines, expands smelting, and services goals. `tick`, `finished`, `reset`, `active`, `describe`, `log`. |
+| `plan.lua` | Informational recipe and technology-progression planner. `run`, `context`, `trigger_text`; shares recipe/machine selection logic with the goal system. |
+| `goals.lua` | AND/OR planner, persistent registry, and goal evaluation. `resolve`, `game_graph`, `fixture_graph`, `add`, `add_mall`, `evaluate`, `block`, `runnable`, `next_autonomous`, `describe`, `summary`. |
+| `cells.lua` | Goal executor: machine columns, supply, power, research, bus connection, and relocation of previous installations. `decide`, `holding`, `move_to_bus`, `keep_researching`. Receives helpers from `autopilot` as table `h`. |
+| `bus.lua` | Generates main-bus pieces and spatial reservations: `geometry`, `base`, `slot`, `power`, `riser`, `labs`, `corridor`, `area`. Does not execute jobs itself. |
+| `frame.lua` | Local coordinates for rotated or mirrored layouts: `make`, `vec`, `unvec`, `at`, `dir`, `box`. |
+| `power.lua` | Water search and steam geometry: `nearest_water`, `shore_next_to`, `spot`, `plant`, `grown`, `growth_area`, `growth_dir`. |
+| `pollution.lua` | Measures the cloud and its proximity to nests or the known boundary. `status`, `threatened`, `limited`, `scout`, `manage`, `release`, `summary`; pauses and resumes owned drills. |
+| `stash.lua` | Surplus storage when space runs out. `chests` and `decide`; creates chests near home and outside reserved areas. |
+| `triggers.lua` | Credits crafting by the playerless character toward technologies unlocked by crafting. `update` compares the queue; `reset` prevents cancellations from counting as production. |
+| `gui.lua` | Private owner panel, conversation, notes, input, status, autopilot switch, and size. `open`, `refresh`, `toggle`, `log`, `note`, `status`, `take_input`, `tick`, `clear`. |
+| `director.lua` | Tracking camera and timelapse captures. `cam_command`, `timelapse_command`, `tick`, `player_left`. Independent of the planner. |
+| `util.lua` | Distances, rounded positions, directions, inventories, recipe-category compatibility, nest safety, placement, drill output targets, name suggestions, errors, and events. |
+
+### Entry point, persistence, and clock
+
+`control.lua` initializes `storage` both when creating a game and when changing configuration. Its main tables are:
+
+| State | Contents |
+|---|---|
+| `apps`, `pairing` | Application → owner index; code → application and creation tick. |
+| `engineers[owner]` | Record `rec`: entity, owner, name, job, crafting, owned buildings, automatic state, reminder, and pending orders, among others. |
+| `events`, `seq` | Event queue with a global sequence; each event carries an owner, type, data, and tick. |
+| `path_requests` | Mapping of asynchronous path requests. |
+| `keep_busy`, `options`, `ai_turn` | Autonomous activation, `cheats`/`everyone` permissions, and the application's latest turn signal. |
+| `goals[owner]` | Goal registry with a counter and stable identifiers. Created on demand. |
+| `chat_log`, `status` | Interface conversation and status. |
+| `cams`, `timelapses`, `session` | Recording and camera; game-session identifier used by the application. |
+
+Production layouts, reservations, retries, and progress are retained in the engineer's state, especially `rec.auto`; owned entities are tracked in `rec.built`. Progress is not reconstructed by assuming a job succeeded: the world is inspected again.
+
+* Every tick: `jobs.tick`, `gui.tick`, `director.tick`.
+* Every 30 ticks: `autopilot.tick` (half a second at 60 ticks/s).
+* Every 120 ticks: respawn check for dead engineers with a connected owner.
+* Path completion arrives through `on_script_path_request_finished`.
+* Deaths record attacks, emit notifications, and retain the surface of death. Completed research and the owner's death also generate events.
+
+## RCON interface and player actions
+
+The application sends `/aie <json>`. The command rejects calls with `player_index`; it parses JSON and responds through `rcon.print` with JSON. `bridge.handle` protects dispatch with `pcall`: response `{ok=true,...}` or `{ok=false,error=...}`. Domain errors are raised with `util.fail`.
+
+| Operation `op` | Arguments besides `app` | Result / effect |
+|---|---|---|
+| `hello` | None. | Mod version, session, tick, pairing, and connected owner. |
+| `pair` | `code`: six digits. | Registers a pairing request; the player confirms with `/ai-pair`. Expires after ten minutes of game time. |
+| `poll` | `after`, `thinking`, `cheats`, `everyone`, `build_after`. | Owned events after `after`, sequence and engineer, crafting, and autopilot state; log lines after `build_after`. Updates permissions from the supplied booleans: these are not cumulative options. |
+| `tool` | `name`, `args`. | Executes a tool; wraps its return value in `result`. Requires pairing. |
+| `tools` | None. | Sorted tool names. |
+| `say` | `text`, `progress`. | Engineer message in the panel; responses not marked as progress also go to chat. |
+| `log` | `text`. | Terminal note in the interface. |
+| `status` | `text`. | Updates the status displayed by the panel. |
+| `test_spawn` | Optional `position`. | Creates an engineer with owner `0`, without a player. Only on a server that no player has ever joined. |
+| `test_message` | `text`. | Simulates a message from owner `0`; requires test pairing and no players. |
+| `test_keep_busy` | `on`. | Changes test autonomous mode with the same restrictions. |
+| `test_plan` | `fixture`, `item`, `rate` (default 60), `recipe`, `supplied`. | Resolves a synthetic recipe/technology graph; only without players. Builds nothing. |
+
+Pairing maintains a single application per owner and creates the engineer if missing. Messages and events share a sequence; `poll` filters by owner. `everyone` allows messages to be directed to the nearest available engineer on the same surface and enables certain recipients other than the owner. It does not mean all players are owners.
+
+Local actions:
+
+* `/ai` without text opens/closes the panel; with text it goes through `bridge.player_says`. Messages are limited to 2000 characters.
+* `/ai-pair <code>` confirms pairing.
+* `stop` and recognized variants for stopping following are processed locally; `stop` also pauses goals. Do not confuse this flow with the `stop` tool, which cancels a job/order but does not cancel all goals.
+* `clear` starts a new conversation and stops the engineer; it does not reset the game or delete the factory.
+* The autopilot checkbox updates `keep_busy` and reinitializes the relevant parts of the planner.
+* `/ai-cam [zoom]` toggles tracking or adjusts zoom. Parks the player's body in a protected state and uses spectator mode; restores the body on exit.
+* `/ai-timelapse [follow|wide|both] [seconds] [wide-view zoom]` starts captures; with no arguments while recording, or with `stop`, stops them. Defaults: 3 s, 1920×1080, JPEG quality 90; tracking centered on the engineer and a fixed wide view where the owner started. Does not require enabling the camera.
+
+## Complete tool catalog
+
+Item, recipe, and technology names are Factorio's internal identifiers, not their translations. In this table, “optional” does not imply that the Lua handler performs exhaustive validation: the application also validates types against its schemas. Coordinates refer to the engineer's surface. Build direction: `0` north, `1` east, `2` south, `3` west.
+
+### Queries and immediate actions
+
+| Tool | Arguments | Effects, return value, and limits |
+|---|---|---|
+| `observe` | Optional `radius` (24). | State, inventory, weapons, job, queue, goals, and automatic progress; resources, nature, buildings, threats, water, and pollution. Radius restricted to 8–64; up to 30 detailed buildings. Also summarizes building types and available products within 256 tiles, with up to five positions per available product. |
+| `find` | `name`; optional `limit` (3). | Searches for resources, entities, or sources of an item; accepts mining aliases. Up to 10 results **per entity type**, radius 512 over explored/generated terrain. `name="water"` searches tiles and returns shoreline and possible power positions/directions. |
+| `recipes` | `item`. | Up to five recipes producing the item: ingredients, time, amount, unlock, handcrafting, and number craftable now. |
+| `items` | Optional `group` or `search`. | Without arguments lists groups; by group lists subgroups/items; searches words and aliases across name, type, and groups. Maximum 150 items; `group` takes precedence over `search`. Omits hidden items and blueprint parameters. |
+| `inventory` | None. | Inventory, free/total slots, weapons, and crafting queue size. |
+| `craft` | `recipe`; optional `count` (1). | Queues up to the craftable amount; does not smelt or allow non-handcrafting categories. Checks research, warns about missing ingredients and products already available in machines. `count` counts recipe executions, not necessarily final items. |
+| `research` | Optional `technology`. | Without a technology queries; with one starts/adds research for the force. Requires prerequisites and rejects action-based technologies. Returns percentage progress, up to 15 laboratory options, action-based unlocks, and laboratory diagnostics. |
+| `plan` | Optional `goal`, `per_minute` (10/min). | Informational plan: next action, technology path, required science, and machines/supplies. `goal` can specify a technology or item; without it follows science and silo progression. Does not queue research or jobs. |
+| `goal` | `action`, `item`, `per_minute`, `recipe`, `id`. | See the goal lifecycle. Default action: `add` if `item` is present, otherwise `status`. Default normal rate: 15/min; if supplied, normalized to an integer ≥1. |
+| `stop` | Optional `crafting`. | Cancels the active job, preparatory construction for an order, and a suspended order. With `crafting=true` also cancels the crafting queue, without counting cancellations as production. Returns what it stopped. |
+| `remind_me` | Optional `seconds`, `note`. | One pending reminder per engineer; replaces the previous one. Default 60 s, limited to 10–600; note up to 200 characters. Later emits `reminder`. |
+| `cheat_items` | `item`; optional `count` (1). | Only with `cheats` enabled by `poll`. Inserts items, minimum integer 1; reports the actual amount and fails if none fit. |
+| `run_lua` | `code`. | Only with `cheats`. Executes Lua with access to game globals, `engineer`, `owner`, and captured `print`. The environment separates global assignments; **it is not a game-permission sandbox**. Up to 20 prints of 500 characters, return value serialized to depth 4 and truncated to 2000 characters. |
+
+### Asynchronous jobs
+
+| Tool | Arguments | Job and behavior |
+|---|---|---|
+| `walk_to` | `x`, `y`. | `walk`: walks to the destination, checking nest safety. |
+| `follow_me` | None. | `follow`: continuously follows the owner; does not finish merely by arriving once. |
+| `come_to_me` | Optional `player`. | `come`: approaches the owner or an allowed player and finishes; updates the destination if they move. |
+| `mine` | `name`; optional `count` (10). | `mine`: resolves the desired entity or item; accepts `tree/trees` and `rock/rocks`. Counts what is obtained, searches for other sources if depleted, and avoids hazards. Does not allow requesting more than 10 manually mined units of an item from a resource deposit; trees/rocks requested by name are different. |
+| `place` | `item`, `x`, `y`; optional `direction`, `recipe`, `belt_type`. | `place`: approaches, clears trees/rocks/loose items, moves the character aside, and places. Can craft the piece and gather supported materials if missing. Snaps to the prototype's grid. `recipe` is only for an assembling machine and must be unlocked; `belt_type` allows underground endpoints. Rejects drills that mix resources and diagnoses input/output. |
+| `pick_up` | `x`, `y`. | `pickup`: picks up/mines an entity near that position; needs space and may fail or time out. It is not instant transport or relocation of buildings while preserving their state. |
+| `insert` | `x`, `y`, `item`; optional `count`. | `insert`: inserts items into a building; with an amount, can gather/craft what is missing or prepare drills. Works in batches of up to 200. Without an amount uses available stock. Burner drills only accept coal as fuel through this flow. |
+| `take` | `x`, `y`; optional `item`, `count`. | `take`: extracts from building inventories; without a filter takes available contents. With an item, can collect from belts near the destination. Respects capacity and returns the actual amount. |
+| `give` | `item`; optional `count`, `player`. | `give`: gathers stock, waits for production, crafts/smelts or sets up mining, and approaches the recipient to deliver. Defaults to the owner; `owner`, `me`, `you`, and equivalent aliases are normalized. Other players require the corresponding permission. |
+| `steps` | `steps`: list of 1–20 tables. | Sequence with `action` and its tool's arguments. Only `walk_to`, `mine`, `place`, `pick_up`, `insert`, `take`, `give`. Each step starts after the previous one and sees the updated inventory; a single final notification or first error, with step context. |
+
+`jobs` also has internal `collect` and `craft` operations, used when producing orders; these are not additional public tools or actions accepted in `steps`.
+
+While `rec.starter` or `rec.held_order` exists, `craft`, movement, mining, placement, pickup, transfers, and sequences are rejected: the order is preparing or resupplying itself. Queries remain possible; to change the assignment, it must be stopped first.
+
+## Execution flows
+
+### Jobs, navigation, and item orders
+
+1. `bridge.tool` → `tools.run` → `jobs.start`. The job stores its type, normalized arguments, and description in `rec.job`.
+2. Approaches request an asynchronous path; `path_finished` delivers its waypoints and `tick` updates movement, mining, or transfers.
+3. A `give`/`insert` order first searches inventory and nearby supply: furnace/assembling-machine outputs and chests, including buildings fed by drills.
+4. If material is missing, it expands handcrafting, smelting, and collection into internal operations. Manual smelting uses batches of 50 ore units; the furnace is not assumed to take ore from the character.
+5. If it exceeds the manual allowance and mining capacity is missing, `wait_for_drills` retains the order in `rec.starter`. `autopilot.starter` gathers and builds what is needed even with autopilot disabled. It then restarts the order with `drills_ready`.
+6. Large orders, above 50 missing units in the supported ore/plate cases, seek at least three drill-furnace or drill-chest pairs; small ones can use one per resource. Large-scale startup includes coal supply.
+7. During a long delivery/insertion, every 300 ticks the job may be set aside in `rec.held_order`, a fuel trip made, and the job resumed. `jobs.resume` restarts walking and adjusts clocks so the trip is not attributed to a stall.
+8. On completion, movement/mining stops and `job_done` or `job_failed` is emitted. A job with `auto` metadata calls `autopilot.finished` instead of waking the model.
+
+Relevant limits: movement stall after 120 ticks, two path retries; mining without progress for 90 ticks switches targets. The global option `ai-engineer-teleport-when-stuck` allows teleport rescue; it is not normal movement. Steps have a three-minute limit; waiting for production has its own 30-minute limit, and building pickups, ten seconds. Supply is normally searched within radius 100.
+
+Results can be partial because of insufficient space, depleted sources, or a full destination: read the amount and note, rather than always presenting the requested amount as delivered.
+
+### Informational planning (`plan.lua`)
+
+Builds an index from products to recipes, excluding hidden recipes, recycling, parameters, and barrel filling/emptying; avoids recipes that consume their own product. Prefers known recipes, then matching names and main product. Chooses machines the force can build and considers speeds/categories, avoiding circular startup dependencies when an alternative exists.
+
+Resolves the target technology and its prerequisites, sums science along the path, and expands ingredients into per-minute rates. Presents raw materials, machines, and a contextual next action: action-based unlock, unbuilt laboratory, already active research, or technology to start. Limits depth to 15 and technology output to 25 entries. These are capacity estimates: they do not guarantee physical placement, power supply, or automatic execution.
+
+### Persistent goals (`goals.lua` + `cells.lua`)
+
+`goal add` requires `item` (a valid item or fluid, or `mall`) and accepts `recipe` to pin the product's recipe. An equivalent request reuses the existing goal instead of duplicating it. `status` without `id` lists goals; with `id` returns details. `pause`, `resume`, `cancel` require `id` and compatible states. Changing state stops the automatic job associated with that goal, if any; **it does not dismantle machines**.
+
+The planner uses AND/OR search: a product can have several recipes; each recipe requires all its ingredients, research, a machine, and a compatible surface. Compares alternatives by blockers, research, name match, and size; maximum depth 12. The real graph and synthetic test graph use the same resolver.
+
+Each goal has stable tasks:
+
+| Task | Condition checked in the world |
+|---|---|
+| `RESEARCH` | Technology completed. |
+| `POWER` | Power source/network available. |
+| `SUPPLY` | Supply of the required resource. |
+| `BUILD` | Enough machines for the recipe, with working power/fuel. |
+| `VERIFY` | Measured actual production, not merely the existence of buildings. |
+
+Main goal states: `ACTIVE`, `COMPLETE`, `BLOCKED`, `PAUSED`, `CANCELLED`; tasks add states such as `AVAILABLE` and `VERIFYING`. Evaluations are spaced 120 ticks apart. Verifying a rate observes one minute of production and requires at least 80% of the requested rate. Rebuilt-machine counters accumulate to avoid artificial regressions. The mall is verified by production of its products, not by a single global rate.
+
+The cell executor supports assembling machines without fluids and suitable single-ingredient furnaces. Consequently, a product/fluid recognized by the planner may be **blocked from construction**: recognizing recipes does not mean an executor exists for oil, fluids, or every mechanic from other mods. Blockers explain insufficient research, surface compatibility, machines, placement, or execution support.
+
+A column places machines four tiles apart, poles, insertions between neighbors, and output to a chest. Reorders recipes to maximize direct connections and can dedicate a side belt to a shared component. Reserves two growth cells. Replenishes ingredients in batches of 30 crafts when below ten; carries by hand what does not arrive through inserters/belts. Mall chests are limited to two stacks.
+
+`PLAYER` goals are serviced with autopilot **on or off**; `AUTONOMOUS` only when it is on. `COMPLETE` continues to receive supplies and repairs: it does not mean the line is abandoned. Repeated job failures can block a goal; certain autonomous execution blockers are retried every five minutes, up to three times. Re-enabling autonomous mode allows blocked goals to be reconsidered.
+
+### Autopilot and starter base
+
+Before choosing another job, it inspects owned buildings and their actual roles: mining pairs, coal loops, furnaces, chests, power, laboratory, science, and belts. In old saves it can adopt buildings without a known builder, but only when there is one engineer, to avoid ambiguous ownership.
+
+General priority of `decide`:
+
+1. Maintenance; with autonomy, also defense, exploration, and repair.
+2. Free inventory space through storage, if appropriate.
+3. Migrate previous columns to the bus when available.
+4. Owner goals.
+5. Drill preparation for a pending order.
+6. With autonomy: starter base, power, laboratory, research, and science.
+7. After startup: boiler feeding, power expansion, mining/smelting lines, electrical upgrades, demand-driven expansion, radar, more science, and new goals.
+
+Startup uses drill-furnace pairs for iron/copper, drills feeding chests for stone, and coal loops. Then it assembles a pump, pipes, boiler, engine, poles, and laboratory; researches automation, logistics, and electric drills, builds red science, and connects coal to boilers by belt. Maintains existing installations while building replacements; then picks up old installations.
+
+Automatic jobs must not compete with a model response: `poll` with events or `thinking=true` and messages mark `ai_turn`; three seconds of silence are required before choosing a new job. It also does not start another while there is a job, crafting, or an active pause. This wait does not suspend all monitoring: pollution, incremental planning, and maintenance checks can continue.
+
+Expensive planning of fields, smelting, and routes is divided into persistent steps (`lines_work`, `lines_step`), rather than completed entirely in one tick. The belt router penalizes turns, reserves areas, and can use underground belts if researched. It only considers removing owned buildings explicitly marked removable; it tries to preserve power supply when changing poles.
+
+Initial line configuration: four iron drills/six furnaces, two copper drills/three furnaces, and one coal drill. Expansion measures usage and saturation: extends smelting columns and fields according to demand and ore availability; does not expand indiscriminately. Electrical load guides upgrades: new-drill limit around 60%, power growth from 75%. Boilers use two engines, and space is left for later rows.
+
+### Bus, power, and geometric reservations
+
+`frame` represents the transformation with matrix `{a,b,c,d}`: world displacement `(a*x+b*y,c*x+d*y)`. The inverse is the transpose for rotations/reflections. This allows the eight bus orientations, with subfactories on either side; public directions remain 0–3.
+
+In the bus's local frame, rows 5 and 7 carry plates and row 6 coal. It has eight slots of 13 tiles and reserves a depth of 28 for subfactories. Splitters draw from both plate belts; a column's feeder carries one plate type per lane. Assembling machines and inserters only take ingredients for their recipe.
+
+`bus.geometry` derives the frame from smelting and supports legacy geometry from saves. `base` extends sources and creates chest takeoffs; `slot` adds an extension and branches without duplicating splitters from earlier slots; `power` links poles. `corridor` reservations prevent poles from obstructing belts, underground belts, and branches.
+
+Science travels up through `riser`, crosses under the bus, and side-loads onto its belt, one pack type per lane. There are three laboratories on the other side. Previous hand-fed columns can be dismantled and rebuilt on the bus; old red science is not removed until the new setup supplies the laboratories.
+
+`power` searches for water in rings out to 512 and distinguishes water tiles, walkable shoreline, and pump orientation. `plant` tries to move the boiler inland using up to 14 pipes and reserve growth space; if it cannot find that arrangement, it uses a closer one that fits. An additional 24-tile strip is kept clear. Trees and rocks usually count as clearable; water, ore, and buildings are not free space for plant reservations.
+
+### Pollution, defense, and survival
+
+`pollution` measures actual pollution in 32-tile chunks, not a predictive simulation. Considers values above 1 polluted; observes nests within 640 tiles of home and updates every 30 seconds. Maintains a base buffer of two chunks, enlarged on sparsely wooded terrain and before turrets are available. Prepares defenses two chunks before the threshold.
+
+When pollution gets too close, it restricts polluting buildings and disables drills through `disabled_by_script`; keeps at least two iron drills and one copper drill. Prioritizes stopping stone and surplus coal. Waits two minutes before further pauses if the danger does not worsen; resuming requires five minutes of safety margin and restores one machine every three minutes. When autonomy is turned off, `release` releases paused drills. Explicit owner goals are not subject to the same autonomous-expansion veto.
+
+Without known nests, it checks whether the cloud is approaching the revealed boundary and requests exploration; on a server without a charted map, it uses generated terrain as a reference. Radar and the engineer's charting expand knowledge.
+
+Recorded enemy attacks near the base guide turret placement; turrets are also prepared because of pollution. Ammunition is maintained and its research can be brought forward. Navigation/mining avoids nests and worms within 40 tiles; mining is interrupted by nearby hostile units (24). The character defends itself against mobile units with weapons; it does not try to assault nests with a pistol.
+
+`engineer` provides a burner drill, a stone furnace, and wood once; starting armament is a pistol and two magazines if a weapon is missing. Its care includes light armor, collecting up to two fish, and healing when appropriate. On death, inventory remains in the corpse; it respawns at the force's starting point on the surface where it died, never next to an endangered owner.
+
+### Storage, interface, and observability
+
+`stash` acts when fewer than six slots are free. Stores ore and obsolete/surplus machinery; keeps reference amounts of 100 stone, 100 wood, and 200 coal. Chests are owned, placed outside reserved areas, and have no neighboring inserters that would empty their contents. Automatic acquisition checks storage and mall chests before crafting or mining again.
+
+The interface retains up to 100 entries; application notes are shortened to 300 characters. There are four panel sizes and log-tail tracking, temporarily suspended on mouse hover. The indicator distinguishes activity, thinking, idle, and alarm. It is not the plan's source of truth: that resides in `storage` and the world.
+
+Important integration events: `paired`, owner messages, `job_done`, `job_failed`, `reminder`, `goal_done`/goal blockers, `engineer_died`, `engineer_respawned`, `research_finished`, `owner_died`. The application decides which ones open a turn; a research event can be presented on the next turn without waking it by itself. The automatic log retains the last 20 lines and allows incremental reading.
+
+## Change guide
+
+* New tool: register a handler in `tools.lua`; coordinate the external application's schema and arguments. If physical and long-running, implement a type in `jobs.lua`, rather than blocking inside the handler.
+* New automation capability: distinguish recipe resolution (`goals`/`plan`) from physical execution (`cells`/`autopilot`). Adding recognition alone to the planner does not enable construction.
+* Layout change: preserve frames, reserved areas, and compatibility with saved layouts; review `frame`, `bus`, `cells`, `power`, and the geometry sections of `autopilot` together.
+* Crafting queue modification: call `triggers.update` before and after; when canceling, reset the snapshot.
+* New persistent state: initialize compatibly with existing saves; old records may lack fields added later.
+* The category API accounts for differences between Factorio 2.0 and 2.1 through `util.category`; avoid direct access that ignores this compatibility.

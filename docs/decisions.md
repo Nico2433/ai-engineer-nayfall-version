@@ -1,0 +1,25 @@
+# Decisions
+
+Newest first. Each entry says what was decided, why, and what would make us revisit it.
+
+## 2026-11-28: Keep the helper in TypeScript (Bun)
+
+**Decision.** The minimal relay stays in TypeScript on Bun. No Rust rewrite.
+
+**Why.** Rust has every building block (`rcon`, `reqwest`, `serde`, `ollama-rs`), but no official Anthropic SDK. The community crates (`clust`, `anthropic-sdk`, `misanthropy`) are pre-1.0, and hand-written API types would have to be kept current by us. The official `@anthropic-ai/sdk` tracks prompt caching, compaction, betas and new models for free, and cost per response is the main thing that decides whether players keep the mod running. The existing helper also has 54 passing unit tests.
+
+**Cost accepted.** A Bun-compiled binary is roughly 60-100 MB and idles at roughly 40-60 MB of RAM, against roughly 5 MB for each in Rust. This does not affect game FPS or UPS: the relay is a separate process and the game only sees RCON traffic.
+
+**Revisit if** Anthropic ships an official Rust SDK, or binary size becomes a real distribution problem.
+
+## 2026-11-28: The mod owns the logic; the helper becomes a minimal relay
+
+**Decision.** Move everything that does not need network or disk access into the mod. Keep only RCON, model requests, and local persistence in the helper. See [minimal-relay.md](minimal-relay.md).
+
+**Why.** Factorio's Lua sandbox has no HTTP or sockets (`helpers.send_udp` exists but needs the `--enable-lua-udp` launch flag and still requires an outside process to reach a model). An external process is unavoidable, so the goal is to make it as small and as dumb as possible: one place for game logic, one tool catalog, fewer version mismatches.
+
+**Rejected alternative.** A mod with no model at all (deterministic command parser plus the existing autopilot). One install and no cost, but it loses free-form natural language.
+
+## 2026-11-28: Documentation lives in this repository
+
+Project docs go in `docs/` and the codemaps, in English. No external vault.

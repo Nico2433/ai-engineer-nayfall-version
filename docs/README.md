@@ -1,0 +1,12 @@
+# Project docs
+
+Working documentation for this fork of AI Engineer. The current architecture is described in the codemaps, starting at [`../codemap.md`](../codemap.md); these pages cover where the project is going.
+
+| Page | What it covers |
+|---|---|
+| [decisions.md](decisions.md) | Decisions already made and why, so they are not reopened by accident. |
+| [minimal-relay.md](minimal-relay.md) | Target design: the mod owns the logic, the helper becomes a thin relay. Migration steps. |
+| [performance.md](performance.md) | Rules for keeping Lua work from costing UPS once more logic lives in the mod. |
+| [roadmap.md](roadmap.md) | New tools, improvements and optimizations, with their status. |
+
+Update the page that a change touches in the same commit as the change.

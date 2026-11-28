@@ -1,0 +1,18 @@
+# Performance in the mod
+
+The relay's language does not affect the game. Lua in the mod does: every line runs inside a game tick, on every machine in a multiplayer session. Moving logic from the helper into the mod makes these rules matter more.
+
+## Rules
+
+- **Budget work per tick.** Spread long work over ticks with a queue in `storage` and `script.on_nth_tick`, processing a fixed number of items per call. The existing pattern: `jobs.tick` every tick, `autopilot.tick` every 30.
+- **No wide scans on hot paths.** `surface.find_entities_filtered` over a large area belongs in a one-off job step, not in a per-tick handler. Cache results in `storage` and update them from build/mine/death events.
+- **Filter events.** Pass event filters to `script.on_event` (as `on_entity_died` already does) instead of filtering in Lua.
+- **Cheap polls.** `poll` runs every 500 ms of wall time over RCON. It must read prepared data, not compute it. Format event text when the event is emitted, not when it is polled.
+- **Stable strings for the model.** Prompt and tool schemas returned on `hello` should be built once (on init/config change) and reused, both for speed and so the provider's prompt cache hits.
+- **Deterministic.** No `math.random` outside `game.create_random_generator`, no iteration order assumptions over `pairs` that affect game state, no state outside `storage`. Desyncs are worse than slowness.
+
+## Measuring
+
+- In game: `F4` → `show-time-usage` shows per-mod script time each tick.
+- `/measured-command <lua>` times a single command.
+- Compare UPS on the same save before and after a change; record the numbers in the pull request.
