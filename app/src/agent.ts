@@ -347,7 +347,7 @@ export class Agent {
 
   constructor(
     private readonly api: MessagesAPI,
-    private readonly config: Pick<Config, "model" | "effort" | "provider" | "local" | "humor">,
+    private readonly config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">,
     directory: string,
     session: string,
     /** The mod's tools, as it described them when the app connected. */
@@ -573,9 +573,17 @@ export class Agent {
     }
   }
 
-  /** The local model, when the owner chose one instead of Claude. */
+  /**
+   * The model sent plain requests (no Anthropic extensions), when the owner chose one instead of Claude: a local
+   * one, or one behind an OpenAI-compatible API.
+   */
   get local(): LocalModel | undefined {
-    return this.config.provider === "local" ? this.config.local : undefined;
+    return this.config.provider === "local" ? this.config.local : this.config.provider === "openai" ? this.config.openai : undefined;
+  }
+
+  /** Every response costs the owner money: Claude, or an OpenAI-compatible API with a key. */
+  get paid(): boolean {
+    return this.config.provider === "openai" ? Boolean(this.config.openai?.apiKey) : this.config.provider !== "local";
   }
 
   private request() {

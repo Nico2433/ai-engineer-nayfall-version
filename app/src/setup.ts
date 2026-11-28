@@ -9,11 +9,13 @@ import {
   HUMOR_LABELS,
   LOCAL_DEFAULTS,
   MODELS,
+  OPENAI_DEFAULTS,
   saveConfig,
   type Config,
   type Humor,
   type LocalModel,
   type ModelKey,
+  type OpenAIModel,
 } from "./config";
 
 const ask = (question: string, fallback = "") => (prompt(question) ?? "").trim() || fallback;
@@ -134,8 +136,10 @@ function askProvider(previous: Config | null): NonNullable<Config["provider"]> {
   console.log("\nWho should play your engineer?");
   console.log("  1. Claude, through your Anthropic API key (recommended)");
   console.log("  2. A local model on this computer, through Ollama or llama.cpp's llama-server (free, much less capable)");
-  const fallback = previous?.provider === "local" ? "2" : "1";
-  return ask(`Choose 1-2 [${fallback}]: `, fallback) === "2" ? "local" : "anthropic";
+  console.log("  3. Any OpenAI-compatible API (OpenAI, OpenRouter, llama.cpp, vLLM, LM Studio...)");
+  const fallback = previous?.provider === "local" ? "2" : previous?.provider === "openai" ? "3" : "1";
+  const choice = ask(`Choose 1-3 [${fallback}]: `, fallback);
+  return choice === "2" ? "local" : choice === "3" ? "openai" : "anthropic";
 }
 
 async function askLocal(previous: LocalModel | undefined): Promise<LocalModel> {
@@ -193,6 +197,39 @@ async function askLocal(previous: LocalModel | undefined): Promise<LocalModel> {
   return { url, model, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think, cheats };
 }
 
+async function askOpenAI(previous: OpenAIModel | undefined): Promise<OpenAIModel> {
+  const start = previous ?? OPENAI_DEFAULTS;
+  explain(
+    !previous,
+    "\nAny server with OpenAI's Chat Completions API and tool calls: OpenAI, OpenRouter, or your own",
+    "(llama.cpp's llama-server with --jinja, vLLM, LM Studio). Its address includes /v1.",
+    "With an API key, every response is billed to that key, and automatic turns are limited like with Claude.",
+  );
+  console.log("");
+  const url = ask(`API address [${start.url}]: `, start.url).replace(/\/+$/, "");
+  const typed = ask(start.apiKey ? `API key [keep ...${start.apiKey.slice(-4)}, or - for none]: ` : "API key (Enter for none): ", start.apiKey ?? "");
+  const apiKey = typed === "-" ? undefined : typed || undefined;
+  let offered: string[] = [];
+  try {
+    const response = await fetch(`${url}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} });
+    offered = (((await response.json()) as { data?: { id: string }[] }).data ?? []).map((m) => m.id).sort();
+  } catch {
+    console.log(`Couldn't list the models at ${url}; type the model's name.`);
+  }
+  if (offered.length && offered.length <= 40) offered.forEach((name, i) => console.log(`  ${i + 1}. ${name}`));
+  else if (offered.length) console.log(`${offered.length} models available; type the name of one.`);
+  const answer = ask(`Model (number or name) [${start.model}]: `, start.model);
+  const model = offered[Number(answer) - 1] ?? answer;
+  const context = Number(ask(`Context length the model gets, in tokens [${start.context}]: `, String(start.context)));
+  explain(
+    previous?.cheats === undefined,
+    "\nCheats let the engineer spawn items and run any Lua in your game, only on your own requests, and only",
+    "when the map setting \"Allow cheats\" is on too.",
+  );
+  const cheats = yesNo("Offer cheats to the model?", start.cheats);
+  return { url, model, apiKey, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think: start.think, cheats };
+}
+
 function askHumor(previous: Humor | undefined): Humor {
   const start = previous ?? DEFAULT_HUMOR;
   console.log("\nHow much of a sense of humor should your engineer have?");
@@ -245,7 +282,8 @@ export async function runSetup(previous: Config | null): Promise<Config> {
   const config: Config = {
     provider,
     // Settings for the option not chosen are kept, so switching back doesn't ask again.
-    local: claude ? previous?.local : await askLocal(previous?.local),
+    local: provider === "local" ? await askLocal(previous?.local) : previous?.local,
+    openai: provider === "openai" ? await askOpenAI(previous?.openai) : previous?.openai,
     apiKey: claude ? await askApiKey(previous?.apiKey || undefined) : (previous?.apiKey ?? ""),
     model: claude ? askModel(previous?.model) : (previous?.model ?? DEFAULT_MODEL),
     effort: claude ? askEffort(previous?.effort) : (previous?.effort ?? "medium"),

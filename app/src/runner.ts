@@ -276,11 +276,11 @@ export class Runner {
     const waking = this.events.some((e) => e.wake);
     if (!this.turn && !this.resetPending) {
       const asked = this.messages.length > 0;
-      // Automatic turns are limited per owner message to bound API costs, except for Claude in keep-busy mode,
-      // which the owner chose. A local model is free, and the owner wants it to keep at a task until it's done
+      // Automatic turns are limited per owner message to bound API costs (Claude, or an OpenAI-compatible API with a
+      // key), except in keep-busy mode, which the owner chose. A model without a key is free, and the owner wants it to keep at a task until it's done
       // or they say stop (12 turns cut "make 100 ammo" off again and again). It's still only woken by its own
       // jobs and reminders, never by idle nudges, so it stops once it stops starting things.
-      const unlimited = (this.keepBusy && !this.agent.local) || this.agent.local !== undefined;
+      const unlimited = this.keepBusy || !this.agent.paid;
       if (asked || (waking && (unlimited || this.autoTurns > 0))) {
         if (!asked && !unlimited) this.autoTurns--;
         this.startTurn();
@@ -290,9 +290,9 @@ export class Runner {
           this.pausedNotice = true;
           this.events = this.events.slice(-20);
           await this.game.say(
-            this.agent.local
-              ? "I've stopped here. Send me a message to keep going."
-              : "I've paused to keep API costs in check. Send me a message to keep going.",
+            this.agent.paid
+              ? "I've paused to keep API costs in check. Send me a message to keep going."
+              : "I've stopped here. Send me a message to keep going.",
             false,
           );
         }

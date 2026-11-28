@@ -4,7 +4,8 @@
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { Agent, warmUp } from "./agent";
+import { Agent, warmUp, type MessagesAPI } from "./agent";
+import { openAIMessages } from "./openai";
 import { configPath, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
@@ -27,15 +28,20 @@ if (!(await claimInstance())) {
 const saved = loadConfig();
 const config = saved && !process.argv.includes("--setup") ? saved : await runSetup(saved);
 const local = config.provider === "local" ? config.local : undefined;
+const openai = config.provider === "openai" ? config.openai : undefined;
 const label =
-  (local ? `local model ${local.model} (${local.context} tokens of context)` : MODELS[config.model].label) +
-  ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
+  (local ? `local model ${local.model} (${local.context} tokens of context)`
+  : openai ? `${openai.model} at ${openai.url} (${openai.context} tokens of context)`
+  : MODELS[config.model].label) + ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
 log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit it, or start with --setup)`);
 
-// Ollama serves the same Messages API on the user's computer and ignores the key.
-const api = local
-  ? new Anthropic({ apiKey: "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 })
-  : new Anthropic({ apiKey: config.apiKey, maxRetries: 3 });
+// Ollama and llama.cpp serve the same Messages API on the user's computer and ignore the key; an OpenAI-compatible
+// server gets the agent's requests translated to Chat Completions.
+const api: MessagesAPI = openai
+  ? openAIMessages(openai.url, openai.apiKey)
+  : local
+    ? new Anthropic({ apiKey: "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 })
+    : new Anthropic({ apiKey: config.apiKey, maxRetries: 3 });
 
 /** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
 function warm(catalog: Catalog) {

@@ -79,6 +79,14 @@ export type LocalModel = {
 };
 export const LOCAL_DEFAULTS: LocalModel = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true };
 
+/**
+ * A model behind an OpenAI-compatible Chat Completions API (OpenAI, OpenRouter, llama.cpp, vLLM...). Sent the same
+ * plain requests as a local model. `url` includes the version (".../v1"). With an `apiKey` it counts as paid:
+ * automatic turns are limited per owner message, as with Claude. No cost estimate (prices vary by server).
+ */
+export type OpenAIModel = LocalModel & { apiKey?: string };
+export const OPENAI_DEFAULTS: OpenAIModel = { url: "https://api.openai.com/v1", model: "gpt-5-mini", context: 128000, think: false };
+
 /** How much humor the engineer talks with: 0 none (all business) to 3 (constant banter). */
 export type Humor = 0 | 1 | 2 | 3;
 export const HUMOR_LABELS: Record<Humor, string> = {
@@ -90,9 +98,10 @@ export const HUMOR_LABELS: Record<Humor, string> = {
 export const DEFAULT_HUMOR: Humor = 2;
 
 export type Config = {
-  /** "local" uses `local` instead of Claude; absent means Claude. */
-  provider?: "anthropic" | "local";
+  /** "local" uses `local` (Ollama, llama.cpp), "openai" uses `openai` (Chat Completions) instead of Claude; absent means Claude. */
+  provider?: "anthropic" | "local" | "openai";
   local?: LocalModel;
+  openai?: OpenAIModel;
   /** Empty when only a local model has been set up. */
   apiKey: string;
   model: ModelKey;
@@ -124,8 +133,9 @@ export function loadConfig(): Config | null {
   try {
     const config = JSON.parse(readFileSync(file(), "utf8")) as Config;
     if (!config.rcon?.password || !config.appId) return null;
-    if (config.provider === "local" ? !config.local?.model : !config.apiKey) return null;
+    if (config.provider === "local" ? !config.local?.model : config.provider === "openai" ? !config.openai?.model : !config.apiKey) return null;
     if (config.local) config.local = { ...LOCAL_DEFAULTS, ...config.local };
+    if (config.openai) config.openai = { ...OPENAI_DEFAULTS, ...config.openai };
     if (!(config.model in MODELS)) config.model = DEFAULT_MODEL;
     config.effort ??= "medium";
     if (!(config.humor !== undefined && config.humor in HUMOR_LABELS)) config.humor = DEFAULT_HUMOR;

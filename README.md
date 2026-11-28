@@ -63,6 +63,10 @@ Claude plays much better than a small local model, but usage is billed to your o
 1. Get an Anthropic API key at [console.anthropic.com](https://console.anthropic.com/settings/keys). Creating the key in its own workspace with a spend limit keeps costs predictable.
 2. In the helper app, choose Claude, paste your key, and pick a model. Haiku is the cheapest (about 1/20th of Sonnet), but less capable.
 
+### Option C: any OpenAI-compatible API
+
+OpenAI, OpenRouter, or your own server (llama.cpp's `llama-server` with `--jinja`, vLLM, LM Studio). In the helper app, choose option 3 and give the API's address including `/v1` (e.g. `https://api.openai.com/v1`, `http://127.0.0.1:8080/v1`), its key (none for your own server), the model and its context length. With a key, every response is billed to it and automatic turns are limited per message, as with Claude; the app doesn't estimate the cost.
+
 ## Playing
 
 - `/ai <message>`, or the chat window (`/ai` on its own opens it), talks to your engineer.

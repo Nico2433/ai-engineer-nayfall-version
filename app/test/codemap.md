@@ -2,7 +2,7 @@
 
 ## Responsibility and execution
 
-`bun:test` suite for the TypeScript controller, without requiring Anthropic, Ollama, or real Factorio. From the root, `bun run test` is equivalent to `bun test app`; `bun run typecheck` is a separate check, and `bun run check` combines both. In this revision, `bun run check` passed with Bun 1.4.5: 59 tests in six files, with no failures.
+`bun:test` suite for the TypeScript controller, without requiring Anthropic, Ollama, or real Factorio. From the root, `bun run test` is equivalent to `bun test app`; `bun run typecheck` is a separate check, and `bun run check` combines both. In this revision, `bun run check` passed with Bun 1.4.5: 64 tests in seven files, with no failures.
 
 ## Test doubles and flow
 
@@ -58,6 +58,10 @@ It does not run the interactive dialog, process checks, API key/Ollama queries, 
 ### `protocol.test.ts`
 
 The `hello` protocol check: same, older, newer and missing versions, through `FakeGame.hello()`.
+
+### `openai.test.ts`
+
+The Chat Completions translation both ways (tool results right after their call, reasoning, stop reasons, bad JSON), the URL, key and HTTP errors through a fake `fetch`, and a whole agent turn on it (tool call, result, reply; paid only with a key).
 
 ### `instance.test.ts`
 

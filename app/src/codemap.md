@@ -5,13 +5,14 @@
 | File | Responsibility |
 | --- | --- |
 | `main.ts` | Bun entry point, setup only without a valid `config.json` or with `--setup`, provider, local warm-up, connection, pairing, and polling loop. |
-| `config.ts` | `Config`/`LocalModel` types, paths, defaults, loading/saving, and `costOf` estimation. |
-| `setup.ts` | Console questions, key verification, Ollama listing, and RCON configuration. |
+| `config.ts` | `Config`/`LocalModel`/`OpenAIModel` types, paths, defaults, loading/saving, and `costOf` estimation. |
+| `setup.ts` | Console questions (first run or `--setup`), key verification, Ollama/llama.cpp/OpenAI model listing, and RCON configuration. |
 | `instance.ts` | TCP claim on `127.0.0.1:47613`; only the `ai-engineer` greeting identifies another copy. |
 | `rcon.ts` | Source RCON transport with binary packets, authentication, and a sequential queue. |
 | `game.ts` | `/aie` JSON adapter, `Poll`, `PollItem`, `ToolResult` types, and mod operations. |
 | `runner.ts` | Message/event orchestration, states, cancellation, turn budget, and logs. |
-| `agent.ts` | Prompts, persistent history, model requests, and tool rounds. |
+| `agent.ts` | Prompts, persistent history, model requests, and tool rounds. `local` is any model sent plain requests (Ollama, llama.cpp, OpenAI-compatible); `paid` limits automatic turns. |
+| `openai.ts` | `openAIMessages`: the agent's `MessagesAPI` over an OpenAI-compatible `/chat/completions`, translating Anthropic-format requests (`toChat`) and replies (`fromChat`; reasoning kept as hidden thinking, bad tool JSON retried, HTTP errors as `APIError`). |
 | `tools.ts` | `Catalog` built from the mod's `tools` op: model-ready tool lists (keys sorted for a byte-stable prompt), job/cheat names, and input validation. The schemas themselves live in `mod/scripts/catalog.lua`. |
 | `tips.md` | Game tips incorporated into the prompt; HTML comments are removed. |
 | `text.d.ts` | Declaration of Markdown imports as text for TypeScript. |
