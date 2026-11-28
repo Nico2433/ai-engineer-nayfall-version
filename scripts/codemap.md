@@ -31,6 +31,7 @@ This reference copy contains two additional Markdown maps inside `mod/`. The ins
 
 | File | Invocation | Function and effects |
 | --- | --- | --- |
+| `install-service.ts` | `bun run app:service [binary]` | Linux only. Writes the systemd user unit `ai-engineer.service` (running the app from this tree with the current bun's real path, or a built binary) and prints how to enable, follow and remove it. Doesn't enable anything. |
 | `install-mod.ts` | `bun run mod:install` | Requires the mods directory to exist. **Recursively deletes its `ai-engineer` subdirectory**, copies `mod/` there, and creates/updates `mod-list.json` to enable it while preserving the other entries. Restart Factorio afterward. Does not create a ZIP or directly modify saves. |
 | `package-mod.ts` | `bun run mod:package` | Checks that the versions in `mod/info.json` and `package.json` match; traverses all files in `mod/`, adds `LICENSE`, and creates/overwrites `dist/ai-engineer_<version>.zip`, with the internal folder required by the portal. Uses `fflate`; does not install or publish the mod. |
 | `package-app.ts` | `bun run build:all` | Its `compile()` function runs `bun build --compile` on `app/src/main.ts`: Windows x64 and macOS ARM64/x64. Produces `dist/ai-engineer.exe`, `dist/ai-engineer-mac-arm64.zip`, `dist/ai-engineer-mac-intel.zip`, and `dist/SHA256SUMS.txt`. The ZIPs store `ai-engineer` with executable Unix mode `0755`; it deletes the intermediate Mac binaries. Overwrites artifacts, fails if a compilation fails, and installs nothing. |

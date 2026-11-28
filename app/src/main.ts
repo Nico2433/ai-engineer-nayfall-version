@@ -26,6 +26,11 @@ if (!(await claimInstance())) {
 
 // config.json is the source of truth: the questions only come the first time (or with --setup).
 const saved = loadConfig();
+// Started in the background (a service, a launcher) there's nobody to answer the questions.
+if (!saved && !process.stdin.isTTY) {
+  log(`No valid settings in ${configPath()}. Run the app once in a terminal to set it up.`);
+  process.exit(1);
+}
 const config = saved && !process.argv.includes("--setup") ? saved : await runSetup(saved);
 const local = config.provider === "local" ? config.local : undefined;
 const openai = config.provider === "openai" ? config.openai : undefined;
@@ -91,7 +96,7 @@ async function pair(game: Game) {
       code = String(Math.floor(100000 + Math.random() * 900000));
       await game.pair(code);
       issued = Date.now();
-      console.log(`\n  In Factorio, type:   /ai-pair ${code}\n`);
+      console.log(`\n  In Factorio, type:   /ai-pair ${code}   (an admin, like the game's host, can type just /ai-pair)\n`);
     }
     await Bun.sleep(1000);
   }

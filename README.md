@@ -67,6 +67,16 @@ Claude plays much better than a small local model, but usage is billed to your o
 
 OpenAI, OpenRouter, or your own server (llama.cpp's `llama-server` with `--jinja`, vLLM, LM Studio). In the helper app, choose option 3 and give the API's address including `/v1` (e.g. `https://api.openai.com/v1`, `http://127.0.0.1:8080/v1`), its key (none for your own server), the model and its context length. With a key, every response is billed to it and automatic turns are limited per message, as with Claude; the app doesn't estimate the cost.
 
+### Starting the app automatically (Linux)
+
+The game can't start the app (mods can't run programs). Instead, run it in the background from login: it waits for you to host a game and reconnects by itself.
+
+1. Run the app once in a terminal to answer its questions.
+2. `bun run app:service` (or `bun run app:service dist/ai-engineer` for a built app) writes a systemd user service; it prints the command that turns it on.
+3. In game, the host (any admin) pairs with just `/ai-pair`; the game tells admins when an app is waiting. Its output goes to `journalctl --user -u ai-engineer -f`.
+
+This also works when Steam is a Flatpak, where a Steam launch option would run the app inside Steam's sandbox, away from its settings.
+
 ## Playing
 
 - `/ai <message>`, or the chat window (`/ai` on its own opens it), talks to your engineer.

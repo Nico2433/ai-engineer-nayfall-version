@@ -23,6 +23,7 @@
     "check": "bun run typecheck && bun run test",
     "build": "bun build app/src/main.ts --compile --outfile dist/ai-engineer",
     "build:all": "bun scripts/package-app.ts",
+    "app:service": "bun scripts/install-service.ts",
     "mod:install": "bun scripts/install-mod.ts",
     "mod:package": "bun scripts/package-mod.ts"
   },

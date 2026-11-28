@@ -152,7 +152,24 @@ function M.owns_app(owner)
   return false
 end
 
+-- The only app waiting to pair, for an admin's `/ai-pair` without a code (an app started in the background,
+-- whose terminal nobody sees). Nil when none or several are waiting.
+local function only_waiting()
+  local found
+  for code, pending in pairs(storage.pairing) do
+    if game.tick - pending.tick <= PAIRING_TICKS then
+      if found then return nil end
+      found = code
+    end
+  end
+  return found
+end
+
 function M.pair(player, code)
+  if not code and player.admin then
+    code = only_waiting()
+    if not code then return "No AI Engineer app is waiting to pair (or several are): use /ai-pair <code> with the code it shows." end
+  end
   local pending = storage.pairing[code or ""]
   if not pending or game.tick - pending.tick > PAIRING_TICKS then
     return "That pairing code isn't valid. Start the AI Engineer app to get a new one."
@@ -183,6 +200,10 @@ end
 ops.pair = function(req)
   if type(req.code) ~= "string" or not req.code:match("^%d%d%d%d%d%d$") then util.fail("Bad pairing code") end
   storage.pairing[req.code] = {app = req.app, tick = game.tick}
+  -- Admins (a hosted game's host is one) can pair without seeing the app's terminal.
+  for _, p in pairs(game.connected_players) do
+    if p.admin then p.print("An AI Engineer app is waiting to pair: type /ai-pair to take it as yours.") end
+  end
   return {waiting = true}
 end
 
