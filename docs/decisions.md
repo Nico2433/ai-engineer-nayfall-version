@@ -2,7 +2,15 @@
 
 Newest first. Each entry says what was decided, why, and what would make us revisit it.
 
-## 2026-11-28: Other players: map settings, whitelist only with paid API models
+## 2026-11-28: The same access rules for every model
+
+**Decision.** Supersedes the whitelist-only rule for paid API models below. Every model, local or API (Claude, OpenAI-compatible), follows the same map settings: owner only by default, or whitelist, or everyone, plus the blacklist. The app no longer sends `whitelist_only`.
+
+**Why.** On a private server with friends a whitelist is needless friction; the admins who pick "everyone" know who plays. The defaults stay safe (owner only), and the setting's description says that with a paid model every player's messages are billed to the owner's key.
+
+**Revisit if** public servers start using it with Claude and keys get drained, or Anthropic's usage policy changes for multi-user apps.
+
+## 2026-11-28: Other players: map settings, whitelist only with paid API models (superseded above)
 
 **Decision.** Who besides the owner may talk to an engineer is a map setting in the mod (owner only, whitelist, everyone; plus a blacklist that always wins), changed in game. With Claude (a paid API model) "everyone" counts as the whitelist. Cheats need both the map setting and the app offering them. App settings (provider, model, key, RCON) stay in `config.json`, asked only the first time or with `--setup`.
 

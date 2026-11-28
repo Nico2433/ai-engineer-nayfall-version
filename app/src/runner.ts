@@ -165,8 +165,6 @@ export class Runner {
     const local = this.agent.local;
     const poll = await this.game.poll(this.after, {
       cheats: local?.cheats,
-      // A paid API model takes requests from whitelisted players at most (the mod's map settings decide who).
-      whitelistOnly: local === undefined,
       thinking: this.turn !== null,
       buildAfter: this.buildSeen ?? 0,
     });

@@ -9,8 +9,7 @@ data:extend({
     order = "a",
   },
   {
-    -- Who besides the owner may talk to an engineer. With a paid API model (Claude) "everyone" counts as
-    -- "whitelist": the app says so with each poll.
+    -- Who besides the owner may talk to an engineer, whatever model plays it (util.may_talk).
     type = "string-setting",
     name = "ai-engineer-access",
     setting_type = "runtime-global",

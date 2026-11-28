@@ -61,11 +61,8 @@ export class FakeGame {
   async hello() {
     return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true };
   }
-  /** Whether each poll said the model is a paid API one (other players only through the whitelist). */
-  whitelistOnly: boolean[] = [];
-  async poll(after: number, options: { thinking?: boolean; whitelistOnly?: boolean; buildAfter?: number } = {}): Promise<Poll & { ok: true }> {
+  async poll(after: number, options: { thinking?: boolean; buildAfter?: number } = {}): Promise<Poll & { ok: true }> {
     this.thinking.push(options.thinking === true);
-    this.whitelistOnly.push(options.whitelistOnly === true);
     const lines = this.buildLog.filter((l) => l.n > (options.buildAfter ?? 0));
     return {
       build_log: lines.length ? lines : undefined,

@@ -23,7 +23,7 @@ end
 
 -- Whether `player` may talk to (and be given items by) the engineer of `owner`, from the map settings,
 -- read every time so admins can change them mid-game. The owner always may; the blacklist always wins.
--- With a paid API model the app sets `whitelist_only` (sent with each poll): "everyone" then means the whitelist.
+-- The same for every model, local or API.
 function M.may_talk(owner, player)
   if player.index == owner then return true end
   local s = settings.global
@@ -31,8 +31,7 @@ function M.may_talk(owner, player)
   if name_set(s["ai-engineer-blacklist"].value)[name] then return false end
   local access = s["ai-engineer-access"].value
   if access == "owner" then return false end
-  local whitelist_only = ((storage.options or {})[owner] or {}).whitelist_only
-  if access == "everyone" and not whitelist_only then return true end
+  if access == "everyone" then return true end
   return name_set(s["ai-engineer-whitelist"].value)[name] == true
 end
 

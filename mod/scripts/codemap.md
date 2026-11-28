@@ -47,7 +47,7 @@ There is only one active job per engineer. Handcrafting also uses the character'
 | `engineers[owner]` | Record `rec`: entity, owner, name, job, crafting, owned buildings, automatic state, reminder, and pending orders, among others. |
 | `events`, `seq` | Event queue with a global sequence; each event carries an owner, type, data, and tick. |
 | `path_requests` | Mapping of asynchronous path requests. |
-| `keep_busy`, `options`, `ai_turn` | Autonomous activation, the app's `cheats`/`whitelist_only` options, and the application's latest turn signal. |
+| `keep_busy`, `options`, `ai_turn` | Autonomous activation, the app's `cheats` option, and the application's latest turn signal. |
 | `goals[owner]` | Goal registry with a counter and stable identifiers. Created on demand. |
 | `chat_log`, `status` | Interface conversation and status. |
 | `cams`, `timelapses`, `session` | Recording and camera; game-session identifier used by the application. |
@@ -68,7 +68,7 @@ The application sends `/aie <json>`. The command rejects calls with `player_inde
 |---|---|---|
 | `hello` | None. | Mod version, session, tick, pairing, and connected owner. |
 | `pair` | `code`: six digits. | Registers a pairing request; the player confirms with `/ai-pair`. Expires after ten minutes of game time. |
-| `poll` | `after`, `thinking`, `cheats`, `whitelist_only`, `build_after`. | Owned events after `after`, sequence and engineer, crafting, and autopilot state; log lines after `build_after`. Updates permissions from the supplied booleans: these are not cumulative options. |
+| `poll` | `after`, `thinking`, `cheats`, `build_after`. | Owned events after `after`, sequence and engineer, crafting, and autopilot state; log lines after `build_after`. Updates permissions from the supplied booleans: these are not cumulative options. |
 | `tool` | `name`, `args`. | Executes a tool; wraps its return value in `result`. Requires pairing. |
 | `tools` | None. | Sorted tool names. |
 | `say` | `text`, `progress`. | Engineer message in the panel; responses not marked as progress also go to chat. |

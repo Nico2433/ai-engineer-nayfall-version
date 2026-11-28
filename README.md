@@ -102,7 +102,7 @@ Your engineer only listens to you. Other players can't talk to it or see its rep
 Map settings (Settings → Mod settings → Map; admins can change them during the game, and they apply at once):
 
 - **Teleport the engineer when it's stuck** (on). When a path can't be found, the engineer jumps to its destination instead of giving up.
-- **Who can talk to engineers** (owner only), **Whitelist**, **Blacklist**: besides each engineer's owner, the whitelisted players, or everyone; names separated by commas or spaces, and the blacklist always wins. With Claude, "everyone" counts as the whitelist.
+- **Who can talk to engineers** (owner only), **Whitelist**, **Blacklist**: besides each engineer's owner, the whitelisted players, or everyone; names separated by commas or spaces, and the blacklist always wins. The same for every model; with Claude, other players' messages are paid from your API key.
 - **Allow cheats** (off): cheats also need the app to offer them (a local model with cheats on in setup), and only work on the owner's requests.
 - **Keep pollution away from nests** (on): with autopilot on, pause drills and hold back new buildings so the pollution cloud doesn't reach enemy nests.
 

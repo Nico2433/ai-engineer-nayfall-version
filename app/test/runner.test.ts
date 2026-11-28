@@ -21,7 +21,6 @@ test("old history is skipped; an owner message starts a turn with the current vi
     t.game.push("message", { text: "from before the app started" });
     await t.runner.tick(); // the first poll only records where to start
     expect(t.runner.busy).toBe(false);
-    expect(t.game.whitelistOnly[0]).toBe(true); // Claude: other players only through the map's whitelist
     t.game.push("message", { text: "hi" });
     await t.runner.tick();
     await t.runner.idle();
@@ -298,7 +297,6 @@ test("other players' messages are labelled, and cheats only run on the owner's r
     expect(api.requests[0]!.messages[0].content[0].text).toContain("[Player Bob says] make plates");
     expect(api.requests[0]!.tools.map((t: { name: string }) => t.name)).toContain("run_lua");
     expect(api.requests[0]!.system).toContain("[Player <name> says]");
-    expect(game.whitelistOnly.at(-1)).toBe(false); // a local model: the map settings alone decide who talks
     expect(game.calls.some((c) => c.name === "cheat_items")).toBe(false); // refused: Bob asked
     await turn({ text: "make plates" });
     expect(game.calls.filter((c) => c.name === "cheat_items")).toHaveLength(1); // the owner asked

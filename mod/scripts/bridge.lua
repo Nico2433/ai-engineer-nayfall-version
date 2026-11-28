@@ -173,8 +173,7 @@ ops.poll = function(req)
   local owner, player = owner_of(req.app)
   if not owner then return {paired = false} end
   storage.options = storage.options or {}
-  -- whitelist_only: a paid API model, for which the "everyone" map setting means the whitelist.
-  storage.options[owner] = {cheats = req.cheats == true or nil, whitelist_only = req.whitelist_only == true or nil}
+  storage.options[owner] = {cheats = req.cheats == true or nil}
   local after = tonumber(req.after) or 0
   local items = {}
   for _, ev in ipairs(storage.events) do

@@ -60,7 +60,7 @@ The `on_entity_died` subscription filters for characters, mining drills, furnace
 
 Chat and command input share `bridge.player_says`: it trims whitespace, ignores empty input, and limits messages to 2,000 bytes (Lua's string length). `stop` cancels the current work, pauses goals, and disables autopilot; `clear` cancels the current work, clears the panel, and emits `reset` for a new conversation, without deleting structures. `autopilot`, `busy`, and `keep busy` toggle autonomous mode. Normal messages are displayed in the GUI and queued as events through `util.emit`.
 
-The association is per owner. Map settings in `settings.lua` (admins change them in game) decide who else may send messages to the nearest engineer on their surface (`util.may_talk`: owner only, whitelist or everyone, plus a blacklist); those requests include the sender's name. With a paid API model the app sends `whitelist_only`, so "everyone" counts as the whitelist. Cheats need the `ai-engineer-allow-cheats` map setting and the app's `cheats` option; `ai-engineer-respect-pollution` turns the pollution watch off.
+The association is per owner. Map settings in `settings.lua` (admins change them in game) decide who else may send messages to the nearest engineer on their surface (`util.may_talk`: owner only, whitelist or everyone, plus a blacklist); those requests include the sender's name. The rules are the same for every model. Cheats need the `ai-engineer-allow-cheats` map setting and the app's `cheats` option; `ai-engineer-respect-pollution` turns the pollution watch off.
 
 ## Settings and defaults
 

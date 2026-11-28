@@ -95,14 +95,13 @@ export class Game {
     return this.call("pair", { code });
   }
   /**
-   * `options`: what the mod enforces from the app's side (cheat tools offered; `whitelistOnly` for a paid API model,
-   * which other players may reach only through the whitelist), and whether the AI is in a turn (the build order waits for it).
+   * `options`: what the mod enforces from the app's side (cheat tools offered), and whether the AI is in a turn
+   * (the build order waits for it). Who else may talk to the engineer is a map setting in the mod.
    */
-  poll(after: number, options: { cheats?: boolean; whitelistOnly?: boolean; thinking?: boolean; buildAfter?: number } = {}) {
+  poll(after: number, options: { cheats?: boolean; thinking?: boolean; buildAfter?: number } = {}) {
     return this.call("poll", {
       after,
       cheats: options.cheats === true,
-      whitelist_only: options.whitelistOnly === true,
       thinking: options.thinking === true,
       build_after: options.buildAfter ?? 0,
     }) as Promise<Poll & { ok: true }>;
