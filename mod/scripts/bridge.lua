@@ -16,6 +16,8 @@ local function ai_turn(owner)
   storage.ai_turn[owner] = game.tick
 end
 
+-- The /aie protocol version, returned by `hello`. Bump it with PROTOCOL in app/src/game.ts when the protocol changes.
+local PROTOCOL = 1
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000
 
@@ -160,7 +162,7 @@ local ops = {}
 
 ops.hello = function(req)
   local owner, player = owner_of(req.app)
-  return {mod_version = script.active_mods["ai-engineer"], session = storage.session, tick = game.tick,
+  return {protocol = PROTOCOL, mod_version = script.active_mods["ai-engineer"], session = storage.session, tick = game.tick,
     paired = owner ~= nil, owner = player and player.name or nil, owner_online = player and player.connected or nil}
 end
 

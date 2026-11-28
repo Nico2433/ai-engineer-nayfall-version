@@ -5,7 +5,7 @@ import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, warmUp } from "./agent";
 import { configPath, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS } from "./config";
-import { Game } from "./game";
+import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
 import { Rcon } from "./rcon";
 import { fileStore, Runner } from "./runner";
@@ -70,6 +70,13 @@ async function pair(game: Game) {
   let issued = 0;
   while (true) {
     const hello = await game.hello();
+    // A mismatch won't fix itself by reconnecting: stop instead of retrying.
+    const mismatch = protocolMismatch(hello);
+    if (mismatch) {
+      log(mismatch);
+      prompt("Press Enter to close.");
+      process.exit(1);
+    }
     if (hello.paired) return hello;
     if (Date.now() - issued > 9 * 60 * 1000) {
       code = String(Math.floor(100000 + Math.random() * 900000));

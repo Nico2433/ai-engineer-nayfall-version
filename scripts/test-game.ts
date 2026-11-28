@@ -2,7 +2,7 @@
 // Usage: bun run test:game   (TEST_SPACE_AGE=1 to include Space Age)
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game, PROTOCOL } from "../app/src/game";
 import { CHEAT_TOOLS, TOOLS } from "../app/src/tools";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,6 +57,7 @@ try {
   const hello = await game.hello();
   assert.ok(hello.session && hello.mod_version, "hello");
   assert.equal(hello.paired, false);
+  assert.equal(hello.protocol, PROTOCOL, "the mod's protocol matches the app's");
   await game.testSpawn({ x: 0, y: 0 });
   // Already wearing armor, so it doesn't craft some from plates the tests below count (test-order covers that).
   await lua('game.surfaces[1].find_entities_filtered{type="character"}[1].get_inventory(defines.inventory.character_armor).insert{name="light-armor"}');

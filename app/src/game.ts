@@ -38,6 +38,18 @@ export type Poll = {
 };
 export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
 
+/** The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua. */
+export const PROTOCOL = 1;
+
+/** Why this app can't talk to the mod that answered `hello`, naming the side to update; undefined when they match. */
+export function protocolMismatch(hello: { protocol?: unknown }): string | undefined {
+  const theirs = hello.protocol;
+  if (theirs === PROTOCOL) return undefined;
+  if (typeof theirs !== "number" || theirs < PROTOCOL)
+    return `The AI Engineer mod in this game is older than this app (protocol ${typeof theirs === "number" ? theirs : "missing"}, app needs ${PROTOCOL}). Update the mod, then restart the app.`;
+  return `This AI Engineer app is older than the mod in this game (protocol ${PROTOCOL}, mod has ${theirs}). Update the app.`;
+}
+
 /** The mod's `/aie` protocol, for one helper app identified by `app`. */
 export class Game {
   constructor(
@@ -68,6 +80,8 @@ export class Game {
 
   hello() {
     return this.call("hello") as Promise<{
+      /** Missing from mods older than protocol 1. */
+      protocol?: number;
       mod_version: string;
       session: string;
       tick: number;

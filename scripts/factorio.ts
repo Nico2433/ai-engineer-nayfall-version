@@ -12,6 +12,7 @@ export function factorioBinary(): string {
     "C:/Program Files (x86)/Steam/steamapps/common/Factorio/bin/x64/factorio.exe",
     "C:/Program Files/Factorio/bin/x64/factorio.exe",
     `${process.env.HOME}/.steam/steam/steamapps/common/Factorio/bin/x64/factorio`,
+    `${process.env.HOME}/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Factorio/bin/x64/factorio`,
     "/Applications/factorio.app/Contents/MacOS/factorio",
   ];
   const found = candidates.find((path) => path && existsSync(path));

@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { MessagesAPI } from "../src/agent";
-import type { Game, Poll, PollItem, ToolResult } from "../src/game";
+import { PROTOCOL, type Game, type Poll, type PollItem, type ToolResult } from "../src/game";
 
 type Scripted = { content: Array<Record<string, unknown>>; stop_reason: string; stop_details?: unknown };
 
@@ -56,6 +56,11 @@ export class FakeGame {
   handlers: Record<string, (args: unknown) => Promise<ToolResult>> = {};
   /** The build order's log, as the mod keeps it. */
   buildLog: Array<{ n: number; text: string }> = [];
+  /** What `hello` reports as the mod's protocol version (undefined: a mod from before protocol versions). */
+  protocol: number | undefined = PROTOCOL;
+  async hello() {
+    return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true };
+  }
   async poll(after: number, options: { thinking?: boolean; buildAfter?: number } = {}): Promise<Poll & { ok: true }> {
     this.thinking.push(options.thinking === true);
     const lines = this.buildLog.filter((l) => l.n > (options.buildAfter ?? 0));

@@ -1,5 +1,7 @@
 # AI Engineer
 
+> Fork of [jhacc/ai-engineer](https://github.com/jhacc/ai-engineer), the original project by its authors, under the MIT license (see [LICENSE](LICENSE)). This fork is moving the logic into the mod and turning the helper into a minimal relay; see [docs/](docs/README.md).
+
 A second engineer for Factorio 2.0+ that plays alongside you. Talk to it in game ("mine some iron and build a furnace") and it walks, mines, crafts and builds like a player, using only what's in its own inventory (or you can enable cheats).
 
 It runs on a **free AI model on your own computer** (through [Ollama](https://ollama.com)), or on **Claude** with your own Anthropic API key.
