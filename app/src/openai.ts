@@ -98,12 +98,19 @@ export function fromChat(reply: any): Anthropic.Beta.Messages.BetaMessage {
 export function openAIMessages(url: string, apiKey: string | undefined, get: typeof fetch = fetch): MessagesAPI {
   const stream = (params: PlainRequest, options?: { signal?: AbortSignal }) => ({
     finalMessage: async () => {
-      const response = await get(`${url.replace(/\/+$/, "")}/chat/completions`, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-        body: JSON.stringify(toChat(params)),
-        signal: options?.signal,
-      });
+      let response: Response;
+      try {
+        response = await get(`${url.replace(/\/+$/, "")}/chat/completions`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
+          body: JSON.stringify(toChat(params)),
+          signal: options?.signal,
+        });
+      } catch (cause) {
+        // Unreachable server: the same error the SDK gives, so the agent doesn't retry and the owner is told.
+        if (options?.signal?.aborted) throw cause;
+        throw new Anthropic.APIConnectionError({ cause: cause instanceof Error ? cause : undefined });
+      }
       const body = await response.text();
       let json: any;
       try {

@@ -91,16 +91,23 @@ function describeEvent(item: PollItem): string {
   }
 }
 
-function friendly(error: unknown): string {
+/** What to tell the owner when a request fails. `server`: the address of a model that isn't Claude. */
+export function friendly(error: unknown, server?: string): string {
   if (error instanceof Anthropic.AuthenticationError)
-    return "My Anthropic API key was rejected. Restart the AI Engineer app and enter a new one.";
+    return server
+      ? `The model server at ${server} rejected my API key. Fix it in the app's config.json (or start it with --setup).`
+      : "My Anthropic API key was rejected. Restart the AI Engineer app with --setup and enter a new one.";
   if (error instanceof Anthropic.PermissionDeniedError) return "My API key isn't allowed to use this model.";
-  if (error instanceof Anthropic.RateLimitError) return "I'm being rate limited by Anthropic. Try again in a minute.";
+  if (error instanceof Anthropic.RateLimitError) return "I'm being rate limited by my model's API. Try again in a minute.";
   if (error instanceof Anthropic.APIConnectionError)
-    return "I can't reach my AI model. If you use a local model, check that Ollama is running.";
+    return server
+      ? `I can't reach my AI model at ${server}. Check that its server (llama-server, Ollama...) is running there.`
+      : "I can't reach my AI model. Check this computer's internet connection.";
   if (error instanceof Anthropic.NotFoundError)
-    return "My AI model wasn't found. For a local model, download it in Ollama or restart the app and pick another.";
-  if (error instanceof Anthropic.APIError) return `Claude API error (${error.status ?? "?"}). Try again shortly.`;
+    return server
+      ? `My model wasn't found at ${server}. Check the model's name (and, with Ollama, that it's downloaded).`
+      : "My AI model wasn't found. Restart the app with --setup and pick another.";
+  if (error instanceof Anthropic.APIError) return `My model's API answered with an error (${error.status ?? "?"}). Try again shortly.`;
   return `Something went wrong: ${error instanceof Error ? error.message : String(error)}`;
 }
 
@@ -415,7 +422,7 @@ export class Runner {
       .catch(async (error) => {
         if (abort.signal.aborted) return;
         this.note(`error: ${error instanceof Error ? error.message : String(error)}`);
-        await this.game.say(friendly(error), false).catch(() => {});
+        await this.game.say(friendly(error, this.agent.local?.url), false).catch(() => {});
       })
       .finally(async () => {
         this.turn = null;

@@ -112,3 +112,17 @@ test("an agent on an OpenAI-compatible API runs tools and counts as paid only wi
     rmSync(dir, { recursive: true });
   }
 });
+
+test("an unreachable server is a connection error, and the owner is told which address to check", async () => {
+  const { friendly } = await import("../src/runner");
+  const down = (async () => {
+    throw new TypeError("connect ECONNREFUSED");
+  }) as unknown as typeof fetch;
+  const error = await openAIMessages("http://127.0.0.1:9/v1", undefined, down)
+    .beta.messages.stream({ model: "m", max_tokens: 1, messages: [] } as any)
+    .finalMessage()
+    .catch((e) => e);
+  expect(error).toBeInstanceOf(Anthropic.APIConnectionError);
+  expect(friendly(error, "http://127.0.0.1:9/v1")).toContain("at http://127.0.0.1:9/v1");
+  expect(friendly(new Anthropic.APIConnectionError({}))).not.toContain("Ollama");
+});
