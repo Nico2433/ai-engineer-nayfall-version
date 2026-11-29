@@ -27,6 +27,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Self-running smelting lines (direct insertion) for goals | done | `lines.lua`, `test:lines` |
 | More sources for makeable: minable rocks and entities, spoiling, other mod sources | planned | Lignumis's gold from rocks makes its burner drill reachable |
 | Belt lines with fuel on a split lane, scaled to the rate | planned | |
+| Hand-smelt carried iron/copper ore when no drill pair can be built (stash test showed 250 ore held, none smelted) | planned | |
 | Generic bootstrap for non-vanilla starts | planned | On Lignumis a stone-brick goal sits idle: its first step is trigger research (craft 10 lumber) the goal executor doesn't do outside vanilla, and bricks need 12 technologies there |
 | Shorter goal tool results (the full task list and plan repeat each other) | done | |
 | World brief for the AI on modded starts | done | `world.brief`, first turn and after a new chat |

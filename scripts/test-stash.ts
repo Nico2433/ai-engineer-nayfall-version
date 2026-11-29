@@ -24,8 +24,9 @@ try {
       'local e=game.surfaces[1].find_entities_filtered{type="character"}[1] local inv=e.get_main_inventory() ' +
         'rcon.print(helpers.table_to_json({free=inv.count_empty_stacks(),ore=e.get_item_count("iron-ore")+e.get_item_count("copper-ore")}))',
     ).then((s) => JSON.parse(s) as { free: number; ore: number });
+  // Plates for three iron chests (8 each): the flat ground has no iron ore to smelt more from.
   await lua(
-    'local e=game.surfaces[1].find_entities_filtered{type="character"}[1] e.insert{name="iron-plate",count=20} ' +
+    'local e=game.surfaces[1].find_entities_filtered{type="character"}[1] e.insert{name="iron-plate",count=24} ' +
       'local inv=e.get_main_inventory() local i=0 while inv.count_empty_stacks()>3 do ' +
       'e.insert{name=(i%2==0) and "iron-ore" or "copper-ore",count=50} i=i+1 end rcon.print("ok")',
   );
