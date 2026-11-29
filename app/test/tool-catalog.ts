@@ -169,6 +169,18 @@ const TOOLS: Tool[] = [
     ),
   },
   {
+    name: "queue",
+    description:
+      "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: walk_to, mine, place, pick_up, insert, take, give, come_to_me, steps, recover_corpse; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
+    input_schema: object({
+      action: { type: "string", enum: ["add", "list", "cancel", "pause", "resume", "clear"] },
+      tool: itemName,
+      args: { type: "object" },
+      title: { type: "string", maxLength: 80 },
+      id: { type: "integer", minimum: 1, maximum: 1000000 },
+    }),
+  },
+  {
     name: "recover_corpse",
     description:
       "Go back to the engineer's corpse after it died and take back everything it carried. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back for it." +

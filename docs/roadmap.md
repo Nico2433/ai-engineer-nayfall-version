@@ -16,7 +16,8 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Modded test harness (`test:modded`, Lignumis) | done | |
 | Danger map and corpse recovery | done | `danger.lua`, `corpse.lua` |
 | World profile (`/ai world`) for modded starts | done | `world.lua`; checked on Lignumis |
-| Task queue and Tasks tab in the chat window | planned | |
+| Task queue (`tasks.lua`, `queue` tool) | done | |
+| Tasks view in the chat window (owner controls) | done | Not yet seen in a real game |
 | Goals and prompt from the world profile | planned | |
 | Factory planner: `calc` tool and a Planner tab | planned | Trees first; byproducts and oil later, with fluids in goals |
 | Extermination mode: targets by pollution/base, war loadout (grid energy budget), turret creep, spidertron | planned | Needs the task queue |

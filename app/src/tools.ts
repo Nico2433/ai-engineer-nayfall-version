@@ -81,6 +81,8 @@ export class Catalog {
         const max = (field.maxLength as number | undefined) ?? 100;
         if (typeof value !== "string" || value.length < 1) return `${key} must be a text`;
         if (value.length > max) return `${key} must be at most ${max} characters`;
+      } else if (type === "object") {
+        if (typeof value !== "object" || value === null || Array.isArray(value)) return `${key} must be an object`;
       } else if (type === "boolean") {
         if (typeof value !== "boolean") return `${key} must be true or false`;
       } else {
@@ -89,6 +91,12 @@ export class Catalog {
         if (field.minimum !== undefined && value < (field.minimum as number)) return `${key} is too small`;
         if (field.maximum !== undefined && value > (field.maximum as number)) return `${key} is too large`;
       }
+    }
+    // A queued task's arguments are checked now against the tool it will run, not when its turn comes.
+    if (name === "queue" && typeof values.tool === "string") {
+      if (!this.jobNames.has(values.tool) || values.tool === "follow_me") return `tool: ${values.tool} isn't a job tool that can be queued`;
+      const invalid = this.validate(values.tool, values.args ?? {});
+      if (invalid) return `args for ${values.tool}: ${invalid}`;
     }
     return null;
   }

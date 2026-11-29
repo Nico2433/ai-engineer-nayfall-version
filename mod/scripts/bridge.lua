@@ -6,6 +6,7 @@ local engineer = require("scripts.engineer")
 local tools = require("scripts.tools")
 local catalog = require("scripts.catalog")
 local world = require("scripts.world")
+local tasks = require("scripts.tasks")
 local jobs = require("scripts.jobs")
 local gui = require("scripts.gui")
 local autopilot = require("scripts.autopilot")
@@ -103,6 +104,7 @@ function M.player_says(player, text)
   if text:lower() == "stop" then
     local rec = engineer.get(player.index)
     if rec then jobs.cancel(rec); rec.remind = nil; rec.starter = nil; goals.pause_all(rec) end
+    tasks.act(player.index, "pause") -- the queue too, also between two tasks
     -- Stop means stop: the build order and goals too.
     if M.keep_busy(player.index) then M.set_keep_busy(player, false) end
     gui.log(player, "You", "stop")
@@ -148,6 +150,25 @@ function M.rename(player, name)
   gui.log(player, name, "From now on I'm " .. name .. ".")
   return nil
 end
+
+-- What the chat window's tasks view shows: the current job, the queue and the goals.
+function M.tasks_view(owner)
+  local rec = engineer.get(owner)
+  local now = rec and jobs.describe(rec)
+  local q = tasks.list(owner)
+  local gs = {}
+  for _, goal in ipairs(goals.list(owner)) do
+    if goal.status ~= "CANCELLED" then gs[#gs + 1] = goals.describe(goal) end
+  end
+  return {now = now and now.doing or (rec and rec.crafting and "crafting") or nil, paused = q.paused, tasks = q.tasks, goals = gs}
+end
+
+-- Redraws the owner's tasks view, if it's showing.
+function M.refresh_tasks(owner)
+  local player = owner > 0 and game.get_player(owner) or nil
+  if player and player.connected and gui.showing_tasks(player) then gui.show_tasks(player, M.tasks_view(owner)) end
+end
+tasks.on_changed = M.refresh_tasks
 
 -- Keep-busy mode: between requests the engineer follows the build order in autopilot.lua.
 function M.keep_busy(owner)

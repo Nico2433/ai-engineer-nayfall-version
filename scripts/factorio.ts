@@ -1,6 +1,8 @@
 // Starts a disposable headless Factorio server with this mod, for integration tests.
 import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createSocket } from "node:dgram";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { unzipSync } from "fflate";
@@ -32,6 +34,21 @@ export function modsDir(): string {
         ? join(homedir(), "Library", "Application Support", "factorio", "mods")
         : join(homedir(), ".factorio", "mods"))
   );
+}
+
+/** `port` (RCON, TCP) and `port - 1` (game, UDP) if both are free on 127.0.0.1, else the next pair up. */
+async function freePorts(port: number): Promise<number> {
+  for (let p = port; p < port + 40; p += 2) {
+    const tcp = await new Promise<boolean>((done) => {
+      const s = createServer().once("error", () => done(false)).listen(p, "127.0.0.1", () => s.close(() => done(true)));
+    });
+    const udp = await new Promise<boolean>((done) => {
+      const s = createSocket("udp4").once("error", () => done(false));
+      s.bind(p - 1, "127.0.0.1", () => s.close(() => done(true)));
+    });
+    if (tcp && udp) return p;
+  }
+  throw new Error(`No free port pair from ${port}`);
 }
 
 /** Mods that ship with the game: never looked for as zips. */
@@ -106,7 +123,8 @@ export async function startServer(options: { spaceAge?: boolean; port?: number; 
     if (code !== 0) throw new Error("Creating the test map failed:\n" + output);
   }
 
-  const port = options.port ?? 34398;
+  // The asked port, or the next free pair after it (another test, maybe one you're running yourself, may hold it).
+  const port = await freePorts(options.port ?? 34398);
   const password = crypto.randomUUID();
   writeFileSync(
     join(root, "server-settings.json"),
@@ -114,7 +132,8 @@ export async function startServer(options: { spaceAge?: boolean; port?: number; 
   );
   const server: ChildProcess = run([
     "--start-server", join(root, "test.zip"), "--server-settings", join(root, "server-settings.json"),
-    "--rcon-port", String(port), "--rcon-password", password, "--port", String(port - 1), "--bind", "127.0.0.1",
+    // RCON on this computer only (--rcon-port alone listens on every network interface).
+    "--rcon-bind", `127.0.0.1:${port}`, "--rcon-password", password, "--port", String(port - 1), "--bind", "127.0.0.1",
   ]);
   const rcon = new Rcon({ host: "127.0.0.1", port, password });
   const deadline = Date.now() + 90000;

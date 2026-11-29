@@ -93,7 +93,11 @@ function describeEvent(item: PollItem): string {
 
 /** What to tell the owner when a request fails. `server`: the address of a model that isn't Claude. */
 /** Events that never start a turn: they're news for the next one. */
-const RIDE_ALONG = new Set<PollItem["kind"]>(["research_finished", "corpse_recovered", "corpse_unsafe", "corpse_failed"]);
+const RIDE_ALONG = new Set<PollItem["kind"]>([
+  "research_finished", "corpse_recovered", "corpse_unsafe", "corpse_failed",
+  // The queue runs by itself: finished tasks are news; a failed task or the queue running out wakes the AI.
+  "task_started", "task_done",
+]);
 
 export function friendly(error: unknown, server?: string): string {
   if (error instanceof Anthropic.AuthenticationError)

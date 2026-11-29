@@ -7,6 +7,8 @@ local bridge = require("scripts.bridge")
 local autopilot = require("scripts.autopilot")
 local director = require("scripts.director")
 local corpse = require("scripts.corpse")
+local tasks = require("scripts.tasks")
+local tools = require("scripts.tools")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -81,9 +83,11 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
 end)
 script.on_event(defines.events.on_script_path_request_finished, jobs.path_finished)
 -- Keep-busy's build order picks the next job when the engineer is free.
--- The corpse comes first: an engineer that just respawned goes back for its things when that's safe.
+-- The corpse comes first (an engineer that just respawned goes back for its things when that's safe), then
+-- the task queue, then keep-busy's build order.
 script.on_nth_tick(30, function(event)
   corpse.tick()
+  tasks.tick()
   autopilot.tick(event)
 end)
 
@@ -99,6 +103,18 @@ script.on_event(defines.events.on_gui_click, function(event)
     if err then player.print(err) end
   elseif element.name == "aie_stop" then
     bridge.player_says(player, "stop")
+  elseif element.name == "aie_view" then
+    if gui.toggle_view(player) == "tasks" then bridge.refresh_tasks(player.index) end
+  elseif element.tags and (element.tags.aie_task or element.tags.aie_queue or element.tags.aie_goal) then
+    -- The tasks view's buttons: the owner's own queue and goals only (the window is the owner's).
+    local tags = element.tags
+    local ok, err = pcall(function()
+      if tags.aie_queue then tasks.act(player.index, tags.aie_queue)
+      elseif tags.aie_task then tasks.act(player.index, tags.act, tags.aie_task)
+      else tools.run(player.index, "goal", {action = tags.act, id = tags.aie_goal}) end
+    end)
+    if not ok then player.print(type(err) == "table" and err.message or tostring(err)) end
+    bridge.refresh_tasks(player.index)
   elseif element.name == "aie_help" then
     bridge.help(player)
   elseif element.name == "aie_clear" then
@@ -175,8 +191,10 @@ script.on_event(defines.events.on_player_died, function(event)
   util.emit(event.player_index, "owner_died", {cause = event.cause and event.cause.valid and event.cause.name or nil})
 end)
 
--- A dead engineer comes back at the starting area once its owner is online.
+-- A dead engineer comes back at the starting area once its owner is online. The tasks view is redrawn
+-- too (the current job and goals change without the queue changing).
 script.on_nth_tick(120, function()
+  for _, player in pairs(game.connected_players) do bridge.refresh_tasks(player.index) end
   for owner, rec in pairs(storage.engineers) do
     if not (rec.entity and rec.entity.valid) then
       local player = game.get_player(owner)

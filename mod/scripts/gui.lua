@@ -2,7 +2,7 @@
 -- Only the owner ever gets one; nothing here is visible to other players.
 local M = {}
 local PANEL = "aie_panel"
-local LAYOUT = 9-- bump when the element tree changes; panels from older versions are rebuilt
+local LAYOUT = 10 -- bump when the element tree changes; panels from older versions are rebuilt
 local LOG_LIMIT = 100
 local NOTE_MAX = 300 -- characters of an app log line (tool calls carry their whole JSON input)
 local ROW_HEIGHT = 28
@@ -41,6 +41,11 @@ end
 -- The cost part of the app's status ("Thinking... · $0.12", "$0.12 spent"), or "".
 local function cost_of(text)
   return (text or ""):match("%$[%d%.]+") or ""
+end
+
+-- What the window shows above the input: "chat" (the log) or "tasks" (the queue and goals).
+local function view_of(player)
+  return (storage.chat_view or {})[player.index] or "chat"
 end
 
 local function field_of(frame)
@@ -127,6 +132,8 @@ build = function(player, location)
   cost.style.font_color = {0.75, 0.75, 0.75}
   -- Free local models have no cost: hidden, it takes no room.
   cost.visible = cost.caption ~= ""
+  titlebar.add{type = "sprite-button", name = "aie_view", sprite = "utility/list_view", style = "frame_action_button",
+    tooltip = "Tasks: what the engineer is doing, its queue and goals (click again for the chat)"}
   titlebar.add{type = "sprite-button", name = "aie_help", sprite = "utility/questionmark", style = "frame_action_button",
     tooltip = "Commands and settings (also /ai help)"}
   titlebar.add{type = "sprite-button", name = "aie_smaller", sprite = "utility/collapse", style = "frame_action_button",
@@ -151,6 +158,14 @@ build = function(player, location)
   log.raise_hover_events = true
   for _, entry in ipairs(log_of(player)) do add_line(log, entry, WIDTH) end
   scroll_soon(player)
+  -- The tasks view, in the log's place (filled by M.show_tasks).
+  local tasks = content.add{type = "scroll-pane", name = "tasks", style = "scroll_pane_in_shallow_frame",
+    vertical_scroll_policy = "auto-and-reserve-space", horizontal_scroll_policy = "never"}
+  tasks.style.height = size.log
+  tasks.style.horizontally_stretchable = true
+  tasks.style.padding = {4, 8}
+  local showing_tasks = view_of(player) == "tasks"
+  tasks.visible, log.visible = showing_tasks, not showing_tasks
 
   local footer = content.add{type = "frame", name = "input", direction = "horizontal", style = "subfooter_frame"}
   footer.style.horizontally_stretchable = true
@@ -290,6 +305,87 @@ function M.tick()
     elseif not (type(since) == "number" and game.tick - since < HOVER_HOLD) then -- older saves stored true
       if frame.tags.layout == LAYOUT then frame.content.log.scroll_to_bottom() end
       storage.chat_scroll[index] = left ~= true and left > 1 and left - 1 or nil
+    end
+  end
+end
+
+-- Switches between the chat and the tasks view; returns the new view.
+function M.toggle_view(player)
+  storage.chat_view = storage.chat_view or {}
+  local view = view_of(player) == "tasks" and "chat" or "tasks"
+  storage.chat_view[player.index] = view
+  local frame = panel(player)
+  if frame then
+    frame.content.tasks.visible, frame.content.log.visible = view == "tasks", view ~= "tasks"
+    if view == "chat" then scroll_soon(player) end
+  end
+  return view
+end
+
+function M.showing_tasks(player)
+  local frame = panel(player)
+  return frame ~= nil and view_of(player) == "tasks"
+end
+
+local function label(parent, caption, grey, tooltip)
+  local l = parent.add{type = "label", caption = caption, tooltip = tooltip}
+  l.style.single_line = false
+  l.style.horizontally_stretchable = true
+  if grey then l.style.font_color = {0.6, 0.6, 0.6} end
+  return l
+end
+
+local function small(parent, sprite, tooltip, tags)
+  local b = parent.add{type = "sprite-button", sprite = sprite, tooltip = tooltip, style = "mini_button", tags = tags}
+  return b
+end
+
+-- Fills the tasks view: `v` from bridge.tasks_view (now, paused, tasks, goals).
+function M.show_tasks(player, v)
+  local frame = panel(player)
+  if not frame then return end
+  local pane = frame.content.tasks
+  pane.clear()
+  label(pane, "[font=default-semibold]Now:[/font] " .. (v.now or "idle"))
+  local head = pane.add{type = "flow", direction = "horizontal"}
+  head.style.vertical_align = "center"
+  label(head, "[font=default-semibold]Queue[/font]" .. (v.paused and " (paused)" or ""))
+  if v.paused then small(head, "utility/play", "Resume the queue", {aie_queue = "resume"})
+  else small(head, "utility/pause", "Pause the queue", {aie_queue = "pause"}) end
+  small(head, "utility/trash", "Cancel every queued task", {aie_queue = "clear"})
+  local open, done = 0, {}
+  for _, t in ipairs(v.tasks or {}) do
+    if t.status == "queued" or t.status == "running" then
+      open = open + 1
+      local row = pane.add{type = "flow", direction = "horizontal"}
+      row.style.vertical_align = "center"
+      label(row, (t.status == "running" and "[color=0.5,1,0.5]> [/color]" or "  ") .. t.title ..
+        (t.by == "owner" and "" or " [color=0.6,0.6,0.6](AI)[/color]"), false, t.tool)
+      if t.status == "queued" then
+        small(row, "utility/speed_up", "Do it next", {aie_task = t.id, act = "now"})
+        small(row, "utility/collapse", "Move up", {aie_task = t.id, act = "up"})
+        small(row, "utility/down_arrow", "Move down", {aie_task = t.id, act = "down"})
+      end
+      small(row, "utility/close", "Cancel", {aie_task = t.id, act = "cancel"})
+    else
+      done[#done + 1] = t
+    end
+  end
+  if open == 0 then label(pane, "  Nothing queued. Ask the engineer for a list of work and it queues it.", true) end
+  for i = #done, math.max(1, #done - 4), -1 do
+    local t = done[i]
+    label(pane, "  " .. t.status .. ": " .. t.title .. (t.reason and (" (" .. t.reason .. ")") or ""), true)
+  end
+  if v.goals and #v.goals > 0 then
+    label(pane, "[font=default-semibold]Goals[/font]")
+    for _, g in ipairs(v.goals) do
+      local row = pane.add{type = "flow", direction = "horizontal"}
+      row.style.vertical_align = "center"
+      label(row, g.id .. " " .. g.item .. " " .. g.per_minute .. "/min: " .. g.status:lower() .. (g.next and (", next " .. g.next) or ""),
+        g.status == "PAUSED", g.reason)
+      if g.status == "PAUSED" then small(row, "utility/play", "Resume this goal", {aie_goal = g.id, act = "resume"})
+      elseif g.status == "ACTIVE" or g.status == "COMPLETE" then small(row, "utility/pause", "Pause this goal", {aie_goal = g.id, act = "pause"}) end
+      small(row, "utility/close", "Cancel this goal", {aie_goal = g.id, act = "cancel"})
     end
   end
 end

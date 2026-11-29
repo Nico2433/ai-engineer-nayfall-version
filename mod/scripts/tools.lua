@@ -1,6 +1,7 @@
 -- Tools the helper app (and so the AI) can call for one owner's engineer. Their schemas are in
 -- catalog.lua; the app validates argument types against them, and handlers still fail cleanly on bad values.
 local catalog = require("scripts.catalog")
+local tasks = require("scripts.tasks")
 local util = require("scripts.util")
 local engineer = require("scripts.engineer")
 local jobs = require("scripts.jobs")
@@ -600,6 +601,17 @@ tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", args) end
 tools.insert = function(rec, args) return jobs.start(rec, "insert", args) end
 tools.take = function(rec, args) return jobs.start(rec, "take", args) end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
+tools.queue = function(rec, args)
+  local action = args.action or (args.tool and "add") or "list"
+  if action == "add" then
+    if type(args.tool) ~= "string" then util.fail("add needs tool: the job tool to queue") end
+    local added = tasks.add(rec.owner, args.tool, args.args, args.title, "ai")
+    return {queued = added, queue = tasks.list(rec.owner)}
+  end
+  if action == "list" then return tasks.list(rec.owner) end
+  return tasks.act(rec.owner, action, args.id)
+end
+
 tools.recover_corpse = function(rec, args)
   if args.forget then
     local had = rec.corpse ~= nil
@@ -663,6 +675,8 @@ tools.steps = function(rec, args)
 end
 
 ---------------------------------------------------------------------------
+
+tasks.run_tool = function(owner, name, args) return M.run(owner, name, args) end
 
 -- One handler per catalog entry: a tool the AI is offered but can't run, or one it can't see, stops the mod loading.
 do

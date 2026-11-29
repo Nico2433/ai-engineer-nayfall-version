@@ -31,6 +31,7 @@ This reference copy contains two additional Markdown maps inside `mod/`. The ins
 
 | File | Invocation | Function and effects |
 | --- | --- | --- |
+| `test-tasks.ts` | `bun run test:tasks` | The task queue: order, quiet completion, failure pausing, interruption and resume, stop, cancel, clear. |
 | `test-corpse.ts` | `bun run test:corpse` | Corpse recovery: safe trip by itself, a worm keeps it away (one notice), the tool with and without `force`, a twice-deadly spot refused. |
 | `test-modded.ts` | `bun run test:modded` | Starts a server with other mods from your mods folder (`MODS`, default `lignumis`) plus their required dependencies, and checks the mod loads, answers and keeps its catalog. Lists surfaces and planets. |
 | `install-service.ts` | `bun run app:service [binary]` | Linux only. Writes the systemd user unit `ai-engineer.service` (running the app from this tree with the current bun's real path, or a built binary) and prints how to enable, follow and remove it. Doesn't enable anything. |

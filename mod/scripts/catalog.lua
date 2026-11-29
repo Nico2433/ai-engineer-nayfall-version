@@ -126,6 +126,17 @@ M.list = {
     description = "Hand items from the inventory to your owner: walks up to them (following if they move) and puts the items in their inventory. All of that item if count is omitted. Short of something mined by hand (wood, stone, coal, ore), it mines the rest first, so one give fulfils \"get me 10 wood\". Short of something furnaces or assemblers nearby have ready or are making (plates, gears), it takes them from there first, waiting for ones still being made. Short of something else it makes it: hand-craftable items crafted, their plates taken from the base's furnaces and chests, or smelted from a few hand-mined ore. More than 10 ore's worth is never hand-mined: with no drills making it, you first build a drill with a furnace or chest for each ore (plus a coal loop for a big order), then do the give, all without more tool calls (the call returns \"Not started yet\": just tell your owner what you're building). One give fulfils \"give me 100 iron plates\" or \"make me 10 firearm magazines\". Chests nearby (like the crash site's) are taken from first. player: give to another player by name instead (only players allowed to talk to you).",
     input_schema = object({item = item_name(), count = int(1, 10000), player = item_name()}, {"item"}),
   },
+  {
+    name = "queue",
+    description = "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: walk_to, mine, place, pick_up, insert, take, give, come_to_me, steps, recover_corpse; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
+    input_schema = object({
+      action = {type = "string", enum = {"add", "list", "cancel", "pause", "resume", "clear"}},
+      tool = item_name(),
+      args = {type = "object"},
+      title = {type = "string", maxLength = 80},
+      id = int(1, 1000000),
+    }),
+  },
   job {
     name = "recover_corpse",
     description = "Go back to the engineer's corpse after it died and take back everything it carried. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back for it.",

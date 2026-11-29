@@ -1550,6 +1550,8 @@ function M.start(rec, kind, args, auto)
   starting_auto = nil
   if not ok then error(job, 0) end
   local replaced = rec.job and rec.job.describe
+  -- A queued task's job replaced by another (an owner's or the AI's direct job): it goes back to the queue.
+  if rec.job and rec.job.task and M.on_task_interrupted then M.on_task_interrupted(rec, rec.job, false) end
   engineer.halt(rec)
   job.kind = kind
   if auto then
@@ -1562,6 +1564,8 @@ end
 
 function M.cancel(rec)
   local had = rec.job and rec.job.describe
+  -- Stopping a queued task's job pauses the queue (stop means stop), the task back at its front.
+  if rec.job and rec.job.task and M.on_task_interrupted then M.on_task_interrupted(rec, rec.job, true) end
   rec.job = nil
   engineer.halt(rec)
   return had
@@ -1610,6 +1614,7 @@ local function finish(rec, job, ok, result)
     return
   end
   if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
+  if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
   util.emit(rec.owner, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
 end

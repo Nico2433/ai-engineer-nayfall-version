@@ -20,7 +20,11 @@ export type PollItem = {
     | "owner_died"
     | "corpse_recovered"
     | "corpse_unsafe"
-    | "corpse_failed";
+    | "corpse_failed"
+    | "task_started"
+    | "task_done"
+    | "task_failed"
+    | "queue_done";
   data?: Record<string, unknown>;
   tick: number;
 };
