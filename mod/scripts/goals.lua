@@ -12,6 +12,7 @@ local plan = require("scripts.plan")
 local sources = require("scripts.sources")
 local lines = require("scripts.lines")
 local reach = require("scripts.reach")
+local imports = require("scripts.imports")
 local frame = require("scripts.frame")
 local M = {}
 
@@ -20,8 +21,44 @@ local MAX_DEPTH = 12
 local EVAL_TICKS = 120
 -- Output is measured over a minute, and has to reach this share of the goal's rate.
 local VERIFY_TICKS, VERIFY_SHARE = 60 * 60, 0.8
--- Items the cells get from the burner base (or by hand) instead of from machines of their own.
+-- Items the cells get from the burner base (or by hand) instead of from machines of their own, when they're
+-- makeable where the goal is (M.supplied_here): Lignumis has no iron, so its plates aren't assumed.
 M.SUPPLIED = {["iron-plate"] = true, ["copper-plate"] = true, coal = true, stone = true, wood = true}
+-- How long an import lasts: the owner is asked for this many minutes of the goal's rate.
+local IMPORT_MINUTES = 10
+
+-- M.SUPPLIED without `except`, keeping only what this surface's base can supply (`g`, a game graph): what
+-- reach finds makeable (g.rctx, the graph's per-call context), or a resource patch this surface has (g.source
+-- "mine": its map generation places it, or it's near home) giving it, or smelted into it by a smelting
+-- recipe that works here. So Nauvis's plates are supplied even with no ore near home; Lignumis's and
+-- Fulgora's aren't (rocks, plants and ruins don't count here: reach covers those near home).
+local SMELTING = {smelting = true}
+function M.supplied_here(g, except)
+  local names = {}
+  for k in pairs(M.SUPPLIED) do names[#names + 1] = k end
+  table.sort(names)
+  local out = {}
+  local function patch(item)
+    local s = g.source(item)
+    return s ~= nil and s.kind == "mine"
+  end
+  for _, k in ipairs(names) do
+    if k ~= except then
+      local ok = reach.makeable(g.rctx, k) or patch(k)
+      if not ok then
+        for _, name in ipairs(sources.smelted_by(k)) do
+          local r = prototypes.recipe[name]
+          if r and not r.hidden and util.crafted_by(r, SMELTING) and reach.surface_ok(r, g.rctx.surface) and patch(r.ingredients[1].name) then
+            ok = true
+            break
+          end
+        end
+      end
+      if ok then out[k] = true end
+    end
+  end
+  return out
+end
 -- What a cell is built from (besides its machine), so research for them is planned too.
 M.CELL_PARTS = {"small-electric-pole", "inserter", "wooden-chest"}
 -- Science packs, in order: keep-busy automates the next one it doesn't make yet.
@@ -108,6 +145,39 @@ local function merge(into, from)
   if from.cyclic then into.cyclic = true end
 end
 
+-- An item that can't be had here (no source, nothing that works here makes it) but another planet has:
+-- what's below it becomes one NEEDS_IMPORT of it (the owner brings plates, not ore), the highest such
+-- item in the chain winning; never the goal's own item (depth 0). Below an item this surface does give
+-- another way (Fulgora's plates from scrap), an import isn't asked for: it stays a missing source.
+-- Only graphs with `import` (the game's, or a fixture's `imports`) do this. `best` is returned as is
+-- when nothing changes; blockers are copied, never edited (other choices share them).
+local function imported(ctx, item, depth, best)
+  local g = ctx.g
+  if not g.import then return best end
+  if not best.blockers[1] then return best end
+  local imports_below = false
+  for _, b in ipairs(best.blockers) do
+    if b.code == "NEEDS_IMPORT" then imports_below = true end
+  end
+  local planets = depth > 0 and g.import(item)
+  if planets then
+    return {source = {kind = "import", planets = planets, text = "brought by your owner (found on " .. table.concat(planets, ", ") .. ")"},
+      research = {}, size = 0, import = planets,
+      blockers = {{code = "NEEDS_IMPORT", what = item, item = item, planets = planets, text = "needs " .. item}}}
+  end
+  if imports_below and g.native(item) then
+    local o = {}
+    for k, v in pairs(best) do o[k] = v end
+    o.blockers = {}
+    for _, b in ipairs(best.blockers) do
+      o.blockers[#o.blockers + 1] = b.code ~= "NEEDS_IMPORT" and b or {code = "NO_SOURCE", what = b.what,
+        text = "no " .. b.what .. " on " .. g.planet .. " (" .. item .. " comes here another way the engineer can't automate yet)"}
+    end
+    return o
+  end
+  return best
+end
+
 -- The best way to get `item`: {recipe or source, research, blockers, size}. Memoized unless a cycle
 -- shaped it (the same item can be fine when reached another way).
 local function choose(ctx, item, stack, depth)
@@ -160,6 +230,8 @@ local function choose(ctx, item, stack, depth)
     best = {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = "no recipe or resource makes " .. item}}, size = 0}
   end
   best.alternatives = #candidates > 1 and candidates or nil
+  -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached.)
+  best = imported(ctx, item, depth, best)
   if not best.cyclic then ctx.memo[item] = best end
   return best
 end
@@ -246,13 +318,33 @@ function M.resolve(g, item, rate, opts)
       if not listed[b.code .. ":" .. b.what] then listed[b.code .. ":" .. b.what] = true; blockers[#blockers + 1] = b end
     end
   end
+  -- What to ask the owner for: IMPORT_MINUTES at the rate it's needed (or opts.amount, a one-off).
+  local ask_owner
+  for i, b in ipairs(blockers) do
+    if b.code == "NEEDS_IMPORT" then
+      local need = ctx.raw[b.what] and ctx.raw[b.what].rate or rate
+      local count = opts.amount or math.max(1, math.ceil(need * IMPORT_MINUTES - 0.001))
+      b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count,
+        -- (Planning doesn't count what the owner brought yet: the goal is asked for again once it's there.)
+        text = imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. ", then ask me again"}
+      blockers[i] = b
+      ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
+    end
+  end
   for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
   return {item = item, rate = rate, recipe = top.recipe, alternatives = top.alternatives, recipes = recipes, raw = raw,
-    research = research, blockers = blockers, trace = trace}
+    research = research, blockers = blockers, trace = trace, ask_owner = ask_owner}
 end
 
--- The loaded game's recipes and technologies, for one force on one surface.
-function M.game_graph(force, surface)
+-- The loaded game's recipes and technologies, for one force on one surface. Raw sources are what this
+-- surface has (placed by its map generation, or near `center`, default the spawn), and imports what it
+-- can't give but other planets do: asked of reach and imports.lua afresh (one memo per graph), never of
+-- world.lua's cached facts. `g.rctx` is that reach context, for the caller's own makeable questions.
+function M.game_graph(force, surface, center)
+  center = center or force.get_spawn_position(surface)
+  local rctx = reach.context(force, surface, center)
+  local chk = imports.checker(force, surface, center, rctx)
+  local mgs = surface.map_gen_settings
   -- (With the surface: a burner machine counts only when something obtainable here fuels it.)
   local ctx = plan.context(force, surface)
   -- The same without the fuel check, to tell "only unfuelable burners make this" (NO_FUEL) apart.
@@ -267,8 +359,8 @@ function M.game_graph(force, surface)
     end
   end
   for _, list in pairs(unlocks) do table.sort(list) end
-  local sources, machines = {}, {}
-  local g = {}
+  local found, machines = {}, {}
+  local g = {rctx = rctx, planet = chk.planet, import = chk.import, native = chk.native, elsewhere = chk.elsewhere}
   g.producers = function(item)
     local out = {}
     for _, r in ipairs(ctx.index[item] or {}) do out[#out + 1] = r.name end
@@ -307,21 +399,38 @@ function M.game_graph(force, surface)
     local trigger = t.prototype.research_trigger
     return {name = name, prerequisites = pre, researched = t.researched, trigger = trigger and plan.trigger_text(trigger)}
   end
+  -- Only what this surface has: an entity dropping it that its map generation places or that's near home
+  -- (an earlier breakdown stage counts, reach.present). A resource first, else trees, rocks, ruins, plants.
   g.source = function(item)
-    if sources[item] == nil then
+    if found[item] == nil then
       local s = false
-      if item == "wood" then s = {kind = "chop", text = "chopped from trees"}
-      elseif item == "water" then s = {kind = "pump", text = "an offshore pump"}
+      if item == "water" then s = {kind = "pump", text = "an offshore pump"}
       else
-        local res = plan.resource_for(item)
-        if res then
-          local miner = plan.miner_for(ctx, res.resource_category)
-          s = {kind = "mine", entity = res.name, miner = miner and miner.name, text = "mined from " .. res.name}
+        -- (Resources by any product, fluids too: crude oil is a resource's fluid, not in sources.of.)
+        for _, name in ipairs(imports.protos().resources[item] or {}) do
+          if imports.placed(mgs, name) or reach.present(rctx, name) then
+            local res = prototypes.entity[name]
+            local miner = plan.miner_for(ctx, res.resource_category)
+            s = {kind = "mine", entity = name, miner = miner and miner.name, text = "mined from " .. name}
+            break
+          end
+        end
+        local other
+        for _, src in ipairs(s and {} or sources.of(item)) do
+          if not src.resource and (imports.placed(mgs, src.name) or reach.present(rctx, src.name)) then
+            other = src
+            break
+          end
+        end
+        if not s and other then
+          local tree = prototypes.entity[other.name].type == "tree"
+          s = tree and {kind = "chop", entity = other.name, text = "chopped from trees"}
+            or {kind = "gather", entity = other.name, text = "gathered from " .. other.name}
         end
       end
-      sources[item] = s
+      found[item] = s
     end
-    return sources[item] or nil
+    return found[item] or nil
   end
   g.machine = function(category)
     if machines[category] == nil then
@@ -382,7 +491,19 @@ function M.fixture_graph(f)
   for _, s in ipairs(f.sources or {}) do sources[s] = {kind = "mine", text = "mined"} end
   for _, r in ipairs(f.wrong_surface or {}) do wrong[r] = true end
   local machines = f.machines or {crafting = {name = "assembler", speed = 1, unlocked = true}}
+  -- imports = {item = {planets}}: items this surface can't give that those planets do; native = {items}:
+  -- items it gives some other way (no import asked for below them). Without `imports`, no import logic.
+  local elsewhere, native = f.imports, {}
+  for _, n in ipairs(f.native or {}) do native[n] = true end
+  local import = elsewhere and function(item)
+    local p = not native[item] and elsewhere[item]
+    return p and #p > 0 and p or nil
+  end or nil
   return {
+    planet = f.planet or "this planet",
+    import = import,
+    native = function(item) return native[item] == true end,
+    elsewhere = function(item) return elsewhere and elsewhere[item] or {} end,
     producers = function(item) return producers[item] or {} end,
     recipe = function(name) return recipes[name] end,
     enabled = function(name) return recipes[name].enabled end,
@@ -562,16 +683,17 @@ function M.add(rec, item, rate, origin, recipe)
       return goal, true
     end
   end
-  local g = M.game_graph(e.force, e.surface)
+  -- (Sources count around home, where the build order's mine jobs search from.)
+  local home = (rec.auto and rec.auto.home) or e.position
+  local g = M.game_graph(e.force, e.surface, home)
   if recipe then
     local ok = false
     for _, name in ipairs(g.producers(item)) do if name == recipe then ok = true end end
     if not ok then util.fail("No recipe " .. recipe .. " makes " .. item .. "; the recipes for it are: " .. table.concat(g.producers(item), ", ")) end
   end
   -- What the base supplies, except the goal's own item: a goal for plates (or bricks) plans them, and
-  -- smelting from a mined resource becomes a line that runs by itself.
-  local supplied = {}
-  for k, v in pairs(M.SUPPLIED) do if k ~= item then supplied[k] = v end end
+  -- smelting from a mined resource becomes a line that runs by itself. Only what's makeable here.
+  local supplied = M.supplied_here(g, item)
   -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
   local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied})
   local electric_machines = false
@@ -588,8 +710,6 @@ function M.add(rec, item, rate, origin, recipe)
   -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
   -- its drills feeding the furnaces, instead of a cell the engineer fills by hand.
   local line, no_line
-  -- (Sources count around home, where the build order's mine jobs search from.)
-  local home = (rec.auto and rec.auto.home) or e.position
   if not kit.pole and #p.recipes == 1 then line, no_line = lines.plan(e.force, e.surface, home, p.recipes[1], rate) end
   if line then p.recipes[1].count = line.units end
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
@@ -615,14 +735,34 @@ function M.add(rec, item, rate, origin, recipe)
     end
   end
   local tech, place = space_tech(p.research)
+  local ask_owner = p.ask_owner
   if tech then
     local alone = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied})
     local why = space_tech(alone.research) and ("its research path (" .. #p.research .. " technologies) goes through " .. tech)
       or ("the parts every production cell uses (" .. table.concat(kit_items(kit), ", ") .. ") need research through " .. tech ..
         ", though " .. item .. " itself doesn't (cells built from this world's own parts aren't done yet)")
+    -- When only an ingredient's recipe needs that research (not a machine), the owner could bring it instead:
+    -- the most downstream one (the highest in the chain, like NEEDS_IMPORT), IMPORT_MINUTES at its rate.
+    local bring
+    if space_tech(alone.research) then
+      for i = #alone.recipes, 1, -1 do
+        local entry = alone.recipes[i]
+        local it = prototypes.item[entry.item]
+        if not bring and entry.item ~= item and not (it and it.place_result) and not g.enabled(entry.recipe) then
+          local u = unlock_research(g, entry.recipe)
+          if u and space_tech(u.research) == tech then
+            local planets = g.elsewhere(entry.item)
+            bring = {item = entry.item, count = math.max(1, math.ceil(entry.rate * IMPORT_MINUTES - 0.001)), planets = #planets > 0 and planets or nil}
+          end
+        end
+      end
+    end
     blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, text = why .. ", which means travelling to " ..
-      tostring(place) .. " first; that's beyond what the engineer can do by itself"}
+      tostring(place) .. " first; that's beyond what the engineer can do by itself" ..
+      (bring and (", or: " .. imports.ask_text(bring.item, g.planet, bring.count, bring.planets or {})) or "")}
+    ask_owner = ask_owner or bring
   end
+  goal.ask_owner = ask_owner
   if #blockers > 0 then
     goal.status = "BLOCKED"
     local texts = {}
@@ -648,13 +788,14 @@ function M.add_mall(rec, origin)
       return goal, true
     end
   end
-  local g = M.game_graph(e.force, e.surface)
+  local g = M.game_graph(e.force, e.surface, (rec.auto and rec.auto.home) or e.position)
+  local supplied = M.supplied_here(g)
   local merged = {recipes = {}, raw = {}, research = {}, trace = {}}
   local by_recipe, research_seen, raw_at, products = {}, {}, {}, {}
   for _, item in ipairs(M.MALL) do
     local r = e.force.recipes[item]
     if prototypes.item[item] and r and r.enabled then
-      local p = M.resolve(g, item, MALL_RATE, {supplied = M.SUPPLIED})
+      local p = M.resolve(g, item, MALL_RATE, {supplied = supplied})
       if #p.blockers == 0 and p.recipe then
         products[#products + 1] = p.recipe
         for _, entry in ipairs(p.recipes) do
@@ -989,7 +1130,8 @@ local function task_line(t)
 end
 
 function M.describe(goal, full)
-  local d = {id = goal.id, item = goal.item, per_minute = goal.rate, status = goal.status, origin = goal.origin:lower(), reason = goal.reason}
+  local d = {id = goal.id, item = goal.item, per_minute = goal.rate, status = goal.status, origin = goal.origin:lower(), reason = goal.reason,
+    ask_owner = goal.status == "BLOCKED" and goal.ask_owner or nil}
   local nxt
   for _, t in ipairs(goal.tasks) do
     if t.status ~= "COMPLETE" and t.kind ~= "SUPPLY" then nxt = nxt or task_line(t) end

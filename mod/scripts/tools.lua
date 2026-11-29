@@ -10,6 +10,7 @@ local autopilot = require("scripts.autopilot")
 local power = require("scripts.power")
 local plan = require("scripts.plan")
 local goals = require("scripts.goals")
+local imports = require("scripts.imports")
 local pollution = require("scripts.pollution")
 local M = {}
 local tools = {}
@@ -378,6 +379,15 @@ local function how_to_get(e, item)
   return "no recipe you can use yet"
 end
 
+-- For an item this surface can't give but another planet does: goals' NEEDS_IMPORT words ("needs X, which
+-- can't be made on P: ask your owner to bring N (found on ...)"), else nil. `chk` reuses one checker.
+local function import_note(rec, item, count, chk)
+  local e = rec.entity
+  chk = chk or imports.checker(e.force, e.surface, (rec.auto and rec.auto.home) or e.position)
+  local planets = chk.import(item)
+  return planets and imports.ask_text(item, chk.planet, math.max(1, count), planets) or nil, chk
+end
+
 tools.craft = function(rec, args)
   local e = rec.entity
   local recipe = e.force.recipes[args.recipe]
@@ -392,12 +402,15 @@ tools.craft = function(rec, args)
   if can == 0 then
     local missing = {}
     local waiting = waiting_output(e, FURTHER_RADIUS)
+    local chk
     for _, i in ipairs(recipe.ingredients) do
       local have = e.get_item_count(i.name)
       if have < i.amount then
         local w = waiting[i.name]
         local how = w and (w.count .. " are ready in machines: take them from " .. serpent.line(w.at[1]) ..
-          (#w.at > 1 and (" and " .. (#w.at - 1) .. " more") or "") .. " first") or how_to_get(e, i.name)
+          (#w.at > 1 and (" and " .. (#w.at - 1) .. " more") or "") .. " first")
+        if not how and i.type == "item" then how, chk = import_note(rec, i.name, i.amount * wanted - have, chk) end
+        how = how or how_to_get(e, i.name)
         missing[#missing + 1] = i.name .. " (have " .. have .. ", need " .. i.amount .. " each; " .. how .. ")"
       end
     end
@@ -616,6 +629,9 @@ tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", args) end
 tools.insert = function(rec, args) return jobs.start(rec, "insert", args) end
 tools.take = function(rec, args) return jobs.start(rec, "take", args) end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
+-- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses
+-- this hook, so the wording lives in one place.
+jobs.import_note = function(rec, item, count) return (import_note(rec, item, count)) end
 tools.queue = function(rec, args)
   local action = args.action or (args.tool and "add") or "list"
   if action == "add" then

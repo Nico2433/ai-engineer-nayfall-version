@@ -15,6 +15,7 @@ local util = require("scripts.util")
 local plan = require("scripts.plan")
 local reach = require("scripts.reach")
 local sources = require("scripts.sources")
+local imports = require("scripts.imports")
 local M = {}
 
 M.BRIEF_MAX = 900
@@ -75,22 +76,7 @@ local function protos()
       P.fluid_tiles[f.name] = list
     end
   end
-  local natural = prototypes.get_entity_filtered({{filter = "type", type = {"resource", "tree", "simple-entity", "fish", "plant"}}})
-  for _, name in ipairs(sorted_keys(natural)) do
-    local proto = natural[name]
-    local props = proto.mineable_properties
-    if props and props.minable and get(proto, "autoplace_specification") then
-      local gives, items = {}, {}
-      for _, p in ipairs(props.products or NONE) do
-        gives[#gives + 1] = (p.type == "fluid" and "f:" or "") .. p.name
-        if p.type == "item" then items[#items + 1] = p.name end
-      end
-      table.sort(items)
-      P.natural[#P.natural + 1] = {name = name, type = proto.type, gives = gives, items = items,
-        category = proto.type == "resource" and proto.resource_category or nil, needs_fluid = props.required_fluid,
-        hand = not props.required_fluid}
-    end
-  end
+  P.natural = imports.protos().natural
   for _, name in ipairs(sorted_keys(prototypes.recipe)) do
     local r = prototypes.recipe[name]
     if plan.usable(r) then
@@ -108,15 +94,7 @@ local function protos()
   return P
 end
 
--- Whether a map's generation settings place entity `name`: listed in its entity settings, or its autoplace
--- control is one of the map's. (Every surface treats missing names as default and every natural entity is
--- default-enabled, so that flag says nothing.)
-local function placed(mgs, name)
-  local entity = mgs and mgs.autoplace_settings and mgs.autoplace_settings.entity
-  if entity and entity.settings and entity.settings[name] then return true end
-  local spec = get(prototypes.entity[name], "autoplace_specification")
-  return spec and spec.control and mgs and mgs.autoplace_controls and mgs.autoplace_controls[spec.control] ~= nil or false
-end
+local placed = imports.placed
 
 local function ticks_text(t)
   if t >= 216000 and t % 216000 == 0 then return math.floor(t / 216000) .. " h" end
@@ -317,169 +295,7 @@ local function frontier(force)
   return triggers, in_labs, sorted_keys(packs), next_recipes
 end
 
--- Items and fluids ("f:" names) this surface can ever give: what its map generation places and what's near
--- home, through every recipe that works here, spoiling and planting. Not what can be made now (that's
--- reach): whether something missing could come from here at all, or has to be brought. Recycling counts
--- for what's found raw (mined, or from a visible recycling recipe such as Fulgora's scrap: gears from scrap
--- recycle into iron plates), not for what's crafted here: every item recycles into its main recipe's
--- ingredients, so Lignumis's own burner drill would "give" iron plates.
-local function native(surface, found_entities, found_fluids)
-  local mgs = surface.map_gen_settings
-  local have, raw, todo = {}, {}, {}
-  local function gain(key, is_raw)
-    local new = not have[key] or (is_raw and not raw[key])
-    have[key] = true
-    if is_raw then raw[key] = true end
-    if new then todo[#todo + 1] = key end
-  end
-  local function key_of(x) return (x.type == "fluid" and "f:" or "") .. x.name end
-  for _, e in ipairs(protos().natural) do
-    if found_entities[e.name] or placed(mgs, e.name) then for _, g in ipairs(e.gives) do gain(g, true) end end
-  end
-  for f in pairs(found_fluids) do gain("f:" .. f, true) end
-  local tiles = mgs.autoplace_settings and mgs.autoplace_settings.tile and mgs.autoplace_settings.tile.settings
-  for name in pairs(tiles or NONE) do
-    local t = prototypes.tile[name]
-    if t and t.fluid then gain("f:" .. t.fluid.name, true) end
-  end
-  -- Horn clauses: each recipe that works here waits for all its ingredients. Hidden recycling recipes
-  -- (one ingredient) wait for it raw.
-  local waiting, uses, recycle, visible = {}, {}, {}, {}
-  for name, r in pairs(prototypes.recipe) do
-    local recycling = util.crafted_by(r, RECYCLING) ~= nil
-    if (recycling or plan.usable(r)) and reach.surface_ok(r, surface) then
-      if recycling and r.hidden then
-        local i = r.ingredients[1]
-        if i then
-          local list = recycle[key_of(i)] or {}
-          list[#list + 1] = name
-          recycle[key_of(i)] = list
-        end
-      else
-        visible[name] = recycling
-        local key, n = {}, 0
-        for _, i in ipairs(r.ingredients) do
-          local k = key_of(i)
-          if not key[k] then
-            key[k], n = true, n + 1
-            local list = uses[k] or {}
-            list[#list + 1] = name
-            uses[k] = list
-          end
-        end
-        waiting[name] = n
-        if n == 0 then
-          for _, p in ipairs(r.products) do gain(key_of(p), recycling) end
-        end
-      end
-    end
-  end
-  local counted, recycled = {}, {}
-  local i = 1
-  while todo[i] do
-    local k = todo[i]
-    i = i + 1
-    local it = k:sub(1, 2) ~= "f:" and prototypes.item[k]
-    if it then
-      if it.spoil_result then gain(it.spoil_result.name, raw[k]) end
-      local plant = it.plant_result
-      local props = plant and plant.mineable_properties
-      for _, p in ipairs(props and props.products or NONE) do gain(key_of(p), raw[k]) end
-    end
-    if not counted[k] then
-      counted[k] = true
-      for _, rname in ipairs(uses[k] or NONE) do
-        local n = waiting[rname] - 1
-        waiting[rname] = n
-        if n == 0 then
-          for _, p in ipairs(prototypes.recipe[rname].products) do gain(key_of(p), visible[rname]) end
-        end
-      end
-    end
-    if raw[k] and not recycled[k] then
-      recycled[k] = true
-      for _, rname in ipairs(recycle[k] or NONE) do
-        for _, p in ipairs(prototypes.recipe[rname].products) do gain(key_of(p), true) end
-      end
-    end
-  end
-  return have
-end
-
--- A surface property of a planet prototype (its own value, else the property's default).
-local function planet_property(planet, property)
-  local props = get(planet, "surface_properties")
-  local v = props and props[property]
-  if v == nil then
-    local p = prototypes.surface_property[property]
-    v = p and p.default_value
-  end
-  return v
-end
-
-local function planet_ok(recipe, planet)
-  for _, c in ipairs(recipe.surface_conditions or NONE) do
-    local v = planet_property(planet, c.property)
-    if v and ((c.min and v < c.min) or (c.max and v > c.max)) then return false end
-  end
-  return true
-end
-
--- The other planets `item` comes from: one whose map generation places something dropping it, or one
--- placing the sources of every item ingredient of a recipe for it that works there, or (for recipes with
--- surface conditions) one where the recipe works.
-local function origins(item, others, index)
-  local out = {}
-  for _, o in ipairs(others) do
-    local from = false
-    for _, s in ipairs(sources.of(item)) do
-      if placed(o.mgs, s.name) then from = true; break end
-    end
-    if not from then
-      for _, r in ipairs(index[item] or NONE) do
-        if planet_ok(r, o.proto) then
-          local all, raw = true, 0
-          for _, i in ipairs(r.ingredients) do
-            if i.type == "item" then
-              raw = raw + 1
-              local any = false
-              for _, s in ipairs(sources.of(i.name)) do
-                if placed(o.mgs, s.name) then any = true; break end
-              end
-              if not any then all = false; break end
-            end
-          end
-          if (raw > 0 and all) or (#(r.surface_conditions or NONE) > 0) then from = true; break end
-        end
-      end
-    end
-    if from then out[#out + 1] = o.name end
-  end
-  return out
-end
-
-
--- The other planets fluid `fluid` comes from: tiles giving it, or something mined for it (crude oil).
-local function fluid_origins(fluid, others)
-  local out = {}
-  for _, o in ipairs(others) do
-    local from = false
-    local tiles = o.mgs and o.mgs.autoplace_settings and o.mgs.autoplace_settings.tile and o.mgs.autoplace_settings.tile.settings
-    for _, t in ipairs(protos().fluid_tiles[fluid] or NONE) do
-      if tiles and tiles[t] then from = true; break end
-    end
-    if not from then
-      for _, e in ipairs(protos().natural) do
-        for _, g in ipairs(e.gives) do
-          if g == "f:" .. fluid and placed(o.mgs, e.name) then from = true; break end
-        end
-        if from then break end
-      end
-    end
-    if from then out[#out + 1] = o.name end
-  end
-  return out
-end
+local native, origins, fluid_origins = imports.native, imports.origins, imports.fluid_origins
 
 -- The recipe to look into for `item` here: enabled first, else the first by name, among usable recipes that
 -- work on the surface (and pass `allow`, when given).
@@ -618,7 +434,7 @@ function M.profile(force, surface, center, static)
     for _, g in ipairs(s.gives) do obtained[g] = true end
   end
   for _, f in ipairs(near_fluids) do found_fluids[f.fluid] = true end
-  local here = native(surface, found, found_fluids)
+  local here = native(surface, function(name) return found[name] end, found_fluids)
   local triggers, in_labs, packs, next_recipes = frontier(force)
   local memo = {}
   local made = machines(rctx, memo)
@@ -660,7 +476,7 @@ function M.profile(force, surface, center, static)
     checks[#checks + 1] = {t = t, item = item, entity = entity}
   end
   local decided = decide(rctx, roots, here)
-  local imports = {}
+  local needed = {}
   local by_doing = {}
   for _, c in ipairs(checks) do
     local tr = c.t.trigger
@@ -684,7 +500,7 @@ function M.profile(force, surface, center, static)
       local text = c.t.tech .. ": " .. plan.trigger_text(tr)
       if needs then
         local list = {}
-        for _, k in ipairs(sorted_keys(needs)) do list[#list + 1] = plain(k); imports[k] = true end
+        for _, k in ipairs(sorted_keys(needs)) do list[#list + 1] = plain(k); needed[k] = true end
         text = text .. " (needs import " .. table.concat(list, ", ") .. ")"
       end
       by_doing[#by_doing + 1] = text
@@ -693,21 +509,15 @@ function M.profile(force, surface, center, static)
   local materials = {}
   for _, root in ipairs(roots) do
     local seen = {}
-    for k in pairs(leaves(decided, root.item, {}, seen)) do imports[k] = true end
+    for k in pairs(leaves(decided, root.item, {}, seen)) do needed[k] = true end
   end
   for item, d in pairs(decided) do if d.kind == "made" then materials[item] = true end end
   for item in pairs(obtained) do if reach.makeable(rctx, item) then materials[item] = true end end
 
-  local others = {}
+  local others = imports.others(surface)
   local planet = surface.planet and surface.planet.name
-  for _, name in ipairs(sorted_keys(game.planets)) do
-    if name ~= planet then
-      local proto = game.planets[name].prototype
-      others[#others + 1] = {name = name, proto = proto, mgs = get(proto, "map_gen_settings")}
-    end
-  end
   local import_list = {}
-  for _, key in ipairs(sorted_keys(imports)) do
+  for _, key in ipairs(sorted_keys(needed)) do
     if #import_list >= IMPORTS_MAX then break end
     local fluid = key:sub(1, 2) == "f:"
     import_list[#import_list + 1] = {item = plain(key), fluid = fluid or nil,
@@ -825,15 +635,15 @@ function M.status(p)
     local list = d.makeable[k]
     if #list > 0 then kinds[#kinds + 1] = k .. " " .. table.concat(cap(list, 4), ", ") end
   end
-  local imports = {}
+  local asks = {}
   for _, x in ipairs(d.imports) do
-    imports[#imports + 1] = x.item .. ": not here" .. (#x.from > 0 and (" (on " .. table.concat(x.from, ", ") .. ")") or "") ..
+    asks[#asks + 1] = x.item .. ": not here" .. (#x.from > 0 and (" (on " .. table.concat(x.from, ", ") .. ")") or "") ..
       ": ask your owner to bring some"
   end
   local fuel = {}
   for _, f in ipairs(cap(d.fuels, 5)) do fuel[#fuel + 1] = f.name .. " " .. f.mj .. " MJ" end
   return fit({
-    #imports > 0 and ("Imports: " .. table.concat(imports, "; ") .. ".") or "",
+    #asks > 0 and ("Imports: " .. table.concat(asks, "; ") .. ".") or "",
     "Makeable now: " .. (#kinds > 0 and table.concat(kinds, "; ") or "no machines") .. ".",
     #d.research_by_doing > 0 and ("Research by doing: " .. table.concat(d.research_by_doing, "; ") .. ".") or "",
     "Fuels: " .. (#fuel > 0 and table.concat(fuel, ", ") or "none makeable") .. ".",

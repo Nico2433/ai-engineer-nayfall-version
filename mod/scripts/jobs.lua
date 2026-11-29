@@ -1360,6 +1360,9 @@ kinds.give = {
     elseif job.ores then
       wait_for_drills(rec, job.why, job.ores, {kind = "give", args = {item = args.item, count = args.count, player = player}})
     elseif have == 0 then
+      -- An item this planet can't give but another does: who can bring it (tools.lua sets import_note).
+      local note = M.import_note and M.import_note(rec, args.item, tonumber(args.count) or 10)
+      if note then util.fail("Can't give " .. args.item .. ": " .. note) end
       util.fail("No " .. args.item .. " in inventory or nearby, and you can't make it here: " ..
         (job.why or "there's no recipe you can hand-craft"))
     end

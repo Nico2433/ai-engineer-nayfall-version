@@ -4699,7 +4699,8 @@ jobs.on_auto_finished = M.finished
 goals.on_change = function(rec, goal, text)
   tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. ".")
   if goal.origin == "PLAYER" then
-    util.emit(rec.owner, goal.status == "COMPLETE" and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = text})
+    util.emit(rec.owner, goal.status == "COMPLETE" and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = text,
+      ask_owner = goal.status ~= "COMPLETE" and goal.ask_owner or nil})
   end
 end
 

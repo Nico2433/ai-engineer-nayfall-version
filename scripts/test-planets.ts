@@ -473,6 +473,30 @@ async function checkNoFuel(name: PlanetName, world: Awaited<ReturnType<typeof st
   return `stone-brick goal: ${goal.status}${goal.reason ? ` (${goal.reason})` : ""}`;
 }
 
+// D2: what can't be had on the planet is asked of the owner (NEEDS_IMPORT, ask_owner). A gear goal (a goal's
+// own item is never the import): on Lignumis, no iron, it asks for iron plates from Nauvis; every other case
+// gives iron some way (ore, stromatolites, bacteria, rock plants, scrap), so it never asks for plates.
+async function checkImports(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const item = "iron-gear-wheel";
+  const started = performance.now();
+  const r = (await world.game.tool("goal", { item, per_minute: 10 })) as any;
+  const ms = performance.now() - started;
+  const goal = r.ok ? r.result : r;
+  const text = JSON.stringify(goal);
+  if (name === "lignumis") {
+    assert.ok(goal.status === "BLOCKED" && /NEEDS_IMPORT: needs iron-plate, which can't be made on lignumis: ask your owner to bring \d+ \(found on [^)]*nauvis[^)]*\), then ask me again/.test(goal.reason),
+      `a gear goal on Lignumis asks for iron plates (${text})`);
+    assert.equal(goal.ask_owner?.item, "iron-plate", `ask_owner names the plates (${text})`);
+    assert.ok(goal.ask_owner.count >= 1 && list(goal.ask_owner.planets).includes("nauvis"), `ask_owner has a count and nauvis (${text})`);
+  } else {
+    assert.ok(!/NEEDS_IMPORT: needs iron-plate/.test(text) && goal.ask_owner?.item !== "iron-plate",
+      `a gear goal on ${name} doesn't ask for iron plates (${text})`);
+  }
+  if (goal.id) await world.game.tool("goal", { action: "cancel", id: goal.id });
+  return `${item} goal (add took ${ms.toFixed(0)} ms): ${goal.status}${goal.reason ? ` (${goal.reason})` : ""}`;
+}
+const list = (x: unknown) => (Array.isArray(x) ? x : []);
+
 // B2b: poll's world_rev stays put across two polls, and moves once research finishes; the static cache
 // survives that, and the dynamic part is stale and worked out again by the next world op.
 async function checkRev(world: Awaited<ReturnType<typeof startPlanet>>) {
@@ -574,6 +598,7 @@ for (const name of names) {
     console.log(`  ${await printNotes(name, world.game)}`);
     console.log(`  ${await checkFuel(name, world)}`);
     if (name === "fulgora" || name === "fulgora-ext") console.log(`  ${await checkNoFuel(name, world)}`);
+    console.log(`  ${await checkImports(name, world)}`);
     console.log(`  ${await checkRev(world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";

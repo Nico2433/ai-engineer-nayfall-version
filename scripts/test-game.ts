@@ -145,6 +145,34 @@ try {
   const rate = await resolve("gear", { rate: 120 });
   assert.equal(list<any>(rate.recipes).find((r) => r.recipe === "gear-a")?.count, 2, "machine counts follow the rate");
   assert.equal(list<any>((await resolve("gear", { supplied: ["plate"] })).raw)[0]?.supplied, true, "supplied items aren't expanded");
+  // Imports: what this surface can't give but another planet does is asked of the owner, the highest such
+  // item in the chain (plates, not ore), 10 minutes at the rate it's needed; never the goal's own item, and
+  // not below an item this surface gives another way (that stays a missing source).
+  const far = {
+    planet: "moon",
+    recipes: [
+      { name: "cog", ingredients: [["plate", 2]], products: [["cog", 1]], enabled: true },
+      { name: "plate", ingredients: [["far-ore", 1]], products: [["plate", 1]], enabled: true },
+      { name: "home-plate", ingredients: [["far-ore", 1]], products: [["home-plate", 1]], enabled: true },
+      { name: "bar", ingredients: [["home-plate", 1]], products: [["bar", 1]], enabled: true },
+    ],
+    imports: { plate: ["nauvis", "vulcanus"], "far-ore": ["nauvis"], "home-plate": ["nauvis"] },
+    native: ["home-plate"],
+  };
+  const farPlan = async (item: string) => (await game.testPlan({ fixture: far, item })).plan;
+  const cog = await farPlan("cog");
+  const cogImport = list<any>(cog.blockers).find((b) => b.code === "NEEDS_IMPORT");
+  assert.deepEqual(codes(cog), ["NEEDS_IMPORT"], `only the import blocks the cog (${JSON.stringify(cog.blockers)})`);
+  assert.equal(cogImport?.what, "plate", "the plate is imported, not its ore");
+  assert.equal(cogImport?.count, 1200, "10 minutes of 120 plates/min");
+  assert.equal(cogImport?.text, "needs plate, which can't be made on moon: ask your owner to bring 1200 (found on nauvis, vulcanus), then ask me again");
+  assert.deepEqual(cog.ask_owner, { item: "plate", count: 1200, planets: ["nauvis", "vulcanus"] }, "the plan says what to ask the owner for");
+  assert.ok(list<any>(cog.raw).some((r) => r.item === "plate") && !list<any>(cog.raw).some((r) => r.item === "far-ore"), "the import is a raw input");
+  const plateGoal = await farPlan("plate");
+  assert.equal(list<any>(plateGoal.blockers).find((b) => b.code === "NEEDS_IMPORT")?.what, "far-ore", "a goal's own item is never the import");
+  const bar = await farPlan("bar");
+  assert.ok(codes(bar).includes("NO_SOURCE") && !codes(bar).includes("NEEDS_IMPORT"), `no import below an item made here another way (${JSON.stringify(bar.blockers)})`);
+  assert.equal((await resolve("widget")).ask_owner, undefined, "a graph without imports asks for nothing");
   // The machine is made of what it makes (assemblers and circuits): it only needs its research, it's hand-crafted.
   const boot = {
     recipes: [
@@ -183,6 +211,14 @@ try {
   const invented = await game.tool("goal", { item: "iron-gear-wheel", recipe: "gear-from-air" });
   assert.ok(!invented.ok && /recipes for it are: iron-gear-wheel/.test(invented.error), "an invented recipe is refused");
   for (const g of [chem, plates]) await tool("goal", { action: "cancel", id: g.id });
+  // Oil products: crude oil is a fluid resource Nauvis places, so they're blocked only by the fluids the
+  // engineer can't pipe (the same codes as before per-surface sources), never by a missing source.
+  for (const item of ["plastic-bar", "sulfur"]) {
+    const oil = await tool("goal", { item });
+    const reasonCodes = [...String(oil.reason).matchAll(/(?:^|; )([A-Z_]+):/g)].map((m) => m[1]);
+    assert.deepEqual(reasonCodes, ["UNKNOWN_CAPABILITY", "UNKNOWN_CAPABILITY"], `${item} is blocked only by fluids (${oil.reason})`);
+    await tool("goal", { action: "cancel", id: oil.id });
+  }
 
   // The plan: from a fresh start, the next science pack; a technology goal; an item goal; a fuzzy goal.
   const start = await tool("plan");
