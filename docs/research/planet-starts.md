@@ -1,0 +1,85 @@
+# Planet starts: research notes (2026-11-29)
+
+Static inspection of Factorio 2.1.25, Any Planet Start (APS) 1.2.7, Lignumis 2.13.2, Obsidiax 1.0.30 (+ cr-commons 1.0.37). Not a timed playthrough. Game paths are relative to `Factorio/data/`; mod paths to the zip root. Test planets: Nauvis, Gleba, Lignumis, Obsidiax, Fulgora (Ribbonia 1.1.0 has no APS support).
+
+## 1. First hour by planet
+
+### Nauvis: mine ore, smelt plates, then steam power
+- Ground/fluids: iron, copper, coal, stone patches; trees give wood; large rocks stone, huge rocks also coal; fish. Offshore pump on water. Crude needs a pumpjack; uranium needs a fluid drill and sulfuric acid.
+- Fuel/machines: coal (wood works). Burner drills, stone furnaces, then offshore pump, boiler, steam engine, poles, lab. No imports.
+- Research (2.1): produce 50 iron plates -> `steam-power`; 10 copper plates -> `electronics`; after both, craft a lab -> `automation-science-pack`; `automation` needs 10 red packs in a powered lab. Production triggers, not inventory counts.
+- Spoilage/enemies: with Space Age, raw fish spoils in 453,000 ticks. Pollution attracts biters/spitters; worms.
+- Evidence: `base/prototypes/technology.lua:19–106,1914–1936`; `space-age/base-data-updates.lua:828–829`.
+
+### Gleba: hand-mine metal rocks, then renewable farming
+- Ground: stone is a drillable patch. Iron/copper stromatolites are hand-minable rocks (3–7 stone, 13–17 ore, 23–37 matching bacteria). Bacteria -> ore in 1 min. No iron/copper/coal/uranium patches, no crude. `yumako-tree`, `jellystem` give 50 fruit; `water-cane` wood; `funneltrunk` wood + spoilage; `slipstack` stone + spoilage.
+- Fuel/fluids/machines: stone furnace on wood, fruit or spoilage (jellynut 10 MJ). Drill on stone only. Water in wetlands/lakes; steam power works. Electric agricultural tower; biochamber runs on nutrients. Mash -> copper bacteria, jelly -> iron bacteria; bioflux later. No opening imports.
+- APS research: mine iron stromatolite -> `steam-power`; copper stromatolite -> `electronics`; mine a stone resource -> `landfill`; then 5 iron plates -> steel processing; 10 steel -> agriculture; mine each fruit plant -> its processing; 10 nutrients -> `biochamber`. Crafting a lab unlocks red science.
+- Spoilage/enemies: fruit 60 min, mash 3, jelly 4, nutrients 5, bioflux 2 h, agricultural science 1 h. Pentapod eggs hatch a hostile wriggler after 15 min. Harvesting releases spores; wrigglers, strafers, stompers.
+- Evidence: APS `planets/gleba.lua`; `space-age/prototypes/decorative/decoratives-gleba.lua:3352–3440`, `entity/plants.lua:803–2010`, `item.lua:650–863,1159–1199`, `recipe.lua:84–213`, `technology.lua:926–1105`.
+
+### Lignumis: peat, wood and gold; electricity after escape
+- Ground/fluids: stone and peat (10% wood by-product); trees; fish. `gold-stromatolite`: 1–7 gold ore, 3–9 gold bacteria, 2–10 moist remnants, 20% seed. Gold bacteria -> ore in 1 min. `gold-patch` is deep mining (not hand or burner). Water exists but no Nauvis steam opening. No iron/copper.
+- Fuel/machines: peat 8 MJ (wood works). Stone furnace, gold burner drill, burner inserters; burner wood lab, burner assemblers, burner agricultural towers. Desiccation furnace: 8 moist remnants -> 200 steam (+ peat chance); steam assemblers/inserters supplement burners.
+- Research/imports: craft 10 lumber -> `wood-science-pack` + wood lab. Wood pack = 1 wooden gear + 1 brick. 10 wood packs -> `burner-automation` or `tree-seeding`. Later wood + steam packs -> rocketry and escape. No opening imports; iron/copper on the second planet.
+- Spoilage/enemies: science doesn't spoil by default (`lignumis-sciences-spoil`). Machinery makes noise that attracts wriggler pentapods; trees and walls reduce it. Agricultural towers need seeds and fuel (one inserter may starve fuel).
+- Under APS, `scripts/init.lua:64–74` skips the standalone wreck kit.
+- Evidence: Lignumis `prototypes/content/lignumis/*`, `technology.lua:62–159`, `scripts/{init,init-new}.lua`.
+
+### Obsidiax: rock plants; fresh bacteria make plates, stale bacteria make stone
+- Ground: no resource patches, no spawners; land and lava. First player creation/arrival matures iron-, copper- and wood-rock plants. APS branch puts a `failed-engineer` chest at (4,10): 1 foundry, 1 agricultural tower, 6 iron seeds, 7 copper seeds, 10 pipes, 10 obsidian cubes, 6 lucky coins. Iron/copper plants: 3–7 bacteria + 3–7 stone; wood plant: wood, coal, stone.
+- Fuel/spoilage: rock bacteria -> stone after 5 min. Smelt 5 fresh bacteria -> 1–3 plates in a furnace on wood/coal. Foundry and agricultural tower burn obsidian cubes only (50 MJ). After basic bacteria processing, foundry: 5 bacteria -> 1–10 plates + 5 cubes. Cubes are fuel, by-product and lab input.
+- Fluids/heat: special offshore pump draws lava; seeds take 1,000 lava each. Ice from towers on frozen ground. Permanent dark, machinery can freeze. Heat pipes within ±4 tiles of lava heat to 800°C. Lab runs on heat (≥400°C).
+- Research: player creation grants discovery. Mine a rock plant -> `obsidiax-welcome`; craft an Obsidiax offshore pump -> seed recipes; mine iron/copper plants -> basic bacteria processing; craft a foundry -> lab and heat pipe; 500 cubes -> steam power or foundation. No opening imports.
+- Evidence: Obsidiax `control.lua:300–417,526–599`, `prototypes/*`, `technology.lua:327–535`; `cr-commons/common.lua`.
+
+### Fulgora: mine a vault, hand-recycle scrap, lightning power
+- Ground: mine `fulgoran-ruin-vault` -> `recycling` (recycler + hand recycling of scrap). Scrap is the only patch (hand-minable). Ruins: scrap, steel, gears, sticks, cable, stone. Big rocks stone; `fulgurite` 8–12 stone + 4–8 holmium ore. Ruined attractors give scrap/cable/steel/bricks (keep protection). No trees, crops, fish, enemies.
+- Fuel/machines: scrap -> gear 20%, solid fuel 7% (12 MJ), concrete 6%, ice 5%, steel/battery/stone 4%, red circuit/cable 3%, blue circuit 2%, LDS/holmium 1%, else nothing. Recycler costs 6 blue circuits, 20 steel, 40 gears, 20 concrete. Sort outputs and handle overflow.
+- Power: lightning rods and medium poles at start (rod: 12 cable, 8 steel, 4 bricks). Natural attractors have zero conversion. Accumulators. 3 min day, 20% solar, islands.
+- Research: produce 5 batteries/steel/concrete/red/blue circuits/LDS for their triggers; battery tech unlocks accumulators; 5 green circuits -> electronics; lab -> red science; 10 red -> automation.
+- Fluids: offshore pumps extract heavy oil. 1 ice -> 20 water in a chemical plant (on `automation-2` under APS); building the offshore pump triggers oil processing. Steam power late (50 red + 50 green). No coal, crude or uranium.
+- Evidence: APS `planets/fulgora.lua:1–71`; `space-age/base-data-updates.lua:911–932`, `recipe.lua:1158–1168,2118–2176`, `planet/planet.lua:287–325`, `tile/tiles-fulgora.lua:573,613,656,693`; `recycler/data.lua:56–85`.
+
+## 2. Tips and Tricks
+Title key `tips-and-tricks-item-name.<id>`, body `tips-and-tricks-item-description.<id>`.
+
+| Planet | Tip ids | Source |
+|---|---|---|
+| Nauvis | none planet-specific; shared base tips (`entity-transfers`, `burner-inserter-refueling`, `electric-network`, ...) | `base/prototypes/tips-and-tricks.lua` |
+| Gleba | `gleba-briefing`, `agriculture`, `spoilables`, `spoilables-result`, `spoilables-research` | `space-age/prototypes/tips-and-tricks.lua` |
+| Lignumis | `lignumis-briefing`, `lignumis-burner-agriculture`, `lignumis-noise`, `lignumis-steam`, `lignumis-escaping` | Lignumis `prototypes/tips-and-tricks.lua` |
+| Obsidiax | none | |
+| Fulgora | `fulgora-briefing`, `lightning-mechanics` | `space-age/prototypes/tips-and-tricks.lua:12–50` |
+
+## 3. Any Planet Start
+Startup string setting `aps-planet`: `none` (default), `vulcanus`, `fulgora`, `gleba`; mods add more (`obsidiax` via `APS.add_choice`).
+
+| Test | `aps-planet` | Notes |
+|---|---|---|
+| Nauvis | `none` | |
+| Gleba | `gleba` | built in |
+| Lignumis | `none` | Lignumis overrides the start (`scripts/init-new.lua:64–75`); a non-`none` value sets the escape destination. Keep Lignumis out of other fixtures. |
+| Obsidiax | `obsidiax` | |
+| Fulgora | `fulgora` | built in |
+
+A non-`none` choice loads that planet's compat edits, unlocks the start location and locks Nauvis behind `planet-discovery-nauvis`. APS suppresses the freeplay intro and on the first player's creation creates the surface, moves the player and recreates the crash site.
+
+## 4. Startup setting in a headless test
+No CLI flag sets a startup mod setting. Write `mod-settings.dat` in the test's `--mod-directory` before `--create`:
+
+```text
+file = LE16(major) LE16(minor) LE16(patch) LE16(developer) 00
+     + dict([("startup", dict([("aps-planet", dict([("value", str(planet))]))])),
+             ("runtime-global", dict([])), ("runtime-per-user", dict([]))])
+dict(pairs) = 05 00 LE32(n) + concat(text(key) + value)
+str(s)      = 03 00 text(s)
+text(s)     = 00 length(n) bytes      # length: U8 if < 255 else FF LE32
+```
+Header for 2.1.25: `02 00 01 00 19 00 0a 00 00`. No checksum. Sources: wiki.factorio.com Mod_settings_file_format, Property_tree. Insert in `scripts/factorio.ts` after writing `mod-list.json`.
+
+## 5. Reproducing starts headlessly
+- `--create` fires no `on_player_created`; APS's surface move and Obsidiax's first-visit setup don't run.
+- `bridge.lua` test spawn falls back to `surface_1` for an unknown surface: assert the surface exists before `test_spawn` and the engineer's surface after.
+- Playerless fixtures: create the planet surface (`game.planets[x].create_surface()`), generate chunks. Gleba/Fulgora work this way (check the starter vault on Fulgora). Lignumis creates its surface in `on_init`. Obsidiax also needs `planet-discovery-obsidiax`, the rock plants, the chest at (4,10) and the frozen dark start (`control.lua:300–417,526–559`).
+- Assert with tile fluids and real mining products, not the world summary: `world.lua` reports only a water-collision boolean.

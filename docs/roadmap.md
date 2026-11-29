@@ -20,7 +20,8 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Tasks view in the chat window (owner controls) | done | Not yet seen in a real game |
 | Goals and prompt from the world profile | planned | |
 | Factory planner: `calc` tool and a Planner tab | planned | Trees first; byproducts and oil later, with fluids in goals |
-| Extermination mode: targets by pollution/base, war loadout (grid energy budget), turret creep, spidertron | planned | Needs the task queue |
+| Blueprints: build from one the owner picks (the owner's library `player.blueprints`, the save's "game blueprints" shelf `game.blueprints`, a blueprint item handed over, or a pasted string; the engineer places each entity itself, checking it can make them; `cost_to_build` for the bill), and save its own lines as blueprints (`create_blueprint` into the game shelf, which is read/write, or as a string) | planned | `LuaRecord` (2.1). "My blueprints" records are read-only and may be previews (`is_preview`) until synced; only the owner's library, never other players' |
+| Extermination mode: targets by pollution/base, war loadout (grid energy budget), turret creep, spidertron; pick counters from enemy resistances (weakest damage types from the enemy prototypes vs. the damage of the ammo, turrets and weapons we can make) | planned | Needs the task queue |
 | Recipe index cache, after measuring a big modpack | planned | [performance.md](performance.md) |
 | Faster tests: SPEED 30 for the other test scripts once each passes at it | planned | autopilot: x24 real |
 | Cell parts and fuel from the world's own tech (burner goals) | done | Bricks automated on Lignumis (`test:lignumis`) |
