@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what was decided, why, and what would make us revisit it.
 
+## 2026-11-28: Test operations survive a watcher joining
+
+**Decision.** Test-only operations (`test_spawn`, `test_message`, `test_keep_busy`, `test_plan`) work in a "test world": one whose first test operation came before any player joined. Before, any player having joined turned them off for good, so watching a test broke it.
+
+**Why.** The owner wants to watch tests in person. A real game is joined by players before anything else and never becomes a test world, so it keeps the old protection; and RCON already allows any console command, so this grants nothing new.
+
+**Revisit if** a real server ever needs test operations refused even when RCON is used before anyone joins.
+
 ## 2026-11-28: A dangerous corpse is the owner's call
 
 **Decision.** After respawning, the engineer fetches its corpse by itself only when the way is safe. When it isn't, it tells the owner once and carries on with other work; it never risks the trip on its own. The owner can tell it to arm itself and try (`recover_corpse` with `force`), or to forget it.

@@ -126,9 +126,69 @@ export async function startServer(options: { spaceAge?: boolean; port?: number; 
       await Bun.sleep(300);
     }
   }
+  // Watching: you can join the test from your own Factorio (same mods: `bun run mod:install`). While a player
+  // is connected the game slows to WATCH_SPEED (default 1) so your client keeps up, and goes back to the test's
+  // speed when they leave; a test setting game.speed meanwhile is remembered for then. Joining players become
+  // spectators (a stray character would get in the tests' way). Time spent watching doesn't count against
+  // `until`'s wait.
+  const watchSpeed = Number(process.env.WATCH_SPEED ?? 1);
+  let watching = false;
+  let wanted = 1;
+  let watchedMs = 0;
+  let watchStarted = 0;
+  let stopped = false;
+  let checking = false; // one check at a time, even when the server is slow to answer
+  console.log(`  (to watch this test: Multiplayer > Connect to address 127.0.0.1:${port - 1}; same mods as the test)`);
+  const watcher = setInterval(async () => {
+    if (stopped || checking || !rcon.connected) return;
+    checking = true;
+    try {
+      const text = await rcon.command(
+        "/sc local n=0 for _,p in pairs(game.connected_players) do n=n+1 " +
+          "if p.controller_type~=defines.controllers.spectator then local c=p.character " +
+          "p.set_controller{type=defines.controllers.spectator} if c and c.valid then c.destroy() end end end " +
+          "rcon.print(n..' '..game.speed)",
+      );
+      const [players = NaN, speed = NaN] = text.trim().split(" ").map(Number);
+      if (!Number.isFinite(players) || !Number.isFinite(speed)) return; // the first /sc only warns about achievements
+      if (players > 0) {
+        if (!watching) {
+          watching = true;
+          watchStarted = Date.now();
+          wanted = speed;
+          console.log(`  (watcher joined: game slowed from x${wanted} to x${watchSpeed})`);
+        } else if (speed !== watchSpeed) wanted = speed; // the test changed the speed while being watched
+        if (speed !== watchSpeed) await rcon.command(`/sc game.speed=${watchSpeed}`);
+      } else if (watching) {
+        watching = false;
+        watchedMs += Date.now() - watchStarted;
+        await rcon.command(`/sc game.speed=${wanted}`);
+        console.log(`  (watcher left: back to x${wanted})`);
+      }
+    } catch {
+      // The server is stopping, or busy: try again next second.
+    } finally {
+      checking = false;
+    }
+  }, 1000);
+  const watched = () => watchedMs + (watching ? Date.now() - watchStarted : 0);
+
   return {
     rcon,
     log: () => output,
+    /** Real milliseconds spent with a watcher connected (the game ran slower meanwhile). */
+    watched,
+    /** Waits up to `seconds` (not counting time spent watching) for `check` to return something truthy. */
+    async until<T>(what: string, seconds: number, check: () => Promise<T | false | undefined | null>, every = 300): Promise<T> {
+      const start = Date.now();
+      const watchedBefore = watched();
+      while (Date.now() - start - (watched() - watchedBefore) < seconds * 1000) {
+        const got = await check();
+        if (got) return got;
+        await Bun.sleep(every);
+      }
+      throw new Error(`Timed out waiting for ${what}`);
+    },
     // Saves the game and copies it to `to` (to load again with `save`, e.g. after a failure).
     async keep(to: string) {
       // (Saved over the map it was started from.)
@@ -141,6 +201,8 @@ export async function startServer(options: { spaceAge?: boolean; port?: number; 
       cpSync(saved, to);
     },
     async stop() {
+      stopped = true;
+      clearInterval(watcher);
       rcon.close();
       server.kill();
       await new Promise((done) => (server.exitCode !== null ? done(null) : server.once("exit", done)));

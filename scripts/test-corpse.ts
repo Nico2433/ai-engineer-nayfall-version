@@ -16,16 +16,9 @@ async function poll() {
     events.push(item);
   }
 }
-async function until<T>(what: string, seconds: number, check: () => Promise<T | false | undefined | null>): Promise<T> {
-  const deadline = Date.now() + seconds * 1000;
-  while (Date.now() < deadline) {
-    await poll();
-    const got = await check();
-    if (got) return got;
-    await Bun.sleep(300);
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
+// (Time spent watching the test doesn't count: the game runs slower meanwhile.)
+const until = <T>(what: string, seconds: number, check: () => Promise<T | false | undefined | null>) =>
+  server.until(what, seconds, async () => (await poll(), check()));
 const engineer = 'game.surfaces[1].find_entities_filtered{type="character"}[1]';
 const corpses = async () => Number(await lua('rcon.print(#game.surfaces[1].find_entities_filtered{type="character-corpse"})'));
 const bricks = async () => Number(await lua(`local c=${engineer} rcon.print(c and c.get_item_count("stone-brick") or -1)`));

@@ -21,17 +21,16 @@ const tool = async (name: string, args: Record<string, unknown> = {}) => {
   return r.result as any;
 };
 let after = 0;
-async function waitFor(kinds: string[], timeoutMs = 60000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+// (Time spent watching the test doesn't count: the game runs slower meanwhile.)
+function waitFor(kinds: string[], timeoutMs = 60000) {
+  return server.until(kinds.join("/"), timeoutMs / 1000, async () => {
     const poll = await game.poll(after);
     for (const item of poll.items ?? []) {
       after = Math.max(after, item.id);
       if (kinds.includes(item.kind)) return item;
     }
-    await Bun.sleep(250);
-  }
-  throw new Error(`Timed out waiting for ${kinds.join("/")}`);
+    return null;
+  }, 250);
 }
 
 try {

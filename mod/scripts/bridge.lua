@@ -288,11 +288,20 @@ ops.tool = function(req)
   return {result = tools.run(owner, req.name, req.args)}
 end
 
+-- Test-only operations work only in a test world: one whose first test operation came before any player
+-- joined. Players who join it afterwards (a developer watching a test) don't turn them off; a real game,
+-- which players joined first, never becomes one.
+local function test_world(op)
+  if storage.test_world then return end
+  if #game.players > 0 then util.fail(op .. " only works on a server no player had joined before the tests started") end
+  storage.test_world = true
+end
+
 -- Automated tests run on a headless server that no player has ever joined. There, an app may
 -- own a player-less engineer (owner 0). RCON access already allows any console command, so
 -- this grants nothing new; on a server with players it is refused.
 ops.test_spawn = function(req)
-  if #game.players > 0 then util.fail("test_spawn only works on a server no player has joined") end
+  test_world("test_spawn")
   local surface = game.surfaces[1]
   local near = req.position or game.forces.player.get_spawn_position(surface)
   storage.apps[req.app] = 0
@@ -315,7 +324,7 @@ ops.tools = function() return {tools = catalog.list} end
 
 -- Test-only stand-in for the owner typing /ai (see test_spawn).
 ops.test_message = function(req)
-  if #game.players > 0 then util.fail("test_message only works on a server no player has joined") end
+  test_world("test_message")
   local owner = owner_of(req.app)
   if owner ~= 0 then util.fail("Not a test pairing") end
   ai_turn(0)
@@ -326,7 +335,7 @@ end
 -- Test-only: the goal planner on a made-up recipe graph (goals.fixture_graph), so its choices can be
 -- checked without depending on the game's data.
 ops.test_plan = function(req)
-  if #game.players > 0 then util.fail("test_plan only works on a server no player has joined") end
+  test_world("test_plan")
   local supplied = {}
   for _, item in ipairs(req.supplied or {}) do supplied[item] = true end
   return {plan = goals.resolve(goals.fixture_graph(req.fixture or {}), req.item, req.rate or 60, {recipe = req.recipe, supplied = supplied})}
@@ -334,7 +343,7 @@ end
 
 -- Test-only stand-in for the owner's keep-busy checkbox (see test_spawn).
 ops.test_keep_busy = function(req)
-  if #game.players > 0 then util.fail("test_keep_busy only works on a server no player has joined") end
+  test_world("test_keep_busy")
   if owner_of(req.app) ~= 0 then util.fail("Not a test pairing") end
   set_keep_busy(0, req.on == true)
   return {}
