@@ -2,7 +2,7 @@
 -- Only the owner ever gets one; nothing here is visible to other players.
 local M = {}
 local PANEL = "aie_panel"
-local LAYOUT = 10 -- bump when the element tree changes; panels from older versions are rebuilt
+local LAYOUT = 11 -- bump when the element tree changes; panels from older versions are rebuilt
 local LOG_LIMIT = 100
 local NOTE_MAX = 300 -- characters of an app log line (tool calls carry their whole JSON input)
 local ROW_HEIGHT = 28
@@ -19,7 +19,8 @@ local LIGHTS = {
   idle = {"utility/status_blue", "Idle"},
 }
 -- Factorio windows can't be resized by dragging, so the title bar has bigger/smaller buttons.
-local SIZES = {{width = 400, log = 84}, {width = 520, log = 200}, {width = 680, log = 360}, {width = 860, log = 520}}
+-- (The smallest still fits every title bar button.)
+local SIZES = {{width = 470, log = 84}, {width = 520, log = 200}, {width = 680, log = 360}, {width = 860, log = 520}}
 
 local function log_of(player)
   storage.chat_log[player.index] = storage.chat_log[player.index] or {}
@@ -43,13 +44,14 @@ local function cost_of(text)
   return (text or ""):match("%$[%d%.]+") or ""
 end
 
--- What the window shows above the input: "chat" (the log) or "tasks" (the queue and goals).
-local function view_of(player)
-  return (storage.chat_view or {})[player.index] or "chat"
+-- Whether the tasks panel (the queue and goals) is open beside the chat.
+local SIDE_WIDTH = 330
+local function side_open(player)
+  return (storage.chat_view or {})[player.index] == "tasks"
 end
 
 local function field_of(frame)
-  return frame.content.input.row.aie_message
+  return frame.body.content.input.row.aie_message
 end
 
 local build
@@ -97,7 +99,8 @@ build = function(player, location)
   -- A destroyed log never sends its leave event: start out not hovered.
   if storage.chat_hover then storage.chat_hover[player.index] = nil end
   local frame = player.gui.screen.add{type = "frame", name = PANEL, direction = "vertical", tags = {layout = LAYOUT}}
-  frame.style.width = WIDTH
+  local open_side = side_open(player)
+  frame.style.width = WIDTH + (open_side and SIDE_WIDTH or 0)
 
   -- Everything in the title bar is centred on one line: light, title, grip, the autopilot box and buttons.
   local titlebar = frame.add{type = "flow", name = "titlebar", direction = "horizontal", style = "frame_header_flow"}
@@ -133,7 +136,7 @@ build = function(player, location)
   -- Free local models have no cost: hidden, it takes no room.
   cost.visible = cost.caption ~= ""
   titlebar.add{type = "sprite-button", name = "aie_view", sprite = "utility/list_view", style = "frame_action_button",
-    tooltip = "Tasks: what the engineer is doing, its queue and goals (click again for the chat)"}
+    tooltip = "Tasks: what the engineer is doing, its queue and goals (click again to hide them)"}
   titlebar.add{type = "sprite-button", name = "aie_help", sprite = "utility/questionmark", style = "frame_action_button",
     tooltip = "Commands and settings (also /ai help)"}
   titlebar.add{type = "sprite-button", name = "aie_smaller", sprite = "utility/collapse", style = "frame_action_button",
@@ -146,7 +149,11 @@ build = function(player, location)
     tooltip = "Close (reopen with /ai)"}
 
   -- The log and, under it, a footer bar with the input, inside one inset panel like the game's own windows.
-  local content = frame.add{type = "frame", name = "content", direction = "vertical", style = "inside_shallow_frame"}
+  -- The chat (log and input) and, to its right, the tasks panel when it's open.
+  local body = frame.add{type = "flow", name = "body", direction = "horizontal"}
+  body.style.horizontal_spacing = 8
+  local content = body.add{type = "frame", name = "content", direction = "vertical", style = "inside_shallow_frame"}
+  content.style.horizontally_stretchable = true
   local log = content.add{type = "scroll-pane", name = "log", style = "scroll_pane_in_shallow_frame",
     vertical_scroll_policy = "auto-and-reserve-space", horizontal_scroll_policy = "never"}
   log.style.height = size.log
@@ -158,14 +165,6 @@ build = function(player, location)
   log.raise_hover_events = true
   for _, entry in ipairs(log_of(player)) do add_line(log, entry, WIDTH) end
   scroll_soon(player)
-  -- The tasks view, in the log's place (filled by M.show_tasks).
-  local tasks = content.add{type = "scroll-pane", name = "tasks", style = "scroll_pane_in_shallow_frame",
-    vertical_scroll_policy = "auto-and-reserve-space", horizontal_scroll_policy = "never"}
-  tasks.style.height = size.log
-  tasks.style.horizontally_stretchable = true
-  tasks.style.padding = {4, 8}
-  local showing_tasks = view_of(player) == "tasks"
-  tasks.visible, log.visible = showing_tasks, not showing_tasks
 
   local footer = content.add{type = "frame", name = "input", direction = "horizontal", style = "subfooter_frame"}
   footer.style.horizontally_stretchable = true
@@ -184,8 +183,19 @@ build = function(player, location)
   size_button(row.add{type = "button", name = "aie_stop", caption = "Stop", style = "red_button",
     tooltip = "Stop what the engineer is doing"})
 
+  -- The tasks panel (filled by M.show_tasks), as tall as the chat beside it.
+  local side = body.add{type = "frame", name = "side", direction = "vertical", style = "inside_shallow_frame"}
+  side.style.width = SIDE_WIDTH - 8
+  side.visible = open_side
+  local tasks = side.add{type = "scroll-pane", name = "tasks", style = "scroll_pane_in_shallow_frame",
+    vertical_scroll_policy = "auto-and-reserve-space", horizontal_scroll_policy = "never"}
+  tasks.style.height = size.log + ROW_HEIGHT + 16
+  tasks.style.horizontally_stretchable = true
+  tasks.style.padding = {4, 8}
+
   local res, scale = player.display_resolution, player.display_scale
-  frame.location = location or {x = math.floor(res.width - (WIDTH + 24) * scale), y = math.floor(res.height * 0.55)}
+  local full = WIDTH + (open_side and SIDE_WIDTH or 0)
+  frame.location = location or {x = math.floor(res.width - (full + 24) * scale), y = math.floor(res.height * 0.55)}
   field.focus()
   return frame
 end
@@ -212,7 +222,7 @@ local function push(player, entry)
   list[#list + 1] = entry
   while #list > LOG_LIMIT do table.remove(list, 1) end
   if frame then
-    local log = frame.content.log
+    local log = frame.body.content.log
     add_line(log, entry, size_of(player).width)
     while #log.children > LOG_LIMIT do log.children[1].destroy() end
     scroll_soon(player)
@@ -303,28 +313,32 @@ function M.tick()
     if not (frame and frame.valid) then
       storage.chat_scroll[index] = nil
     elseif not (type(since) == "number" and game.tick - since < HOVER_HOLD) then -- older saves stored true
-      if frame.tags.layout == LAYOUT then frame.content.log.scroll_to_bottom() end
+      if frame.tags.layout == LAYOUT then frame.body.content.log.scroll_to_bottom() end
       storage.chat_scroll[index] = left ~= true and left > 1 and left - 1 or nil
     end
   end
 end
 
--- Switches between the chat and the tasks view; returns the new view.
+-- Opens or closes the tasks panel to the right of the chat; returns "tasks" when it's now open.
+-- The window widens to the right, moving left if that would put it off the screen.
 function M.toggle_view(player)
   storage.chat_view = storage.chat_view or {}
-  local view = view_of(player) == "tasks" and "chat" or "tasks"
-  storage.chat_view[player.index] = view
+  local open = not side_open(player)
+  storage.chat_view[player.index] = open and "tasks" or nil
   local frame = panel(player)
   if frame then
-    frame.content.tasks.visible, frame.content.log.visible = view == "tasks", view ~= "tasks"
-    if view == "chat" then scroll_soon(player) end
+    local width = size_of(player).width + (open and SIDE_WIDTH or 0)
+    frame.body.side.visible = open
+    frame.style.width = width
+    local res, scale = player.display_resolution, player.display_scale
+    local right = math.floor(res.width - (width + 8) * scale)
+    if frame.location.x > right then frame.location = {x = math.max(0, right), y = frame.location.y} end
   end
-  return view
+  return open and "tasks" or "chat"
 end
 
 function M.showing_tasks(player)
-  local frame = panel(player)
-  return frame ~= nil and view_of(player) == "tasks"
+  return panel(player) ~= nil and side_open(player)
 end
 
 local function label(parent, caption, grey, tooltip)
@@ -344,7 +358,7 @@ end
 function M.show_tasks(player, v)
   local frame = panel(player)
   if not frame then return end
-  local pane = frame.content.tasks
+  local pane = frame.body.side.tasks
   pane.clear()
   label(pane, "[font=default-semibold]Now:[/font] " .. (v.now or "idle"))
   local head = pane.add{type = "flow", direction = "horizontal"}
@@ -394,7 +408,7 @@ end
 function M.clear(player)
   storage.chat_log[player.index] = {}
   local frame = panel(player)
-  if frame then frame.content.log.clear() end
+  if frame then frame.body.content.log.clear() end
 end
 
 function M.set_keep_busy(player, on)
@@ -417,8 +431,9 @@ end
 -- so text typed into an older panel isn't lost.
 function M.take_input(player)
   local old = player.gui.screen[PANEL]
+  local content = old and (old.body and old.body.content or old.content)
   local field = old and (old.input and old.input.aie_message
-    or old.content and old.content.input and old.content.input.row and old.content.input.row.aie_message)
+    or content and content.input and content.input.row and content.input.row.aie_message)
   if not field then return nil end
   local text = field.text
   field.text = ""

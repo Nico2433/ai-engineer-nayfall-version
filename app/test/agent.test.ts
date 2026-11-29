@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MIN_ROOM } from "../src/agent";
 import { Agent, COMPACT_AT, personality, promptFingerprint, GIVE_NUDGE, giveCountNudge, HAND_OVER_NUDGE, INSERT_NUDGE, localHistory, NUDGE, REQUEST_NUDGE, recentTurns, withoutReasoning, type AgentHooks } from "../src/agent";
 import { costOf } from "../src/config";
 import { CATALOG } from "./tool-catalog";
@@ -640,4 +641,25 @@ test("recentTurns keeps the newest whole turns that fit, and always the current 
   expect(recentTurns(messages, 200)).toEqual(messages.slice(3));
   // Too small for anything: the current turn is still sent.
   expect(recentTurns(messages, 1)).toEqual(messages.slice(6));
+});
+
+test("a 16K local context with thinking on (no room left by the estimate) still finishes a turn with a tool call", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-room-"));
+  const local = { url: "http://localhost:11434", model: "local-model", context: 16384, think: true };
+  const api = new FakeAPI([
+    { stop_reason: "tool_use", content: [call("g", "goal", { item: "stone-brick" })] },
+    { stop_reason: "end_turn", content: [text("I set up a goal for stone bricks.")] },
+  ]);
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
+  const said: string[] = [];
+  try {
+    expect(agent.localRoom()).toBeLessThan(MIN_ROOM);
+    const hooks: AgentHooks = { say: (s) => void said.push(s), tool: async () => ({ ok: true, result: { id: "g1" } }), takeMessages: () => [] };
+    await agent.run("[Your owner says] automate stone bricks", hooks, new AbortController().signal);
+    expect(said).toEqual(["I set up a goal for stone bricks."]);
+    // The next request still carries the conversation.
+    expect(api.requests[1]!.messages.length).toBeGreaterThan(1);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });

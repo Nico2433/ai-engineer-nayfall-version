@@ -323,7 +323,9 @@ end
 -- this grants nothing new; on a server with players it is refused.
 ops.test_spawn = function(req)
   test_world("test_spawn")
-  local surface = game.surfaces[1]
+  -- `surface`: another surface than the first (a modded start's planet, e.g. Lignumis).
+  local surface = req.surface and game.surfaces[req.surface] or game.surfaces[1]
+  if not surface then util.fail("No surface " .. tostring(req.surface)) end
   local near = req.position or game.forces.player.get_spawn_position(surface)
   storage.apps[req.app] = 0
   engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer")

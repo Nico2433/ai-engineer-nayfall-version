@@ -84,6 +84,9 @@ export function localOptions(local: Pick<LocalModel, "cheats">): string {
   return lines.length ? `\n\nOptions your owner turned on:\n${lines.join("\n")}` : "";
 }
 
+/** Tokens of conversation a local model needs at least; with less estimated room the app warns at start. */
+export const MIN_ROOM = 4000;
+
 /** Conversation size (input tokens) at which the API summarizes it. */
 export const COMPACT_AT = 80_000;
 
@@ -550,7 +553,12 @@ export class Agent {
       // word to the owner, before the next request is too big for the model at all.
       const local = this.local;
       if (local && this.messages.slice(turnStart).reduce((n, m) => n + messageTokens(m), 0) > this.localBudget(local) * 0.8) {
-        await hooks.say("I've been at this a while without getting it done, so I stopped. What should I do next?", false);
+        await hooks.say(
+          this.localRoom(local) < MIN_ROOM
+            ? "My context filled up before I finished: my model has too little context for my instructions. Ask your owner to raise it (see the app's terminal). What should I do next?"
+            : "This took so many steps that my context filled up before I finished, so I stopped. What should I do next?",
+          false,
+        );
         return;
       }
     }
@@ -630,8 +638,18 @@ export class Agent {
     return { ...request, messages: localHistory(this.messages, this.localBudget(local)) };
   }
 
-  /** The tokens a local model has for the conversation, after its system prompt, tools and reply. */
+  /**
+   * The tokens a local model has for the conversation, after its system prompt, tools and reply (estimated at
+   * 3 characters a token, which overcounts). Never under MIN_ROOM: with less, every turn would stop at its
+   * first tool call and the model would see none of the conversation; the app warns at start instead.
+   */
   private localBudget(local: LocalModel) {
+    return Math.max(this.localRoom(local), MIN_ROOM);
+  }
+
+  /** The estimated room for the conversation, which can be tiny or negative with a small context and thinking on. */
+  localRoom(local = this.local): number {
+    if (!local) return Infinity;
     const request = localPrefix(local, this.config.humor, this.catalog);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }

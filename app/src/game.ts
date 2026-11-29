@@ -150,7 +150,7 @@ export class Game {
   testPlan(payload: { fixture: unknown; item: string; rate?: number; recipe?: string; supplied?: string[] }) {
     return this.call("test_plan", payload) as Promise<{ plan: any }>;
   }
-  testSpawn(position?: { x: number; y: number }) {
-    return this.call("test_spawn", position ? { position } : {});
+  testSpawn(position?: { x: number; y: number }, surface?: string) {
+    return this.call("test_spawn", { ...(position ? { position } : {}), ...(surface ? { surface } : {}) });
   }
 }

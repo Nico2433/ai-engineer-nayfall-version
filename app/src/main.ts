@@ -4,7 +4,7 @@
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { Agent, warmUp, type MessagesAPI } from "./agent";
+import { Agent, MIN_ROOM, warmUp, type MessagesAPI } from "./agent";
 import { openAIMessages } from "./openai";
 import { configPath, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS } from "./config";
 import { Game, protocolMismatch } from "./game";
@@ -111,6 +111,17 @@ async function session(rcon: Rcon) {
   warm(catalog);
   const conversations = join(dataDir(), "conversations");
   const agent = new Agent(api, config!, conversations, hello.session, catalog);
+  // A small context with thinking on leaves no room for the conversation once the instructions and tools are in.
+  const room = agent.localRoom();
+  if (agent.local && room < MIN_ROOM) {
+    const warning =
+      `Only about ${Math.max(0, room)} tokens of the model's ${agent.local.context} are left for the conversation ` +
+      `(its reply${agent.local.think ? " and thinking" : ""}, my instructions and tools take the rest). The engineer will forget ` +
+      `things and stop early. Run the model with more context (llama-server -c 32768, or Ollama's context length) and set ` +
+      `"context" in ${configPath()} to match${agent.local.think ? ', or set "think": false' : ""}.`;
+    log(warning);
+    await game.log(warning).catch(() => {});
+  }
   const store = fileStore(join(conversations, `${hello.session.replace(/[^\w-]/g, "")}.state`));
   const runner = new Runner(game, agent, log, store);
   while (true) {
