@@ -77,17 +77,58 @@ local function protos()
     end
   end
   P.natural = imports.protos().natural
+  -- For the source summary: made[item] (a usable recipe that isn't recycling makes it), recycles[item] (a
+  -- visible recycling recipe takes it), plants (plant entities grown from a seed item), linked[location] (the
+  -- technologies unlocking a space location) and mined_by[entity] (technologies a mine trigger of which names it).
+  P.made, P.recycles, P.plants, P.linked, P.mined_by = {}, {}, {}, {}, {}
   for _, name in ipairs(sorted_keys(prototypes.recipe)) do
     local r = prototypes.recipe[name]
+    local recycling = util.crafted_by(r, RECYCLING) ~= nil
+    if recycling and not r.hidden then
+      -- (Only one turning it into something else: a recipe recycling an item into itself gives nothing new.)
+      for _, i in ipairs(r.ingredients) do
+        for _, p in ipairs(r.products) do
+          if p.name ~= i.name then P.recycles[i.name] = true; break end
+        end
+      end
+    end
     if plan.usable(r) then
       local item = false
-      for _, p in ipairs(r.products) do if p.type == "item" then item = true; break end end
+      for _, p in ipairs(r.products) do
+        if p.type == "item" then
+          item = true
+          if not recycling then P.made[p.name] = true end
+        end
+      end
       if item then
         for _, c in ipairs(util.categories(r)) do
           local list = P.crafts[c] or {}
           list[#list + 1] = r
           P.crafts[c] = list
         end
+      end
+    end
+  end
+  for _, name in ipairs(sorted_keys(prototypes.item)) do
+    local plant = prototypes.item[name].plant_result
+    if plant then P.plants[plant.name] = true end
+  end
+  for _, name in ipairs(sorted_keys(prototypes.technology)) do
+    local t = prototypes.technology[name]
+    for _, e in ipairs(t.effects or NONE) do
+      if e.type == "unlock-space-location" and e.space_location then
+        local list = P.linked[e.space_location] or {}
+        list[#list + 1] = name
+        P.linked[e.space_location] = list
+      end
+    end
+    local tr = t.research_trigger
+    if tr and tr.type == "mine-entity" then
+      for _, e in ipairs(tr.entities or (tr.entity and {tr.entity}) or NONE) do
+        local entity = type(e) == "table" and e.name or e
+        local list = P.mined_by[entity] or {}
+        list[#list + 1] = name
+        P.mined_by[entity] = list
       end
     end
   end
@@ -153,9 +194,41 @@ local function static_facts(surface)
   end
   local fluids = {}
   for _, f in ipairs(sorted_keys(by_fluid)) do fluids[#fluids + 1] = {fluid = f, tiles = by_fluid[f]} end
+  -- Plants grown from a seed that belong to this surface: its map generation places them, a tile its map
+  -- generation places is one they may be planted on (and the surface's conditions suit them: Lignumis's
+  -- planted trees aren't its wild ones), or a mine trigger names them in a technology needing the one that
+  -- unlocks this planet (Obsidiax's starter rock plants, placed by its script). Prototypes only.
+  local planet = surface.planet and surface.planet.name
+  local link = {}
+  for _, t in ipairs(planet and protos().linked[planet] or NONE) do link[t] = true end
+  local planted = {}
+  for _, name in ipairs(sorted_keys(protos().plants)) do
+    local proto = prototypes.entity[name]
+    local ok = placed(mgs, name)
+    if not ok and tiles and reach.surface_ok(proto, surface) then
+      local spec = get(proto, "autoplace_specification")
+      for _, r in ipairs(spec and spec.tile_restriction or NONE) do
+        if r.first and tiles[r.first] then ok = true; break end
+      end
+    end
+    for _, tech in ipairs(not ok and protos().mined_by[name] or NONE) do
+      for pre in pairs(prototypes.technology[tech].prerequisites) do
+        if link[pre] then ok = true end
+      end
+    end
+    local props = ok and proto.mineable_properties
+    if props and props.minable then
+      local gives = {}
+      for _, p in ipairs(props.products or NONE) do
+        if p.type == "item" then gives[#gives + 1] = p.name end
+      end
+      table.sort(gives)
+      planted[#planted + 1] = {name = name, gives = gives}
+    end
+  end
   -- `scripted`: map generation places no resource or natural entity at all (Obsidiax: its rock plants come
-  -- from a script), so the brief claims no absences.
-  return {resources = res, nature = nature, fluids = fluids, spoils = spoils(items), scripted = not any}
+  -- from a script).
+  return {resources = res, nature = nature, fluids = fluids, spoils = spoils(items), planted = planted, scripted = not any}
 end
 
 -- ---------------------------------------------------------------------------------------------------
@@ -568,25 +641,159 @@ local function fit(parts, max)
   return table.concat(out, " ")
 end
 
--- Static facts only (planet, ground, tile fluids, kinds of nature, spoils), all from map generation: the
--- same text while the planet and mods are. A standard start (iron, copper, coal and stone, and water) gets
--- one short line.
-function M.brief(p)
-  local s = p.static
-  local res, gives = {}, {}
-  for _, r in ipairs(s.resources) do
-    res[r.name] = r
-    for _, g in ipairs(r.gives) do gives[g] = true end
+-- "a", "a and b", "a, b and c".
+local function and_list(names)
+  if #names <= 1 then return names[1] or "" end
+  return table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
+end
+
+-- What a group of entities is called: the word all their names share ("iron-stromatolite" and
+-- "copper-stromatolite": stromatolites), else their names.
+local function group_noun(names)
+  local first = {}
+  for w in names[1]:gmatch("[^-]+") do first[#first + 1] = w end
+  for i = #first, 1, -1 do
+    local w, all = first[i], true
+    for _, n in ipairs(names) do
+      local found = false
+      for x in n:gmatch("[^-]+") do if x == w then found = true; break end end
+      if not found then all = false; break end
+    end
+    if all and #w > 2 then return w .. "s" end
   end
-  local fl = {}
+  return and_list(cap(names, 3)) .. (#names > 3 and (" and " .. (#names - 3) .. " more") or "")
+end
+
+-- How patches are listed: ores (items named "-ore") first, by their resource's autoplace control order
+-- (its own control, else the one named after it: vanilla iron, then copper), then the rest by name.
+local function control_order(name, gives)
+  local ore = false
+  for _, g in ipairs(gives) do if g:match("%-ore$") then ore = true end end
+  if not ore then return "~" end
+  local spec = get(prototypes.entity[name], "autoplace_specification")
+  local c = prototypes.autoplace_control[spec and spec.control or name]
+  return c and c.order or "}"
+end
+
+local function yielded_by_resource(item)
+  for _, s in ipairs(sources.of(item)) do if s.resource then return true end end
+  return false
+end
+
+-- One sentence on how this planet's start works, from the static facts and prototypes only (never what's
+-- near home, researched or carried): patches the character mines by hand, plants grown from seed that belong
+-- to the surface (static_facts' `planted`: rock plants, trees for wood, crops whose yields all spoil, fruit when they're also eaten), wild nature
+-- dropping ores no patch here gives (an item named "-ore" that some resource yields), and recycling of a
+-- patch's item with ruins to salvage (nature dropping manufactured items). A standard start (the vanilla
+-- build order's four ores and water) says so; a world matching no pattern lists its sources.
+-- A static resource the character mines by hand (its categories, no fluid): a patch the summary lists.
+local function hand_patch(r)
+  local character = prototypes.entity.character
+  local hand = character and character.resource_categories or {["basic-solid"] = true}
+  return not r.needs_fluid and hand[r.category] == true
+end
+
+local function source_summary(s)
+  local any_res, ordered = {}, {}
+  for _, r in ipairs(s.resources) do
+    for _, g in ipairs(r.gives) do any_res[g] = true end
+    if hand_patch(r) then ordered[#ordered + 1] = {r = r, order = control_order(r.name, r.gives)} end
+  end
+  table.sort(ordered, function(a, b) if a.order ~= b.order then return a.order < b.order end return a.r.name < b.r.name end)
+  local patch, in_patch = {}, {}
+  for _, o in ipairs(ordered) do
+    for _, g in ipairs(o.r.gives) do
+      if prototypes.item[g] and not in_patch[g] then in_patch[g] = true; patch[#patch + 1] = g end
+    end
+  end
+  local fl, res = {}, {}
   for _, f in ipairs(s.fluids) do fl[f.fluid] = true end
+  for _, r in ipairs(s.resources) do res[r.name] = true end
   local standard = fl.water
   for _, r in ipairs(VANILLA.resources) do if not res[r] then standard = false end end
-  local name = p.planet or p.surface
-  if standard then
-    local names = {}
-    for _, r in ipairs(s.resources) do names[#names + 1] = r.name end
-    return fit({"Planet " .. name .. ": a standard start.", "Ground: " .. table.concat(names, ", ") .. ".", "Water."}, 150)
+  if standard then return "Standard start: mine " .. and_list(patch) .. " from patches." end
+
+  local rock, wood, fruit, crops, other, is_planted = false, false, false, false, {}, {}
+  for _, p in ipairs(s.planted or NONE) do
+    is_planted[p.name] = true
+    local g = {}
+    for _, i in ipairs(p.gives) do g[i] = true end
+    if g.stone then rock = true
+    elseif g.wood then wood = true
+    elseif #p.gives > 0 then
+      -- Crops: every yield spoils; fruit when every yield is also eaten (a capsule: Gleba's yumako, jellynut).
+      local spoils_all, eaten = true, true
+      for _, i in ipairs(p.gives) do
+        local it = prototypes.item[i]
+        if not (it and it.get_spoil_ticks() > 0) then spoils_all = false end
+        if not (it and it.type == "capsule") then eaten = false end
+      end
+      if spoils_all and eaten then fruit = true
+      elseif spoils_all then crops = true
+      else other[#other + 1] = p.name end
+    end
+  end
+  local ore_from, ores, salvage, seen_ore = {}, {}, {}, {}
+  for _, k in ipairs(s.nature) do
+    if not is_planted[k.name] then
+      local ore, made = false, 0
+      for _, g in ipairs(k.gives) do
+        if g:match("%-ore$") and not any_res[g] and yielded_by_resource(g) then
+          ore = true
+          if not seen_ore[g] then seen_ore[g] = true; ores[#ores + 1] = g end
+        elseif protos().made[g] and not yielded_by_resource(g) then made = made + 1 end
+      end
+      if ore then ore_from[#ore_from + 1] = k.name end
+      -- (Salvage breaks down into several manufactured parts; Fulgora Extended's fulgurite gives one.)
+      if made >= 2 then salvage[#salvage + 1] = k.name end
+    end
+  end
+  local recycled = {}
+  for _, g in ipairs(patch) do if protos().recycles[g] then recycled[#recycled + 1] = g end end
+
+  if rock then
+    local lead = "harvest mature rock plants for materials and grow more from seeds"
+    if #patch == 0 then return "No resource patches: " .. lead .. "." end
+    return "H" .. lead:sub(2) .. "; gather " .. and_list(patch) .. " from patches."
+  end
+  if wood then
+    local rest = {}
+    for _, g in ipairs(patch) do if g ~= "wood" then rest[#rest + 1] = g end end
+    return "Harvest wood and grow more trees from seed" ..
+      (#rest > 0 and ("; " .. and_list(rest) .. (#rest > 1 and " also come" or " also comes") .. " from patches") or "") .. "."
+  end
+  if fruit or crops then
+    local tail = {}
+    if #ore_from > 0 then tail[#tail + 1] = "starting ore from " .. group_noun(ore_from) end
+    if #patch > 0 then tail[#tail + 1] = and_list(patch) .. " from patches" end
+    return "Grow and harvest " .. (fruit and "fruit" or "crops") .. " from seed" .. (#tail > 0 and ("; gather " .. table.concat(tail, " and ")) or "") .. "."
+  end
+  if #recycled > 0 then
+    return "Gather " .. and_list(patch) .. " from patches" .. (#salvage > 0 and (" and salvage " .. group_noun(salvage)) or "") ..
+      "; recycling turns " .. and_list(recycled) .. " into other materials."
+  end
+  local parts = {}
+  if #patch > 0 then parts[#parts + 1] = and_list(patch) .. " from patches" end
+  if #ore_from > 0 then parts[#parts + 1] = and_list(ores) .. " from " .. group_noun(ore_from) end
+  if #other > 0 then parts[#parts + 1] = group_noun(other) .. " grown from seed" end
+  return #parts > 0 and ("Mapped sources: " .. table.concat(parts, "; ") .. ".") or ""
+end
+M.source_summary = source_summary
+
+-- Static facts only (how the planet's start works, ground, tile fluids, kinds of nature, spoils), all from
+-- map generation and prototypes: the same text while the planet and mods are. A standard start gets one
+-- short line.
+function M.brief(p)
+  local s = p.static
+  local summary = source_summary(s)
+  local fl = {}
+  for _, f in ipairs(s.fluids) do fl[f.fluid] = true end
+  if summary:find("^Standard start") then
+    local more = {}
+    for _, r in ipairs(s.resources) do
+      if not hand_patch(r) then more[#more + 1] = r.name end
+    end
+    return fit({summary, #more > 0 and ("Also " .. and_list(more) .. ".") or "", fl.water and "Water." or ""}, 160)
   end
   local ground = {}
   for _, x in ipairs(s.resources) do
@@ -605,7 +812,6 @@ function M.brief(p)
     local what = table.concat(cap(k.gives, 6), ", ") .. (#k.gives > 6 and ", ..." or "")
     if not groups[what] then groups[what] = {}; order[#order + 1] = what end
     table.insert(groups[what], k.name)
-    for _, g in ipairs(k.gives) do gives[g] = true end
   end
   for _, what in ipairs(order) do
     local names = groups[what]
@@ -613,17 +819,12 @@ function M.brief(p)
   end
   local spoil = {}
   for _, x in ipairs(cap(s.spoils, 6)) do spoil[#spoil + 1] = x.item .. " -> " .. x.to .. " in " .. ticks_text(x.ticks) end
-  local absent = {}
-  for _, ore in ipairs({"iron-ore", "copper-ore", "coal"}) do if not gives[ore] then absent[#absent + 1] = ore end end
   return fit({
-    "Planet " .. name .. ", not the standard start.",
-    "Ground: " .. (#ground > 0 and table.concat(ground, "; ") or "no resource patches") .. ".",
+    summary,
+    #ground > 0 and ("Ground: " .. table.concat(ground, "; ") .. ".") or "",
     #fluid_text > 0 and ("Tile fluids: " .. table.concat(fluid_text, "; ") .. ".") or "No fluid tiles.",
     #kinds > 0 and ("Nature (by hand): " .. table.concat(kinds, "; ") .. ".") or "",
     #spoil > 0 and ("Spoils: " .. table.concat(spoil, "; ") .. ".") or "",
-    -- An absence only for what nothing map generation places drops; never on a scripted planet.
-    s.scripted and "Natural sources here are placed by script; see the status for what is near."
-      or (#absent > 0 and ("No " .. table.concat(absent, ", ") .. " on this planet.") or ""),
   }, M.BRIEF_MAX)
 end
 

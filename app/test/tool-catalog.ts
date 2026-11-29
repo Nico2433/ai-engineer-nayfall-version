@@ -26,13 +26,13 @@ const TOOLS: Tool[] = [
   {
     name: "observe",
     description:
-      "Look around the engineer: its position, health, inventory (with free slots) and current job, your position, nearby resources (with tile counts and nearest position), trees and rocks, your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures such as belts and poles (counts with the nearest one), enemies (nests, worms and biters, with the nearest one's distance and threat) and the nearest tile of each fluid lying on the ground (fluids: water, lava, ...).",
+      "Report local sources, fluids, structures, threats, inventory and work in progress: the engineer's position, health, inventory (with free slots) and current job, your position, nearby resources and nature (with counts and nearest position), your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures (counts with the nearest one), enemies (with the nearest one's distance and threat) and the nearest tile of each fluid on the ground (fluids).",
     input_schema: object({ radius: { type: "integer", minimum: 8, maximum: 64, description: "Default 24" } }),
   },
   {
     name: "find",
     description:
-      "Find the nearest sources of something within 512 tiles: an item to mine (an ore, stone, wood, whatever this world has) or an entity name. An item with several kinds of source lists the nearest of each (stone: patches and rocks). With name water: the nearest water, a shore tile to stand on, and positions and directions for an offshore_pump, boiler and steam_engine that connect when placed exactly there. With another fluid lying on the ground (lava): its nearest tile.",
+      "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each.",
     input_schema: object({ name: itemName, limit: { type: "integer", minimum: 1, maximum: 10 } }, ["name"]),
   },
   {
@@ -44,7 +44,7 @@ const TOOLS: Tool[] = [
   {
     name: "items",
     description:
-      "Look up the game's items (including every mod's), to get exact names. No arguments: the item groups (combat, logistics, production, intermediate-products...) with their subgroups and item counts. group: every item in that group, by subgroup. search: items whose name, type, subgroup or group contains one of the words (\"weapon\" finds guns, ammo, grenades and armor).",
+      "Look up item names (every mod's). No arguments: the item groups with their subgroups and item counts. group: every item in that group, by subgroup. search: items whose name, type, subgroup or group contains one of the words (\"weapon\" finds guns, ammo, grenades and armor).",
     input_schema: object({ group: itemName, search: itemName }),
   },
   { name: "inventory", description: "The engineer's inventory, free and total slots, and crafting queue length.", input_schema: object() },
@@ -63,13 +63,13 @@ const TOOLS: Tool[] = [
   {
     name: "plan",
     description:
-      "Work out from the game's tech tree and recipes how to reach a goal: the next thing to do, the technologies to research in order (prerequisites first), the science packs they take, and the machines and drills to build for them. goal: a technology (\"oil-processing\") or an item (\"steel-plate\"); without it, the next science pack you can't make yet, then the rocket silo. per_minute: how many of each science pack (and the goal item) to plan machines for, default 10. Use it when autopilot has nothing left it can do.",
+      "Plan an item or technology and report the next step, from the game's tech tree and recipes: the technologies to research in order (prerequisites first), the science packs they take, and the machines to build for them. goal: a technology or an item; without it, the next science pack you can't make yet, then the rocket silo. per_minute: how many of each science pack (and the goal item) to plan machines for, default 10. Use it when autopilot has nothing left it can do.",
     input_schema: object({ goal: itemName, per_minute: { type: "integer", minimum: 1, maximum: 1000 } }),
   },
   {
     name: "goal",
     description:
-      "Have the engineer automate an item by itself. The game plans it from its own recipes and tech tree, does the research, builds assemblers and furnaces for each step beside the power network, keeps them fed between your jobs (also with autopilot off) and measures the real output. You get a goal_done event once it's measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_minute (default 15), recipe (only one listed in other_recipes). item mall: assemblers making belts, inserters, poles, drills, furnaces and assemblers into chests, which the engineer then builds from instead of hand-crafting. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id.",
+      "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_minute (default 15), recipe (only one listed in other_recipes). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id.",
     input_schema: object({
       action: { type: "string", enum: ["add", "status", "pause", "resume", "cancel"] },
       item: itemName,
@@ -86,7 +86,7 @@ const TOOLS: Tool[] = [
   {
     name: "remind_me",
     description:
-      "Get woken with a reminder event after some seconds (game time), e.g. to check furnaces once they've had time to smelt. It runs alongside your jobs: set it, then go do something else useful. One reminder at a time; a new one replaces it.",
+      "Get woken with a reminder event after some seconds (game time), e.g. to check work later. It runs alongside your jobs: set it, then go do something else useful. One reminder at a time; a new one replaces it.",
     input_schema: object(
       {
         seconds: { type: "integer", minimum: 10, maximum: 600 },
@@ -116,7 +116,7 @@ const TOOLS: Tool[] = [
   {
     name: "mine",
     description:
-      "Mine by hand until the engineer has gained `count` of an item (an ore, stone, wood...; wood means chopping trees). An entity name (e.g. big-rock) mines those only, and count is still the items gained (one big-rock gives about 20 stone). Mines the closest sources first, staying near where it started. At most 10 of an ore or stone by hand: for more, call give or insert with what you need (they use the base's drills, furnaces and chests, building them first if there are none)." +
+      "Gather a named item by hand, or target an entity by name. Count is items gained. Mines the closest sources first, staying near where it started. At most 10 of a patch resource by hand; for more, call give or insert with the count. For a delivery or machine input use give or insert directly." +
       JOB,
     input_schema: object(
       { name: itemName, count: { type: "integer", minimum: 1, maximum: 1000, description: "Default 10" } },
@@ -126,7 +126,7 @@ const TOOLS: Tool[] = [
   {
     name: "place",
     description:
-      "Place a building from the inventory at a position, walking into range first. With none in the inventory it hand-crafts one, first mining any wood or stone the recipe is short of (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot." +
+      "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot." +
       JOB,
     input_schema: object(
       { item: itemName, x: coordinate, y: coordinate, direction: { type: "integer", minimum: 0, maximum: 3 }, recipe: itemName },
@@ -135,13 +135,13 @@ const TOOLS: Tool[] = [
   },
   {
     name: "pick_up",
-    description: "Mine a building (or tree/rock) at a position back into the inventory." + JOB,
+    description: "Mine a building or other removable entity at a position back into the inventory." + JOB,
     input_schema: object({ x: coordinate, y: coordinate }, ["x", "y"]),
   },
   {
     name: "insert",
     description:
-      "Put items from the inventory into a building at a position (fuel, ore, ingredients, chest), walking there first. Short of something mined by hand (wood, stone, coal, ore), it mines the rest first, so one insert fulfils \"put 10 wood in the chest\"; with a big count it keeps mining and inserting in batches until done, full, or nothing's left nearby. Short of plates, bricks or something hand-craftable, it gets or makes them first like give does (drills built first when there are none and it's more than 10 ore's worth), so one insert fulfils \"put 100 iron plates in the chest\"." +
+      "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby." +
       JOB,
     input_schema: object(
       { x: coordinate, y: coordinate, item: itemName, count: { type: "integer", minimum: 1, maximum: 10000 } },
@@ -151,7 +151,7 @@ const TOOLS: Tool[] = [
   {
     name: "take",
     description:
-      "Take items out of a building at a position: a given item, or everything from its output/chest if item is omitted. With item and count, it waits while a furnace or assembler is still making the rest." +
+      "Collect stored items or available output from the building at a position: a given item, or everything from its output/chest if item is omitted. With item and count, it waits while a machine is still making the rest." +
       JOB,
     input_schema: object(
       { x: coordinate, y: coordinate, item: itemName, count: { type: "integer", minimum: 1, maximum: 10000 } },
@@ -161,7 +161,7 @@ const TOOLS: Tool[] = [
   {
     name: "give",
     description:
-      "Hand items from the inventory to your owner: walks up to them (following if they move) and puts the items in their inventory. All of that item if count is omitted. Short of something mined by hand (wood, stone, coal, ore), it mines the rest first, so one give fulfils \"get me 10 wood\". Short of something furnaces or assemblers nearby have ready or are making (plates, gears), it takes them from there first, waiting for ones still being made. Short of something else it makes it: hand-craftable items crafted, their plates taken from the base's furnaces and chests, or smelted from a few hand-mined ore. More than 10 ore's worth is never hand-mined: with no drills making it, you first build a drill with a furnace or chest for each ore (plus a coal loop for a big order), then do the give, all without more tool calls (the call returns \"Not started yet\": just tell your owner what you're building). One give fulfils \"give me 100 iron plates\" or \"make me 10 firearm magazines\". Chests nearby (like the crash site's) are taken from first. player: give to another player by name instead (only players allowed to talk to you)." +
+      "Deliver to your owner (or `player`); report the actual count. One give fulfils \"give me 20 X\" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns \"Not started yet\": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you)." +
       JOB,
     input_schema: object(
       { item: itemName, count: { type: "integer", minimum: 1, maximum: 10000 }, player: itemName },
@@ -190,7 +190,7 @@ const TOOLS: Tool[] = [
   {
     name: "steps",
     description:
-      "Do several jobs in a row as one job, e.g. place four drills and then put coal in each, or take plates from every furnace. Each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus that tool's arguments. You're woken once: job_done when all steps are done (with each step's result), or job_failed at the first step that fails (earlier steps stay done). A place or insert step waits for hand-crafting if its item is still being crafted, so you can craft and then build in one go. Prefer this over single jobs whenever you know the next few actions." +
+      "Do several jobs in a row as one job. Chain jobs, e.g. take then give. Each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus that tool's arguments. You're woken once: job_done when all steps are done (with each step's result), or job_failed at the first step that fails (earlier steps stay done). A place or insert step waits for hand-crafting if its item is still being crafted, so you can craft and then build in one go. Prefer this over single jobs whenever you know the next few actions." +
       JOB,
     input_schema: object(
       {

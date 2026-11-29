@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, MIN_ROOM } from "../src/agent";
+import { Agent, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, MIN_ROOM } from "../src/agent";
 import type { LocalModel } from "../src/config";
 import type { Tip } from "../src/tips";
 import { readFileSync } from "node:fs";
@@ -197,7 +197,7 @@ test("clearing the chat stops the turn and starts a new conversation", async () 
     const messages = t.api.requests[1]!.messages;
     expect(messages).toHaveLength(1); // nothing from before the reset
     expect(messages[0].content[0].text).toContain("[Your owner says] hello");
-    expect(messages[0].content[0].text).toContain("Autopilot mode is now ON");
+    expect(messages[0].content[0].text).toContain("Autopilot is on.");
   } finally {
     t.cleanup();
   }
@@ -218,7 +218,7 @@ test("keep-busy mode: turning it on or off costs no turn; the AI is told on the 
     await t.runner.tick();
     await t.runner.idle();
     expect(t.api.requests).toHaveLength(1);
-    expect(t.api.requests[0]!.messages.at(-1).content[0].text).toContain("Autopilot mode is now ON");
+    expect(t.api.requests[0]!.messages.at(-1).content[0].text).toContain("Autopilot is on.");
     t.game.keepBusy = false;
     await t.runner.tick();
     expect(t.runner.busy).toBe(false); // turning it off doesn't cost a turn
@@ -443,7 +443,7 @@ test("keep-busy mode: once the build order is done, nothing running wakes the AI
     expect(await at(10 + IDLE_NUDGE_TICKS)).toBe(1);
     const woken = t.api.requests[0]!.messages.at(-1).content[0].text as string;
     expect(woken).toContain("idle: autopilot mode is on, but the game's own build order");
-    expect(woken).toContain("Autopilot mode is now ON"); // told on its first turn
+    expect(woken).toContain("Autopilot is on."); // told on its first turn
     const start = 10 + IDLE_NUDGE_TICKS + 1; // that wake-up started nothing: the next one waits twice as long
     expect(await at(start)).toBe(1);
     expect(await at(start + IDLE_NUDGE_TICKS)).toBe(1);
@@ -627,7 +627,7 @@ test("the world's notes are in the system prompt, and follow the engineer to ano
     t.game.push("message", { text: "hi" });
     await t.runner.tick();
     await t.runner.idle();
-    expect(system(0)).toContain("This world:\n- This world (lignumis)");
+    expect(system(0)).toContain("This world:\n- This world (lignumis) isn't the standard start: there is no iron here at all\n- Planet: lignumis.");
     expect(system(0)).not.toContain("On Nauvis:");
     expect(t.api.requests[0]!.messages.at(-1).content[0].text).not.toContain("This world");
     // Off to Nauvis: its pack instead, no brief (a vanilla world has none).
@@ -637,10 +637,82 @@ test("the world's notes are in the system prompt, and follow the engineer to ano
     await t.runner.tick();
     await t.runner.idle();
     expect(system(1)).toContain("On Nauvis:");
-    expect(system(1)).not.toContain("This world:");
+    expect(system(1)).toContain("This world:\n- Planet: nauvis.");
+    expect(system(1)).not.toContain("This world (lignumis)");
   } finally {
     t.cleanup();
   }
+});
+
+// The model only sees the planet it is on (docs/decisions.md): on Obsidiax nothing in the request (prompt,
+// tools, keep-busy notice, local nudges) tells it to build drills, coal loops, chop trees for wood or lay out
+// steam power; on Nauvis its pack still does.
+test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has it", async () => {
+  const run = async (surface: string, brief: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
+    const api = new FakeAPI([
+      { stop_reason: "end_turn", content: [text("I've put the stone into the chest.")] },
+      { stop_reason: "end_turn", content: [text("ok")] },
+      { stop_reason: "end_turn", content: [text("Mined 5 stone.")] },
+      { stop_reason: "end_turn", content: [text("ok")] },
+      { stop_reason: "end_turn", content: [text("Here you go.")] },
+      { stop_reason: "end_turn", content: [text("ok")] },
+    ]);
+    const game = new FakeGame();
+    const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 32768, think: false };
+    const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local, humor: 3 }, dir, "s", CATALOG));
+    try {
+      game.surface = surface;
+      game.brief = brief;
+      game.keepBusy = true;
+      await runner.tick();
+      for (const words of ["put 10 stone in the chest at 1,1", "give me 5 stone", "bring me 3 stone"]) {
+        game.push("message", { text: words });
+        await runner.tick();
+        await runner.idle();
+      }
+      return JSON.stringify(api.requests);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  };
+  // Claude with keep-busy on, woken idle (the idle notice).
+  const idle = async (surface: string, brief: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
+    const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("ok")] }]);
+    const game = new FakeGame();
+    const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", humor: 3 }, dir, "s", CATALOG));
+    try {
+      game.surface = surface;
+      game.brief = brief;
+      await runner.tick();
+      game.keepBusy = true;
+      game.autopilot = false;
+      for (const tick of [10, 10 + IDLE_NUDGE_TICKS]) {
+        game.tick = tick;
+        await runner.tick();
+        await runner.idle();
+      }
+      expect(api.requests).toHaveLength(1);
+      return JSON.stringify(api.requests);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  };
+  const brief = "No resource patches: harvest mature rock plants for materials and grow more from seeds.";
+  const obsidiax = await run("obsidiax", brief);
+  const obsidiaxIdle = await idle("obsidiax", brief);
+  for (const nudge of [INSERT_NUDGE, HAND_OVER_NUDGE, GIVE_NUDGE, "Autopilot is on.", "Your personality"]) expect(obsidiax).toContain(JSON.stringify(nudge).slice(1, -1));
+  expect(obsidiaxIdle).toContain("idle: autopilot mode is on");
+  expect(obsidiaxIdle).toContain("Your personality");
+  for (const request of [obsidiax, obsidiaxIdle]) {
+    expect(request).not.toContain("On Nauvis:");
+    expect(request).not.toMatch(/build (a |the )?drills?|drill|coal|steam|boiler|offshore|chop|trees? for wood|wood from trees|biter|furnace|\blab\b|\bore\b|-ore\b|iron|keep_clear|power plant/i);
+  }
+  const nauvis = await run("nauvis", "Standard start: mine iron-ore, copper-ore, coal and stone from patches.");
+  expect(nauvis).toContain("On Nauvis:");
+  expect(nauvis).toContain("Free coal loop");
+  expect(nauvis).toContain("offshore_pump, boiler and steam_engine");
 });
 
 const GLEBA_TIPS: Tip[] = [

@@ -37,9 +37,9 @@ export const PLAY_HOURS = 2;
 const ROUTINE = new Set(["job_done", "crafting_done"]);
 
 const BUSY_ON =
-  "Autopilot mode is now ON: between your owner's requests, the game's build order runs your engineer by itself: the starting base up to the coal belt to the power plant, keeping everything fueled, then the tech tree (automating the next science packs as goals, researching what they pay for, and swapping burner drills for electric ones). Its goals show in observe as engineer.goals. Don't start work on your own; just handle your owner's requests. Its jobs show in observe as \"build order: ...\".";
+  "Autopilot is on. Between requests the game runs the engineer; observe reports its current work. Don't start work on your own; just handle your owner's requests.";
 const IDLE =
-  "idle: autopilot mode is on, but the game's own build order, research and goals (engineer.goals) have nothing left they can do, and nothing is running. Never redo what they built (engineer.build_order.base_progress lists the starting base). Call plan now and start what its next says, instead of waiting. Build nothing but power inside engineer.build_order.keep_clear: that's the power plant's room to grow, and poles are cheap, so run a line of poles out of it instead. If you asked your owner something, answer it yourself and act on it.";
+  "idle: autopilot mode is on, but the game's own build order, research and goals (engineer.goals) have nothing left they can do, and nothing is running. Never redo what they built (observe shows it). Call plan now and start what its next says, instead of waiting. If you asked your owner something, answer it yourself and act on it.";
 const BUSY_OFF = "Autopilot mode is now OFF: finish your current task, then stop and wait for your owner.";
 /** Small local models start working on a mere "hello"; they get this reminder with every message while keep-busy is off. */
 const REQUESTS_ONLY =

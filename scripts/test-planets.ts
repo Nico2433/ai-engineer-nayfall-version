@@ -28,6 +28,10 @@ type Facts = {
   researched: Record<string, boolean>;
   remains: Record<string, string[] | string>;
   chest?: { at: string; items: Record<string, number> };
+  /** Seed item -> the plant it grows and what that plant yields when harvested. */
+  seeds: Record<string, { plant: string; yields: string[] }>;
+  /** Technology -> the plants its mine trigger names, and its prerequisites. */
+  plant_techs: Record<string, { plants: string[]; pre: string[] | Record<string, never> }>;
 };
 
 const ASK = {
@@ -59,6 +63,10 @@ const factsLua = (surface: string) =>
   `for _,n in pairs(ask.researched) do local t=game.forces.player.technologies[n] if t then F.researched[n]=t.researched end end ` +
   `for _,n in pairs(ask.remains) do local p=prototypes.entity[n] if p then local ok,v=pcall(function() return p.remains_when_mined end) ` +
   `if not ok then F.remains[n]="unreadable" else local l={} for _,q in pairs(v or {}) do l[#l+1]=q.name end F.remains[n]=l end end end ` +
+  // Planting evidence: each seed's plant and what it yields, and technologies whose mine trigger names a plant with their prerequisites.
+  `F.seeds={} for n,it in pairs(prototypes.item) do local p=it.plant_result if p then local y={} for _,q in pairs(p.mineable_properties.products or {}) do y[#y+1]=q.name end F.seeds[n]={plant=p.name,yields=y} end end ` +
+  `F.plant_techs={} for n,t in pairs(prototypes.technology) do local tr=t.research_trigger if tr and tr.type=="mine-entity" then local es={} for _,e in pairs(tr.entities or {}) do local en=type(e)=="table" and e.name or e local ep=prototypes.entity[en] if ep and ep.type=="plant" then es[#es+1]=en end end ` +
+  `if #es>0 then local pre={} for pn in pairs(t.prerequisites) do pre[#pre+1]=pn end F.plant_techs[n]={plants=es,pre=pre} end end end ` +
   `local c=prototypes.entity["failed-engineer"] and s.find_entities_filtered{name="failed-engineer",limit=1}[1] if c then local it={} for _,q in pairs(c.get_inventory(defines.inventory.chest).get_contents()) do it[q.name]=q.count end ` +
   `F.chest={at=c.position.x..","..c.position.y,items=it} end ` +
   `rcon.print(helpers.table_to_json(F))`;
@@ -76,6 +84,8 @@ const spoils = (f: Facts, item: string, to: string, ticks: number) =>
   assert.deepEqual([f.spoil[item]?.to, f.spoil[item]?.ticks], [to, ticks], `${item} spoils into ${to} in ${ticks} ticks`);
 const gives = (f: Facts, entity: string, ...items: string[]) =>
   assert.ok(has(f.nature[entity]?.products, ...items), `${entity} near spawn gives ${items.join(", ")} (got ${f.nature[entity]?.products ?? "none near"})`);
+const seed = (f: Facts, item: string, plant: string, ...yields: string[]) =>
+  assert.ok(f.seeds[item]?.plant === plant && has(f.seeds[item]!.yields, ...yields), `${item} grows ${plant} yielding ${yields.join(", ")} (got ${JSON.stringify(f.seeds[item])})`);
 const strom = (f: Facts) => {
   noPatches(f, "iron-ore", "copper-ore", "coal", "uranium-ore", "crude-oil");
   assert.ok(f.resources.stone, `a stone patch (${f.resources.stone ?? 0} tiles)`);
@@ -94,6 +104,8 @@ const CHECKS: Record<PlanetName, (f: Facts) => void> = {
   },
   gleba(f) {
     strom(f);
+    seed(f, "yumako-seed", "yumako-tree", "yumako");
+    seed(f, "jellynut-seed", "jellystem", "jellynut");
     spoils(f, "iron-bacteria", "iron-ore", 3600);
     trigger(f, "steam-power", "mine-entity", "iron-stromatolite");
     trigger(f, "electronics", "mine-entity", "copper-stromatolite");
@@ -101,6 +113,7 @@ const CHECKS: Record<PlanetName, (f: Facts) => void> = {
   },
   "gleba-reborn"(f) {
     strom(f);
+    seed(f, "yumako-seed", "yumako-tree", "yumako");
     // Bacteria spoil into spoilage, not ore: ore comes from the biochamber's recipes.
     spoils(f, "iron-bacteria", "spoilage", 18000);
     spoils(f, "copper-bacteria", "spoilage", 18000);
@@ -114,6 +127,8 @@ const CHECKS: Record<PlanetName, (f: Facts) => void> = {
     gives(f, "gold-stromatolite", "gold-ore", "gold-bacteria");
     spoils(f, "gold-bacteria", "gold-ore", 3600);
     trigger(f, "wood-science-pack", "craft-item", "lumber");
+    // Planted trees aren't the wild ones (tree-plant vs tree-01...): planted by Lignumis's soil, not by name.
+    seed(f, "tree-seed", "tree-plant", "wood");
   },
   obsidiax(f) {
     assert.deepEqual(Object.keys(f.resources), [], "no resource patches");
@@ -123,6 +138,12 @@ const CHECKS: Record<PlanetName, (f: Facts) => void> = {
     gives(f, "wood-rock-tree", "wood", "coal", "stone");
     spoils(f, "iron-rock-bacteria", "stone", 18000);
     trigger(f, "obsidiax-welcome", "mine-entity", "iron-rock-tree");
+    seed(f, "iron-rock-seed", "iron-rock-tree", "iron-rock-bacteria", "stone");
+    seed(f, "wood-rock-seed", "wood-rock-tree", "wood", "stone");
+    // The planet link: the welcome research needs the one that unlocks Obsidiax and names the starter rock plants.
+    const welcome = f.plant_techs["obsidiax-welcome"];
+    assert.ok(welcome && has(welcome.plants, "iron-rock-tree", "copper-rock-tree", "wood-rock-tree") && has(Object.values(welcome.pre), "planet-discovery-obsidiax"),
+      `obsidiax-welcome needs planet-discovery-obsidiax and names the rock plants (got ${JSON.stringify(welcome)})`);
     assert.ok(Object.values(f.uses["iron-rock-bacteria"] ?? {}).some((p) => p.includes("iron-plate")), "fresh rock bacteria make iron plates");
     // (The copied first visit.)
     assert.equal(f.researched["planet-discovery-obsidiax"], true, "Obsidiax discovered");
@@ -334,6 +355,27 @@ async function checkUranium(world: Awaited<ReturnType<typeof startPlanet>>) {
 // generation only) the same after mining near home and with home moved. Prints both, and the profile's time.
 const BRIEF_MAX = 900;
 const STATUS_MAX = 600;
+// The brief's first sentence: how the planet's start works (world.lua source_summary, from prototype evidence,
+// not the planet's name), and the plants static facts tie to the surface (planted).
+const SUMMARY: Record<PlanetName, string> = {
+  nauvis: "Standard start: mine iron-ore, copper-ore, coal and stone from patches.",
+  gleba: "Grow and harvest fruit from seed; gather starting ore from stromatolites and stone from patches.",
+  "gleba-reborn": "Grow and harvest fruit from seed; gather starting ore from stromatolites and stone from patches.",
+  lignumis: "Harvest wood and grow more trees from seed; peat and stone also come from patches.",
+  obsidiax: "No resource patches: harvest mature rock plants for materials and grow more from seeds.",
+  fulgora: "Gather scrap from patches and salvage ruins; recycling turns scrap into other materials.",
+  "fulgora-ext": "Gather scrap from patches and salvage ruins; recycling turns scrap into other materials.",
+};
+// (Fulgora's seeds exist but grow nowhere there: an unassociated seed makes no planting world.)
+const PLANTED: Record<PlanetName, string[]> = {
+  nauvis: [],
+  gleba: ["jellystem", "yumako-tree"],
+  "gleba-reborn": ["jellystem", "yumako-tree"],
+  lignumis: ["tree-plant"],
+  obsidiax: ["copper-rock-tree", "iron-rock-tree", "wood-rock-tree"],
+  fulgora: [],
+  "fulgora-ext": [],
+};
 // (An empty Lua list comes back as {}.)
 const arr = <T,>(x: unknown) => (Array.isArray(x) ? x : []) as T[];
 type Fluids = { fluid: string; tiles: Record<string, number>; n: number }[];
@@ -361,6 +403,11 @@ async function checkWorld(name: PlanetName, world: Awaited<ReturnType<typeof sta
   const afterMining = await world.game.world();
   const moved = await world.game.world({ surface: world.surface, position: { x: c.x + 200, y: c.y + 200 } });
   try {
+    assert.ok(a.brief!.startsWith(SUMMARY[name]), `the brief starts with "${SUMMARY[name]}" (got "${a.brief}")`);
+    assert.ok(!/\bNo [\w-]+(, [\w-]+)* on this planet\b|placed by script/.test(a.brief!), `no blanket absence or scripted line (${a.brief})`);
+    const planted = arr<{ name: string }>(st.planted).map((x) => x.name);
+    if (PLANTED[name].length) assert.ok(has(planted, ...PLANTED[name]), `planted: ${PLANTED[name]} (got ${planted})`);
+    else assert.deepEqual(planted, [], `nothing planted here: seeds that grow elsewhere don't count (got ${planted})`);
     assert.equal(a.brief, b.brief, "the same brief when asked twice");
     assert.equal(a.status, b.status, "the same status when asked twice");
     assert.equal(afterMining.brief, a.brief, `the same brief after mining ${mined} near home`);
@@ -432,8 +479,6 @@ async function checkWorld(name: PlanetName, world: Awaited<ReturnType<typeof sta
         assert.ok(staticFluids.has("lava") && nearFluids.has("lava"), "lava");
         assert.ok(!research.some((r) => /plate/.test(r) && !/needs import/.test(r)), `no plate triggers unless needing an import (${research})`);
         assert.ok(!imported("iron-plate"), "Obsidiax doesn't import iron plates");
-        assert.ok(!a.brief!.includes("coal on this planet"), "no false absence on Obsidiax (its wood-rock-tree gives coal)");
-        assert.match(a.brief!, /Natural sources here are placed by script; see the status for what is near\./);
         break;
       case "fulgora":
         assert.ok(staticFluids.has("heavy-oil") && !staticFluids.has("water") && nearFluids.has("heavy-oil"), "heavy oil, no water");
@@ -528,10 +573,10 @@ async function checkModded(name: PlanetName, world: Awaited<ReturnType<typeof st
   const nauvis = await world.game.world({ surface: "nauvis" });
   assert.ok(nauvis.world.dynamic.resources?.["iron-ore"], "nauvis has iron near the start");
   const short = nauvis.brief ?? "";
-  assert.ok(/standard start/.test(short) && short.length <= 160, `a short brief for a vanilla start: ${short}`);
+  assert.ok(short.startsWith(SUMMARY.nauvis) && short.length <= 160, `a short brief for a vanilla start: ${short}`);
   const moon = await world.game.world({ surface: world.surface });
   assert.equal(moon.world.dynamic.vanilla_build_order, false, "the vanilla build order doesn't fit Lignumis");
-  assert.match(moon.brief ?? "", /No iron-ore, copper-ore on this planet/);
+  assert.ok(moon.brief?.startsWith(SUMMARY.lignumis) && !/iron-ore/.test(moon.brief), `Lignumis says what it has, not what it lacks: ${moon.brief}`);
   assert.ok(!moon.world.static.resources.some((r: { name: string }) => r.name === "iron-ore"), "no iron ore in Lignumis's map generation");
   return `hello protocol ${hello.protocol}, tool catalog unchanged; surfaces ${surfaces}; planets ${planets}; nauvis: iron, vanilla ${nauvis.world.dynamic.vanilla_build_order}, brief "${short}"`;
 }
@@ -654,6 +699,27 @@ async function checkLiquids(name: PlanetName, world: Awaited<ReturnType<typeof s
   return `${out.join(", ")}; ${o.fluid}: find and observe name it (${fl[o.fluid].distance} tiles)`;
 }
 
+// Run last (it removes plants and researches): the brief keeps the same bytes with every plant near home gone
+// (Obsidiax's starter rock plants), after research, and with the static cache rebuilt.
+async function checkBriefStable(world: Awaited<ReturnType<typeof startPlanet>>, brief: string) {
+  const home = (await world.game.world()).world.center as { x: number; y: number };
+  const plants = await world.lua(
+    `local n = 0 for _, e in pairs(game.surfaces["${world.surface}"].find_entities_filtered{position = {${home.x}, ${home.y}}, radius = 256, type = "plant"}) do e.destroy() n = n + 1 end rcon.print(n)`,
+  );
+  const noPlants = (await world.game.world()).brief;
+  const researched = await world.lua(
+    `local f = game.forces.player local names = {} for n, t in pairs(f.technologies) do if t.enabled and not t.researched then names[#names + 1] = n end end ` +
+      `table.sort(names) if names[1] then f.technologies[names[1]].researched = true end rcon.print(names[1] or "none")`,
+  );
+  const afterResearch = (await world.game.world()).brief;
+  await world.lua(`__ai-engineer__ storage.world_static = {} rcon.print(1)`);
+  const rebuilt = (await world.game.world()).brief;
+  assert.equal(noPlants, brief, `the same brief with ${plants} plants near home removed`);
+  assert.equal(afterResearch, brief, `the same brief after researching ${researched}`);
+  assert.equal(rebuilt, brief, "the same brief with the static cache rebuilt");
+  return `brief unchanged with ${plants} plants removed, after researching ${researched} and with the static cache rebuilt`;
+}
+
 // The brief of a case started twice (a new server each time) must be the same: it's from map generation only.
 const AGAIN: PlanetName = "gleba";
 const briefs: Partial<Record<PlanetName, string>> = {};
@@ -689,6 +755,7 @@ for (const name of names) {
     console.log(`  ${await checkModded(name, world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     console.log(`  ${await checkLiquids(name, world)}`);
+    console.log(`  ${await checkBriefStable(world, w.brief)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {

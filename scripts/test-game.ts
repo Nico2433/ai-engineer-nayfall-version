@@ -717,7 +717,7 @@ try {
   assert.match(wake, /job_done: mining iron-ore/);
   // The world (protocol 4): the brief in the system prompt (no tips on Nauvis), the status as a [World] line on the first turn.
   const first = api.requests[0]!;
-  assert.match(first.system[0].text as string, /This world:\n- Planet nauvis: a standard start\./, "the brief is in the system prompt");
+  assert.match(first.system[0].text as string, /This world:\n- Standard start: mine iron-ore, copper-ore, coal and stone from patches\./, "the brief is in the system prompt");
   assert.ok(!(first.system[0].text as string).includes("Tips for this planet"), "Nauvis has no tips");
   assert.match(first.messages[0].content[0].text as string, /(^|\n)\[World\] \S/, "the world's status on the first turn");
   assert.equal(api.requests[1]!.system[0].text, first.system[0].text, "the system prompt stays the same");
