@@ -18,7 +18,8 @@ try {
   await lua('game.planets["lignumis"].create_surface() local s=game.surfaces["lignumis"] s.request_to_generate_chunks({0,0},6) s.force_generate_chunk_requests() rcon.print(1)');
   // (A headless server has no player to be attacked; enemies off so the test is about building.)
   await lua('for _,e in pairs(game.surfaces["lignumis"].find_entities_filtered{force="enemy"}) do e.destroy() end rcon.print(1)');
-  await game.testSpawn(undefined, "lignumis");
+  const spawned = await game.testSpawn(undefined, "lignumis");
+  assert.deepEqual([spawned.surface, spawned.planet], ["lignumis", "lignumis"], "the engineer is on Lignumis");
   // Spoiling: what's already spoiling counts, across every precursor, so nothing more is gathered.
   const spoil = (await lua('__ai-engineer__ local ap for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then ap=v end end local rec=storage.engineers[0] local e=rec.entity e.insert{name="nutrients",count=2} e.insert{name="yumako-mash",count=2} local a,why=ap.obtain(rec,{furnaces={}},"spoilage",3) e.remove_item{name="nutrients",count=2} e.remove_item{name="yumako-mash",count=2} rcon.print(tostring(a==nil).."|"..tostring(why))')).trim();
   console.log("spoiling:", spoil);

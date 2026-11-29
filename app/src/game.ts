@@ -152,7 +152,12 @@ export class Game {
   testPlan(payload: { fixture: unknown; item: string; rate?: number; recipe?: string; supplied?: string[] }) {
     return this.call("test_plan", payload) as Promise<{ plan: any }>;
   }
+  /** Test-only: a player-less engineer. Fails when `surface` doesn't exist; returns where it really is. */
   testSpawn(position?: { x: number; y: number }, surface?: string) {
-    return this.call("test_spawn", { ...(position ? { position } : {}), ...(surface ? { surface } : {}) });
+    return this.call("test_spawn", { ...(position ? { position } : {}), ...(surface ? { surface } : {}) }) as Promise<{
+      surface: string;
+      /** Missing on a surface without a planet. */
+      planet?: string;
+    }>;
   }
 }

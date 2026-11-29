@@ -1,12 +1,13 @@
 // Starts a disposable headless Factorio server with this mod, for integration tests.
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createSocket } from "node:dgram";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { unzipSync } from "fflate";
 import { Rcon } from "../app/src/rcon";
+import { encodeModSettings, type StartupValue } from "./mod-settings";
 
 export const ROOT = resolve(import.meta.dir, "..");
 
@@ -52,7 +53,22 @@ async function freePorts(port: number): Promise<number> {
 }
 
 /** Mods that ship with the game: never looked for as zips. */
-const BUILT_IN = new Set(["base", "core", "space-age", "quality", "elevated-rails"]);
+const BUILT_IN = new Set(["base", "core", "space-age", "quality", "elevated-rails", "recycler"]);
+
+/**
+ * Puts a mod zip into a test's mods folder without copying it where it can (cr-commons is 244 MB, and
+ * ~/.factorio/mods is often on another filesystem than the repo): a symlink (Factorio loads it), else a
+ * hard link (same filesystem), else a copy.
+ */
+function linkZip(from: string, to: string) {
+  try {
+    return symlinkSync(from, to);
+  } catch {}
+  try {
+    return linkSync(from, to);
+  } catch {}
+  cpSync(from, to);
+}
 
 /**
  * The zips in your mods folder for `names` and every mod they require, by name. Optional ("?", "(?)"),
@@ -80,16 +96,25 @@ export function modZips(names: string[], dir = modsDir()): Map<string, string> {
 }
 
 // With `save`, a copy of that save is loaded instead of a fresh map. `mods`: other mods from your mods folder
-// (with what they require) to load too; Space Age is turned on when one of them is given.
-export async function startServer(options: { spaceAge?: boolean; port?: number; save?: string; mods?: string[] } = {}) {
+// (with what they require) to load too; Space Age is turned on when one of them is given. `startup`: startup
+// mod settings (name -> value, e.g. {"aps-planet": "fulgora"}), written to mod-settings.dat before the map is
+// created and read back once the server runs (throws if the game has another value).
+export async function startServer(
+  options: { spaceAge?: boolean; port?: number; save?: string; mods?: string[]; startup?: Record<string, StartupValue> } = {},
+) {
   const binary = factorioBinary();
   const root = join(ROOT, ".local", "test-server", String(Date.now()));
   const mods = join(root, "mods");
   mkdirSync(mods, { recursive: true });
   cpSync(join(ROOT, "mod"), join(mods, "ai-engineer"), { recursive: true });
   const extra = modZips(options.mods ?? []);
-  for (const path of extra.values()) cpSync(path, join(mods, path.split(/[\\/]/).at(-1)!));
+  for (const path of extra.values()) linkZip(path, join(mods, path.split(/[\\/]/).at(-1)!));
   const dlc = !!options.spaceAge || (options.mods?.length ?? 0) > 0;
+  const startup = options.startup ?? {};
+  if (Object.keys(startup).length) {
+    const info = JSON.parse(readFileSync(resolve(dirname(binary), "../../data/base/info.json"), "utf8")) as { version: string };
+    writeFileSync(join(mods, "mod-settings.dat"), encodeModSettings(info.version, startup));
+  }
   writeFileSync(
     join(mods, "mod-list.json"),
     JSON.stringify({
@@ -98,6 +123,7 @@ export async function startServer(options: { spaceAge?: boolean; port?: number; 
         { name: "elevated-rails", enabled: dlc },
         { name: "quality", enabled: dlc },
         { name: "space-age", enabled: dlc },
+        { name: "recycler", enabled: dlc },
         { name: "ai-engineer", enabled: true },
         ...[...extra.keys()].map((name) => ({ name, enabled: true })),
       ],
@@ -143,6 +169,18 @@ export async function startServer(options: { spaceAge?: boolean; port?: number; 
       await rcon.connect();
     } catch {
       await Bun.sleep(300);
+    }
+  }
+  // The startup settings the game really has (a wrong mod-settings.dat would silently give the defaults).
+  if (Object.keys(startup).length) {
+    await rcon.command("/sc rcon.print(1)"); // the first Lua command only warns about achievements
+    for (const [name, want] of Object.entries(startup)) {
+      const got = (await rcon.command(`/sc local s=settings.startup[${JSON.stringify(name)}] rcon.print(s and tostring(s.value) or "(no such setting)")`)).trim();
+      if (got !== String(want)) {
+        rcon.close();
+        server.kill();
+        throw new Error(`Startup setting ${name} is ${got} in the game, not ${want}:\n` + output.slice(-3000));
+      }
     }
   }
   // Watching: you can join the test from your own Factorio (same mods: `bun run mod:install`). While a player

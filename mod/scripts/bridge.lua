@@ -319,18 +319,26 @@ local function test_world(op)
   storage.test_world = true
 end
 
+-- The surface a request names, nil when it names none; a name that doesn't exist fails.
+local function named_surface(name)
+  if name == nil then return nil end
+  local surface = game.surfaces[name]
+  if not surface then util.fail("No surface " .. tostring(name) .. "; create it first") end
+  return surface
+end
+
 -- Automated tests run on a headless server that no player has ever joined. There, an app may
 -- own a player-less engineer (owner 0). RCON access already allows any console command, so
 -- this grants nothing new; on a server with players it is refused.
 ops.test_spawn = function(req)
   test_world("test_spawn")
   -- `surface`: another surface than the first (a modded start's planet, e.g. Lignumis).
-  local surface = req.surface and game.surfaces[req.surface] or game.surfaces[1]
-  if not surface then util.fail("No surface " .. tostring(req.surface)) end
+  -- A named surface that doesn't exist fails: falling back to the first would test the wrong planet.
+  local surface = named_surface(req.surface) or game.surfaces[1]
   local near = req.position or game.forces.player.get_spawn_position(surface)
   storage.apps[req.app] = 0
-  engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer")
-  return {}
+  local on = engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer").entity.surface
+  return {surface = on.name, planet = on.planet and on.planet.name or nil}
 end
 
 -- The whole tool catalog (schemas and job/cheat flags), built once when the mod loads, so it's the same every call.
@@ -338,7 +346,7 @@ end
 ops.world = function(req)
   local owner = owner_of(req.app)
   local rec = owner and engineer.get(owner)
-  local surface = req.surface and game.surfaces[req.surface] or (rec and rec.entity.surface) or game.surfaces[1]
+  local surface = named_surface(req.surface) or (rec and rec.entity.surface) or game.surfaces[1]
   local force = rec and rec.entity.force or game.forces.player
   local center = req.position or (rec and rec.entity.surface == surface and rec.entity.position) or force.get_spawn_position(surface)
   local p = world.profile(force, surface, center)

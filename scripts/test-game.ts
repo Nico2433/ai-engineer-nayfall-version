@@ -58,7 +58,11 @@ try {
   assert.ok(hello.session && hello.mod_version, "hello");
   assert.equal(hello.paired, false);
   assert.equal(hello.protocol, PROTOCOL, "the mod's protocol matches the app's");
-  await game.testSpawn({ x: 0, y: 0 });
+  // A surface that doesn't exist is refused, never swapped for the first one.
+  await assert.rejects(game.testSpawn({ x: 0, y: 0 }, "no-such-surface"), /No surface no-such-surface; create it first/);
+  await assert.rejects(game.world({ surface: "no-such-surface" }), /No surface no-such-surface; create it first/);
+  const spawned = await game.testSpawn({ x: 0, y: 0 });
+  assert.deepEqual([spawned.surface, spawned.planet], ["nauvis", "nauvis"], "test_spawn says where the engineer is");
   // Already wearing armor, so it doesn't craft some from plates the tests below count (test-order covers that).
   await lua('game.surfaces[1].find_entities_filtered{type="character"}[1].get_inventory(defines.inventory.character_armor).insert{name="light-armor"}');
   // The mod's catalog is what the model sees; the unit tests' copy must match it exactly.
