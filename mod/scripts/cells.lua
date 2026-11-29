@@ -13,6 +13,7 @@ local power = require("scripts.power")
 local bus = require("scripts.bus")
 local frame = require("scripts.frame")
 local lines = require("scripts.lines")
+local reach = require("scripts.reach")
 local M = {}
 
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"
@@ -851,16 +852,71 @@ local function next_research(goal, force)
   end
 end
 
+-- Whether lab prototype `proto` takes every pack technology `tech` needs.
+local function lab_takes(proto, tech)
+  local inputs = {}
+  for _, name in ipairs(proto.lab_inputs or {}) do inputs[name] = true end
+  for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do
+    if not inputs[i.name] then return false end
+  end
+  return true
+end
+
+-- A lab of the engineer's that takes `tech`'s packs (any, without `tech`): a powered one first, then a
+-- burner one (Lignumis's wood lab).
+local function lab_for(w, tech)
+  for _, list in ipairs({w.labs, w.burner_labs or {}}) do
+    for _, lab in ipairs(list) do
+      if lab_takes(lab.prototype, tech) then return lab end
+    end
+  end
+end
+
+-- A lab to build for `tech`: the vanilla lab on steam power when its recipe is enabled and it takes the
+-- packs (as before), else the first burner lab by name that does, whose recipe is enabled, that works here
+-- and that something obtainable fuels (near home, no poles). Nil, why and true when there's none.
+local function new_lab(rec, w, tech, h)
+  local e = rec.entity
+  local force, surface = e.force, e.surface
+  local function enabled(proto)
+    local item = proto.items_to_place_this and proto.items_to_place_this[1]
+    local r = item and force.recipes[item.name]
+    return r ~= nil and r.enabled
+  end
+  local vanilla = prototypes.entity["lab"]
+  if vanilla and lab_takes(vanilla, tech) and enabled(vanilla) then return h.powered_lab(rec, w) end
+  local names, why = {}, {}
+  for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local proto = prototypes.entity[name]
+    if lab_takes(proto, tech) then
+      if not enabled(proto) then why[#why + 1] = name .. "'s recipe is locked"
+      elseif not reach.surface_ok(proto, surface) then why[#why + 1] = name .. " doesn't work here"
+      elseif not reach.burner(proto) then
+        if name ~= "lab" then why[#why + 1] = name .. " needs power (only the lab gets poles)" end
+      -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
+      elseif not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
+      else return h.burner_lab(rec, w, name) end
+    end
+  end
+  local packs = {}
+  for _, i in ipairs(tech.research_unit_ingredients) do packs[#packs + 1] = i.name end
+  return nil, "no lab the engineer can build takes " .. table.concat(packs, ", ") ..
+    (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or ""), true
+end
+
 -- The lab the engineer fills by hand, and the packs that come to it by belt: the bus's first lab once it's
--- up with a science belt, else the first lab (red science comes to it from the build order's assembler).
-local function hand_lab(rec, w, h)
+-- up with a science belt, else the first lab that takes `tech`'s packs (red science comes to it from the
+-- build order's assembler).
+local function hand_lab(rec, w, h, tech)
   local s = h.state(rec)
   local g = bus.geometry(s.ore_plan)
   if g and s.science_lanes then
     local lab = rec.entity.surface.find_entities_filtered{name = "lab", position = bus.lab_positions(g)[1], radius = 0.6}[1]
-    if lab and lab.is_connected_to_electric_network() then return lab, s.science_lanes end
+    if lab and lab.is_connected_to_electric_network() and lab_takes(lab.prototype, tech) then return lab, s.science_lanes end
   end
-  return w.labs[1], nil
+  return lab_for(w, tech), nil
 end
 
 -- Whether a pack reaches the lab hand_lab chose without the engineer.
@@ -903,9 +959,11 @@ local function research(rec, w, goal, h)
     end
     return nil, "waiting for " .. tech.name .. " to unlock (" .. plan.trigger_text(trigger) .. ")"
   end
-  if (w.count.lab or 0) == 0 then
-    local action, why, stuck = h.powered_lab(rec, w)
-    if stuck then goals.block(rec, goal, "NO_PLACEMENT", why) end
+  local lab, belted = hand_lab(rec, w, h, tech)
+  if not lab then
+    -- (A lab that takes these packs: the powered lab, or a burner one like Lignumis's wood lab.)
+    local action, why, stuck = new_lab(rec, w, tech, h)
+    if stuck then goals.block(rec, goal, why:find("^no lab") and "NO_LAB" or "NO_PLACEMENT", why) end
     return action, why
   end
   if not force.current_research then force.add_research(tech) end
@@ -913,7 +971,6 @@ local function research(rec, w, goal, h)
   -- Red science comes from the build order's science assembler, when there is one; other packs from the
   -- chests other goals fill, else by hand.
   local takes, todo, list = {}, {}, {}
-  local lab, belted = hand_lab(rec, w, h)
   for _, i in ipairs(tech.research_unit_ingredients) do
     local in_lab = lab.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
     if not by_itself(w, belted, i.name) and in_lab < LAB_LOW then
@@ -996,7 +1053,7 @@ end
 function M.keep_researching(rec, w, h)
   local e = rec.entity
   local force = e.force
-  local lab, belted = hand_lab(rec, w, h)
+  local lab, belted = hand_lab(rec, w, h, force.current_research)
   if not lab then return nil end
   local tech = force.current_research
   if not tech then

@@ -221,6 +221,8 @@ local function survey(rec)
     elseif entity.type == "assembling-machine" then
       local recipe = entity.get_recipe()
       if recipe and recipe.name == PACK then w.packs[#w.packs + 1] = entity end
+      -- (A burner assembler, Lignumis's: refueled like the furnaces.)
+      if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
     elseif entity.type == "inserter" then
       w.inserters[#w.inserters + 1] = entity
       -- A burner inserter (a burner goal's cells) is refueled like the furnaces it feeds.
@@ -242,6 +244,12 @@ local function survey(rec)
       if entity.is_connected_to_electric_network() then
         w.labs[#w.labs + 1] = entity
         w.count.lab = (w.count.lab or 0) + 1
+      elseif entity.get_fuel_inventory() then
+        -- A burner lab (Lignumis's wood lab): goals' research uses it (cells.lab_for), maintenance fuels it;
+        -- the build order's lab steps still count only powered ones.
+        w.burner_labs = w.burner_labs or {}
+        w.burner_labs[#w.burner_labs + 1] = entity
+        w.burners[#w.burners + 1] = entity
       end
     end
   end
@@ -368,7 +376,15 @@ local function route(rec, todo, describe)
 end
 
 -- `home`: the search center (it also searches around the engineer), the one presence was checked around.
+-- While what mining `name` finds is still growing (M.finished's grow_wait for the engineer being decided
+-- for, M.deciding), nil and why: the decision moves on to other work.
 local function mine(name, count, describe, home)
+  local rec = M.deciding
+  local wait = rec and rec.auto and rec.auto.grow_wait and rec.auto.grow_wait[name]
+  if wait and game.tick < wait.till then
+    return nil, "waiting for " .. wait.what .. " near home to grow (" .. math.ceil((wait.till - game.tick) / 60) .. " s)"
+  end
+  if wait then rec.auto.grow_wait[name] = nil end
   return {kind = "mine", args = {name = name, count = count, home = home and util.pos(home)}, describe = describe}
 end
 
@@ -666,13 +682,19 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     if e.get_item_count("stone") < 5 then return mine("stone", 10, "mining stone for a furnace") end
     craft(rec, FURNACE, 1)
   end
-  if e.get_item_count("coal") < 5 then return get_coal(rec, w, 15) end
+  -- (This world's fuel: coal where the map makes it.)
+  local fuel_item = goals.fuel_item(e.surface, e.force)
+  if e.get_item_count(fuel_item) < 5 then
+    if fuel_item == "coal" then return get_coal(rec, w, 15) end
+    local action, why = M.obtain(rec, w, fuel_item, 15)
+    return action, why or ("needs " .. fuel_item .. " to smelt " .. plate)
+  end
   local p, why = find_spot(rec, w, goal)
   if not p then return nil, why end
   local x, y = p.x, p.y + 2
   return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, spot = p, args = {steps = {
     {action = "place", item = FURNACE, x = x, y = y},
-    {action = "insert", item = "coal", count = 5, x = x, y = y},
+    {action = "insert", item = fuel_item, count = 5, x = x, y = y},
     {action = "insert", item = goal.ore, count = math.min(math.max(wanted, 10), 50), x = x, y = y},
   }}}
 end
@@ -707,9 +729,11 @@ local function acquire(rec, w, raw)
   for _, item in ipairs(rest) do order[#order + 1] = item end
   for _, plate in ipairs(order) do
     local wanted = raw[plate]
-    -- (Any smelting recipe here: what's already smelted is collected even when no more ingredient is left.)
-    local recipe = wanted and not ORE_OF[plate] and not M.minable_near(rec, plate) and M.smelt_recipe(rec, plate, 0, true)
-    if wanted and not (ORE_OF[plate] or recipe) then
+    -- (Any smelting recipe here: what's already smelted is collected even when no more ingredient is left.
+    -- Iron and copper plates come from pairs on their ore's patch, or like the rest where there's none.)
+    local paired = ORE_OF[plate] and M.ore_patch_near(rec, ORE_OF[plate])
+    local recipe = wanted and not paired and not M.minable_near(rec, plate) and M.smelt_recipe(rec, plate, 0, true)
+    if wanted and not (paired or recipe) then
       local action, why = M.obtain(rec, w, plate, wanted)
       if action or why then return action, why end
     elseif wanted then
@@ -4253,6 +4277,17 @@ function M.minable_near(rec, item)
   return M.sources.hand_near(rec.entity.surface, item, M.search_center(rec))
 end
 
+-- Whether a resource patch giving `ore` is within sources.REACH of home: iron and copper plates come from
+-- drill and furnace pairs on it (bootstrap); without one (Gleba: ore off stromatolites) they're smelted
+-- by hand from what's mined (M.hand_smelt), like any other plate.
+function M.ore_patch_near(rec, ore)
+  local names = {}
+  for _, src in ipairs(M.sources.of(ore)) do
+    if src.resource then names[#names + 1] = src.name end
+  end
+  return M.sources.present(rec.entity.surface, "patch:" .. ore, names, M.search_center(rec))
+end
+
 -- A mine job for `count` of `item`, searching around the same center minable_near checked.
 function M.mine_near(rec, item, count)
   return mine(item, count, "gathering " .. item, M.search_center(rec))
@@ -4328,24 +4363,63 @@ end
 
 -- A spot near home for a furnace fed by hand: off resources, out of goals' blocks and planned areas.
 function M.hand_furnace_spot(rec)
+  return M.hand_spot(rec, FURNACE)
+end
+
+-- The same for any building `name` (a burner lab): a tile's margin round it; odd sizes centered on a tile.
+function M.hand_spot(rec, name)
   local s, e = state(rec), rec.entity
   local home = s.home or e.position
   local avoid = cells.keep_out(rec, s, H)
+  local proto = prototypes.entity[name]
+  local odd = proto and proto.tile_width % 2 == 1 and 0.5 or 0
+  local half = proto and math.ceil(proto.tile_width / 2) + 1 or 2
   local hx, hy = math.floor(home.x + 0.5), math.floor(home.y + 0.5)
   for _, o in ipairs(offsets()) do
-    local p = {x = hx + o[1], y = hy + o[2]}
-    local area = {left_top = {x = p.x - 2, y = p.y - 2}, right_bottom = {x = p.x + 2, y = p.y + 2}}
+    local p = {x = hx + o[1] + odd, y = hy + o[2] + odd}
+    local area = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
     local clear = not s.skip[p.x .. "," .. p.y]
     for _, a in ipairs(avoid) do
       if clear and a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
           and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then clear = false end
     end
     if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
-        and can_place(e.surface, e.force, FURNACE, p, NORTH) and owner_clear(e.surface, e.force, p) then
+        and can_place(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
       return p
     end
   end
 end
+
+-- A burner lab `name` (cells.lab_for chose it: it takes the research's packs) near home, without poles,
+-- fueled with the world's fuel where it burns that, else its own (reach.fuel_for). Planned once (kept
+-- while it's gathered for). Nil, why and true when it can't be built.
+function M.burner_lab(rec, w, name)
+  local s, e = state(rec), rec.entity
+  local proto = prototypes.entity[name]
+  local item = proto.items_to_place_this and proto.items_to_place_this[1]
+  if not item then return nil, name .. " can't be placed", true end
+  local fuel_item = goals.fuel_item(e.surface, e.force)
+  if not M.reach.burns(proto.burner_prototype, fuel_item) then
+    fuel_item = M.reach.fuel_for(proto, e.surface, e.force, M.search_center(rec))
+  end
+  if not fuel_item then return nil, name .. " needs fuel; none obtainable here", true end
+  -- (A lab standing on the spot counts only when it's the engineer's own: someone else's is left alone.)
+  local spot = s.burner_lab
+  local there = spot and spot.name == name and e.surface.find_entities_filtered{name = name, position = {spot.x, spot.y}, radius = 0.5}[1]
+  local own = there and (rec.built or {})[there.unit_number] == there
+  if not (spot and spot.name == name and (own or (not there and can_place(e.surface, e.force, name, spot, NORTH)))) then
+    local p = M.hand_spot(rec, name)
+    if not p then return nil, "there's no room near home for a " .. name, true end
+    spot = {x = p.x, y = p.y, name = name}
+    s.burner_lab = spot
+  end
+  local action, waiting, steps = place_all(rec, w, {{item.name, {position = {x = spot.x, y = spot.y}}}}, {{fuel_item, 5}}, "lab")
+  if not steps then return action, waiting end
+  steps[#steps + 1] = {action = "insert", item = fuel_item, count = 5, x = spot.x, y = spot.y}
+  return {kind = "steps", describe = "building a " .. name .. " near home", args = {steps = steps}}
+end
+H.burner_lab = M.burner_lab
+H.search_center = M.search_center
 
 -- (get_items calls acquire, which may come back here for an ingredient: at most a few deep in a tick.)
 function M.nested(rec, fn)
@@ -4609,7 +4683,10 @@ local function run(owner, rec, keep_busy)
   end
   local w = survey(rec)
   s.progress = progress(rec, w)
+  -- (Who `mine` decides for, within this call only: never kept past it.)
+  M.deciding = rec
   local action, why = decide(rec, w, keep_busy)
+  M.deciding = nil
   if not action then
     if why and not why:find("%d") then note(rec, why) end
     s.status = why
@@ -4638,6 +4715,19 @@ function M.finished(rec, job, ok, result)
   end
   -- A step that hung (jobs.lua's STEP_TICKS) is worth saying every time: it's the only sign of where.
   if not ok and tostring(result):find("it took over", 1, true) then tell(rec, "Stopped a job that seemed stuck: " .. tostring(result)) end
+  -- Only plants still growing were near (jobs' mine): not a failure, so nothing counts toward giving up.
+  -- Mining that name waits till they're grown (`mine` says so instead of starting a job); everything else
+  -- (refueling, the build order, other goals) goes on meanwhile. Said once per wait.
+  local grow = not ok and tostring(result):match("still growing, ready in (%d+) s")
+  if grow then
+    local key = job.arg or job.item or job.describe
+    s.grow_wait = s.grow_wait or {}
+    local was = s.grow_wait[key]
+    if not (was and game.tick < was.till) then note(rec, "Waiting: " .. tostring(result) .. ".") end
+    s.grow_wait[key] = {till = game.tick + (tonumber(grow) + 1) * 60, what = tostring(result):match("^(.-) near home") or "plants"}
+    s.status = job.describe .. ": waiting, " .. tostring(result)
+    return
+  end
   if info.goal_id then
     local key = "goal:" .. info.goal_id
     if ok then

@@ -55,6 +55,11 @@ function M.plan(force, surface, center, entry, rate)
   -- (A burner drill has no fluid input: an ore that needs a fluid, like uranium, isn't a line's.)
   if not resource or resource.mineable_properties.required_fluid then return nil end
   local ctx = reach.context(force, surface, center)
+  -- (The resource prototype exists in every game: Gleba's iron ore comes off stromatolites, Fulgora's stone
+  -- off rocks, with no patch to put drills on.)
+  if not reach.present(ctx, resource.name) then
+    return nil, "a line that runs by itself needs a " .. resource.name .. " patch near home, and there's none"
+  end
   local drill = burner_drill(ctx, force, resource.resource_category)
   if not drill then
     return nil, "a line that runs by itself needs a burner drill for " .. resource.name .. ", and none can be made here yet"

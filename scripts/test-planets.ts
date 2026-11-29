@@ -457,15 +457,17 @@ async function checkWorld(name: PlanetName, world: Awaited<ReturnType<typeof sta
   return { brief: a.brief!, text: `world op: ${time.replace("Duration: ", "")}; brief unchanged after mining ${mined} and with home moved` };
 }
 
-// A goal whose only buildable machine is a burner nothing here fuels is blocked with NO_FUEL naming it (Fulgora
-// at the start: the stone furnace, no chemical fuel); with solid fuel from the ruins (Fulgora Extended) it isn't.
+// A goal whose only buildable machine is a burner nothing here fuels is blocked naming it and asking the owner
+// for a fuel (Fulgora at the start: the stone furnace, no chemical fuel); with solid fuel from the ruins (Fulgora
+// Extended) it isn't.
 async function checkNoFuel(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
   const r = (await world.game.tool("goal", { item: "stone-brick", per_minute: 10 })) as any;
   const goal = r.ok ? r.result : r;
   const text = JSON.stringify(goal);
   if (name === "fulgora") {
-    assert.ok(goal.status === "BLOCKED" && /NO_FUEL/.test(goal.reason) && /stone-furnace needs chemical fuel; none obtainable here yet/.test(text),
-      `a stone-brick goal on Fulgora is blocked for fuel (${text})`);
+    // (Fuel another planet has is asked of the owner.)
+    assert.ok(goal.status === "BLOCKED" && /NEEDS_IMPORT/.test(goal.reason) && /stone-furnace needs chemical fuel; none obtainable here yet/.test(text) &&
+      goal.ask_owner?.item, `a stone-brick goal on Fulgora is blocked for fuel, asking for some (${text})`);
   } else {
     assert.ok(!/NO_FUEL/.test(text), `a stone-brick goal on Fulgora Extended isn't blocked for fuel (${text})`);
   }

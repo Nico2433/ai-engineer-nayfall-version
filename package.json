@@ -27,6 +27,7 @@
     "test:lines": "bun scripts/test-lines.ts",
     "test:startup": "bun scripts/test-startup.ts",
     "test:planets": "bun scripts/test-planets.ts",
+    "test:planet-goals": "bun scripts/test-planet-goals.ts",
     "check": "bun run typecheck && bun run test",
     "build": "bun build app/src/main.ts --compile --outfile dist/ai-engineer",
     "build:all": "bun scripts/package-app.ts",

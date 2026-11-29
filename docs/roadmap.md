@@ -30,6 +30,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | More sources for makeable: minable rocks and entities, spoiling, other mod sources | planned | Lignumis's gold from rocks makes its burner drill reachable |
 | Belt lines with fuel on a split lane, scaled to the rate | planned | |
 | Hand-smelt carried iron/copper ore when no drill pair can be built (stash test showed 250 ore held, none smelted) | planned | |
+| Faster wood on Lignumis-like starts: wood-science goal spends ~13 game min hand-gathering distant trees (plant trees near home, or a tree farm) | planned | test:planet-goals lignumis wood-science-pack |
 | Fluids in goals and lines: offshore pumps on any fluid tile (water, lava, ammonia...), pipes, fluid recipes (chemical plants, oil, Fulgora's/Vulcanus's/Gleba's fluid chains) | planned | Goals block fluid recipes today (UNKNOWN_CAPABILITY); several planets need it early |
 | Generic bootstrap for non-vanilla starts | planned | On Lignumis a stone-brick goal sits idle: its first step is trigger research (craft 10 lumber) the goal executor doesn't do outside vanilla, and bricks need 12 technologies there |
 | Shorter goal tool results (the full task list and plan repeat each other) | done | |

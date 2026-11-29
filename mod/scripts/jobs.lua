@@ -148,7 +148,8 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home)
     local best, best_d
     local function consider(entity)
       local key = entity.position.x .. "," .. entity.position.y
-      if not (skip and skip[key]) and not (bases and util.base_near(bases, entity.position)) then
+      -- (A plant still growing would give nothing and be gone.)
+      if not (skip and skip[key]) and not (bases and util.base_near(bases, entity.position)) and not sources.growing(entity) then
         local d = util.distance(from, entity.position) + (home and util.distance(entity.position, home) or 0)
         if not best_d or d < best_d then best, best_d = entity, d end
       end
@@ -291,7 +292,7 @@ kinds.mine = {
       for _, b in ipairs(util.enemy_bases(surface, home, sources.REACH + util.NEST_CLEARANCE)) do bases[#bases + 1] = b end
     end
     local job = {names = names, item = item, wanted = args.count or 10, mined = 0, skip = {},
-      bases = bases, home = home, describe = "mining " .. args.name}
+      bases = bases, home = home, describe = "mining " .. args.name, arg = args.name}
     job.start_count = item and rec.entity.get_item_count(item) or 0
     return job
   end,
@@ -345,6 +346,9 @@ kinds.mine = {
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
         if progress > 0 then return {mined = progress, item = job.item, note = "nothing left nearby"} end
+        -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
+        local soon, plant = sources.grown_in(e.surface, job.names, job.home)
+        if soon then util.fail(plant .. " near home still growing, ready in " .. math.ceil(soon / 60) .. " s") end
         util.fail("None found within " .. sources.REACH .. " tiles" ..
           (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or ""))
       end

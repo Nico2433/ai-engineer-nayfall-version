@@ -170,7 +170,7 @@ local function imported(ctx, item, depth, best)
     for k, v in pairs(best) do o[k] = v end
     o.blockers = {}
     for _, b in ipairs(best.blockers) do
-      o.blockers[#o.blockers + 1] = b.code ~= "NEEDS_IMPORT" and b or {code = "NO_SOURCE", what = b.what,
+      o.blockers[#o.blockers + 1] = (b.code ~= "NEEDS_IMPORT" or b.fuel) and b or {code = "NO_SOURCE", what = b.what,
         text = "no " .. b.what .. " on " .. g.planet .. " (" .. item .. " comes here another way the engineer can't automate yet)"}
     end
     return o
@@ -217,8 +217,14 @@ local function choose(ctx, item, stack, depth)
       o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", what = r.category, text = "no machine makes " .. r.category .. " recipes"}
     elseif machine.no_fuel then
       local nf = machine.no_fuel
-      o.blockers[#o.blockers + 1] = {code = "NO_FUEL", what = nf.name, text = nf.name .. " needs " ..
-        (#nf.categories > 0 and table.concat(nf.categories, " or ") or "its") .. " fuel; none obtainable here yet"}
+      local why = nf.name .. " needs " .. (#nf.categories > 0 and table.concat(nf.categories, " or ") or "its") ..
+        " fuel; none obtainable here yet"
+      -- Fuel another planet has: the owner is asked for it (NEEDS_IMPORT, `fuel`: kept as an import whatever
+      -- the item it fuels is, see imported), else it stays NO_FUEL.
+      local fuel = g.fuel_import and g.fuel_import(nf)
+      o.blockers[#o.blockers + 1] = fuel and {code = "NEEDS_IMPORT", what = fuel.item, item = fuel.item, planets = fuel.planets,
+        fuel = nf.name, per_machine = fuel.per_machine, why = why, hint = fuel.hint, text = "needs " .. fuel.item}
+        or {code = "NO_FUEL", what = nf.name, text = why}
     elseif not machine.unlocked and machine.item then
       merge(o, unlock_item(ctx, machine.item))
     end
@@ -277,6 +283,17 @@ function M.resolve(g, item, rate, opts)
   local trace = {}
   if top.recipe then
     expand(ctx, item, rate, {})
+  elseif not top.blockers[1] and top.source and (top.source.kind == "gather" or top.source.kind == "chop") and g.rctx then
+    -- Only by hand here (ruins, rocks, plants, trees): which, and what research by doing would automate it.
+    local from = {}
+    for _, src in ipairs(sources.of(item)) do
+      if not src.resource and #from < 3 and reach.present(g.rctx, src.name) then from[#from + 1] = src.name end
+    end
+    if #from == 0 then from[1] = top.source.entity end
+    local hint = g.doing_hint and g.doing_hint(function(i) return i == item end)
+    blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. " is collected by hand from " .. table.concat(from, ", ") ..
+      " here, so it can't be a goal yet; to automate it: " .. (hint or "nothing here makes it by machine yet") ..
+      ". For some now, call give (or insert) with it and its count"}
   elseif not top.blockers[1] then
     blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. (top.supplied
       and " comes from drills and furnaces (keep-busy's build order grows those), not assemblers" or " is mined, not made") ..
@@ -321,7 +338,19 @@ function M.resolve(g, item, rate, opts)
   -- What to ask the owner for: IMPORT_MINUTES at the rate it's needed (or opts.amount, a one-off).
   local ask_owner
   for i, b in ipairs(blockers) do
-    if b.code == "NEEDS_IMPORT" then
+    if b.code == "NEEDS_IMPORT" and b.fuel then
+      -- Fuel for IMPORT_MINUTES of the burners it fuels.
+      local machines = 0
+      for _, e in ipairs(recipes) do
+        if e.machine == b.fuel then machines = machines + (e.count or 1) end
+      end
+      local count = b.per_machine * math.max(1, machines)
+      b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count, fuel = b.fuel,
+        text = b.why .. ": " .. imports.ask_text(b.what, g.planet or "this planet", count, b.planets) .. ", then ask me again" ..
+          (b.hint and ("; or " .. b.hint) or "")}
+      blockers[i] = b
+      ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
+    elseif b.code == "NEEDS_IMPORT" then
       local need = ctx.raw[b.what] and ctx.raw[b.what].rate or rate
       local count = opts.amount or math.max(1, math.ceil(need * IMPORT_MINUTES - 0.001))
       b = {code = b.code, what = b.what, item = b.item, planets = b.planets, count = count,
@@ -444,8 +473,9 @@ function M.game_graph(force, surface, center)
           local cats = {}
           for c in pairs(any.proto.burner_prototype.fuel_categories or {}) do cats[#cats + 1] = c end
           table.sort(cats)
-          no_fuel = {name = any.proto.name, categories = cats}
-          m = m or any
+          no_fuel = {name = any.proto.name, categories = cats, energy = any.proto.energy_usage or 0}
+          -- (The burner itself: with fuel brought it works, and no research toward another machine is planned.)
+          m = any
         end
       end
       local item = m and m.proto.items_to_place_this and m.proto.items_to_place_this[1]
@@ -453,6 +483,68 @@ function M.game_graph(force, surface, center)
         unlocked = m.built, item = item and item.name, no_fuel = no_fuel} or false
     end
     return machines[category] or nil
+  end
+  -- Research by doing within reach now (prerequisites done, a mine-entity trigger whose entity is near home
+  -- or placed by this surface's map generation) that unlocks a recipe making something `want` accepts:
+  -- "mine fulgoran-ruin-vault to unlock recycling". Technologies by name; nil when there's none.
+  g.doing_hint = function(want)
+    local names = {}
+    for name, tech in pairs(force.technologies) do
+      if tech.enabled and not tech.researched then names[#names + 1] = name end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local tech = force.technologies[name]
+      local trigger = tech.prototype.research_trigger
+      local ready = trigger ~= nil and trigger.type == "mine-entity"
+      for _, pre in pairs(ready and tech.prerequisites or {}) do
+        if not pre.researched then ready = false end
+      end
+      -- (2.1 lists `entities`; one `entity` before. The first by name that's here.)
+      local entity
+      if ready then
+        local list = {}
+        for _, x in pairs(trigger.entities or {trigger.entity}) do list[#list + 1] = type(x) == "table" and x.name or x end
+        table.sort(list)
+        for _, n in ipairs(list) do
+          if not entity and (imports.placed(mgs, n) or reach.present(rctx, n)) then entity = n end
+        end
+      end
+      if entity then
+        for _, effect in ipairs(tech.prototype.effects or {}) do
+          local r = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
+          for _, p in ipairs(r and r.products or {}) do
+            if p.type == "item" and want(p.name) then return "mine " .. entity .. " to unlock " .. name end
+          end
+        end
+      end
+    end
+  end
+  -- A fuel to ask the owner for when nothing here fuels burner `nf` (g.machine's no_fuel): one it burns that
+  -- can't be made here now (whatever this planet gives later: Fulgora's coal synthesis) but another planet
+  -- gives; a mined resource's first (coal), then ones that don't spoil, then by fuel value and name.
+  -- {item, planets, per_machine (IMPORT_MINUTES of one machine at full use), hint} or nil.
+  g.fuel_import = function(nf)
+    if not chk.elsewhere then return nil end
+    local cats = {}
+    for _, c in ipairs(nf.categories) do cats[c] = true end
+    local best, best_rank
+    for _, f in ipairs(reach.fuels()) do
+      local fits = false
+      for _, c in ipairs(f.categories) do if cats[c] then fits = true end end
+      local planets = fits and not reach.makeable(rctx, f.name) and chk.elsewhere(f.name)
+      if planets and #planets > 0 then
+        local it = prototypes.item[f.name]
+        local rank = ((imports.protos().resources[f.name] or {})[1] ~= nil and 0 or 2) + ((it.get_spoil_ticks() or 0) > 0 and 1 or 0)
+        -- (reach.fuels is by fuel value, then name: the first of the best rank wins.)
+        if not best or rank < best_rank then best, best_rank = {item = f.name, planets = planets, value = f.value}, rank end
+        if rank == 0 then break end
+      end
+    end
+    if not best then return nil end
+    best.per_machine = math.max(1, math.ceil(nf.energy * 60 * 60 * IMPORT_MINUTES / best.value - 0.001))
+    best.hint = g.doing_hint(function(item) return reach.burns(prototypes.entity[nf.name].burner_prototype, item) end)
+    return best
   end
   return g
 end
@@ -579,9 +671,10 @@ end
 -- where electricity is out of reach (Lignumis: bricks from stone furnaces, burner inserters, wooden chests).
 local VANILLA_KIT = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest", long = "long-handed-inserter"}
 M.VANILLA_KIT = VANILLA_KIT
-function M.cell_kit(force, electric_machines)
+function M.cell_kit(force, electric_machines, rctx)
   if electric_machines then return VANILLA_KIT end
   local inserter, long, chest
+  local chests = {}
   for name, item in pairs(prototypes.item) do
     local e = item.place_result
     if e and not item.hidden and obtainable(force, name) then
@@ -594,10 +687,19 @@ function M.cell_kit(force, electric_machines)
         elseif not inserter or name == "burner-inserter" or (inserter ~= "burner-inserter" and name < inserter) then
           inserter = name
         end
-      elseif e.type == "container" and (not chest or name == "wooden-chest" or (chest ~= "wooden-chest" and name < chest)) then
-        chest = name
+      elseif e.type == "container" then
+        chests[#chests + 1] = name
       end
     end
+  end
+  -- A chest the engineer can make here first (`rctx`: Fulgora has no wood, but iron from its ruins), then
+  -- the vanilla name, then by name.
+  table.sort(chests)
+  local function rank(name)
+    return (rctx and not reach.makeable(rctx, name) and 2 or 0) + (name == "wooden-chest" and 0 or 1)
+  end
+  for _, name in ipairs(chests) do
+    if not chest or rank(name) < rank(chest) then chest = name end
   end
   if not (inserter and chest) then return VANILLA_KIT end
   return {inserter = inserter, chest = chest, long = long}
@@ -611,17 +713,38 @@ local function kit_items(kit)
 end
 
 -- The fuel the engineer carries to burner machines on `surface`: coal where the map makes it, else the
--- richest fuel found around the start (Lignumis: peat). Worked out once per surface.
+-- richest fuel found around the start (Lignumis: peat), else the best a stone furnace (or the first burner
+-- furnace by name) can get there now (Fulgora Extended: solid fuel from ruins). Worked out once per surface;
+-- while nothing is found it's "coal" and asked again next time (fuel_for keeps its answer 30 s).
+local function furnace_fuel(surface, force)
+  local proto = prototypes.entity["stone-furnace"]
+  if not (proto and reach.burner(proto)) then
+    proto = nil
+    for name, p in pairs(prototypes.get_entity_filtered({{filter = "type", type = "furnace"}})) do
+      if reach.burner(p) and (not proto or name < proto.name) then proto = p end
+    end
+  end
+  return proto and reach.fuel_for(proto, surface, force)
+end
+
+-- (A fuel found is kept for good, as a string; the "coal" stand-in while none is, as {fuel, till} for
+-- FALLBACK_TICKS, so the wide searches don't run on every refuel.)
+local FALLBACK_TICKS = 1800
 function M.fuel_item(surface, force)
   storage.fuel_items = storage.fuel_items or {}
   local cached = storage.fuel_items[surface.name]
-  if cached then return cached end
+  if type(cached) == "string" then return cached end
+  if cached and game.tick < cached.till then return cached.fuel end
   local controls = surface.map_gen_settings.autoplace_controls or {}
-  local fuel = "coal"
+  local fuel
   if prototypes.item.coal and (controls.coal or surface.name == "nauvis") then
     fuel = "coal"
   else
-    fuel = sources.start_fuel(surface, force.get_spawn_position(surface)) or "coal"
+    fuel = sources.start_fuel(surface, force.get_spawn_position(surface)) or furnace_fuel(surface, force)
+  end
+  if not fuel then
+    storage.fuel_items[surface.name] = {fuel = "coal", till = game.tick + FALLBACK_TICKS}
+    return "coal"
   end
   storage.fuel_items[surface.name] = fuel
   return fuel
@@ -698,7 +821,7 @@ function M.add(rec, item, rate, origin, recipe)
   local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied})
   local electric_machines = false
   for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
-  local kit = M.cell_kit(e.force, electric_machines)
+  local kit = M.cell_kit(e.force, electric_machines, g.rctx)
   local parts = kit_items(kit)
   for _, entry in ipairs(p.recipes) do
     if entry.machine then

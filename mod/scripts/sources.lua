@@ -115,6 +115,30 @@ function M.present(surface, key, names, center)
   end)
 end
 
+-- Whether `entity` is a plant still growing: mined by hand before `tick_grown` it gives nothing and is gone
+-- (Obsidiax's starter rock plants, created at its first visit, take 5 minutes).
+function M.growing(entity)
+  return entity.type == "plant" and (entity.tick_grown or 0) > game.tick
+end
+
+-- Ticks until the first plant among `names` within REACH of `center` is grown, or nil when none of them is
+-- growing there, and that plant's name. Only plants are scanned (a few hundred at most: trees and rocks are
+-- other types). Ties go to the first name, so every peer says the same.
+function M.grown_in(surface, names, center)
+  local plants = {}
+  for _, n in ipairs(names) do
+    local p = prototypes.entity[n]
+    if p and p.type == "plant" then plants[#plants + 1] = n end
+  end
+  if #plants == 0 then return nil end
+  local soon, which
+  for _, e in ipairs(surface.find_entities_filtered{name = plants, position = center, radius = M.REACH}) do
+    local t = (e.tick_grown or 0) - game.tick
+    if t > 0 and (not soon or t < soon or (t == soon and e.name < which)) then soon, which = t, e.name end
+  end
+  return soon, which
+end
+
 -- The same for tiles: whether any tile in `names` is within REACH of `center` (cached the same way).
 function M.tiles_present(surface, key, names, center)
   if #names == 0 then return false end
