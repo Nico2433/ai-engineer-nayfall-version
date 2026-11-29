@@ -147,8 +147,8 @@ function M.resolve(name)
     if #names > 0 then return {table.unpack(names)}, name end
   end
   if prototypes.entity[name] then return {name}, nil end
-  util.fail("Nothing called '" .. tostring(name) .. "' can be mined by hand. Use the item you want (wood for trees, " ..
-    "stone, coal, iron-ore, copper-ore) or an entity name from observe (big-rock)." .. util.did_you_mean(name))
+  util.fail("Nothing called '" .. tostring(name) .. "' can be mined by hand. Use the item you want or an entity name " ..
+    "from observe's resources or nature." .. util.did_you_mean(name))
 end
 
 -- Nearest matching entity, searching outward; `skip` holds positions to avoid, and `bases` (from
@@ -596,20 +596,53 @@ local function by_build_order(rec)
   return rec.job ~= nil and rec.job.auto ~= nil
 end
 
--- Whether `item` is hand-mined from an ore patch (which drills mine), not just trees or rocks. Only the
--- sources hand-mining uses count: gold from Lignumis's stromatolites isn't held to the rule by its deep
--- patch, which only a deep miner reaches.
-local function from_patch(item)
+-- Where the engineer's things go (home), else where it stands: what's "near home" for sources.
+local function home_of(rec)
+  return (rec.auto and rec.auto.home) or rec.entity.position
+end
+M.home_of = home_of
+
+-- What an empty burner `entity` needs, in a job's note: "It needs fuel (coal) to run" (`how` "to run") or
+-- "insert coal too" (`how` "too"), naming the fuel this world gives for it (goals.burner_fuel); with none
+-- here, the fuel to ask the owner for (Fulgora's stone furnace: coal from Nauvis).
+function M.fuel_note(rec, entity, how)
+  local e = rec.entity
+  local fuel = goals.burner_fuel(entity.prototype, e.surface, e.force, home_of(rec))
+  if fuel then return how == "to run" and ("It needs fuel (" .. fuel .. ") to run") or ("insert " .. fuel .. " too") end
+  local ask = goals.fuel_ask(entity.prototype, e.surface, e.force, home_of(rec))
+  return (how == "to run" and "It needs fuel to run, and " or "") .. "nothing here burns in it yet" ..
+    (ask and ("; it " .. ask) or "")
+end
+
+-- The drill an order's starter places (autopilot's DRILL, built by M.starter), and the fuel it gets there:
+-- goals.burner_fuel for it (coal on Nauvis, peat on Lignumis), nil when nothing here burns in it.
+M.STARTER_DRILL = "burner-mining-drill"
+function M.starter_fuel(rec)
+  local e, place = rec.entity, prototypes.entity[M.STARTER_DRILL]
+  return place and goals.burner_fuel(place, e.surface, e.force, home_of(rec)) or nil
+end
+
+-- Whether `item` is hand-mined from an ore patch here that the starter's drills could mine instead: exactly
+-- what M.starter builds (reach.drilled_here for STARTER_DRILL: the patch near home, the drill makeable and
+-- working here; and a fuel here for it), not just trees, rocks or plants. Only the sources hand-mining
+-- uses count: gold from Lignumis's stromatolites isn't held to the rule by its deep patch, which only a
+-- deep miner reaches; Obsidiax's stone, off rock plants with no patch anywhere, isn't either; nor is a
+-- patch only an electric drill or an unfueled burner could mine (the starter couldn't build that).
+local function from_patch(item, rec)
+  local hand_patch = false
   for _, name in ipairs(sources_of(item)) do
-    if prototypes.entity[name].type == "resource" then return true end
+    if prototypes.entity[name].type == "resource" then hand_patch = true; break end
   end
-  return false
+  if not hand_patch then return false end
+  local e = rec.entity
+  return reach.drilled_here(reach.context(e.force, e.surface, home_of(rec)), item, M.STARTER_DRILL)
+    and M.starter_fuel(rec) ~= nil
 end
 M.from_patch = from_patch
 
 -- Whether hand-mining `count` of `item` breaks the owner's rule above.
 local function too_much_by_hand(rec, item, count)
-  return count > HAND_MAX and from_patch(item) and not by_build_order(rec)
+  return count > HAND_MAX and not by_build_order(rec) and from_patch(item, rec)
 end
 M.too_much_by_hand = too_much_by_hand
 
@@ -970,7 +1003,7 @@ kinds.place = {
         e.remove_item({name = world_fuel, count = fuel.insert({name = world_fuel, count = n})})
       end
     end
-    if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. "It needs fuel (" .. world_fuel .. ") to run" end
+    if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
     return {placed = placed.name, position = util.pos(placed.position), recipe = job.recipe and not note and job.recipe or nil, note = note}
   end,
 }
@@ -1101,7 +1134,7 @@ kinds.insert = {
     -- A burner machine given ore but no fuel just sits there.
     local fuel = job.target.get_fuel_inventory()
     if fuel and fuel.is_empty() then
-      note = (note and (note .. ". ") or "") .. "It has no fuel, so it won't run: insert coal too"
+      note = (note and (note .. ". ") or "") .. "It has no fuel, so it won't run: " .. M.fuel_note(rec, job.target, "too")
     end
     return {inserted = job.done, item = job.item, into = job.target.name, mined_first = job.mined,
       now_holds = job.target.get_item_count(job.item), full = full or nil, note = note}
@@ -1125,12 +1158,15 @@ local function receiver(rec, name)
   if character and character.valid and character.surface == rec.entity.surface then return character end
 end
 
--- The smelting recipe making `item` from something mined by hand (iron-plate from iron-ore), if any.
-local function smelted_from(e, item)
+-- The smelting recipe making `item` from something mined by hand near home (iron-plate from iron-ore), if
+-- any: Obsidiax has no iron ore to smelt, so its plates aren't planned from ore.
+local function smelted_from(rec, item)
+  local e = rec.entity
   for _, r in pairs(e.force.recipes) do
     local p = r.prototype.main_product
     if r.enabled and p and p.name == item and util.crafted_by(r, SMELTING) and #r.ingredients == 1
-      and #sources_of(r.ingredients[1].name) > 0 then return r end
+      and reach.surface_ok(r.prototype, e.surface)
+      and sources.hand_near(e.surface, r.ingredients[1].name, home_of(rec)) then return r end
   end
 end
 
@@ -1199,22 +1235,24 @@ local function make_steps(rec, item, count, player, drills_ready)
   local raw, times = raw_for(e, item, count)
   local steps, smelts, missing, starter = {}, {}, {}, {}
   for name, n in pairs(raw) do
-    local recipe = smelted_from(e, name)
+    local recipe = smelted_from(rec, name)
     local runs = recipe and math.ceil(n / (recipe.prototype.main_product.amount or 1))
     -- What would be mined by hand for it: the ore for plates, else the item itself.
     local ore, ore_n = name, n
     if recipe then ore, ore_n = recipe.ingredients[1].name, runs * recipe.ingredients[1].amount end
+    -- (Mined by hand only from what's near home: iron ore has sources on Nauvis, none on Obsidiax.)
+    local minable = sources.hand_near(e.surface, name, home_of(rec))
     -- A big order with fewer than a few drills making it: more drills first, even if the base has some.
-    local drills = n > BIG_ORDER and from_patch(ore) and not by_build_order(rec) and BIG_DRILLS or 1
+    local drills = n > BIG_ORDER and not by_build_order(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
     local short_of_drills = drills > 1 and not drills_ready and drill_fed(e, name) < drills
     if supplied(e, name, n) and not short_of_drills then
       steps[#steps + 1] = {action = "collect", item = name, count = n}
-    elseif (recipe or #sources_of(name) > 0) and (short_of_drills or too_much_by_hand(rec, ore, ore_n)) then
+    elseif (recipe or minable) and (short_of_drills or too_much_by_hand(rec, ore, ore_n)) then
       -- Plates come from a drill feeding a furnace, raw ore (or coal, stone) from a drill filling a chest.
       starter[#starter + 1] = {ore = ore, kind = recipe and "pair" or "chest", target = drills, count = ore_n}
     elseif recipe then
       smelts[#smelts + 1] = {recipe = recipe, plate = name, count = n, runs = runs}
-    elseif #sources_of(name) > 0 then
+    elseif minable then
       steps[#steps + 1] = {action = "mine", name = name, count = n}
     else
       missing[#missing + 1] = name
@@ -1272,17 +1310,23 @@ local function make_steps(rec, item, count, player, drills_ready)
       end
     end
     if #furnaces == 0 then return nil, "there's no room nearby for a furnace" end
-    -- Just the coal the smelting burns (a stone furnace: 288 kJ a plate, 4 MJ a coal, so 13.9 plates each),
-    -- shared between the furnaces like the ore.
+    -- Just the fuel the smelting burns (a stone furnace: 288 kJ a plate, 4 MJ a coal, so 13.9 plates each),
+    -- shared between the furnaces like the ore: the fuel this world gives for it (goals.burner_fuel: coal on
+    -- Nauvis, peat on Lignumis), never coal where there's none.
     for _, f in ipairs(furnaces) do
       local burner = f.proto.burner_prototype
       if burner then
+        local fuel = goals.burner_fuel(f.proto, e.surface, e.force, home_of(rec))
+        if not fuel then
+          local ask = goals.fuel_ask(f.proto, e.surface, e.force, home_of(rec))
+          return nil, "nothing here burns in a " .. f.proto.name .. (ask and (": it " .. ask) or "")
+        end
         local energy = 0
         for _, s in ipairs(smelts) do energy = energy + s.runs * s.recipe.energy / #furnaces end
         local per_tick = f.proto.energy_usage or f.proto.get_max_energy_usage()
         local needed = energy / f.proto.get_crafting_speed() * 60 * per_tick / (burner.effectivity or 1)
-        local coal = math.ceil((needed - f.stored) / prototypes.item.coal.fuel_value)
-        if coal > 0 then steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = "coal", count = coal} end
+        local n = math.ceil((needed - f.stored) / prototypes.item[fuel].fuel_value)
+        if n > 0 then steps[#steps + 1] = {action = "insert", x = f.at.x, y = f.at.y, item = fuel, count = n} end
       end
     end
     -- Each plate in turn (a furnace holds one kind of ore): its ore in batches across the furnaces, then
@@ -1325,8 +1369,10 @@ local function wait_for_drills(rec, why, ores, order)
     big = big or n > 1
     parts[#parts + 1] = (n > 1 and (n .. " drills, each with a ") or "a drill and ") .. (s.kind == "pair" and "furnace" or "chest") .. ", for " .. s.ore
   end
+  -- (A coal loop only where the drills burn coal: autopilot's M.starter builds one only then.)
+  local loop = big and M.starter_fuel(rec) == "coal"
   util.fail("Not started yet: " .. why .. ". You're building the drills for it now (" ..
-    table.concat(parts, ", ") .. (big and ", and a coal loop to fuel them" or "") .. ") with no more tool calls, then you do this " ..
+    table.concat(parts, ", ") .. (loop and ", and a coal loop to fuel them" or "") .. ") with no more tool calls, then you do this " ..
     order.kind .. "; you'll get its job_done. Tell your owner in a sentence what you're building (\"I'm building a drill...\", " ..
     "never that the game or anyone else builds it) and start nothing else meanwhile")
 end
@@ -1379,8 +1425,13 @@ kinds.give = {
     local short = args.count and have < args.count
     -- A big order of plates or ore that too few drills make: planned (drills first), not collected now.
     local e = rec.entity
+    -- (Only where drills could make it here: a patch of it, or of the ore it's smelted from, near home.)
     local big = short and not args.drills_ready and not args.made and args.count - have > BIG_ORDER
-      and (smelted_from(e, args.item) or from_patch(args.item)) and drill_fed(e, args.item) < BIG_DRILLS
+      and drill_fed(e, args.item) < BIG_DRILLS
+    if big then
+      local r = smelted_from(rec, args.item)
+      big = from_patch(r and r.ingredients[1].name or args.item, rec)
+    end
     local collect = short and not big and machines_with(e, args.item) or {}
     if #collect > 0 then
       job.collect = collect

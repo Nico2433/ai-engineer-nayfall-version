@@ -662,6 +662,189 @@ async function checkFuel(name: PlanetName, world: Awaited<ReturnType<typeof star
   return `stone furnace fuel: ${out}`;
 }
 
+// What a surface can ever give (imports.native), and the plan built on it, before any research. Obsidiax
+// crafts scrap from scrap rock bacteria, but recycling counts only for raw things: no iron ore through scrap
+// and concrete recycling, so its gears' plates come from rock bacteria (iron-bacteria-raw, unlocked by
+// obsidiax-welcome), never from ore. Fulgora's mined scrap still recycles into iron ore.
+async function checkNative(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const native = (await world.lua(`__ai-engineer__ local I for k, v in pairs(package.loaded) do if k:find("scripts.imports") then I = v end end ` +
+    `local e = storage.engineers[0].entity local chk = I.checker(e.force, e.surface, e.position) ` +
+    `rcon.print(tostring(chk.native("iron-ore")) .. " " .. tostring(chk.native("scrap")))`)).trim();
+  if (name === "fulgora") {
+    assert.equal(native, "true true", "Fulgora: scrap and iron ore (scrap recycling) are native");
+    return `native: iron-ore and scrap on Fulgora`;
+  }
+  assert.equal(native, "false true", "Obsidiax: scrap (from scrap rock bacteria) is native, iron ore isn't");
+  const out: string[] = [];
+  for (const goal of ["iron-gear-wheel", "iron-plate"]) {
+    const r = (await world.game.tool("plan", { goal, per_minute: 10 })) as any;
+    const lines: string[] = list(r.result?.build);
+    const all = `${r.result?.next} | ${lines.join(" | ")}`;
+    assert.ok(r.ok && lines.some((l) => /making iron-plate .*recipe iron-bacteria-raw, recipe not unlocked yet: research obsidiax-welcome/.test(l)) &&
+      /obsidiax-welcome/.test(String(r.result.next)) && !/iron-ore/.test(all),
+      `${goal} plan: plates from iron-bacteria-raw after obsidiax-welcome, never iron ore (${all})`);
+    out.push(`plan ${goal}: ${all}`);
+  }
+  return `native: iron-ore no, scrap yes; ${out.join("; ")}`;
+}
+
+// Step D (docs/plans/planet-only-context.md): tool results and hints speak about this planet. Behaviour and text
+// together: what a call does (a job started, a plan's lines, a make_steps result) and what it says.
+// Obsidiax: observe names the rock plants (growing), 11 stone are mined off them (direct, in steps and queued: no
+// drills-first refusal, no order waiting for drills), craft/plan point at rock plants and research, items and
+// recipes put off-world things as imports, and keep-busy's vanilla preview is left out. Lignumis: a burner lab is
+// told its fuel. Fulgora: hand-smelting asks the owner for a fuel. Nauvis: the hand-mining rule and its words as
+// before, the order still builds drills first, the preview still there.
+const NAUVIS_HAND_RULE = "Not more than 10 stone by hand: call give or insert with the item you want and its count instead. " +
+  "They take it from the base's drills, furnaces and chests, and if there are none, you build drills for it first, by themselves";
+async function checkAdvice(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const ai = `__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface ` +
+    `local J, T for k, v in pairs(package.loaded) do if k:find("scripts.jobs") then J = v elseif k:find("scripts.tools") then T = v end end `;
+  const tool = async (n: string, args: Record<string, unknown> = {}) => (await world.game.tool(n, args)) as any;
+  const text = (r: any) => (r.ok ? JSON.stringify(r.result) : String(r.error));
+  const out: string[] = [];
+  // Keep-busy on until its loop has run once (it waits 3 s after any tool call), then observe; off again.
+  const preview = async () => {
+    await tool("stop");
+    await world.game.testKeepBusy(true);
+    let auto = { ran: false, progress: false as unknown };
+    for (let i = 0; i < 40 && !auto.ran; i++) {
+      await Bun.sleep(500);
+      auto = JSON.parse(await world.lua(ai + `local a = rec.auto rcon.print(helpers.table_to_json({ran = a ~= nil and a.status ~= nil, progress = a and a.progress or false}))`));
+    }
+    const seen = await tool("observe", { radius: 16 });
+    await world.game.testKeepBusy(false);
+    await tool("stop");
+    return { ran: auto.ran, progress: auto.progress, order: seen.result?.engineer?.build_order };
+  };
+  // Nauvis advice the other planets mustn't get: drills first, steam, coal, chopping trees, asteroid crushers.
+  const NAUVIS_ADVICE = /build(ing)? (the )?drills|burner-mining-drill|steam power|coal|chop trees|crusher|iron-ore/;
+  if (name === "obsidiax") {
+    const seen = await tool("observe", { radius: 48 });
+    const plants = list(seen.result?.nature).filter((n: any) => /rock-tree$/.test(n.name));
+    assert.ok(plants.length >= 3 && plants.every((p: any) => p.count > 0 && p.growing > 0 && p.ready_in_s > 0),
+      `observe names the growing rock plants (${JSON.stringify(seen.result?.nature)})`);
+    out.push(`observe: ${plants.map((p: any) => `${p.name} ${p.count} (${p.growing} growing, ${p.ready_in_s} s)`).join(", ")}`);
+    // 11 stone off rock plants: a mine job starts, directly and as a step.
+    for (const [label, r] of [
+      ["mine", await tool("mine", { name: "stone", count: 11 })],
+      ["steps", await tool("steps", { steps: [{ action: "mine", name: "stone", count: 11 }] })],
+    ] as const) {
+      assert.ok(r.ok && /mining stone|steps/.test(text(r)), `${label} 11 stone starts a job on Obsidiax (${text(r)})`);
+      await tool("stop");
+    }
+    // Queued: the task runs and only fails for the plants still growing, never for the hand-mining rule.
+    await tool("queue", { action: "add", tool: "mine", args: { name: "stone", count: 11 } });
+    await Bun.sleep(2000);
+    const q = await tool("queue", { action: "list" });
+    const task = list(q.result?.tasks).at(-1) as any;
+    assert.ok(task && task.status !== "queued" && !/Not more than|drill/.test(String(task.reason ?? "")),
+      `the queued mine of 11 stone ran (${JSON.stringify(task)})`);
+    await tool("stop");
+    await tool("queue", { action: "clear" });
+    // An order of 20 stone: mined (by hand, off the rock plants), not drills first.
+    const steps = await world.lua(ai + `local a, why, ores = J.make_steps(rec, "stone", 20) rcon.print(helpers.table_to_json({steps = a or false, why = why or false, ores = ores or false}))`);
+    const made = JSON.parse(steps);
+    assert.ok(made.steps && made.steps[0]?.action === "mine" && !made.ores, `20 stone are mined, no drills first (${steps})`);
+    const crafted = await tool("craft", { recipe: "iron-gear-wheel" });
+    assert.ok(!crafted.ok && /iron-plate/.test(crafted.error) && !NAUVIS_ADVICE.test(crafted.error) && /research|rock/.test(crafted.error),
+      `craft says how plates are had here (${crafted.error})`);
+    const furnace = await tool("craft", { recipe: "stone-furnace" });
+    assert.ok(!furnace.ok && /rock-tree/.test(furnace.error) && !NAUVIS_ADVICE.test(furnace.error), `craft names the rock plants for stone (${furnace.error})`);
+    out.push(`craft: ${crafted.error}`, `craft: ${furnace.error}`);
+    const planned = await tool("plan", { goal: "iron-gear-wheel", per_minute: 10 });
+    const lines: string[] = list(planned.result?.build);
+    assert.ok(planned.ok && lines.some((l) => /rock-tree/.test(l)) && !lines.some((l) => NAUVIS_ADVICE.test(l)),
+      `the plan harvests rock plants, no drills or crushers (${lines.join(" | ")})`);
+    out.push(`plan: ${lines.join(" | ")}`);
+    // (The import checks' time in the game, one tick's work: printed.)
+    const timed = (await world.lua(ai + `local p = helpers.create_profiler() pcall(T.run, 0, "items", {group = "intermediate-products"}) p.stop() ` +
+      `local q = helpers.create_profiler() pcall(T.run, 0, "items", {search = "plate"}) q.stop() ` +
+      `local r = helpers.create_profiler() pcall(T.run, 0, "recipes", {item = "iron-plate"}) r.stop() ` +
+      `rcon.print({"", "items group ", p, ", items search ", q, ", recipes ", r})`)).replace(/Duration: /g, "");
+    out.push(`import checks: ${timed}`);
+    const items = await tool("items", { group: "intermediate-products" });
+    const away = list(items.result?.elsewhere) as { name: string; found_on: string[] }[];
+    const local = list(items.result?.subgroups).flatMap((g: any) => g.items as string[]);
+    assert.ok(away.length > 0 && !local.some((n) => away.some((a) => a.name === n)), `off-world items listed apart (${JSON.stringify(away)})`);
+    const recipe = await tool("recipes", { item: away[0]!.name });
+    assert.ok(recipe.ok && new RegExp(`can't be made on obsidiax; ask your owner to bring it \\(found on `).test(recipe.result.import),
+      `recipes for ${away[0]!.name} answers as an import (${text(recipe)})`);
+    out.push(`recipes ${away[0]!.name}: ${recipe.result.import}`);
+    // Keep-busy's vanilla preview isn't shown here.
+    const busy = await preview();
+    assert.ok(busy.ran && busy.progress === false && busy.order && busy.order.base_progress === undefined,
+      `no vanilla build order preview on Obsidiax (${JSON.stringify(busy)})`);
+    out.push(`keep-busy: ${busy.order.doing}, no preview`);
+  }
+  if (name === "lignumis") {
+    // A burner lab with packs and no fuel is told this world's fuel for it.
+    const note = await world.lua(ai +
+      `local lab for n, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do if p.burner_prototype and (not lab or n < lab) then lab = n end end ` +
+      `local p = s.find_non_colliding_position(lab, {e.position.x, e.position.y + 6}, 30, 1) local l = s.create_entity{name = lab, position = p, force = e.force} ` +
+      `local inputs = {} for _, x in pairs(l.prototype.lab_inputs) do inputs[x] = true end ` +
+      `local f = e.force local tech for n, t in pairs(f.technologies) do ` +
+      `if t.enabled and not t.researched and not t.prototype.research_trigger and (not tech or n < tech) then ` +
+      `local ok = #t.research_unit_ingredients > 0 for _, i in pairs(t.research_unit_ingredients) do ok = ok and inputs[i.name] == true end ` +
+      `if ok then tech = n end end end ` +
+      `for _, pre in pairs(f.technologies[tech].prerequisites) do pre.researched = true end f.add_research(tech) ` +
+      `for _, i in pairs(f.technologies[tech].research_unit_ingredients) do l.insert{name = i.name, count = 5} end ` +
+      `rcon.print(lab .. " " .. tech)`);
+    await Bun.sleep(500);
+    const said = await world.lua(ai + `rcon.print(tostring(T.lab_note(rec)))`);
+    assert.ok(/has no fuel: insert [\w-]+ into it/.test(said) && !/steam|power/.test(said), `the burner lab is told its fuel (${note}: ${said})`);
+    out.push(`lab note (${note}): ${said}`);
+  }
+  if (name === "fulgora") {
+    // Hand-smelting bricks: nothing here burns in the stone furnace, so the owner is asked for a fuel.
+    const made = await world.lua(ai + `local a, why = J.make_steps(rec, "stone-brick", 5) rcon.print(a and "steps" or tostring(why))`);
+    assert.match(made, /nothing here burns in a stone-furnace: it needs [\w-]+, which can't be made on fulgora: ask your owner to bring \d+ \(found on [^)]*nauvis/,
+      "hand-smelting on Fulgora asks for a fuel");
+    const placed = await world.lua(ai + `local p = s.find_non_colliding_position("stone-furnace", {e.position.x + 4, e.position.y}, 30, 1) ` +
+      `local f = s.create_entity{name = "stone-furnace", position = p, force = e.force} rcon.print(J.fuel_note(rec, f, "to run"))`);
+    assert.ok(/^It needs fuel to run, and nothing here burns in it yet; it needs [\w-]+, which can't be made on fulgora/.test(placed) && !/\(coal\)/.test(placed),
+      `an empty furnace's note asks for a fuel (${placed})`);
+    out.push(`make_steps stone-brick: ${made}`, `furnace note: ${placed}`);
+    // A burner drill on the scrap patch with nothing to burn: the starter couldn't run it, so scrap has no
+    // hand limit (the drill's recipe on, to be sure the fuel is what decides).
+    const scrap = JSON.parse(await world.lua(ai + `local f = e.force f.recipes["burner-mining-drill"].enabled = true ` +
+      `local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end ` +
+      `local ctx = R.context(f, s, J.home_of(rec)) rcon.print(helpers.table_to_json({drilled = R.drilled_here(ctx, "scrap", J.STARTER_DRILL), ` +
+      `fuel = J.starter_fuel(rec) or false, patch = J.from_patch("scrap", rec)}))`));
+    const mined = await tool("mine", { name: "scrap", count: 11 });
+    await tool("stop");
+    assert.ok(scrap.fuel === false && scrap.patch === false && mined.ok, `no fuel for the burner drill: no hand limit on scrap (${JSON.stringify(scrap)}; ${text(mined)})`);
+    out.push(`scrap: ${JSON.stringify(scrap)}, mine 11 ${mined.ok ? "started" : mined.error}`);
+  }
+  if (name === "nauvis") {
+    for (const r of [await tool("mine", { name: "stone", count: 11 }), await tool("steps", { steps: [{ action: "mine", name: "stone", count: 11 }] })])
+      assert.equal(r.error, NAUVIS_HAND_RULE, "Nauvis keeps the hand-mining rule, word for word");
+    const steps = await world.lua(ai + `local a, why, ores = J.make_steps(rec, "stone", 20) rcon.print(helpers.table_to_json({why = why or false, ores = ores or false}))`);
+    assert.ok(/than is mined by hand/.test(steps) && /"kind":"chest"/.test(steps) && /"ore":"stone"/.test(steps), `20 stone on Nauvis wait for a drill (${steps})`);
+    const placed = await world.lua(ai + `local p = s.find_non_colliding_position("stone-furnace", {e.position.x + 4, e.position.y}, 30, 1) ` +
+      `local f = s.create_entity{name = "stone-furnace", position = p, force = e.force} local n = J.fuel_note(rec, f, "to run") .. " | " .. J.fuel_note(rec, f, "too") f.destroy() rcon.print(n)`);
+    assert.equal(placed, "It needs fuel (coal) to run | insert coal too", "Nauvis furnace notes as before");
+    // Only an electric drill could mine the stone (the burner drill's recipe off): the starter can't build that,
+    // so the rule doesn't apply: 11 stone are mined, 20 stone mined by hand rather than waiting for drills.
+    const electric = await world.lua(ai + `local f = e.force f.recipes["burner-mining-drill"].enabled = false f.recipes["electric-mining-drill"].enabled = true ` +
+      `local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end ` +
+      `local ctx = R.context(f, s, J.home_of(rec)) local o = {electric = R.makeable(ctx, "electric-mining-drill"), patch = J.from_patch("stone", rec)} ` +
+      `local a, why, ores = J.make_steps(rec, "stone", 20) o.steps = a and a[1].action or tostring(why) o.ores = ores ~= nil ` +
+      `rcon.print(helpers.table_to_json(o))`);
+    const mined = await tool("mine", { name: "stone", count: 11 });
+    await tool("stop");
+    await world.lua(ai + `e.force.recipes["burner-mining-drill"].enabled = true e.force.recipes["electric-mining-drill"].enabled = false rcon.print(1)`);
+    const el = JSON.parse(electric);
+    assert.ok(el.electric === true && el.patch === false && el.steps === "mine" && !el.ores && mined.ok,
+      `only an electric drill: no hand limit, no drills first (${electric}; mine 11: ${text(mined)})`);
+    out.push(`electric drill only: ${electric}, mine 11 ${mined.ok ? "started" : mined.error}`);
+    const busy = await preview();
+    assert.ok(busy.ran && list(busy.order?.base_progress).length > 0, `Nauvis keeps the build order preview (${JSON.stringify(busy)})`);
+    out.push("mine 11 stone: refused as before; 20 stone: drill and chest first; furnace notes name coal; preview kept");
+  }
+  return out.length ? `advice: ${out.join("; ")}` : "advice: (no case)";
+}
+
 // Water-like tiles by what they hold: find water only returns tiles of water (never lava), find <fluid>
 // those of that fluid, and observe names each kind it sees (lava.nearest). Run last: it moves the engineer.
 async function checkLiquids(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
@@ -790,6 +973,7 @@ for (const name of names) {
     briefs[name] = w.brief;
     console.log(`  ${w.text}`);
     console.log(`  ${await printNotes(name, world.game)}`);
+    if (name === "obsidiax" || name === "fulgora") console.log(`  ${await checkNative(name, world)}`);
     console.log(`  ${await checkFuel(name, world)}`);
     if (name === "fulgora" || name === "fulgora-ext") console.log(`  ${await checkNoFuel(name, world)}`);
     console.log(`  ${await checkImports(name, world)}`);
@@ -797,6 +981,7 @@ for (const name of names) {
     console.log(`  ${await checkRev(world)}`);
     console.log(`  ${await checkModded(name, world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
+    if (["obsidiax", "lignumis", "fulgora", "nauvis"].includes(name)) console.log(`  ${await checkAdvice(name, world)}`);
     console.log(`  ${await checkLiquids(name, world)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);

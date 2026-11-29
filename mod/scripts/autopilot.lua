@@ -24,7 +24,8 @@ local M = {}
 M.sources = require("scripts.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.reach")
 
-local DRILL, FURNACE, CHEST = "burner-mining-drill", "stone-furnace", "wooden-chest"
+-- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
+local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
 local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
 local NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3 -- tool direction arguments
 
@@ -865,21 +866,24 @@ local function build(rec, w, goal)
     p, why = find_spot(rec, w, goal)
     if not p then return nil, why, true end
   end
-  -- Coal for the drill and its furnace: goal.fuel when an order sized it (M.starter), else 5 each.
+  -- Fuel for the drill and its furnace: goal.fuel when an order sized it (M.starter), else 5 each; this
+  -- world's fuel (coal on Nauvis, Lignumis's peat). Coal loops and rings burn the coal they mine.
   local fuel = goal.fuel or {drill = 5, furnace = 5}
+  -- (goal.burn: an order's starter, the fuel jobs.starter_fuel found for the drill.)
+  local burn = (goal.kind == "pair" or goal.kind == "chest") and (goal.burn or goals.fuel_item(e.surface, e.force)) or "coal"
   local list
-  if goal.kind == "pair" then list = {{DRILL, 1}, {FURNACE, reuse and 0 or 1}, {"coal", fuel.drill + fuel.furnace}}
+  if goal.kind == "pair" then list = {{DRILL, 1}, {FURNACE, reuse and 0 or 1}, {burn, fuel.drill + fuel.furnace}}
   elseif goal.kind == "loop" then list = {{DRILL, 2}, {"coal", 1}}
   elseif goal.kind == "ring" then list = {{DRILL, 4}, {"coal", 1}}
-  else list = {{DRILL, 1}, {CHEST, 1}, {"coal", fuel.drill}} end
+  else list = {{DRILL, 1}, {CHEST, 1}, {burn, fuel.drill}} end
   local action, waiting, busy = get_items(rec, w, list, goal.label)
   if busy then return action, waiting end
   local steps = {}
   if goal.kind == "pair" then
     steps[#steps + 1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = SOUTH}
     if not reuse then steps[#steps + 1] = {action = "place", item = FURNACE, x = p.x, y = p.y + 2} end
-    steps[#steps + 1] = {action = "insert", item = "coal", count = fuel.drill, x = p.x, y = p.y}
-    steps[#steps + 1] = {action = "insert", item = "coal", count = fuel.furnace, x = p.x, y = p.y + 2}
+    steps[#steps + 1] = {action = "insert", item = burn, count = fuel.drill, x = p.x, y = p.y}
+    steps[#steps + 1] = {action = "insert", item = burn, count = fuel.furnace, x = p.x, y = p.y + 2}
   elseif goal.kind == "loop" then
     steps[1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = EAST}
     steps[2] = {action = "place", item = DRILL, x = p.x + 2, y = p.y, direction = WEST}
@@ -893,7 +897,7 @@ local function build(rec, w, goal)
     local c = chest_spot(p)
     steps[1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = SOUTH}
     steps[2] = {action = "place", item = CHEST, x = c.x, y = c.y}
-    steps[3] = {action = "insert", item = "coal", count = fuel.drill, x = p.x, y = p.y}
+    steps[3] = {action = "insert", item = burn, count = fuel.drill, x = p.x, y = p.y}
   end
   return {kind = "steps", args = {steps = steps}, describe = "building a " .. goal.label, goal = goal, spot = p}
 end
@@ -2031,6 +2035,8 @@ end
 -- not to start them over).
 local function progress(rec, w)
   local e = rec.entity
+  -- Written for a standard start: elsewhere (no such patches near home) it would only teach Nauvis's steps.
+  if not M.vanilla_here(rec) then return nil end
   local c = w.count
   local function of(n, target) return (n or 0) .. " of " .. target .. ((n or 0) >= target and " (done)" or "") end
   -- What's really built on each ore, by kind of drill (counted from the map, so it's never a plan).
@@ -4290,6 +4296,15 @@ function M.ore_patch_near(rec, ore)
   return M.sources.present(rec.entity.surface, "patch:" .. ore, names, M.search_center(rec))
 end
 
+-- Whether the build order's standard start fits here (world.lua's vanilla_build_order: iron, copper, coal
+-- and stone patches near home): observe's base_progress previews its steps only then.
+function M.vanilla_here(rec)
+  for _, ore in ipairs({"iron-ore", "copper-ore", "coal", "stone"}) do
+    if not M.ore_patch_near(rec, ore) then return false end
+  end
+  return true
+end
+
 -- What the engineer's drills have dropped of `item` into their chests (a peat drill's by-product wood), taken
 -- before mining it by hand: a trip for whatever they hold (up to `count`; the rest is mined on the next
 -- decision). Only chests the engineer built. Nil when they hold none.
@@ -4870,8 +4885,8 @@ end
 
 -- Coal that runs a burner drill (and its furnace, for a pair) through `count` ore, with one spare each:
 -- a burner drill takes 600 kJ an ore (150 kW, 0.25 ore/s), a stone furnace 288 kJ a plate; coal is 4 MJ.
-local function order_fuel(ore, kind, count)
-  local drill, coal = prototypes.entity[DRILL], prototypes.item.coal.fuel_value
+local function order_fuel(ore, kind, count, fuel_item)
+  local drill, coal = prototypes.entity[DRILL], prototypes.item[fuel_item].fuel_value
   local resource = prototypes.entity[ore]
   local per_ore = drill.energy_usage * 60 * ((resource and resource.mineable_properties.mining_time) or 1) / drill.mining_speed
   local fuel = {drill = math.min(math.ceil(count * per_ore / coal) + 1, 50), furnace = 0}
@@ -4894,17 +4909,20 @@ function M.starter(rec, w)
   local st, s = rec.starter, state(rec)
   local big = false
   for _, o in ipairs(st.ores) do big = big or (o.target or 1) > 1 end
+  -- The fuel jobs.from_patch checked for this drill (the order only came here with one): a coal loop only
+  -- where that's coal; elsewhere the drills are fueled by hand.
+  local burn = jobs.starter_fuel(rec) or goals.fuel_item(rec.entity.surface, rec.entity.force)
   local wanted = {}
   -- A big order wants a few drills (o.target): the first goes up before the coal loop, the rest after.
   local later = {}
   for _, o in ipairs(st.ores) do
     local label = o.ore:gsub("%-ore$", "") .. " drill and " .. (o.kind == "pair" and "furnace" or "chest")
-    local first = {kind = o.kind, ore = o.ore, target = 1, label = label}
-    if not big then first.fuel = order_fuel(o.ore, o.kind, o.count or jobs.HAND_MAX) end
+    local first = {kind = o.kind, ore = o.ore, target = 1, label = label, burn = burn}
+    if not big or burn ~= "coal" then first.fuel = order_fuel(o.ore, o.kind, o.count or jobs.HAND_MAX, burn) end
     if o.ore == "iron-ore" and o.kind == "pair" then wanted[1] = first else later[#later + 1] = first end
-    if (o.target or 1) > 1 then later[#later + 1] = {kind = o.kind, ore = o.ore, target = o.target, label = label} end
+    if (o.target or 1) > 1 then later[#later + 1] = {kind = o.kind, ore = o.ore, target = o.target, label = label, burn = burn} end
   end
-  if big then wanted[#wanted + 1] = {kind = "loop", ore = "coal", target = 2, label = "coal loop"} end
+  if big and burn == "coal" then wanted[#wanted + 1] = {kind = "loop", ore = "coal", target = 2, label = "coal loop"} end
   for _, goal in ipairs(later) do wanted[#wanted + 1] = goal end
   local function give_up(why)
     rec.starter = nil

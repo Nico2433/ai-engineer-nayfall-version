@@ -69,9 +69,26 @@ end
 local function recipe_for(ctx, item)
   local best, best_score
   for _, recipe in ipairs(ctx.index[item] or {}) do
-    local score = (ctx.force.recipes[recipe.name].enabled and 4 or 0) + (recipe.name == item and 2 or 0) +
-      (recipe.main_product and recipe.main_product.name == item and 1 or 0) - #recipe.ingredients * 0.01
-    if not best_score or score > best_score then best, best_score = recipe, score end
+    -- (`ctx.here`, the plan tool's: only recipes that work on the engineer's surface.)
+    if not (ctx.here and not ctx.here.recipe_ok(recipe)) then
+      -- (A recipe with an ingredient this surface can never give (`here.possible`: Obsidiax's iron ore) loses
+      -- to any whose ingredients it can, unlocked or not: Obsidiax's plates from rock bacteria, never ore.
+      -- Among the rest, unlocked alike, one whose ingredients can be had now first; unlocked wins a tie.)
+      local native = 0
+      if ctx.here then
+        local possible, ready = true, true
+        for _, i in ipairs(recipe.ingredients) do
+          if not ctx.here.ready(i) then
+            ready = false
+            if not ctx.here.possible(i) then possible = false; break end
+          end
+        end
+        native = (possible and 16 or 0) + (possible and ready and 4 or 0)
+      end
+      local score = native + (ctx.force.recipes[recipe.name].enabled and 4 or 0) + (recipe.name == item and 2 or 0) +
+        (recipe.main_product and recipe.main_product.name == item and 1 or 0) - #recipe.ingredients * 0.01
+      if not best_score or score > best_score then best, best_score = recipe, score end
+    end
   end
   return best
 end
@@ -214,14 +231,19 @@ local function build_lines(ctx)
       text = "a " .. category .. " machine"
     end
     text = text .. " making " .. entry.item .. " (" .. round(entry.rate) .. "/min" .. (recipe.name ~= entry.item and (", recipe " .. recipe.name) or "") ..
-      (ctx.force.recipes[name].enabled and "" or ", recipe not unlocked yet") .. ")"
+      (ctx.force.recipes[name].enabled and "" or (", recipe not unlocked yet" ..
+        (ctx.unlocks and ctx.unlocks[name] and (": research " .. ctx.unlocks[name]) or ""))) .. ")"
     lines[#lines + 1] = text
   end
   for _, item in ipairs(ctx.raw_order) do
     local rate = ctx.raw[item]
     local text = round(rate) .. "/min " .. item .. ": "
     local resource = resource_for(item)
-    if item == "water" then
+    -- (`ctx.here.raw`: what this surface says instead: an import, rock plants, nothing near home.)
+    local here = ctx.here and ctx.here.raw(item)
+    if here then
+      text = text .. here
+    elseif item == "water" then
       text = text .. "an offshore pump on water"
     elseif item == "wood" then
       text = text .. "chop trees"
@@ -266,6 +288,26 @@ local function ready(tech)
   return true
 end
 
+-- What to research for recipe `name` (not unlocked yet): the technology with the fewest steps to it, then by
+-- name, and how a trigger technology unlocks ("obsidiax-welcome (mine wood-rock-tree)"); nil when none does.
+local function recipe_unlock(ctx, name)
+  local best, best_len
+  for tname, tech in pairs(ctx.force.technologies) do
+    if tech.enabled and not tech.researched and not tech.prototype.hidden then
+      for _, effect in ipairs(tech.prototype.effects or {}) do
+        if effect.type == "unlock-recipe" and effect.recipe == name then
+          local len = #research_path(tech)
+          if not best or len < best_len or (len == best_len and tname < best.name) then best, best_len = tech, len end
+          break
+        end
+      end
+    end
+  end
+  if not best then return nil end
+  local trigger = best.prototype.research_trigger
+  return best.name .. (trigger and (" (" .. M.trigger_text(trigger) .. ")") or "")
+end
+
 -- The unresearched technology that unlocks a recipe for item (with the fewest steps to it).
 local function unlocking_tech(ctx, item)
   local best, best_len
@@ -273,7 +315,8 @@ local function unlocking_tech(ctx, item)
     if not tech.researched and tech.enabled then
       for _, effect in ipairs(tech.prototype.effects or {}) do
         local recipe = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
-        if recipe and usable(recipe) and makes(recipe, item) > 0 and not uses(recipe, item) then
+        if recipe and usable(recipe) and makes(recipe, item) > 0 and not uses(recipe, item)
+            and not (ctx.here and not ctx.here.recipe_ok(recipe)) then
           local len = #research_path(tech)
           if not best_len or len < best_len then best, best_len = tech, len end
           break
@@ -354,10 +397,15 @@ function M.context(force, surface)
   return ctx
 end
 
-function M.run(rec, args)
+-- `here` (tools.lua's, from reach and imports, which plan can't require): {recipe_ok(recipe) (works on
+-- this surface, in a machine that does), ready(ingredient) (an item or fluid that can be had here now),
+-- possible(ingredient) (this surface can ever give it: imports.native), raw(item) (what to say for a raw
+-- material instead of the standard text, or nil)}.
+function M.run(rec, args, here)
   local e = rec.entity
   local force = e.force
   local ctx = M.context(force, e.surface)
+  ctx.here = here
   ctx.made, ctx.made_order, ctx.raw, ctx.raw_order = {}, {}, {}, {}
   local tech, item, goal = resolve(ctx, args.goal)
   local rate = args.per_minute or DEFAULT_RATE
@@ -385,13 +433,26 @@ function M.run(rec, args)
   -- A goal material gets a production line too; a goal building is just crafted when it's unlocked.
   local proto = item and prototypes.item[item]
   if item and not packs[item] and not (proto and proto.place_result) then expand(ctx, item, rate, 0, {}) end
+  -- Recipes planned that aren't unlocked yet: what to research for each (Obsidiax's iron-bacteria-raw:
+  -- obsidiax-welcome), in the build lines and, with nothing else to research, as the next step.
+  ctx.unlocks = {}
+  local locked
+  for i = #ctx.made_order, 1, -1 do
+    local name = ctx.made_order[i]
+    if not force.recipes[name].enabled then
+      ctx.unlocks[name] = recipe_unlock(ctx, name)
+      if ctx.unlocks[name] and not locked then locked = name end
+    end
+  end
 
   -- The one next thing to do.
   local current = force.current_research
   local next_text
   local first
   for _, t in ipairs(path) do if ready(t) then first = t; break end end
-  if not first then
+  if not first and locked then
+    next_text = "Unlock the recipe " .. locked .. ": research " .. ctx.unlocks[locked] .. ", then build the machines below"
+  elseif not first then
     next_text = "Nothing to research: build the machines below to make " .. tostring(item or goal)
   elseif first.prototype.research_trigger then
     next_text = "Unlock " .. first.name .. ": " .. M.trigger_text(first.prototype.research_trigger)
@@ -406,7 +467,7 @@ function M.run(rec, args)
     if #missing > 0 then
       next_text = "Unlock the recipe for " .. table.concat(missing, ", ") .. " first"
     elseif lab_count(e) == 0 then
-      next_text = "Build a lab, power it, put science packs in it, then research " .. first.name
+      next_text = "Build a lab, power or fuel it, put science packs in it, then research " .. first.name
     else
       next_text = "Research " .. first.name .. " (research tool with technology " .. first.name .. "), and keep the labs stocked" ..
         (current and (" (the labs are on " .. current.name .. ", which isn't on the way)") or "")

@@ -314,6 +314,24 @@ fluid_makeable = function(ctx, fluid, depth) return ask(ctx, "fluid:" .. fluid, 
 function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
 function M.fluid_makeable(ctx, fluid) return (fluid_makeable(ctx, fluid, 0)) end
 
+-- Whether `item` comes out of a patch near home that the character also mines by hand and that drill item
+-- `drill` (the one an order's starter places: jobs.STARTER_DRILL) mines, with the force able to make that
+-- drill here and the drill working here. Its fuel is the caller's check (jobs.from_patch: goals.burner_fuel,
+-- which reach can't require). Obsidiax (no patches: stone off rock plants) says false; Nauvis's stone true.
+function M.drilled_here(ctx, item, drill)
+  local place = prototypes.item[drill] and prototypes.item[drill].place_result
+  if not (place and place.type == "mining-drill") then return false end
+  local patch = false
+  for _, s in ipairs(sources.of(item)) do
+    local proto = s.resource and s.hand and prototypes.entity[s.name]
+    if proto and (place.resource_categories or NONE)[proto.resource_category] and M.present(ctx, s.name) then
+      patch = true
+      break
+    end
+  end
+  return patch and obtainable(ctx, drill) and works(ctx, "e:", place) and M.makeable(ctx, drill) or false
+end
+
 -- Items that spoil into `item` (prototypes' spoil_result only: Gleba Reborn's bacteria spoil into spoilage,
 -- so they never count as a way to get ore). The autopilot's spoiling wait reads this.
 function M.spoils_into(item) return sources.spoils_into(item) end

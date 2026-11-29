@@ -13,6 +13,7 @@ local goals = require("scripts.goals")
 local imports = require("scripts.imports")
 local pollution = require("scripts.pollution")
 local sources = require("scripts.sources")
+local reach = require("scripts.reach")
 local M = {}
 local tools = {}
 
@@ -134,6 +135,19 @@ tools.observe = function(rec, args)
       local d = util.distance(e.position, entity.position)
       if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
       nature[key] = n
+    elseif t == "plant" then
+      -- Plants by name (Obsidiax's rock plants, Gleba's fruit): how many are still growing, and when the
+      -- first of those is ready (mined before that, a plant gives nothing and is gone).
+      local n = nature[entity.name] or {name = entity.name, count = 0}
+      n.count = n.count + 1
+      local d = util.distance(e.position, entity.position)
+      if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
+      if sources.growing(entity) then
+        n.growing = (n.growing or 0) + 1
+        local s = math.ceil((entity.tick_grown - game.tick) / 60)
+        if not n.ready_in_s or s < n.ready_in_s then n.ready_in_s = s end
+      end
+      nature[entity.name] = n
     elseif entity.force == e.force and t ~= "character" and t ~= "character-corpse" then
       local d = machine_details(entity)
       if d.recipe or d.fuel or d.output or d.contents or d.science or (d.status and d.status ~= "working") then
@@ -265,25 +279,60 @@ local function machine_category(ctx, force, recipe, surface)
   return category
 end
 
+-- For an item this surface can't give but another planet does: "X can't be made on P; ask your owner to bring
+-- it (found on ...)", else nil. `chk` (imports.checker) is reused across one call's items.
+local function off_world(rec, item, chk)
+  if not prototypes.item[item] then return nil, chk end
+  local e = rec.entity
+  chk = chk or imports.checker(e.force, e.surface, (rec.auto and rec.auto.home) or e.position)
+  local planets = chk.import(item)
+  if not planets then return nil, chk end
+  return item .. " can't be made on " .. chk.planet .. "; ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")", chk
+end
+
 tools.recipes = function(rec, args)
   local e = rec.entity
+  -- An item this planet can't give but another does is an import, not local work.
+  local import = type(args.item) == "string" and off_world(rec, args.item)
+  if import then return {item = args.item, import = import} end
   local handcraft = e.prototype.crafting_categories or {}
-  local out, ctx = {}, {}
+  local out, ctx, elsewhere, chk = {}, {}, 0, nil
   for name, recipe in pairs(e.force.recipes) do
-    if not recipe.hidden and #out < 5 then
+    -- (Only recipes whose surface conditions this surface meets.)
+    if not recipe.hidden and not reach.surface_ok(recipe.prototype, e.surface) then
+      for _, product in ipairs(recipe.products) do
+        if product.name == args.item then elsewhere = elsewhere + 1; break end
+      end
+    elseif not recipe.hidden and #out < 5 then
       for _, product in ipairs(recipe.products) do
         if product.name == args.item then
-          local ingredients = {}
-          for _, i in ipairs(recipe.ingredients) do ingredients[#ingredients + 1] = {name = i.name, amount = i.amount} end
+          local ingredients, not_here = {}, nil
+          for _, i in ipairs(recipe.ingredients) do
+            ingredients[#ingredients + 1] = {name = i.name, amount = i.amount}
+            -- An ingredient this planet never gives (Obsidiax's iron ore): said, so it isn't sought here.
+            if i.type == "item" then
+              local text
+              text, chk = off_world(rec, i.name, chk)
+              if text or not chk.native(i.name) then
+                not_here = not_here or {}
+                not_here[#not_here + 1] = i.name
+              end
+            end
+          end
           local hand = util.crafted_by(recipe, handcraft) ~= nil
           out[#out + 1] = {recipe = name, enabled = recipe.enabled, time = recipe.energy, ingredients = ingredients,
             makes = product.amount, handcraftable = hand,
             machine_only = not hand and machine_category(ctx, e.force, recipe, e.surface) or nil,
-            can_craft_now = recipe.enabled and hand and e.get_craftable_count(name) or 0}
+            can_craft_now = recipe.enabled and hand and e.get_craftable_count(name) or 0,
+            not_found_on_this_planet = not_here}
           break
         end
       end
     end
+  end
+  if #out == 0 and elsewhere > 0 then
+    util.fail("No recipe for " .. tostring(args.item) .. " works on " .. imports.planet_name(e.surface) ..
+      " (its " .. elsewhere .. " need another planet's conditions)")
   end
   if #out == 0 then util.fail("No recipe makes " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
   return {recipes = out}
@@ -312,22 +361,45 @@ end
 
 local ITEMS_LIMIT = 150
 
+-- Items listed by group or search: the ones this planet can't give but another does go apart, as imports
+-- ({name, found_on}), so they aren't taken for local work. `chk` is one imports.checker for the call.
+local ELSEWHERE_NOTE = "can't be made on this planet: ask your owner to bring them"
+local function sort_out(rec, names)
+  local here, elsewhere, chk = {}, {}, nil
+  local e = rec.entity
+  for _, name in ipairs(names) do
+    chk = chk or imports.checker(e.force, e.surface, (rec.auto and rec.auto.home) or e.position)
+    local planets = chk.import(name)
+    if planets then elsewhere[#elsewhere + 1] = {name = name, found_on = planets}
+    else here[#here + 1] = name end
+  end
+  return here, #elsewhere > 0 and elsewhere or nil
+end
+
 tools.items = function(rec, args)
   local items = listed_items()
   if args.group then
-    local by_subgroup, subgroups, count = {}, {}, 0
+    local names, count = {}, 0
     for _, item in ipairs(items) do
       if item.group.name == args.group and count < ITEMS_LIMIT then
-        local sub = item.subgroup.name
-        if not by_subgroup[sub] then by_subgroup[sub] = {}; subgroups[#subgroups + 1] = sub end
-        table.insert(by_subgroup[sub], item.name)
+        names[#names + 1] = item.name
         count = count + 1
       end
     end
     if count == 0 then util.fail("No item group called " .. tostring(args.group) .. "; call items with no arguments for the groups") end
+    local here, elsewhere = sort_out(rec, names)
+    local local_ok, by_subgroup, subgroups = {}, {}, {}
+    for _, name in ipairs(here) do local_ok[name] = true end
+    for _, name in ipairs(names) do
+      if local_ok[name] then
+        local sub = prototypes.item[name].subgroup.name
+        if not by_subgroup[sub] then by_subgroup[sub] = {}; subgroups[#subgroups + 1] = sub end
+        table.insert(by_subgroup[sub], name)
+      end
+    end
     local out = {}
     for _, sub in ipairs(subgroups) do out[#out + 1] = {subgroup = sub, items = by_subgroup[sub]} end
-    return {group = args.group, subgroups = out}
+    return {group = args.group, subgroups = #out > 0 and out or nil, elsewhere = elsewhere, elsewhere_note = elsewhere and ELSEWHERE_NOTE or nil}
   end
   if args.search then
     local words = {}
@@ -345,7 +417,13 @@ tools.items = function(rec, args)
       end
     end
     if #found == 0 then util.fail("No item matches " .. tostring(args.search) .. "." .. util.did_you_mean(args.search)) end
-    return {found = found}
+    local names = {}
+    for _, f in ipairs(found) do names[#names + 1] = f.name end
+    local here, elsewhere = sort_out(rec, names)
+    local keep, out = {}, {}
+    for _, name in ipairs(here) do keep[name] = true end
+    for _, f in ipairs(found) do if keep[f.name] then out[#out + 1] = f end end
+    return {found = #out > 0 and out or nil, elsewhere = elsewhere, elsewhere_note = elsewhere and ELSEWHERE_NOTE or nil}
   end
   local groups, order = {}, {}
   for _, item in ipairs(items) do
@@ -373,26 +451,69 @@ end
 ---------------------------------------------------------------------------
 -- Instant actions
 
--- How to get a missing ingredient, so the AI doesn't guess (small models think furnaces need bricks).
-local function how_to_get(e, item)
-  local handcraft = e.prototype.crafting_categories or {}
-  local machine, ctx = nil, {}
-  for _, recipe in pairs(e.force.recipes) do
-    local product = recipe.prototype.main_product
-    if recipe.enabled and not recipe.hidden and product and product.name == item then
-      local parts = {}
-      for _, i in ipairs(recipe.ingredients) do parts[#parts + 1] = i.amount .. " " .. i.name end
-      local from = table.concat(parts, " + ")
-      if util.crafted_by(recipe, handcraft) then return "craft it from " .. from end
-      local smelted = util.crafted_by(recipe, {smelting = true})
-      machine = machine or ((smelted and "smelt " or ("make it in a " .. machine_category(ctx, e.force, recipe, e.surface) .. " machine from ")) .. from ..
-        (smelted and " in a furnace" or ""))
+-- The technology that unlocks `recipe` (the first by name), or nil.
+local function unlocked_by(force, recipe)
+  local found
+  for name, tech in pairs(force.technologies) do
+    if tech.enabled and not tech.researched and not tech.prototype.hidden and (not found or name < found) then
+      for _, effect in ipairs(tech.prototype.effects or {}) do
+        if effect.type == "unlock-recipe" and effect.recipe == recipe then found = name; break end
+      end
     end
   end
-  if machine then return machine end
-  local ok, _, mined = pcall(jobs.resolve, item)
-  if ok and mined then return "mine it" end
-  return "no recipe you can use yet"
+  return found
+end
+
+-- How to get a missing ingredient, so the AI doesn't guess (small models think furnaces need bricks), from
+-- what this planet really has (reach): a hand source near home, else a recipe that works here and whose
+-- ingredients can be had here, else the research that unlocks one. Never an ore that isn't here.
+-- `ctx` is shared across one call's ingredients.
+local function how_to_get(rec, item, ctx)
+  local e = rec.entity
+  local home = (rec.auto and rec.auto.home) or e.position
+  ctx.reach = ctx.reach or reach.context(e.force, e.surface, home, {fluids = true})
+  local names = sources.hand(item)
+  if #names > 0 and sources.hand_near(e.surface, item, home) then
+    local ready = jobs.nearest(e.surface, names, home, nil, sources.REACH)
+    if ready then return "mine it (" .. ready.name .. " near home)" end
+    -- Only plants still growing: mined now they'd give nothing.
+    local soon, plant = sources.grown_in(e.surface, names, home)
+    if soon then return plant .. " near home gives it, ready in " .. math.ceil(soon / 60) .. " s: wait for it (remind_me)" end
+  end
+  local handcraft = e.prototype.crafting_categories or {}
+  local machine, short, locked, locked_rank
+  for _, recipe in pairs(e.force.recipes) do
+    local product = recipe.prototype.main_product
+    if not recipe.hidden and product and product.name == item and reach.surface_ok(recipe.prototype, e.surface) then
+      local parts, lacking = {}, nil
+      for _, i in ipairs(recipe.ingredients) do
+        parts[#parts + 1] = i.amount .. " " .. i.name
+        local got = i.type == "fluid" and reach.fluid_makeable(ctx.reach, i.name) or (i.type ~= "fluid" and reach.makeable(ctx.reach, i.name))
+        if not lacking and not got then lacking = i.name end
+      end
+      local from = table.concat(parts, " + ")
+      if not recipe.enabled then
+        if not lacking then
+          -- (Of those, one crafted by hand or in a machine the force can already build, then by name.)
+          ctx.plan = ctx.plan or plan.context(e.force, e.surface)
+          local m = util.crafted_by(recipe, handcraft) == nil and plan.recipe_machine(ctx.plan, recipe) or nil
+          local rank = ((util.crafted_by(recipe, handcraft) or (m and m.built)) and "0" or "1") .. recipe.name
+          local tech = (not locked_rank or rank < locked_rank) and unlocked_by(e.force, recipe.name)
+          if tech then
+            locked, locked_rank = "research " .. tech .. " for the recipe " .. recipe.name .. " (from " .. from .. ")", rank
+          end
+        end
+      elseif lacking then
+        short = short or (recipe.name .. " needs " .. lacking .. ", which can't be had here yet")
+      else
+        if util.crafted_by(recipe, handcraft) then return "craft it from " .. from end
+        local smelted = util.crafted_by(recipe, {smelting = true})
+        machine = machine or ((smelted and "smelt " or ("make it in a " .. machine_category(ctx, e.force, recipe, e.surface) .. " machine from ")) .. from ..
+          (smelted and " in a furnace" or ""))
+      end
+    end
+  end
+  return machine or locked or (short and ("not yet: " .. short)) or "no recipe you can use here yet"
 end
 
 -- For an item this surface can't give but another planet does: goals' NEEDS_IMPORT words ("needs X, which
@@ -418,7 +539,7 @@ tools.craft = function(rec, args)
   if can == 0 then
     local missing = {}
     local waiting = waiting_output(e, FURTHER_RADIUS)
-    local chk
+    local chk, ctx = nil, {}
     for _, i in ipairs(recipe.ingredients) do
       local have = e.get_item_count(i.name)
       if have < i.amount then
@@ -426,7 +547,7 @@ tools.craft = function(rec, args)
         local how = w and (w.count .. " are ready in machines: take them from " .. serpent.line(w.at[1]) ..
           (#w.at > 1 and (" and " .. (#w.at - 1) .. " more") or "") .. " first")
         if not how and i.type == "item" then how, chk = import_note(rec, i.name, i.amount * wanted - have, chk) end
-        how = how or how_to_get(e, i.name)
+        how = how or how_to_get(rec, i.name, ctx)
         missing[#missing + 1] = i.name .. " (have " .. have .. ", need " .. i.amount .. " each; " .. how .. ")"
       end
     end
@@ -468,22 +589,45 @@ local function not_a_technology(force, name)
     "(red science is automation-science-pack, crafted by hand) that labs use up. Call research with no technology to list what's available"
 end
 
--- Why research isn't moving, if it isn't: no lab, none powered, or none with science packs.
+-- Why research isn't moving, if it isn't: no lab, none powered or fueled, or none with science packs. A
+-- burner lab (Lignumis's wood lab) is told the fuel this world gives it; an electric one steam power only
+-- where water can be pumped here.
 local function lab_note(rec)
   local e = rec.entity
   local labs = e.surface.find_entities_filtered{type = "lab", force = e.force, position = e.position, radius = 200}
-  if #labs == 0 then return "There's no lab: research only runs in a lab with power and science packs in it" end
+  if #labs == 0 then return "There's no lab: research only runs in a lab (powered or fueled) with science packs in it" end
   local status = defines.entity_status
-  local no_power, no_packs = false, false
+  local no_power, no_fuel, no_packs = nil, nil, false
   for _, lab in ipairs(labs) do
     if lab.status == status.working then return nil end
-    no_power = no_power or lab.status == status.no_power
+    -- (A burner lab out of fuel says no_power too.)
+    local burner = lab.prototype.burner_prototype ~= nil
+    if lab.status == status.no_fuel or (burner and lab.status == status.no_power) then no_fuel = no_fuel or lab
+    elseif lab.status == status.no_power then no_power = no_power or lab end
     no_packs = no_packs or lab.status == status.missing_science_packs
   end
-  if no_power then return "Your lab has no power: research needs it powered (steam power, poles to the lab) with science packs in it" end
-  if no_packs then return "Your lab has no science packs: insert automation-science-pack into it" end
+  local home = (rec.auto and rec.auto.home) or e.position
+  if no_fuel then
+    local fuel = goals.burner_fuel(no_fuel.prototype, e.surface, e.force, home)
+    if fuel then return "Your " .. no_fuel.name .. " has no fuel: insert " .. fuel .. " into it, with science packs" end
+    local ask = goals.fuel_ask(no_fuel.prototype, e.surface, e.force, home)
+    return "Your " .. no_fuel.name .. " has no fuel, and nothing here burns in it yet" .. (ask and ("; it " .. ask) or "")
+  end
+  if no_power then
+    -- (Water tiles near home, as reach counts them: not Obsidiax's lava or Fulgora's oil.)
+    local water = sources.tiles_present(e.surface, "tile-fluid:water", power.tiles_of("water"), home)
+    return "Your lab has no power: research needs it on an electric network" ..
+      (water and " (steam power, poles to the lab)" or " (poles to a power source)") .. " with science packs in it"
+  end
+  if no_packs then
+    local current = e.force.current_research
+    local packs = {}
+    for _, i in ipairs(current and current.research_unit_ingredients or {}) do packs[#packs + 1] = i.name end
+    return "Your lab has no science packs: insert " .. (#packs > 0 and table.concat(packs, " and ") or "the science packs research needs") .. " into it"
+  end
   return nil
 end
+M.lab_note = lab_note -- (for test-planets)
 
 tools.research = function(rec, args)
   local force = rec.entity.force
@@ -513,7 +657,67 @@ tools.research = function(rec, args)
     note = current and lab_note(rec) or nil}
 end
 
-tools.plan = function(rec, args) return plan.run(rec, args) end
+-- The plan for this planet: recipes that work here (and in a machine that does), ingredients this surface
+-- gives first, and raw materials said as they are here: what's near home, or an import.
+tools.plan = function(rec, args)
+  local e = rec.entity
+  local surface, home = e.surface, (rec.auto and rec.auto.home) or e.position
+  local chk = imports.checker(e.force, surface, home)
+  local rctx = reach.context(e.force, surface, home)
+  local hand = e.prototype.crafting_categories or {}
+  local machines_ok = {}
+  local function category_ok(c)
+    if machines_ok[c] == nil then
+      machines_ok[c] = false
+      for _, p in pairs(prototypes.get_entity_filtered({{filter = "crafting-category", crafting_category = c}})) do
+        if p.type ~= "character" and reach.surface_ok(p, surface) then machines_ok[c] = true; break end
+      end
+    end
+    return machines_ok[c]
+  end
+  local here = {}
+  function here.recipe_ok(recipe)
+    if not reach.surface_ok(recipe, surface) then return false end
+    if util.crafted_by(recipe, hand) then return true end
+    for _, c in ipairs(util.categories(recipe)) do if category_ok(c) then return true end end
+    return false
+  end
+  local fctx = reach.context(e.force, surface, home, {fluids = true})
+  function here.ready(i)
+    if i.type == "fluid" then return reach.fluid_makeable(fctx, i.name) end
+    return reach.makeable(fctx, i.name)
+  end
+  -- (The same rule as imports: what this surface can ever give.)
+  function here.possible(i) return chk.native((i.type == "fluid" and "f:" or "") .. i.name) end
+  function here.raw(item)
+    if not prototypes.item[item] then
+      -- (Fluids: water only from water tiles near home; others as the plan says.)
+      if item == "water" and not sources.tiles_present(surface, "tile-fluid:water", power.tiles_of("water"), home) then
+        return "no water near home"
+      end
+      return nil
+    end
+    local planets = chk.import(item)
+    if planets then return "can't be made on " .. chk.planet .. ": ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")" end
+    local other
+    for _, s in ipairs(sources.of(item)) do
+      -- (A patch near home: drills, as the plan says.)
+      if s.resource and reach.present(rctx, s.name) then return nil end
+      if not s.resource and not other and reach.present(rctx, s.name) then other = s end
+    end
+    if other then
+      local t = prototypes.entity[other.name].type
+      if t == "tree" then
+        if item == "wood" then return nil end
+        return "chop " .. other.name .. " near home"
+      end
+      if t == "plant" then return "harvest grown " .. other.name .. " near home" end
+      return "gather from " .. other.name .. " near home"
+    end
+    return chk.native(item) and "none near home yet" or ("not found on " .. chk.planet)
+  end
+  return plan.run(rec, args, here)
+end
 
 -- Goals the engineer works on by itself (goals.lua plans them, cells.lua builds and runs them).
 local GOAL_ACTIONS = {add = true, status = true, pause = true, resume = true, cancel = true}
@@ -616,12 +820,13 @@ local function plates_waiting(e, ore)
 end
 
 -- The owner's rule: more than jobs.HAND_MAX (10) ore, coal or stone isn't mined by hand; drills make it.
--- Rocks and trees asked for by name are fine (no drill mines those).
-local function hand_mining_check(name, count)
+-- Rocks and trees asked for by name are fine (no drill mines those), and so is anything this planet has no
+-- patch near home of, or no drill it can make and fuel for (jobs.from_patch: Obsidiax's stone off rock plants).
+local function hand_mining_check(rec, name, count)
   if type(name) ~= "string" or (count or 10) <= jobs.HAND_MAX then return end
   local proto = prototypes.entity[name]
   local item = (proto and proto.type == "resource" and name) or (prototypes.item[name] and name)
-  if item and jobs.from_patch(item) then
+  if item and jobs.from_patch(item, rec) then
     util.fail("Not more than " .. jobs.HAND_MAX .. " " .. item .. " by hand: call give or insert with the item you " ..
       "want and its count instead. They take it from the base's drills, furnaces and chests, and if there are none, " ..
       "you build drills for it first, by themselves")
@@ -629,7 +834,7 @@ local function hand_mining_check(name, count)
 end
 
 tools.mine = function(rec, args)
-  hand_mining_check(args.name, args.count)
+  hand_mining_check(rec, args.name, args.count)
   local result = jobs.start(rec, "mine", args)
   local proto = prototypes.entity[tostring(args.name)]
   local ore = (proto and proto.type == "resource" and args.name) or (prototypes.item[tostring(args.name)] and args.name)
@@ -716,7 +921,7 @@ tools.steps = function(rec, args)
       util.fail("Step " .. i .. ": action must be one of walk_to, mine, place, pick_up, insert, take, give")
     end
     if POSITIONED[step.action] then number_arg(step, "x"); number_arg(step, "y") end
-    if step.action == "mine" then hand_mining_check(step.name, step.count) end
+    if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
   end
   return jobs.start(rec, "steps", {steps = steps})
 end

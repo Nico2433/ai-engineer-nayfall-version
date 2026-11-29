@@ -83,8 +83,8 @@ local placed = M.placed
 -- Items and fluids ("f:" names) `surface` can ever give: what its map generation places and what's found
 -- near home (`found(name)` for an entity, `found_fluids[fluid]`), through every recipe that works here,
 -- spoiling and planting. Not what can be made now (that's reach): whether something missing could come
--- from here at all, or has to be brought. Recycling counts for what's found raw (mined, or from a visible
--- recycling recipe such as Fulgora's scrap: gears from scrap recycle into iron plates), not for what's
+-- from here at all, or has to be brought. Recycling counts for what's found raw (mined, or from recycling
+-- something raw, such as Fulgora's mined scrap: gears from scrap recycle into iron plates), not for what's
 -- crafted here: every item recycles into its main recipe's ingredients, so Lignumis's own burner drill
 -- would "give" iron plates.
 function M.native(surface, found, found_fluids)
@@ -107,14 +107,15 @@ function M.native(surface, found, found_fluids)
     local t = prototypes.tile[name]
     if t and t.fluid then gain("f:" .. t.fluid.name, true) end
   end
-  -- Horn clauses: each recipe that works here waits for all its ingredients. Hidden recycling recipes
-  -- (one ingredient) wait for it raw.
+  -- Horn clauses: each recipe that works here waits for all its ingredients. Recycling recipes of one
+  -- ingredient, hidden or visible (Fulgora's scrap recycling), wait for it raw: scrap mined on Fulgora
+  -- recycles into concrete and so iron ore, scrap crafted from Obsidiax's scrap rock bacteria doesn't.
   local waiting, uses, recycle, visible = {}, {}, {}, {}
   for _, name in ipairs(sorted_keys(prototypes.recipe)) do
     local r = prototypes.recipe[name]
     local recycling = util.crafted_by(r, RECYCLING) ~= nil
     if (recycling or plan.usable(r)) and reach.surface_ok(r, surface) then
-      if recycling and r.hidden then
+      if recycling and (r.hidden or #r.ingredients == 1) then
         local i = r.ingredients[1]
         if i then
           local list = recycle[key_of(i)] or {}

@@ -750,6 +750,37 @@ function M.fuel_item(surface, force)
   return fuel
 end
 
+-- The fuel the engineer gives burner `proto` (an entity prototype) on `surface` around `center`: the world's
+-- own fuel where it burns in it and can be had (Nauvis: coal), else the best that can (reach.fuel_for:
+-- Lignumis's peat, a wood lab's wood). Nil when it isn't a burner or nothing obtainable here burns in it
+-- (Fulgora's stone furnace at the start): never a fuel from elsewhere.
+function M.burner_fuel(proto, surface, force, center)
+  local burner = reach.burner(proto)
+  if not (burner and burner.fuel_categories) then return nil end
+  center = center or force.get_spawn_position(surface)
+  local best = reach.fuel_for(proto, surface, force, center)
+  if not best then return nil end
+  local world = M.fuel_item(surface, force)
+  if world ~= best and reach.burns(burner, world) and reach.makeable(reach.context(force, surface, center), world) then return world end
+  return best
+end
+
+-- For burner `proto` nothing here fuels: the fuel to ask the owner for, as goals do (NEEDS_IMPORT of a fuel:
+-- "needs coal, which can't be made on fulgora: ask your owner to bring 14 (found on nauvis)", with the
+-- research hint), or nil when no other planet gives one either.
+function M.fuel_ask(proto, surface, force, center)
+  local burner = reach.burner(proto)
+  if not (burner and burner.fuel_categories) then return nil end
+  local g = M.game_graph(force, surface, center)
+  local cats = {}
+  for c in pairs(burner.fuel_categories) do cats[#cats + 1] = c end
+  table.sort(cats)
+  local fuel = g.fuel_import({name = proto.name, categories = cats, energy = proto.energy_usage or 0})
+  if not fuel then return nil end
+  return imports.ask_text(fuel.item, g.planet or "this planet", fuel.per_machine, fuel.planets) ..
+    (fuel.hint and ("; or " .. fuel.hint) or "")
+end
+
 -- Whether any of the goal's machines needs an electric network (burner furnaces and assemblers don't), or,
 -- for goals planned with a kit, whether its cells have poles.
 function M.needs_power(goal)
