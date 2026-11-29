@@ -48,6 +48,8 @@ export type Poll = {
   world_rev?: number;
   /** Keep-busy's build order (run by the mod) still has work to do. */
   autopilot?: boolean;
+  /** The map setting "Allow cheats" (missing from older protocol-4 mods: treated as off). */
+  cheats_allowed?: boolean;
   /** The build order's log lines after `buildAfter` (numbered), for the terminal. */
   build_log?: Array<{ n: number; text: string }>;
 };
@@ -103,6 +105,8 @@ export class Game {
       paired: boolean;
       owner?: string;
       owner_online?: boolean;
+      /** The map setting "Allow cheats" (missing from older protocol-4 mods: treated as off). */
+      cheats_allowed?: boolean;
     }>;
   }
   pair(code: string) {

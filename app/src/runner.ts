@@ -202,6 +202,8 @@ export class Runner {
       buildAfter: this.buildSeen ?? 0,
     });
     if (!poll.paired) throw new Error("This game isn't paired with the app anymore");
+    // Cheat tools are offered only while the map allows them too (admins change it in game).
+    this.agent.setMapCheats(poll.cheats_allowed === true);
     // The mod's build order works without AI turns: show what it does in the terminal too.
     for (const line of poll.build_log ?? []) {
       if (this.buildSeen !== null && line.n > this.buildSeen) this.log(`build order: ${line.text}`);

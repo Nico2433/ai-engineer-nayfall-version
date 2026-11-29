@@ -52,7 +52,7 @@ try {
       if (l.text === last) continue;
       last = l.text;
       seenLog.push(l.text);
-      const held = 'local c=storage.engineers[0].entity rcon.print(c.get_item_count("wooden-chest").." chests "..c.get_item_count("burner-inserter").." inserters "..c.get_item_count("stone-furnace").." furnaces held")';
+      const held = '__ai-engineer__ local c=storage.engineers[0].entity rcon.print(c.get_item_count("peat").." peat "..c.get_item_count("wooden-chest").." chests "..c.get_item_count("burner-inserter").." inserters "..c.get_item_count("stone-furnace").." furnaces held")';
       console.log("  build:", l.text, DEBUG ? "| " + (await lua(parts)).trim() + " | " + (await lua(held)).trim() : "");
     }
     const n = Number(await lua(brick));
@@ -60,6 +60,29 @@ try {
   }, 2000);
   const built = (await lua(parts)).trim();
   console.log("bricks in chests:", done, "|", built);
+  // The goal's chests hold only bricks: burner inserters are primed with fuel when placed (with Lignumis's
+  // burner leech an empty one takes peat out of its furnace and dropped some into the chest), and anything
+  // else that gets in is taken out by the goal's maintenance.
+  const chests = `local o={} for _,c in pairs(game.surfaces["lignumis"].find_entities_filtered{type="container",force="player"}) do local t={} for _,it in pairs(c.get_inventory(defines.inventory.chest).get_contents()) do t[#t+1]=it.name.."="..it.count end o[#o+1]=c.name.."@"..c.position.x..","..c.position.y.."["..table.concat(t," ").."]" end rcon.print(table.concat(o," | "))`;
+  console.log("chests:", (await lua(chests)).trim());
+  const unprimed = Number(await lua('local n=0 for _,i in pairs(game.surfaces["lignumis"].find_entities_filtered{name="burner-inserter"}) do if i.get_fuel_inventory().is_empty() then n=n+1 end end rcon.print(n)'));
+  console.log("burner inserters without fuel:", unprimed);
+  const clean = await server.until("only stone-brick in the goal's chests", 120, async () => {
+    const listed = (await lua(chests)).trim();
+    const items = [...listed.matchAll(/([\w-]+)=\d+/g)].map((m) => m[1]);
+    return listed && items.every((i) => i === "stone-brick") ? listed : null;
+  }, 1000);
+  console.log("chests after maintenance:", clean);
+  assert.ok(clean, "the goal's chests hold only stone-brick");
+  // Peat dropped into a goal chest (as a leeching inserter did) is taken out and kept as fuel.
+  const peatBefore = Number(await lua('__ai-engineer__ rcon.print(storage.engineers[0].entity.get_item_count("peat"))'));
+  await lua('local c=game.surfaces["lignumis"].find_entities_filtered{name="wooden-chest",force="player"}[1] c.insert{name="peat",count=3} rcon.print(1)');
+  const cleaned = await server.until("the peat taken out of the goal's chest", 120, async () => {
+    const listed = (await lua(chests)).trim();
+    const items = [...listed.matchAll(/([\w-]+)=\d+/g)].map((m) => m[1]);
+    return items.every((i) => i === "stone-brick") ? listed : null;
+  }, 1000);
+  console.log("chests after stray peat:", cleaned, "| peat held:", peatBefore, "->", (await lua('__ai-engineer__ rcon.print(storage.engineers[0].entity.get_item_count("peat"))')).trim());
   assert.match(built, /burner-inserter=[1-9]/, "a burner inserter");
   const final = ((await game.tool("goal", { action: "status", id: added.result.id })) as any).result;
   assert.equal(final.fed, "by its own drills");

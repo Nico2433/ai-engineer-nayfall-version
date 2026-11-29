@@ -84,8 +84,10 @@ export class FakeGame {
     this.tipCalls++;
     return this.tipList;
   }
+  /** The map setting "Allow cheats" that hello and poll report. */
+  cheatsAllowed = false;
   async hello() {
-    return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true };
+    return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true, cheats_allowed: this.cheatsAllowed };
   }
   async poll(after: number, options: { thinking?: boolean; buildAfter?: number } = {}): Promise<Poll & { ok: true }> {
     this.thinking.push(options.thinking === true);
@@ -103,6 +105,7 @@ export class FakeGame {
       surface: this.surface,
       world_rev: this.worldRev,
       autopilot: this.autopilot,
+      cheats_allowed: this.cheatsAllowed,
     };
   }
   push(kind: PollItem["kind"], data: Record<string, unknown> = {}) {

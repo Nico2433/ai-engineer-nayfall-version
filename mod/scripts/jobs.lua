@@ -45,6 +45,12 @@ function M.path_finished(event)
     walk.path, walk.index = event.path, 1
   elseif event.try_again_later then
     walk.retry_at = game.tick + 30
+  elseif walk.strict then
+    -- walk_to: the pathfinder's definite "no path" fails at once (a straight leg only walked into the lava
+    -- or water until stuck, then asked again). Never a teleport onto another island: teleport-when-stuck is
+    -- for getting stuck on a route that exists. (Reachable routes of 200-900 tiles on Nauvis all got paths
+    -- in 1-74 ticks, so a long trip isn't refused for its length.)
+    walk.no_path = true
   else
     -- No path found: head straight there; stuck handling decides what happens next.
     walk.path, walk.index = {{position = walk.target}}, 1
@@ -70,6 +76,11 @@ local function step_walk(rec, walk)
   if util.distance(e.position, walk.target) <= walk.radius then
     e.walking_state = {walking = false}
     return "arrived"
+  end
+  if walk.no_path then
+    e.walking_state = {walking = false}
+    local t = util.pos(walk.target)
+    return "No path to (" .. t.x .. "," .. t.y .. ") from here (water/lava or cliffs in the way)"
   end
   if not walk.path then
     e.walking_state = {walking = false}
@@ -101,10 +112,11 @@ local function step_walk(rec, walk)
 end
 
 -- Walk until within `radius` of `position`; true once there. Failures end the job.
-local function approach(rec, job, position, radius)
+-- `strict` (walk_to): fail when the pathfinder finds no path, instead of walking straight at it.
+local function approach(rec, job, position, radius, strict)
   local walk = job.walk
   if not walk or walk.target.x ~= position.x or walk.target.y ~= position.y or walk.radius ~= radius then
-    walk = {target = {x = position.x, y = position.y}, radius = radius}
+    walk = {target = {x = position.x, y = position.y}, radius = radius, strict = strict or nil}
     job.walk = walk
   end
   local result = step_walk(rec, walk)
@@ -204,7 +216,7 @@ kinds.walk = {
     return {target = {x = args.x, y = args.y}, describe = "walking to " .. serpent.line({args.x, args.y})}
   end,
   tick = function(rec, job)
-    if approach(rec, job, job.target, 1.5) then return {position = util.pos(rec.entity.position)} end
+    if approach(rec, job, job.target, 1.5, true) then return {position = util.pos(rec.entity.position)} end
   end,
 }
 
@@ -941,7 +953,16 @@ kinds.place = {
       or (placed.type == "furnace" and furnace_input_note(placed)) or nil
     if link then note = note and (note .. ". " .. link) or link end
     local fuel = placed.get_fuel_inventory()
-    if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. "It needs fuel (coal or wood) to run" end
+    -- This world's fuel (coal, Lignumis's peat, ...).
+    local world_fuel = fuel and goals.fuel_item(e.surface, e.force)
+    if fuel and fuel.is_empty() and placed.type == "inserter" then
+      -- A burner inserter is primed with the world's fuel when held (util.PRIME_FUEL).
+      local n = prototypes.item[world_fuel] and math.min(util.PRIME_FUEL, e.get_item_count(world_fuel)) or 0
+      if n > 0 and fuel.can_insert({name = world_fuel, count = n}) then
+        e.remove_item({name = world_fuel, count = fuel.insert({name = world_fuel, count = n})})
+      end
+    end
+    if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. "It needs fuel (" .. world_fuel .. ") to run" end
     return {placed = placed.name, position = util.pos(placed.position), recipe = job.recipe and not note and job.recipe or nil, note = note}
   end,
 }

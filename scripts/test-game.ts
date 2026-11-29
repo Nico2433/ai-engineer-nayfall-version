@@ -556,6 +556,39 @@ try {
   const water = (await tool("find", { name: "water" })).found[0];
   console.log("water:", JSON.stringify(water));
   assert.ok(water.shore && water.offshore_pump && water.boiler && water.steam_engine, "shore and a power layout");
+  // walk_to the middle of the lake: the pathfinder says no path, and the job fails at once saying so
+  // (it used to walk straight into the water until stuck, ask again and repeat).
+  const deep = (
+    await lua(
+      `local s=game.surfaces[1] local w={${water.position.x},${water.position.y}} local best for _,t in pairs(s.find_tiles_filtered{position=w,radius=40,collision_mask="water_tile"}) do local p=t.position if s.count_tiles_filtered{area={{p.x-4,p.y-4},{p.x+5,p.y+5}},collision_mask="water_tile"}==81 then best=p break end end rcon.print(best and (best.x..","..best.y) or "")`,
+    )
+  ).trim();
+  if (deep) {
+    const [dx, dy] = deep.split(",").map(Number);
+    const teleport = (on: boolean) => lua(`__ai-engineer__ settings.global["ai-engineer-teleport-when-stuck"] = {value = ${on}} rcon.print(1)`);
+    const from = (await lua('local e=game.surfaces[1].find_entities_filtered{type="character"}[1] rcon.print(e.position.x..","..e.position.y)')).trim();
+    await teleport(false);
+    await tool("walk_to", { x: dx! + 0.5, y: dy! + 0.5 });
+    const started = Date.now();
+    const lake = await waitFor(["job_done", "job_failed"], 30000);
+    console.log("walk into the lake:", JSON.stringify(lake.data), `${Date.now() - started} ms`);
+    assert.equal(lake.kind, "job_failed");
+    assert.match(String((lake.data as any).reason), /No path to .* \(water\/lava or cliffs in the way\)/);
+    // With teleport-when-stuck on (the default) too: that's for getting stuck on a route that exists, never
+    // a jump to where no path goes.
+    await teleport(true);
+    await tool("walk_to", { x: dx! + 0.5, y: dy! + 0.5 });
+    const jumped = await waitFor(["job_done", "job_failed"], 30000);
+    console.log("walk into the lake, teleport on:", JSON.stringify(jumped.data));
+    assert.equal(jumped.kind, "job_failed");
+    const now = (await lua('local e=game.surfaces[1].find_entities_filtered{type="character"}[1] rcon.print(e.position.x..","..e.position.y)')).trim();
+    assert.equal(now, from, "not teleported");
+  } else console.log("walk into the lake: no open water found near", water.position);
+  // A fluid that's a resource entity, not tiles (crude-oil): found as the resource, not looked for as tiles.
+  await lua('game.surfaces[1].create_entity{name="crude-oil", position={-40.5,-40.5}, amount=300000} rcon.print(1)');
+  const oil = (await tool("find", { name: "crude-oil" })).found[0];
+  console.log("crude oil:", JSON.stringify(oil));
+  assert.equal(oil.name, "crude-oil");
   await lua(
     'for _,e in pairs(game.surfaces[1].find_entities_filtered{type="character"}) do for _,i in pairs({{"offshore-pump",1},{"boiler",1},{"steam-engine",1},' +
       '{"small-electric-pole",1},{"automation-science-pack",10},{"coal",10}}) do e.insert{name=i[1],count=i[2]} end end',

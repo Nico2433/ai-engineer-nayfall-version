@@ -26,13 +26,13 @@ const TOOLS: Tool[] = [
   {
     name: "observe",
     description:
-      "Look around the engineer: its position, health, inventory (with free slots) and current job, your position, nearby resources (with tile counts and nearest position), trees and rocks, your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures such as belts and poles (counts with the nearest one), enemies (nests, worms and biters, with the nearest one's distance and threat) and the nearest water.",
+      "Look around the engineer: its position, health, inventory (with free slots) and current job, your position, nearby resources (with tile counts and nearest position), trees and rocks, your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures such as belts and poles (counts with the nearest one), enemies (nests, worms and biters, with the nearest one's distance and threat) and the nearest tile of each fluid lying on the ground (fluids: water, lava, ...).",
     input_schema: object({ radius: { type: "integer", minimum: 8, maximum: 64, description: "Default 24" } }),
   },
   {
     name: "find",
     description:
-      "Find the nearest sources of something within 512 tiles: an item to mine (an ore, stone, wood, whatever this world has) or an entity name. An item with several kinds of source lists the nearest of each (stone: patches and rocks). With name water: the nearest water, a shore tile to stand on, and positions and directions for an offshore_pump, boiler and steam_engine that connect when placed exactly there.",
+      "Find the nearest sources of something within 512 tiles: an item to mine (an ore, stone, wood, whatever this world has) or an entity name. An item with several kinds of source lists the nearest of each (stone: patches and rocks). With name water: the nearest water, a shore tile to stand on, and positions and directions for an offshore_pump, boiler and steam_engine that connect when placed exactly there. With another fluid lying on the ground (lava): its nearest tile.",
     input_schema: object({ name: itemName, limit: { type: "integer", minimum: 1, maximum: 10 } }, ["name"]),
   },
   {

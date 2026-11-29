@@ -55,3 +55,11 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 ## 2026-11-28: Documentation lives in this repository
 
 Project docs go in `docs/` and the codemaps, in English. No external vault.
+
+## 2026-11-29: The model only sees the planet it is on
+
+**Decision (owner).** Everything the model receives (prompt layers, tool list, tool descriptions and results, hints, the starting kit's suggestions) speaks about the planet the engineer is on. Facts and advice that don't apply there are purged, not merely outweighed: no drill advice on a planet without resource patches, no Nauvis build order hints on Obsidiax, no tools whose actions can't work here. Things that exist only elsewhere appear only as imports to ask the owner for.
+
+**Why.** On Obsidiax (no patches; rock plants are planted and replanted) the local model tried to place a burner mining drill: it had one in its inventory and generic advice in mind. Small models follow whatever is in front of them.
+
+**How we'll check it.** The planet eval cases (optimization phase) record actions that can't work on that planet (a drill with no ore, walking into lava, a recipe locked by surface conditions) as failures.

@@ -102,9 +102,9 @@ export function personality(humor: Humor | undefined): string {
 }
 
 /** The owner's setup options for a local model, added to its system prompt (they override the above). */
-export function localOptions(local: Pick<LocalModel, "cheats">): string {
+export function localOptions(cheats: boolean): string {
   const lines: string[] = [];
-  if (local.cheats)
+  if (cheats)
     lines.push(
       "- Cheats are on: cheat_items puts any item in your inventory and run_lua runs any Lua in the game. Use them freely for your owner's requests (e.g. cheat_items, then give). Get exact item names from the items tool first (e.g. items with search 'weapon' to list the weapons). They only work on your owner's requests: if another player asks for something, gather it the normal way.",
     );
@@ -328,15 +328,15 @@ export function localHistory(messages: readonly MessageParam[], budget: number):
 }
 
 /** A local request without its messages: the same for every request, so Ollama can reuse it from its cache. */
-function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "") {
+function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false) {
   const think = local.think !== false;
   // Room for the reasoning too; it can run to a few thousand tokens.
   const output = Math.min(8192, Math.floor((local.context * (think ? 3 : 1)) / 8));
   return {
     model: local.model,
     max_tokens: output,
-    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(local),
-    tools: catalog.localTools(local.cheats),
+    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats),
+    tools: catalog.localTools(cheats),
     // budget_tokens is required by the format; Ollama ignores it.
     thinking: think ? { type: "enabled" as const, budget_tokens: output - 1024 } : { type: "disabled" as const },
   };
@@ -346,8 +346,8 @@ function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catal
  * Loads a local model and has Ollama read the system prompt and tools, which it keeps cached for the next
  * request. Otherwise the owner's first message waits for both: 78 s for qwen3:4b-instruct beside Factorio.
  */
-export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = ""): Promise<void> {
-  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog, world), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
+export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false): Promise<void> {
+  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog, world, cheats), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
 }
 
 export type AgentHooks = {
@@ -672,7 +672,7 @@ export class Agent {
     const error = (content: string): ToolResultBlock => ({ type: "tool_result", tool_use_id: block.id, is_error: true, content });
     if (signal.aborted) return error("Stopped by your owner before this ran.");
     if (message.stop_reason === "max_tokens") return error("Your tool call was cut off; try again with less text.");
-    if (this.catalog.cheatNames.has(block.name) && !this.local?.cheats) return error(`Unknown tool ${block.name}`);
+    if (this.catalog.cheatNames.has(block.name) && !this.cheats) return error(`Unknown tool ${block.name}`);
     const invalid = this.catalog.validate(block.name, block.input);
     if (invalid) return error(`Invalid input: ${invalid}`);
     try {
@@ -691,6 +691,22 @@ export class Agent {
    */
   get local(): LocalModel | undefined {
     return this.config.provider === "local" ? this.config.local : this.config.provider === "openai" ? this.config.openai : undefined;
+  }
+
+  /** Whether the map's "Allow cheats" setting is on (poll's and hello's `cheats_allowed`); off until the mod says so. */
+  private mapCheats = false;
+
+  /** Sets what the map allows (the runner, from every poll). */
+  setMapCheats(allowed: boolean) {
+    this.mapCheats = allowed;
+  }
+
+  /**
+   * The cheat tools are offered only when the app's settings (`cheats`) and the map's setting both allow them:
+   * a local model offered tools the mod refuses kept calling them (run_lua 25 times in one session).
+   */
+  get cheats(): boolean {
+    return Boolean(this.local?.cheats) && this.mapCheats;
   }
 
   /** Every response costs the owner money: Claude, or an OpenAI-compatible API with a key. */
@@ -738,7 +754,7 @@ export class Agent {
    * Ollama keeps only the current turn's thinking in the prompt, so it doesn't fill the context.
    */
   private localRequest(local: LocalModel) {
-    const request = localPrefix(local, this.config.humor, this.catalog, this.world);
+    const request = localPrefix(local, this.config.humor, this.catalog, this.world, this.cheats);
     return { ...request, messages: localHistory(this.messages, this.localBudget(local)) };
   }
 
@@ -754,7 +770,7 @@ export class Agent {
   /** The estimated room for the conversation, which can be tiny or negative with a small context and thinking on. */
   localRoom(local = this.local, world = this.world): number {
     if (!local) return Infinity;
-    const request = localPrefix(local, this.config.humor, this.catalog, world);
+    const request = localPrefix(local, this.config.humor, this.catalog, world, this.cheats);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }
 

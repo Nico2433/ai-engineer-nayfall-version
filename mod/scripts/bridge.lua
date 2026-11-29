@@ -240,7 +240,8 @@ local ops = {}
 ops.hello = function(req)
   local owner, player = owner_of(req.app)
   return {protocol = PROTOCOL, mod_version = script.active_mods["ai-engineer"], session = storage.session, tick = game.tick,
-    paired = owner ~= nil, owner = player and player.name or nil, owner_online = player and player.connected or nil}
+    paired = owner ~= nil, owner = player and player.name or nil, owner_online = player and player.connected or nil,
+    cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
 
 ops.pair = function(req)
@@ -283,7 +284,9 @@ ops.poll = function(req)
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(owner) or nil, name = rec and rec.name or nil,
     surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,
-    autopilot = autopilot.active(owner, rec) or nil, build_log = autopilot.log(rec, tonumber(req.build_after) or 0)}
+    autopilot = autopilot.active(owner, rec) or nil, build_log = autopilot.log(rec, tonumber(req.build_after) or 0),
+    -- The app offers the cheat tools only while this is on too (the mod refuses them anyway).
+    cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
 
 ops.say = function(req)

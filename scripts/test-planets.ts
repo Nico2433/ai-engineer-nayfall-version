@@ -571,6 +571,43 @@ async function checkFuel(name: PlanetName, world: Awaited<ReturnType<typeof star
   return `stone furnace fuel: ${out}`;
 }
 
+// Water-like tiles by what they hold: find water only returns tiles of water (never lava), find <fluid>
+// those of that fluid, and observe names each kind it sees (lava.nearest). Run last: it moves the engineer.
+async function checkLiquids(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const ai = `__ai-engineer__ local s = game.surfaces["${world.surface}"] local e = storage.engineers[0].entity `;
+  const fluidAt = async (p: { x: number; y: number }) =>
+    (await world.lua(ai + `local f = s.get_tile(${p.x}, ${p.y}).prototype.fluid rcon.print(f and f.name or "none")`)).trim();
+  const out: string[] = [];
+  // How long find water takes in the game (one tick's work), timed in Lua around the tool's handler.
+  const ms = (await world.lua(ai + `local T for k, v in pairs(package.loaded) do if k:find("scripts.tools") then T = v end end ` +
+    `local p = helpers.create_profiler() pcall(T.run, 0, "find", {name = "water"}) p.stop() ` +
+    `local q = helpers.create_profiler() pcall(T.run, 0, "find", {name = "water"}) q.stop() rcon.print({"", "cold ", p, ", warm ", q})`)).trim();
+  out.push(`find water ${ms.replace(/Duration: /g, "")}`);
+  const water = (await world.game.tool("find", { name: "water" })) as any;
+  if (water.ok) {
+    const f = await fluidAt(water.result.found[0].position);
+    assert.equal(f, "water", `${name}: find water returned a ${f} tile`);
+    out.push(`water ${water.result.found[0].distance} tiles away`);
+  } else out.push("no water");
+  const other = (await world.lua(ai +
+    `local best, bd for _, t in pairs(s.find_tiles_filtered{position = e.position, radius = 256, collision_mask = "water_tile"}) do ` +
+    `local f = t.prototype.fluid if f and f.name ~= "water" then local d = (t.position.x - e.position.x)^2 + (t.position.y - e.position.y)^2 ` +
+    `if not bd or d < bd then best, bd = {fluid = f.name, x = t.position.x + 0.5, y = t.position.y + 0.5}, d end end end ` +
+    `rcon.print(best and helpers.table_to_json(best) or "")`)).trim();
+  if (!other) return `${out.join(", ")}; no other water-like tiles`;
+  const o = JSON.parse(other) as { fluid: string; x: number; y: number };
+  const found = (await world.game.tool("find", { name: o.fluid })) as any;
+  assert.ok(found.ok, `${name}: find ${o.fluid}: ${JSON.stringify(found)}`);
+  assert.equal(await fluidAt(found.result.found[0].position), o.fluid, `${name}: find ${o.fluid} returns its tiles`);
+  // Observe from beside it.
+  await world.lua(ai + `local p = s.find_non_colliding_position("character", {${o.x}, ${o.y}}, 20, 0.5) if p then e.teleport(p) end rcon.print(1)`);
+  const seen = (await world.game.tool("observe", { radius: 32 })) as any;
+  const fl = seen.result?.fluids ?? {};
+  assert.ok(seen.ok && fl[o.fluid]?.nearest, `${name}: observe reports fluids.${o.fluid}.nearest (${JSON.stringify(fl)})`);
+  if (fl.water) assert.equal(await fluidAt(fl.water.nearest), "water", `${name}: observe's water is water`);
+  return `${out.join(", ")}; ${o.fluid}: find and observe name it (${fl[o.fluid].distance} tiles)`;
+}
+
 // The brief of a case started twice (a new server each time) must be the same: it's from map generation only.
 const AGAIN: PlanetName = "gleba";
 const briefs: Partial<Record<PlanetName, string>> = {};
@@ -603,6 +640,7 @@ for (const name of names) {
     console.log(`  ${await checkImports(name, world)}`);
     console.log(`  ${await checkRev(world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
+    console.log(`  ${await checkLiquids(name, world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {

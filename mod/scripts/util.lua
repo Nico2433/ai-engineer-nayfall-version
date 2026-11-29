@@ -95,6 +95,9 @@ end
 -- How close the engineer may go to an enemy nest or worm. Defenders attack anyone near their base,
 -- and a pistol can't win that fight.
 M.NEST_CLEARANCE = 40
+-- The world's fuel a burner inserter gets as it's placed (jobs' place; goals gather it first): an empty one
+-- where burner leech is on (Lignumis) takes fuel out of its furnace and can drop some into the output chest.
+M.PRIME_FUEL = 5
 
 -- Positions of enemy nests and worms within `radius` of `position`.
 function M.enemy_bases(surface, position, radius)

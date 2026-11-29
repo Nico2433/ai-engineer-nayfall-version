@@ -60,6 +60,9 @@ None chosen yet. Measure first ([performance.md](performance.md)); record the be
 | Item | Status | Notes |
 |---|---|---|
 | Small models doing tasks and goals well: tokens, context and prompt size | planned | Today the system prompt (~7.5K tokens est.) plus tools (~5.5K) leave a 16K context no room. Ideas: a shorter prompt per world (tips.md is vanilla), compact tool results, fewer tools offered per situation, measuring with a real small model. |
+| Planet-only context: purge from prompt, tool list, tool texts and hints whatever doesn't apply on the current planet (decision 2026-11-29); the starting kit and its advice per planet (Obsidiax got a burner drill it can't use) | planned | Measured by the planet eval: actions that can't work there count as failures |
+| Goal: a small local model plays on its own like another player | planned | Owner's aim for this phase. Eval suite with the owner's local model (scripted owner requests per planet in throwaway worlds; success, turns, tokens, time), baseline first; then compact results, observe by differences, hints in tool results, per-mode tool sets, history trimming. Each change kept only if the eval says it helps. Bigger/API models just do better on the same system. |
+| Milestone tests (end of the optimization phase): the engineer, on its own with a local model, reaches each planet's first progress (its first science pack automated) and, the hardest, builds a rocket | planned | Long runs at speed, one planet at a time; each failure becomes a fix or an optimization |
 | The mod's Lua: modular, reusable, maintainable | planned | `autopilot.lua` is at Lua's 200-local limit (4,600 lines); vanilla names are spread through it. Split by concern and share helpers, as the generic bootstrap needs anyway. |
 
 ## Dev environment

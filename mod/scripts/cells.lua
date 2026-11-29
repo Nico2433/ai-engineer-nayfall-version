@@ -579,7 +579,20 @@ local function build_line(rec, w, goal, h)
     h.tell(rec, "Building the " .. goal.item .. " line on the " .. goal.line.resource .. ": " .. goal.line.units ..
       " drill" .. (goal.line.units > 1 and "s" or "") .. " feeding furnaces by themselves.")
   end
-  local action, waiting, steps = h.place_all(rec, w, lines.places(goal.block), nil, goal.item .. " line")
+  -- Fuel for the burner inserters still to place, gathered with the parts: they're primed as they go up.
+  local extra
+  local b = goal.block
+  local name = kit(b).inserter
+  local ins = prototypes.entity[name]
+  local f = ins and ins.burner_prototype and goals.fuel_item(e.surface, e.force)
+  if f and prototypes.item[f] then
+    local missing = 0
+    for _, u in ipairs(b.direct.units) do
+      if not present(e.surface, name, u.inserter) then missing = missing + 1 end
+    end
+    if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
+  end
+  local action, waiting, steps = h.place_all(rec, w, lines.places(goal.block), extra, goal.item .. " line")
   if not steps then return action, waiting end
   if #steps == 0 then
     goal.block.placed = true
@@ -1172,6 +1185,37 @@ function M.move_to_bus(rec, w, h, keep_busy)
   end
 end
 
+-- Anything but the goal's products in the engineer's own output chests of the goal (also what the owner put
+-- there), taken out (kept in the inventory, e.g. as fuel): with burner leech on (Lignumis), a burner
+-- inserter can take fuel out of its furnace and drop some into the chest. Checked every 10 seconds; not
+-- while the inventory has no free slot (a take that can't fit would only fail).
+local STRAY_CHECK = 600
+local function stray_takes(rec, goal, h)
+  local b = goal.block
+  if not (b and b.placed) or game.tick < (goal.strays_at or 0) then return nil end
+  goal.strays_at = game.tick + STRAY_CHECK
+  if rec.entity.get_main_inventory().count_empty_stacks() == 0 then return nil end
+  local allowed = {[goal.item] = true}
+  for _, r in ipairs(b.recipes or {}) do
+    local proto = prototypes.recipe[r]
+    for _, p in ipairs(proto and proto.products or {}) do allowed[p.name] = true end
+  end
+  local spots = {}
+  for _, u in ipairs(b.direct and b.direct.units or {}) do spots[#spots + 1] = u.chest end
+  for _, o in ipairs(b.outputs or {}) do if o.chest then spots[#spots + 1] = o.chest end end
+  local takes = {}
+  for _, p in ipairs(spots) do
+    local chest = present(rec.entity.surface, kit(b).chest, p)
+    if chest and chest.unit_number and (rec.built or {})[chest.unit_number] == chest then
+      for _, it in ipairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
+        if not allowed[it.name] then takes[#takes + 1] = h.take(chest, it.name, it.count) end
+      end
+    end
+  end
+  if #takes == 0 then return nil end
+  return h.route(rec, takes, "taking what isn't " .. goal.item .. " out of its chests")
+end
+
 -- The next job for a goal, or nil and what it's waiting for.
 function M.decide(rec, w, goal, h)
   goals.evaluate(rec, goal)
@@ -1223,6 +1267,11 @@ function M.decide(rec, w, goal, h)
     end
     -- Still gathering the parts: try again next time; otherwise done (or can't be done) for now.
     if not waiting then goal.parts_checked = game.tick end
+  end
+  local strays = stray_takes(rec, goal, h)
+  if strays then
+    strays.info = {goal_id = goal.id, origin = goal.origin, label = "feeding"}
+    return strays
   end
   local action, why = feed(rec, w, goal, h)
   if action then

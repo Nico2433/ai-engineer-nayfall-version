@@ -2,20 +2,78 @@
 local util = require("scripts.util")
 local M = {}
 
--- Water is tiles, not entities. Search outward in thin rings so a big lake can't return
--- hundreds of thousands of tiles in one go; returns the nearest water tile's center.
+-- Water-like tiles (colliding as water_tile, so they make shores) by what they hold: the tile's fluid
+-- (water, lava on Obsidiax, heavy-oil on Fulgora), or "water-like tile" when it has none. Built once per
+-- load from prototypes only (names sorted, so every peer searches alike): `label[tile]` and `names[label]`.
+-- Only "water" tiles feed a steam plant.
+local liquid
+local function liquids()
+  if liquid then return liquid end
+  liquid = {label = {}, names = {}, labels = {}}
+  local all = {}
+  for name, p in pairs(prototypes.tile) do
+    if p.collision_mask.layers["water_tile"] then all[#all + 1] = name end
+  end
+  table.sort(all)
+  for _, name in ipairs(all) do
+    local f = prototypes.tile[name].fluid
+    local label = f and f.name or "water-like tile"
+    liquid.label[name] = label
+    if not liquid.names[label] then
+      liquid.names[label] = {}
+      liquid.labels[#liquid.labels + 1] = label
+    end
+    table.insert(liquid.names[label], name)
+  end
+  return liquid
+end
+
+-- The water-like tile names holding `fluid` (empty when no tile does).
+function M.tiles_of(fluid) return liquids().names[fluid] or {} end
+
+-- Water is tiles, not entities. Search outward by tile name (only tiles holding `fluid`, default "water":
+-- lava collides the same way but isn't water), in rings so a big lake can't return hundreds of thousands
+-- of tiles in one go; returns the nearest such tile's center. Nil at once when no tile holds it.
 local WATER_RADII = {8, 16, 32, 64, 128, 192, 256, 384, 512}
-function M.nearest_water(surface, from, max_radius)
+function M.nearest_water(surface, from, max_radius, fluid)
+  local names = M.tiles_of(fluid or "water")
+  if #names == 0 then return nil end
+  local counted
   for _, radius in ipairs(WATER_RADII) do
     radius = math.min(radius, max_radius)
+    -- None nearby: past 64 tiles, one count first, so a world without it (Obsidiax, Fulgora) isn't
+    -- scanned ring after ring.
+    if radius > 64 and not counted then
+      counted = true
+      if surface.count_tiles_filtered{name = names, position = from, radius = max_radius, limit = 1} == 0 then return nil end
+    end
     local best, best_d
-    for _, tile in ipairs(surface.find_tiles_filtered{position = from, radius = radius, collision_mask = "water_tile"}) do
+    for _, tile in ipairs(surface.find_tiles_filtered{name = names, position = from, radius = radius}) do
       local p = {x = tile.position.x + 0.5, y = tile.position.y + 0.5}
       local d = util.distance(from, p)
       if not best_d or d < best_d then best, best_d = p, d end
     end
     if best or radius >= max_radius then return best, best_d end
   end
+end
+
+-- The nearest tile of each water-like kind within `radius` (observe's): {water = {position, d}, lava = {...}}.
+function M.nearest_fluids(surface, from, radius)
+  local out = {}
+  for _, label in ipairs(liquids().labels) do
+    local p, d = M.nearest_water(surface, from, radius, label)
+    if p then out[label] = {position = p, d = d} end
+  end
+  return out
+end
+
+-- Whether an offshore pump at `p` stands only by water (never lava): every water-like tile around it holds water.
+local function pumps_water(surface, p)
+  local label = liquids().label
+  for _, tile in ipairs(surface.find_tiles_filtered{area = {{p.x - 1.5, p.y - 1.5}, {p.x + 1.5, p.y + 1.5}}, collision_mask = "water_tile"}) do
+    if label[tile.name] ~= "water" then return false end
+  end
+  return true
 end
 
 -- A land tile next to `water` (the one closest to `from`): somewhere to stand at the shore.
@@ -31,11 +89,12 @@ function M.shore_next_to(surface, water, from)
   return best
 end
 
--- Trees and rocks don't count (placing chops them), except for the pump, which needs the shore as it is.
+-- Trees and rocks don't count (placing chops them), except for the pump, which needs the shore as it is
+-- (and water there, not lava).
 local function can_place(surface, force, name, position, dir)
   if name ~= "offshore-pump" then return util.can_build(surface, force, name, position, dir) end
   return surface.can_place_entity{name = name, position = position, direction = util.direction_arg(dir),
-    force = force, build_check_type = defines.build_check_type.manual}
+    force = force, build_check_type = defines.build_check_type.manual} and pumps_water(surface, position)
 end
 
 -- Unit steps for directions 0-3 (north, east, south, west); y grows southward.

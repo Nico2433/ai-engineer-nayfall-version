@@ -50,10 +50,10 @@ const api: MessagesAPI = openai
     : new Anthropic({ apiKey: config.apiKey, maxRetries: 3 });
 
 /** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
-function warm(catalog: Catalog, world: string) {
+function warm(catalog: Catalog, world: string, cheats: boolean) {
   if (!local) return;
   const started = performance.now();
-  warmUp(api, local, config!.humor, catalog, world).then(
+  warmUp(api, local, config!.humor, catalog, world, cheats).then(
     () => log(`Local model ready (${((performance.now() - started) / 1000).toFixed(1)}s)`),
     () => {}, // Ollama not running yet: the first request says so.
   );
@@ -117,7 +117,8 @@ async function session(rcon: Rcon) {
     : undefined;
   const conversations = join(dataDir(), "conversations");
   const agent = new Agent(api, config!, conversations, hello.session, catalog, world);
-  warm(catalog, agent.worldText);
+  agent.setMapCheats(hello.cheats_allowed === true);
+  warm(catalog, agent.worldText, agent.cheats);
   // A small context with thinking on leaves no room for the conversation once the instructions and tools are in.
   const room = agent.localRoom();
   if (agent.local && room < MIN_ROOM) {

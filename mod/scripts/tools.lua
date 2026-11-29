@@ -12,6 +12,7 @@ local plan = require("scripts.plan")
 local goals = require("scripts.goals")
 local imports = require("scripts.imports")
 local pollution = require("scripts.pollution")
+local sources = require("scripts.sources")
 local M = {}
 local tools = {}
 
@@ -200,8 +201,13 @@ tools.observe = function(rec, args)
     enemies.threat = util.threat(enemies.distance)
     result.enemies = enemies
   end
-  local water, water_d = nearest_water(e.surface, e.position, radius)
-  if water then result.water = {nearest = util.pos(water), distance = math.floor(water_d)} end
+  -- Water-like tiles by what they hold (lava isn't water): fluids.water.nearest, fluids.lava.nearest, ...
+  local fluids
+  for label, t in pairs(power.nearest_fluids(e.surface, e.position, radius)) do
+    fluids = fluids or {}
+    fluids[label] = {nearest = util.pos(t.position), distance = math.floor(t.d)}
+  end
+  result.fluids = fluids
   -- How close the pollution cloud is to enemy nests (nests that soak it up send attacks).
   result.pollution = pollution.summary(rec, (rec.auto and rec.auto.home) or e.position)
   return result
@@ -209,18 +215,21 @@ end
 
 tools.find = function(rec, args)
   local e = rec.entity
-  if args.name == "water" then
-    local water, d = nearest_water(e.surface, e.position, 512)
-    if not water then util.fail("No water found within 512 tiles") end
+  -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
+  -- (crude-oil, lithium-brine: resource entities) is searched for as entities below.
+  if args.name == "water" or #power.tiles_of(args.name) > 0 then
+    local water, d = nearest_water(e.surface, e.position, 512, args.name)
+    if not water then util.fail("No " .. args.name .. " tiles found within 512 tiles") end
     local shore = shore_next_to(e.surface, water, e.position)
-    local result = power_spot(e.surface, e.force, water, e.position) or {}
-    result.name, result.position, result.distance = "water", util.pos(water), math.floor(d)
+    local result = args.name == "water" and power_spot(e.surface, e.force, water, e.position) or {}
+    result.name, result.position, result.distance = args.name, util.pos(water), math.floor(d)
     result.shore = shore and util.pos(shore)
     return {found = {result}}
   end
   -- Each kind of source is searched separately, so a stone patch isn't hidden behind nearer rocks.
   local kinds = {}
-  for _, name in ipairs(jobs.resolve(args.name)) do
+  local all = jobs.resolve(args.name)
+  for _, name in ipairs(all) do
     local t = prototypes.entity[name].type
     kinds[t] = kinds[t] or {}
     table.insert(kinds[t], name)
@@ -236,7 +245,14 @@ tools.find = function(rec, args)
         threat = entity.force.name == "enemy" and util.threat(d) or nil}
     end
   end
-  if #found == 0 then util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again") end
+  if #found == 0 then
+    -- Only plants still growing (jobs.nearest skips them): say when they're ready, as mine does.
+    local soon, plant = sources.grown_in(e.surface, all, (rec.auto and rec.auto.home) or e.position)
+    if soon then
+      util.fail(plant .. " near home, ready in " .. math.ceil(soon / 60) .. " s; use remind_me and come back")
+    end
+    util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
+  end
   table.sort(found, function(a, b) return a.distance < b.distance end)
   return {found = found}
 end

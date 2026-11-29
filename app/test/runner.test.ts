@@ -287,6 +287,7 @@ test("other players' messages are labelled, and cheats only run on the owner's r
   const done = { stop_reason: "end_turn", content: [text("ok")] };
   const api = new FakeAPI([cheat, done, cheat, done]);
   const game = new FakeGame();
+  game.cheatsAllowed = true;
   const local = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true, cheats: true };
   const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG));
   const turn = async (data: Record<string, unknown>) => {
@@ -303,6 +304,44 @@ test("other players' messages are labelled, and cheats only run on the owner's r
     expect(game.calls.some((c) => c.name === "cheat_items")).toBe(false); // refused: Bob asked
     await turn({ text: "make plates" });
     expect(game.calls.filter((c) => c.name === "cheat_items")).toHaveLength(1); // the owner asked
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("cheat tools are offered only while both the app's settings and the map's setting allow them", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
+  const lua = { stop_reason: "tool_use", content: [call("l", "run_lua", { code: "return 1" })] };
+  const done = { stop_reason: "end_turn", content: [text("ok")] };
+  const api = new FakeAPI([lua, done, done, done]);
+  const game = new FakeGame();
+  const local = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true, cheats: true };
+  const agent = new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG);
+  const runner = new Runner(game.asGame(), agent);
+  const names = (i: number) => api.requests[i]!.tools.map((t: { name: string }) => t.name);
+  const turn = async () => {
+    game.push("message", { text: "give me plates" });
+    await runner.tick();
+    await runner.idle();
+  };
+  try {
+    await runner.tick();
+    // The app allows cheats, the map doesn't: not offered, and a call is refused without reaching the game.
+    await turn();
+    expect(names(0)).not.toContain("run_lua");
+    expect(names(0)).not.toContain("cheat_items");
+    expect(api.requests[0]!.system).not.toContain("Cheats are on");
+    expect(game.calls.some((c) => c.name === "run_lua")).toBe(false);
+    // An admin turns the map setting on: offered from the next request.
+    game.cheatsAllowed = true;
+    const before = api.requests.length;
+    await turn();
+    expect(names(before)).toContain("run_lua");
+    expect(api.requests[before]!.system).toContain("Cheats are on");
+    // The app's own setting off: never offered, whatever the map says.
+    const off = new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local: { ...local, cheats: false } }, dir, "t", CATALOG);
+    off.setMapCheats(true);
+    expect(off.cheats).toBe(false);
   } finally {
     rmSync(dir, { recursive: true });
   }
