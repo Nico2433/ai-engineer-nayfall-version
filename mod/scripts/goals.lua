@@ -11,6 +11,7 @@ local util = require("scripts.util")
 local plan = require("scripts.plan")
 local world = require("scripts.world")
 local lines = require("scripts.lines")
+local reach = require("scripts.reach")
 local frame = require("scripts.frame")
 local M = {}
 
@@ -281,15 +282,7 @@ function M.game_graph(force, surface)
     local r = force.recipes[name]
     return r ~= nil and r.enabled
   end
-  g.surface_ok = function(name)
-    for _, c in ipairs(prototypes.recipe[name].surface_conditions or {}) do
-      local ok, value = pcall(surface.get_property, c.property)
-      if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then
-        return false, c.property .. " is " .. value .. " on " .. surface.name
-      end
-    end
-    return true
-  end
+  g.surface_ok = function(name) return reach.surface_ok(prototypes.recipe[name], surface) end
   g.unlocks = function(name)
     local out = {}
     for _, t in ipairs(unlocks[name] or {}) do

@@ -219,6 +219,99 @@ async function checkCategories(world: Awaited<ReturnType<typeof startPlanet>>) {
   return `${HAND} hand-craftable; ${MULTI} in ${got.split("|")[1]}`;
 }
 
+// What reach.makeable (the mod's) says at the start, per case: `yes`/`no` items asserted, `show` printed. `locked`:
+// recipes that must still be locked at the start (why an item is `no` in the planet's real mechanics).
+// `water`: also assert fluid_makeable("water") equals whether the offshore pump's recipe is enabled.
+// `stage`: an entity some ruin breaks down into, which must count as present through that ruin.
+const MAKEABLE: Record<PlanetName, { yes: string[]; no?: string[]; show?: string[]; locked?: string[]; water?: boolean; stage?: string }> = {
+  nauvis: { yes: ["iron-plate", "copper-plate", "stone-brick", "iron-gear-wheel"], water: true },
+  gleba: { yes: ["iron-plate", "copper-plate", "iron-ore"] },
+  "gleba-reborn": { yes: ["iron-plate", "copper-plate", "iron-ore"] },
+  // Gold ore from stromatolites, smelted; no iron on Lignumis (it's brought from Nauvis).
+  lignumis: { yes: ["gold-plate", "gold-ore"], no: ["iron-plate"] },
+  // Rock bacteria by hand from the rock trees; smelting them into plates (iron-bacteria-raw) needs research first.
+  obsidiax: { yes: ["iron-rock-bacteria", "stone"], no: ["iron-plate"], locked: ["iron-bacteria-raw"] },
+  // Scrap by hand, stone and copper cable from the ruins; iron and solid fuel only through scrap recycling,
+  // unlocked by mining the vault (research).
+  fulgora: { yes: ["scrap", "stone", "copper-cable"], no: ["iron-plate", "solid-fuel"], locked: ["scrap-recycling"] },
+  // Fulgora Extended's ruins give iron plates and solid fuel by hand (scrap recycling is still locked).
+  "fulgora-ext": { yes: ["scrap", "solid-fuel", "iron-plate"], show: ["ice", "explosives", "stone"], locked: ["scrap-recycling"], stage: "fulgoran-ruin-vault" },
+};
+
+async function checkMakeable(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const want = MAKEABLE[name];
+  const items = [...want.yes, ...(want.no ?? []), ...(want.show ?? [])];
+  const pre =
+    `__ai-engineer__ local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end ` +
+    `local f, s = game.forces.player, game.surfaces["${world.surface}"] local c = f.get_spawn_position(s) ` +
+    `local items = helpers.json_to_table('${JSON.stringify(items)}') `;
+  // A profile's worth of questions on a new context: first with nothing built yet (prototype tables, map
+  // scans), then again with the map answers cached in storage (as every later profile is).
+  const run = `local ctx = R.context(f, s, c, {fluids = true}) local res = {} for _, i in ipairs(items) do res[i] = R.makeable(ctx, i) end `;
+  const out = (await world.lua(
+    pre + `local p1 = helpers.create_profiler() ${run} p1.stop() local p2 = helpers.create_profiler() ${run} p2.stop() ` +
+      `local extra = {} ${want.water ? `extra.water = R.fluid_makeable(ctx, "water") extra.pump = f.recipes["offshore-pump"].enabled ` : ""}` +
+      `extra.locked = {} for _, r in ipairs(helpers.json_to_table('${JSON.stringify(want.locked ?? [])}') or {}) do extra.locked[r] = f.recipes[r] and f.recipes[r].enabled end ` +
+      (want.stage
+        ? `local ok, rem = pcall(function() return prototypes.entity["${want.stage}"].remains_when_mined end) local child = ok and rem and rem[1] and rem[1].name ` +
+          `extra.stage = child extra.stage_on_map = child and s.count_entities_filtered{name = child, position = c, radius = 256} ` +
+          `extra.ruin_on_map = s.count_entities_filtered{name = "${want.stage}", position = c, radius = 256} extra.stage_present = child and R.present(ctx, child) `
+        : "") +
+      // The same questions plus intermediates, asked forwards and backwards on two new contexts: the
+      // answers mustn't depend on the order (a false from a cycle or the depth cut isn't remembered).
+      `local more = {} for _, i in ipairs(items) do more[#more + 1] = i end ` +
+      `for _, i in ipairs({"iron-gear-wheel", "stone-furnace", "burner-mining-drill", "electronic-circuit", "wood", "spoilage", "nutrients", "iron-ore", "copper-ore"}) do more[#more + 1] = i end ` +
+      // shallow: an earlier question may let a later one through (a true is kept) but never make it false, so
+      // each answer is at least the answer to that question alone on a new context.
+      `extra.order = {} local function both_ways(list, tag, shallow) local fw, bw = R.context(f, s, c, {fluids = true}), R.context(f, s, c, {fluids = true}) local a, b = {}, {} ` +
+      `for _, i in ipairs(list) do a[i] = R.makeable(fw, i) end for k = #list, 1, -1 do b[list[k]] = R.makeable(bw, list[k]) end ` +
+      `for _, i in ipairs(list) do local alone = shallow and R.makeable(R.context(f, s, c, {fluids = true}), i) ` +
+      `if (shallow and alone and not (a[i] and b[i])) or (not shallow and a[i] ~= b[i]) then extra.order[#extra.order + 1] = tag .. i .. ": " .. tostring(a[i]) .. " forwards, " .. tostring(b[i]) .. " backwards, " .. tostring(alone) .. " alone" end end end ` +
+      `both_ways(more, "") extra.asked = #more ` +
+      // (With a shallow depth limit, a deep question first cuts the ones under it: those falses mustn't stick.)
+      `local depth = R.MAX_DEPTH R.MAX_DEPTH = 2 local ok, err = pcall(both_ways, {"burner-mining-drill", "stone-furnace", "iron-gear-wheel", "iron-plate", "copper-plate", "iron-ore", "stone"}, "depth 2: ", true) ` +
+      `R.MAX_DEPTH = depth if not ok then extra.order[#extra.order + 1] = tostring(err) end ` +
+      `rcon.print(helpers.table_to_json({res = res, extra = extra})) rcon.print({"", "cold ", p1}) rcon.print({"", "warm ", p2})`,
+  )).split("\n");
+  const got = JSON.parse(out[0]!) as { res: Record<string, boolean>; extra: Record<string, any> };
+  const timing = out.slice(1).map((l) => l.replace("Duration: ", "")).join(", ");
+  try {
+    assert.deepEqual(Object.values(got.extra.order ?? {}), [], `${name}: the same answers whatever order they're asked in (at depth 2: never false where the question alone is true)`);
+    for (const i of want.yes) assert.equal(got.res[i], true, `${name}: ${i} makeable`);
+    for (const i of want.no ?? []) assert.equal(got.res[i], false, `${name}: ${i} not makeable at the start`);
+    for (const [r, on] of Object.entries(got.extra.locked ?? {})) assert.equal(on, false, `${name}: ${r} still locked at the start (why the "no" items are no)`);
+    if (want.water) assert.equal(got.extra.water, got.extra.pump, `${name}: water makeable exactly when the offshore pump's recipe is enabled (${got.extra.pump})`);
+    if (want.stage) {
+      assert.ok(got.extra.stage && got.extra.ruin_on_map > 0, `${want.stage} near spawn breaks down into something`);
+      assert.equal(got.extra.stage_present, true, `${got.extra.stage} (${got.extra.stage_on_map} on the map) counts as present through ${want.stage}`);
+    }
+  } catch (error) {
+    console.error(`${name}: makeable:`, JSON.stringify(got));
+    throw error;
+  }
+  const shown = Object.entries(got.res).map(([i, ok]) => `${i} ${ok ? "yes" : "no"}`).join(", ");
+  return `makeable: ${shown} (${got.extra.asked} asked both ways, same answers)${got.extra.water !== undefined ? `, water ${got.extra.water ? "yes" : "no"}` : ""}` +
+    `${got.extra.stage ? `; ${got.extra.stage} present via ${want.stage} (${got.extra.stage_on_map} itself on the map)` : ""}; time ${timing}`;
+}
+
+// Uranium ore needs sulfuric acid to mine: with a patch at spawn and the electric drill and circuits unlocked (makeable by
+// hand), it's still not makeable while the acid isn't, with fluids counted or not.
+async function checkUranium(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const out = await world.lua(
+    `__ai-engineer__ local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end ` +
+      `local f, s = game.forces.player, game.surfaces["${world.surface}"] local c = f.get_spawn_position(s) ` +
+      `for x = 0, 3 do for y = 0, 3 do s.create_entity{name = "uranium-ore", position = {c.x + 20 + x, c.y + 20 + y}, amount = 1000} end end ` +
+      `for _, n in ipairs({"electric-mining-drill", "electronic-circuit", "copper-cable"}) do f.recipes[n].enabled = true end ` +
+      `local fl, it = R.context(f, s, c, {fluids = true}), R.context(f, s, c) ` +
+      `rcon.print(helpers.table_to_json({present = R.present(fl, "uranium-ore"), drill = R.makeable(fl, "electric-mining-drill"), ` +
+      `acid = R.fluid_makeable(fl, "sulfuric-acid"), with_fluids = R.makeable(fl, "uranium-ore"), items_only = R.makeable(it, "uranium-ore")}))`,
+  );
+  const u = JSON.parse(out);
+  assert.deepEqual(u, { present: true, drill: true, acid: false, with_fluids: false, items_only: false },
+    `uranium ore present and an electric drill makeable, but no sulfuric acid: not makeable (got ${out})`);
+  return "uranium ore: present, electric drill makeable, no sulfuric acid -> not makeable";
+}
+
 let failed = 0;
 for (const name of names) {
   const started = Date.now();
@@ -237,6 +330,8 @@ for (const name of names) {
     const tipped = await checkTips(name, world.game, world.surface);
     if (name === "nauvis") await checkPlaceholders(world.lua);
     if (name === "gleba-reborn") console.log(`  ${await checkCategories(world)}`);
+    console.log(`  ${await checkMakeable(name, world)}`);
+    if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {

@@ -125,9 +125,9 @@ local function machine_for(ctx, category)
         if not SUPPLIED[i.name] then
           local only_here = ctx.index[i.name] ~= nil
           for _, r in ipairs(ctx.index[i.name] or {}) do
-            for _, c in ipairs(util.categories(r)) do
-              if c ~= category then only_here = false end -- (made in another kind of machine too)
-            end
+            -- (A recipe with another category, or more than this one, is made in another kind of machine too.)
+            local categories = util.categories(r)
+            if #categories > 1 or categories[1] ~= category then only_here = false end
           end
           if only_here then return true end
         end

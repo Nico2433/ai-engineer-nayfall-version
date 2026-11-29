@@ -5,7 +5,7 @@
 -- the map (M.present) is remembered, in storage.
 local M = {}
 
--- How far from a search center sources count, for planning (lines.makeable, autopilot) and for the mine
+-- How far from a search center sources count, for planning (reach.makeable, autopilot) and for the mine
 -- job's search alike: what's planned with is what gets mined.
 M.REACH = 256
 -- Presence answers are kept this long (a source mined out or regrown is seen again after it).
@@ -93,8 +93,7 @@ end
 -- Whether any entity in `names` is within REACH of `center` on `surface`. A wide search, so the answer is
 -- kept in storage (deterministic) per surface, center tile and `key` for PRESENT_TICKS: decisions made
 -- while waiting don't scan 256 tiles again every time, least of all for something that isn't there.
-function M.present(surface, key, names, center)
-  if #names == 0 then return false end
+local function seen_near(surface, key, center, count)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
   local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
@@ -104,9 +103,24 @@ function M.present(surface, key, names, center)
   for old, v in pairs(seen) do
     if game.tick >= v.till then seen[old] = nil end
   end
-  local found = surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = 1} > 0
+  local found = count() > 0
   seen[k] = {found = found, till = game.tick + PRESENT_TICKS}
   return found
+end
+
+function M.present(surface, key, names, center)
+  if #names == 0 then return false end
+  return seen_near(surface, key, center, function()
+    return surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = 1}
+  end)
+end
+
+-- The same for tiles: whether any tile in `names` is within REACH of `center` (cached the same way).
+function M.tiles_present(surface, key, names, center)
+  if #names == 0 then return false end
+  return seen_near(surface, key, center, function()
+    return surface.count_tiles_filtered{name = names, position = center, radius = M.REACH, limit = 1}
+  end)
 end
 
 -- Forgets what was seen of `item`'s hand sources on `surface` (every center): a mine job found none left,

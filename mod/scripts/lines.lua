@@ -8,7 +8,7 @@
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
 local util = require("scripts.util")
 local plan = require("scripts.plan")
-local sources = require("scripts.sources")
+local reach = require("scripts.reach")
 local M = {}
 
 local MAX_UNITS = 8
@@ -30,78 +30,13 @@ local function inserter_toward(name, vx, vy)
   return 0
 end
 
--- Whether the force can really make `item` now: something near home drops it that the engineer can
--- mine by hand (an ore patch of its categories, trees, rocks, fish, plants: Lignumis's gold ore comes from
--- stromatolites) or a drill it can make mines, or something it can make spoils into it, or an enabled
--- recipe makes it from such things, in a category the engineer or a machine it can make crafts. (A recipe
--- can be enabled and still out of reach: a deep-mining patch needs a deep miner.)
-local MAX_DEPTH = 6
--- (Within sources.REACH of the engineer's home, the radius and center its mine jobs search from.)
-local function present(ctx, name)
-  return sources.present(ctx.surface, "entity:" .. name, {name}, ctx.center)
-end
-
-local function makeable(ctx, item, depth)
-  local memo = ctx.memo
-  if memo[item] ~= nil then return memo[item] end
-  if depth > MAX_DEPTH then return false end
-  memo[item] = false -- (a cycle counts as no)
-  local hand_craft = prototypes.entity.character and prototypes.entity.character.crafting_categories or {}
-  local ok = sources.hand_near(ctx.surface, item, ctx.center)
-  for _, s in ipairs(ok and {} or sources.of(item)) do
-    if s.resource and not s.hand and present(ctx, s.name) then
-      local category = prototypes.entity[s.name].resource_category
-      for name, it in pairs(prototypes.item) do
-        local e = it.place_result
-        if e and e.type == "mining-drill" and e.resource_categories and e.resource_categories[category] and name ~= item
-            and obtainable(ctx.force, name) and makeable(ctx, name, depth + 1) then ok = true; break end
-      end
-      if ok then break end
-    end
-  end
-  if not ok then
-    for _, from in ipairs(sources.spoils_into(item)) do
-      if makeable(ctx, from, depth + 1) then ok = true; break end
-    end
-  end
-  if not ok then
-    for _, recipe in ipairs(ctx.plan.index[item] or {}) do
-      local r = ctx.force.recipes[recipe.name]
-      if r and r.enabled then
-        local categories = util.categories(recipe)
-        local function crafts(set)
-          if set then for _, c in ipairs(categories) do if set[c] then return true end end end
-          return false
-        end
-        local craftable = crafts(hand_craft)
-        if not craftable then
-          for name, it in pairs(prototypes.item) do
-            local e = it.place_result
-            if e and crafts(e.crafting_categories) and name ~= item and obtainable(ctx.force, name)
-                and makeable(ctx, name, depth + 1) then craftable = true; break end
-          end
-        end
-        if craftable then
-          local all = true
-          for _, i in ipairs(recipe.ingredients) do
-            if i.type ~= "item" or not makeable(ctx, i.name, depth + 1) then all = false; break end
-          end
-          if all then ok = true; break end
-        end
-      end
-    end
-  end
-  memo[item] = ok
-  return ok
-end
-
 -- A burner drill the force can build that mines `category`, 2x2 like the layout expects (vanilla's first).
 local function burner_drill(ctx, force, category)
   local best
-  for name, item in pairs(prototypes.item) do
-    local e = item.place_result
-    if e and e.type == "mining-drill" and e.burner_prototype and e.resource_categories and e.resource_categories[category]
-        and e.tile_width == 2 and e.tile_height == 2 and obtainable(force, name) and makeable(ctx, name, 0) then
+  for _, d in ipairs(reach.drills(category)) do
+    local name, e = d.item, prototypes.entity[d.entity]
+    if e.burner_prototype and e.tile_width == 2 and e.tile_height == 2 and obtainable(force, name)
+        and reach.surface_ok(e, ctx.surface) and reach.makeable(ctx, name) then
       if not best or name == "burner-mining-drill" or (best ~= "burner-mining-drill" and name < best) then best = name end
     end
   end
@@ -117,8 +52,9 @@ function M.plan(force, surface, center, entry, rate)
   if not (recipe and furnace and furnace.type == "furnace" and furnace.tile_width == 2 and #recipe.ingredients == 1) then return nil end
   local ingredient = recipe.ingredients[1]
   local resource = plan.resource_for(ingredient.name)
-  if not resource then return nil end
-  local ctx = {force = force, surface = surface, center = center, plan = plan.context(force), memo = {}}
+  -- (A burner drill has no fluid input: an ore that needs a fluid, like uranium, isn't a line's.)
+  if not resource or resource.mineable_properties.required_fluid then return nil end
+  local ctx = reach.context(force, surface, center)
   local drill = burner_drill(ctx, force, resource.resource_category)
   if not drill then
     return nil, "a line that runs by itself needs a burner drill for " .. resource.name .. ", and none can be made here yet"

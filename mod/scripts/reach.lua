@@ -1,0 +1,302 @@
+-- What the force can really make where it stands: from prototypes (any mod's) and what's near home. Used by
+-- self-running lines (lines.lua); the world profile and goals come next (docs/plans/planet-profile.md).
+--
+-- Module state: `T`, lookup tables built once per load from prototypes only. That is the stated exception
+-- to "no state outside storage": prototypes are the same for every peer of a multiplayer game and every
+-- list here is built in sorted name order, so every peer builds the same tables and makes the same
+-- choices. Presence on the map goes through sources.present (storage). No time-based cut-offs: only the
+-- depth and memo guards.
+local util = require("scripts.util")
+local plan = require("scripts.plan")
+local sources = require("scripts.sources")
+local M = {}
+
+M.MAX_DEPTH = 6
+local NONE = {}
+local RECYCLING = {recycling = true}
+
+local T
+
+local function add(t, k, v)
+  local list = t[k]
+  if not list then list = {}; t[k] = list end
+  list[#list + 1] = v
+end
+
+local function sorted_keys(t)
+  local out = {}
+  for k in pairs(t) do out[#out + 1] = k end
+  table.sort(out)
+  return out
+end
+
+-- drills[resource category], machines[crafting category], pumps, towers: {item, entity} placed by an item
+-- (pumps also with the fluid their fluidbox is filtered to, if any; drills with `fluid_input` when they
+-- have a fluidbox, for ores that need a fluid). seeds[plant] = seed items.
+-- earlier[entity] = the entities that break down into it when mined (remains_when_mined, any stage back;
+-- only stages minable without a fluid).
+-- recycled[item] = visible recycling recipes making it (plan's index leaves recycling out; Fulgora's scrap
+-- recycling is a real way to get things). fluid_tiles[fluid] = tiles that give it to a pump.
+local function build()
+  T = {drills = {}, machines = {}, pumps = {}, towers = {}, seeds = {}, earlier = {}, recycled = {}, fluid_tiles = {}}
+  for _, name in ipairs(sorted_keys(prototypes.item)) do
+    local it = prototypes.item[name]
+    local e = it.place_result
+    if e then
+      local entry = {item = name, entity = e.name}
+      if e.type == "mining-drill" then
+        entry.fluid_input = #(e.fluidbox_prototypes or NONE) > 0
+        for _, c in ipairs(sorted_keys(e.resource_categories or NONE)) do add(T.drills, c, entry) end
+      elseif e.type == "offshore-pump" then
+        local fb = e.fluidbox_prototypes and e.fluidbox_prototypes[1]
+        entry.fluid = fb and fb.filter and fb.filter.name
+        T.pumps[#T.pumps + 1] = entry
+      elseif e.type == "agricultural-tower" then
+        T.towers[#T.towers + 1] = entry
+      end
+      if e.crafting_categories and e.type ~= "character" then
+        for _, c in ipairs(sorted_keys(e.crafting_categories)) do add(T.machines, c, entry) end
+      end
+    end
+    if it.plant_result then add(T.seeds, it.plant_result.name, name) end
+  end
+  local parents = {}
+  for _, name in ipairs(sorted_keys(prototypes.entity)) do
+    local proto = prototypes.entity[name]
+    local props = proto.mineable_properties
+    if props and props.minable and not props.required_fluid then
+      local ok, remains = pcall(function() return proto.remains_when_mined end)
+      for _, r in ipairs(ok and remains or NONE) do add(parents, r.name, name) end
+    end
+  end
+  for _, child in ipairs(sorted_keys(parents)) do
+    local seen, list, todo = {[child] = true}, {}, {child}
+    while #todo > 0 do
+      local n = table.remove(todo)
+      for _, p in ipairs(parents[n] or NONE) do
+        if not seen[p] then seen[p] = true; list[#list + 1] = p; todo[#todo + 1] = p end
+      end
+    end
+    table.sort(list)
+    T.earlier[child] = list
+  end
+  for _, name in ipairs(sorted_keys(prototypes.recipe)) do
+    local r = prototypes.recipe[name]
+    if not r.hidden and util.crafted_by(r, RECYCLING) then
+      local seen = {}
+      for _, p in ipairs(r.products) do
+        if not seen[p.name] then seen[p.name] = true; add(T.recycled, p.name, r) end
+      end
+    end
+  end
+  for _, name in ipairs(sorted_keys(prototypes.tile)) do
+    local f = prototypes.tile[name].fluid
+    if f then add(T.fluid_tiles, f.name, name) end
+  end
+end
+
+local function tables()
+  if not T then build() end
+  return T
+end
+
+-- Whether `proto` (a recipe, or a machine, drill, pump or plant entity) works on `surface`: its
+-- surface_conditions against the surface's properties. Returns false and why when not.
+function M.surface_ok(proto, surface)
+  for _, c in ipairs(proto and proto.surface_conditions or NONE) do
+    local ok, value = pcall(surface.get_property, c.property)
+    if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then
+      return false, c.property .. " is " .. value .. " on " .. surface.name
+    end
+  end
+  return true
+end
+
+-- A context for makeable questions: `center` is the search center (the engineer's home). `opts.fluids`
+-- also counts fluids (tile fluid plus a pump, or recipes): profile use only, lines stay item-only.
+function M.context(force, surface, center, opts)
+  return {force = force, surface = surface, center = center, plan = plan.context(force), memo = {}, open = {},
+    fluids = opts and opts.fluids or nil, works = {}}
+end
+
+-- Drills placed by an item that mine `category`: {item, entity, fluid_input}, by item name.
+function M.drills(category) return tables().drills[category] or NONE end
+
+-- Whether entity `name`, or an earlier breakdown stage of it (a ruin that becomes it when mined), is
+-- within sources.REACH of the center (cached in storage by sources.present).
+function M.present(ctx, name)
+  local names = {name}
+  for _, n in ipairs(tables().earlier[name] or NONE) do names[#names + 1] = n end
+  return sources.present(ctx.surface, "entity:" .. name, names, ctx.center)
+end
+
+-- surface_ok, remembered in the context ("r:" recipes, "e:" entities: a recipe and an entity can share a name).
+local function works(ctx, kind, proto)
+  local key = kind .. proto.name
+  local ok = ctx.works[key]
+  if ok == nil then ok = M.surface_ok(proto, ctx.surface); ctx.works[key] = ok end
+  return ok
+end
+
+local function obtainable(ctx, item) return plan.have_recipe_for(ctx.plan, item) end
+
+-- Answers carry a taint besides true/false: nil when the answer is final, else the depth of the shallowest
+-- question still open that a cycle ran into (a false only because that question wasn't answered yet), or -1
+-- when MAX_DEPTH cut a branch. A false is remembered only untainted (or tainted by the question itself), so
+-- the answers don't depend on the order questions are asked in one context; a true always is.
+local CUT = -1
+local function worse(a, b)
+  if a == nil then return b elseif b == nil then return a end
+  return math.min(a, b)
+end
+
+local makeable, fluid_makeable
+
+-- Asks `key` (an item, or "fluid:" .. name) at `depth`, through `answer(ctx, name, depth)`.
+local function ask(ctx, key, name, depth, answer)
+  local known = ctx.memo[key]
+  if known ~= nil then return known end
+  local open = ctx.open[key]
+  if open then return false, open end
+  if depth > M.MAX_DEPTH then return false, CUT end
+  tables()
+  ctx.open[key] = depth
+  local ok, taint = answer(ctx, name, depth)
+  ctx.open[key] = nil
+  if ok then ctx.memo[key] = true; return true end
+  if taint == nil or taint >= depth then ctx.memo[key] = false; return false end
+  return false, taint
+end
+
+-- One of `list` ({item, entity}) the force has a recipe for, can make, and that works on this surface;
+-- `want(m)` filters the list (a pump's fluid, a drill's fluid input).
+local function any_made(ctx, list, item, depth, want)
+  local taint
+  for _, m in ipairs(list or NONE) do
+    if m.item ~= item and (not want or want(m)) and obtainable(ctx, m.item) and works(ctx, "e:", prototypes.entity[m.entity]) then
+      local ok, t = makeable(ctx, m.item, depth + 1)
+      if ok then return true end
+      taint = worse(taint, t)
+    end
+  end
+  return false, taint
+end
+
+-- An enabled recipe for `item` that works here, crafted by hand or in a makeable machine (any of its
+-- categories), from makeable ingredients.
+local function by_recipe(ctx, item, depth)
+  local character = prototypes.entity.character
+  local hand = character and character.crafting_categories
+  local taint
+  local function try(list)
+    for _, recipe in ipairs(list or NONE) do
+      local r = ctx.force.recipes[recipe.name]
+      if r and r.enabled and works(ctx, "r:", recipe) then
+        local craftable = util.crafted_by(recipe, hand) ~= nil
+        if not craftable then
+          for _, c in ipairs(util.categories(recipe)) do
+            local ok, t = any_made(ctx, T.machines[c], item, depth)
+            if ok then craftable = true; break end
+            taint = worse(taint, t)
+          end
+        end
+        if craftable then
+          local all = true
+          for _, i in ipairs(recipe.ingredients) do
+            local got, t
+            if i.type == "item" then got, t = makeable(ctx, i.name, depth + 1)
+            elseif ctx.fluids then got, t = fluid_makeable(ctx, i.name, depth + 1) end
+            if not got then all = false; taint = worse(taint, t); break end
+          end
+          if all then return true end
+        end
+      end
+    end
+    return false
+  end
+  if try(ctx.plan.index[item]) or try(T.recycled[item]) then return true end
+  return false, taint
+end
+
+-- Plants grown from a makeable seed by a makeable agricultural tower.
+local function planted(ctx, plant, depth)
+  if not (T.seeds[plant] and works(ctx, "e:", prototypes.entity[plant])) then return false end
+  local taint
+  for _, s in ipairs(T.seeds[plant]) do
+    local ok, t = makeable(ctx, s, depth + 1)
+    if ok then return any_made(ctx, T.towers, nil, depth) end
+    taint = worse(taint, t)
+  end
+  return false, taint
+end
+
+local function with_fluid_input(m) return m.fluid_input end
+
+-- A resource near home mined by a makeable drill; one needing a fluid (uranium ore and sulfuric acid) only
+-- with ctx.fluids, that fluid makeable and a drill with a fluid input.
+local function drilled(ctx, resource, item, depth)
+  if not M.present(ctx, resource) then return false end
+  local proto = prototypes.entity[resource]
+  local drills = T.drills[proto.resource_category]
+  local fluid = proto.mineable_properties.required_fluid
+  if not fluid then return any_made(ctx, drills, item, depth) end
+  if not ctx.fluids then return false end
+  local ok, taint = fluid_makeable(ctx, fluid, depth + 1)
+  if not ok then return false, taint end
+  return any_made(ctx, drills, item, depth, with_fluid_input)
+end
+
+-- Whether the force can really make `item` now: something near home drops it that the engineer can mine
+-- by hand (an ore patch of its categories, trees, rocks, fish, plants; or an earlier breakdown stage of
+-- one) or a drill it can make mines, or a makeable seed and agricultural tower grow it, or something it can
+-- make spoils into it (spoil_result), or an enabled recipe makes it from such things. (A recipe can be
+-- enabled and still out of reach: a deep-mining patch needs a deep miner.)
+local function answer_item(ctx, item, depth)
+  if sources.hand_near(ctx.surface, item, ctx.center) then return true end
+  local taint
+  for _, s in ipairs(sources.of(item)) do
+    local ok, t = false, nil
+    if s.hand then
+      -- (hand_near looked for the entity itself; here only an earlier stage of it.)
+      ok = T.earlier[s.name] ~= nil and M.present(ctx, s.name)
+    elseif s.resource then
+      ok, t = drilled(ctx, s.name, item, depth)
+    end
+    if ok then return true end
+    taint = worse(taint, t)
+    ok, t = planted(ctx, s.name, depth)
+    if ok then return true end
+    taint = worse(taint, t)
+  end
+  for _, from in ipairs(sources.spoils_into(item)) do
+    local ok, t = makeable(ctx, from, depth + 1)
+    if ok then return true end
+    taint = worse(taint, t)
+  end
+  local ok, t = by_recipe(ctx, item, depth)
+  if ok then return true end
+  return false, worse(taint, t)
+end
+
+makeable = function(ctx, item, depth) return ask(ctx, item, item, depth, answer_item) end
+
+-- A fluid from a tile near home and a makeable offshore pump, or from a recipe (ctx.fluids only).
+local function answer_fluid(ctx, fluid, depth)
+  local taint
+  local tiles = T.fluid_tiles[fluid]
+  if tiles and sources.tiles_present(ctx.surface, "tile-fluid:" .. fluid, tiles, ctx.center) then
+    local ok, t = any_made(ctx, T.pumps, nil, depth, function(m) return not m.fluid or m.fluid == fluid end)
+    if ok then return true end
+    taint = t
+  end
+  local ok, t = by_recipe(ctx, fluid, depth)
+  if ok then return true end
+  return false, worse(taint, t)
+end
+
+fluid_makeable = function(ctx, fluid, depth) return ask(ctx, "fluid:" .. fluid, fluid, depth, answer_fluid) end
+
+function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
+function M.fluid_makeable(ctx, fluid) return (fluid_makeable(ctx, fluid, 0)) end
+
+return M
