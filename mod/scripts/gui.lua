@@ -2,7 +2,7 @@
 -- Only the owner ever gets one; nothing here is visible to other players.
 local M = {}
 local PANEL = "aie_panel"
-local LAYOUT = 12 -- bump when the element tree changes; panels from older versions are rebuilt
+local LAYOUT = 13 -- bump when the element tree changes; panels from older versions are rebuilt
 local LOG_LIMIT = 100
 local NOTE_MAX = 300 -- characters of an app log line (tool calls carry their whole JSON input)
 local ROW_HEIGHT = 28
@@ -46,6 +46,9 @@ end
 
 -- Whether the tasks panel (the queue and goals) is open beside the chat.
 local SIDE_WIDTH = 330
+-- The window frame's own left and right padding (8 each in the game's default frame style). The chat is sized to the chosen width minus this, and the
+-- frame fits its children: a fixed frame width left an empty strip at the right, as the chat didn't stretch.
+local FRAME_PAD = 16
 local function side_open(player)
   return (storage.chat_view or {})[player.index] == "tasks"
 end
@@ -56,13 +59,24 @@ end
 
 local build
 
--- The open panel, or nil. A panel saved open by an older mod version is rebuilt in place.
+-- The input field of a panel from this or an older layout (the input has moved over versions), or nil.
+local function old_field_of(frame)
+  local content = frame.body and frame.body.content or frame.content
+  return frame.input and frame.input.aie_message
+    or content and content.input and content.input.row and content.input.row.aie_message
+end
+
+-- The open panel, or nil. A panel saved open by an older mod version is rebuilt in place,
+-- keeping its place on the screen and any message the player hadn't sent yet.
 local function panel(player)
   local frame = player.gui.screen[PANEL]
   if frame and frame.tags.layout ~= LAYOUT then
     local location = frame.location
+    local field = old_field_of(frame)
+    local draft = field and field.text or ""
     frame.destroy()
-    return build(player, location)
+    frame = build(player, location)
+    if draft ~= "" then field_of(frame).text = draft end
   end
   return frame
 end
@@ -100,7 +114,6 @@ build = function(player, location)
   if storage.chat_hover then storage.chat_hover[player.index] = nil end
   local frame = player.gui.screen.add{type = "frame", name = PANEL, direction = "vertical", tags = {layout = LAYOUT}}
   local open_side = side_open(player)
-  frame.style.width = WIDTH + (open_side and SIDE_WIDTH or 0)
 
   -- Everything in the title bar is centred on one line: light, title, grip, the autopilot box and buttons.
   local titlebar = frame.add{type = "flow", name = "titlebar", direction = "horizontal", style = "frame_header_flow"}
@@ -147,7 +160,7 @@ build = function(player, location)
   local body = frame.add{type = "flow", name = "body", direction = "horizontal"}
   body.style.horizontal_spacing = 8
   local content = body.add{type = "frame", name = "content", direction = "vertical", style = "inside_shallow_frame"}
-  content.style.horizontally_stretchable = true
+  content.style.width = WIDTH - FRAME_PAD
   local log = content.add{type = "scroll-pane", name = "log", style = "scroll_pane_in_shallow_frame",
     vertical_scroll_policy = "auto-and-reserve-space", horizontal_scroll_policy = "never"}
   log.style.height = size.log
@@ -191,9 +204,8 @@ build = function(player, location)
   tasks.style.horizontally_stretchable = true
   tasks.style.padding = {4, 8}
 
-  local res, scale = player.display_resolution, player.display_scale
-  local full = WIDTH + (open_side and SIDE_WIDTH or 0)
-  frame.location = location or {x = math.floor(res.width - (full + 24) * scale), y = math.floor(res.height * 0.55)}
+  -- A new window opens centred; one rebuilt in place stays where the player put it.
+  if location then frame.location = location else frame.force_auto_center() end
   field.focus()
   return frame
 end
@@ -328,9 +340,10 @@ function M.toggle_view(player)
   storage.chat_view[player.index] = open and "tasks" or nil
   local frame = panel(player)
   if frame then
+    -- The frame fits its children: the chat (the chosen width minus FRAME_PAD) plus the frame's padding,
+    -- and the side panel (SIDE_WIDTH - 8) plus the 8 px spacing before it.
     local width = size_of(player).width + (open and SIDE_WIDTH or 0)
     frame.body.side.visible = open
-    frame.style.width = width
     local res, scale = player.display_resolution, player.display_scale
     local right = math.floor(res.width - (width + 8) * scale)
     if frame.location.x > right then frame.location = {x = math.max(0, right), y = frame.location.y} end
@@ -487,9 +500,7 @@ end
 -- so text typed into an older panel isn't lost.
 function M.take_input(player)
   local old = player.gui.screen[PANEL]
-  local content = old and (old.body and old.body.content or old.content)
-  local field = old and (old.input and old.input.aie_message
-    or content and content.input and content.input.row and content.input.row.aie_message)
+  local field = old and old_field_of(old)
   if not field then return nil end
   local text = field.text
   field.text = ""
