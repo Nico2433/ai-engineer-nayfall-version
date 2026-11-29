@@ -104,7 +104,7 @@ the load splits between Claude and GPT (the owner's ChatGPT plan, `openai/gpt-6.
 | UI look (the in-game chat window) | `designer` |
 
 Test commands: `bun run check` always; the game tests that cover the change (`test:game`, `test:goals`,
-`test:lines`, `test:lignumis`, `test:autopilot`, `test:bus`...; see CLAUDE.md). Game tests need the port they
+`test:lines`, `test:planets`, `test:planet-goals`, `test:autopilot`, `test:bus`...; see CLAUDE.md). Game tests need the port they
 pick free: run them one after another. The decision log goes in `docs/log/YYYY-MM-DD.md`.
 
 When a GPT run reports it's out of quota or fails, give the same brief to the Claude agent for that role

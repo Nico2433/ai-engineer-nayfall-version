@@ -13,7 +13,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Engineer name (`/ai name`) | done | |
 | Background app: systemd user service, admin pairing without a code | done | README |
 | `/ai help` and the ? button | done | |
-| Modded test harness (`test:modded`, Lignumis) | done | |
+| Modded test harness (`test:planets`, one case per start) | done | |
 | Danger map and corpse recovery | done | `danger.lua`, `corpse.lua` |
 | World profile (`/ai world`) for modded starts | done | `world.lua`; checked on Lignumis |
 | Task queue (`tasks.lua`, `queue` tool) | done | |
@@ -25,7 +25,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Extermination mode: targets by pollution/base, war loadout (grid energy budget), turret creep, spidertron; pick counters from enemy resistances (weakest damage types from the enemy prototypes vs. the damage of the ammo, turrets and weapons we can make) | planned | Needs the task queue |
 | Recipe index cache, after measuring a big modpack | planned | [performance.md](performance.md) |
 | Faster tests: SPEED 30 for the other test scripts once each passes at it | planned | autopilot: x24 real |
-| Cell parts and fuel from the world's own tech (burner goals) | done | Bricks automated on Lignumis (`test:lignumis`) |
+| Cell parts and fuel from the world's own tech (burner goals) | done | Bricks automated on Lignumis (`test:planet-goals` lignumis stone-brick) |
 | Self-running smelting lines (direct insertion) for goals | done | `lines.lua`, `test:lines` |
 | More sources for makeable: minable rocks and entities, spoiling, other mod sources | planned | Lignumis's gold from rocks makes its burner drill reachable |
 | Belt lines with fuel on a split lane, scaled to the rate | planned | |

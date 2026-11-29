@@ -4,6 +4,7 @@
 // Prints per run: the profile status, the goal at creation (status, reason, fed, why_by_hand, plan), what the
 // engineer did (build log, jobs, failures), what got made and where it got stuck; then a summary table, and
 // fails when a case's expectation isn't met. PLANET=a,b picks cases (default all seven).
+import { strict as assert } from "node:assert";
 import { PLANETS, startPlanet, type PlanetName } from "./planets";
 
 const SPEED = Number(Bun.env.SPEED ?? 20);
@@ -20,13 +21,69 @@ type Got = { status: string; reason: string; chests: number; created: any; plant
 type Expect = (g: Got) => string | null;
 const complete: Expect = (g) => (g.status === "COMPLETE" ? null : `wanted COMPLETE, got ${g.status} ${g.reason}`);
 const produces: Expect = (g) => (g.chests > 0 ? null : `wanted some in the goal's chests, got none (${g.status} ${g.reason})`);
-type Run = { planet: PlanetName; item: string | "auto"; per_minute: number; expect: Expect; why: string; minutes?: number; probe?: string };
+/** What a run's `after` checks get once the expectation is met, with the game still at SPEED. */
+type After = { world: Awaited<ReturnType<typeof startPlanet>>; created: any; final: any; log: string[] };
+type Run = {
+  planet: PlanetName; item: string | "auto"; per_minute: number; expect: Expect; why: string; minutes?: number; probe?: string;
+  /** More checks once the expectation is met (asserts; a throw fails the run). Returns what it saw. */
+  after?: (a: After) => Promise<string>;
+};
+
+// Lignumis's stone-brick goal is a self-running line with this world's parts: burner drills (made with gold
+// plates) dropping stone into stone furnaces, a burner inserter and wooden chests, no pole, nobody carrying
+// stone; its chests hold only bricks (burner inserters are primed with fuel when placed: with Lignumis's
+// burner leech an empty one takes peat out of its furnace and drops some into the chest), and peat put into
+// one by hand is taken out again by the goal's maintenance.
+async function lignumisLine({ world, created, final, log }: After) {
+  const { lua, server, game, surface } = world;
+  const S = JSON.stringify(surface);
+  try {
+    assert.deepEqual([surface, world.planet], ["lignumis", "lignumis"], "the engineer is on Lignumis");
+    assert.equal(created.fed, "by its own drills", "planned as a self-running line");
+    assert.equal(final?.fed, "by its own drills", "still a self-running line at the end");
+    const parts = `local o={} for _,t in pairs({"burner-mining-drill","stone-furnace","burner-inserter","wooden-chest","small-electric-pole","inserter"}) do o[#o+1]=t.."="..game.surfaces[${S}].count_entities_filtered{name=t} end rcon.print(table.concat(o," "))`;
+    const built = await lua(parts);
+    console.log(`  line parts: ${built}`);
+    assert.match(built, /burner-inserter=[1-9]/, "a burner inserter");
+    assert.match(built, /small-electric-pole=0/, "no poles");
+    assert.match(built, / inserter=0/, "no electric inserters");
+    const drills = Number(await lua(`local n=0 for _,d in pairs(game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target if t and t.type=="furnace" then n=n+1 end end rcon.print(n)`));
+    console.log(`  drills into furnaces: ${drills}`);
+    assert.ok(drills >= 1, "burner drills (made with gold plates) drop stone into the furnaces");
+    assert.ok(!log.some((t) => /feeding the stone-brick machines/.test(t)), "nobody carries stone to the furnaces");
+    const chests = `local o={} for _,c in pairs(game.surfaces[${S}].find_entities_filtered{type="container",force="player"}) do local t={} for _,it in pairs(c.get_inventory(defines.inventory.chest).get_contents()) do t[#t+1]=it.name.."="..it.count end o[#o+1]=c.name.."@"..c.position.x..","..c.position.y.."["..table.concat(t," ").."]" end rcon.print(table.concat(o," | "))`;
+    const unprimed = Number(await lua(`local n=0 for _,i in pairs(game.surfaces[${S}].find_entities_filtered{name="burner-inserter"}) do if i.get_fuel_inventory().is_empty() then n=n+1 end end rcon.print(n)`));
+    console.log(`  chests: ${await lua(chests)} | burner inserters without fuel: ${unprimed}`);
+    const onlyBricks = async () => {
+      const listed = await lua(chests);
+      const items = [...listed.matchAll(/([\w-]+)=\d+/g)].map((m) => m[1]);
+      return listed && items.every((i) => i === "stone-brick") ? listed : null;
+    };
+    const clean = await server.until("only stone-brick in the goal's chests", 120, onlyBricks, 1000);
+    console.log(`  chests after maintenance: ${clean}`);
+    // Peat dropped into a goal chest (as a leeching inserter did) is taken out and kept as fuel.
+    const peat = '__ai-engineer__ rcon.print(storage.engineers[0].entity.get_item_count("peat"))';
+    const peatBefore = await lua(peat);
+    await lua(`local c=game.surfaces[${S}].find_entities_filtered{name="wooden-chest",force="player"}[1] c.insert{name="peat",count=3} rcon.print(1)`);
+    const cleaned = await server.until("the peat taken out of the goal's chest", 120, onlyBricks, 1000);
+    console.log(`  chests after stray peat: ${cleaned} | peat held: ${peatBefore} -> ${await lua(peat)}`);
+    return `self-running line: ${drills} drills into furnaces, ${built}; chests only stone-brick, stray peat taken out`;
+  } catch (error) {
+    const seen = await game.tool("observe", { radius: 16 }).catch(() => null);
+    if (seen?.ok) console.error("  observe:", JSON.stringify((seen.result as any).engineer).slice(0, 2000));
+    const machines = await lua(`local st={} for k,v in pairs(defines.entity_status) do st[v]=k end local o={} for _,m in pairs(game.surfaces[${S}].find_entities_filtered{type={"mining-drill","furnace","inserter","container"},force="player"}) do local c={} for _,i in pairs({1,2,3,4}) do local inv=m.get_inventory(i) if inv then for _,it in pairs(inv.get_contents()) do c[#c+1]=it.name.."="..it.count end end end o[#o+1]=m.name.."@"..m.position.x..","..m.position.y.." "..tostring(m.status and st[m.status]).." ["..table.concat(c," ").."]" end rcon.print(table.concat(o," | "))`).catch(() => "");
+    console.error(`  drills, furnaces, inserters, chests: ${machines}`);
+    throw error;
+  }
+}
+
 const RUNS: Run[] = [
   { planet: "nauvis", item: "iron-plate", per_minute: 30, expect: complete, why: "COMPLETE" },
   { planet: "gleba", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests (hand-fed from stromatolites)" },
   { planet: "gleba", item: "stone-brick", per_minute: 10, expect: (g) => (g.status === "COMPLETE" ? null : produces(g)), why: "COMPLETE or bricks in chests" },
   { planet: "gleba-reborn", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests" },
-  { planet: "lignumis", item: "stone-brick", per_minute: 10, expect: complete, why: "COMPLETE" },
+  { planet: "lignumis", item: "stone-brick", per_minute: 10, expect: complete, after: lignumisLine,
+    why: "COMPLETE, a self-running burner line (drills into furnaces, no poles), chests only stone-brick" },
   // Research in a burner lab: the vanilla lab is locked on Lignumis, its wood lab burns fuel and takes wood
   // packs. burner-automation (wood packs, hand-made) unlocks the burner assemblers that then make the packs.
   { planet: "lignumis", item: "wood-science-pack", per_minute: 5, minutes: 40,
@@ -204,6 +261,15 @@ async function runCase(run: Run) {
       if ((Date.now() - started) / 1000 > WALL) { console.log("  (wall-clock limit)"); break; }
       await Bun.sleep(1500);
     }
+    // (Still at SPEED: the checks may wait on the goal's maintenance.)
+    let afterFailed: string | null = null;
+    if (run.after && run.expect(got()) === null) {
+      try {
+        console.log(`  after: ${await run.after({ world, created: g, final: full, log: log.map((l) => l.replace(/^\[[^\]]*\] /, "")) })}`);
+      } catch (error) {
+        afterFailed = error instanceof Error ? error.message : String(error);
+      }
+    }
     await lua("game.speed=1");
     const gameMin = ((tick - tick0) / 3600).toFixed(1);
     const [inChests, held, inMachines] = made.split(" ");
@@ -235,7 +301,7 @@ async function runCase(run: Run) {
       [codes.length ? codes.join(",") : "", fluid.length ? `fluid: ${fluid[0]!.slice(0, 80)}` : "",
         repeated && repeated[1] > 1 ? `${repeated[1]}x ${repeated[0].slice(0, 80)}` : "",
         reason ? reason.slice(0, 100) : `last: ${(log.at(-1) ?? "nothing logged").slice(0, 100)}`].filter(Boolean).join("; ");
-    verdict = run.expect(got());
+    verdict = run.expect(got()) ?? afterFailed;
     if (probe) console.log(`  probe: ${JSON.stringify(probe)}`);
     if (verdict) console.log(`  FAILED (${run.why}): ${verdict}`);
     else console.log(`  passed: ${run.why}`);

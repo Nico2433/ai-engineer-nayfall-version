@@ -1,10 +1,12 @@
 // Each kind of start (scripts/planets.ts), checked against the game itself, not world.lua: the tiles' fluids,
 // what nearby things give when mined, a few spoil results, recipes and trigger technologies, from
 // docs/research/planet-starts.md. On a failure it prints everything found, so a wrong fact can be told from a
-// broken fixture. PLANET=a,b picks cases (default all, one after another).
+// broken fixture. Each case also checks the mod answers and keeps its tool catalog among the case's mods.
+// PLANET=a,b picks cases (default all, one after another).
 import { strict as assert } from "node:assert";
 import { PLANETS, RADIUS, startPlanet, type PlanetName } from "./planets";
-import type { Game } from "../app/src/game";
+import { PROTOCOL, type Game } from "../app/src/game";
+import { TOOL_DEFS } from "../app/test/tool-catalog";
 import { cleanText, fitTips, TIP_MAX, TIPS_MAX } from "../app/src/tips";
 import { worldNotes } from "../app/src/agent";
 
@@ -499,6 +501,41 @@ async function checkImports(name: PlanetName, world: Awaited<ReturnType<typeof s
 }
 const list = (x: unknown) => (Array.isArray(x) ? x : []);
 
+// A stone-brick goal on Lignumis is planned with this world's burner parts: no electric network, no trip to
+// Nauvis. (Running it: test:planet-goals.)
+async function checkBurnerPlan(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const r = (await world.game.tool("goal", { item: "stone-brick", per_minute: 10 })) as any;
+  assert.ok(r.ok && r.result.id, `a stone-brick goal on Lignumis (${JSON.stringify(r)})`);
+  const tasks: string[] = ((await world.game.tool("goal", { action: "status", id: r.result.id })) as any).result?.tasks ?? [];
+  await world.game.tool("goal", { action: "cancel", id: r.result.id });
+  assert.ok(!tasks.some((t) => /power: an electric network/.test(t)), `no electric network for burner cells (${tasks.join(" | ")})`);
+  assert.ok(!tasks.some((t) => /research planet-discovery-nauvis/.test(t)), `no trip to Nauvis (${tasks.join(" | ")})`);
+  return `stone-brick goal planned without power or a trip to Nauvis: ${tasks.join(" | ")}`;
+}
+
+// The mod alongside each case's mods: it answers hello and keeps its tool catalog. On Lignumis (a start that
+// isn't Nauvis), the game's surfaces and planets, and Nauvis's own profile in that game: it still fits the vanilla
+// build order, with iron near the start and a short brief; Lignumis doesn't fit it and says it has no iron.
+async function checkModded(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const hello = await world.game.hello();
+  assert.equal(hello.protocol, PROTOCOL, `${name}: the mod answers with its mods loaded`);
+  assert.deepEqual(await world.game.tools(), TOOL_DEFS, `${name}: the tool catalog is unchanged by other mods`);
+  if (name !== "lignumis") return `hello protocol ${hello.protocol}, tool catalog unchanged`;
+  const surfaces = await world.lua('local n={} for _,s in pairs(game.surfaces) do n[#n+1]=s.name end rcon.print(table.concat(n,","))');
+  const planets = await world.lua('local n={} for name in pairs(game.planets) do n[#n+1]=name end table.sort(n) rcon.print(table.concat(n,","))');
+  // (A modded start may not have generated Nauvis's land yet.)
+  await world.lua('game.surfaces["nauvis"].request_to_generate_chunks({0,0},6) game.surfaces["nauvis"].force_generate_chunk_requests() rcon.print(1)');
+  const nauvis = await world.game.world({ surface: "nauvis" });
+  assert.ok(nauvis.world.dynamic.resources?.["iron-ore"], "nauvis has iron near the start");
+  const short = nauvis.brief ?? "";
+  assert.ok(/standard start/.test(short) && short.length <= 160, `a short brief for a vanilla start: ${short}`);
+  const moon = await world.game.world({ surface: world.surface });
+  assert.equal(moon.world.dynamic.vanilla_build_order, false, "the vanilla build order doesn't fit Lignumis");
+  assert.match(moon.brief ?? "", /No iron-ore, copper-ore on this planet/);
+  assert.ok(!moon.world.static.resources.some((r: { name: string }) => r.name === "iron-ore"), "no iron ore in Lignumis's map generation");
+  return `hello protocol ${hello.protocol}, tool catalog unchanged; surfaces ${surfaces}; planets ${planets}; nauvis: iron, vanilla ${nauvis.world.dynamic.vanilla_build_order}, brief "${short}"`;
+}
+
 // B2b: poll's world_rev stays put across two polls, and moves once research finishes; the static cache
 // survives that, and the dynamic part is stale and worked out again by the next world op.
 async function checkRev(world: Awaited<ReturnType<typeof startPlanet>>) {
@@ -567,7 +604,16 @@ async function checkFuel(name: PlanetName, world: Awaited<ReturnType<typeof star
   // Elsewhere, a stone furnace's fuel: coal where there's coal, else the best chemical fuel found.
   const out = await world.lua(pre + `rcon.print(R.fuel_for(prototypes.entity["stone-furnace"], s, f) or "none")`);
   if (name === "nauvis") assert.equal(out, "coal", "a stone furnace burns coal on Nauvis");
-  if (name === "lignumis") assert.equal(out, "peat", "a stone furnace burns peat on Lignumis");
+  if (name === "lignumis") {
+    assert.equal(out, "peat", "a stone furnace burns peat on Lignumis");
+    // Spoiling: what's already spoiling counts, across every precursor, so nothing more is gathered.
+    const spoil = await world.lua(pre +
+      `local rec = storage.engineers[0] local e = rec.entity e.insert{name = "nutrients", count = 2} e.insert{name = "yumako-mash", count = 2} ` +
+      `local a, why = A.obtain(rec, {furnaces = {}}, "spoilage", 3) e.remove_item{name = "nutrients", count = 2} e.remove_item{name = "yumako-mash", count = 2} ` +
+      `rcon.print(tostring(a == nil) .. "|" .. tostring(why))`);
+    assert.equal(spoil, "true|waiting for nutrients to spoil into spoilage", "waits on what's spoiling instead of gathering more");
+    return `stone furnace fuel: ${out}; holding nutrients and yumako-mash, spoilage: ${spoil.split("|")[1]}`;
+  }
   return `stone furnace fuel: ${out}`;
 }
 
@@ -638,7 +684,9 @@ for (const name of names) {
     console.log(`  ${await checkFuel(name, world)}`);
     if (name === "fulgora" || name === "fulgora-ext") console.log(`  ${await checkNoFuel(name, world)}`);
     console.log(`  ${await checkImports(name, world)}`);
+    if (name === "lignumis") console.log(`  ${await checkBurnerPlan(world)}`);
     console.log(`  ${await checkRev(world)}`);
+    console.log(`  ${await checkModded(name, world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     console.log(`  ${await checkLiquids(name, world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
