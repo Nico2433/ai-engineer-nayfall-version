@@ -40,7 +40,17 @@ commands.add_command("aie", {"command-help.aie"}, function(cmd)
   if cmd.player_index then return end
   local ok, request = pcall(helpers.json_to_table, cmd.parameter or "")
   local response = bridge.handle(ok and request or nil)
+  -- A LocalisedString is translated only when printed directly, not inside JSON: an op's `localised`
+  -- (the tips op's texts) goes raw after the JSON line.
+  local localised = response.localised
+  response.localised = nil
   rcon.print(helpers.table_to_json(response))
+  if localised then
+    -- A bad LocalisedString (too deep, too many parameters) errors here, after the JSON line: say so in a
+    -- marker line the app turns into an error (app/src/tips.ts PRINT_FAILED).
+    local printed, err = pcall(rcon.print, localised)
+    if not printed then rcon.print("\x15print failed: " .. tostring(err):gsub("[\r\n]", " ")) end
+  end
 end)
 
 commands.add_command("ai", {"command-help.ai"}, function(cmd)

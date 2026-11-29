@@ -11,6 +11,7 @@ local jobs = require("scripts.jobs")
 local gui = require("scripts.gui")
 local autopilot = require("scripts.autopilot")
 local goals = require("scripts.goals")
+local tips = require("scripts.tips")
 local M = {}
 
 -- The AI is (about to be) in a turn: keep-busy's build order holds off meanwhile (see autopilot.lua).
@@ -354,6 +355,21 @@ ops.world = function(req)
 end
 
 ops.tools = function() return {tools = catalog.list} end
+
+-- The game's tips for the planet of `surface` (default the engineer's). The texts can't go through JSON
+-- (they're only translated when printed directly): control.lua prints `localised` raw after the JSON line,
+-- each tip as title \x1f body, tips separated by \x1e, in the order of `ids`.
+ops.tips = function(req)
+  local owner = owner_of(req.app)
+  if not owner then util.fail("Not paired") end
+  local rec = engineer.get(owner)
+  local surface = named_surface(req.surface) or (rec and rec.entity and rec.entity.valid and rec.entity.surface) or game.surfaces[1]
+  local ids = tips.for_surface(surface)
+  local indent = {}
+  for i, id in ipairs(ids) do indent[i] = tips.get(id).indent or 0 end
+  if #ids == 0 then return {surface = surface.name} end
+  return {surface = surface.name, ids = ids, indent = indent, localised = tips.localised(ids)}
+end
 
 -- Test-only stand-in for the owner typing /ai (see test_spawn).
 ops.test_message = function(req)

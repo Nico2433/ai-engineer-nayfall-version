@@ -1,5 +1,6 @@
 import type { Rcon } from "./rcon";
 import type { ToolDef } from "./tools";
+import { parseTips, type Tip } from "./tips";
 
 export type PollItem = {
   id: number;
@@ -144,6 +145,13 @@ export class Game {
   /** What the world offers (mod/scripts/world.lua): around the engineer, or `position` on `surface` (tests). */
   world(where: { surface?: string; position?: { x: number; y: number } } = {}) {
     return this.call("world", where) as Promise<{ world: Record<string, any>; brief?: string }>;
+  }
+  /**
+   * The game's tips for the planet of `surface` (default the engineer's), in the server's language, as the game
+   * wrote them (rich text and all: `fitTips` in tips.ts cleans and caps them). Not JSON: see `parseTips`.
+   */
+  async tips(surface?: string): Promise<Tip[]> {
+    return parseTips(await this.rcon.command("/aie " + JSON.stringify({ op: "tips", app: this.app, ...(surface ? { surface } : {}) })));
   }
   testMessage(text: string) {
     return this.call("test_message", { text });

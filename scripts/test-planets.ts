@@ -4,6 +4,8 @@
 // broken fixture. PLANET=a,b picks cases (default all, one after another).
 import { strict as assert } from "node:assert";
 import { PLANETS, RADIUS, startPlanet, type PlanetName } from "./planets";
+import type { Game } from "../app/src/game";
+import { cleanText, fitTips, TIP_MAX, TIPS_MAX } from "../app/src/tips";
 
 type Facts = {
   /** Resource entity name -> count, and its resource category. */
@@ -148,6 +150,49 @@ const CHECKS: Record<PlanetName, (f: Facts) => void> = {
   },
 };
 
+// The game's tips each start gets (mod/scripts/tips.lua's rule), from docs/research/planet-starts.md section 2.
+const TIPS: Record<PlanetName, string[]> = {
+  nauvis: [],
+  gleba: ["gleba-briefing", "agriculture", "spoilables", "spoilables-result", "spoilables-research"],
+  "gleba-reborn": ["gleba-briefing", "agriculture", "spoilables", "spoilables-result", "spoilables-research"],
+  lignumis: ["lignumis-briefing", "lignumis-burner-agriculture", "lignumis-noise", "lignumis-steam", "lignumis-escaping"],
+  obsidiax: [],
+  fulgora: ["fulgora-briefing", "lightning-mechanics"],
+  "fulgora-ext": ["fulgora-briefing", "lightning-mechanics"],
+};
+
+async function checkTips(name: PlanetName, game: Game, surface: string) {
+  const tips = await game.tips(surface);
+  const ids = tips.map((t) => t.id);
+  try {
+    assert.deepEqual([...ids].sort(), [...TIPS[name]].sort(), `${name}'s tips`);
+    for (const t of tips) {
+      assert.ok(t.title && t.text, `${t.id} has a title and a text`);
+      assert.ok(!/Unknown key/.test(t.title + t.text), `${t.id} translated`);
+    }
+    const fit = fitTips(tips);
+    for (const t of fit) {
+      assert.ok(!/[[\]]|__|Unknown control/.test(t.title + t.text), `${t.id} has no rich text or placeholders left: ${t.title}: ${t.text}`);
+      assert.ok(t.title.length + t.text.length <= TIP_MAX, `${t.id} within ${TIP_MAX}`);
+    }
+    assert.ok(fit.reduce((n, t) => n + t.title.length + t.text.length, 0) <= TIPS_MAX, `all within ${TIPS_MAX}`);
+    // English: the server's language (a headless one has no other).
+    if (fit.length) assert.match(fit.map((t) => t.text).join(" "), /\b(the|and|to)\b/, "English text");
+    return `${ids.length} tips${fit.length < ids.length ? `, ${fit.length} after caps` : ""}`;
+  } catch (error) {
+    console.error(`${name}: tips found:`, JSON.stringify(tips, null, 1));
+    throw error;
+  }
+}
+
+// What a headless server prints for a tip's __CONTROL__ placeholders, and that cleaning removes them.
+async function checkPlaceholders(lua: (code: string) => Promise<string>) {
+  const raw = await lua('rcon.print({"tips-and-tricks-item-description.clear-cursor"})');
+  console.log(`  headless clear-cursor tip: ${JSON.stringify(raw.slice(0, 120))}`);
+  const clean = cleanText(raw);
+  assert.ok(!/[[\]]|__|Unknown control/.test(clean), `clear-cursor cleaned: ${clean}`);
+}
+
 let failed = 0;
 for (const name of names) {
   const started = Date.now();
@@ -163,8 +208,10 @@ for (const name of names) {
       console.error(`${name}: what the game has:`, JSON.stringify(facts, null, 1));
       throw error;
     }
+    const tipped = await checkTips(name, world.game, world.surface);
+    if (name === "nauvis") await checkPlaceholders(world.lua);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
-    console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
+    console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {
     failed++;
     console.error(`${name}: FAILED`, error);
