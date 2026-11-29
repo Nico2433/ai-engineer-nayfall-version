@@ -74,6 +74,8 @@ export type LocalModel = {
   context: number;
   /** Let the model reason before acting: fewer mistakes, much slower. Some models always reason. */
   think: boolean;
+  /** The server's key, when it asks for one (llama-server's --api-key or LLAMA_API_KEY). Ollama needs none. */
+  apiKey?: string;
   /** Offer the cheat tools (spawn items, run any Lua in the game), used only on the owner's requests. The map setting must allow them too. */
   cheats?: boolean;
 };

@@ -71,12 +71,18 @@ export function writeRcon(ini: string, socket: string, password: string): string
 }
 
 /** The models a local server offers: Ollama's `/api/tags`, else the OpenAI-style `/v1/models` (llama.cpp). Throws when unreachable. */
-export async function localModels(url: string, get: typeof fetch = fetch): Promise<string[]> {
-  const ollama = await get(`${url}/api/tags`);
+export async function localModels(url: string, get: typeof fetch = fetch, apiKey?: string): Promise<string[]> {
+  const headers: Record<string, string> = apiKey ? { authorization: `Bearer ${apiKey}`, "x-api-key": apiKey } : {};
+  const ollama = await get(`${url}/api/tags`, { headers });
   if (ollama.ok) return ((await ollama.json()) as { models?: { name: string }[] }).models?.map((m) => m.name) ?? [];
-  const openai = (await (await get(`${url}/v1/models`)).json()) as { data?: { id: string }[] };
+  const response = await get(`${url}/v1/models`, { headers });
+  if (response.status === 401) throw new KeyNeeded();
+  const openai = (await response.json()) as { data?: { id: string }[] };
   return openai.data?.map((m) => m.id) ?? [];
 }
+
+/** The local server asked for an API key (or rejected the one given). */
+export class KeyNeeded extends Error {}
 
 /** Prints an option's explanation the first time it's asked; after that, its question is enough. */
 const explain = (first: boolean, ...lines: string[]) => {
@@ -152,12 +158,18 @@ async function askLocal(previous: LocalModel | undefined): Promise<LocalModel> {
   );
   console.log("");
   const url = ask(`Model server address [${start.url}]: `, start.url).replace(/\/+$/, "");
+  let apiKey = start.apiKey;
   let installed: string[];
   while (true) {
     try {
-      installed = await localModels(url);
+      installed = await localModels(url, fetch, apiKey);
       break;
-    } catch {
+    } catch (error) {
+      if (error instanceof KeyNeeded) {
+        // llama-server started with --api-key (or LLAMA_API_KEY) wants it on every request.
+        apiKey = ask("The server asks for an API key (llama-server's --api-key or LLAMA_API_KEY). Key: ") || undefined;
+        continue;
+      }
       ask(`Couldn't reach a model server at ${url}. Start Ollama or llama-server, then press Enter to try again.`);
     }
   }
@@ -194,7 +206,7 @@ async function askLocal(previous: LocalModel | undefined): Promise<LocalModel> {
     "(Who else may talk to the engineer is a map setting too: Settings > Mod settings > Map, in game.)",
   );
   const cheats = yesNo("Offer cheats to the model?", start.cheats);
-  return { url, model, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think, cheats };
+  return { url, model, apiKey, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think, cheats };
 }
 
 async function askOpenAI(previous: OpenAIModel | undefined): Promise<OpenAIModel> {

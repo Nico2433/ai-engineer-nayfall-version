@@ -45,7 +45,7 @@ log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit
 const api: MessagesAPI = openai
   ? openAIMessages(openai.url, openai.apiKey)
   : local
-    ? new Anthropic({ apiKey: "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 })
+    ? new Anthropic({ apiKey: local.apiKey || "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 })
     : new Anthropic({ apiKey: config.apiKey, maxRetries: 3 });
 
 /** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
