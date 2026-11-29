@@ -24,22 +24,25 @@ try {
   // (A modded start may not have generated Nauvis's land yet.)
   await lua('game.surfaces["nauvis"].request_to_generate_chunks({0,0},6) game.surfaces["nauvis"].force_generate_chunk_requests() rcon.print(1)');
   const nauvis = (await game.world({ surface: "nauvis" })).world;
-  console.log("nauvis:", JSON.stringify({ resources: Object.keys(nauvis.resources ?? {}), fuels: nauvis.fuels, vanilla: nauvis.vanilla_build_order }));
-  assert.ok(nauvis.resources?.["iron-ore"], "nauvis has iron near the start");
+  console.log("nauvis:", JSON.stringify({ resources: Object.keys(nauvis.dynamic.resources ?? {}), fuels: nauvis.dynamic.fuels, vanilla: nauvis.dynamic.vanilla_build_order }));
+  assert.ok(nauvis.dynamic.resources?.["iron-ore"], "nauvis has iron near the start");
   if (mods.includes("lignumis")) {
     // Lignumis is its own moon: gold, stone and peat, no iron or coal, wood-age machines.
     await lua('game.planets["lignumis"].create_surface() rcon.print(1)');
     await lua('game.surfaces["lignumis"].request_to_generate_chunks({0,0},6) game.surfaces["lignumis"].force_generate_chunk_requests() rcon.print(1)');
     const moon = (await game.world({ surface: "lignumis" })).world;
     console.log("lignumis:", JSON.stringify(moon, null, 1).slice(0, 4000));
-    assert.equal(moon.vanilla_build_order, false, "the vanilla build order doesn't fit Lignumis");
+    assert.equal(moon.dynamic.vanilla_build_order, false, "the vanilla build order doesn't fit Lignumis");
     // The AI is told what's really here (once per conversation), so it doesn't go looking for iron.
-    const brief = (await game.world({ surface: "lignumis" })).brief;
+    const { brief, status } = await game.world({ surface: "lignumis" });
     console.log("brief:", brief);
-    assert.match(brief ?? "", /there is no iron, copper, coal here at all/);
-    assert.equal((await game.world({ surface: "nauvis" })).brief, undefined, "no brief for a vanilla start");
-    assert.ok(!moon.resources?.["iron-ore"], "no iron ore on Lignumis");
-    assert.ok(moon.fuels?.length > 0, "fuels found on Lignumis");
+    console.log("status:", status);
+    assert.match(brief ?? "", /No iron-ore, copper-ore on this planet/);
+    assert.ok(status, "a status for Lignumis");
+    const short = (await game.world({ surface: "nauvis" })).brief ?? "";
+    assert.ok(/standard start/.test(short) && short.length <= 160, `a short brief for a vanilla start: ${short}`);
+    assert.ok(!moon.dynamic.resources?.["iron-ore"] && !moon.static.resources.some((r: { name: string }) => r.name === "iron-ore"), "no iron ore on Lignumis");
+    assert.ok(moon.dynamic.fuels?.length > 0, "fuels found on Lignumis");
     // (Goals on Lignumis, built with its own burner parts: test:lignumis.)
   }
   console.log("Modded test passed.");

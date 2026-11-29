@@ -9,7 +9,7 @@
 -- keep-busy's own (AUTONOMOUS) only while it's on, and pause when it's turned off.
 local util = require("scripts.util")
 local plan = require("scripts.plan")
-local world = require("scripts.world")
+local sources = require("scripts.sources")
 local lines = require("scripts.lines")
 local reach = require("scripts.reach")
 local frame = require("scripts.frame")
@@ -480,8 +480,7 @@ function M.fuel_item(surface, force)
   if prototypes.item.coal and (controls.coal or surface.name == "nauvis") then
     fuel = "coal"
   else
-    local p = world.profile(force, surface, force.get_spawn_position(surface))
-    fuel = p.fuels and p.fuels[1] and p.fuels[1].name or "coal"
+    fuel = sources.start_fuel(surface, force.get_spawn_position(surface)) or "coal"
   end
   storage.fuel_items[surface.name] = fuel
   return fuel

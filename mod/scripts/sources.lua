@@ -139,6 +139,32 @@ function M.hand_near(surface, item, center)
   return M.present(surface, "hand:" .. item, M.hand(item), center)
 end
 
+-- The fuel found around the start (goals.fuel_item, until fuel_for): the best by fuel value, then name, of
+-- what the resource patches within 192 tiles (a square) of `center` give, and wood when there are trees
+-- there. Lignumis: peat. Nil when nothing there burns.
+function M.start_fuel(surface, center)
+  local area = {{center.x - 192, center.y - 192}, {center.x + 192, center.y + 192}}
+  local candidates, names = {}, {}
+  for _, e in ipairs(surface.find_entities_filtered{area = area, type = "resource"}) do
+    if not names[e.name] then
+      names[e.name] = true
+      local props = e.prototype.mineable_properties
+      for _, p in ipairs(props and props.products or NONE) do candidates[p.name] = true end
+    end
+  end
+  if surface.count_entities_filtered{area = area, type = "tree", limit = 1} > 0 then candidates.wood = true end
+  local best, best_value
+  local list = {}
+  for item in pairs(candidates) do list[#list + 1] = item end
+  table.sort(list)
+  for _, item in ipairs(list) do
+    local proto = prototypes.item[item]
+    local value = proto and proto.fuel_value or 0
+    if value > 0 and (not best_value or value > best_value) then best, best_value = item, value end
+  end
+  return best
+end
+
 -- What one product entry gives on average.
 function M.amount(product)
   return (product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2) * (product.probability or 1)

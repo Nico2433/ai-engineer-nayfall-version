@@ -142,9 +142,12 @@ export class Game {
   async tools(): Promise<ToolDef[]> {
     return ((await this.call("tools")).tools as ToolDef[]) || [];
   }
-  /** What the world offers (mod/scripts/world.lua): around the engineer, or `position` on `surface` (tests). */
+  /**
+   * What the world offers (mod/scripts/world.lua): around the engineer's home, or `position` on `surface` (tests).
+   * `world.static`/`world.dynamic` are the profile's fields; `brief` the static facts as text, `status` the dynamic ones.
+   */
   world(where: { surface?: string; position?: { x: number; y: number } } = {}) {
-    return this.call("world", where) as Promise<{ world: Record<string, any>; brief?: string }>;
+    return this.call("world", where) as Promise<{ world: Record<string, any>; brief?: string; status?: string }>;
   }
   /**
    * The game's tips for the planet of `surface` (default the engineer's), in the server's language, as the game

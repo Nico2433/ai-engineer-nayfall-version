@@ -202,9 +202,9 @@ async function checkCategories(world: Awaited<ReturnType<typeof startPlanet>>) {
   const where = { surface: world.surface, position: { x: 0, y: 0 } };
   const cats = await world.lua(`rcon.print(table.concat(prototypes.recipe["${MULTI}"].categories, ",") .. "|" .. table.concat(prototypes.recipe["${HAND}"].categories, ","))`);
   assert.equal(cats, "hand-crafting,advanced-crafting,organic|organic,crafting", `${MULTI}'s and ${HAND}'s categories`);
-  const before = (await world.game.world(where)).world.hand_craftable as number;
+  const before = (await world.game.world(where)).world.dynamic.hand_craftable as number;
   await world.lua(`game.forces.player.recipes["${HAND}"].enabled = true`);
-  const after = (await world.game.world(where)).world.hand_craftable as number;
+  const after = (await world.game.world(where)).world.dynamic.hand_craftable as number;
   assert.equal(after, before + 1, `${HAND} hand-craftable once enabled (world op: ${before} -> ${after})`);
   const got = await world.lua(
     `__ai-engineer__ local m = {} for k, v in pairs(package.loaded) do if k:find("scripts.goals") then m.goals = v elseif k:find("scripts.plan") then m.plan = v end end ` +
@@ -312,6 +312,140 @@ async function checkUranium(world: Awaited<ReturnType<typeof startPlanet>>) {
   return "uranium ore: present, electric drill makeable, no sulfuric acid -> not makeable";
 }
 
+// The world op (mod/scripts/world.lua) against the facts read above: tile fluids, nature, spoils, fuels, imports,
+// research by doing; brief and status within their budgets and the same when asked twice; the brief (static, map
+// generation only) the same after mining near home and with home moved. Prints both, and the profile's time.
+const BRIEF_MAX = 900;
+const STATUS_MAX = 600;
+// (An empty Lua list comes back as {}.)
+const arr = <T,>(x: unknown) => (Array.isArray(x) ? x : []) as T[];
+type Fluids = { fluid: string; tiles: Record<string, number>; n: number }[];
+async function checkWorld(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>, f: Facts) {
+  const a = await world.game.world();
+  const b = await world.game.world();
+  const p = a.world;
+  const c = p.center as { x: number; y: number };
+  const time = await world.lua(
+    `__ai-engineer__ local W for k, v in pairs(package.loaded) do if k:find("scripts.world") then W = v end end ` +
+      `local f, s = game.forces.player, game.surfaces["${world.surface}"] local c = {x = ${c.x}, y = ${c.y}} ` +
+      `local pr = helpers.create_profiler() local q = W.profile(f, s, c) W.brief(q) W.status(q) pr.stop() rcon.print({"", pr})`,
+  );
+  const st = p.static, dy = p.dynamic;
+  // The static tiles' fluids, from the prototypes.
+  const staticTiles = arr<{ fluid: string; tiles: string[] }>(st.fluids).flatMap((x) => arr<string>(x.tiles).map((t) => [t, x.fluid]));
+  const tileFluid = JSON.parse(await world.lua(
+    `local o = {} for _, t in ipairs(helpers.json_to_table('${JSON.stringify(staticTiles.map(([t]) => t))}') or {}) do local p = prototypes.tile[t] o[t] = p and p.fluid and p.fluid.name or "none" end rcon.print(helpers.table_to_json(o))`,
+  ) || "{}") as Record<string, string>;
+  // Mine (remove) one nature entity near home, then ask again, and with home 200 tiles away.
+  const mined = await world.lua(
+    `local s = game.surfaces["${world.surface}"] local e = s.find_entities_filtered{position = {${c.x}, ${c.y}}, radius = 256, type = {"tree", "simple-entity", "plant", "fish"}, limit = 1}[1] ` +
+      `if e then local n = e.name e.destroy() rcon.print(n) else rcon.print("none") end`,
+  );
+  const afterMining = await world.game.world();
+  const moved = await world.game.world({ surface: world.surface, position: { x: c.x + 200, y: c.y + 200 } });
+  try {
+    assert.equal(a.brief, b.brief, "the same brief when asked twice");
+    assert.equal(a.status, b.status, "the same status when asked twice");
+    assert.equal(afterMining.brief, a.brief, `the same brief after mining ${mined} near home`);
+    assert.equal(moved.brief, a.brief, "the same brief with home moved");
+    assert.ok(a.brief && a.brief.length <= BRIEF_MAX, `brief within ${BRIEF_MAX} (${a.brief?.length})`);
+    assert.ok(a.status && a.status.length <= STATUS_MAX, `status within ${STATUS_MAX} (${a.status?.length})`);
+    assert.equal(p.planet, PLANETS[name].planet, "the engineer's planet");
+    for (const [t, fl] of staticTiles) assert.equal(tileFluid[t!], fl, `static: ${t} gives ${fl}`);
+    // Near home: each tile's fluid as the game has it; the facts (a wider square) count at least as many.
+    for (const fl of arr<Fluids[number]>(dy.fluids))
+      for (const [t, n] of Object.entries(fl.tiles)) {
+        assert.equal(f.tiles[t]?.fluid, fl.fluid, `${t} gives ${fl.fluid}`);
+        assert.ok(n > 0 && n <= f.tiles[t]!.n, `${t}: ${n} tiles (facts ${f.tiles[t]!.n})`);
+      }
+    const staticFluids = new Set(arr<{ fluid: string }>(st.fluids).map((x) => x.fluid));
+    const nearFluids = new Set(arr<{ fluid: string }>(dy.fluids).map((x) => x.fluid));
+    const tilesOf = (fluid: string) => arr<Fluids[number]>(dy.fluids).find((x) => x.fluid === fluid)?.tiles ?? {};
+    // Nature near home: each kind is near spawn in the facts and gives what the game says; the static kinds too, where present.
+    for (const k of arr<{ name: string; n: number; gives: string[] }>(dy.nature)) {
+      assert.ok(f.nature[k.name], `${k.name} near spawn`);
+      assert.ok(has(f.nature[k.name]!.products, ...k.gives), `${k.name} gives ${k.gives} (facts ${f.nature[k.name]!.products})`);
+    }
+    for (const k of arr<{ name: string; gives: string[] }>(st.nature))
+      if (f.nature[k.name]) assert.ok(has(f.nature[k.name]!.products, ...k.gives), `static: ${k.name} gives ${k.gives}`);
+    assert.ok(arr(dy.nature).length <= 8, "nature: 8 kinds at most");
+    const spoil = (item: string) => arr<{ item: string; to: string; ticks: number }>(st.spoils).find((x) => x.item === item);
+    const fuels = arr<{ name: string; mj: number; categories: string[] }>(dy.fuels);
+    const wood = fuels.find((x) => x.name === "wood");
+    // (Lignumis gives wood its own fuel category, "wood".)
+    if (wood) assert.ok(wood.mj === 2 && wood.categories.length > 0, `wood: 2 MJ, with its fuel categories (${JSON.stringify(wood)})`);
+    const sorted = [...fuels].sort((x, y) => y.mj - x.mj || (x.name < y.name ? -1 : 1));
+    assert.deepEqual(fuels.map((x) => x.name), sorted.map((x) => x.name), "fuels by MJ, then name");
+    const imports = arr<{ item: string; from: string[] }>(dy.imports);
+    const imported = (item: string) => imports.some((x) => x.item === item);
+    const research = arr<string>(dy.research_by_doing);
+    assert.ok(imports.length <= 5 && arr(dy.makeable.materials).length <= 12 && research.length <= 5, "imports 5, materials 12, research 5 at most");
+    if (imports.length) assert.ok(a.status!.startsWith("Imports: "), "imports first in the status");
+    switch (name) {
+      case "nauvis":
+        assert.ok(staticFluids.has("water") && nearFluids.has("water"), "water");
+        assert.ok(a.brief!.length <= 160, `a short brief on Nauvis (${a.brief!.length})`);
+        assert.ok(wood, "wood among the fuels");
+        assert.deepEqual(imports, [], "nothing to import on Nauvis");
+        break;
+      case "gleba":
+        assert.deepEqual([spoil("iron-bacteria")?.to, spoil("iron-bacteria")?.ticks], ["iron-ore", 3600], "iron bacteria -> iron ore in 1 min");
+        assert.ok(!research.some((r) => /crude-oil/.test(r)), `no crude-oil research on Gleba (${research})`);
+        assert.ok(!imported("iron-plate"), "Gleba doesn't import iron plates");
+        break;
+      case "gleba-reborn": {
+        assert.equal(spoil("iron-bacteria")?.to, "spoilage", "iron bacteria -> spoilage");
+        const ore = arr<{ to: string }>(st.spoils).filter((x) => /-ore$/.test(x.to));
+        assert.deepEqual(ore, [], "nothing spoils into ore");
+        break;
+      }
+      case "lignumis":
+        assert.ok(!arr(dy.makeable.assemblers).includes("burner-lamp"), "a burner lamp isn't an assembler");
+        assert.ok(wood, "wood among the fuels");
+        if (imported("iron-plate")) {
+          assert.ok(imports.some((x) => x.item === "iron-plate" && arr(x.from).includes("nauvis")), `iron-plate from nauvis (${JSON.stringify(imports)})`);
+          assert.match(a.status!, /iron-plate: not here \(on [^)]*nauvis[^)]*\): ask your owner to bring some/);
+        } else {
+          // (Not forced: the horizon decides. Say why, for the owner.)
+          console.log(`  NOTE: Lignumis imports no iron-plate. Packs needed: ${JSON.stringify(dy.science_packs_needed)}; ` +
+            `makeable: ${JSON.stringify(dy.makeable)}; imports: ${JSON.stringify(imports)}; research: ${JSON.stringify(research)}`);
+        }
+        break;
+      case "obsidiax":
+        assert.ok(staticFluids.has("lava") && nearFluids.has("lava"), "lava");
+        assert.ok(!research.some((r) => /plate/.test(r) && !/needs import/.test(r)), `no plate triggers unless needing an import (${research})`);
+        assert.ok(!imported("iron-plate"), "Obsidiax doesn't import iron plates");
+        assert.ok(!a.brief!.includes("coal on this planet"), "no false absence on Obsidiax (its wood-rock-tree gives coal)");
+        assert.match(a.brief!, /Natural sources here are placed by script; see the status for what is near\./);
+        break;
+      case "fulgora":
+        assert.ok(staticFluids.has("heavy-oil") && !staticFluids.has("water") && nearFluids.has("heavy-oil"), "heavy oil, no water");
+        assert.ok(!imported("wood"), "Fulgora doesn't import wood");
+        break;
+      case "fulgora-ext": {
+        assert.ok(tilesOf("fulgora-sludge")["oil-ocean-deep"], "sludge on oil-ocean-deep");
+        assert.ok(tilesOf("fulgora-chemical-muck")["oil-ocean-shallow"], "muck on oil-ocean-shallow");
+        const oily = Object.keys(tilesOf("heavy-oil"));
+        assert.ok(oily.length > 0 && oily.every((t) => /-2$/.test(t)), `heavy oil only on -2 tiles (${oily})`);
+        assert.ok(!imported("wood"), "Fulgora doesn't import wood");
+        break;
+      }
+    }
+    if (name !== "fulgora" && name !== "fulgora-ext") assert.ok(fuels.length > 0, "fuels found");
+  } catch (error) {
+    console.error(`${name}: world op:`, JSON.stringify(a, null, 1));
+    console.error(`${name}: after mining ${mined}:`, afterMining.brief, "\nhome moved:", moved.brief);
+    throw error;
+  }
+  console.log(`  brief (${a.brief!.length}): ${a.brief}`);
+  console.log(`  status (${a.status!.length}): ${a.status}`);
+  return { brief: a.brief!, text: `world op: ${time.replace("Duration: ", "")}; brief unchanged after mining ${mined} and with home moved` };
+}
+
+// The brief of a case started twice (a new server each time) must be the same: it's from map generation only.
+const AGAIN: PlanetName = "gleba";
+const briefs: Partial<Record<PlanetName, string>> = {};
+
 let failed = 0;
 for (const name of names) {
   const started = Date.now();
@@ -331,6 +465,9 @@ for (const name of names) {
     if (name === "nauvis") await checkPlaceholders(world.lua);
     if (name === "gleba-reborn") console.log(`  ${await checkCategories(world)}`);
     console.log(`  ${await checkMakeable(name, world)}`);
+    const w = await checkWorld(name, world, facts);
+    briefs[name] = w.brief;
+    console.log(`  ${w.text}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
@@ -341,5 +478,19 @@ for (const name of names) {
     await world?.server.stop();
   }
 }
-console.log(failed ? `${failed} of ${names.length} planet cases failed.` : `All ${names.length} planet cases passed.`);
+if (briefs[AGAIN] !== undefined) {
+  let world;
+  try {
+    world = await startPlanet(AGAIN, { port: 34500 });
+    const again = (await world.game.world()).brief;
+    assert.equal(again, briefs[AGAIN], `${AGAIN}: the same brief on a second new server`);
+    console.log(`${AGAIN} again: the same brief on a second new server`);
+  } catch (error) {
+    failed++;
+    console.error(`${AGAIN} again: FAILED`, error);
+  } finally {
+    await world?.server.stop();
+  }
+}
+console.log(failed ? `${failed} planet checks failed.` : `All ${names.length} planet cases passed.`);
 if (failed) process.exitCode = 1;

@@ -80,7 +80,9 @@ function M.player_says(player, text)
     -- What this world offers (any mods), from where the engineer is (or the player, without one yet).
     local rec = engineer.get(player.index)
     local at = rec and rec.entity and rec.entity.valid and rec.entity or player
-    local summary = world.summary(world.profile(player.force, at.surface, at.position))
+    -- (Around the engineer's home, as the world op: the autopilot's search center.)
+    local center = rec and rec.entity == at and autopilot.search_center(rec) or at.position
+    local summary = world.summary(world.profile(player.force, at.surface, center))
     if rec or M.owns_app(player.index) then gui.log(player, "AI Engineer", summary) else player.print(summary) end
     return nil
   end
@@ -343,15 +345,17 @@ ops.test_spawn = function(req)
 end
 
 -- The whole tool catalog (schemas and job/cheat flags), built once when the mod loads, so it's the same every call.
--- The world profile (world.lua) around the app's engineer, or for tests around `position` on `surface`.
+-- The world profile (world.lua) of the surface the app's engineer is on, around its home (else the
+-- engineer, else the spawn), or for tests around `position` on `surface`: the profile, `brief` (static
+-- facts) and `status` (dynamic facts).
 ops.world = function(req)
   local owner = owner_of(req.app)
   local rec = owner and engineer.get(owner)
   local surface = named_surface(req.surface) or (rec and rec.entity.surface) or game.surfaces[1]
   local force = rec and rec.entity.force or game.forces.player
-  local center = req.position or (rec and rec.entity.surface == surface and rec.entity.position) or force.get_spawn_position(surface)
+  local center = req.position or (rec and rec.entity.surface == surface and autopilot.search_center(rec)) or force.get_spawn_position(surface)
   local p = world.profile(force, surface, center)
-  return {world = p, brief = world.brief(p)}
+  return {world = p, brief = world.brief(p), status = world.status(p)}
 end
 
 ops.tools = function() return {tools = catalog.list} end
