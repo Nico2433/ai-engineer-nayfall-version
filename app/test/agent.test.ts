@@ -519,6 +519,35 @@ test("a local model saying 'Following you.' is nudged, and a bare tool name as t
   }
 });
 
+test("after a goal starts (ACTIVE), a local model's 'I'll' reply ends the turn; status or BLOCKED still nudges", async () => {
+  const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
+  const run = async (goal: Record<string, unknown>, status: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "aie-agent-"));
+    const api = new FakeAPI([
+      { stop_reason: "tool_use", content: [call("g", "goal", goal)] },
+      { stop_reason: "end_turn", content: [text("The automation is already active. I'll keep an eye on it.")] },
+      { stop_reason: "end_turn", content: [text("I'll wait for it.")] },
+    ]);
+    const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
+    try {
+      const hooks: AgentHooks = {
+        say: () => {},
+        tool: async () => ({ ok: true, result: { id: "g1", item: "iron-gear-wheel", status } }),
+        takeMessages: () => [],
+      };
+      await agent.run("[Your owner says] automate gears", hooks, new AbortController().signal);
+      return agent.history.filter((m) => m.role === "user" && JSON.stringify(m.content).includes("[App]")).length;
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  };
+  expect(await run({ action: "add", item: "iron-gear-wheel" }, "ACTIVE")).toBe(0);
+  expect(await run({ item: "iron-gear-wheel" }, "ACTIVE")).toBe(0);
+  expect(await run({ action: "resume", id: "g1" }, "ACTIVE")).toBe(0);
+  expect(await run({ action: "status", id: "g1" }, "ACTIVE")).toBe(1);
+  expect(await run({ action: "add", item: "iron-gear-wheel" }, "BLOCKED")).toBe(1);
+});
+
 test("a local model claiming it filled a chest without calling insert is told to insert", async () => {
   const dir = mkdtempSync(join(tmpdir(), "aie-agent-"));
   const api = new FakeAPI([

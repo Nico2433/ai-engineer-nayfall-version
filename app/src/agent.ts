@@ -207,6 +207,13 @@ const announcesAction = (text: string, catalog: Catalog) =>
   /^\W*(coming|following|heading|walking|on my way|omw)\b/i.test(text.trim()) ||
   catalog.tools.some((t) => text.trim().replace(/[`.!]/g, "") === t.name);
 
+/** A goal call that adds or resumes a goal (the game's default action is add with an item, status without). */
+const startsGoal = (input: unknown) => {
+  const { action, item } = (input ?? {}) as { action?: unknown; item?: unknown };
+  const resolved = action ?? (item ? "add" : "status");
+  return resolved === "add" || resolved === "resume";
+};
+
 /** Sent to a local model that said it put items into a building but never called insert. */
 export const INSERT_NUDGE =
   "[App] You said you put items into a building or chest, but you never called insert, so nothing went in. Call insert now; with a count it mines whatever wood, stone, coal or ore is missing first.";
@@ -495,7 +502,7 @@ export class Agent {
     // Whether the owner got anything this turn: a give job finished (alone or as a steps job's step) or was started.
     let gave = /"given":/.test(input);
     let inserted = /"inserted":/.test(input);
-    // Something will wake the AI later (a reminder or crafting), so "I'll wait for it" is fine.
+    // Something will wake the AI later (a reminder, crafting or an active goal), so "I'll wait for it" is fine.
     let waking = false;
     // A request that so far got only words.
     let unanswered = asksForAction(input);
@@ -632,6 +639,9 @@ export class Agent {
         if (inserts && !result.is_error) inserted = true;
         if (typeof result.content === "string") given = lastGive(result.content) ?? given;
         if ((block.name === "remind_me" || block.name === "craft") && !result.is_error) waking = true;
+        // A goal that was started or resumed runs on its own and reports with goal_done or goal_blocked: a
+        // local model nudged after one said "the automation is already active" three times in one turn.
+        if (block.name === "goal" && !result.is_error && startsGoal(block.input) && /"status":"ACTIVE"/.test(String(result.content))) waking = true;
         results.push(result);
       }
       const news = hooks.takeMessages();
