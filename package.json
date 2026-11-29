@@ -23,6 +23,7 @@
     "test:modded": "bun scripts/test-modded.ts",
     "test:corpse": "bun scripts/test-corpse.ts",
     "test:tasks": "bun scripts/test-tasks.ts",
+    "test:lignumis": "bun scripts/test-lignumis.ts",
     "check": "bun run typecheck && bun run test",
     "build": "bun build app/src/main.ts --compile --outfile dist/ai-engineer",
     "build:all": "bun scripts/package-app.ts",

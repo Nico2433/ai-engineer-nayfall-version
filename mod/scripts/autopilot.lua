@@ -217,6 +217,8 @@ local function survey(rec)
       if recipe and recipe.name == PACK then w.packs[#w.packs + 1] = entity end
     elseif entity.type == "inserter" then
       w.inserters[#w.inserters + 1] = entity
+      -- A burner inserter (a burner goal's cells) is refueled like the furnaces it feeds.
+      if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
     elseif entity.type == "furnace" and goals.cell_recipe(rec, entity) then
       -- A goal's furnace (steel, bricks): fueled here, fed and emptied by its goal, never given a drill.
       if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
@@ -424,7 +426,9 @@ local function fill_to(b) return b.type == "boiler" and BOILER_FILL or FILL end
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
 local function maintenance(rec, w, refuel_only)
   local e = rec.entity
-  local coal = e.get_item_count("coal")
+  -- This world's fuel: coal where the map makes it, else its own (Lignumis: peat).
+  local fuel_item = goals.fuel_item(e.surface, e.force)
+  local coal = e.get_item_count(fuel_item)
   local todo = {}
   local urgent = false
   for _, b in ipairs(w.burners) do
@@ -443,7 +447,7 @@ local function maintenance(rec, w, refuel_only)
   if urgent then
     local spare = coal
     for _, drill in ipairs(dead) do
-      if spare > 0 then todo[#todo + 1] = insert(drill, "coal", 1); spare = spare - 1 end
+      if spare > 0 then todo[#todo + 1] = insert(drill, fuel_item, 1); spare = spare - 1 end
     end
     local low = {}
     for _, b in ipairs(w.burners) do
@@ -458,12 +462,13 @@ local function maintenance(rec, w, refuel_only)
     end)
     for _, l in ipairs(low) do
       local n = math.min(l.fill - l.fuel, spare)
-      if n > 0 then todo[#todo + 1] = insert(l.entity, "coal", n); spare = spare - n end
+      if n > 0 then todo[#todo + 1] = insert(l.entity, fuel_item, n); spare = spare - n end
     end
     if #todo == 0 then
       local need = 0
       for _, l in ipairs(low) do need = need + l.fill - l.fuel end
-      local action = get_coal(rec, w, math.max(need, COAL_RESERVE))
+      local action = fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE))
+        or mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel")
       if action then return action end
     end
   end

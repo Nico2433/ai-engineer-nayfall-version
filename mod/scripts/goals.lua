@@ -9,6 +9,7 @@
 -- keep-busy's own (AUTONOMOUS) only while it's on, and pause when it's turned off.
 local util = require("scripts.util")
 local plan = require("scripts.plan")
+local world = require("scripts.world")
 local frame = require("scripts.frame")
 local M = {}
 
@@ -427,8 +428,72 @@ local function electric(machine)
   return proto.electric_energy_source_prototype ~= nil
 end
 
--- Whether any of the goal's machines needs an electric network (burner furnaces and assemblers don't).
+-- Whether an item's recipe is enabled now, or one that the force has yet to research makes it.
+local function obtainable(force, item)
+  local r = force.recipes[item]
+  if r and r.enabled then return true end
+  return false
+end
+
+-- The parts each cell of a goal is built from. Goals with an electric machine use the vanilla ones (an
+-- electric inserter, a small pole, a wooden chest, long-handed inserters over a parts belt). Goals whose
+-- machines all burn fuel use what this world has: its burner inserter, any chest, no pole, so they work
+-- where electricity is out of reach (Lignumis: bricks from stone furnaces, burner inserters, wooden chests).
+local VANILLA_KIT = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest", long = "long-handed-inserter"}
+M.VANILLA_KIT = VANILLA_KIT
+function M.cell_kit(force, electric_machines)
+  if electric_machines then return VANILLA_KIT end
+  local inserter, long, chest
+  for name, item in pairs(prototypes.item) do
+    local e = item.place_result
+    if e and not item.hidden and obtainable(force, name) then
+      if e.type == "inserter" and e.burner_prototype then
+        local reach = e.inserter_pickup_position
+        local far = reach and math.max(math.abs(reach.x or reach[1] or 0), math.abs(reach.y or reach[2] or 0)) > 1.5
+        -- (The vanilla names first, then by name: the same choice every time.)
+        if far then
+          if not long or name < long then long = name end
+        elseif not inserter or name == "burner-inserter" or (inserter ~= "burner-inserter" and name < inserter) then
+          inserter = name
+        end
+      elseif e.type == "container" and (not chest or name == "wooden-chest" or (chest ~= "wooden-chest" and name < chest)) then
+        chest = name
+      end
+    end
+  end
+  if not (inserter and chest) then return VANILLA_KIT end
+  return {inserter = inserter, chest = chest, long = long}
+end
+
+-- The parts a kit puts in every cell, to plan their research and crafting.
+local function kit_items(kit)
+  local out = {kit.inserter, kit.chest}
+  if kit.pole then out[#out + 1] = kit.pole end
+  return out
+end
+
+-- The fuel the engineer carries to burner machines on `surface`: coal where the map makes it, else the
+-- richest fuel found around the start (Lignumis: peat). Worked out once per surface.
+function M.fuel_item(surface, force)
+  storage.fuel_items = storage.fuel_items or {}
+  local cached = storage.fuel_items[surface.name]
+  if cached then return cached end
+  local controls = surface.map_gen_settings.autoplace_controls or {}
+  local fuel = "coal"
+  if prototypes.item.coal and (controls.coal or surface.name == "nauvis") then
+    fuel = "coal"
+  else
+    local p = world.profile(force, surface, force.get_spawn_position(surface))
+    fuel = p.fuels and p.fuels[1] and p.fuels[1].name or "coal"
+  end
+  storage.fuel_items[surface.name] = fuel
+  return fuel
+end
+
+-- Whether any of the goal's machines needs an electric network (burner furnaces and assemblers don't), or,
+-- for goals planned with a kit, whether its cells have poles.
 function M.needs_power(goal)
+  if goal.kit then return goal.kit.pole ~= nil end
   for _, t in ipairs(goal.tasks or {}) do
     if t.kind == "BUILD" and electric(t.machine) then return true end
   end
@@ -449,6 +514,7 @@ local function tasks_for(goal, p)
   for _, tech in ipairs(p.research) do research[#research + 1] = add({kind = "RESEARCH", target = tech}).id end
   local powered = false
   for _, e in ipairs(p.recipes) do if electric(e.machine) then powered = true end end
+  if goal.kit then powered = goal.kit.pole ~= nil end
   if powered then add({kind = "POWER", target = "electric network"}) end
   for _, r in ipairs(p.raw) do
     add({kind = "SUPPLY", target = r.item, rate = round(r.rate), supplied = r.supplied, text = r.supplied and "from the base" or (r.source and r.source.text)})
@@ -486,9 +552,12 @@ function M.add(rec, item, rate, origin, recipe)
     for _, name in ipairs(g.producers(item)) do if name == recipe then ok = true end end
     if not ok then util.fail("No recipe " .. recipe .. " makes " .. item .. "; the recipes for it are: " .. table.concat(g.producers(item), ", ")) end
   end
-  local parts = {}
-  for _, part in ipairs(M.CELL_PARTS) do parts[#parts + 1] = part end
-  local p = M.resolve(g, item, rate, {recipe = recipe, supplied = M.SUPPLIED, parts = parts})
+  -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
+  local p = M.resolve(g, item, rate, {recipe = recipe, supplied = M.SUPPLIED})
+  local electric_machines = false
+  for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
+  local kit = M.cell_kit(e.force, electric_machines)
+  local parts = kit_items(kit)
   for _, entry in ipairs(p.recipes) do
     if entry.machine then
       local machine_item = g.machine(entry.category).item
@@ -498,7 +567,7 @@ function M.add(rec, item, rate, origin, recipe)
   p = M.resolve(g, item, rate, {recipe = recipe, supplied = M.SUPPLIED, parts = parts})
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
     root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = p.trace,
-    alternatives = p.alternatives, made = 0, units = {}, samples = {}}
+    alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit}
   book.next = book.next + 1
   local tasks, more = tasks_for(goal, p)
   goal.tasks = tasks
@@ -519,7 +588,7 @@ function M.add(rec, item, rate, origin, recipe)
   if tech then
     local alone = M.resolve(g, item, rate, {recipe = recipe, supplied = M.SUPPLIED})
     local why = space_tech(alone.research) and ("its research path (" .. #p.research .. " technologies) goes through " .. tech)
-      or ("the parts every production cell uses (" .. table.concat(M.CELL_PARTS, ", ") .. ") need research through " .. tech ..
+      or ("the parts every production cell uses (" .. table.concat(kit_items(kit), ", ") .. ") need research through " .. tech ..
         ", though " .. item .. " itself doesn't (cells built from this world's own parts aren't done yet)")
     blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, text = why .. ", which means travelling to " ..
       tostring(place) .. " first; that's beyond what the engineer can do by itself"}

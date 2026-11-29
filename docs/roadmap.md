@@ -23,6 +23,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Extermination mode: targets by pollution/base, war loadout (grid energy budget), turret creep, spidertron | planned | Needs the task queue |
 | Recipe index cache, after measuring a big modpack | planned | [performance.md](performance.md) |
 | Faster tests: SPEED 30 for the other test scripts once each passes at it | planned | autopilot: x24 real |
+| Cell parts and fuel from the world's own tech (burner goals) | done | Bricks automated on Lignumis (`test:lignumis`) |
 | Generic bootstrap for non-vanilla starts | planned | On Lignumis a stone-brick goal sits idle: its first step is trigger research (craft 10 lumber) the goal executor doesn't do outside vanilla, and bricks need 12 technologies there |
 | Shorter goal tool results (the full task list and plan repeat each other) | done | |
 | World brief for the AI on modded starts | done | `world.brief`, first turn and after a new chat |

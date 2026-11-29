@@ -15,6 +15,9 @@ local frame = require("scripts.frame")
 local M = {}
 
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"
+-- The parts of a goal's column (goals.cell_kit): its own when it has a kit (burner goals use this world's
+-- burner inserter and no poles), else the vanilla ones above.
+local function kit(b) return (b and b.kit) or goals.VANILLA_KIT end
 local CELL_STEP = 4 -- tiles between cells in a column
 -- An assembler is topped up to FEED crafts' worth of each ingredient once it's below LOW crafts' worth.
 local FEED_CRAFTS, LOW_CRAFTS = 30, 10
@@ -234,11 +237,12 @@ local function parts_places(b)
   local top, bottom = span.top, span.bottom
   if not span.along then top, bottom = top - first.y, bottom - first.y end
   for t = top, bottom do out[#out + 1] = {"transport-belt", {position = off(b, first, 3, t), direction = frame.dir(b.m, 2)}} end
+  local inserter = kit(b).inserter
   for _, i in ipairs(p.producers) do
-    out[#out + 1] = {INSERTER, {position = off(b, b.cells[i], 2, 1), direction = toward(b, 1, 0)}}
+    out[#out + 1] = {inserter, {position = off(b, b.cells[i], 2, 1), direction = toward(b, 1, 0)}}
   end
   for _, j in ipairs(p.consumers) do
-    out[#out + 1] = {INSERTER, {position = off(b, b.cells[j], 2, -1), direction = toward(b, -1, 0)}}
+    out[#out + 1] = {inserter, {position = off(b, b.cells[j], 2, -1), direction = toward(b, -1, 0)}}
   end
   return out
 end
@@ -465,9 +469,26 @@ end
 
 -- Where a goal's column goes: on the main bus when there is one, else as near home as possible with its
 -- first pole in wire reach of a powered pole, else further out with a line of poles to it.
-local function find_column(rec, s, recipes, product, machines, h)
+local function find_column(rec, s, recipes, product, machines, h, cells_kit)
   local e = rec.entity
   local n = #recipes
+  -- Burner cells (no poles) need no network: as near home as a clear area allows.
+  if cells_kit and not cells_kit.pole then
+    local home = s.home or e.position
+    local avoid = keep_out(rec, s, h)
+    local hx, hy = math.floor(home.x), math.floor(home.y)
+    for _, d in ipairs(h.offsets()) do
+      if d[1] % 2 == 0 and d[2] % 2 == 0 then
+        local c = column({x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}, recipes, product, machines)
+        if clear(e, c.area, avoid) then
+          settle(c, false, cells_kit.long ~= nil)
+          c.line = {}
+          return c
+        end
+      end
+    end
+    return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near home"
+  end
   local c = on_bus(rec, s, recipes, product, machines, h)
   if c then return c end
   local home = s.home or e.position
@@ -513,11 +534,16 @@ end
 -- Everything in a goal's column ({item, {position, direction, recipe}}), in the order it goes up.
 local function block_places(b, list)
   local places = {}
-  for _, p in ipairs(b.line or {}) do places[#places + 1] = {POLE, {position = p}} end
+  local K = kit(b)
+  if K.pole then
+    for _, p in ipairs(b.line or {}) do places[#places + 1] = {K.pole, {position = p}} end
+  end
   for _, pl in ipairs(b.bus and b.bus.places or {}) do places[#places + 1] = pl end
-  for _, p in ipairs(b.west or {}) do places[#places + 1] = {POLE, {position = p}} end
+  if K.pole then
+    for _, p in ipairs(b.west or {}) do places[#places + 1] = {K.pole, {position = p}} end
+  end
   for i, recipe in ipairs(b.recipes) do
-    places[#places + 1] = {POLE, {position = b.poles[i]}}
+    if K.pole then places[#places + 1] = {K.pole, {position = b.poles[i]}} end
     -- The machine each task was planned with (the best unlocked assembler or furnace). A furnace takes no
     -- recipe: it smelts whatever it's fed.
     local machine = b.machines and b.machines[i] or (list[i] and list[i].machine)
@@ -529,12 +555,12 @@ local function block_places(b, list)
   end
   -- Inserters into machines only once the machines (with their recipes) are there: one placed before would
   -- pick up whatever passes and hold it, waiting for a machine that doesn't take it.
-  for _, f in ipairs(b.feeds or {}) do places[#places + 1] = {INSERTER, f} end
+  for _, f in ipairs(b.feeds or {}) do places[#places + 1] = {K.inserter, f} end
   for _, out in ipairs(b.outputs) do
-    places[#places + 1] = {out.long and LONG or INSERTER, {position = out.inserter, direction = toward(b, 1, 0)}}
-    if out.chest then places[#places + 1] = {CHEST, {position = out.chest}} end
+    places[#places + 1] = {out.long and (K.long or LONG) or K.inserter, {position = out.inserter, direction = toward(b, 1, 0)}}
+    if out.chest then places[#places + 1] = {K.chest, {position = out.chest}} end
   end
-  for _, link in ipairs(links(b)) do places[#places + 1] = {INSERTER, link} end
+  for _, link in ipairs(links(b)) do places[#places + 1] = {K.inserter, link} end
   for _, pl in ipairs(parts_places(b)) do places[#places + 1] = pl end
   return places
 end
@@ -555,8 +581,9 @@ local function build(rec, w, goal, h)
       product = {}
       for _, r in ipairs(goal.products) do product[r] = true end
     end
-    local c, why = find_column(rec, s, rs, product, ms, h)
+    local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
     if not c then return nil, why, true end
+    c.kit = goal.kit
     goal.block = c
     if c.science then
       s.science_lanes = s.science_lanes or {}
@@ -642,7 +669,7 @@ local function build(rec, w, goal, h)
     b.placed = true
     -- The mall keeps only a couple of stacks of each thing: its machines stop there instead of using up plates.
     for _, out in ipairs(goal.products and b.outputs or {}) do
-      local chest = out.chest and present(e.surface, CHEST, out.chest)
+      local chest = out.chest and present(e.surface, kit(b).chest, out.chest)
       if chest then chest.get_inventory(defines.inventory.chest).set_bar(MALL_STACKS + 1) end
     end
     return nil
@@ -691,12 +718,12 @@ local function feed(rec, w, goal, h)
   -- What comes by inserter from the cell next to it: not carried by hand while that inserter is there.
   local linked = {}
   for _, link in ipairs(links(b)) do
-    if present(e.surface, INSERTER, link.position) then linked[link.to .. ":" .. link.item] = true end
+    if present(e.surface, kit(b).inserter, link.position) then linked[link.to .. ":" .. link.item] = true end
   end
   -- (And what comes down the parts belt, once the inserter off it is there.)
   for _, j in ipairs(b.parts and b.span and b.parts.consumers or {}) do
     local c = b.cells[j]
-    if present(e.surface, INSERTER, off(b, c, 2, -1)) then linked[j .. ":" .. b.parts.item] = true end
+    if present(e.surface, kit(b).inserter, off(b, c, 2, -1)) then linked[j .. ":" .. b.parts.item] = true end
   end
   -- (No plates while another goal saves them up to build with: see build.)
   local saving = h.state(rec).saving_plates
