@@ -31,6 +31,10 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Belt lines with fuel on a split lane, scaled to the rate | planned | |
 | Hand-smelt carried iron/copper ore when no drill pair can be built (stash test showed 250 ore held, none smelted) | planned | |
 | Faster wood on Lignumis-like starts: wood-science goal spends ~13 game min hand-gathering distant trees (plant trees near home, or a tree farm) | planned | test:planet-goals lignumis wood-science-pack |
+| Patch-fitted drill layouts (ideas from Mining Patch Planner, MIT, (c) 2021 Rimbas): electric rows fitted to the patch shape (shifted rows, gaps, two short rows), burner goal lines in four orientations and split groups, shared poles ranked by coverage with a reach check, lane-aware field growth | planned | No remote API in MPP/OOP and their tools need a player: adapt ideas, ship the MIT notice with any adapted code |
+| Oil/fluid outposts (ideas from Oil Outpost Planner, MIT, (c) 2024 Coppermine): pumpjack outlet choice, pipe Steiner tree, underground conversion; beacons later | planned | With fluids in goals |
+| Optional: build from the owner's MPP/OOP ghosts (owner selects, engineer builds the ghosts) | idea | |
+| Outpost tools for the model: one call to mine a patch or tap an oil/fluid field at a rate; layout, routing and power are the mod's (the model never places drills/pipes one by one) | planned | Owner's decision: the mod carries the weight |
 | Fluids in goals and lines: offshore pumps on any fluid tile (water, lava, ammonia...), pipes, fluid recipes (chemical plants, oil, Fulgora's/Vulcanus's/Gleba's fluid chains) | planned | Goals block fluid recipes today (UNKNOWN_CAPABILITY); several planets need it early |
 | Generic bootstrap for non-vanilla starts | planned | On Lignumis a stone-brick goal sits idle: its first step is trigger research (craft 10 lumber) the goal executor doesn't do outside vanilla, and bricks need 12 technologies there |
 | Shorter goal tool results (the full task list and plan repeat each other) | done | |

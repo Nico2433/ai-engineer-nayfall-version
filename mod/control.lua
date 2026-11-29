@@ -37,6 +37,7 @@ end
 script.on_init(init_storage)
 script.on_configuration_changed(function()
   init_storage()
+  gui.migrate()
   -- Prototypes may have changed: cached world facts and fuels are worked out again.
   world.reset()
   storage.fuel_for = {}
@@ -135,6 +136,12 @@ script.on_event(defines.events.on_gui_click, function(event)
     if err then player.print(err) end
   elseif element.name == "aie_stop" then
     bridge.player_says(player, "stop")
+  elseif element.name == "aie_size" then
+    gui.cycle_size(player, event.button == defines.mouse_button_type.right and -1 or 1)
+  elseif element.name == "aie_follow" then
+    gui.toggle_follow(player)
+  elseif element.name == "aie_log_lines" then
+    gui.toggle_log_lines(player)
   elseif element.name == "aie_view" then
     if gui.toggle_view(player) == "tasks" then bridge.refresh_tasks(player.index) end
   elseif element.tags and (element.tags.aie_task or element.tags.aie_queue or element.tags.aie_goal) then
@@ -178,6 +185,11 @@ end)
 script.on_event(defines.events.on_player_joined_game, function(event)
   gui.refresh(game.get_player(event.player_index))
 end)
+
+-- The chat window fits the player's screen: fitted again when it or the GUI scale changes.
+script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed},
+  function(event) gui.refit(game.get_player(event.player_index)) end)
+script.on_event(defines.events.on_player_removed, function(event) gui.player_removed(event.player_index) end)
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",

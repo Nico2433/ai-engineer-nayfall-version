@@ -2,7 +2,7 @@
 -- Only the owner ever gets one; nothing here is visible to other players.
 local M = {}
 local PANEL = "aie_panel"
-local LAYOUT = 13 -- bump when the element tree changes; panels from older versions are rebuilt
+local LAYOUT = 14 -- bump when the element tree changes; panels from older versions are rebuilt
 local LOG_LIMIT = 100
 local NOTE_MAX = 300 -- characters of an app log line (tool calls carry their whole JSON input)
 local ROW_HEIGHT = 28
@@ -18,18 +18,38 @@ local LIGHTS = {
   working = {"utility/status_working", "Working"},
   idle = {"utility/status_blue", "Idle"},
 }
--- Window sizes (a player's choice from older versions is kept; the size buttons are gone).
--- (The smallest still fits every title bar button.)
-local SIZES = {{width = 470, log = 84}, {width = 520, log = 200}, {width = 680, log = 360}, {width = 860, log = 520}}
+-- Window sizes, picked with the title bar's size button (click: next, right-click: previous) and kept per
+-- player in storage.chat_step. `width` is the chat's, `log` the message list's height (Medium shows about
+-- 15 chat lines). The window shrinks to fit a smaller screen (see fit).
+local SIZES = {
+  {name = "Small", width = 520, log = 220},
+  {name = "Medium", width = 640, log = 340},
+  {name = "Large", width = 820, log = 520},
+}
+local DEFAULT_STEP = 2
+local MIN_WIDTH, MIN_LOG = 470, 120 -- the smallest still fits every title bar button
+-- The window's height besides the log: title bar, footer and the frame's padding.
+local CHROME = 110
 
 local function log_of(player)
   storage.chat_log[player.index] = storage.chat_log[player.index] or {}
   return storage.chat_log[player.index]
 end
 
-local function size_of(player)
-  storage.chat_size = storage.chat_size or {}
-  return SIZES[storage.chat_size[player.index] or 1] or SIZES[1]
+local function step_of(player)
+  local step = (storage.chat_step or {})[player.index] or DEFAULT_STEP
+  return SIZES[step] and step or DEFAULT_STEP
+end
+
+-- Per-player switches of the chat footer: `follow` (every line scrolls the log) and `quiet` (the app's
+-- log lines are hidden). Both off by default.
+local function flag(player, key)
+  return (storage["chat_" .. key] or {})[player.index] == true
+end
+
+local function set_flag(player, key, on)
+  storage["chat_" .. key] = storage["chat_" .. key] or {}
+  storage["chat_" .. key][player.index] = on or nil
 end
 
 -- New lines only get their height on the next layout, so scrolling to them waits a tick (see M.tick),
@@ -51,6 +71,36 @@ local SIDE_WIDTH = 330
 local FRAME_PAD = 16
 local function side_open(player)
   return (storage.chat_view or {})[player.index] == "tasks"
+end
+
+-- The chat's width and the log's height for the player's size step, shrunk to fit their screen
+-- (display_resolution is in pixels, GUI sizes in unscaled pixels).
+local function fit(player)
+  local size = SIZES[step_of(player)]
+  local res, scale = player.display_resolution, player.display_scale
+  local screen_w, screen_h = res.width / scale, res.height / scale
+  local side = side_open(player) and SIDE_WIDTH or 0
+  local width = math.max(MIN_WIDTH, math.min(size.width, math.floor(screen_w - 16 - side)))
+  local log = math.max(MIN_LOG, math.min(size.log, math.floor(screen_h - CHROME - 40)))
+  return width, log
+end
+
+-- Moves the window back onto the screen if its right or bottom edge is off it.
+local function keep_on_screen(player, frame)
+  local width, log = fit(player)
+  width = width + (side_open(player) and SIDE_WIDTH or 0)
+  local res, scale = player.display_resolution, player.display_scale
+  local right = math.floor(res.width - (width + 8) * scale)
+  -- The chat (log and footer) or the tasks panel beside it, whichever is taller, plus the title bar and padding.
+  local footer = ROW_HEIGHT + 16
+  local column = log + footer
+  if side_open(player) then column = math.max(column, log + ROW_HEIGHT + 16) end -- tasks.style.height in build
+  local tall = column + CHROME - footer
+  local bottom = math.floor(res.height - tall * scale)
+  local loc = frame.location
+  if loc.x > right or loc.y > bottom then
+    frame.location = {x = math.max(0, math.min(loc.x, right)), y = math.max(0, math.min(loc.y, bottom))}
+  end
 end
 
 local function field_of(frame)
@@ -107,9 +157,32 @@ local function size_button(button)
   button.style.margin = 0
 end
 
+-- Fills the log from the stored conversation (without the app's log lines when the player hid them).
+local function fill_log(player, log, width)
+  local quiet = flag(player, "quiet")
+  for _, entry in ipairs(log_of(player)) do
+    if not (quiet and entry.log) then add_line(log, entry, width) end
+  end
+end
+
+-- A footer switch: a tool button shown pressed while on.
+local function switch(parent, name, sprite, on, tooltip)
+  local b = parent.add{type = "sprite-button", name = name, sprite = sprite, style = "tool_button", tooltip = tooltip}
+  b.style.size = ROW_HEIGHT
+  b.toggled = on
+  return b
+end
+
+local function size_tooltip(player)
+  local names = {}
+  for i, s in ipairs(SIZES) do
+    names[#names + 1] = i == step_of(player) and ("[font=default-bold]" .. s.name .. "[/font]") or s.name
+  end
+  return {"", "Window size: ", table.concat(names, " · "), "\nClick for bigger, right-click for smaller."}
+end
+
 build = function(player, location)
-  local size = size_of(player)
-  local WIDTH = size.width
+  local WIDTH, LOG = fit(player)
   -- A destroyed log never sends its leave event: start out not hovered.
   if storage.chat_hover then storage.chat_hover[player.index] = nil end
   local frame = player.gui.screen.add{type = "frame", name = PANEL, direction = "vertical", tags = {layout = LAYOUT}}
@@ -148,7 +221,9 @@ build = function(player, location)
   cost.style.font_color = {0.75, 0.75, 0.75}
   -- Free local models have no cost: hidden, it takes no room.
   cost.visible = cost.caption ~= ""
-  titlebar.add{type = "sprite-button", name = "aie_view", sprite = "utility/list_view", style = "frame_action_button",
+  titlebar.add{type = "sprite-button", name = "aie_size", sprite = "aie-size", style = "frame_action_button",
+    mouse_button_filter = {"left", "right"}, tooltip = size_tooltip(player)}
+  titlebar.add{type = "sprite-button", name = "aie_view", sprite = "aie-tasks", style = "frame_action_button",
     tooltip = "Tasks: what the engineer is doing, its queue and goals (click again to hide them)"}
   titlebar.add{type = "sprite-button", name = "aie_help", sprite = "utility/questionmark", style = "frame_action_button",
     tooltip = "Commands and settings (also /ai help)"}
@@ -163,14 +238,14 @@ build = function(player, location)
   content.style.width = WIDTH - FRAME_PAD
   local log = content.add{type = "scroll-pane", name = "log", style = "scroll_pane_in_shallow_frame",
     vertical_scroll_policy = "auto-and-reserve-space", horizontal_scroll_policy = "never"}
-  log.style.height = size.log
+  log.style.height = LOG
   log.style.horizontally_stretchable = true
   log.style.padding = {4, 8}
   -- The pane's own spacing left a big gap between lines. (pcall: in case a game version doesn't allow it here.)
   pcall(function() log.style.vertical_spacing = 0 end)
   -- While the mouse is over the log, new lines don't scroll it for a while: the player may have scrolled up to read.
   log.raise_hover_events = true
-  for _, entry in ipairs(log_of(player)) do add_line(log, entry, WIDTH) end
+  fill_log(player, log, WIDTH)
   scroll_soon(player)
 
   local footer = content.add{type = "frame", name = "input", direction = "horizontal", style = "subfooter_frame"}
@@ -189,6 +264,14 @@ build = function(player, location)
     tooltip = "Send (or press Enter)"})
   size_button(row.add{type = "button", name = "aie_stop", caption = "Stop", style = "red_button",
     tooltip = "Stop what the engineer is doing"})
+  -- Your messages and the engineer's replies always scroll to the bottom; the rest only while following.
+  local switches = row.add{type = "flow", name = "switches", direction = "horizontal"}
+  switches.style.horizontal_spacing = 0
+  switches.style.left_margin = 4
+  switch(switches, "aie_follow", "utility/track_button", flag(player, "follow"),
+    "Follow: every new line scrolls to the bottom.\nOff: only your messages, the engineer's replies and other players' messages do, so you can scroll up and read.")
+  switch(switches, "aie_log_lines", "aie-log-lines", not flag(player, "quiet"),
+    "Show the engineer's log lines (tool calls, timings, build order notes).")
   -- New chat, away from the close button (a misclick there lost the conversation), and only on a second click.
   local clear = row.add{type = "sprite-button", name = "aie_clear", sprite = "utility/trash", style = "tool_button",
     tooltip = "New chat: click twice. The engineer stops and forgets this conversation (later requests get cheaper); nothing in the game changes. Also /ai clear."}
@@ -200,12 +283,17 @@ build = function(player, location)
   side.visible = open_side
   local tasks = side.add{type = "scroll-pane", name = "tasks", style = "scroll_pane_in_shallow_frame",
     vertical_scroll_policy = "auto-and-reserve-space", horizontal_scroll_policy = "never"}
-  tasks.style.height = size.log + ROW_HEIGHT + 16
+  tasks.style.height = LOG + ROW_HEIGHT + 16
   tasks.style.horizontally_stretchable = true
   tasks.style.padding = {4, 8}
 
-  -- A new window opens centred; one rebuilt in place stays where the player put it.
-  if location then frame.location = location else frame.force_auto_center() end
+  -- A new window opens centred; one rebuilt in place stays where the player put it (on the screen).
+  if location then
+    frame.location = location
+    keep_on_screen(player, frame)
+  else
+    frame.force_auto_center()
+  end
   field.focus()
   return frame
 end
@@ -231,11 +319,13 @@ local function push(player, entry)
   local list = log_of(player)
   list[#list + 1] = entry
   while #list > LOG_LIMIT do table.remove(list, 1) end
-  if frame then
+  if frame and not (entry.log and flag(player, "quiet")) then
     local log = frame.body.content.log
-    add_line(log, entry, size_of(player).width)
+    add_line(log, entry, (fit(player)))
     while #log.children > LOG_LIMIT do log.children[1].destroy() end
-    scroll_soon(player)
+    -- Log lines and progress notes arrive all the time: they scroll the log only while following, so the
+    -- player can read back. Messages (yours, replies, other players) always do.
+    if not (entry.log or entry.progress) or flag(player, "follow") then scroll_soon(player) end
   end
 end
 
@@ -258,9 +348,11 @@ function M.hover(player, element, over)
   storage.chat_hover[player.index] = over and game.tick or nil
 end
 
--- A click on the window's other elements (the input, buttons) means the player is done reading.
+-- A click on the input, Send or Stop means the player is done reading. (Other buttons, like the size,
+-- the switches or the tasks panel's, leave the log where the player scrolled it.)
+local DONE_READING = {aie_message = true, aie_send = true, aie_stop = true}
 function M.clicked(player, element)
-  if element.name == "log" or element.get_mod() ~= "ai-engineer" then return end
+  if not DONE_READING[element.name] or element.get_mod() ~= "ai-engineer" then return end
   if storage.chat_hover then storage.chat_hover[player.index] = nil end
   scroll_soon(player)
 end
@@ -332,6 +424,72 @@ function M.confirm_clear(player)
   return false
 end
 
+-- Sizes an open window for the player's size step and screen, in place (the draft, scroll and tasks stay),
+-- and keeps it on the screen. The frame fits its children: the chat (its width minus FRAME_PAD) plus the
+-- frame's padding, and the side panel (SIDE_WIDTH - 8) plus the 8 px spacing before it.
+local function apply_size(player, frame)
+  local width, height = fit(player)
+  local content = frame.body.content
+  content.style.width = width - FRAME_PAD
+  content.log.style.height = height
+  for _, line in pairs(content.log.children) do line.style.maximal_width = width - 60 end
+  frame.body.side.tasks.style.height = height + ROW_HEIGHT + 16
+  frame.titlebar.aie_size.tooltip = size_tooltip(player)
+  keep_on_screen(player, frame)
+end
+
+-- The size button: the next size (delta 1) or the previous (-1), wrapping around.
+function M.cycle_size(player, delta)
+  storage.chat_step = storage.chat_step or {}
+  storage.chat_step[player.index] = (step_of(player) - 1 + delta) % #SIZES + 1
+  local frame = panel(player)
+  if frame then apply_size(player, frame) end
+end
+
+-- The follow switch: every line scrolls the log, or only messages.
+function M.toggle_follow(player)
+  local on = not flag(player, "follow")
+  set_flag(player, "follow", on)
+  local frame = panel(player)
+  if frame then frame.body.content.input.row.switches.aie_follow.toggled = on end
+end
+
+-- The log lines switch: shows or hides the app's log lines (they're still stored).
+function M.toggle_log_lines(player)
+  local quiet = not flag(player, "quiet")
+  set_flag(player, "quiet", quiet)
+  local frame = panel(player)
+  if frame then
+    frame.body.content.input.row.switches.aie_log_lines.toggled = not quiet
+    local log = frame.body.content.log
+    log.clear()
+    fill_log(player, log, (fit(player)))
+    -- The refilled log starts at the top: back to the newest lines.
+    if storage.chat_hover then storage.chat_hover[player.index] = nil end
+    scroll_soon(player)
+  end
+end
+
+-- The player's screen size or GUI scale changed: an open window is fitted again.
+function M.refit(player)
+  local frame = player and panel(player)
+  if frame then apply_size(player, frame) end
+end
+
+-- Mod updates: the size steps of versions before Small/Medium/Large are dropped.
+function M.migrate()
+  storage.chat_size = nil
+end
+
+-- A player removed from the game: their chat window state goes too.
+local PLAYER_KEYS = {"chat_log", "chat_step", "chat_follow", "chat_quiet", "chat_scroll", "chat_hover", "chat_light",
+  "chat_view", "clear_armed"}
+function M.player_removed(index)
+  for _, key in ipairs(PLAYER_KEYS) do
+    if storage[key] then storage[key][index] = nil end
+  end
+end
+
 -- Opens or closes the tasks panel to the right of the chat; returns "tasks" when it's now open.
 -- The window widens to the right, moving left if that would put it off the screen.
 function M.toggle_view(player)
@@ -340,13 +498,8 @@ function M.toggle_view(player)
   storage.chat_view[player.index] = open and "tasks" or nil
   local frame = panel(player)
   if frame then
-    -- The frame fits its children: the chat (the chosen width minus FRAME_PAD) plus the frame's padding,
-    -- and the side panel (SIDE_WIDTH - 8) plus the 8 px spacing before it.
-    local width = size_of(player).width + (open and SIDE_WIDTH or 0)
     frame.body.side.visible = open
-    local res, scale = player.display_resolution, player.display_scale
-    local right = math.floor(res.width - (width + 8) * scale)
-    if frame.location.x > right then frame.location = {x = math.max(0, right), y = frame.location.y} end
+    apply_size(player, frame)
   end
   return open and "tasks" or "chat"
 end
