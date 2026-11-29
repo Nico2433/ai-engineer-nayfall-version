@@ -4,7 +4,7 @@
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { Agent, MIN_ROOM, warmUp, type MessagesAPI } from "./agent";
+import { Agent, MIN_ROOM, warmUp, worldNotes, type MessagesAPI } from "./agent";
 import { openAIMessages } from "./openai";
 import { configPath, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS } from "./config";
 import { Game, protocolMismatch } from "./game";
@@ -49,10 +49,10 @@ const api: MessagesAPI = openai
     : new Anthropic({ apiKey: config.apiKey, maxRetries: 3 });
 
 /** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
-function warm(catalog: Catalog) {
+function warm(catalog: Catalog, world: string) {
   if (!local) return;
   const started = performance.now();
-  warmUp(api, local, config!.humor, catalog).then(
+  warmUp(api, local, config!.humor, catalog, world).then(
     () => log(`Local model ready (${((performance.now() - started) / 1000).toFixed(1)}s)`),
     () => {}, // Ollama not running yet: the first request says so.
   );
@@ -108,9 +108,12 @@ async function session(rcon: Rcon) {
   log(`Paired with ${hello.owner ?? "the owner"} (save ${hello.session}). Say hi with /ai in game.`);
   // The tools come from the mod, so the model sees exactly what this mod version can do.
   const catalog = new Catalog(await game.tools());
-  warm(catalog);
+  // The engineer's planet: its advice pack and, on a modded start, what this world offers (agent.ts worldNotes).
+  const here = await game.world().catch(() => null);
+  const world = here ? worldNotes(here.world.planet ?? here.world.surface, here.brief) : "";
+  warm(catalog, world);
   const conversations = join(dataDir(), "conversations");
-  const agent = new Agent(api, config!, conversations, hello.session, catalog);
+  const agent = new Agent(api, config!, conversations, hello.session, catalog, world);
   // A small context with thinking on leaves no room for the conversation once the instructions and tools are in.
   const room = agent.localRoom();
   if (agent.local && room < MIN_ROOM) {

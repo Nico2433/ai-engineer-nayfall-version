@@ -27,7 +27,8 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Generic bootstrap for non-vanilla starts | planned | On Lignumis a stone-brick goal sits idle: its first step is trigger research (craft 10 lumber) the goal executor doesn't do outside vanilla, and bricks need 12 technologies there |
 | Shorter goal tool results (the full task list and plan repeat each other) | done | |
 | World brief for the AI on modded starts | done | `world.brief`, first turn and after a new chat |
-| Modular prompt per planet: core rules + generated world brief + optional planet pack (tips.md becomes Nauvis's), from the mod (relay step 5) | planned | tips.md is 14K of the prompt's 21K characters, much of it vanilla |
+| Modular prompt per planet: core rules + generated world brief + optional planet pack | done | In the app for now (moving it into the mod is relay step 5). Lignumis: ~3.9K tokens instead of ~7K |
+| Planet packs for Vulcanus, Fulgora, Gleba, Aquilo (and Lignumis) | planned | Hand-written advice per planet |
 | Minimal relay migration, steps 3-6 | planned | [minimal-relay.md](minimal-relay.md) |
 
 ## New tools

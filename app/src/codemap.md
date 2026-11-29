@@ -14,7 +14,7 @@
 | `agent.ts` | Prompts, persistent history, model requests, and tool rounds. `local` is any model sent plain requests (Ollama, llama.cpp, OpenAI-compatible); `paid` limits automatic turns. |
 | `openai.ts` | `openAIMessages`: the agent's `MessagesAPI` over an OpenAI-compatible `/chat/completions`, translating Anthropic-format requests (`toChat`) and replies (`fromChat`; reasoning kept as hidden thinking, bad tool JSON retried, HTTP errors as `APIError`). |
 | `tools.ts` | `Catalog` built from the mod's `tools` op: model-ready tool lists (keys sorted for a byte-stable prompt), job/cheat names, and input validation. The schemas themselves live in `mod/scripts/catalog.lua`. |
-| `tips.md` | Game tips incorporated into the prompt; HTML comments are removed. |
+| `prompts/` | Play advice for the prompt: `core.md` (any planet) and a pack per known planet (`nauvis.md`); HTML comments are removed. |
 | `text.d.ts` | Declaration of Markdown imports as text for TypeScript. |
 
 ## Startup and setup

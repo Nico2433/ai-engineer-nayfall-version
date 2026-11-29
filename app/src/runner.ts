@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { isGreeting, type Agent } from "./agent";
+import { isGreeting, worldNotes, type Agent } from "./agent";
 import type { Game, PollItem } from "./game";
 
 /** Turns the AI may take on its own (reacting to finished jobs) per owner message. */
@@ -134,8 +134,8 @@ export class Runner {
   /** The engineer's name as the AI was last told it, and whether it still needs telling. */
   private name: string | undefined;
   private nameNotice = false;
-  /** Tell the AI what this world offers on its next turn (at the app's start and after a new chat), when it isn't vanilla's. */
-  private worldNotice = true;
+  /** The surface whose notes the agent's prompt has; a change (another planet) updates them. */
+  private surface: string | undefined;
   /** The owner cleared the chat: start a new conversation once the current turn has stopped. */
   private resetPending = false;
   private autoTurns = 0;
@@ -254,6 +254,15 @@ export class Runner {
       this.busyNotice = keepBusy ? BUSY_ON : BUSY_OFF;
       if (keepBusy) this.pausedNotice = false;
     }
+    // The engineer on another planet (Space Age): its notes in the prompt follow it.
+    if (poll.surface && poll.surface !== this.surface) {
+      const first = this.surface === undefined;
+      this.surface = poll.surface;
+      if (!first || !this.agent.hasWorld) {
+        const w = await this.game.world().catch(() => null);
+        if (w) this.agent.setWorld(worldNotes(w.world.planet ?? w.world.surface, w.brief));
+      }
+    }
     // A new name (/ai name) is told on the next turn, without starting one.
     if (poll.name && poll.name !== this.name) {
       this.name = poll.name;
@@ -268,7 +277,6 @@ export class Runner {
       // The new conversation hasn't heard about keep-busy; tell it on its first turn without starting one.
       if (this.keepBusy && !this.busyNotice) this.busyNotice = BUSY_ON;
       if (this.name) this.nameNotice = true;
-      this.worldNotice = true;
     }
     // Keep-busy: the game keeps progressing. While the mod's build order has work, it picks the jobs. After
     // that, nothing running for a while wakes the AI to pick the next job; the wait grows while those
@@ -348,8 +356,7 @@ export class Runner {
     this.busyNotice = null;
     const name = this.nameNotice ? this.name : undefined;
     this.nameNotice = false;
-    const tellWorld = this.worldNotice;
-    this.worldNotice = false;
+
     this.idleSince = null;
     const abort = new AbortController();
     this.abort = abort;
@@ -358,11 +365,7 @@ export class Runner {
       const parts: string[] = [];
       if (messages.length) parts.push(...messages);
       if (name) parts.push(`[Setting] Your name is ${name}: your owner chose it. Answer to it.`);
-      // A modded start (Lignumis has no iron, copper or coal): what's really here, so standard-game habits don't mislead.
-      if (tellWorld) {
-        const brief = await this.game.world().then((w) => w.brief, () => undefined);
-        if (brief) parts.push(`[Setting] ${brief}`);
-      }
+
       if (busyNotice) parts.push(`[Setting] ${busyNotice}`);
       else if (messages.length && !this.keepBusy && this.agent.local) parts.push(`[Setting] ${REQUESTS_ONLY}`);
       // A companion notices when its human has been at it a long time.

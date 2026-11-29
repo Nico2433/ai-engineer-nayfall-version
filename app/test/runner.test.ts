@@ -572,23 +572,30 @@ test("the mod's own corpse trips don't wake the AI; they ride along with the nex
   }
 });
 
-test("a modded world's brief comes with the first turn, once", async () => {
+test("the world's notes are in the system prompt, and follow the engineer to another planet", async () => {
   const t = setup([
     { stop_reason: "end_turn", content: [text("Hi!")] },
     { stop_reason: "end_turn", content: [text("Sure.")] },
   ]);
-  const input = (i: number) => t.api.requests[i]!.messages.at(-1).content[0].text as string;
+  const system = (i: number) => t.api.requests[i]!.system[0].text as string;
   try {
+    t.game.surface = "lignumis";
     t.game.brief = "This world (lignumis) isn't the standard start: there is no iron here at all";
     await t.runner.tick();
     t.game.push("message", { text: "hi" });
     await t.runner.tick();
     await t.runner.idle();
-    expect(input(0)).toContain("[Setting] This world (lignumis)");
-    t.game.push("message", { text: "mine wood" });
+    expect(system(0)).toContain("This world:\n- This world (lignumis)");
+    expect(system(0)).not.toContain("On Nauvis:");
+    expect(t.api.requests[0]!.messages.at(-1).content[0].text).not.toContain("This world");
+    // Off to Nauvis: its pack instead, no brief (a vanilla world has none).
+    t.game.surface = "nauvis";
+    t.game.brief = undefined;
+    t.game.push("message", { text: "we landed" });
     await t.runner.tick();
     await t.runner.idle();
-    expect(input(1)).not.toContain("This world");
+    expect(system(1)).toContain("On Nauvis:");
+    expect(system(1)).not.toContain("This world:");
   } finally {
     t.cleanup();
   }

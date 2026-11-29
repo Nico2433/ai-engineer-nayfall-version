@@ -41,6 +41,8 @@ export type Poll = {
   keep_busy?: boolean;
   /** The engineer's name (the owner sets it with /ai name). */
   name?: string;
+  /** The surface the engineer is on (its planet's prompt notes follow it). */
+  surface?: string;
   /** Keep-busy's build order (run by the mod) still has work to do. */
   autopilot?: boolean;
   /** The build order's log lines after `buildAfter` (numbered), for the terminal. */

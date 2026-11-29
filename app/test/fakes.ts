@@ -59,10 +59,11 @@ export class FakeGame {
   buildLog: Array<{ n: number; text: string }> = [];
   /** What `hello` reports as the mod's protocol version (undefined: a mod from before protocol versions). */
   protocol: number | undefined = PROTOCOL;
-  /** What the world op tells the AI (undefined: a vanilla world). */
+  /** The engineer's surface, and what the world op tells the AI about it (undefined brief: a vanilla world). */
+  surface: string | undefined;
   brief: string | undefined;
   async world() {
-    return { world: {}, brief: this.brief };
+    return { world: { planet: this.surface, surface: this.surface }, brief: this.brief };
   }
   async hello() {
     return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true };
@@ -80,6 +81,7 @@ export class FakeGame {
       busy: this.busy,
       keep_busy: this.keepBusy,
       name: this.name,
+      surface: this.surface,
       autopilot: this.autopilot,
     };
   }

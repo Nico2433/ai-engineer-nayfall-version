@@ -5,7 +5,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { costOf, MODELS, type Config, type Humor, type LocalModel } from "./config";
 import type { Catalog } from "./tools";
 import type { ToolResult } from "./game";
-import tipsFile from "./tips.md" with { type: "text" };
+import coreFile from "./prompts/core.md" with { type: "text" };
+import nauvisFile from "./prompts/nauvis.md" with { type: "text" };
 
 type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
 type Message = Anthropic.Beta.Messages.BetaMessage;
@@ -49,7 +50,20 @@ How you talk:
 - Your messages appear in a small in-game chat window. Keep them short and concrete: one or two sentences, plain text, no markdown or lists. Say what you're doing, not every detail (coordinates, counts, item lists) unless your owner asks.
 - Before doing something, say you're going to ("I'll craft a lab"). Say it's done ("I crafted a lab") only after a tool result shows it worked, never in the same reply as the call.
 
-${embedded(tipsFile)}`;
+${embedded(coreFile)}`;
+
+/** Hand-written advice for planets the engineer knows, by planet name. Others get only the generated brief. */
+const PLANET_PACKS: Record<string, string> = { nauvis: embedded(nauvisFile) };
+
+/**
+ * What the system prompt says about the engineer's world: the planet's pack when there is one, and the brief
+ * world.lua makes for a modded start. Changes only when the engineer changes planet (or the mods change).
+ */
+export function worldNotes(planet: string | undefined, brief: string | undefined): string {
+  const pack = planet ? PLANET_PACKS[planet] : undefined;
+  const parts = [pack, brief && `This world:\n- ${brief}`].filter(Boolean);
+  return parts.length ? `\n\n${parts.join("\n\n")}` : "";
+}
 
 /**
  * The engineer's personality at the owner's chosen humor level, added to the system prompt. Factorio's
@@ -294,14 +308,14 @@ export function localHistory(messages: readonly MessageParam[], budget: number):
 }
 
 /** A local request without its messages: the same for every request, so Ollama can reuse it from its cache. */
-function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog) {
+function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "") {
   const think = local.think !== false;
   // Room for the reasoning too; it can run to a few thousand tokens.
   const output = Math.min(8192, Math.floor((local.context * (think ? 3 : 1)) / 8));
   return {
     model: local.model,
     max_tokens: output,
-    system: SYSTEM_PROMPT + personality(humor) + localOptions(local),
+    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(local),
     tools: catalog.localTools(local.cheats),
     // budget_tokens is required by the format; Ollama ignores it.
     thinking: think ? { type: "enabled" as const, budget_tokens: output - 1024 } : { type: "disabled" as const },
@@ -312,8 +326,8 @@ function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catal
  * Loads a local model and has Ollama read the system prompt and tools, which it keeps cached for the next
  * request. Otherwise the owner's first message waits for both: 78 s for qwen3:4b-instruct beside Factorio.
  */
-export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog): Promise<void> {
-  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
+export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = ""): Promise<void> {
+  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog, world), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
 }
 
 export type AgentHooks = {
@@ -333,9 +347,9 @@ export type AgentHooks = {
  * prompt and tools they were made with, so a conversation saved by an older app version, or before the humor
  * setting changed, can't replay its thinking.
  */
-export const promptFingerprint = (humor: Humor | undefined, catalog: Catalog) =>
+export const promptFingerprint = (humor: Humor | undefined, catalog: Catalog, world = "") =>
   createHash("sha256")
-    .update(SYSTEM_PROMPT + personality(humor))
+    .update(SYSTEM_PROMPT + world + personality(humor))
     .update(JSON.stringify(catalog.claudeTools()))
     .digest("hex")
     .slice(0, 16);
@@ -358,7 +372,10 @@ export class Agent {
     session: string,
     /** The mod's tools, as it described them when the app connected. */
     readonly catalog: Catalog,
+    /** What the system prompt says about the engineer's world (worldNotes), known when the app connects. */
+    world = "",
   ) {
+    this.world = world;
     mkdirSync(directory, { recursive: true });
     this.file = join(directory, `${session.replace(/[^\w-]/g, "")}.json`);
     if (existsSync(this.file)) {
@@ -366,7 +383,7 @@ export class Agent {
         const saved: SavedConversation | MessageParam[] = JSON.parse(readFileSync(this.file, "utf8"));
         const fingerprint = Array.isArray(saved) ? undefined : saved.fingerprint;
         this.messages = Array.isArray(saved) ? saved : saved.messages;
-        if (fingerprint !== promptFingerprint(config.humor, catalog) && this.messages.length > 0) {
+        if (fingerprint !== promptFingerprint(config.humor, catalog, world) && this.messages.length > 0) {
           this.forgetThinking();
           this.save();
         }
@@ -388,6 +405,27 @@ export class Agent {
       if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
       const kept = message.content.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking");
       if (kept.length > 0) message.content = kept;
+    }
+  }
+
+  /** The world notes in the system prompt (worldNotes). */
+  private world = "";
+
+  /**
+   * Sets what the system prompt says about the engineer's world (on pairing, and when it changes planet). A
+   * change invalidates saved thinking like an app update does: removed once, as on load.
+   */
+  /** Whether the world notes were set (when the app connected), so the first poll needn't fetch them. */
+  get hasWorld(): boolean {
+    return this.world !== "";
+  }
+
+  setWorld(notes: string) {
+    if (notes === this.world) return;
+    this.world = notes;
+    if (this.messages.length > 0) {
+      this.forgetThinking();
+      this.save();
     }
   }
 
@@ -622,7 +660,7 @@ export class Agent {
       max_tokens: 32000,
       // The tools and system prompt never change, so they're cached for an hour: jobs and pauses often
       // run past the 5-minute cache, and rewriting this prefix every time costs more than the 2x write.
-      system: [{ type: "text" as const, text: SYSTEM_PROMPT + personality(this.config.humor), cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
+      system: [{ type: "text" as const, text: SYSTEM_PROMPT + this.world + personality(this.config.humor), cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
       tools: this.catalog.claudeTools(),
       messages: this.messages,
       // Short notes between tool calls arrive as "updates"; the reasoning itself stays hidden.
@@ -651,7 +689,7 @@ export class Agent {
    * Ollama keeps only the current turn's thinking in the prompt, so it doesn't fill the context.
    */
   private localRequest(local: LocalModel) {
-    const request = localPrefix(local, this.config.humor, this.catalog);
+    const request = localPrefix(local, this.config.humor, this.catalog, this.world);
     return { ...request, messages: localHistory(this.messages, this.localBudget(local)) };
   }
 
@@ -667,7 +705,7 @@ export class Agent {
   /** The estimated room for the conversation, which can be tiny or negative with a small context and thinking on. */
   localRoom(local = this.local): number {
     if (!local) return Infinity;
-    const request = localPrefix(local, this.config.humor, this.catalog);
+    const request = localPrefix(local, this.config.humor, this.catalog, this.world);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }
 
@@ -677,7 +715,7 @@ export class Agent {
   }
 
   private save() {
-    const saved: SavedConversation = { fingerprint: promptFingerprint(this.config.humor, this.catalog), messages: this.messages };
+    const saved: SavedConversation = { fingerprint: promptFingerprint(this.config.humor, this.catalog, this.world), messages: this.messages };
     writeFileSync(this.file + ".tmp", JSON.stringify(saved));
     renameSync(this.file + ".tmp", this.file);
   }

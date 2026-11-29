@@ -32,7 +32,7 @@ const TOOLS: Tool[] = [
   {
     name: "find",
     description:
-      "Find the nearest sources of something within 512 tiles: an item to mine (iron-ore, copper-ore, coal, stone, wood) or an entity name. An item with several kinds of source lists the nearest of each (stone: patches and rocks). With name water: the nearest water, a shore tile to stand on, and positions and directions for an offshore_pump, boiler and steam_engine that connect when placed exactly there.",
+      "Find the nearest sources of something within 512 tiles: an item to mine (an ore, stone, wood, whatever this world has) or an entity name. An item with several kinds of source lists the nearest of each (stone: patches and rocks). With name water: the nearest water, a shore tile to stand on, and positions and directions for an offshore_pump, boiler and steam_engine that connect when placed exactly there.",
     input_schema: object({ name: itemName, limit: { type: "integer", minimum: 1, maximum: 10 } }, ["name"]),
   },
   {
@@ -116,7 +116,7 @@ const TOOLS: Tool[] = [
   {
     name: "mine",
     description:
-      "Mine by hand until the engineer has gained `count` of an item (iron-ore, copper-ore, coal, stone, wood; wood means chopping trees). An entity name (e.g. big-rock) mines those only, and count is still the items gained (one big-rock gives about 20 stone). Mines the closest sources first, staying near where it started. At most 10 ore, coal or stone by hand: for more, call give or insert with what you need (they use the base's drills, furnaces and chests, building them first if there are none)." +
+      "Mine by hand until the engineer has gained `count` of an item (an ore, stone, wood...; wood means chopping trees). An entity name (e.g. big-rock) mines those only, and count is still the items gained (one big-rock gives about 20 stone). Mines the closest sources first, staying near where it started. At most 10 of an ore or stone by hand: for more, call give or insert with what you need (they use the base's drills, furnaces and chests, building them first if there are none)." +
       JOB,
     input_schema: object(
       { name: itemName, count: { type: "integer", minimum: 1, maximum: 1000, description: "Default 10" } },

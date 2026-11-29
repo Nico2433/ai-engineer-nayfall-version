@@ -18,7 +18,7 @@ Mods cannot reach the network. The Lua sandbox has no HTTP, sockets or file read
 | Tool catalog (names, descriptions, JSON schemas) | `catalog.lua` (done in step 2) | mod | Mod returns full schemas from the `tools` op; `tools.lua` refuses to load if its handlers differ. `app/test/tool-catalog.ts` stays as the unit tests' copy, checked by `test:game`. |
 | Input validation | `tools.ts validate` | mod | Handlers already check game state; add schema checks there. |
 | Job/cheat classification | `catalog.lua` flags (done in step 2) | mod | Sent as `job` / `cheat` with each tool schema. |
-| System prompt, tips, personality | `agent.ts`, `tips.md` | mod | Sent once on `hello`. Must stay byte-stable between calls or the cached prefix is lost. |
+| System prompt, tips, personality | `agent.ts`, `prompts/` (core + planet packs, the world brief from the mod) | mod | Sent once on `hello`. Must stay byte-stable between calls or the cached prefix is lost. |
 | Event text (`describeEvent`) | `runner.ts` | mod | Poll returns ready-to-send text. |
 | Turn policy (`AUTO_TURNS`, idle nudges, routine events, resume window) | `runner.ts` | mod | Poll returns `wake: true/false` and the reason. The relay just obeys. |
 | Model-output heuristics for local models (nudges) | `agent.ts` | relay, first pass | They inspect the model's text between rounds. Move later behind a `check_reply` op only if it stays cheap. |

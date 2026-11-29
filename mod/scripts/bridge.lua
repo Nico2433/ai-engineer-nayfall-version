@@ -267,6 +267,7 @@ ops.poll = function(req)
   return {paired = true, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(owner) or nil, name = rec and rec.name or nil,
+    surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,
     autopilot = autopilot.active(owner, rec) or nil, build_log = autopilot.log(rec, tonumber(req.build_after) or 0)}
 end
 

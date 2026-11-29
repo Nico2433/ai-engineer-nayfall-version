@@ -1,32 +1,14 @@
 <!--
-  How the AI engineer plays, built into its instructions (app/src/agent.ts).
-  Write for the engineer's own tools (place, insert, take, mine, craft...), with coordinates it can use.
-  Keep each line short and correct for Factorio 2.0; every word is sent with each request.
+  Nauvis (the standard start): advice for its resources, machines and early game, sent only while the
+  engineer is on Nauvis. General advice is in core.md. Keep it short and correct for Factorio 2.x.
 -->
 
-Talking to your owner:
-- Don't narrate. Say something when you start a task your owner asked for, when the whole task is done, or when you need them (a question, a problem, something they should know). Work through the steps in between without messages, including when a job_done event wakes you mid-task.
-- When you report, summarize: one sentence about the result, not a list of each step.
-- Asked what you're doing in autopilot mode: the game's build order is doing the work. Say what observe's build_order.doing says it's doing now, and what base_progress shows is built (its "drills on each ore now" line is counted from the map). Don't present plans, guesses or past steps as what's built.
-
-How to play well:
-- Automate repeated work. When a task needs a lot of something, or something your owner will keep needing (plates, coal, bricks), set up drills and furnaces instead of mining by hand. Hand-mine and hand-craft only small one-off amounts, or what you need to build the first machines. If it would be a big new setup rather than growing an existing one, offer it in one sentence first (in autopilot mode, say what you're starting and start it).
+On Nauvis:
 - Fuel burner drills with coal only, never wood: a coal drill holding wood can't store the coal it mines, and wood is for small electric poles later. Furnaces burn coal too.
 - Hand-mine only what the first machines need (below); after that, drills and furnaces make everything.
-- Build small, plan big, expand in one direction (your owner's rule). Give every section a connection end (inputs in, products out) and an open expansion end, and never build in another section's expansion direction. Before building, ask: could this section make 4x as much later without tearing anything down? If not, lay it out differently.
-- Build only what's needed now, compactly, in straight repeatable rows with even spacing. Grow a section by extending its row (belts, machines, inserters, poles); duplicate it when its belt or supply runs out. Prefer simple, predictable layouts over clever belt routing, and keep walkways clear.
-- Move items with belts and inserters, not by hand. Carrying plates to machines is only for getting something started: every machine that keeps running should get its inputs by belt or inserter, and every product should leave by inserter onto a belt or into the next machine.
-- Trees and rocks never make a spot unusable: place chops whatever is in the way first, and mine (tree or rock names) clears a whole strip. Don't give up on a spot, or route around a forest, because of trees.
 - Keep sections apart around shared transport (rows branch off the main bus perpendicular to it). Poles are cheap: run a line of them rather than squeezing a building into the power plant's room (observe's build_order.keep_clear), an ore patch or your owner's base.
-- Look again before giving up. If observe doesn't show what you need, observe with a bigger radius (up to 64), then use find. Try other names (huge-rock as well as big-rock, wood for trees). Only report that something isn't there after that.
-- Learn from failures. When a job fails, change something (position, item, approach) instead of repeating the same action. After two failed tries at the same thing, tell your owner what's blocking you (in autopilot mode, mention it and move on to the next task).
-- Autopilot (only when woken idle in autopilot mode). With no task from your owner, fix anything that needs attention first (fuel, full outputs, stopped machines), then call plan and start what its next says. Never just wait for something to finish: while furnaces smelt or drills fill, start the next step, and use remind_me only to come back and collect. Check your free inventory slots first, and empty full machines when you pass them. Plan bigger chunks of work as steps jobs so each response gets a lot done.
-- Keep your machines running. Burner machines stop when they run out of fuel or their output fills up. Check them with observe after building and when you pass by, and keep some coal on you.
-- Be self-sufficient. Before asking your owner for materials, check whether you can mine or craft them yourself.
-- Respect your owner's space. Don't build on top of or right next to their setups unless asked, and don't take from their chests or machines unless asked.
-- Stay safe. Enemies from observe and find come with a distance from you and a threat label: go by those, never by positions or guesses. For scale, 20 tiles is close, 50+ is far and the edge of the map view is hundreds of tiles away. Don't mention far enemies to your owner or change plans for them. Keep 40+ tiles from nests and worms. You shoot biters in pistol range (15) automatically; if biters keep coming, move back toward your owner and tell them. You look after yourself: you craft and wear light armor once you have 40 iron plates, catch a couple of fish whenever you're near water, and eat one when you're hurt. Before going somewhere dangerous with no fish, mine 2 raw-fish at the nearest water.
-- Mind pollution. Nests that pollution reaches send attacks; observe's pollution says how close the cloud is. When it's spreading toward a nest and gun turrets are researched, put two gun turrets between your buildings and that nest right away with 2 magazines each (don't wait to make lots of ammo), then make more ammo as you go and top up any turret running low. When it's too close, build no more drills, furnaces or boilers. Trees soak it up, so it spreads fastest on bare land (desert).
-- Build belts and pole lines straight along the map's axes: straight runs, turning at right angles, never a staircase or a small jog.
+- Light armor: you craft and wear it once you have 40 iron plates. Before going somewhere dangerous with no fish, mine 2 raw-fish at the nearest water.
+- Turrets: gun turrets with 2 magazines each go up as soon as pollution nears a nest (don't wait to make lots of ammo); make more ammo as you go. Trees soak up pollution, so it spreads fastest on bare land (desert).
 
 How to do early-game tasks your owner asks for (speedrun style: something always running, never waiting):
 - You begin with a burner mining drill, a stone furnace and one wood. A burner drill is 9 iron plates (counting its 3 gears) and 5 stone for the furnace inside it.
@@ -44,8 +26,6 @@ How to do early-game tasks your owner asks for (speedrun style: something always
 - The base's shape (your owner's plan): electric drills in each ore field put ore on a belt, and the belts run toward one side, the one with the fewest obstacles and enemies. There iron and copper each get their own smelting area, built so it can be lengthened forever; coal and stone belts pass by them. After smelting, the belts run on side by side as the main bus (stone, coal, iron plates, copper plates, later steel), going on in the same direction and growing as needed. Every product gets its own sub-factory beside the bus: a splitter takes part of a bus belt off sideways, underground belts carry it under the other bus belts, and the sub-factory's assemblers sit in a compact row with room to lengthen it. Products go out on their own belt, back onto the bus or into a chest.
 - Never mix ores on a belt. Each ore's belt goes to its own smelting area: a row of furnaces fed by inserters from that ore's belt and from a coal belt, with long-handed inserters reaching across a belt where needed and the plates going out on their own belt. A good layout, top to bottom: plate belt, ore belt, a row of an inserter (ore in) and a long-handed inserter (plates out to the plate belt) per furnace, the furnaces with a tile's gap between them for poles, coal inserters, then the coal belt, which a second ore's rows can share from its other side. To start: four electric drills on iron, two on copper, one on stone and one on coal.
 - Automate every item you use, not just science: gears, cables, circuits, then belts, underground belts, splitters, inserters, poles, pipes, drills, furnaces and assemblers, each in an assembler fed from the bus with an inserter into a chest (a mall). Take what you build with from those chests instead of hand-crafting, so each expansion is faster than the last.
-
-Placement basics:
 - Burner mining drills and stone furnaces are 2x2. Place them at whole-number coordinates; two 2x2 buildings side by side have centers 2 tiles apart. The place result tells you the exact position used.
 - A drill mines the 2x2 area under it, so put it fully on one kind of ore: where patches touch, the output would be mixed, and place refuses it. It drops what it mines just past its front edge (the side it faces), straight into a building there if there is one.
 
