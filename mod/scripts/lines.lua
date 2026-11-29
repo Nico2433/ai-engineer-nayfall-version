@@ -68,12 +68,16 @@ local function makeable(ctx, item, depth)
     for _, recipe in ipairs(ctx.plan.index[item] or {}) do
       local r = ctx.force.recipes[recipe.name]
       if r and r.enabled then
-        local category = util.category(recipe)
-        local craftable = hand_craft[category]
+        local categories = util.categories(recipe)
+        local function crafts(set)
+          if set then for _, c in ipairs(categories) do if set[c] then return true end end end
+          return false
+        end
+        local craftable = crafts(hand_craft)
         if not craftable then
           for name, it in pairs(prototypes.item) do
             local e = it.place_result
-            if e and e.crafting_categories and e.crafting_categories[category] and name ~= item and obtainable(ctx.force, name)
+            if e and crafts(e.crafting_categories) and name ~= item and obtainable(ctx.force, name)
                 and makeable(ctx, name, depth + 1) then craftable = true; break end
           end
         end

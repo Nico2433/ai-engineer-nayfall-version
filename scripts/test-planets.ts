@@ -193,6 +193,32 @@ async function checkPlaceholders(lua: (code: string) => Promise<string>) {
   assert.ok(!/[[\]]|__|Unknown control/.test(clean), `clear-cursor cleaned: ${clean}`);
 }
 
+// Recipes of several categories under Gleba Reborn, judged by every category, not the first: iron-bacteria
+// (organic, crafting) is hand-craftable (the world op's count), and the ore recipe (hand-crafting,
+// advanced-crafting, organic) gets an assembler through goals' graph and plan (hand-crafting has no machine).
+const MULTI = "gleba-reborn-iron-ore-precipitation";
+const HAND = "iron-bacteria";
+async function checkCategories(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const where = { surface: world.surface, position: { x: 0, y: 0 } };
+  const cats = await world.lua(`rcon.print(table.concat(prototypes.recipe["${MULTI}"].categories, ",") .. "|" .. table.concat(prototypes.recipe["${HAND}"].categories, ","))`);
+  assert.equal(cats, "hand-crafting,advanced-crafting,organic|organic,crafting", `${MULTI}'s and ${HAND}'s categories`);
+  const before = (await world.game.world(where)).world.hand_craftable as number;
+  await world.lua(`game.forces.player.recipes["${HAND}"].enabled = true`);
+  const after = (await world.game.world(where)).world.hand_craftable as number;
+  assert.equal(after, before + 1, `${HAND} hand-craftable once enabled (world op: ${before} -> ${after})`);
+  const got = await world.lua(
+    `__ai-engineer__ local m = {} for k, v in pairs(package.loaded) do if k:find("scripts.goals") then m.goals = v elseif k:find("scripts.plan") then m.plan = v end end ` +
+      `local force, surface = game.forces.player, game.surfaces["${world.surface}"] ` +
+      `local g = m.goals.game_graph(force, surface) local r = g.recipe("${MULTI}") local gm = g.machine(r.category) ` +
+      `local pm, pc = m.plan.recipe_machine(m.plan.context(force), prototypes.recipe["${MULTI}"]) ` +
+      `rcon.print(table.concat({r.category, gm and gm.name or "none", pc or "none", pm and pm.proto.name or "none"}, "|"))`,
+  );
+  // (iron-ore itself is a mined source, so a goal never reaches this recipe: the graph and plan are asked directly.)
+  assert.equal(got, "advanced-crafting|assembling-machine-1|advanced-crafting|assembling-machine-1",
+    `${MULTI}: goals' graph category and machine, plan.recipe_machine's (got ${got})`);
+  return `${HAND} hand-craftable; ${MULTI} in ${got.split("|")[1]}`;
+}
+
 let failed = 0;
 for (const name of names) {
   const started = Date.now();
@@ -210,6 +236,7 @@ for (const name of names) {
     }
     const tipped = await checkTips(name, world.game, world.surface);
     if (name === "nauvis") await checkPlaceholders(world.lua);
+    if (name === "gleba-reborn") console.log(`  ${await checkCategories(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {

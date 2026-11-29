@@ -13,6 +13,7 @@ local M = {}
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
 local REPATHS = 2         -- path requests before giving up / teleporting
 local MINE_STALL_TICKS = 90 -- no mining progress for this long: try another target
+local SMELTING = {smelting = true} -- (any of a recipe's categories: util.crafted_by)
 
 ---------------------------------------------------------------------------
 -- Walking
@@ -263,7 +264,7 @@ kinds.follow = {
 local function smelts_into(force, item)
   for _, r in pairs(force.recipes) do
     local p = r.prototype.main_product
-    if r.enabled and p and util.category(r) == "smelting" and #r.ingredients == 1 and r.ingredients[1].name == item then
+    if r.enabled and p and util.crafted_by(r, SMELTING) and #r.ingredients == 1 and r.ingredients[1].name == item then
       return p.name
     end
   end
@@ -520,7 +521,7 @@ local function smeltable(drill)
   if not product then return false end
   for _, recipe in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item",
     elem_filters = {{filter = "name", name = product}}}}) do
-    if util.category(recipe) == "smelting" then return true end
+    if util.crafted_by(recipe, SMELTING) then return true end
   end
   return false
 end
@@ -640,7 +641,7 @@ local function making(machine, item)
   local input = machine.get_inventory(defines.inventory.crafter_input)
   for _, stack in ipairs(input and input.get_contents() or {}) do
     for _, r in pairs(machine.force.recipes) do
-      if r.enabled and util.category(r) == "smelting" and r.ingredients[1] and r.ingredients[1].name == stack.name and makes(r) then return r end
+      if r.enabled and util.crafted_by(r, SMELTING) and r.ingredients[1] and r.ingredients[1].name == stack.name and makes(r) then return r end
     end
   end
 end
@@ -803,7 +804,7 @@ kinds.place = {
     local craft_first, to_gather = false, nil
     if e.get_item_count(args.item) == 0 then
       local recipe = e.force.recipes[args.item]
-      if not (recipe and recipe.enabled and (e.prototype.crafting_categories or {})[util.category(recipe)]) then
+      if not (recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories)) then
         util.fail("No " .. args.item .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or ""))
       end
       craft_first = true
@@ -1087,7 +1088,7 @@ end
 local function smelted_from(e, item)
   for _, r in pairs(e.force.recipes) do
     local p = r.prototype.main_product
-    if r.enabled and p and p.name == item and util.category(r) == "smelting" and #r.ingredients == 1
+    if r.enabled and p and p.name == item and util.crafted_by(r, SMELTING) and #r.ingredients == 1
       and #sources_of(r.ingredients[1].name) > 0 then return r end
   end
 end
@@ -1104,7 +1105,7 @@ local function raw_for(e, item, count)
     avail[name], n = avail[name] - use, n - use
     if n <= 0 then return end
     local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and handcraft[util.category(recipe)] then
+    if recipe and recipe.enabled and util.crafted_by(recipe, handcraft) then
       local makes = recipe.products[1].amount or 1
       local t = math.ceil(n / makes)
       if top then times = t end

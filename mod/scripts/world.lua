@@ -149,7 +149,7 @@ function M.profile(force, surface, center)
   local character = prototypes.entity.character
   local can_craft = character and character.crafting_categories or {}
   for name, r in pairs(force.recipes) do
-    if r.enabled and not r.hidden and can_craft[util.category(r)] then hand[#hand + 1] = name end
+    if r.enabled and not r.hidden and util.crafted_by(r, can_craft) then hand[#hand + 1] = name end
   end
   table.sort(hand)
   local by_doing, in_labs, packs = frontier(force)

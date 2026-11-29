@@ -28,8 +28,9 @@ local function round(x) return math.floor(x * 10 + 0.5) / 10 end
 -- Recipes that are real ways to make things: not hidden, not recycling, not blueprint parameters,
 -- and not filling or emptying barrels (water and crude oil come from pumps).
 local NOT_MAKING = {["fill-barrel"] = true, ["empty-barrel"] = true}
+local RECYCLING = {recycling = true}
 local function usable(recipe)
-  return not recipe.hidden and util.category(recipe) ~= "recycling" and not recipe.name:find("parameter", 1, true) and
+  return not recipe.hidden and not util.crafted_by(recipe, RECYCLING) and not recipe.name:find("parameter", 1, true) and
     not NOT_MAKING[recipe.subgroup.name]
 end
 
@@ -124,7 +125,9 @@ local function machine_for(ctx, category)
         if not SUPPLIED[i.name] then
           local only_here = ctx.index[i.name] ~= nil
           for _, r in ipairs(ctx.index[i.name] or {}) do
-            if util.category(r) ~= category then only_here = false end
+            for _, c in ipairs(util.categories(r)) do
+              if c ~= category then only_here = false end -- (made in another kind of machine too)
+            end
           end
           if only_here then return true end
         end
@@ -136,6 +139,20 @@ local function machine_for(ctx, category)
     ctx.machines[category] = machine and {proto = machine, built = built} or false
   end
   return ctx.machines[category] or nil
+end
+
+-- The machine for a recipe of several categories (Gleba Reborn's `organic`): in the recipe's own order,
+-- the first category whose machine the force can build, else the first with any machine. Returns the
+-- machine and that category (nil and the first category when none has one).
+local function recipe_machine(ctx, recipe)
+  local list = util.categories(recipe)
+  local first, first_category
+  for _, c in ipairs(list) do
+    local m = machine_for(ctx, c)
+    if m and m.built then return m, c end
+    if m and not first then first, first_category = m, c end
+  end
+  return first, first_category or list[1]
 end
 
 local function miner_for(ctx, category)
@@ -185,13 +202,13 @@ local function build_lines(ctx)
   for _, name in ipairs(ctx.made_order) do
     local entry = ctx.made[name]
     local recipe = entry.recipe
-    local machine = machine_for(ctx, util.category(recipe))
+    local machine, category = recipe_machine(ctx, recipe)
     local text
     if machine then
       local count = math.max(1, math.ceil(entry.crafts * recipe.energy / (60 * crafting_speed(machine.proto)) - 0.001))
       text = count .. " " .. machine.proto.name .. (machine.built and "" or " (not unlocked yet)")
     else
-      text = "a " .. util.category(recipe) .. " machine"
+      text = "a " .. category .. " machine"
     end
     text = text .. " making " .. entry.item .. " (" .. round(entry.rate) .. "/min" .. (recipe.name ~= entry.item and (", recipe " .. recipe.name) or "") ..
       (ctx.force.recipes[name].enabled and "" or ", recipe not unlocked yet") .. ")"
@@ -323,7 +340,7 @@ end
 
 -- For goals.lua, which plans from the same recipes.
 M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
-M.machine_for, M.miner_for, M.have_recipe_for = machine_for, miner_for, have_recipe_for
+M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
 function M.context(force) return {force = force, index = product_index(), machines = {}} end
 
 function M.run(rec, args)

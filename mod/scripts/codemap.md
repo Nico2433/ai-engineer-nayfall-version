@@ -246,4 +246,4 @@ Important integration events: `paired`, owner messages, `job_done`, `job_failed`
 * Layout change: preserve frames, reserved areas, and compatibility with saved layouts; review `frame`, `bus`, `cells`, `power`, and the geometry sections of `autopilot` together.
 * Crafting queue modification: call `triggers.update` before and after; when canceling, reset the snapshot.
 * New persistent state: initialize compatibly with existing saves; old records may lack fields added later.
-* The category API accounts for differences between Factorio 2.0 and 2.1 through `util.category`; avoid direct access that ignores this compatibility.
+* Recipes in 2.1 have several crafting categories: decide machines and hand crafting with `util.categories`/`util.crafted_by` (any category matches) and `plan.recipe_machine`; `util.category` (the first) is for display only.

@@ -250,10 +250,11 @@ tools.recipes = function(rec, args)
         if product.name == args.item then
           local ingredients = {}
           for _, i in ipairs(recipe.ingredients) do ingredients[#ingredients + 1] = {name = i.name, amount = i.amount} end
+          local hand = util.crafted_by(recipe, handcraft) ~= nil
           out[#out + 1] = {recipe = name, enabled = recipe.enabled, time = recipe.energy, ingredients = ingredients,
-            makes = product.amount, handcraftable = handcraft[util.category(recipe)] == true,
-            machine_only = handcraft[util.category(recipe)] ~= true and util.category(recipe) or nil,
-            can_craft_now = recipe.enabled and handcraft[util.category(recipe)] and e.get_craftable_count(name) or 0}
+            makes = product.amount, handcraftable = hand,
+            machine_only = not hand and util.category(recipe) or nil,
+            can_craft_now = recipe.enabled and hand and e.get_craftable_count(name) or 0}
           break
         end
       end
@@ -357,9 +358,10 @@ local function how_to_get(e, item)
       local parts = {}
       for _, i in ipairs(recipe.ingredients) do parts[#parts + 1] = i.amount .. " " .. i.name end
       local from = table.concat(parts, " + ")
-      if handcraft[util.category(recipe)] then return "craft it from " .. from end
-      machine = machine or ((util.category(recipe) == "smelting" and "smelt " or ("make it in a " .. util.category(recipe) .. " machine from ")) .. from ..
-        (util.category(recipe) == "smelting" and " in a furnace" or ""))
+      if util.crafted_by(recipe, handcraft) then return "craft it from " .. from end
+      local smelted = util.crafted_by(recipe, {smelting = true})
+      machine = machine or ((smelted and "smelt " or ("make it in a " .. util.category(recipe) .. " machine from ")) .. from ..
+        (smelted and " in a furnace" or ""))
     end
   end
   if machine then return machine end
@@ -373,9 +375,9 @@ tools.craft = function(rec, args)
   local recipe = e.force.recipes[args.recipe]
   if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe) .. "." .. util.did_you_mean(args.recipe)) end
   if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
-  if not (e.prototype.crafting_categories or {})[util.category(recipe)] then
-    util.fail(args.recipe .. " needs a machine (" .. util.category(recipe) .. "), it can't be crafted by hand" ..
-      (util.category(recipe) == "smelting" and ". To get some for your owner, call give with the item and count: it smelts them in a furnace first" or ""))
+  if not util.crafted_by(recipe, e.prototype.crafting_categories) then
+    util.fail(args.recipe .. " needs a machine (" .. table.concat(util.categories(recipe), " or ") .. "), it can't be crafted by hand" ..
+      (util.crafted_by(recipe, {smelting = true}) and ". To get some for your owner, call give with the item and count: it smelts them in a furnace first" or ""))
   end
   local wanted = args.count or 1
   local can = e.get_craftable_count(args.recipe)
@@ -568,7 +570,7 @@ local function plates_waiting(e, ore)
   local waiting = waiting_output(e, FURTHER_RADIUS)
   for _, recipe in pairs(e.force.recipes) do
     local i, p = recipe.ingredients[1], recipe.prototype.main_product
-    if util.category(recipe) == "smelting" and i and i.name == ore and p and waiting[p.name] then
+    if util.crafted_by(recipe, {smelting = true}) and i and i.name == ore and p and waiting[p.name] then
       local w = waiting[p.name]
       return w.count .. " " .. p.name .. " are already smelted, waiting at " .. serpent.line(w.at[1]) ..
         ": if you need plates, stop this and take those instead"

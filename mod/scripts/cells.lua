@@ -879,7 +879,7 @@ local function research(rec, w, goal, h)
     local item = trigger.type == "craft-item" and trigger.item
     item = type(item) == "table" and (item.name or item[1]) or item
     local recipe = item and force.recipes[item]
-    if recipe and recipe.enabled and (e.prototype.crafting_categories or {})[util.category(recipe)] then
+    if recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories) then
       local count = trigger.count or 1
       local action, waiting, busy = h.get_items(rec, w, {{item, count}}, "unlocking " .. tech.name)
       if busy then return action, waiting end

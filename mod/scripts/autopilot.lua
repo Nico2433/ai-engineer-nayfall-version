@@ -602,7 +602,7 @@ local function plan_crafts(e, list)
     avail[name], n = avail[name] - use, n - use
     if n <= 0 then return end
     local recipe = e.force.recipes[name]
-    if recipe and recipe.enabled and handcraft[util.category(recipe)] then
+    if recipe and recipe.enabled and util.crafted_by(recipe, handcraft) then
       local makes = recipe.products[1].amount or 1
       local times = math.ceil(n / makes)
       for _, i in ipairs(recipe.ingredients) do need(i.name, i.amount * times) end
@@ -4263,7 +4263,7 @@ function M.smelt_recipe(rec, item, depth, any)
   local first
   for _, name in ipairs(M.sources.smelted_by(item)) do
     local r = force.recipes[name]
-    if r and r.enabled and categories[util.category(r)] then
+    if r and r.enabled and util.crafted_by(r, categories) then
       if M.obtainable(rec, r.ingredients[1].name, (depth or 0) + 1) then return r end
       first = first or r
     end

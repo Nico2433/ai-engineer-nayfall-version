@@ -272,7 +272,10 @@ function M.game_graph(force, surface)
     local fluid = false
     for _, x in ipairs(r.ingredients) do if x.type == "fluid" then fluid = true end end
     for _, x in ipairs(r.products) do if x.type == "fluid" then fluid = true end end
-    return {name = name, ingredients = r.ingredients, products = r.products, category = util.category(r), energy = r.energy, fluid = fluid}
+    -- Of several categories, the one whose machine plan.recipe_machine picks (the first with a buildable
+    -- machine, else the first with any machine, in the recipe's order).
+    local _, category = plan.recipe_machine(ctx, r)
+    return {name = name, ingredients = r.ingredients, products = r.products, category = category, energy = r.energy, fluid = fluid}
   end
   g.enabled = function(name)
     local r = force.recipes[name]

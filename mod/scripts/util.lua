@@ -8,10 +8,28 @@ end
 -- A recipe's crafting category (a recipe or its prototype). Factorio 2.1 gives recipes a list of them
 -- (every base recipe has one); 2.0 had a single `category`. Plain tables standing in for recipes (in
 -- plans and tests) keep `category`.
+-- For display only: deciding a machine or hand crafting goes through `categories`/`crafted_by`.
 function M.category(recipe)
   if type(recipe) == "table" and recipe.category then return recipe.category end
   local list = recipe.categories
   return list and list[1] or "crafting"
+end
+
+-- All of a recipe's crafting categories, in the recipe's own order (Gleba Reborn adds `organic` to
+-- vanilla recipes; its own list three). Plain tables with a single `category` give a list of one.
+function M.categories(recipe)
+  if type(recipe) == "table" and recipe.category then return {recipe.category} end
+  local list = recipe.categories
+  return list and list[1] and list or {"crafting"}
+end
+
+-- The first of a recipe's categories in `set` (a crafting_categories table: a character's or a
+-- machine's), or nil: whoever crafts any of them can make it.
+function M.crafted_by(recipe, set)
+  if not set then return nil end
+  for _, c in ipairs(M.categories(recipe)) do
+    if set[c] then return c end
+  end
 end
 
 -- Names in a map-setting list ("alice, Bob carol"), lowercased.
