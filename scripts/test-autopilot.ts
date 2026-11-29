@@ -5,7 +5,7 @@ import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
 import { Game } from "../app/src/game";
 
-const SPEED = Number(process.env.SPEED ?? 10);
+const SPEED = Number(process.env.SPEED ?? 30); // x24 real on the dev machine (2.8 minutes); was 10
 /** Game minutes the whole build order may take. */
 const MAX_MINUTES = Number(process.env.MAX_MINUTES ?? 150);
 /** Game minutes the build order may say the same thing before the test counts it as stuck. */
@@ -144,6 +144,7 @@ try {
   const woke: string[] = [];
   const jobEvents: string[] = [];
   const started = await gameMinutes();
+  const wallStart = performance.now();
   let buildAfter = 0;
   let maxBroken = 0;
   // Gears on hand after the base is up (the next build may have just used them when the run ends).
@@ -213,7 +214,10 @@ try {
     const labTechs = Number(await lua(LAB_TECHS));
     const greenDone = ((seen.ok && (seen.result as any).engineer.goals) || []).some((g: string) => /logistic-science-pack 10\/min: complete/.test(g));
     if (!poll.autopilot || (greenDone && labTechs > 4 && c.line_furnaces >= 9 && c.line_plates > 0 && c.pair_iron + c.pair_copper + c.epairs === 0 && (c.belt_labs ?? 0) >= 3 && c.science_units === 0 && c.engines >= 4 && c.turrets >= 2 && c.boilers >= 2 && c.belt_boilers === c.boilers && c.belt_drills >= c.boilers)) {
+      const wall = (performance.now() - wallStart) / 60000;
       console.log(`BUILD ORDER DONE after ${orderDoneAt?.toFixed(1)} game minutes, green science and more research by ${minutes.toFixed(1)}`);
+      // game.speed is a ceiling: the CPU sets the real pace. Raising SPEED only helps while this stays near it.
+      console.log(`real speed: x${(minutes / wall).toFixed(1)} (${minutes.toFixed(1)} game minutes in ${wall.toFixed(1)} real; SPEED ${SPEED})`);
       break;
     }
     // A job that never ends stalls everything (no refueling either): stop early and say what it's stuck on.

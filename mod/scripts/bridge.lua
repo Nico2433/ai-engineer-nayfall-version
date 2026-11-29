@@ -5,6 +5,7 @@ local util = require("scripts.util")
 local engineer = require("scripts.engineer")
 local tools = require("scripts.tools")
 local catalog = require("scripts.catalog")
+local world = require("scripts.world")
 local jobs = require("scripts.jobs")
 local gui = require("scripts.gui")
 local autopilot = require("scripts.autopilot")
@@ -73,6 +74,14 @@ function M.player_says(player, text)
   text = (text or ""):match("^%s*(.-)%s*$")
   if text == "" then return nil end
   if text:lower() == "help" then M.help(player); return nil end
+  if text:lower() == "world" then
+    -- What this world offers (any mods), from where the engineer is (or the player, without one yet).
+    local rec = engineer.get(player.index)
+    local at = rec and rec.entity and rec.entity.valid and rec.entity or player
+    local summary = world.summary(world.profile(player.force, at.surface, at.position))
+    if rec or M.owns_app(player.index) then gui.log(player, "AI Engineer", summary) else player.print(summary) end
+    return nil
+  end
   if #text > MAX_MESSAGE then return "That message is too long (" .. MAX_MESSAGE .. " characters max)." end
   if not engineer.get(player.index) and not M.owns_app(player.index) then
     -- Another player's engineer may take this player's requests (map settings). Its owner sees them in the chat window;
@@ -292,6 +301,16 @@ ops.test_spawn = function(req)
 end
 
 -- The whole tool catalog (schemas and job/cheat flags), built once when the mod loads, so it's the same every call.
+-- The world profile (world.lua) around the app's engineer, or for tests around `position` on `surface`.
+ops.world = function(req)
+  local owner = owner_of(req.app)
+  local rec = owner and engineer.get(owner)
+  local surface = req.surface and game.surfaces[req.surface] or (rec and rec.entity.surface) or game.surfaces[1]
+  local force = rec and rec.entity.force or game.forces.player
+  local center = req.position or (rec and rec.entity.surface == surface and rec.entity.position) or force.get_spawn_position(surface)
+  return {world = world.profile(force, surface, center)}
+end
+
 ops.tools = function() return {tools = catalog.list} end
 
 -- Test-only stand-in for the owner typing /ai (see test_spawn).

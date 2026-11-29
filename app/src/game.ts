@@ -135,6 +135,10 @@ export class Game {
   async tools(): Promise<ToolDef[]> {
     return ((await this.call("tools")).tools as ToolDef[]) || [];
   }
+  /** What the world offers (mod/scripts/world.lua): around the engineer, or `position` on `surface` (tests). */
+  world(where: { surface?: string; position?: { x: number; y: number } } = {}) {
+    return this.call("world", where) as Promise<{ world: Record<string, any> }>;
+  }
   testMessage(text: string) {
     return this.call("test_message", { text });
   }

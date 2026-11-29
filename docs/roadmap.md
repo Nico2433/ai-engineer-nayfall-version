@@ -15,9 +15,13 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | `/ai help` and the ? button | done | |
 | Modded test harness (`test:modded`, Lignumis) | done | |
 | Danger map and corpse recovery | done | `danger.lua`, `corpse.lua` |
-| World profile (`/ai world`) for modded starts | planned | |
+| World profile (`/ai world`) for modded starts | done | `world.lua`; checked on Lignumis |
 | Task queue and Tasks tab in the chat window | planned | |
 | Goals and prompt from the world profile | planned | |
+| Factory planner: `calc` tool and a Planner tab | planned | Trees first; byproducts and oil later, with fluids in goals |
+| Extermination mode: targets by pollution/base, war loadout (grid energy budget), turret creep, spidertron | planned | Needs the task queue |
+| Recipe index cache, after measuring a big modpack | planned | [performance.md](performance.md) |
+| Faster tests: SPEED 30 for the other test scripts once each passes at it | planned | autopilot: x24 real |
 | Generic bootstrap for non-vanilla starts | planned | |
 | Minimal relay migration, steps 3-6 | planned | [minimal-relay.md](minimal-relay.md) |
 

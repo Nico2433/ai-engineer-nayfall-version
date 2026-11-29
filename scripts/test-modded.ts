@@ -20,6 +20,22 @@ try {
   const planets = await lua('local n={} for name in pairs(game.planets) do n[#n+1]=name end table.sort(n) rcon.print(table.concat(n,","))');
   console.log("surfaces:", surfaces.trim());
   console.log("planets:", planets.trim());
+  // The world profile reads each surface from the loaded game: Nauvis still fits the vanilla build order.
+  // (A modded start may not have generated Nauvis's land yet.)
+  await lua('game.surfaces["nauvis"].request_to_generate_chunks({0,0},6) game.surfaces["nauvis"].force_generate_chunk_requests() rcon.print(1)');
+  const nauvis = (await game.world({ surface: "nauvis" })).world;
+  console.log("nauvis:", JSON.stringify({ resources: Object.keys(nauvis.resources ?? {}), fuels: nauvis.fuels, vanilla: nauvis.vanilla_build_order }));
+  assert.ok(nauvis.resources?.["iron-ore"], "nauvis has iron near the start");
+  if (mods.includes("lignumis")) {
+    // Lignumis is its own moon: gold, stone and peat, no iron or coal, wood-age machines.
+    await lua('game.planets["lignumis"].create_surface() rcon.print(1)');
+    await lua('game.surfaces["lignumis"].request_to_generate_chunks({0,0},6) game.surfaces["lignumis"].force_generate_chunk_requests() rcon.print(1)');
+    const moon = (await game.world({ surface: "lignumis" })).world;
+    console.log("lignumis:", JSON.stringify(moon, null, 1).slice(0, 4000));
+    assert.equal(moon.vanilla_build_order, false, "the vanilla build order doesn't fit Lignumis");
+    assert.ok(!moon.resources?.["iron-ore"], "no iron ore on Lignumis");
+    assert.ok(moon.fuels?.length > 0, "fuels found on Lignumis");
+  }
   console.log("Modded test passed.");
 } catch (error) {
   console.error(error);
