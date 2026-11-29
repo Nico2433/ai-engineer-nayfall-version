@@ -44,6 +44,8 @@ export type Poll = {
   name?: string;
   /** The surface the engineer is on (its planet's prompt notes follow it). */
   surface?: string;
+  /** Revision of the world facts (mod/scripts/world.lua) for the engineer's force and surface: changes when `world`'s status may have. Not used yet (D1). */
+  world_rev?: number;
   /** Keep-busy's build order (run by the mod) still has work to do. */
   autopilot?: boolean;
   /** The build order's log lines after `buildAfter` (numbered), for the terminal. */

@@ -629,7 +629,7 @@ local function build(rec, w, goal, h)
   -- steel furnace not built yet becomes the furnace that can be, once.)
   if not b.furnaces_checked then
     b.furnaces_checked = true
-    local best = plan.machine_for(plan.context(e.force), "smelting")
+    local best = plan.machine_for(plan.context(e.force, surface), "smelting")
     for i, name in ipairs(b.machines or {}) do
       local proto = prototypes.entity[name]
       if best and proto and proto.type == "furnace" and name ~= best.proto.name

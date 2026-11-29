@@ -8,6 +8,7 @@ local gui = require("scripts.gui")
 local danger = require("scripts.danger")
 local sources = require("scripts.sources")
 local goals = require("scripts.goals") -- (for the world's fuel; goals doesn't require jobs)
+local reach = require("scripts.reach")
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -992,12 +993,19 @@ kinds.insert = {
   start = function(rec, args)
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     local target = container_at(rec, args)
-    -- A coal drill fueled with wood can't take the coal it mines, and wood is for poles: drills burn coal,
-    -- or the world's own fuel where the map makes none (goals.fuel_item; Lignumis: peat).
+    -- A coal drill fueled with anything else can't take the coal its partner mines (the loop jams), and wood
+    -- is for poles: drills burn coal or the world's own fuel (goals.fuel_item; Lignumis: peat). Only a drill
+    -- that fuel doesn't burn in (a modded burner) takes another: what reach.fuel_for finds for it, or any
+    -- fuel its burner takes but wood.
     local world_fuel = target.type == "mining-drill" and goals.fuel_item(target.surface, target.force)
-    if world_fuel and args.item ~= "coal" and args.item ~= world_fuel and prototypes.item[args.item].fuel_value > 0 then
-      util.fail("Fuel burner drills with " .. world_fuel .. " only, not " .. args.item ..
-        " (a drill holding it can't store what it mines, and wood is for power poles). Mine a few " .. world_fuel ..
+    local burner = world_fuel and reach.burner(target.prototype)
+    local own = burner and burner.fuel_categories and not reach.burns(burner, world_fuel)
+      and reach.fuel_for(target.prototype, target.surface, target.force) or nil
+    local fits = own and (args.item == own or (args.item ~= "wood" and reach.burns(burner, args.item)))
+    local accepted = own or world_fuel
+    if world_fuel and args.item ~= "coal" and args.item ~= world_fuel and not fits and prototypes.item[args.item].fuel_value > 0 then
+      util.fail("Fuel this drill with " .. accepted .. " only, not " .. args.item ..
+        " (a drill holding it can't store what it mines, and wood is for power poles). Mine a few " .. accepted ..
         " by hand if you have none")
     end
     local job = {target = target, item = args.item, count = args.count, describe = "putting " .. args.item .. " into " .. target.name}

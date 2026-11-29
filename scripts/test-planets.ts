@@ -203,7 +203,9 @@ async function checkCategories(world: Awaited<ReturnType<typeof startPlanet>>) {
   const cats = await world.lua(`rcon.print(table.concat(prototypes.recipe["${MULTI}"].categories, ",") .. "|" .. table.concat(prototypes.recipe["${HAND}"].categories, ","))`);
   assert.equal(cats, "hand-crafting,advanced-crafting,organic|organic,crafting", `${MULTI}'s and ${HAND}'s categories`);
   const before = (await world.game.world(where)).world.dynamic.hand_craftable as number;
+  // (Enabling a recipe isn't research: the cached dynamic facts are dropped by hand.)
   await world.lua(`game.forces.player.recipes["${HAND}"].enabled = true`);
+  await world.lua(`__ai-engineer__ storage.world_dynamic = {} rcon.print(1)`);
   const after = (await world.game.world(where)).world.dynamic.hand_craftable as number;
   assert.equal(after, before + 1, `${HAND} hand-craftable once enabled (world op: ${before} -> ${after})`);
   const got = await world.lua(
@@ -442,6 +444,94 @@ async function checkWorld(name: PlanetName, world: Awaited<ReturnType<typeof sta
   return { brief: a.brief!, text: `world op: ${time.replace("Duration: ", "")}; brief unchanged after mining ${mined} and with home moved` };
 }
 
+// A goal whose only buildable machine is a burner nothing here fuels is blocked with NO_FUEL naming it (Fulgora
+// at the start: the stone furnace, no chemical fuel); with solid fuel from the ruins (Fulgora Extended) it isn't.
+async function checkNoFuel(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const r = (await world.game.tool("goal", { item: "stone-brick", per_minute: 10 })) as any;
+  const goal = r.ok ? r.result : r;
+  const text = JSON.stringify(goal);
+  if (name === "fulgora") {
+    assert.ok(goal.status === "BLOCKED" && /NO_FUEL/.test(goal.reason) && /stone-furnace needs chemical fuel; none obtainable here yet/.test(text),
+      `a stone-brick goal on Fulgora is blocked for fuel (${text})`);
+  } else {
+    assert.ok(!/NO_FUEL/.test(text), `a stone-brick goal on Fulgora Extended isn't blocked for fuel (${text})`);
+  }
+  if (goal.id) await world.game.tool("goal", { action: "cancel", id: goal.id });
+  return `stone-brick goal: ${goal.status}${goal.reason ? ` (${goal.reason})` : ""}`;
+}
+
+// B2b: poll's world_rev stays put across two polls, and moves once research finishes; the static cache
+// survives that, and the dynamic part is stale and worked out again by the next world op.
+async function checkRev(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const ai = `__ai-engineer__ local s = game.surfaces["${world.surface}"] `;
+  const entry = `local by = storage.world_dynamic[game.forces.player.index] by = by and by[s.index] local n, stale = 0, 0 ` +
+    `for _, c in pairs(by or {}) do n = n + 1 if c.stale then stale = stale + 1 end end `;
+  const state = async () => JSON.parse(await world.lua(ai + entry +
+    `rcon.print(helpers.table_to_json({static = storage.world_static[s.index] ~= nil, entries = n, stale = stale}))`)) as
+    { static: boolean; entries: number; stale: number };
+  await world.game.world(); // (fresh after any research the case's own checks did)
+  const r1 = (await world.game.poll(0)).world_rev;
+  const r2 = (await world.game.poll(0)).world_rev;
+  assert.equal(typeof r1, "number", `poll has world_rev (${r1})`);
+  assert.equal(r2, r1, "world_rev unchanged across two polls");
+  const before = await state();
+  assert.ok(before.static && before.entries > 0 && before.stale < before.entries, `cached and fresh before research: ${JSON.stringify(before)}`);
+  const tech = await world.lua(
+    `local f = game.forces.player local names = {} for n, t in pairs(f.technologies) do if t.enabled and not t.researched then names[#names + 1] = n end end ` +
+      `table.sort(names) f.technologies[names[1]].researched = true rcon.print(names[1])`,
+  );
+  const r3 = (await world.game.poll(0)).world_rev;
+  assert.ok(r3! > r1!, `world_rev moved after ${tech} was researched (${r1} -> ${r3})`);
+  const after = await state();
+  assert.ok(after.static && after.stale === after.entries && after.entries > 0, `static kept, dynamic stale after research: ${JSON.stringify(after)}`);
+  await world.game.world();
+  const again = await state();
+  assert.ok(again.static && again.stale < again.entries, `the world op worked the dynamic part out again: ${JSON.stringify(again)}`);
+  const r4 = (await world.game.poll(0)).world_rev;
+  return `world_rev ${r1} -> ${r3} after researching ${tech} (then ${r4}); static cache kept, dynamic recomputed`;
+}
+
+// B2c: fuel per machine (reach.fuel_for) and the autopilot's spoiling wait.
+async function checkFuel(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const pre = `__ai-engineer__ local R, A for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v elseif k:find("scripts.autopilot") then A = v end end ` +
+    `local f, s = game.forces.player, game.surfaces["${world.surface}"] `;
+  if (name === "gleba-reborn") {
+    const out = JSON.parse(await world.lua(pre +
+      `local o = {} o.before = R.fuel_for(prototypes.entity["biolab"], s, f) or "none" ` +
+      `f.technologies["agriculture"].researched = true storage.fuel_for = {} ` +
+      `o.after = R.fuel_for(prototypes.entity["biolab"], s, f) or "none" ` +
+      `local rec = storage.engineers[0] rec.entity.insert{name = "iron-bacteria", count = 20} ` +
+      `local action, why = A.obtain(rec, {}, "iron-ore", 5) o.kind = action and action.kind or "none" o.why = why or "" ` +
+      `o.spoils = R.spoils_into("iron-ore") rcon.print(helpers.table_to_json(o))`)) as
+      { before: string; after: string; kind: string; why: string; spoils: string[] | Record<string, never> };
+    assert.equal(out.after, "nutrients", `biolab burns nutrients once they're makeable (${JSON.stringify(out)})`);
+    assert.ok(!/bacteria/.test(out.why) && out.kind === "mine", `holding iron bacteria, the autopilot mines ore instead of waiting (${JSON.stringify(out)})`);
+    assert.ok(!(Array.isArray(out.spoils) && out.spoils.includes("iron-bacteria")), "nothing bacterial spoils into iron ore");
+    return `biolab fuel: ${out.before} at the start, ${out.after} after agriculture; holding bacteria for iron ore: ${out.kind}`;
+  }
+  if (name === "obsidiax") {
+    const out = JSON.parse(await world.lua(pre +
+      `local o = {} o.before = R.fuel_for(prototypes.entity["obsidiax-foundry"], s, f) or "none" ` +
+      `f.technologies["iron-bacteria-basic"].researched = true ` +
+      `o.enabled = {} for n, r in pairs(prototypes.recipe) do local uses, plate = false, false ` +
+      `for _, i in pairs(r.ingredients) do if i.name == "iron-rock-bacteria" or i.name == "copper-rock-bacteria" then uses = true end end ` +
+      `for _, p in pairs(r.products) do if p.name == "iron-plate" or p.name == "copper-plate" then plate = true end end ` +
+      `if uses and plate and not r.hidden then f.recipes[n].enabled = true o.enabled[#o.enabled + 1] = n end end ` +
+      `f.recipes["obsidiax-foundry"].enabled = true storage.fuel_for = {} ` +
+      `local ctx = R.context(f, s, f.get_spawn_position(s)) o.cube = R.makeable(ctx, "obsidiax-obsidian-cube") o.foundry = R.makeable(ctx, "obsidiax-foundry") ` +
+      `o.plate = R.makeable(ctx, "iron-plate") ` +
+      `o.after = R.fuel_for(prototypes.entity["obsidiax-foundry"], s, f) or "none" rcon.print(helpers.table_to_json(o))`)) as Record<string, any>;
+    assert.equal(out.before, "none", `nothing fuels the foundry at the start (${JSON.stringify(out)})`);
+    assert.equal(out.after, "obsidiax-obsidian-cube", `the foundry burns obsidian cubes once they're makeable (${JSON.stringify(out)})`);
+    return `foundry fuel: ${out.before} at the start, ${out.after} with plates, the foundry and iron-bacteria-basic (${out.enabled.join(", ")})`;
+  }
+  // Elsewhere, a stone furnace's fuel: coal where there's coal, else the best chemical fuel found.
+  const out = await world.lua(pre + `rcon.print(R.fuel_for(prototypes.entity["stone-furnace"], s, f) or "none")`);
+  if (name === "nauvis") assert.equal(out, "coal", "a stone furnace burns coal on Nauvis");
+  if (name === "lignumis") assert.equal(out, "peat", "a stone furnace burns peat on Lignumis");
+  return `stone furnace fuel: ${out}`;
+}
+
 // The brief of a case started twice (a new server each time) must be the same: it's from map generation only.
 const AGAIN: PlanetName = "gleba";
 const briefs: Partial<Record<PlanetName, string>> = {};
@@ -468,6 +558,9 @@ for (const name of names) {
     const w = await checkWorld(name, world, facts);
     briefs[name] = w.brief;
     console.log(`  ${w.text}`);
+    console.log(`  ${await checkFuel(name, world)}`);
+    if (name === "fulgora" || name === "fulgora-ext") console.log(`  ${await checkNoFuel(name, world)}`);
+    console.log(`  ${await checkRev(world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);

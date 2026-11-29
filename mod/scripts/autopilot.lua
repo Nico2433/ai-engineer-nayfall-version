@@ -22,6 +22,7 @@ local pollution = require("scripts.pollution")
 local bus = require("scripts.bus")
 local M = {}
 M.sources = require("scripts.sources") -- (on M: this file is at Lua's limit of 200 locals)
+M.reach = require("scripts.reach")
 
 local DRILL, FURNACE, CHEST = "burner-mining-drill", "stone-furnace", "wooden-chest"
 local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
@@ -451,9 +452,21 @@ local function maintenance(rec, w, refuel_only)
     end
   end
   if urgent then
-    local spare = coal
+    -- Each machine burns what fits its burner: the world's fuel where it does, else reach.fuel_for (a
+    -- biolab: nutrients; Obsidiax's foundry: obsidian cubes), from what the engineer holds of it.
+    local spare = {[fuel_item] = coal}
+    local function fuel_of(b)
+      local burner = M.reach.burner(b.prototype)
+      if not (burner and burner.fuel_categories) or M.reach.burns(burner, fuel_item) then return fuel_item end
+      local f = M.reach.fuel_for(b.prototype, e.surface, e.force, M.search_center(rec))
+      if f and spare[f] == nil then spare[f] = e.get_item_count(f) end
+      return f
+    end
+    local world_dead = false
     for _, drill in ipairs(dead) do
-      if spare > 0 then todo[#todo + 1] = insert(drill, fuel_item, 1); spare = spare - 1 end
+      local f = fuel_of(drill)
+      if f == fuel_item then world_dead = true end
+      if f and spare[f] > 0 then todo[#todo + 1] = insert(drill, f, 1); spare[f] = spare[f] - 1 end
     end
     local low = {}
     for _, b in ipairs(w.burners) do
@@ -466,13 +479,17 @@ local function maintenance(rec, w, refuel_only)
       if ab ~= bb then return ab end
       return a.fuel < b.fuel
     end)
+    local need = 0
     for _, l in ipairs(low) do
-      local n = math.min(l.fill - l.fuel, spare)
-      if n > 0 then todo[#todo + 1] = insert(l.entity, fuel_item, n); spare = spare - n end
+      local f = fuel_of(l.entity)
+      local n = f and math.min(l.fill - l.fuel, spare[f]) or 0
+      if n > 0 then todo[#todo + 1] = insert(l.entity, f, n); spare[f] = spare[f] - n end
+      if f == fuel_item then need = need + l.fill - l.fuel end
     end
-    if #todo == 0 then
-      local need = 0
-      for _, l in ipairs(low) do need = need + l.fill - l.fuel end
+    -- (Only the world's fuel is gathered here, as before; when every machine short of fuel burns something
+    -- else, that fuel is inserted when held.)
+    local only_other = #low + #dead > 0 and need == 0 and not world_dead
+    if #todo == 0 and not only_other then
       local action = fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE))
         or mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel")
       if action then return action end
@@ -4248,7 +4265,7 @@ function M.obtainable(rec, item, depth, more)
   if depth > 4 then return false end
   if (not more and rec.entity.get_item_count(item) > 0) or M.minable_near(rec, item) then return true end
   if M.smelt_recipe(rec, item, depth + 1) then return true end
-  for _, from in ipairs(M.sources.spoils_into(item)) do
+  for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, depth + 1) then return true end
   end
   return false
@@ -4371,17 +4388,19 @@ end
 
 -- `count` of `item` mined by hand nearby, or let spoil from something the engineer holds or can get: only
 -- what isn't already spoiling in its inventory (every precursor, every stack) is mined or gathered, of the
--- first precursor by name more of which can be gathered, then it waits. Nil when nothing works.
+-- first precursor by name more of which can be gathered, then it waits. Nil when nothing works. What spoils
+-- into what is the prototypes' spoil_result (reach.spoils_into): under Gleba Reborn bacteria spoil into
+-- spoilage, so it never waits on them for ore.
 function M.obtain(rec, w, item, count)
   local e = rec.entity
   local held, why = 0, nil
-  for _, from in ipairs(M.sources.spoils_into(item)) do
+  for _, from in ipairs(M.reach.spoils_into(item)) do
     local n = e.get_item_count(from)
     if n > 0 then held, why = held + n, why or ("waiting for " .. from .. " to spoil into " .. item) end
   end
   if held >= count then return nil, why end
   if M.minable_near(rec, item) then return M.mine_near(rec, item, count - held) end
-  for _, from in ipairs(M.sources.spoils_into(item)) do
+  for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, 1, true) then
       local want = e.get_item_count(from) + count - held
       local action, waiting, busy = M.nested(rec, function()

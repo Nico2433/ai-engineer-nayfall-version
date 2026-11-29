@@ -109,7 +109,10 @@ local function machine_for(ctx, category)
   if ctx.machines[category] == nil then
     local list = {}
     for _, p in pairs(prototypes.entity) do
-      if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden then
+      -- `ctx.fuel_ok(p)` (goals' graph sets it: reach.fuel_for on its surface): a burner machine nothing
+      -- obtainable fuels is passed over for the next one (Obsidiax's foundry without obsidian cubes).
+      if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden
+          and not (ctx.fuel_ok and p.burner_prototype and not ctx.fuel_ok(p)) then
         list[#list + 1] = p
       end
     end
@@ -341,12 +344,21 @@ end
 -- For goals.lua, which plans from the same recipes.
 M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
 M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
-function M.context(force) return {force = force, index = product_index(), machines = {}} end
+-- `M.fuel_ok_for(force, surface)`: set by reach.lua when it loads (it requires plan, so plan can't require it):
+-- a check that something obtainable on the surface fuels a burner machine.
+-- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, for every caller
+-- (goals, cells, the plan tool, tools' messages) alike.
+function M.context(force, surface)
+  local ctx = {force = force, index = product_index(), machines = {}}
+  if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface) end
+  return ctx
+end
 
 function M.run(rec, args)
   local e = rec.entity
   local force = e.force
-  local ctx = {force = force, index = product_index(), machines = {}, made = {}, made_order = {}, raw = {}, raw_order = {}}
+  local ctx = M.context(force, e.surface)
+  ctx.made, ctx.made_order, ctx.raw, ctx.raw_order = {}, {}, {}, {}
   local tech, item, goal = resolve(ctx, args.goal)
   local rate = args.per_minute or DEFAULT_RATE
   local path = tech and research_path(tech) or {}

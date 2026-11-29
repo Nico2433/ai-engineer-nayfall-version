@@ -93,6 +93,21 @@ local function build()
     local f = prototypes.tile[name].fluid
     if f then add(T.fluid_tiles, f.name, name) end
   end
+  -- Fuel items that aren't buildings, by fuel value (highest first) then name, with their fuel categories
+  -- (2.1: a list on the item; 2.0: one `fuel_category`).
+  T.fuels = {}
+  for _, name in ipairs(sorted_keys(prototypes.item)) do
+    local it = prototypes.item[name]
+    if (it.fuel_value or 0) > 0 and not it.hidden and not it.place_result then
+      local ok, list = pcall(function() return it.fuel_categories end)
+      if not ok or type(list) ~= "table" then
+        local ok1, one = pcall(function() return it.fuel_category end)
+        list = ok1 and one and {one} or {}
+      end
+      T.fuels[#T.fuels + 1] = {name = name, value = it.fuel_value, categories = list}
+    end
+  end
+  table.sort(T.fuels, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
 end
 
 local function tables()
@@ -298,5 +313,73 @@ fluid_makeable = function(ctx, fluid, depth) return ask(ctx, "fluid:" .. fluid, 
 
 function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
 function M.fluid_makeable(ctx, fluid) return (fluid_makeable(ctx, fluid, 0)) end
+
+-- Items that spoil into `item` (prototypes' spoil_result only: Gleba Reborn's bacteria spoil into spoilage,
+-- so they never count as a way to get ore). The autopilot's spoiling wait reads this.
+function M.spoils_into(item) return sources.spoils_into(item) end
+
+-- Fuel items that aren't buildings: {name, value, categories}, by fuel value (highest first) then name.
+function M.fuels() return tables().fuels end
+
+-- An entity prototype's burner (nil for a machine that doesn't burn fuel).
+function M.burner(proto)
+  local ok, b = pcall(function() return proto.burner_prototype end)
+  return ok and b or nil
+end
+
+-- Whether fuel item `item` burns in `burner` (a LuaBurnerPrototype): its fuel categories meet the burner's set.
+function M.burns(burner, item)
+  local cats = burner and burner.fuel_categories
+  if not cats then return false end
+  tables()
+  for _, f in ipairs(T.fuels) do
+    if f.name == item then
+      for _, c in ipairs(f.categories) do if cats[c] then return true end end
+      return false
+    end
+  end
+  return false
+end
+
+-- Answers are kept this long per surface, force, machine and center (like sources.present: game ticks, the
+-- same on every peer), and dropped when research finishes (control.lua).
+local FUEL_TICKS = 1800
+
+-- The best fuel for the burner machine `proto` (an entity prototype) the force can really get on `surface`
+-- around `center` (default its spawn): the highest fuel value, then name, of the non-building fuels whose
+-- categories meet the burner's and that are makeable there. Nil for no burner or no such fuel (a goal then
+-- doesn't pick that machine). Biolab under Gleba Reborn: nutrients; Obsidiax's foundry: obsidian cubes.
+function M.fuel_for(proto, surface, force, center, ctx)
+  local burner = M.burner(proto)
+  if not (burner and burner.fuel_categories) then return nil end
+  center = center or force.get_spawn_position(surface)
+  storage.fuel_for = storage.fuel_for or {}
+  local cache = storage.fuel_for
+  local key = surface.index .. "|" .. force.index .. "|" .. proto.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y)
+  local hit = cache[key]
+  if hit and game.tick < hit.till then return hit.fuel or nil end
+  for k, v in pairs(cache) do
+    if game.tick >= v.till then cache[k] = nil end
+  end
+  tables()
+  ctx = ctx or M.context(force, surface, center)
+  local fuel = false
+  for _, f in ipairs(T.fuels) do
+    local fits = false
+    for _, c in ipairs(f.categories) do if burner.fuel_categories[c] then fits = true; break end end
+    if fits and M.makeable(ctx, f.name) then fuel = f.name; break end
+  end
+  cache[key] = {fuel = fuel, till = game.tick + FUEL_TICKS}
+  return fuel or nil
+end
+
+-- plan.context(force, surface)'s fuel check (plan can't require reach): one reach context per plan context.
+plan.fuel_ok_for = function(force, surface)
+  local rctx
+  return function(p)
+    rctx = rctx or M.context(force, surface, force.get_spawn_position(surface))
+    return M.fuel_for(p, surface, force, nil, rctx) ~= nil
+  end
+end
 
 return M

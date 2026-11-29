@@ -82,7 +82,8 @@ function M.player_says(player, text)
     local at = rec and rec.entity and rec.entity.valid and rec.entity or player
     -- (Around the engineer's home, as the world op: the autopilot's search center.)
     local center = rec and rec.entity == at and autopilot.search_center(rec) or at.position
-    local summary = world.summary(world.profile(player.force, at.surface, center))
+    local p, status = world.get(player.force, at.surface, center)
+    local summary = world.brief(p) .. "\n" .. status
     if rec or M.owns_app(player.index) then gui.log(player, "AI Engineer", summary) else player.print(summary) end
     return nil
   end
@@ -267,7 +268,18 @@ ops.poll = function(req)
   -- Events start a turn, and a running one keeps saying so: the build order waits for it.
   if req.thinking == true or #items > 0 then ai_turn(owner) end
   local rec = engineer.get(owner)
-  return {paired = true, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
+  -- The world facts' revision for the engineer's force and surface (world.lua): the app asks the world op
+  -- again when it changes. A new surface marks its facts stale.
+  local world_rev
+  if rec and rec.entity and rec.entity.valid then
+    local e = rec.entity
+    if rec.world_surface ~= e.surface.index then
+      if rec.world_surface then world.stale(e.force, e.surface) end
+      rec.world_surface = e.surface.index
+    end
+    world_rev = world.rev(e.force, e.surface)
+  end
+  return {paired = true, world_rev = world_rev, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(owner) or nil, name = rec and rec.name or nil,
     surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,
@@ -354,8 +366,8 @@ ops.world = function(req)
   local surface = named_surface(req.surface) or (rec and rec.entity.surface) or game.surfaces[1]
   local force = rec and rec.entity.force or game.forces.player
   local center = req.position or (rec and rec.entity.surface == surface and autopilot.search_center(rec)) or force.get_spawn_position(surface)
-  local p = world.profile(force, surface, center)
-  return {world = p, brief = world.brief(p), status = world.status(p)}
+  local p, status = world.get(force, surface, center)
+  return {world = p, brief = world.brief(p), status = status}
 end
 
 ops.tools = function() return {tools = catalog.list} end

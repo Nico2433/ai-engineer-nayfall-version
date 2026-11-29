@@ -51,12 +51,12 @@ end
 local function plain(key) return key:sub(1, 2) == "f:" and key:sub(3) or key end
 
 -- Prototype-only lookups, built once per load in sorted order (the stated exception to "no state outside
--- storage", like reach.lua's): machine items by kind, fluid tiles by fluid, fuel items, natural entities
+-- storage", like reach.lua's): machine items by kind, fluid tiles by fluid, natural entities
 -- with map generation, and per crafting category the usable recipes making an item.
 local P
 local function protos()
   if P then return P end
-  P = {machines = {}, fluid_tiles = {}, fuels = {}, natural = {}, crafts = {}}
+  P = {machines = {}, fluid_tiles = {}, natural = {}, crafts = {}}
   for _, name in ipairs(sorted_keys(prototypes.item)) do
     local it = prototypes.item[name]
     local e = it.place_result
@@ -65,7 +65,6 @@ local function protos()
         P.machines[#P.machines + 1] = {item = name, entity = e.name, kind = KIND_OF[e.type],
           categories = (e.type == "assembling-machine" or e.type == "furnace") and sorted_keys(e.crafting_categories or NONE) or nil}
       end
-      if not e and (it.fuel_value or 0) > 0 then P.fuels[#P.fuels + 1] = name end
     end
   end
   for _, name in ipairs(sorted_keys(prototypes.tile)) do
@@ -253,26 +252,15 @@ local function nature(surface, center)
   return all
 end
 
-local function fuel_categories(proto)
-  local out = {}
-  local list = get(proto, "fuel_categories")
-  if type(list) == "table" then
-    for k, v in pairs(list) do out[#out + 1] = type(k) == "string" and k or v end
-  else
-    local one = get(proto, "fuel_category") -- (2.0)
-    if one then out[1] = one end
-  end
-  table.sort(out)
-  return out
-end
-
 -- Fuels obtainable here: items that burn (not buildings) and are makeable now, by MJ then name.
 local function fuels(rctx)
   local out = {}
-  for _, name in ipairs(protos().fuels) do
-    if reach.makeable(rctx, name) then
-      local proto = prototypes.item[name]
-      out[#out + 1] = {name = name, mj = math.floor(proto.fuel_value / 1e5 + 0.5) / 10, categories = fuel_categories(proto)}
+  for _, f in ipairs(reach.fuels()) do
+    if reach.makeable(rctx, f.name) then
+      local categories = {}
+      for i, c in ipairs(f.categories) do categories[i] = c end
+      table.sort(categories)
+      out[#out + 1] = {name = f.name, mj = math.floor(f.value / 1e5 + 0.5) / 10, categories = categories}
     end
   end
   table.sort(out, function(a, b) if a.mj ~= b.mj then return a.mj > b.mj end return a.name < b.name end)
@@ -610,10 +598,11 @@ local function vanilla_fits(pctx, raw)
   return #missing == 0, #missing > 0 and missing or nil
 end
 
--- The profile of `surface` for `force`, around `center` (home, the engineer, or the force's spawn).
-function M.profile(force, surface, center)
+-- The profile of `surface` for `force`, around `center` (home, the engineer, or the force's spawn), worked
+-- out afresh (`static`: the cached static part, when the caller has it). M.get caches it.
+function M.profile(force, surface, center, static)
   center = util.pos(center)
-  local static = static_facts(surface)
+  static = static or static_facts(surface)
   local rctx = reach.context(force, surface, center, {fluids = true})
   local raw = resources(surface, center)
   local near_fluids = fluids_near(surface, center)
@@ -856,6 +845,112 @@ end
 -- For the chat window (`/ai world`).
 function M.summary(p)
   return M.brief(p) .. "\n" .. M.status(p)
+end
+
+-- ---------------------------------------------------------------------------------------------------
+-- Caches (B2b), all in storage and on game ticks, so every peer has the same:
+-- - storage.world_static[surface index]: the static part. Cleared when the mods change and when the surface
+--   is deleted or cleared; not kept while fewer than 49 chunks (7x7) around home are generated.
+-- - storage.world_dynamic[force index][surface index][center tile]: {dynamic, status, till, stale}, kept
+--   DYNAMIC_TICKS (5 game minutes), stale once research finishes or is reversed (control.lua) or the
+--   engineer changes surface (poll). Recomputed only inside the `world` op and /ai world (RCON and commands
+--   run in a tick on every peer). Goals and the autopilot never read these.
+-- - storage.world_rev[force index][surface index]: bumped when a stale mark is set and when a recomputed
+--   status differs from the one before; poll returns it as `world_rev` for the engineer's force and surface.
+local DYNAMIC_TICKS = 18000
+
+local function tile_key(center) return math.floor(center.x) .. "," .. math.floor(center.y) end
+
+local function bump(force_index, surface_index)
+  storage.world_rev = storage.world_rev or {}
+  local by_force = storage.world_rev[force_index] or {}
+  storage.world_rev[force_index] = by_force
+  by_force[surface_index] = (by_force[surface_index] or 0) + 1
+end
+
+-- The revision of `force`'s dynamic facts on `surface` (0 before anything changed).
+function M.rev(force, surface)
+  local by_force = storage.world_rev and storage.world_rev[force.index]
+  return by_force and by_force[surface.index] or 0
+end
+
+-- Marks `force`'s cached dynamic facts stale (on `surface`, or every surface) and bumps their revision.
+function M.stale(force, surface)
+  local by_force = storage.world_dynamic and storage.world_dynamic[force.index] or {}
+  if surface then
+    for _, c in pairs(by_force[surface.index] or {}) do c.stale = true end
+    bump(force.index, surface.index)
+  else
+    for _, by_center in pairs(by_force) do
+      for _, c in pairs(by_center) do c.stale = true end
+    end
+    -- (Every surface, asked about yet or not: few, and the app compares the number only.)
+    for _, s in pairs(game.surfaces) do bump(force.index, s.index) end
+  end
+end
+
+-- Forgets a deleted or cleared surface's cached facts (every force), and bumps their revisions.
+function M.forget_surface(surface_index)
+  if storage.world_static then storage.world_static[surface_index] = nil end
+  for fi, by_force in pairs(storage.world_dynamic or {}) do
+    if by_force[surface_index] then by_force[surface_index] = nil; bump(fi, surface_index) end
+  end
+end
+
+-- After the mods changed: nothing cached is trusted, and every revision moves on.
+function M.reset()
+  storage.world_static = {}
+  storage.world_dynamic = {}
+  storage.world_rev = storage.world_rev or {}
+  for fi, by_force in pairs(storage.world_rev) do
+    for si in pairs(by_force) do bump(fi, si) end
+  end
+end
+
+-- Whether the 7x7 chunks around `center` are generated (the static part is cached only then).
+local function chunks_ready(surface, center)
+  local cx, cy = math.floor(center.x / 32), math.floor(center.y / 32)
+  for dx = -3, 3 do
+    for dy = -3, 3 do
+      if not surface.is_chunk_generated({cx + dx, cy + dy}) then return false end
+    end
+  end
+  return true
+end
+
+-- The static part for `surface`, from the cache when there.
+function M.static(surface, center)
+  storage.world_static = storage.world_static or {}
+  local s = storage.world_static[surface.index]
+  if s then return s end
+  s = static_facts(surface)
+  if chunks_ready(surface, center) then storage.world_static[surface.index] = s end
+  return s
+end
+
+-- The profile with its status text, from the caches when they're fresh: what the world op answers.
+function M.get(force, surface, center)
+  center = util.pos(center)
+  local static = M.static(surface, center)
+  storage.world_dynamic = storage.world_dynamic or {}
+  local by_force = storage.world_dynamic[force.index] or {}
+  storage.world_dynamic[force.index] = by_force
+  local by_center = by_force[surface.index] or {}
+  by_force[surface.index] = by_center
+  local key = tile_key(center)
+  local c = by_center[key]
+  if c and not c.stale and game.tick < c.till then
+    return {surface = surface.name, planet = surface.planet and surface.planet.name or nil, center = center,
+      static = static, dynamic = c.dynamic}, c.status
+  end
+  local p = M.profile(force, surface, center, static)
+  local status = M.status(p)
+  if c and c.status ~= status and not c.stale then bump(force.index, surface.index) end
+  for k, old in pairs(by_center) do
+    if game.tick >= old.till then by_center[k] = nil end
+  end
+  by_center[key] = {dynamic = p.dynamic, status = status, till = game.tick + DYNAMIC_TICKS}
+  return p, status
 end
 
 return M

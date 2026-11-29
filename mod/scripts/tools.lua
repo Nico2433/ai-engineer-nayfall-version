@@ -242,8 +242,8 @@ end
 
 -- The category of a recipe's machine (plan.recipe_machine's pick among its categories), for messages.
 -- `ctx` is a plan context made on first use (it indexes every recipe).
-local function machine_category(ctx, force, recipe)
-  ctx.plan = ctx.plan or plan.context(force)
+local function machine_category(ctx, force, recipe, surface)
+  ctx.plan = ctx.plan or plan.context(force, surface)
   local _, category = plan.recipe_machine(ctx.plan, recipe)
   return category
 end
@@ -261,7 +261,7 @@ tools.recipes = function(rec, args)
           local hand = util.crafted_by(recipe, handcraft) ~= nil
           out[#out + 1] = {recipe = name, enabled = recipe.enabled, time = recipe.energy, ingredients = ingredients,
             makes = product.amount, handcraftable = hand,
-            machine_only = not hand and machine_category(ctx, e.force, recipe) or nil,
+            machine_only = not hand and machine_category(ctx, e.force, recipe, e.surface) or nil,
             can_craft_now = recipe.enabled and hand and e.get_craftable_count(name) or 0}
           break
         end
@@ -368,7 +368,7 @@ local function how_to_get(e, item)
       local from = table.concat(parts, " + ")
       if util.crafted_by(recipe, handcraft) then return "craft it from " .. from end
       local smelted = util.crafted_by(recipe, {smelting = true})
-      machine = machine or ((smelted and "smelt " or ("make it in a " .. machine_category(ctx, e.force, recipe) .. " machine from ")) .. from ..
+      machine = machine or ((smelted and "smelt " or ("make it in a " .. machine_category(ctx, e.force, recipe, e.surface) .. " machine from ")) .. from ..
         (smelted and " in a furnace" or ""))
     end
   end

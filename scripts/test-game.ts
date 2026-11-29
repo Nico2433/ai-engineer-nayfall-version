@@ -284,6 +284,9 @@ try {
   assert.ok(!chest.ok && /ready in machines: take them from/.test(chest.error), "a craft points to plates waiting in a furnace");
   const woodFuel = await game.tool("insert", { x: Number(spot[1]), y: Number(spot[2]), item: "wood", count: 1 });
   assert.ok(!woodFuel.ok && /coal only/.test(woodFuel.error), "drills aren't fueled with wood");
+  // Nor with other chemical fuels on Nauvis (the loop's partner drill drops coal it couldn't take).
+  const solidFuel = await game.tool("insert", { x: Number(spot[1]), y: Number(spot[2]), item: "solid-fuel", count: 1 });
+  assert.ok(!solidFuel.ok && /coal only/.test(solidFuel.error), `drills aren't fueled with solid fuel (${JSON.stringify(solidFuel)})`);
   await tool("pick_up", { x: Number(feedAt[1]), y: Number(feedAt[2]) });
   assert.equal((await waitFor(["job_done", "job_failed"], 60000)).kind, "job_done");
   await tool("pick_up", { x: Number(spot[1]), y: Number(spot[2]) });

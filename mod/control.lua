@@ -9,6 +9,7 @@ local director = require("scripts.director")
 local corpse = require("scripts.corpse")
 local tasks = require("scripts.tasks")
 local tools = require("scripts.tools")
+local world = require("scripts.world")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -24,6 +25,11 @@ local function init_storage()
   storage.ai_turn = storage.ai_turn or {}     -- owner index -> tick the AI was last seen in a turn
   storage.cams = storage.cams or {}           -- player index -> {body, ...} while /ai-cam follows the engineer
   storage.timelapses = storage.timelapses or {} -- player index -> {folder, interval, ...} while /ai-timelapse runs
+  -- The world profile's caches and revisions (world.lua), and reach.fuel_for's answers.
+  storage.world_static = storage.world_static or {}   -- surface index -> static facts
+  storage.world_dynamic = storage.world_dynamic or {} -- force index -> surface index -> center -> {dynamic, status, till, stale}
+  storage.world_rev = storage.world_rev or {}         -- force index -> surface index -> revision
+  storage.fuel_for = storage.fuel_for or {}           -- surface|force|machine|center -> {fuel, till}
   -- Identifies this save to the app, which keeps one conversation per save.
   storage.session = storage.session or string.format("%x-%x", game.surfaces[1].map_gen_settings.seed, game.tick)
 end
@@ -31,6 +37,10 @@ end
 script.on_init(init_storage)
 script.on_configuration_changed(function()
   init_storage()
+  -- Prototypes may have changed: cached world facts and fuels are worked out again.
+  world.reset()
+  storage.fuel_for = {}
+  storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
   for owner, rec in pairs(storage.engineers) do engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(owner) end
 end)
@@ -197,11 +207,36 @@ script.on_event(defines.events.on_post_entity_died, corpse.post_died, {{filter =
 script.on_event(defines.events.on_research_finished, function(event)
   -- by_script too: the engineer's hand-crafting completes trigger research by script (triggers.lua).
   local research = event.research
+  -- What's makeable changed: the world's dynamic facts are stale and fuels are looked for again.
+  world.stale(research.force)
+  storage.fuel_for = {}
   for owner, rec in pairs(storage.engineers) do
     if rec.entity and rec.entity.valid and rec.entity.force == research.force then
       util.emit(owner, "research_finished", {name = research.name})
     end
   end
+end)
+
+script.on_event(defines.events.on_research_reversed, function(event)
+  world.stale(event.research.force)
+  storage.fuel_for = {}
+end)
+
+-- A deleted or cleared surface's cached world facts go (its map is gone or new).
+script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
+  world.forget_surface(event.surface_index)
+  storage.fuel_for = {}
+  storage.fuel_items = {} -- (by surface name, gone with the surface; the rest are worked out again)
+end)
+
+-- A force merged into another or reset: what it can make changed.
+script.on_event(defines.events.on_forces_merged, function(event)
+  world.stale(event.destination)
+  storage.fuel_for = {}
+end)
+script.on_event(defines.events.on_force_reset, function(event)
+  world.stale(event.force)
+  storage.fuel_for = {}
 end)
 
 script.on_event(defines.events.on_player_died, function(event)

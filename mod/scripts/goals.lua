@@ -145,6 +145,10 @@ local function choose(ctx, item, stack, depth)
     local machine = g.machine(r.category)
     if not machine then
       o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", what = r.category, text = "no machine makes " .. r.category .. " recipes"}
+    elseif machine.no_fuel then
+      local nf = machine.no_fuel
+      o.blockers[#o.blockers + 1] = {code = "NO_FUEL", what = nf.name, text = nf.name .. " needs " ..
+        (#nf.categories > 0 and table.concat(nf.categories, " or ") or "its") .. " fuel; none obtainable here yet"}
     elseif not machine.unlocked and machine.item then
       merge(o, unlock_item(ctx, machine.item))
     end
@@ -249,7 +253,10 @@ end
 
 -- The loaded game's recipes and technologies, for one force on one surface.
 function M.game_graph(force, surface)
-  local ctx = plan.context(force)
+  -- (With the surface: a burner machine counts only when something obtainable here fuels it.)
+  local ctx = plan.context(force, surface)
+  -- The same without the fuel check, to tell "only unfuelable burners make this" (NO_FUEL) apart.
+  local plain = plan.context(force)
   local unlocks = {}
   for name, tech in pairs(prototypes.technology) do
     for _, effect in ipairs(tech.effects or {}) do
@@ -319,9 +326,22 @@ function M.game_graph(force, surface)
   g.machine = function(category)
     if machines[category] == nil then
       local m = plan.machine_for(ctx, category)
+      -- Every machine the force can build now for this is a burner nothing obtainable here fuels (Fulgora's
+      -- stone furnace at the start): say so (NO_FUEL) rather than plan research for one that isn't a burner.
+      local no_fuel
+      if not (m and m.built) and ctx.fuel_ok then
+        local any = plan.machine_for(plain, category)
+        if any and any.built and any.proto.burner_prototype and not ctx.fuel_ok(any.proto) then
+          local cats = {}
+          for c in pairs(any.proto.burner_prototype.fuel_categories or {}) do cats[#cats + 1] = c end
+          table.sort(cats)
+          no_fuel = {name = any.proto.name, categories = cats}
+          m = m or any
+        end
+      end
       local item = m and m.proto.items_to_place_this and m.proto.items_to_place_this[1]
       machines[category] = m and {name = m.proto.name, type = m.proto.type, speed = plan.crafting_speed(m.proto),
-        unlocked = m.built, item = item and item.name} or false
+        unlocked = m.built, item = item and item.name, no_fuel = no_fuel} or false
     end
     return machines[category] or nil
   end
