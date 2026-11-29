@@ -712,12 +712,14 @@ local function acquire(rec, w, raw)
       local n = chest.get_item_count("stone")
       if n > 0 and got < raw.stone then todo[#todo + 1] = take(chest, "stone"); got = got + n end
     end
-    if got >= raw.stone then return route(rec, todo, "collecting stone") end
+    -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
+    -- the rest is mined on the next decision.)
+    if got > 0 then return route(rec, todo, "collecting stone") end
     -- After the base, stone comes from the stone drill (hand-mined only if there's none).
     if s.base_done and (w.count["chest:stone"] or 0) > 0 then return nil, "waiting for stone from the stone drill" end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
-  if raw.wood then return mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
+  if raw.wood then return M.from_drills(rec, w, "wood", raw.wood) or mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
   -- Plates, and anything else: mined by hand where it's found nearby, else smelted from what can be got
   -- (one ingredient, in a furnace), else spoiled from something that can be (M.obtain).
   -- (Iron and copper first, then the rest by name, so every game picks the same.)
@@ -4288,6 +4290,28 @@ function M.ore_patch_near(rec, ore)
   return M.sources.present(rec.entity.surface, "patch:" .. ore, names, M.search_center(rec))
 end
 
+-- What the engineer's drills have dropped of `item` into their chests (a peat drill's by-product wood), taken
+-- before mining it by hand: a trip for whatever they hold (up to `count`; the rest is mined on the next
+-- decision). Only chests the engineer built. Nil when they hold none.
+function M.from_drills(rec, w, item, count)
+  local todo, got = {}, 0
+  local chests, built = {}, rec.built or {}
+  for _, pair in ipairs(w.burner_pairs or {}) do
+    if pair.chest then chests[#chests + 1] = pair.chest end
+  end
+  for _, chest in ipairs(w.mine_chests or {}) do chests[#chests + 1] = chest end
+  for _, chest in ipairs(chests) do
+    local own = chest.valid and chest.unit_number and built[chest.unit_number] == chest
+    local n = own and chest.get_item_count(item) or 0
+    if n > 0 and got < count then
+      n = math.min(n, count - got)
+      todo[#todo + 1] = take(chest, item, n)
+      got = got + n
+    end
+  end
+  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the drills' chests") end
+end
+
 -- A mine job for `count` of `item`, searching around the same center minable_near checked.
 function M.mine_near(rec, item, count)
   return mine(item, count, "gathering " .. item, M.search_center(rec))
@@ -4473,7 +4497,7 @@ function M.obtain(rec, w, item, count)
     if n > 0 then held, why = held + n, why or ("waiting for " .. from .. " to spoil into " .. item) end
   end
   if held >= count then return nil, why end
-  if M.minable_near(rec, item) then return M.mine_near(rec, item, count - held) end
+  if M.minable_near(rec, item) then return M.from_drills(rec, w, item, count - held) or M.mine_near(rec, item, count - held) end
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, 1, true) then
       local want = e.get_item_count(from) + count - held

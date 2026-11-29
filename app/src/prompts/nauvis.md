@@ -12,7 +12,7 @@ On Nauvis:
 - Pollution and nests: nests the cloud reaches send attacks; observe's pollution says how close it is. As soon as it nears a nest and turrets are researched, put gun turrets with 2 magazines each between your buildings and that nest (don't wait to make lots of ammo); make more ammo as you go. Trees soak up pollution, so it spreads fastest on bare land (desert). You can't attack a nest yourself; offer turrets with ammo near the base instead.
 
 How to do early-game tasks your owner asks for (speedrun style: something always running, never waiting):
-- You begin with a burner mining drill, a stone furnace and one wood. A burner drill is 9 iron plates (counting its 3 gears) and 5 stone for the furnace inside it.
+- Starting on Nauvis, you get a burner mining drill, a stone furnace and one wood (your inventory shows what you have). A burner drill is 9 iron plates (counting its 3 gears) and 5 stone for the furnace inside it.
 - Science unlocks by doing: smelting 50 iron plates unlocks steam-power, 10 copper plates electronics (and the lab), and crafting a lab unlocks red science (automation-science-pack).
 - Steam power: find water returns offshore_pump, boiler and steam_engine spots that connect; place each exactly there with its direction, and fuel the boiler with coal. Run small electric poles at most 7 tiles apart from the engine to the lab; a pole powers buildings that come within 2 tiles of it. Steam only early: no solar.
 - Low on power: one boiler makes steam for two steam engines. Add a second engine joined straight onto the back of the first (same direction, no pipe between) before anything else; more coal won't help once both engines run flat out. Then add another boiler with its two engines.

@@ -306,6 +306,8 @@ kinds.mine = {
     local job = {names = names, item = item, wanted = args.count or 10, mined = 0, skip = {},
       bases = bases, home = home, describe = "mining " .. args.name, arg = args.name}
     job.start_count = item and rec.entity.get_item_count(item) or 0
+    -- Sources giving the item only now and then (peat's wood) are mined only when no sure one is in reach.
+    if item and #names > 1 then job.first, job.rest = sources.by_yield(item, names) end
     return job
   end,
   tick = function(rec, job)
@@ -347,7 +349,13 @@ kinds.mine = {
           type = ROAMING, limit = 50}) do
         danger[#danger + 1] = {name = unit.name, position = unit.position}
       end
-      target = M.nearest(e.surface, job.names, e.position, job.skip, nil, danger, job.home)
+      target = nil
+      if job.first then
+        target = M.nearest(e.surface, job.first, e.position, job.skip, nil, danger, job.home)
+        -- (None within reach: by-products only from now on, without these wide searches again.)
+        if not target then job.first = nil end
+      end
+      target = target or M.nearest(e.surface, job.rest or job.names, e.position, job.skip, nil, danger, job.home)
       job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
       -- Still "mining" the last target, the character can't select another (after a rock it never mines
       -- again): let go for a tick first.

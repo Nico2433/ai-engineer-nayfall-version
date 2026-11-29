@@ -23,6 +23,9 @@ local function kit(b) return (b and b.kit) or goals.VANILLA_KIT end
 local CELL_STEP = 4 -- tiles between cells in a column
 -- An assembler is topped up to FEED crafts' worth of each ingredient once it's below LOW crafts' worth.
 local FEED_CRAFTS, LOW_CRAFTS = 30, 10
+-- Until the goal's machines have made their first product, materials are gathered FIRST_CRAFTS crafts'
+-- worth at a time (not a full trip), so the first machine-made output comes early.
+local FIRST_CRAFTS = 3
 -- Free cell slots kept past a column's end, so it can grow there.
 local GROWTH_CELLS = 2
 local LAB_LOW, PACK_BATCH = 5, 10
@@ -742,6 +745,10 @@ local function feed(rec, w, goal, h)
   -- A line's drills feed its furnaces: nothing to carry.
   if not b or b.direct then return nil end
   local machines, makes = {}, {}
+  -- (Whether the goal's own product has come out of any of its machines yet: goal.item, or one of the
+  -- mall's product recipes.)
+  local made_any, finals = false, {}
+  for _, r in ipairs(goal.products or {}) do finals[r] = true end
   for i in ipairs(b.cells) do
     local m = e.surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = goals.machine_pos(b, i),
       radius = 0.6, force = e.force}[1]
@@ -750,11 +757,17 @@ local function feed(rec, w, goal, h)
       machines[#machines + 1] = {entity = m, recipe = r, cell = i}
       local product = r.main_product
       if product then makes[product.name] = makes[product.name] or {}; table.insert(makes[product.name], m) end
+      if m.products_finished > 0 and not made_any then
+        made_any = finals[r.name] or false
+        for _, p in ipairs(r.products) do
+          if p.name == goal.item then made_any = true end
+        end
+      end
     end
   end
   -- What each machine is short of. An input slot holds one stack (10 coal a grenade is 5 crafts a stack),
   -- so a machine is filled to that at most, and topped up once it's half empty.
-  local short, order, need = {}, {}, {}
+  local short, order, need, first = {}, {}, {}, {}
   -- What comes by inserter from the cell next to it: not carried by hand while that inserter is there.
   local linked = {}
   for _, link in ipairs(links(b)) do
@@ -783,6 +796,7 @@ local function feed(rec, w, goal, h)
           short[#short + 1] = {machine = m, item = i.name, want = want}
           if not need[i.name] then need[i.name] = 0; order[#order + 1] = i.name end
           need[i.name] = need[i.name] + want
+          first[i.name] = (first[i.name] or 0) + math.min(want, i.amount * FIRST_CRAFTS)
         end
       end
     end
@@ -827,8 +841,9 @@ local function feed(rec, w, goal, h)
   if #inserts == 0 then
     -- Nothing on hand to bring: gather the base's materials, or wait for the cells upstream.
     if #gather > 0 then
-      -- A trip's worth at a time: gathering waits until all of it is ready in the furnaces.
-      for _, x in ipairs(gather) do x[2] = math.min(x[2], 50) end
+      -- A trip's worth at a time: gathering waits until all of it is ready in the furnaces. Before the
+      -- goal's machines have made anything, only a few crafts' worth, so the first output comes early.
+      for _, x in ipairs(gather) do x[2] = math.min(x[2], made_any and 50 or first[x[1]] or 50) end
       local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " machines")
       if busy then return action, waiting end
     end

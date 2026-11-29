@@ -25,6 +25,8 @@ const produces: Expect = (g) => (g.chests > 0 ? null : `wanted some in the goal'
 type After = { world: Awaited<ReturnType<typeof startPlanet>>; created: any; final: any; log: string[] };
 type Run = {
   planet: PlanetName; item: string | "auto"; per_minute: number; expect: Expect; why: string; minutes?: number; probe?: string;
+  /** Called with each probe reading and the game minutes so far (to track things over the run). */
+  watch?: (probe: any, gameMin: number) => void;
   /** More checks once the expectation is met (asserts; a throw fails the run). Returns what it saw. */
   after?: (a: After) => Promise<string>;
 };
@@ -77,6 +79,13 @@ async function lignumisLine({ world, created, final, log }: After) {
   }
 }
 
+// Lignumis's wood: trees give 4 a mine, a peat tile 0.45 (a 10% by-product), so gathering wood hand-mines
+// trees and the peat that comes in meanwhile stays small. Peat counted as it rises in the engineer's
+// inventory while its job is about wood; the first machine-made pack's game minute is noted.
+const WOOD_PEAT_MAX = 100;
+const WOOD_FIRST_PACK = 25;
+const wood = { peat: 0, lastPeat: -1, firstPack: null as number | null };
+
 const RUNS: Run[] = [
   { planet: "nauvis", item: "iron-plate", per_minute: 30, expect: complete, why: "COMPLETE" },
   { planet: "gleba", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests (hand-fed from stromatolites)" },
@@ -91,12 +100,26 @@ const RUNS: Run[] = [
     probe: `local s = storage.engineers[0].entity.surface local f = game.forces.player local labs, fueled = 0, 0 ` +
       `for _, l in pairs(s.find_entities_filtered{type = "lab", force = f}) do labs = labs + 1 local fi = l.get_fuel_inventory() if fi and not fi.is_empty() then fueled = fueled + 1 end end ` +
       `local made = 0 for _, m in pairs(s.find_entities_filtered{type = "assembling-machine", force = f}) do local r = m.get_recipe() if r and r.name == "wood-science-pack" then made = made + m.products_finished end end ` +
-      `rcon.print(helpers.table_to_json({researched = f.technologies["burner-automation"].researched, labs = labs, fueled = fueled, made = made}))`,
+      `local rec = storage.engineers[0] ` +
+      `rcon.print(helpers.table_to_json({researched = f.technologies["burner-automation"].researched, labs = labs, fueled = fueled, made = made, ` +
+      `peat = rec.entity.get_item_count("peat"), job = rec.job and rec.job.describe or "-"}))`,
+    watch: (p, min) => {
+      if (wood.lastPeat >= 0 && p.peat > wood.lastPeat && /wood/.test(p.job)) wood.peat += p.peat - wood.lastPeat;
+      wood.lastPeat = p.peat;
+      if (p.made > 0 && wood.firstPack === null) {
+        wood.firstPack = min;
+        console.log(`  first machine-made wood pack at ${min.toFixed(1)} game min (peat while gathering wood so far: ${wood.peat})`);
+      }
+      p.peat_while_wood = wood.peat;
+      p.first_pack_min = wood.firstPack;
+    },
     expect: (g) => {
       const p = g.probe ?? {};
+      if (wood.peat >= WOOD_PEAT_MAX) return `${wood.peat} peat came in while gathering wood (wanted under ${WOOD_PEAT_MAX}: wood from trees)`;
       if (!p.researched) return `burner-automation not researched (labs ${p.labs}, fueled ${p.fueled}; ${g.status} ${g.reason})`;
       if (!(p.labs > 0)) return "no lab built";
       if (!(p.made > 0)) return `no wood packs made by assemblers yet (${g.status} ${g.reason})`;
+      if (wood.firstPack !== null && wood.firstPack > WOOD_FIRST_PACK) return `the first machine-made pack came at ${wood.firstPack.toFixed(1)} game min (wanted under ${WOOD_FIRST_PACK})`;
       return produces(g);
     } },
   // iron-plate when the profile finds it makeable, else stone-brick; its rock plants grow for 5 minutes first.
@@ -133,6 +156,7 @@ const FLUID = /\b(fluids?|pump|pipes?|water|steam|oil|sludge|muck|lava|acid)\b/i
 
 async function runCase(run: Run) {
   const started = Date.now();
+  Object.assign(wood, { peat: 0, lastPeat: -1, firstPack: null }); // (each run counts its own)
   const world = await startPlanet(run.planet, { port: 34500 });
   const { game, lua, server, surface } = world;
   const S = JSON.stringify(surface);
@@ -250,8 +274,9 @@ async function runCase(run: Run) {
         for (const [at, grown] of rocks.plants) if (!now.plants.has(at) && now.tick < grown) plantsLost++;
         rocks = now;
       }
-      if (run.probe) probe = JSON.parse(await lua(MOD("") + run.probe));
       const gameMin = (tick - tick0) / 3600;
+      if (run.probe) probe = JSON.parse(await lua(MOD("") + run.probe));
+      if (probe && run.watch) run.watch(probe, gameMin);
       verdict = run.expect(got());
       if (verdict === null && (status !== "ACTIVE" || gameMin >= 1)) break;
       if (status === "COMPLETE") break;

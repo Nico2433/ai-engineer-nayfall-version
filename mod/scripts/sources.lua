@@ -189,9 +189,51 @@ function M.start_fuel(surface, center)
   return best
 end
 
+-- How likely one product entry comes out at all (`probability`, and Factorio 2.1's `independent_probability`:
+-- Lignumis's peat gives wood that way, 10% of the time).
+local function chance(product)
+  return (product.probability or 1) * (product.independent_probability or 1)
+end
+
 -- What one product entry gives on average.
 function M.amount(product)
-  return (product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2) * (product.probability or 1)
+  return (product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2) * chance(product)
+end
+
+-- What mining entity `name` once gives of `item` on average, and whether it always gives some (a product
+-- entry without a probability below 1). An entry with amount_min 0 counts as sure too, though it may give
+-- none: it's still a main product (only chance-based entries are by-products here).
+function M.yield(name, item)
+  local proto = prototypes.entity[name]
+  local props = proto and proto.mineable_properties
+  local n, sure = 0, false
+  for _, p in ipairs(props and props.products or NONE) do
+    if p.name == item then
+      n = n + M.amount(p)
+      if chance(p) >= 1 then sure = true end
+    end
+  end
+  return n, sure
+end
+
+-- `names` (entities dropping `item`) split into the ones to mine first and the by-product ones to mine only
+-- when none of those is within reach: an entity that gives `item` only by chance, and on average under half
+-- what the best sure source gives per mining action (Lignumis's peat: wood 10% of the time, 0.45 a mine,
+-- where a tree gives 4). Nil when there's nothing to split. Order kept (by name).
+function M.by_yield(item, names)
+  local best = 0
+  for _, name in ipairs(names) do
+    local n, sure = M.yield(name, item)
+    if sure and n > best then best = n end
+  end
+  if best == 0 then return nil end
+  local first, rest = {}, {}
+  for _, name in ipairs(names) do
+    local n, sure = M.yield(name, item)
+    if not sure and n < best / 2 then rest[#rest + 1] = name else first[#first + 1] = name end
+  end
+  if #rest == 0 then return nil end
+  return first, rest
 end
 
 return M

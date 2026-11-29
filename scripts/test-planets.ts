@@ -699,6 +699,48 @@ async function checkLiquids(name: PlanetName, world: Awaited<ReturnType<typeof s
   return `${out.join(", ")}; ${o.fluid}: find and observe name it (${fl[o.fluid].distance} tiles)`;
 }
 
+// The starting kit (engineer.lua M.kit), read from the engineer's inventory right after it spawned: chosen from the
+// planet, never a fixed list. Nauvis exactly as always; no drill without a patch it can fuel, no furnace without
+// a fuel, nothing the starter chest already holds.
+// Gleba: a drill on its stone patch, a native seed; Lignumis: wood for lumber (no machine burns it there);
+// Obsidiax: no drill (no patches), no seed (the failed engineer's chest has them); Fulgora: nothing burns here;
+// Fulgora Extended: solid fuel from the ruins fuels both machines.
+const KIT: Record<PlanetName, Record<string, number>> = {
+  nauvis: { "burner-mining-drill": 1, "stone-furnace": 1, wood: 1 },
+  gleba: { "burner-mining-drill": 1, "stone-furnace": 1, wood: 1, "jellynut-seed": 1 },
+  "gleba-reborn": { "burner-mining-drill": 1, "stone-furnace": 1, wood: 1, "jellynut-seed": 1 },
+  lignumis: { "burner-mining-drill": 1, "stone-furnace": 1, wood: 1 },
+  obsidiax: { "stone-furnace": 1, wood: 1 },
+  fulgora: {},
+  "fulgora-ext": { "burner-mining-drill": 1, "stone-furnace": 1 },
+};
+const contents = async (game: Game) => {
+  const inv = ((await game.tool("inventory", {})) as any).result?.inventory ?? [];
+  return Object.fromEntries(list(inv).map((s: { name: string; count: number }) => [s.name, s.count])) as Record<string, number>;
+};
+async function checkKit(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const inv = await contents(world.game);
+  try {
+    assert.deepEqual(inv, KIT[name], `${name}'s kit`);
+  } catch (error) {
+    console.error(`${name}: inventory after spawn:`, JSON.stringify(inv));
+    throw error;
+  }
+  return `kit: ${Object.entries(inv).map(([i, n]) => `${n} ${i}`).join(", ") || "nothing"}`;
+}
+
+// A new body for the same engineer (death, travel) gets no second kit.
+async function checkNoSecondKit(world: Awaited<ReturnType<typeof startPlanet>>) {
+  await world.lua(
+    `__ai-engineer__ local E for k, v in pairs(package.loaded) do if k:find("scripts.engineer") then E = v end end ` +
+      `local rec = storage.engineers[0] local s, p = rec.entity.surface, rec.entity.position rec.entity.destroy() ` +
+      `E.spawn_at(0, s, game.forces.player, p, {r = 1, g = 1, b = 1}, rec.name) rcon.print(1)`,
+  );
+  const inv = await contents(world.game);
+  assert.deepEqual(inv, {}, `no second kit after a respawn (got ${JSON.stringify(inv)})`);
+  return "no second kit after a respawn";
+}
+
 // Run last (it removes plants and researches): the brief keeps the same bytes with every plant near home gone
 // (Obsidiax's starter rock plants), after research, and with the static cache rebuilt.
 async function checkBriefStable(world: Awaited<ReturnType<typeof startPlanet>>, brief: string) {
@@ -739,6 +781,7 @@ for (const name of names) {
       console.error(`${name}: what the game has:`, JSON.stringify(facts, null, 1));
       throw error;
     }
+    console.log(`  ${await checkKit(name, world)}`);
     const tipped = await checkTips(name, world.game, world.surface);
     if (name === "nauvis") await checkPlaceholders(world.lua);
     if (name === "gleba-reborn") console.log(`  ${await checkCategories(world)}`);
@@ -756,6 +799,7 @@ for (const name of names) {
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     console.log(`  ${await checkLiquids(name, world)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
+    console.log(`  ${await checkNoSecondKit(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {
