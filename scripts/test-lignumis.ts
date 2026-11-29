@@ -1,6 +1,7 @@
 // A stone-brick goal on Lignumis (no iron, copper or coal; burner parts only), keep-busy off: it's planned
-// with this world's parts (a stone furnace, a burner inserter, a wooden chest, no pole), built near home,
-// fueled with the world's fuel, and bricks come out into its chest.
+// as a self-running line with this world's parts (burner drills dropping stone into stone furnaces, a
+// burner inserter, a wooden chest, no pole), the drills crafted from gold plates smelted from gold ore off
+// stromatolites, fueled with the world's fuel, and bricks come out into its chest with nobody carrying stone.
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
 import { Game } from "../app/src/game";
@@ -18,9 +19,16 @@ try {
   // (A headless server has no player to be attacked; enemies off so the test is about building.)
   await lua('for _,e in pairs(game.surfaces["lignumis"].find_entities_filtered{force="enemy"}) do e.destroy() end rcon.print(1)');
   await game.testSpawn(undefined, "lignumis");
+  // Spoiling: what's already spoiling counts, across every precursor, so nothing more is gathered.
+  const spoil = (await lua('__ai-engineer__ local ap for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then ap=v end end local rec=storage.engineers[0] local e=rec.entity e.insert{name="nutrients",count=2} e.insert{name="yumako-mash",count=2} local a,why=ap.obtain(rec,{furnaces={}},"spoilage",3) e.remove_item{name="nutrients",count=2} e.remove_item{name="yumako-mash",count=2} rcon.print(tostring(a==nil).."|"..tostring(why))')).trim();
+  console.log("spoiling:", spoil);
+  assert.equal(spoil, "true|waiting for nutrients to spoil into spoilage", "waits on what's spoiling instead of gathering more");
   const added = (await game.tool("goal", { item: "stone-brick", per_minute: 10 })) as any;
   console.log("goal:", JSON.stringify(added.result));
   assert.ok(added.ok && added.result.status === "ACTIVE", "the brick goal is active on Lignumis");
+  // Lignumis's burner drill needs gold plates: gold ore comes off stromatolites (trees, by hand; its gold
+  // patch needs deep mining), smelted in a furnace fed by hand. So the goal is a line that runs by itself.
+  assert.equal(added.result.fed, "by its own drills", "planned as a self-running line");
   const status = (await game.tool("goal", { action: "status", id: added.result.id })) as any;
   const tasks: string[] = status.result.tasks;
   console.log("tasks:", tasks.join(" | "));
@@ -52,11 +60,12 @@ try {
   const built = (await lua(parts)).trim();
   console.log("bricks in chests:", done, "|", built);
   assert.match(built, /burner-inserter=[1-9]/, "a burner inserter");
-  // Lignumis's burner drill needs gold plates (deep mining, out of reach): no self-running line yet, and
-  // the goal says so instead of calling a hand-fed cell automated.
   const final = ((await game.tool("goal", { action: "status", id: added.result.id })) as any).result;
-  assert.match(final.fed, /^by hand/);
-  assert.match(final.why_by_hand, /burner drill/);
+  assert.equal(final.fed, "by its own drills");
+  const drills = Number(await lua('local n=0 for _,d in pairs(game.surfaces["lignumis"].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target if t and t.type=="furnace" then n=n+1 end end rcon.print(n)'));
+  console.log("drills into furnaces:", drills);
+  assert.ok(drills >= 1, "burner drills (made with gold plates) drop stone into the furnaces");
+  assert.ok(!seenLog.some((t) => /feeding the stone-brick machines/.test(t)), "nobody carries stone to the furnaces");
   assert.match(built, /small-electric-pole=0/, "no poles");
   assert.match(built, / inserter=0/, "no electric inserters");
   console.log("Lignumis test passed.");
@@ -65,6 +74,8 @@ try {
   const seen = await game.tool("observe", { radius: 16 }).catch(() => null);
   if (seen?.ok) console.error("observe:", JSON.stringify((seen.result as any).engineer).slice(0, 2000));
   console.error("events:", JSON.stringify(events).slice(-2000));
+  const machines = await lua('local st={} for k,v in pairs(defines.entity_status) do st[v]=k end local o={} for _,m in pairs(game.surfaces["lignumis"].find_entities_filtered{type={"mining-drill","furnace","inserter","container"},force="player"}) do local c={} for _,i in pairs({1,2,3,4}) do local inv=m.get_inventory(i) if inv then for _,it in pairs(inv.get_contents()) do c[#c+1]=it.name.."="..it.count end end end o[#o+1]=m.name.."@"..m.position.x..","..m.position.y.." "..tostring(m.status and st[m.status]).." ["..table.concat(c," ").."]" end rcon.print(table.concat(o," | "))').catch(() => "");
+  console.error("machines:", machines);
   console.error(server.log().slice(-1500));
   process.exitCode = 1;
 } finally {

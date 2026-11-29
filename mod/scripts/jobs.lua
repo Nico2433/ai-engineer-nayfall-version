@@ -6,6 +6,8 @@ local engineer = require("scripts.engineer")
 local triggers = require("scripts.triggers")
 local gui = require("scripts.gui")
 local danger = require("scripts.danger")
+local sources = require("scripts.sources")
+local goals = require("scripts.goals") -- (for the world's fuel; goals doesn't require jobs)
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -112,20 +114,11 @@ end
 ---------------------------------------------------------------------------
 -- Finding things to mine
 
-local MINEABLE_TYPES = {"resource", "tree", "simple-entity", "fish"}
-
--- Entity names that drop `item` when mined by hand (iron-ore -> iron ore patches, wood -> trees, ...).
+-- Entity names that drop `item` when mined by hand (iron-ore -> iron ore patches, wood -> trees, gold-ore
+-- -> Lignumis's stromatolites, ...): resources of the character's categories without a fluid, trees, rocks,
+-- fish and plants (sources.lua). Read only.
 local function sources_of(item)
-  local names = {}
-  for name, proto in pairs(prototypes.get_entity_filtered({{filter = "type", type = MINEABLE_TYPES}})) do
-    local props = proto.mineable_properties
-    if props and props.minable and not props.required_fluid then
-      for _, product in ipairs(props.products or {}) do
-        if product.type == "item" and product.name == item then names[#names + 1] = name; break end
-      end
-    end
-  end
-  return names
+  return sources.hand(item)
 end
 
 -- What a player would call it: "trees" gives wood, "rocks" gives stone. Without these the AI is told
@@ -137,7 +130,7 @@ function M.resolve(name)
   if type(name) == "string" then name = ALIASES[name:lower()] or name end
   if prototypes.item[name] then
     local names = sources_of(name)
-    if #names > 0 then return names, name end
+    if #names > 0 then return {table.unpack(names)}, name end
   end
   if prototypes.entity[name] then return {name}, nil end
   util.fail("Nothing called '" .. tostring(name) .. "' can be mined by hand. Use the item you want (wood for trees, " ..
@@ -149,7 +142,7 @@ end
 -- afterwards, or where mining started), it's the shortest trip from `from` to it and on to `home`:
 -- going for each next rock nearest the engineer drifted further from the base with every one.
 function M.nearest(surface, names, from, skip, max_radius, bases, home)
-  for _, radius in ipairs({16, 48, 128, max_radius or 256}) do
+  for _, radius in ipairs({16, 48, 128, max_radius or sources.REACH}) do
     local best, best_d
     local function consider(entity)
       local key = entity.position.x .. "," .. entity.position.y
@@ -287,11 +280,16 @@ kinds.mine = {
     local props = not item and prototypes.entity[names[1]].mineable_properties
     local drop = props and props.products and props.products[1]
     if drop and drop.type == "item" then item = drop.name end
-    -- Sources near enemy nests are left alone (found once: the search covers 256 tiles).
+    -- Sources near enemy nests are left alone (found once: the search covers sources.REACH tiles around
+    -- the engineer and around home, so nests are looked for around both).
+    local surface, here = rec.entity.surface, util.pos(rec.entity.position)
+    local home = args.home or here
+    local bases = util.enemy_bases(surface, here, sources.REACH + util.NEST_CLEARANCE)
+    if util.distance(home, here) > 1 then
+      for _, b in ipairs(util.enemy_bases(surface, home, sources.REACH + util.NEST_CLEARANCE)) do bases[#bases + 1] = b end
+    end
     local job = {names = names, item = item, wanted = args.count or 10, mined = 0, skip = {},
-      bases = util.enemy_bases(rec.entity.surface, rec.entity.position, 256 + util.NEST_CLEARANCE),
-      home = args.home or util.pos(rec.entity.position),
-      describe = "mining " .. args.name}
+      bases = bases, home = home, describe = "mining " .. args.name}
     job.start_count = item and rec.entity.get_item_count(item) or 0
     return job
   end,
@@ -342,8 +340,10 @@ kinds.mine = {
       job.released = game.tick
       if not target then
         engineer.halt(rec)
+        -- (Planning remembers sources as present for a while: it looks again next time.)
+        if job.item then sources.forget(e.surface, job.item) end
         if progress > 0 then return {mined = progress, item = job.item, note = "nothing left nearby"} end
-        util.fail("None found within 256 tiles" ..
+        util.fail("None found within " .. sources.REACH .. " tiles" ..
           (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or ""))
       end
     end
@@ -570,7 +570,9 @@ local function by_build_order(rec)
   return rec.job ~= nil and rec.job.auto ~= nil
 end
 
--- Whether `item` comes from an ore patch (which drills mine), not just trees or rocks.
+-- Whether `item` is hand-mined from an ore patch (which drills mine), not just trees or rocks. Only the
+-- sources hand-mining uses count: gold from Lignumis's stromatolites isn't held to the rule by its deep
+-- patch, which only a deep miner reaches.
 local function from_patch(item)
   for _, name in ipairs(sources_of(item)) do
     if prototypes.entity[name].type == "resource" then return true end
@@ -989,10 +991,13 @@ kinds.insert = {
   start = function(rec, args)
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     local target = container_at(rec, args)
-    -- A coal drill fueled with wood can't take the coal it mines, and wood is for poles: drills burn coal.
-    if target.type == "mining-drill" and args.item ~= "coal" and prototypes.item[args.item].fuel_value > 0 then
-      util.fail("Fuel burner drills with coal only, not " .. args.item ..
-        " (a drill holding it can't store the coal it mines, and wood is for power poles). Mine a few coal by hand if you have none")
+    -- A coal drill fueled with wood can't take the coal it mines, and wood is for poles: drills burn coal,
+    -- or the world's own fuel where the map makes none (goals.fuel_item; Lignumis: peat).
+    local world_fuel = target.type == "mining-drill" and goals.fuel_item(target.surface, target.force)
+    if world_fuel and args.item ~= "coal" and args.item ~= world_fuel and prototypes.item[args.item].fuel_value > 0 then
+      util.fail("Fuel burner drills with " .. world_fuel .. " only, not " .. args.item ..
+        " (a drill holding it can't store what it mines, and wood is for power poles). Mine a few " .. world_fuel ..
+        " by hand if you have none")
     end
     local job = {target = target, item = args.item, count = args.count, describe = "putting " .. args.item .. " into " .. target.name}
     local have = rec.entity.get_item_count(args.item)

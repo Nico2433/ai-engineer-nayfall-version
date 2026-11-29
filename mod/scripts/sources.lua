@@ -1,0 +1,133 @@
+-- Where items come from without a recipe, read from prototypes (any mod's): the entities that drop an item
+-- when mined (ore patches, trees, rocks, fish, plants), whether the engineer can mine each by hand, and the
+-- items that spoil into it. Built once on first use from prototypes only, every list sorted by name, so
+-- every game in a multiplayer session builds the same index and makes the same choices. Only presence on
+-- the map (M.present) is remembered, in storage.
+local M = {}
+
+-- How far from a search center sources count, for planning (lines.makeable, autopilot) and for the mine
+-- job's search alike: what's planned with is what gets mined.
+M.REACH = 256
+-- Presence answers are kept this long (a source mined out or regrown is seen again after it).
+local PRESENT_TICKS = 1800
+
+local TYPES = {"resource", "tree", "simple-entity", "fish", "plant"}
+local mined_from, spoiled_from, smelted_by -- item -> list
+
+local function add(t, k, v)
+  local list = t[k]
+  if not list then list = {}; t[k] = list end
+  list[#list + 1] = v
+end
+
+local function build()
+  mined_from, spoiled_from, smelted_by = {}, {}, {}
+  local character = prototypes.entity.character
+  local categories = character and character.resource_categories or {["basic-solid"] = true}
+  for name, proto in pairs(prototypes.get_entity_filtered({{filter = "type", type = TYPES}})) do
+    local props = proto.mineable_properties
+    if props and props.minable then
+      -- A character mines a resource only of its own categories (not deep or hard ores), never one that
+      -- needs a fluid; trees, rocks, fish and plants need nothing.
+      local hand = not props.required_fluid and (proto.type ~= "resource" or categories[proto.resource_category] == true)
+      local seen = {}
+      for _, product in ipairs(props.products or {}) do
+        if product.type == "item" and not seen[product.name] then
+          seen[product.name] = true
+          add(mined_from, product.name, {name = name, hand = hand, resource = proto.type == "resource"})
+        end
+      end
+    end
+  end
+  for name, item in pairs(prototypes.item) do
+    local result = item.spoil_result
+    if result then add(spoiled_from, result.name, name) end
+  end
+  -- Recipes of one item ingredient making the item (smelting-shaped; the caller checks the machine).
+  for name, recipe in pairs(prototypes.recipe) do
+    local ingredients = recipe.ingredients
+    if #ingredients == 1 and ingredients[1].type == "item" then
+      for _, product in ipairs(recipe.products or {}) do
+        if product.type == "item" and product.name ~= ingredients[1].name then add(smelted_by, product.name, name) end
+      end
+    end
+  end
+  for _, list in pairs(mined_from) do table.sort(list, function(a, b) return a.name < b.name end) end
+  for _, list in pairs(spoiled_from) do table.sort(list) end
+  for _, list in pairs(smelted_by) do table.sort(list) end
+end
+
+local NONE = {}
+
+-- Entities that drop `item` when mined: {name, hand, resource}.
+function M.of(item)
+  if not mined_from then build() end
+  return mined_from[item] or NONE
+end
+
+-- Names of the entities the engineer can mine by hand for `item`.
+local hand_cache = {}
+function M.hand(item)
+  local names = hand_cache[item]
+  if names then return names end
+  names = {}
+  for _, s in ipairs(M.of(item)) do
+    if s.hand then names[#names + 1] = s.name end
+  end
+  hand_cache[item] = names
+  return names
+end
+
+-- Items that spoil into `item`.
+function M.spoils_into(item)
+  if not mined_from then build() end
+  return spoiled_from[item] or NONE
+end
+
+-- Recipes of one item ingredient whose products include `item`.
+function M.smelted_by(item)
+  if not mined_from then build() end
+  return smelted_by[item] or NONE
+end
+
+-- Whether any entity in `names` is within REACH of `center` on `surface`. A wide search, so the answer is
+-- kept in storage (deterministic) per surface, center tile and `key` for PRESENT_TICKS: decisions made
+-- while waiting don't scan 256 tiles again every time, least of all for something that isn't there.
+function M.present(surface, key, names, center)
+  if #names == 0 then return false end
+  storage.sources_seen = storage.sources_seen or {}
+  local seen = storage.sources_seen
+  local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
+  local hit = seen[k]
+  if hit and game.tick < hit.till then return hit.found end
+  -- (Expired answers are dropped as new ones come in, so the table stays small.)
+  for old, v in pairs(seen) do
+    if game.tick >= v.till then seen[old] = nil end
+  end
+  local found = surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = 1} > 0
+  seen[k] = {found = found, till = game.tick + PRESENT_TICKS}
+  return found
+end
+
+-- Forgets what was seen of `item`'s hand sources on `surface` (every center): a mine job found none left,
+-- so the next decision looks again instead of trusting a "present" for up to PRESENT_TICKS.
+function M.forget(surface, item)
+  local seen = storage.sources_seen
+  if not seen then return end
+  local prefix, suffix = surface.name .. "|", "|hand:" .. item
+  for k in pairs(seen) do
+    if k:sub(1, #prefix) == prefix and k:sub(-#suffix) == suffix then seen[k] = nil end
+  end
+end
+
+-- Whether something the engineer can mine by hand for `item` is within REACH of `center`.
+function M.hand_near(surface, item, center)
+  return M.present(surface, "hand:" .. item, M.hand(item), center)
+end
+
+-- What one product entry gives on average.
+function M.amount(product)
+  return (product.amount or ((product.amount_min or 1) + (product.amount_max or 1)) / 2) * (product.probability or 1)
+end
+
+return M

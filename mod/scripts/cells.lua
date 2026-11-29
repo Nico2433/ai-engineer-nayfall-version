@@ -276,6 +276,7 @@ local function keep_out(rec, s, h, without_bus)
   for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
   return out
 end
+M.keep_out = keep_out
 
 -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
 -- keep-out areas; nil if there's no such line.

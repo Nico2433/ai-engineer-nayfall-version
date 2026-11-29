@@ -21,6 +21,7 @@ local cells = require("scripts.cells")
 local pollution = require("scripts.pollution")
 local bus = require("scripts.bus")
 local M = {}
+M.sources = require("scripts.sources") -- (on M: this file is at Lua's limit of 200 locals)
 
 local DRILL, FURNACE, CHEST = "burner-mining-drill", "stone-furnace", "wooden-chest"
 local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
@@ -365,8 +366,9 @@ local function route(rec, todo, describe)
   return {kind = "steps", args = {steps = out}, describe = describe}
 end
 
-local function mine(name, count, describe)
-  return {kind = "mine", args = {name = name, count = count}, describe = describe}
+-- `home`: the search center (it also searches around the engineer), the one presence was checked around.
+local function mine(name, count, describe, home)
+  return {kind = "mine", args = {name = name, count = count, home = home and util.pos(home)}, describe = describe}
 end
 
 -- Coal from the loops (each drill keeps 5 to stay running). A trip to the loops takes all they have, since
@@ -637,8 +639,10 @@ local function producing(w, plate)
 end
 
 -- No furnace makes these plates (the starting drill is gone): a furnace fed by hand, where the pair's
--- furnace goes, so a drill joins it once there are plates for one.
-local function bootstrap(rec, w, plate, wanted)
+-- furnace goes, so a drill joins it once there are plates for one. Anything else smelted (`recipe`: gold
+-- plates from ore off Lignumis's stromatolites) goes into a furnace fed by hand near home (M.hand_smelt).
+local function bootstrap(rec, w, plate, wanted, recipe)
+  if recipe then return M.hand_smelt(rec, w, plate, wanted, recipe) end
   local e = rec.entity
   local goal = {kind = "pair", ore = ORE_OF[plate]}
   if e.get_item_count(FURNACE) == 0 and e.crafting_queue_size == 0 then
@@ -672,13 +676,27 @@ local function acquire(rec, w, raw)
     if got >= raw.stone then return route(rec, todo, "collecting stone") end
     -- After the base, stone comes from the stone drill (hand-mined only if there's none).
     if s.base_done and (w.count["chest:stone"] or 0) > 0 then return nil, "waiting for stone from the stone drill" end
-    return mine("stone", math.max(raw.stone, 10), "mining stone")
+    return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
-  if raw.wood then return mine("wood", raw.wood, "getting wood") end
-  for _, plate in ipairs({"iron-plate", "copper-plate"}) do
+  if raw.wood then return mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
+  -- Plates, and anything else: mined by hand where it's found nearby, else smelted from what can be got
+  -- (one ingredient, in a furnace), else spoiled from something that can be (M.obtain).
+  -- (Iron and copper first, then the rest by name, so every game picks the same.)
+  local order, rest = {"iron-plate", "copper-plate"}, {}
+  for item in pairs(raw) do
+    if not ORE_OF[item] and item ~= "coal" and item ~= "stone" and item ~= "wood" then rest[#rest + 1] = item end
+  end
+  table.sort(rest)
+  for _, item in ipairs(rest) do order[#order + 1] = item end
+  for _, plate in ipairs(order) do
     local wanted = raw[plate]
-    if wanted then
-      if not producing(w, plate) then return bootstrap(rec, w, plate, wanted) end
+    -- (Any smelting recipe here: what's already smelted is collected even when no more ingredient is left.)
+    local recipe = wanted and not ORE_OF[plate] and not M.minable_near(rec, plate) and M.smelt_recipe(rec, plate, 0, true)
+    if wanted and not (ORE_OF[plate] or recipe) then
+      local action, why = M.obtain(rec, w, plate, wanted)
+      if action or why then return action, why end
+    elseif wanted then
+      if not recipe and not producing(w, plate) then return bootstrap(rec, w, plate, wanted) end
       local todo, ready = {}, 0
       -- The ore lines' plate chests first.
       for _, chest in ipairs(w.plate_chests) do
@@ -689,16 +707,27 @@ local function acquire(rec, w, raw)
         local n = furnace.get_output_inventory().get_item_count(plate)
         if n > 0 then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
-      if ready >= wanted then return route(rec, todo, "collecting " .. plate) end
-      -- Still smelting: stock up meanwhile (while the base goes up; after that, wood is collected instead).
-      if not s.base_done then
+      -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time.)
+      if ready >= wanted or (recipe and ready > 0) then return route(rec, todo, "collecting " .. plate) end
+      if recipe then
+        -- More goes in once what the furnaces hold won't make enough, if there's more to be had.
+        local short = wanted - M.smelting(w, plate, recipe)
+        if short > 0 then
+          local ingredient = recipe.ingredients[1].name
+          if M.obtainable(rec, ingredient, 1) then return bootstrap(rec, w, plate, short, recipe) end
+          local action, why = M.obtain(rec, w, plate, wanted)
+          if action or why then return action, why end
+          return nil, "needs " .. ingredient .. " to smelt " .. plate .. ", and there's none within " .. M.sources.REACH .. " tiles"
+        end
+      elseif not s.base_done then
+        -- Still smelting: stock up meanwhile (while the base goes up; after that, wood is collected instead).
         if e.get_item_count("coal") < COAL_RESERVE then return get_coal(rec, w, COAL_RESERVE) end
         if e.get_item_count("stone") < STONE_RESERVE then return mine("stone", STONE_RESERVE, "mining stone") end
       end
       return nil, "waiting for " .. (wanted - ready) .. " more " .. plate .. " to smelt"
     end
   end
-  local other = next(raw)
+  local other = rest[1] or next(raw)
   if other then return nil, "needs " .. other .. ", which can't be made yet" end
 end
 
@@ -4189,6 +4218,181 @@ local H = {state = state, tell = tell, offsets = offsets, get_items = get_items,
   place_all = place_all, craft = craft, steam = steam, powered_lab = powered_lab, feed_science = feed_science,
   planned_areas = planned_areas}
 
+---------------------------------------------------------------------------
+-- Getting anything else (acquire's last resort), from the game's prototypes rather than names: mined by
+-- hand from what drops it nearby (rocks, trees, fish, plants, ore patches the character can mine),
+-- smelted in a furnace fed by hand from such things, or spoiled from them. On Lignumis: gold ore from
+-- stromatolites, smelted into the gold plates its burner drill needs. (On M: this file is at Lua's limit
+-- of 200 locals.)
+
+-- Where sources are looked for: home, which the mine jobs started here search around too (M.mine_near).
+function M.search_center(rec)
+  return state(rec).home or rec.entity.position
+end
+
+-- Whether something the engineer can mine by hand for `item` is within sources.REACH of home (the answer
+-- is kept a while in storage: sources.present).
+function M.minable_near(rec, item)
+  return M.sources.hand_near(rec.entity.surface, item, M.search_center(rec))
+end
+
+-- A mine job for `count` of `item`, searching around the same center minable_near checked.
+function M.mine_near(rec, item, count)
+  return mine(item, count, "gathering " .. item, M.search_center(rec))
+end
+
+-- Whether the engineer can come by `item`: it holds some, mines it nearby, or smelts or spoils it from such.
+-- With `more`, only whether more can be gathered: what it holds of `item` itself doesn't count.
+function M.obtainable(rec, item, depth, more)
+  depth = depth or 0
+  if depth > 4 then return false end
+  if (not more and rec.entity.get_item_count(item) > 0) or M.minable_near(rec, item) then return true end
+  if M.smelt_recipe(rec, item, depth + 1) then return true end
+  for _, from in ipairs(M.sources.spoils_into(item)) do
+    if M.obtainable(rec, from, depth + 1) then return true end
+  end
+  return false
+end
+
+-- An enabled recipe a stone furnace smelts `item` with, from one ingredient the engineer can come by
+-- (recipes by name). With `any`, failing that the first enabled one: its output may be waiting in a furnace.
+function M.smelt_recipe(rec, item, depth, any)
+  local force = rec.entity.force
+  local furnace = prototypes.entity[FURNACE]
+  local categories = furnace and furnace.crafting_categories or {}
+  local first
+  for _, name in ipairs(M.sources.smelted_by(item)) do
+    local r = force.recipes[name]
+    if r and r.enabled and categories[util.category(r)] then
+      if M.obtainable(rec, r.ingredients[1].name, (depth or 0) + 1) then return r end
+      first = first or r
+    end
+  end
+  return any and first or nil
+end
+
+-- How many `item` one craft of `recipe` makes.
+function M.makes(recipe, item)
+  local n = 0
+  for _, p in ipairs(recipe.products) do
+    if p.name == item then n = n + M.sources.amount(p) end
+  end
+  return n > 0 and n or 1
+end
+
+-- How many `plate` the furnaces will still make with `recipe`: the craft under way, and its ingredient in
+-- the input of a furnace that is smelting it or idle (a furnace busy with another recipe doesn't count;
+-- nor does an output slot: iron plates in an iron furnace aren't steel on its way).
+function M.smelting(w, plate, recipe)
+  local ore, per = recipe.ingredients[1].name, recipe.ingredients[1].amount
+  local makes, n = M.makes(recipe, plate), 0
+  for _, furnace in ipairs(w.furnaces) do
+    local current = furnace.is_crafting() and furnace.get_recipe()
+    if not current or current.name == recipe.name then
+      local input = furnace.get_inventory(defines.inventory.crafter_input)
+      n = n + math.floor((input and input.get_item_count(ore) or 0) / per) * makes
+      if current then n = n + makes end
+    end
+  end
+  return n
+end
+
+-- A furnace holding nothing but `recipe`'s ingredient and `plate` (one smelting something else is left alone).
+function M.free_for(furnace, recipe, plate)
+  local input = furnace.get_inventory(defines.inventory.crafter_input)
+  for _, it in ipairs(input and input.get_contents() or {}) do
+    if it.name ~= recipe.ingredients[1].name then return false end
+  end
+  for _, it in ipairs(furnace.get_output_inventory().get_contents()) do
+    if it.name ~= plate then return false end
+  end
+  return true
+end
+
+-- A spot near home for a furnace fed by hand: off resources, out of goals' blocks and planned areas.
+function M.hand_furnace_spot(rec)
+  local s, e = state(rec), rec.entity
+  local home = s.home or e.position
+  local avoid = cells.keep_out(rec, s, H)
+  local hx, hy = math.floor(home.x + 0.5), math.floor(home.y + 0.5)
+  for _, o in ipairs(offsets()) do
+    local p = {x = hx + o[1], y = hy + o[2]}
+    local area = {left_top = {x = p.x - 2, y = p.y - 2}, right_bottom = {x = p.x + 2, y = p.y + 2}}
+    local clear = not s.skip[p.x .. "," .. p.y]
+    for _, a in ipairs(avoid) do
+      if clear and a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
+          and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then clear = false end
+    end
+    if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
+        and can_place(e.surface, e.force, FURNACE, p, NORTH) and owner_clear(e.surface, e.force, p) then
+      return p
+    end
+  end
+end
+
+-- (get_items calls acquire, which may come back here for an ingredient: at most a few deep in a tick.)
+function M.nested(rec, fn)
+  local s = state(rec)
+  if s.nest_tick ~= game.tick then s.nest_tick, s.nest = game.tick, 0 end
+  if s.nest >= 4 then return nil, "can't work out how to get it", true end
+  s.nest = s.nest + 1
+  local action, waiting, busy = fn()
+  s.nest = s.nest - 1
+  return action, waiting, busy
+end
+
+-- `short` more `plate` smelted by `recipe` in a furnace fed by hand near home: the one used before while
+-- it's free, else a new one. Its ingredient, fuel and the furnace are gathered first (get_items).
+function M.hand_smelt(rec, w, plate, short, recipe)
+  local s, e = state(rec), rec.entity
+  local ore, per = recipe.ingredients[1].name, recipe.ingredients[1].amount
+  local count = math.min(math.ceil(short / M.makes(recipe, plate)) * per, 50)
+  local fuel_item = goals.fuel_item(e.surface, e.force)
+  -- (Only the engineer's own furnace at that spot: someone else may have built there since.)
+  local furnace = s.hand_furnace and e.surface.find_entities_filtered{name = FURNACE, force = e.force,
+    position = s.hand_furnace, radius = 0.5}[1]
+  if furnace and not ((rec.built or {})[furnace.unit_number] == furnace and M.free_for(furnace, recipe, plate)) then furnace = nil end
+  local spot = furnace and furnace.position or M.hand_furnace_spot(rec)
+  if not spot then return nil, "there's no room near home for a furnace to smelt " .. plate end
+  local add_fuel = math.max(0, 5 - (furnace and fuel(furnace) or 0))
+  local list = {{ore, count}}
+  if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end
+  if not furnace then list[#list + 1] = {FURNACE, 1} end
+  local action, waiting, busy = M.nested(rec, function() return get_items(rec, w, list, "smelting " .. plate) end)
+  if busy then return action, waiting end
+  s.hand_furnace = {x = spot.x, y = spot.y}
+  local steps = {}
+  if not furnace then steps[#steps + 1] = {action = "place", item = FURNACE, x = spot.x, y = spot.y} end
+  if add_fuel > 0 then steps[#steps + 1] = {action = "insert", item = fuel_item, count = add_fuel, x = spot.x, y = spot.y} end
+  steps[#steps + 1] = {action = "insert", item = ore, count = count, x = spot.x, y = spot.y}
+  return {kind = "steps", describe = "smelting " .. plate .. " from " .. ore .. " by hand", spot = not furnace and spot or nil,
+    args = {steps = steps}}
+end
+
+-- `count` of `item` mined by hand nearby, or let spoil from something the engineer holds or can get: only
+-- what isn't already spoiling in its inventory (every precursor, every stack) is mined or gathered, of the
+-- first precursor by name more of which can be gathered, then it waits. Nil when nothing works.
+function M.obtain(rec, w, item, count)
+  local e = rec.entity
+  local held, why = 0, nil
+  for _, from in ipairs(M.sources.spoils_into(item)) do
+    local n = e.get_item_count(from)
+    if n > 0 then held, why = held + n, why or ("waiting for " .. from .. " to spoil into " .. item) end
+  end
+  if held >= count then return nil, why end
+  if M.minable_near(rec, item) then return M.mine_near(rec, item, count - held) end
+  for _, from in ipairs(M.sources.spoils_into(item)) do
+    if M.obtainable(rec, from, 1, true) then
+      local want = e.get_item_count(from) + count - held
+      local action, waiting, busy = M.nested(rec, function()
+        return get_items(rec, w, {{from, want}}, "getting " .. from .. " to spoil") end)
+      if busy then return action, waiting end
+      return nil, "waiting for " .. from .. " to spoil into " .. item
+    end
+  end
+  if held > 0 then return nil, why end
+end
+
 -- Science packs keep-busy automates by itself once the build order is done, per minute.
 local AUTO_RATE = 10
 
@@ -4340,6 +4544,7 @@ function M.fuel_order(rec, s)
   local action = maintenance(rec, survey(rec), true)
   if not action then return end
   rec.job, rec.held_order = nil, job
+  if action.kind == "mine" and not action.args.home then action.args.home = util.pos(M.search_center(rec)) end
   action.describe = action.describe .. " for your " .. job.kind
   note(rec, action.describe)
   -- (origin: kept when keep-busy is turned off, like the owner's goals' jobs.)
@@ -4393,6 +4598,8 @@ local function run(owner, rec, keep_busy)
   end
   s.status = action.describe
   note(rec, action.describe)
+  -- (Mining searches around home, where planning looked for sources: sources.REACH of the same center.)
+  if action.kind == "mine" and not action.args.home then action.args.home = util.pos(M.search_center(rec)) end
   local info = action.info or {goal = action.goal and id(action.goal), label = action.goal and action.goal.label, spot = action.spot, fix = action.fix,
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
     guard_turrets = action.guard_turrets}

@@ -8,6 +8,7 @@
 -- output measure and refueling see its furnaces; `direct` holds its drills, inserters and chests.
 local util = require("scripts.util")
 local plan = require("scripts.plan")
+local sources = require("scripts.sources")
 local M = {}
 
 local MAX_UNITS = 8
@@ -29,29 +30,38 @@ local function inserter_toward(name, vx, vy)
   return 0
 end
 
--- Whether the force can really make `item` now: it's mined from a resource on this surface that the
--- engineer (or a machine it can make) can mine, or an enabled recipe makes it from such things, in a
--- category the engineer or a machine it can make crafts. (A recipe can be enabled and still out of reach:
--- Lignumis's burner drill needs gold plates, and its gold needs deep mining.)
+-- Whether the force can really make `item` now: something near home drops it that the engineer can
+-- mine by hand (an ore patch of its categories, trees, rocks, fish, plants: Lignumis's gold ore comes from
+-- stromatolites) or a drill it can make mines, or something it can make spoils into it, or an enabled
+-- recipe makes it from such things, in a category the engineer or a machine it can make crafts. (A recipe
+-- can be enabled and still out of reach: a deep-mining patch needs a deep miner.)
 local MAX_DEPTH = 6
+-- (Within sources.REACH of the engineer's home, the radius and center its mine jobs search from.)
+local function present(ctx, name)
+  return sources.present(ctx.surface, "entity:" .. name, {name}, ctx.center)
+end
+
 local function makeable(ctx, item, depth)
   local memo = ctx.memo
   if memo[item] ~= nil then return memo[item] end
   if depth > MAX_DEPTH then return false end
   memo[item] = false -- (a cycle counts as no)
-  local hand_mine = prototypes.entity.character and prototypes.entity.character.resource_categories or {["basic-solid"] = true}
   local hand_craft = prototypes.entity.character and prototypes.entity.character.crafting_categories or {}
-  local ok = false
-  local resource = plan.resource_for(item)
-  if resource and ctx.surface.count_entities_filtered{name = resource.name, position = ctx.center, radius = 512, limit = 1} > 0 then
-    local category = resource.resource_category
-    if hand_mine[category] and not (resource.mineable_properties.required_fluid) then ok = true end
-    if not ok then
+  local ok = sources.hand_near(ctx.surface, item, ctx.center)
+  for _, s in ipairs(ok and {} or sources.of(item)) do
+    if s.resource and not s.hand and present(ctx, s.name) then
+      local category = prototypes.entity[s.name].resource_category
       for name, it in pairs(prototypes.item) do
         local e = it.place_result
         if e and e.type == "mining-drill" and e.resource_categories and e.resource_categories[category] and name ~= item
             and obtainable(ctx.force, name) and makeable(ctx, name, depth + 1) then ok = true; break end
       end
+      if ok then break end
+    end
+  end
+  if not ok then
+    for _, from in ipairs(sources.spoils_into(item)) do
+      if makeable(ctx, from, depth + 1) then ok = true; break end
     end
   end
   if not ok then

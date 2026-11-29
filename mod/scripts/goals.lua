@@ -573,7 +573,9 @@ function M.add(rec, item, rate, origin, recipe)
   -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
   -- its drills feeding the furnaces, instead of a cell the engineer fills by hand.
   local line, no_line
-  if not kit.pole and #p.recipes == 1 then line, no_line = lines.plan(e.force, e.surface, e.position, p.recipes[1], rate) end
+  -- (Sources count around home, where the build order's mine jobs search from.)
+  local home = (rec.auto and rec.auto.home) or e.position
+  if not kit.pole and #p.recipes == 1 then line, no_line = lines.plan(e.force, e.surface, home, p.recipes[1], rate) end
   if line then p.recipes[1].count = line.units end
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
     root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = p.trace,
