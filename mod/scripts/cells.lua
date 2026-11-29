@@ -833,6 +833,21 @@ local function research(rec, w, goal, h)
       if e.crafting_queue_size == 0 then h.craft(rec, item, count) end
       return nil, "crafting " .. item .. " to unlock " .. tech.name
     end
+    -- Mining something unlocks it (Lignumis: trees and rocks): mine the nearest one, like a player would.
+    if trigger.type == "mine-entity" then
+      local names = trigger.entities or {trigger.entity}
+      for _, name in ipairs(names) do
+        name = type(name) == "table" and (name.name or name[1]) or name
+        local found = prototypes.entity[name] and e.surface.find_entities_filtered{name = name, position = e.position, radius = 256, limit = 1}[1]
+        if found then
+          local props = found.prototype.mineable_properties
+          local drop = props and props.products and props.products[1]
+          local per = drop and (drop.amount or drop.amount_max or 1) or 1
+          return {kind = "mine", args = {name = name, count = math.max(1, (trigger.count or 1) * per)},
+            describe = "mining " .. name .. " to unlock " .. tech.name}
+        end
+      end
+    end
     return nil, "waiting for " .. tech.name .. " to unlock (" .. plan.trigger_text(trigger) .. ")"
   end
   if (w.count.lab or 0) == 0 then
@@ -1054,7 +1069,8 @@ function M.decide(rec, w, goal, h)
   local building_why
   if goal.status == "ACTIVE" then
     for _, t in ipairs(goal.tasks) do
-      if t.kind == "POWER" and t.status ~= "COMPLETE" then
+      -- (Only when a machine is electric: goals planned before that rule have the task anyway.)
+      if t.kind == "POWER" and t.status ~= "COMPLETE" and goals.needs_power(goal) then
         local action, why, stuck = h.steam(rec, w)
         if stuck then goals.block(rec, goal, "INSUFFICIENT_POWER", why) end
         return action, why

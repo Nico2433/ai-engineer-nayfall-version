@@ -341,65 +341,120 @@ function M.showing_tasks(player)
   return panel(player) ~= nil and side_open(player)
 end
 
-local function label(parent, caption, grey, tooltip)
-  local l = parent.add{type = "label", caption = caption, tooltip = tooltip}
-  l.style.single_line = false
-  l.style.horizontally_stretchable = true
-  if grey then l.style.font_color = {0.6, 0.6, 0.6} end
-  return l
+local STATUS_COLORS = {ACTIVE = "0.5,0.9,0.5", PAUSED = "0.6,0.6,0.6", BLOCKED = "1,0.45,0.4", COMPLETE = "0.55,0.75,1",
+  running = "0.5,0.9,0.5", queued = "0.75,0.75,0.75", done = "0.55,0.75,1", failed = "1,0.45,0.4", cancelled = "0.6,0.6,0.6"}
+
+-- A section title with a line under it.
+local function section(pane, caption, extra)
+  local head = pane.add{type = "flow", direction = "horizontal"}
+  head.style.vertical_align = "center"
+  head.style.top_margin = 6
+  head.add{type = "label", caption = caption, style = "caption_label"}
+  if extra then extra(head) end
+  local line = pane.add{type = "line", direction = "horizontal"}
+  line.style.top_margin = 2
+  line.style.bottom_margin = 2
+  return head
 end
 
-local function small(parent, sprite, tooltip, tags)
-  local b = parent.add{type = "sprite-button", sprite = sprite, tooltip = tooltip, style = "mini_button", tags = tags}
+local function spacer(parent)
+  local s = parent.add{type = "empty-widget"}
+  s.style.horizontally_stretchable = true
+  return s
+end
+
+local function button(parent, sprite, tooltip, tags)
+  local b = parent.add{type = "sprite-button", sprite = sprite, tooltip = tooltip, style = "tool_button", tags = tags}
+  b.style.size = 24
+  b.style.padding = 2
   return b
 end
 
--- Fills the tasks view: `v` from bridge.tasks_view (now, paused, tasks, goals).
+-- An item's icon and name ("[item=stone-brick] Stone brick"), or the name as written for anything else.
+local function item_caption(name)
+  if prototypes.item[name] then return {"", "[item=" .. name .. "] ", prototypes.item[name].localised_name} end
+  if prototypes.fluid[name] then return {"", "[fluid=" .. name .. "] ", prototypes.fluid[name].localised_name} end
+  return name
+end
+
+-- A card: a title line, a grey detail line under it, and buttons on the right.
+local function card(pane, title, detail, tooltip)
+  local row = pane.add{type = "flow", direction = "horizontal"}
+  row.style.vertical_align = "center"
+  row.style.horizontal_spacing = 4
+  row.style.bottom_margin = 4
+  local text = row.add{type = "flow", direction = "vertical"}
+  text.style.vertical_spacing = 0
+  text.style.horizontally_stretchable = true
+  local t = text.add{type = "label", caption = title, tooltip = tooltip}
+  t.style.single_line = false
+  t.style.maximal_width = SIDE_WIDTH - 110
+  if detail and detail ~= "" then
+    local d = text.add{type = "label", caption = detail, tooltip = tooltip}
+    d.style.single_line = false
+    d.style.font = "default-small"
+    d.style.font_color = {0.65, 0.65, 0.65}
+    d.style.maximal_width = SIDE_WIDTH - 110
+  end
+  return row
+end
+
+local function status_tag(status)
+  return "[color=" .. (STATUS_COLORS[status] or "0.8,0.8,0.8") .. "]" .. status:lower() .. "[/color]"
+end
+
+-- A goal's next step without the planner's "[available] " prefix.
+local function step_text(text)
+  return text and (text:gsub("^%[[%a_ ]+%]%s*", "")) or nil
+end
+
+-- Fills the tasks panel: `v` from bridge.tasks_view (now, paused, tasks, goals).
 function M.show_tasks(player, v)
   local frame = panel(player)
   if not frame then return end
   local pane = frame.body.side.tasks
   pane.clear()
-  label(pane, "[font=default-semibold]Now:[/font] " .. (v.now or "idle"))
-  local head = pane.add{type = "flow", direction = "horizontal"}
-  head.style.vertical_align = "center"
-  label(head, "[font=default-semibold]Queue[/font]" .. (v.paused and " (paused)" or ""))
-  if v.paused then small(head, "utility/play", "Resume the queue", {aie_queue = "resume"})
-  else small(head, "utility/pause", "Pause the queue", {aie_queue = "pause"}) end
-  small(head, "utility/trash", "Cancel every queued task", {aie_queue = "clear"})
+
+  section(pane, "Now")
+  card(pane, v.now and ("[img=utility/status_working] " .. v.now) or "[img=utility/status_blue] Idle")
+
+  section(pane, "Queue" .. (v.paused and "  [color=0.6,0.6,0.6](paused)[/color]" or ""), function(head)
+    spacer(head)
+    if v.paused then button(head, "utility/play", "Resume the queue", {aie_queue = "resume"})
+    else button(head, "utility/pause", "Pause the queue", {aie_queue = "pause"}) end
+    button(head, "utility/trash", "Cancel every queued task", {aie_queue = "clear"})
+  end)
   local open, done = 0, {}
   for _, t in ipairs(v.tasks or {}) do
     if t.status == "queued" or t.status == "running" then
       open = open + 1
-      local row = pane.add{type = "flow", direction = "horizontal"}
-      row.style.vertical_align = "center"
-      label(row, (t.status == "running" and "[color=0.5,1,0.5]> [/color]" or "  ") .. t.title ..
-        (t.by == "owner" and "" or " [color=0.6,0.6,0.6](AI)[/color]"), false, t.tool)
+      local row = card(pane, (t.status == "running" and "[img=utility/status_working] " or "") .. t.title,
+        status_tag(t.status) .. (t.by == "owner" and "" or " · queued by the AI") .. " · " .. t.tool, t.tool)
       if t.status == "queued" then
-        small(row, "utility/speed_up", "Do it next", {aie_task = t.id, act = "now"})
-        small(row, "utility/collapse", "Move up", {aie_task = t.id, act = "up"})
-        small(row, "utility/down_arrow", "Move down", {aie_task = t.id, act = "down"})
+        button(row, "utility/speed_up", "Do it next", {aie_task = t.id, act = "now"})
+        button(row, "utility/collapse", "Move up", {aie_task = t.id, act = "up"})
+        button(row, "utility/down_arrow", "Move down", {aie_task = t.id, act = "down"})
       end
-      small(row, "utility/close", "Cancel", {aie_task = t.id, act = "cancel"})
+      button(row, "utility/close", "Cancel", {aie_task = t.id, act = "cancel"})
     else
       done[#done + 1] = t
     end
   end
-  if open == 0 then label(pane, "  Nothing queued. Ask the engineer for a list of work and it queues it.", true) end
+  if open == 0 then card(pane, "[color=0.6,0.6,0.6]Nothing queued.[/color]", "Ask the engineer for a list of work and it queues it here.") end
   for i = #done, math.max(1, #done - 4), -1 do
     local t = done[i]
-    label(pane, "  " .. t.status .. ": " .. t.title .. (t.reason and (" (" .. t.reason .. ")") or ""), true)
+    card(pane, "[color=0.65,0.65,0.65]" .. t.title .. "[/color]", status_tag(t.status) .. (t.reason and (" · " .. t.reason) or ""))
   end
+
   if v.goals and #v.goals > 0 then
-    label(pane, "[font=default-semibold]Goals[/font]")
+    section(pane, "Goals")
     for _, g in ipairs(v.goals) do
-      local row = pane.add{type = "flow", direction = "horizontal"}
-      row.style.vertical_align = "center"
-      label(row, g.id .. " " .. g.item .. " " .. g.per_minute .. "/min: " .. g.status:lower() .. (g.next and (", next " .. g.next) or ""),
-        g.status == "PAUSED", g.reason)
-      if g.status == "PAUSED" then small(row, "utility/play", "Resume this goal", {aie_goal = g.id, act = "resume"})
-      elseif g.status == "ACTIVE" or g.status == "COMPLETE" then small(row, "utility/pause", "Pause this goal", {aie_goal = g.id, act = "pause"}) end
-      small(row, "utility/close", "Cancel this goal", {aie_goal = g.id, act = "cancel"})
+      local detail = status_tag(g.status) .. " · " .. g.per_minute .. "/min" ..
+        (g.next and (" · next: " .. step_text(g.next)) or "") .. (g.status == "BLOCKED" and g.reason and (" · " .. g.reason) or "")
+      local row = card(pane, item_caption(g.item), detail, g.reason)
+      if g.status == "PAUSED" then button(row, "utility/play", "Resume this goal", {aie_goal = g.id, act = "resume"})
+      elseif g.status == "ACTIVE" or g.status == "COMPLETE" then button(row, "utility/pause", "Pause this goal", {aie_goal = g.id, act = "pause"}) end
+      button(row, "utility/close", "Cancel this goal", {aie_goal = g.id, act = "cancel"})
     end
   end
 end

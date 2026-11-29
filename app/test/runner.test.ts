@@ -571,3 +571,25 @@ test("the mod's own corpse trips don't wake the AI; they ride along with the nex
     t.cleanup();
   }
 });
+
+test("a modded world's brief comes with the first turn, once", async () => {
+  const t = setup([
+    { stop_reason: "end_turn", content: [text("Hi!")] },
+    { stop_reason: "end_turn", content: [text("Sure.")] },
+  ]);
+  const input = (i: number) => t.api.requests[i]!.messages.at(-1).content[0].text as string;
+  try {
+    t.game.brief = "This world (lignumis) isn't the standard start: there is no iron here at all";
+    await t.runner.tick();
+    t.game.push("message", { text: "hi" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(input(0)).toContain("[Setting] This world (lignumis)");
+    t.game.push("message", { text: "mine wood" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(input(1)).not.toContain("This world");
+  } finally {
+    t.cleanup();
+  }
+});

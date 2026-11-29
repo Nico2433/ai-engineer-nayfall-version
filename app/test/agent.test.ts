@@ -663,3 +663,20 @@ test("a 16K local context with thinking on (no room left by the estimate) still 
     rmSync(dir, { recursive: true });
   }
 });
+
+test("the same successful call over and over (observe, observe...) is refused after two, and the turn ends", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-loop-"));
+  const local = { url: "http://localhost:11434", model: "local-model", context: 32768, think: false };
+  const looping = Array.from({ length: 8 }, (_, i) => ({ stop_reason: "tool_use", content: [call(`o${i}`, "observe", { radius: 16 })] }));
+  const api = new FakeAPI([...looping, { stop_reason: "end_turn", content: [text("Done looking.")] }]);
+  const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
+  const calls: string[] = [];
+  try {
+    const hooks: AgentHooks = { say: () => {}, tool: async (name) => (calls.push(name), { ok: true, result: {} }), takeMessages: () => [] };
+    await agent.run("[Your owner says] what's around?", hooks, new AbortController().signal);
+    expect(calls).toEqual(["observe", "observe"]);
+    expect(api.requests.length).toBeLessThanOrEqual(6); // refused three times, then the turn ends
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});

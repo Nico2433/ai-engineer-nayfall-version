@@ -491,7 +491,12 @@ tools.goal = function(rec, args)
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     else goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
     goals.evaluate(rec, goal)
-    local d = goals.describe(goal, true)
+    -- The next step and why it's blocked, not the whole plan (goal status has that): a small local model's
+    -- context filled up with the plan and its repeat as tasks.
+    local d = goals.describe(goal)
+    local research = 0
+    for _, t in ipairs(goal.tasks or {}) do if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then research = research + 1 end end
+    d.research_needed = research > 0 and research or nil
     d.already_planned = existing or nil
     d.note = goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
       or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."

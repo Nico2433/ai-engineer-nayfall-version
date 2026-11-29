@@ -24,7 +24,9 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Recipe index cache, after measuring a big modpack | planned | [performance.md](performance.md) |
 | Faster tests: SPEED 30 for the other test scripts once each passes at it | planned | autopilot: x24 real |
 | Generic bootstrap for non-vanilla starts | planned | On Lignumis a stone-brick goal sits idle: its first step is trigger research (craft 10 lumber) the goal executor doesn't do outside vanilla, and bricks need 12 technologies there |
-| Shorter goal tool results (the full task list and plan repeat each other) | planned | They fill a small local context |
+| Shorter goal tool results (the full task list and plan repeat each other) | done | |
+| World brief for the AI on modded starts | done | `world.brief`, first turn and after a new chat |
+| Modular prompt per planet: core rules + generated world brief + optional planet pack (tips.md becomes Nauvis's), from the mod (relay step 5) | planned | tips.md is 14K of the prompt's 21K characters, much of it vanilla |
 | Minimal relay migration, steps 3-6 | planned | [minimal-relay.md](minimal-relay.md) |
 
 ## New tools
@@ -38,6 +40,13 @@ Known gaps from the upstream docs worth considering:
 ## Improvements and optimizations
 
 None chosen yet. Measure first ([performance.md](performance.md)); record the before and after.
+
+## Last: optimization (expected to take a while)
+
+| Item | Status | Notes |
+|---|---|---|
+| Small models doing tasks and goals well: tokens, context and prompt size | planned | Today the system prompt (~7.5K tokens est.) plus tools (~5.5K) leave a 16K context no room. Ideas: a shorter prompt per world (tips.md is vanilla), compact tool results, fewer tools offered per situation, measuring with a real small model. |
+| The mod's Lua: modular, reusable, maintainable | planned | `autopilot.lua` is at Lua's 200-local limit (4,600 lines); vanilla names are spread through it. Split by concern and share helpers, as the generic bootstrap needs anyway. |
 
 ## Dev environment
 

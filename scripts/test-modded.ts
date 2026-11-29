@@ -33,8 +33,29 @@ try {
     const moon = (await game.world({ surface: "lignumis" })).world;
     console.log("lignumis:", JSON.stringify(moon, null, 1).slice(0, 4000));
     assert.equal(moon.vanilla_build_order, false, "the vanilla build order doesn't fit Lignumis");
+    // The AI is told what's really here (once per conversation), so it doesn't go looking for iron.
+    const brief = (await game.world({ surface: "lignumis" })).brief;
+    console.log("brief:", brief);
+    assert.match(brief ?? "", /there is no iron, copper, coal here at all/);
+    assert.equal((await game.world({ surface: "nauvis" })).brief, undefined, "no brief for a vanilla start");
     assert.ok(!moon.resources?.["iron-ore"], "no iron ore on Lignumis");
     assert.ok(moon.fuels?.length > 0, "fuels found on Lignumis");
+    // A brick goal on Lignumis is blocked by the vanilla cell parts (they need iron, behind reaching Nauvis): it says so at once instead of sitting idle,
+    // in a short result (a small local model's context filled up with the whole plan).
+    await game.testSpawn(undefined, "lignumis");
+    const bricks = await game.tool("goal", { item: "stone-brick" });
+    console.log("stone-brick goal on lignumis:", JSON.stringify(bricks));
+    assert.ok(bricks.ok, "the goal tool answers");
+    const g = bricks.result as any;
+    assert.equal(g.status, "BLOCKED");
+    assert.match(g.reason, /NEEDS_SPACE_TRAVEL: .*planet-discovery-nauvis/);
+    assert.ok(JSON.stringify(g).length < 1500, "a short result");
+    // Bricks themselves don't need Nauvis: only the vanilla inserter and pole every cell uses do, and the
+    // reason says so. Same for wood science.
+    assert.match(g.reason, /parts every production cell uses/, "the cell's parts, not the bricks, need Nauvis");
+    const wood = (await game.tool("goal", { item: "wood-science-pack" })) as any;
+    console.log("wood-science-pack goal on lignumis:", wood.result?.reason);
+    assert.match(wood.result.reason, /parts every production cell uses/);
   }
   console.log("Modded test passed.");
 } catch (error) {

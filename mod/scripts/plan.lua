@@ -15,7 +15,9 @@ local MAX_DEPTH = 15
 -- 2.0 unlocks early technologies by doing things (crafting, mining, building), not in labs.
 function M.trigger_text(trigger)
   local function name(x) return type(x) == "table" and (x.name or x[1]) or x end
-  local what = name(trigger.item) or name(trigger.entity)
+  -- 2.x lists entities (`entities`, e.g. {"iron-ore"}); older prototypes had one `entity`.
+  local listed = type(trigger.entities) == "table" and trigger.entities[1] or nil
+  local what = name(trigger.item) or name(trigger.entity) or name(listed)
   local verbs = {["craft-item"] = "craft", ["mine-entity"] = "mine", ["build-entity"] = "build",
     ["craft-fluid"] = "produce", ["send-item-to-orbit"] = "launch", ["capture-spawner"] = "capture"}
   return (verbs[trigger.type] or trigger.type) .. " " .. ((trigger.count or 1) > 1 and (trigger.count .. " ") or "") .. tostring(what or "")

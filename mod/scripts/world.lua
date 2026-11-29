@@ -173,6 +173,30 @@ function M.profile(force, surface, center)
   }
 end
 
+-- One compact line for the AI when the world isn't vanilla's: what's here, and that vanilla advice doesn't apply.
+-- Nil on a vanilla start (its prompt's tips already fit, and every token is resent with each request).
+function M.brief(p)
+  if p.vanilla_build_order then return nil end
+  local here, absent = {}, {}
+  local gives = {}
+  for name, s in pairs(p.resources or {}) do
+    here[#here + 1] = name .. (s.category ~= "basic-solid" and (" (" .. s.category .. ", not burner drills)") or "")
+    for _, item in ipairs(s.gives) do gives[item] = true end
+  end
+  table.sort(here)
+  for _, ore in ipairs({"iron-ore", "copper-ore", "coal"}) do
+    if not gives[ore] then absent[#absent + 1] = ore:gsub("%-ore$", "") end
+  end
+  local fuel = {}
+  for _, f in ipairs(p.fuels or {}) do fuel[#fuel + 1] = f.name end
+  return "This world (" .. (p.planet or p.surface) .. ") isn't the standard start: near the start there's " ..
+    (#here > 0 and table.concat(here, ", ") or "no resource patch") .. (p.trees > 0 and ", trees" or "") ..
+    "; fuel is " .. (#fuel > 0 and table.concat(fuel, " or ") or "scarce") ..
+    (#absent > 0 and ("; there is no " .. table.concat(absent, ", ") .. " here at all (not further away either: this world doesn't make it), so the usual advice about them doesn't apply") or "") ..
+    ". Research next by doing: " .. (p.research_by_doing and table.concat(p.research_by_doing, "; ") or "none") ..
+    ". Use plan and the goal tool's reasons rather than standard-game habits."
+end
+
 -- A few lines for the chat window.
 function M.summary(p)
   local res = {}

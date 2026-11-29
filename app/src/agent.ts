@@ -142,6 +142,9 @@ export function textToolCall(content: Message["content"], catalog: Catalog): Mes
   return content.map((b) => (b.type === "text" ? ({ type: "tool_use", id: `toolu_text_${Date.now()}`, name, input: {} } as ToolUse) : b));
 }
 
+/** Identical calls to a tool that isn't a job, per turn, before the rest are refused. */
+const MAX_SAME_CALLS = 2;
+
 /** Nudges a local model gets per turn at most. */
 const MAX_NUDGES = 3;
 
@@ -408,6 +411,9 @@ export class Agent {
     let nudges = 0;
     // This turn's failed calls (tool and input) with their errors, and how often one was repeated anyway.
     const failed = new Map<string, string>();
+    // Calls that worked, by tool and input: a small model asked observe the same thing a dozen times in one turn
+    // until its context ran out. A job can't repeat this way (one per response, and starting one ends the turn).
+    const succeeded = new Map<string, number>();
     let repeats = 0;
     // Whether the owner got anything this turn: a give job finished (alone or as a steps job's step) or was started.
     let gave = /"given":/.test(input);
@@ -507,6 +513,16 @@ export class Agent {
         // and "lab" over and over, and added the same impossible goal 60 times until the context ran out.
         // (A job that could work on a retry, after crafting say, ends the turn when it starts.)
         const key = `${block.name} ${JSON.stringify(block.input)}`;
+        if (!this.catalog.jobNames.has(block.name) && (succeeded.get(key) ?? 0) >= MAX_SAME_CALLS) {
+          results.push({
+            type: "tool_result",
+            tool_use_id: block.id,
+            is_error: true,
+            content: `You already called ${block.name} with these arguments ${MAX_SAME_CALLS} times this turn, and nothing has changed since: its result is above. Act on it (start a job, queue work) or reply to your owner.`,
+          });
+          repeats++;
+          continue;
+        }
         const before = failed.get(key);
         if (before !== undefined) {
           results.push({
@@ -529,6 +545,7 @@ export class Agent {
           this.handOver = false;
         }
         if (result.is_error && typeof result.content === "string") failed.set(key, result.content);
+        else if (!result.is_error) succeeded.set(key, (succeeded.get(key) ?? 0) + 1);
         if (this.catalog.jobNames.has(block.name) && !result.is_error) jobStarted = true;
         const gives = block.name === "give" || (block.name === "steps" && JSON.stringify(block.input).includes('"action":"give"'));
         if (gives && !result.is_error) gave = true;

@@ -340,7 +340,8 @@ ops.world = function(req)
   local surface = req.surface and game.surfaces[req.surface] or (rec and rec.entity.surface) or game.surfaces[1]
   local force = rec and rec.entity.force or game.forces.player
   local center = req.position or (rec and rec.entity.surface == surface and rec.entity.position) or force.get_spawn_position(surface)
-  return {world = world.profile(force, surface, center)}
+  local p = world.profile(force, surface, center)
+  return {world = p, brief = world.brief(p)}
 end
 
 ops.tools = function() return {tools = catalog.list} end

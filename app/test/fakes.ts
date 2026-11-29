@@ -59,6 +59,11 @@ export class FakeGame {
   buildLog: Array<{ n: number; text: string }> = [];
   /** What `hello` reports as the mod's protocol version (undefined: a mod from before protocol versions). */
   protocol: number | undefined = PROTOCOL;
+  /** What the world op tells the AI (undefined: a vanilla world). */
+  brief: string | undefined;
+  async world() {
+    return { world: {}, brief: this.brief };
+  }
   async hello() {
     return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true };
   }

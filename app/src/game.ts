@@ -141,7 +141,7 @@ export class Game {
   }
   /** What the world offers (mod/scripts/world.lua): around the engineer, or `position` on `surface` (tests). */
   world(where: { surface?: string; position?: { x: number; y: number } } = {}) {
-    return this.call("world", where) as Promise<{ world: Record<string, any> }>;
+    return this.call("world", where) as Promise<{ world: Record<string, any>; brief?: string }>;
   }
   testMessage(text: string) {
     return this.call("test_message", { text });

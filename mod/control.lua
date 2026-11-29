@@ -56,6 +56,18 @@ commands.add_command("ai", {"command-help.ai"}, function(cmd)
   if err then player.print(err) end
 end)
 
+-- The shortcut bar button and its key: the same as /ai alone.
+local function toggle_window(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  if engineer.get(player.index) or bridge.owns_app(player.index) then gui.toggle(player)
+  else player.print({"ai-engineer.not-paired"}) end
+end
+script.on_event("ai-engineer-toggle", toggle_window)
+script.on_event(defines.events.on_lua_shortcut, function(event)
+  if event.prototype_name == "ai-engineer-toggle" then toggle_window(event) end
+end)
+
 commands.add_command("ai-pair", {"command-help.ai-pair"}, function(cmd)
   local player = cmd.player_index and game.get_player(cmd.player_index)
   if not player then return end

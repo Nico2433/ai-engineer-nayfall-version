@@ -157,7 +157,10 @@ try {
 
   // Goals from the real game data: electronic circuits plan research, two kinds of assemblers and an output
   // check; asking again gives the same goal; fluids, plates and invented recipes are refused with reasons.
-  const circuits = await tool("goal", { item: "electronic-circuit", per_minute: 15 });
+  const added = await tool("goal", { item: "electronic-circuit", per_minute: 15 });
+  // Adding answers briefly (next step, research needed); the whole task list is in goal status.
+  assert.ok(added.research_needed >= 1 && added.next, "the add result is short but says what's next");
+  const circuits = await tool("goal", { action: "status", id: added.id });
   console.log("goal circuits:", JSON.stringify(circuits, null, 1));
   assert.equal(circuits.status, "ACTIVE");
   assert.ok(circuits.tasks.some((t: string) => /research automation/.test(t)), "assemblers need automation research");

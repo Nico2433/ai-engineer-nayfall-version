@@ -420,6 +420,21 @@ local function executor(entry)
   return "cell"
 end
 
+-- Whether a machine runs on electricity (a made-up machine in a test graph counts as electric).
+local function electric(machine)
+  local proto = machine and prototypes.entity[machine]
+  if not proto then return true end
+  return proto.electric_energy_source_prototype ~= nil
+end
+
+-- Whether any of the goal's machines needs an electric network (burner furnaces and assemblers don't).
+function M.needs_power(goal)
+  for _, t in ipairs(goal.tasks or {}) do
+    if t.kind == "BUILD" and electric(t.machine) then return true end
+  end
+  return false
+end
+
 -- The tasks for a plan. Ids are the goal's plus what the task is for, so the same plan gives the same ids.
 local function tasks_for(goal, p)
   local tasks = {}
@@ -432,7 +447,9 @@ local function tasks_for(goal, p)
   end
   local research = {}
   for _, tech in ipairs(p.research) do research[#research + 1] = add({kind = "RESEARCH", target = tech}).id end
-  add({kind = "POWER", target = "electric network"})
+  local powered = false
+  for _, e in ipairs(p.recipes) do if electric(e.machine) then powered = true end end
+  if powered then add({kind = "POWER", target = "electric network"}) end
   for _, r in ipairs(p.raw) do
     add({kind = "SUPPLY", target = r.item, rate = round(r.rate), supplied = r.supplied, text = r.supplied and "from the base" or (r.source and r.source.text)})
   end
@@ -487,6 +504,26 @@ function M.add(rec, item, rate, origin, recipe)
   goal.tasks = tasks
   local blockers = p.blockers
   for _, b in ipairs(more) do blockers[#blockers + 1] = b end
+  -- Research that unlocks another planet means building a rocket and travelling there first (Lignumis puts
+  -- iron behind reaching Nauvis): far beyond a goal, so say so now instead of sitting idle. Said apart when
+  -- only the cell's parts need it (the inserter and pole every column uses are vanilla's).
+  local function space_tech(list)
+    for _, tech in ipairs(list) do
+      local proto = prototypes.technology[tech]
+      for _, effect in ipairs(proto and proto.effects or {}) do
+        if effect.type == "unlock-space-location" then return tech, effect.space_location end
+      end
+    end
+  end
+  local tech, place = space_tech(p.research)
+  if tech then
+    local alone = M.resolve(g, item, rate, {recipe = recipe, supplied = M.SUPPLIED})
+    local why = space_tech(alone.research) and ("its research path (" .. #p.research .. " technologies) goes through " .. tech)
+      or ("the parts every production cell uses (" .. table.concat(M.CELL_PARTS, ", ") .. ") need research through " .. tech ..
+        ", though " .. item .. " itself doesn't (cells built from this world's own parts aren't done yet)")
+    blockers[#blockers + 1] = {code = "NEEDS_SPACE_TRAVEL", what = tech, text = why .. ", which means travelling to " ..
+      tostring(place) .. " first; that's beyond what the engineer can do by itself"}
+  end
   if #blockers > 0 then
     goal.status = "BLOCKED"
     local texts = {}
