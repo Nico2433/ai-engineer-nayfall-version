@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { MessagesAPI } from "../src/agent";
 import { PROTOCOL, type Game, type Poll, type PollItem, type ToolResult } from "../src/game";
+import type { Tip } from "../src/tips";
 
 type Scripted = { content: Array<Record<string, unknown>>; stop_reason: string; stop_details?: unknown };
 
@@ -59,11 +60,29 @@ export class FakeGame {
   buildLog: Array<{ n: number; text: string }> = [];
   /** What `hello` reports as the mod's protocol version (undefined: a mod from before protocol versions). */
   protocol: number | undefined = PROTOCOL;
-  /** The engineer's surface, and what the world op tells the AI about it (undefined brief: a vanilla world). */
+  /** The engineer's surface, and what the world and tips ops tell the AI about it. */
   surface: string | undefined;
   brief: string | undefined;
+  worldStatus: string | undefined;
+  /** Poll's world_rev (undefined: no engineer yet). */
+  worldRev: number | undefined;
+  tipList: Tip[] = [];
+  /** How often each op was asked. */
+  worldCalls = 0;
+  tipCalls = 0;
+  /** world() calls that fail before it answers again. */
+  worldFails = 0;
   async world() {
-    return { world: { planet: this.surface, surface: this.surface }, brief: this.brief };
+    this.worldCalls++;
+    if (this.worldFails > 0) {
+      this.worldFails--;
+      throw new Error("The game didn't answer");
+    }
+    return { world: { planet: this.surface, surface: this.surface }, brief: this.brief, status: this.worldStatus, world_rev: this.worldRev };
+  }
+  async tips() {
+    this.tipCalls++;
+    return this.tipList;
   }
   async hello() {
     return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true };
@@ -82,6 +101,7 @@ export class FakeGame {
       keep_busy: this.keepBusy,
       name: this.name,
       surface: this.surface,
+      world_rev: this.worldRev,
       autopilot: this.autopilot,
     };
   }

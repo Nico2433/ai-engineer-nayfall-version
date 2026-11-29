@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { costOf, MODELS, type Config, type Humor, type LocalModel } from "./config";
 import type { Catalog } from "./tools";
 import type { ToolResult } from "./game";
+import type { Tip } from "./tips";
 import coreFile from "./prompts/core.md" with { type: "text" };
 import nauvisFile from "./prompts/nauvis.md" with { type: "text" };
 
@@ -56,12 +57,24 @@ ${embedded(coreFile)}`;
 const PLANET_PACKS: Record<string, string> = { nauvis: embedded(nauvisFile) };
 
 /**
- * What the system prompt says about the engineer's world: the planet's pack when there is one, and the brief
- * world.lua makes for a modded start. Changes only when the engineer changes planet (or the mods change).
+ * The static facts about the engineer's world for the system prompt: its planet, world.lua's brief (from map
+ * generation) and the game's tips for the planet (already fitted, tips.ts fitTips). The same while the planet and
+ * mods are: the changing facts (world.lua's status) go in the turn input as a [World] line instead.
  */
-export function worldNotes(planet: string | undefined, brief: string | undefined): string {
-  const pack = planet ? PLANET_PACKS[planet] : undefined;
-  const parts = [pack, brief && `This world:\n- ${brief}`].filter(Boolean);
+export type WorldFacts = { planet?: string; brief?: string; tips?: readonly Tip[] };
+
+/** What decides the world notes besides the tips: they're fetched again only when this changes. */
+export const worldKey = (facts: WorldFacts | undefined) => (facts ? `${facts.planet ?? ""}\n${facts.brief ?? ""}` : "");
+
+/**
+ * What the system prompt says about the engineer's world: the planet's pack when there is one, the brief
+ * world.lua makes, and the planet's tips. Changes only when the engineer changes planet (or the mods change).
+ */
+export function worldNotes(facts: WorldFacts | undefined): string {
+  if (!facts) return "";
+  const pack = facts.planet ? PLANET_PACKS[facts.planet] : undefined;
+  const tips = facts.tips?.length ? `Tips for this planet:\n${facts.tips.map((t) => `- ${[t.title, t.text].filter(Boolean).join(": ")}`).join("\n")}` : "";
+  const parts = [pack, facts.brief && `This world:\n- ${facts.brief}`, tips].filter(Boolean);
   return parts.length ? `\n\n${parts.join("\n\n")}` : "";
 }
 
@@ -372,10 +385,11 @@ export class Agent {
     session: string,
     /** The mod's tools, as it described them when the app connected. */
     readonly catalog: Catalog,
-    /** What the system prompt says about the engineer's world (worldNotes), known when the app connects. */
-    world = "",
+    /** The engineer's world for the system prompt (worldNotes), known when the app connects. */
+    world?: WorldFacts,
   ) {
-    this.world = world;
+    this.facts = world;
+    this.world = this.fitNotes(world);
     mkdirSync(directory, { recursive: true });
     this.file = join(directory, `${session.replace(/[^\w-]/g, "")}.json`);
     if (existsSync(this.file)) {
@@ -383,7 +397,7 @@ export class Agent {
         const saved: SavedConversation | MessageParam[] = JSON.parse(readFileSync(this.file, "utf8"));
         const fingerprint = Array.isArray(saved) ? undefined : saved.fingerprint;
         this.messages = Array.isArray(saved) ? saved : saved.messages;
-        if (fingerprint !== promptFingerprint(config.humor, catalog, world) && this.messages.length > 0) {
+        if (fingerprint !== promptFingerprint(config.humor, catalog, this.world) && this.messages.length > 0) {
           this.forgetThinking();
           this.save();
         }
@@ -408,19 +422,44 @@ export class Agent {
     }
   }
 
-  /** The world notes in the system prompt (worldNotes). */
+  /** The world notes in the system prompt (worldNotes, fitted to a local model's context). */
   private world = "";
+  /** The world facts they were made from. */
+  private facts: WorldFacts | undefined;
 
-  /**
-   * Sets what the system prompt says about the engineer's world (on pairing, and when it changes planet). A
-   * change invalidates saved thinking like an app update does: removed once, as on load.
-   */
-  /** Whether the world notes were set (when the app connected), so the first poll needn't fetch them. */
-  get hasWorld(): boolean {
-    return this.world !== "";
+  /** The world notes as sent in the system prompt (for warming up a local model). */
+  get worldText(): string {
+    return this.world;
   }
 
-  setWorld(notes: string) {
+  /** worldKey of the facts in the system prompt: the runner fetches tips again only when it changes. */
+  get worldKey(): string {
+    return worldKey(this.facts);
+  }
+
+  /**
+   * The notes for `facts`. A local model needs MIN_ROOM for the conversation: while the notes leave less, the
+   * tips go first (last ones first); the planet's pack and the brief stay (facts override tips).
+   */
+  private fitNotes(facts: WorldFacts | undefined): string {
+    let notes = worldNotes(facts);
+    const local = this.local;
+    if (!local || !facts?.tips?.length) return notes;
+    const tips = [...facts.tips];
+    while (tips.length > 0 && this.localRoom(local, notes) < MIN_ROOM) {
+      tips.pop();
+      notes = worldNotes({ ...facts, tips });
+    }
+    return notes;
+  }
+
+  /**
+   * Sets what the system prompt says about the engineer's world (on pairing, and when it changes planet or the
+   * mods change). A change invalidates saved thinking like an app update does: removed once, as on load.
+   */
+  setWorld(facts: WorldFacts) {
+    this.facts = facts;
+    const notes = this.fitNotes(facts);
     if (notes === this.world) return;
     this.world = notes;
     if (this.messages.length > 0) {
@@ -703,9 +742,9 @@ export class Agent {
   }
 
   /** The estimated room for the conversation, which can be tiny or negative with a small context and thinking on. */
-  localRoom(local = this.local): number {
+  localRoom(local = this.local, world = this.world): number {
     if (!local) return Infinity;
-    const request = localPrefix(local, this.config.humor, this.catalog, this.world);
+    const request = localPrefix(local, this.config.humor, this.catalog, world);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }
 

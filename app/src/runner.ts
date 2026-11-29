@@ -1,7 +1,8 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { isGreeting, worldNotes, type Agent } from "./agent";
+import { isGreeting, worldKey, type Agent, type WorldFacts } from "./agent";
 import type { Game, PollItem } from "./game";
+import { fitTips } from "./tips";
 
 /** Turns the AI may take on its own (reacting to finished jobs) per owner message. */
 export const AUTO_TURNS = 12;
@@ -25,6 +26,8 @@ export type RunnerState = {
   keepBusy?: boolean;
   /** The engineer's name the AI was last told (the owner sets it with /ai name). */
   name?: string;
+  /** The world's status (world.lua) the AI was last told in a [World] line. */
+  world?: string;
 };
 
 /** Hours of play between the AI being told how long its owner has been playing (so it can suggest a break). */
@@ -134,8 +137,17 @@ export class Runner {
   /** The engineer's name as the AI was last told it, and whether it still needs telling. */
   private name: string | undefined;
   private nameNotice = false;
-  /** The surface whose notes the agent's prompt has; a change (another planet) updates them. */
+  /** The surface and world_rev the world facts were last fetched for; a change fetches them again. */
   private surface: string | undefined;
+  private worldRev: number | undefined;
+  /** The world's latest status (world.lua), and the one the AI was last told in a [World] line. */
+  private worldStatus: string | undefined;
+  private worldTold: string | undefined;
+  /**
+   * New world notes fetched while a turn ran: the system prompt can't change inside a turn's tool loop (thinking is
+   * bound to it), so they're applied once it has ended.
+   */
+  private pendingWorld: WorldFacts | null = null;
   /** The owner cleared the chat: start a new conversation once the current turn has stopped. */
   private resetPending = false;
   private autoTurns = 0;
@@ -213,6 +225,7 @@ export class Runner {
       this.spent = saved.spent ?? 0;
       this.keepBusy = saved.keepBusy ?? false;
       this.name = saved.name;
+      this.worldTold = saved.world;
       const recent = (poll.tick ?? 0) - RESUME_TICKS;
       items = items.filter((item) => item.id > saved.after && item.tick >= recent);
       if (this.agent.interrupted && this.autoTurns > 0)
@@ -254,13 +267,14 @@ export class Runner {
       this.busyNotice = keepBusy ? BUSY_ON : BUSY_OFF;
       if (keepBusy) this.pausedNotice = false;
     }
-    // The engineer on another planet (Space Age): its notes in the prompt follow it.
-    if (poll.surface && poll.surface !== this.surface) {
-      const first = this.surface === undefined;
-      this.surface = poll.surface;
-      if (!first || !this.agent.hasWorld) {
-        const w = await this.game.world().catch(() => null);
-        if (w) this.agent.setWorld(worldNotes(w.world.planet ?? w.world.surface, w.brief));
+    // The world's facts (world.lua), fetched again when the engineer changes surface or poll's world_rev moves
+    // (research, mining, ...). Their static part (brief, tips) follows the engineer to another planet in the system
+    // prompt; the status is told on the next turn as a [World] line.
+    // Recorded only once the world op answered, so a failed fetch is tried again on the next poll.
+    if ((poll.surface && poll.surface !== this.surface) || (poll.world_rev !== undefined && poll.world_rev !== this.worldRev)) {
+      if (await this.fetchWorld()) {
+        this.surface = poll.surface ?? this.surface;
+        this.worldRev = poll.world_rev;
       }
     }
     // A new name (/ai name) is told on the next turn, without starting one.
@@ -270,6 +284,10 @@ export class Runner {
     }
     for (const item of poll.items ?? []) this.after = Math.max(this.after, item.id); // skipped ones too
     if (this.messages.length > 0) this.pausedNotice = false;
+    if (this.pendingWorld && !this.turn) {
+      this.agent.setWorld(this.pendingWorld);
+      this.pendingWorld = null;
+    }
     if (this.resetPending && !this.turn) {
       this.resetPending = false;
       this.agent.reset();
@@ -277,6 +295,7 @@ export class Runner {
       // The new conversation hasn't heard about keep-busy; tell it on its first turn without starting one.
       if (this.keepBusy && !this.busyNotice) this.busyNotice = BUSY_ON;
       if (this.name) this.nameNotice = true;
+      this.worldTold = undefined;
     }
     // Keep-busy: the game keeps progressing. While the mod's build order has work, it picks the jobs. After
     // that, nothing running for a while wakes the AI to pick the next job; the wait grows while those
@@ -334,10 +353,43 @@ export class Runner {
       spent: this.spent,
       keepBusy: this.keepBusy,
       name: this.name,
+      world: this.worldTold,
     } satisfies RunnerState);
     if (state === this.savedState) return;
     this.savedState = state;
     this.store?.save(JSON.parse(state));
+  }
+
+  /**
+   * What main.ts's world op at connect found, so the first poll doesn't ask again: the engineer's surface, the
+   * revision the op answered for, and the status (told on the first turn).
+   */
+  seedWorld(surface: string | undefined, rev: number | undefined, status: string | undefined) {
+    this.surface = surface;
+    this.worldRev = rev;
+    this.worldStatus = status ?? "";
+  }
+
+  /**
+   * The world op again; false when it failed. The system prompt's notes change only when the planet or brief does
+   * (worldKey: the brief is static, so research and mining never touch the prompt or its cache); the tips are
+   * fetched only then, and applied between turns. A new status (an empty one too) waits for the next turn.
+   */
+  private async fetchWorld(): Promise<boolean> {
+    const w = await this.game.world().catch(() => null);
+    if (!w) return false;
+    const facts = { planet: w.world.planet ?? w.world.surface, brief: w.brief };
+    if (worldKey(facts) !== worldKey(this.pendingWorld ?? undefined) && worldKey(facts) !== this.agent.worldKey) {
+      const tips = await this.game.tips().catch(() => []);
+      const next = { ...facts, tips: fitTips(tips) };
+      if (this.turn) this.pendingWorld = next;
+      else this.agent.setWorld(next);
+    } else if (this.pendingWorld && worldKey(facts) === this.agent.worldKey) {
+      // Back where the prompt already is before the turn ended: nothing to apply.
+      this.pendingWorld = null;
+    }
+    this.worldStatus = w.status ?? "";
+    return true;
   }
 
   private stop() {
@@ -356,6 +408,11 @@ export class Runner {
     this.busyNotice = null;
     const name = this.nameNotice ? this.name : undefined;
     this.nameNotice = false;
+    // The world's status once per change, and on a conversation's first turn (a new chat, or a new save). It counts
+    // as told once the turn's input is in the conversation; an emptied status is only noted.
+    const worldNew =
+      this.worldStatus !== undefined && (this.worldStatus !== this.worldTold || this.agent.history.length === 0) ? this.worldStatus : undefined;
+    const world = worldNew || undefined;
 
     this.idleSince = null;
     const abort = new AbortController();
@@ -365,6 +422,7 @@ export class Runner {
       const parts: string[] = [];
       if (messages.length) parts.push(...messages);
       if (name) parts.push(`[Setting] Your name is ${name}: your owner chose it. Answer to it.`);
+      if (world) parts.push(`[World] ${world}`);
 
       if (busyNotice) parts.push(`[Setting] ${busyNotice}`);
       else if (messages.length && !this.keepBusy && this.agent.local) parts.push(`[Setting] ${REQUESTS_ONLY}`);
@@ -395,7 +453,8 @@ export class Runner {
       let greetedOnly =
         this.agent.local !== undefined && !this.keepBusy && !busyNotice && messages.length > 0 && messages.every(isGreeting);
       let continuing = false;
-      await this.agent.run(
+      const before = this.agent.history.length;
+      const turn = this.agent.run(
         parts.join("\n\n"),
         {
           say: (text, progress) => {
@@ -432,7 +491,10 @@ export class Runner {
           },
         },
         abort.signal,
-      ).finally(() => {
+      );
+      // run() appends the input before its first await.
+      if (worldNew !== undefined && this.agent.history.length > before) this.worldTold = worldNew;
+      await turn.finally(() => {
         this.note(`  turn took ${((performance.now() - turnStarted) / 1000).toFixed(1)}s, ${turnSeconds.toFixed(1)}s of it waiting for the model`);
         if (turnCost > 0) this.note(`  cost about ${dollars(turnCost)} (${dollars(this.spent)} so far on this save)`);
         this.saveState();

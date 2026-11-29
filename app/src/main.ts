@@ -4,7 +4,7 @@
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { Agent, MIN_ROOM, warmUp, worldNotes, type MessagesAPI } from "./agent";
+import { Agent, MIN_ROOM, warmUp, type MessagesAPI, type WorldFacts } from "./agent";
 import { openAIMessages } from "./openai";
 import { configPath, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS } from "./config";
 import { Game, protocolMismatch } from "./game";
@@ -12,6 +12,7 @@ import { claimInstance } from "./instance";
 import { Rcon } from "./rcon";
 import { fileStore, Runner } from "./runner";
 import { runSetup } from "./setup";
+import { fitTips } from "./tips";
 import { Catalog } from "./tools";
 import pkg from "../../package.json";
 
@@ -108,12 +109,15 @@ async function session(rcon: Rcon) {
   log(`Paired with ${hello.owner ?? "the owner"} (save ${hello.session}). Say hi with /ai in game.`);
   // The tools come from the mod, so the model sees exactly what this mod version can do.
   const catalog = new Catalog(await game.tools());
-  // The engineer's planet: its advice pack and, on a modded start, what this world offers (agent.ts worldNotes).
+  // The engineer's planet: its advice pack, what this world offers and the game's tips for it (agent.ts worldNotes).
+  // The runner is seeded with this answer and fetches them again when poll's surface or world_rev moves.
   const here = await game.world().catch(() => null);
-  const world = here ? worldNotes(here.world.planet ?? here.world.surface, here.brief) : "";
-  warm(catalog, world);
+  const world: WorldFacts | undefined = here
+    ? { planet: here.world.planet ?? here.world.surface, brief: here.brief, tips: fitTips(await game.tips().catch(() => [])) }
+    : undefined;
   const conversations = join(dataDir(), "conversations");
   const agent = new Agent(api, config!, conversations, hello.session, catalog, world);
+  warm(catalog, agent.worldText);
   // A small context with thinking on leaves no room for the conversation once the instructions and tools are in.
   const room = agent.localRoom();
   if (agent.local && room < MIN_ROOM) {
@@ -127,6 +131,7 @@ async function session(rcon: Rcon) {
   }
   const store = fileStore(join(conversations, `${hello.session.replace(/[^\w-]/g, "")}.state`));
   const runner = new Runner(game, agent, log, store);
+  if (here) runner.seedWorld(here.world.surface, here.world_rev, here.status);
   while (true) {
     await runner.tick();
     await Bun.sleep(500);

@@ -11,6 +11,7 @@ Talking to your owner:
 
 How to play well (on any planet):
 - This world is what the game says it is: use the resources, machines and research that observe, find, recipes, plan and the world notes show, not habits from another planet. Something missing here isn't further away; work with what there is.
+- [World] lines and NEEDS_IMPORT / NO_FUEL reasons say what this planet can and can't do; facts there override tips. Ask your owner to bring what can't be made here; otherwise use what the world lists.
 - Automate repeated work. When a task needs a lot of something, or something your owner will keep needing, set up machines (goal does it for you) instead of gathering by hand. Hand-gather and hand-craft only small one-off amounts, or what the first machines need.
 - Build small, plan big, expand in one direction (your owner's rule). Give every section a connection end (inputs in, products out) and an open expansion end, and never build in another section's expansion direction. Before building, ask: could this section make 4x as much later without tearing anything down?
 - Build only what's needed now, compactly, in straight repeatable rows with even spacing, along the map's axes. Prefer simple, predictable layouts, and keep walkways clear.

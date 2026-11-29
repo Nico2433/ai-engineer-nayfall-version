@@ -31,6 +31,8 @@ RCON is looked up in the user's Factorio `config.ini`. If a socket and password 
 
 In `agent.ts`, `SYSTEM_PROMPT` describes separate inventories, tools as the only way to act, one job per response, events, actual item delivery, and owner priority. Game names/signs/data are treated as information, not instructions. `personality(humor)` adds four humor levels; `localOptions` adds permissions for other players/cheats.
 
+The world section (`worldNotes(WorldFacts)`, after `core.md`): the planet's pack (`nauvis.md` only on Nauvis), `This world:` with world.lua's static brief, and `Tips for this planet:` (the `tips` op through `fitTips`). It changes only with the planet or mods (`worldKey`: planet + brief), so research and mining keep the prompt, its cache and saved thinking. For a local model, `fitNotes` drops tips (last first) while `localRoom` is under `MIN_ROOM`; the pack and brief stay.
+
 - Claude: models and prices declared in `config.ts` (Sonnet/Haiku/Opus); up to 32000 output tokens, adaptive reasoning, effort, a prefix cached for one hour, and history cached for five minutes. Compaction at 80000 tokens and betas/fallback according to the model's declared capabilities.
 - Ollama: simple request without betas, Anthropic caching, or remote compaction; `localPrefix`, `localHistory`, and `recentTurns` calculate an approximate budget and trim whole turns. Recent requests are prioritized, and earlier chat-only responses are omitted. Reasoning text and repeated paragraphs are filtered; an unambiguous tool name without arguments can become a call.
 - Local corrective notices detect promises without action, unperformed deliveries/insertions, and exaggerated quantities. These are primarily English heuristics, not a guarantee of multilingual interpretation. There is a maximum of three notices per turn and one per stretch without a tool.
@@ -38,6 +40,8 @@ In `agent.ts`, `SYSTEM_PROMPT` describes separate inventories, tools as the only
 ## Event loop and autonomy
 
 `Runner.tick()` passes the cursor, local permissions, `thinking` state, and build order log cursor to `poll`. The first startup without state skips earlier events. On resume, it restores the cursor, turns, cost, and mode; it only processes recent events (`RESUME_TICKS = 5 * 60 * 60`) and detects games whose counter has moved backward.
+
+`main.ts` seeds the runner (`seedWorld`) with its connect-time `world` answer, including `world_rev`. When poll's `surface` or `world_rev` changes, `fetchWorld` asks the `world` op again (recorded only on success, so failures retry): a new planet/brief key fetches the tips and calls `Agent.setWorld`, held in `pendingWorld` until a running turn ends; a new `status` is appended to the next turn's input as one `[World] <status>` line, without starting a turn. It is also sent on a conversation's first turn (new chat, new save); it counts as told once the input is in the history, an emptied status is noted without a line, and the last status told is kept in `RunnerState.world` across restarts.
 
 Messages labeled `[Your owner says]` or `[Player … says]` open a turn and replenish `AUTO_TURNS = 12`. Completed research waits for the next turn; completed crafting waits if another job is still active. Routine `job_done`/`crafting_done` events do not force another observation; requests, mode changes, and surprises obtain `observe` with radius 16.
 

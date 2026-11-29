@@ -6,6 +6,7 @@ import { strict as assert } from "node:assert";
 import { PLANETS, RADIUS, startPlanet, type PlanetName } from "./planets";
 import type { Game } from "../app/src/game";
 import { cleanText, fitTips, TIP_MAX, TIPS_MAX } from "../app/src/tips";
+import { worldNotes } from "../app/src/agent";
 
 type Facts = {
   /** Resource entity name -> count, and its resource category. */
@@ -183,6 +184,18 @@ async function checkTips(name: PlanetName, game: Game, surface: string) {
     console.error(`${name}: tips found:`, JSON.stringify(tips, null, 1));
     throw error;
   }
+}
+
+// The system prompt's world section the app makes from the world and tips ops (agent.ts worldNotes, as the
+// runner does): the brief always, tips exactly when the planet has some. Printed whole but on Nauvis (its pack).
+async function printNotes(name: PlanetName, game: Game) {
+  const here = await game.world();
+  const tips = fitTips(await game.tips());
+  const notes = worldNotes({ planet: here.world.planet ?? here.world.surface, brief: here.brief, tips }).trim();
+  assert.ok(here.brief && notes.includes(`This world:\n- ${here.brief}`), `${name}: the brief is in the notes`);
+  assert.equal(notes.includes("Tips for this planet:"), tips.length > 0, `${name}: tips in the notes exactly when there are some`);
+  const size = `${notes.length} chars, about ${Math.ceil(notes.length / 3)} tokens by the app's estimate (${Math.ceil(notes.length / 4)} at 4 a token)`;
+  return name === "nauvis" ? `system prompt world section: ${size}` : `system prompt world section (${size}):\n${notes}`;
 }
 
 // What a headless server prints for a tip's __CONTROL__ placeholders, and that cleaning removes them.
@@ -558,6 +571,7 @@ for (const name of names) {
     const w = await checkWorld(name, world, facts);
     briefs[name] = w.brief;
     console.log(`  ${w.text}`);
+    console.log(`  ${await printNotes(name, world.game)}`);
     console.log(`  ${await checkFuel(name, world)}`);
     if (name === "fulgora" || name === "fulgora-ext") console.log(`  ${await checkNoFuel(name, world)}`);
     console.log(`  ${await checkRev(world)}`);

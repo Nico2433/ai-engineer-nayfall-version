@@ -44,7 +44,7 @@ export type Poll = {
   name?: string;
   /** The surface the engineer is on (its planet's prompt notes follow it). */
   surface?: string;
-  /** Revision of the world facts (mod/scripts/world.lua) for the engineer's force and surface: changes when `world`'s status may have. Not used yet (D1). */
+  /** Revision of the world facts (mod/scripts/world.lua) for the engineer's force and surface: changes when `world`'s status may have changed, and the runner asks `world` again. */
   world_rev?: number;
   /** Keep-busy's build order (run by the mod) still has work to do. */
   autopilot?: boolean;
@@ -54,7 +54,7 @@ export type Poll = {
 export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
 
 /** The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 /** Why this app can't talk to the mod that answered `hello`, naming the side to update; undefined when they match. */
 export function protocolMismatch(hello: { protocol?: unknown }): string | undefined {
@@ -146,10 +146,11 @@ export class Game {
   }
   /**
    * What the world offers (mod/scripts/world.lua): around the engineer's home, or `position` on `surface` (tests).
-   * `world.static`/`world.dynamic` are the profile's fields; `brief` the static facts as text, `status` the dynamic ones.
+   * `world.static`/`world.dynamic` are the profile's fields; `brief` the static facts as text, `status` the dynamic ones,
+   * `world_rev` the revision (as poll's) for the force and surface asked about, after this answer.
    */
   world(where: { surface?: string; position?: { x: number; y: number } } = {}) {
-    return this.call("world", where) as Promise<{ world: Record<string, any>; brief?: string; status?: string }>;
+    return this.call("world", where) as Promise<{ world: Record<string, any>; brief?: string; status?: string; world_rev?: number }>;
   }
   /**
    * The game's tips for the planet of `surface` (default the engineer's), in the server's language, as the game

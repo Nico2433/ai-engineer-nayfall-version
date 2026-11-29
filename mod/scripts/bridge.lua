@@ -21,7 +21,7 @@ local function ai_turn(owner)
 end
 
 -- The /aie protocol version, returned by `hello`. Bump it with PROTOCOL in app/src/game.ts when the protocol changes.
-local PROTOCOL = 3
+local PROTOCOL = 4
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000
 
@@ -367,7 +367,8 @@ ops.world = function(req)
   local force = rec and rec.entity.force or game.forces.player
   local center = req.position or (rec and rec.entity.surface == surface and autopilot.search_center(rec)) or force.get_spawn_position(surface)
   local p, status = world.get(force, surface, center)
-  return {world = p, brief = world.brief(p), status = status}
+  -- The revision after this answer (world.get may bump it), so the app needn't ask again on its next poll.
+  return {world = p, brief = world.brief(p), status = status, world_rev = world.rev(force, surface)}
 end
 
 ops.tools = function() return {tools = catalog.list} end

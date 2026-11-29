@@ -74,3 +74,10 @@ test("a tip whose title alone fills the cap is dropped; titles count toward it",
   expect(fit.map((t) => t.id)).toEqual(["ok"]);
   expect(fit[0]!.title.length + fit[0]!.text.length).toBeLessThanOrEqual(30);
 });
+
+test("a tag's name is dropped when the words right after it already say it", () => {
+  expect(cleanText("sensitive to [img=airborne-pollutant/noise] loud noises")).toBe("sensitive to loud noises");
+  expect(cleanText("[entity=wooden-wall] walls")).toBe("walls");
+  expect(cleanText("[item=iron-plate] iron plates")).toBe("iron plates");
+  expect(cleanText("[item=coal] for the boiler")).toBe("coal for the boiler");
+});

@@ -62,17 +62,33 @@ export function parseTips(reply: string): Tip[] {
   });
 }
 
+/** A word's simple stem for comparing names with the words after them: lowercase, a trailing s, then e, off. */
+const stem = (word: string) => word.toLowerCase().replace(/s$/, "").replace(/e$/, "");
+
 /**
- * Rich text and placeholders out: `[item=wood]` -> wood (internal names kept, any `[type=name,...]`),
+ * Whether the words right after a tag (before any punctuation; as many as the name has parts plus one, at most 3)
+ * repeat the last part of its name: "[entity=wooden-wall] walls", "[img=airborne-pollutant/noise] loud noises".
+ */
+function echoed(name: string, rest: string): boolean {
+  const parts = name.split("-");
+  const last = stem(parts.at(-1) ?? "");
+  if (!last) return false;
+  const words = (rest.match(/^[^.,;:!?()[\]]*/)?.[0] ?? "").split(/\s+/).filter(Boolean);
+  return words.slice(0, Math.min(3, parts.length + 1)).some((w) => stem(w) === last);
+}
+
+/**
+ * Rich text and placeholders out: `[item=wood]` -> wood (internal names kept, any `[type=name,...]`), dropped when
+ * the text right after already says it (`[entity=wooden-wall] walls` -> walls; see echoed),
  * `[img=item/wood]` -> wood (see imgName), `[tooltip=Text,key]` -> Text, colors, fonts and closing tags removed,
  * a key binding -> "the x key", other `__X__` placeholders removed, whitespace collapsed.
  */
 export function cleanText(text: string): string {
   return text
-    .replace(/\[\/?([a-z-]+)(?:=([^\]]*))?\]/g, (_, tag: string, value?: string) => {
+    .replace(/\[\/?([a-z-]+)(?:=([^\]]*))?\]/g, (match: string, tag: string, value: string | undefined, at: number, all: string) => {
       if (value === undefined || tag === "color" || tag === "font" || tag === "gps") return "";
-      if (tag === "img") return imgName(value);
-      return value.split(",")[0] ?? "";
+      const name = tag === "img" ? imgName(value) : (value.split(",")[0] ?? "");
+      return name && echoed(name, all.slice(at + match.length)) ? "" : name;
     })
     // A headless server prints a key binding (__CONTROL__clear-cursor__) as this.
     .replace(/Unknown control sequence: "([^"]*)"/g, "the $1 key")

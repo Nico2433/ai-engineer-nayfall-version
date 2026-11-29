@@ -2,7 +2,10 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent } from "../src/agent";
+import { Agent, MIN_ROOM } from "../src/agent";
+import type { LocalModel } from "../src/config";
+import type { Tip } from "../src/tips";
+import { readFileSync } from "node:fs";
 import { AUTO_TURNS, IDLE_NUDGE_MAX_TICKS, IDLE_NUDGE_TICKS, RESUME_TICKS, Runner, type RunnerState } from "../src/runner";
 import { FakeAPI, FakeGame, call, text } from "./fakes";
 import { CATALOG } from "./tool-catalog";
@@ -12,7 +15,7 @@ function setup(responses: ConstructorParameters<typeof FakeAPI>[0]) {
   const api = new FakeAPI(responses);
   const game = new FakeGame();
   const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium" }, dir, "s", CATALOG));
-  return { api, game, runner, cleanup: () => rmSync(dir, { recursive: true }) };
+  return { api, game, runner, dir, cleanup: () => rmSync(dir, { recursive: true }) };
 }
 
 test("old history is skipped; an owner message starts a turn with the current view", async () => {
@@ -596,6 +599,283 @@ test("the world's notes are in the system prompt, and follow the engineer to ano
     await t.runner.idle();
     expect(system(1)).toContain("On Nauvis:");
     expect(system(1)).not.toContain("This world:");
+  } finally {
+    t.cleanup();
+  }
+});
+
+const GLEBA_TIPS: Tip[] = [
+  { id: "gleba-briefing", title: "Gleba", text: "A swampy planet where everything spoils.", indent: 0 },
+  { id: "spoilables", title: "Spoilage", text: "Spoiled items become [item=spoilage].", indent: 1 },
+];
+
+test("research keeps the world notes; a new status is a [World] line once per change, on the first turn and after a new chat", async () => {
+  const thought = { type: "thinking", thinking: "plan", signature: "sig" };
+  const t = setup([
+    { stop_reason: "end_turn", content: [thought, text("Hi!")] },
+    { stop_reason: "end_turn", content: [text("Okay.")] },
+    { stop_reason: "end_turn", content: [text("Noted.")] },
+    { stop_reason: "end_turn", content: [text("Hello again.")] },
+  ]);
+  const system = (i: number) => t.api.requests[i]!.system[0].text as string;
+  const input = (i: number) => t.api.requests[i]!.messages.at(-1).content[0].text as string;
+  const fingerprint = () => JSON.parse(readFileSync(join(t.dir, "s.json"), "utf8")).fingerprint as string;
+  const say = async (words: string) => {
+    t.game.push("message", { text: words });
+    await t.runner.tick();
+    await t.runner.idle();
+  };
+  try {
+    t.game.surface = "gleba";
+    t.game.brief = "Planet gleba, not the standard start. Ground: stone -> stone.";
+    t.game.worldStatus = "Makeable now: furnace stone-furnace. Fuels: wood 2 MJ.";
+    t.game.tipList = GLEBA_TIPS;
+    t.game.worldRev = 1;
+    await t.runner.tick(); // the first poll only records where to start
+    await t.runner.tick();
+    expect(t.api.requests).toHaveLength(0); // the world alone doesn't wake the AI
+    await say("hi");
+    expect(system(0)).toContain("This world:\n- Planet gleba, not the standard start.");
+    expect(system(0)).toContain("Tips for this planet:\n- Gleba: A swampy planet where everything spoils.\n- Spoilage: Spoiled items become spoilage.");
+    expect(input(0)).toContain("\n\n[World] Makeable now: furnace stone-furnace.");
+    const print = fingerprint();
+    // Research: world_rev moves, the brief and status stay. Nothing is told, the prompt and its thinking are kept.
+    t.game.worldRev = 2;
+    await say("mine wood");
+    expect(t.game.worldCalls).toBe(2);
+    expect(t.game.tipCalls).toBe(1);
+    expect(system(1)).toBe(system(0));
+    expect(input(1)).not.toContain("[World]");
+    expect(JSON.stringify(t.api.requests[1]!.messages)).toContain('"thinking":"plan"');
+    // A new status: told on the next turn without starting one; the prompt's fingerprint doesn't change.
+    t.game.worldRev = 3;
+    t.game.worldStatus = "Makeable now: furnace stone-furnace; assembler assembling-machine-1. Fuels: wood 2 MJ.";
+    await t.runner.tick();
+    expect(t.runner.busy).toBe(false);
+    expect(t.api.requests).toHaveLength(2);
+    await say("what can we build?");
+    expect(input(2)).toContain("[World] Makeable now: furnace stone-furnace; assembler assembling-machine-1.");
+    expect(input(2).match(/\[World\]/g)).toHaveLength(1);
+    expect(system(2)).toBe(system(0));
+    expect(fingerprint()).toBe(print);
+    // A new chat hears it again on its first turn.
+    t.game.push("reset");
+    await t.runner.tick();
+    await say("hello");
+    expect(t.api.requests[3]!.messages).toHaveLength(1);
+    expect(input(3)).toContain("[World] Makeable now: furnace stone-furnace; assembler assembling-machine-1.");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("a restarted app tells the world's status again only when it changed meanwhile", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
+  const api = new FakeAPI([
+    { stop_reason: "end_turn", content: [text("Hi!")] },
+    { stop_reason: "end_turn", content: [text("Okay.")] },
+    { stop_reason: "end_turn", content: [text("Okay.")] },
+  ]);
+  const game = new FakeGame();
+  let state: RunnerState | null = null;
+  const store = { load: () => state, save: (s: RunnerState) => (state = s) };
+  const start = () => new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium" }, dir, "s", CATALOG), () => {}, store);
+  const say = async (runner: Runner, words: string) => {
+    game.push("message", { text: words });
+    await runner.tick();
+    await runner.idle();
+  };
+  try {
+    game.surface = "nauvis";
+    game.brief = "Planet nauvis: a standard start.";
+    game.worldStatus = "Fuels: coal 4 MJ.";
+    game.worldRev = 1;
+    const first = start();
+    await first.tick();
+    await say(first, "hi");
+    expect(api.requests[0]!.messages.at(-1).content[0].text).toContain("[World] Fuels: coal 4 MJ.");
+    const second = start();
+    await say(second, "hi again");
+    expect(api.requests[1]!.messages.at(-1).content[0].text).not.toContain("[World]");
+    game.worldStatus = "Fuels: coal 4 MJ, wood 2 MJ.";
+    const third = start();
+    await say(third, "and now?");
+    expect(api.requests[2]!.messages.at(-1).content[0].text).toContain("[World] Fuels: coal 4 MJ, wood 2 MJ.");
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("a model sent plain requests (local or OpenAI-compatible) with little room drops the tips first, last ones first; the brief stays", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
+  try {
+    const tips: Tip[] = [1, 2, 3].map((n) => ({ id: `t${n}`, title: `Tip ${n}`, text: "x".repeat(380), indent: 0 }));
+    const world = { planet: "lignumis", brief: "Planet lignumis, not the standard start. " + "y".repeat(800), tips };
+    let n = 0;
+    const make = (provider: "local" | "openai", context: number, facts?: typeof world, api = new FakeAPI([])) => {
+      const model: LocalModel = { url: "http://example.test/v1", model: "m", context, think: false };
+      return new Agent(api.asAPI(), { model: "opus", effort: "medium", provider, [provider]: model }, dir, `a${n++}`, CATALOG, facts);
+    };
+    for (const provider of ["local", "openai"] as const) {
+      // What the notes take from the conversation's room, measured with plenty of context.
+      const big = 60000;
+      const bare = make(provider, big).localRoom();
+      const one = bare - make(provider, big, { ...world, tips: tips.slice(0, 1) }).localRoom();
+      const two = bare - make(provider, big, { ...world, tips: tips.slice(0, 2) }).localRoom();
+      expect(make(provider, big, world).worldText).toContain("- Tip 3: ");
+      // The smallest context leaving MIN_ROOM after the brief and one tip (with a few tokens to spare), not two.
+      let lo = 1000;
+      let hi = big;
+      const target = MIN_ROOM + one + Math.floor((two - one) / 2);
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (make(provider, mid).localRoom() >= target) hi = mid;
+        else lo = mid + 1;
+      }
+      const tight = make(provider, lo, world);
+      expect(tight.worldText).toContain("This world:\n- Planet lignumis");
+      expect(tight.worldText).toContain("- Tip 1: ");
+      expect(tight.worldText).not.toContain("- Tip 2: ");
+      expect(tight.localRoom()).toBeGreaterThanOrEqual(MIN_ROOM);
+      // No room at all: no tips, the brief still there (the app warns at start).
+      const none = make(provider, 8000, world);
+      expect(none.worldText).not.toContain("Tips for this planet");
+      expect(none.worldText).toContain("This world:\n- Planet lignumis");
+    }
+    // Both providers send the same notes in the system prompt.
+    const systems = [];
+    for (const provider of ["local", "openai"] as const) {
+      const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("Hi!")] }]);
+      const agent = make(provider, 32768, world, api);
+      await agent.run("[Your owner says] hi", { say: () => {}, tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] }, new AbortController().signal);
+      expect(api.requests[0]!.system).toContain(agent.worldText);
+      systems.push(api.requests[0]!.system);
+    }
+    expect(systems[0]).toBe(systems[1]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("new world notes found during a turn wait for it to end; the turn's prompt and thinking are kept", async () => {
+  const thought = { type: "thinking", thinking: "plan", signature: "sig" };
+  const t = setup([
+    { stop_reason: "tool_use", content: [thought, call("t1", "observe")] },
+    { stop_reason: "end_turn", content: [text("Done.")] },
+    { stop_reason: "end_turn", content: [text("We moved.")] },
+  ]);
+  try {
+    t.game.surface = "nauvis";
+    t.game.brief = "Planet nauvis: a standard start.";
+    t.game.worldStatus = "Fuels: coal 4 MJ.";
+    t.game.worldRev = 1;
+    let release: () => void = () => {};
+    let calls = 0;
+    t.game.handlers.observe = () => (calls++ === 1 ? new Promise((resolve) => (release = () => resolve({ ok: true, result: {} }))) : Promise.resolve({ ok: true, result: {} }));
+    await t.runner.tick();
+    t.game.push("message", { text: "look around" });
+    await t.runner.tick();
+    await Bun.sleep(20); // the turn waits on its own observe call
+    // The mods changed under it: a new brief.
+    t.game.brief = "Planet nauvis, not the standard start. Ground: stone -> stone.";
+    t.game.worldRev = 2;
+    await t.runner.tick();
+    expect(t.runner.busy).toBe(true);
+    release();
+    await t.runner.idle();
+    const system = (i: number) => t.api.requests[i]!.system[0].text as string;
+    expect(system(1)).toBe(system(0)); // same prompt inside the turn's tool loop
+    expect(system(1)).toContain("This world:\n- Planet nauvis: a standard start.");
+    expect(JSON.stringify(t.api.requests[1]!.messages)).toContain('"thinking":"plan"');
+    t.game.push("message", { text: "anything new?" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(system(2)).toContain("This world:\n- Planet nauvis, not the standard start.");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("a failed world fetch is tried again on the next poll, and its status still told", async () => {
+  const t = setup([{ stop_reason: "end_turn", content: [text("Hi!")] }]);
+  try {
+    t.game.surface = "nauvis";
+    t.game.brief = "Planet nauvis: a standard start.";
+    t.game.worldStatus = "Fuels: coal 4 MJ.";
+    t.game.worldRev = 1;
+    t.game.worldFails = 1;
+    await t.runner.tick(); // the first poll only records where to start
+    await t.runner.tick(); // the world op fails
+    await t.runner.tick(); // same revision: asked again
+    expect(t.game.worldCalls).toBe(2);
+    t.game.push("message", { text: "hi" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(t.game.worldCalls).toBe(2);
+    expect(t.api.requests[0]!.messages.at(-1).content[0].text).toContain("[World] Fuels: coal 4 MJ.");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("a stop before the turn's first request doesn't lose the [World] line; an emptied status is noted, not told", async () => {
+  const t = setup([
+    { stop_reason: "end_turn", content: [text("Okay.")] },
+    { stop_reason: "end_turn", content: [text("Okay.")] },
+    { stop_reason: "end_turn", content: [text("Okay.")] },
+  ]);
+  try {
+    t.game.surface = "nauvis";
+    t.game.brief = "Planet nauvis: a standard start.";
+    t.game.worldStatus = "Fuels: coal 4 MJ.";
+    t.game.worldRev = 1;
+    let release: () => void = () => {};
+    t.game.handlers.observe = () => new Promise((resolve) => (release = () => resolve({ ok: true, result: {} })));
+    await t.runner.tick();
+    t.game.push("message", { text: "hi" });
+    await t.runner.tick();
+    await Bun.sleep(20); // the turn's automatic observe, before any request
+    t.game.push("stop");
+    await t.runner.tick();
+    release();
+    await t.runner.idle();
+    expect(t.api.requests).toHaveLength(0);
+    t.game.handlers = {};
+    t.game.push("message", { text: "hello?" });
+    await t.runner.tick();
+    await t.runner.idle();
+    const sent = JSON.stringify(t.api.requests[0]!.messages);
+    expect(sent.match(/\[World\] Fuels: coal 4 MJ\./g)).toHaveLength(1);
+    // The status empties, then comes back: nothing said for the empty one, the old one told again.
+    t.game.worldStatus = undefined;
+    t.game.worldRev = 2;
+    t.game.push("message", { text: "and now?" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(t.api.requests[1]!.messages.at(-1).content[0].text).not.toContain("[World]");
+    t.game.worldStatus = "Fuels: coal 4 MJ.";
+    t.game.worldRev = 3;
+    t.game.push("message", { text: "and now?" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(t.api.requests[2]!.messages.at(-1).content[0].text).toContain("[World] Fuels: coal 4 MJ.");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("seeded from the connect-time world op, the first poll doesn't ask again", async () => {
+  const t = setup([{ stop_reason: "end_turn", content: [text("Hi!")] }]);
+  try {
+    t.game.surface = "nauvis";
+    t.game.worldRev = 4;
+    t.runner.seedWorld("nauvis", 4, "Fuels: coal 4 MJ.");
+    await t.runner.tick();
+    t.game.push("message", { text: "hi" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(t.game.worldCalls).toBe(0);
+    expect(t.api.requests[0]!.messages.at(-1).content[0].text).toContain("[World] Fuels: coal 4 MJ.");
   } finally {
     t.cleanup();
   }
