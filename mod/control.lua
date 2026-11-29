@@ -6,6 +6,7 @@ local gui = require("scripts.gui")
 local bridge = require("scripts.bridge")
 local autopilot = require("scripts.autopilot")
 local director = require("scripts.director")
+local corpse = require("scripts.corpse")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -80,7 +81,11 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
 end)
 script.on_event(defines.events.on_script_path_request_finished, jobs.path_finished)
 -- Keep-busy's build order picks the next job when the engineer is free.
-script.on_nth_tick(30, autopilot.tick)
+-- The corpse comes first: an engineer that just respawned goes back for its things when that's safe.
+script.on_nth_tick(30, function(event)
+  corpse.tick()
+  autopilot.tick(event)
+end)
 
 script.on_event(defines.events.on_gui_click, function(event)
   local element = event.element
@@ -143,12 +148,15 @@ script.on_event(defines.events.on_entity_died, function(event)
   for owner, rec in pairs(storage.engineers) do
     if rec.entity == entity then
       rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
-      util.emit(owner, "engineer_died", {position = util.pos(entity.position),
-        cause = event.cause and event.cause.valid and event.cause.name or nil,
-        note = "Its inventory is in the corpse at that position. It respawns at the starting area."})
+      local cause = event.cause and event.cause.valid and event.cause.name or nil
+      corpse.died(rec, entity, cause)
+      util.emit(owner, "engineer_died", {position = util.pos(entity.position), cause = cause,
+        note = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
+          "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."})
     end
   end
 end, died_filters)
+script.on_event(defines.events.on_post_entity_died, corpse.post_died, {{filter = "type", type = "character"}})
 
 -- Milestones and setbacks for the engineer to keep its owner's spirits up about: research finished (told on
 -- the AI's next turn, not waking it) and the owner dying.

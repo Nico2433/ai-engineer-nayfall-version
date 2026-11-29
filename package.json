@@ -21,6 +21,7 @@
     "test:stash": "bun scripts/test-stash.ts",
     "test:order": "bun scripts/test-order.ts",
     "test:modded": "bun scripts/test-modded.ts",
+    "test:corpse": "bun scripts/test-corpse.ts",
     "check": "bun run typecheck && bun run test",
     "build": "bun build app/src/main.ts --compile --outfile dist/ai-engineer",
     "build:all": "bun scripts/package-app.ts",

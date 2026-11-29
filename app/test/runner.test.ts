@@ -554,3 +554,20 @@ test("the engineer's name is told once on the next turn, and again after a renam
     t.cleanup();
   }
 });
+
+test("the mod's own corpse trips don't wake the AI; they ride along with the next turn", async () => {
+  const t = setup([{ stop_reason: "end_turn", content: [text("Okay.")] }]);
+  try {
+    await t.runner.tick();
+    t.game.push("corpse_unsafe", { position: { x: 1, y: 2 }, danger: "deadly: within reach of an enemy medium-worm-turret" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(t.api.requests).toHaveLength(0);
+    t.game.push("message", { text: "what happened?" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(t.api.requests[0]!.messages.at(-1).content[0].text).toContain("corpse_unsafe");
+  } finally {
+    t.cleanup();
+  }
+});

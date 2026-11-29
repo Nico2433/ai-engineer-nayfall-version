@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what was decided, why, and what would make us revisit it.
 
+## 2026-11-28: A dangerous corpse is the owner's call
+
+**Decision.** After respawning, the engineer fetches its corpse by itself only when the way is safe. When it isn't, it tells the owner once and carries on with other work; it never risks the trip on its own. The owner can tell it to arm itself and try (`recover_corpse` with `force`), or to forget it.
+
+**Why.** A second death loses more than the corpse holds, and the owner sees the whole situation (their own turrets, an escort, how much the items matter). The engineer still saves the trip from scratch whenever it can.
+
+**Revisit if** escorted recoveries (turrets placed by the corpse first) become reliable enough to run unattended.
+
 ## 2026-11-28: The same access rules for every model
 
 **Decision.** Supersedes the whitelist-only rule for paid API models below. Every model, local or API (Claude, OpenAI-compatible), follows the same map settings: owner only by default, or whitelist, or everyone, plus the blacklist. The app no longer sends `whitelist_only`.

@@ -14,7 +14,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Background app: systemd user service, admin pairing without a code | done | README |
 | `/ai help` and the ? button | done | |
 | Modded test harness (`test:modded`, Lignumis) | done | |
-| Danger map and corpse recovery | planned | |
+| Danger map and corpse recovery | done | `danger.lua`, `corpse.lua` |
 | World profile (`/ai world`) for modded starts | planned | |
 | Task queue and Tasks tab in the chat window | planned | |
 | Goals and prompt from the world profile | planned | |

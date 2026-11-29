@@ -5,6 +5,7 @@ local util = require("scripts.util")
 local engineer = require("scripts.engineer")
 local triggers = require("scripts.triggers")
 local gui = require("scripts.gui")
+local danger = require("scripts.danger")
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -194,6 +195,11 @@ local function check_safe(rec, position)
       " tiles from an enemy " .. base.name .. " at " .. serpent.line(util.pos(base.position)) ..
       "; its defenders would kill the engineer. Pick a spot at least " .. util.NEST_CLEARANCE .. " tiles from it")
   end
+  -- Worms by their real range, roaming enemies, and spots where the engineer keeps dying (danger.lua).
+  local a = danger.assess(rec.entity.surface, position)
+  if a.level == "deadly" then
+    util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")")
+  end
 end
 
 kinds.walk = {
@@ -203,6 +209,41 @@ kinds.walk = {
   end,
   tick = function(rec, job)
     if approach(rec, job, job.target, 1.5) then return {position = util.pos(rec.entity.position)} end
+  end,
+}
+
+-- Walk to the engineer's corpse and take everything back (mining its own corpse, like a player). `force`:
+-- the owner said to try even though it's dangerous. Turns back if the way gets deadly on the way.
+-- `quiet`: the mod started it by itself after a respawn; its end is told without waking the AI.
+kinds.recover = {
+  start = function(rec, args)
+    local c = rec.corpse
+    if not (c and c.entity and c.entity.valid) then rec.corpse = nil; util.fail("There's no corpse of the engineer to recover") end
+    if c.entity.surface ~= rec.entity.surface then util.fail("The corpse is on " .. c.entity.surface.name .. ", another surface") end
+    if not args.force then
+      local a = danger.assess_route(rec.entity.surface, rec.entity.position, c.entity.position)
+      if a.level ~= "safe" then
+        util.fail("Not started: the way to the corpse at " .. serpent.line(util.pos(c.entity.position)) .. " is " ..
+          danger.describe(a) .. ". Your owner decides: ask them, or, if they said to try anyway, get armed first " ..
+          "(turrets, ammo, armor) and call recover_corpse with force true")
+      end
+    end
+    return {target = util.pos(c.entity.position), force = args.force or nil, quiet = args.quiet or nil,
+      describe = "recovering the engineer's corpse at " .. serpent.line(util.pos(c.entity.position))}
+  end,
+  tick = function(rec, job)
+    local c = rec.corpse
+    if not (c and c.entity and c.entity.valid) then rec.corpse = nil; util.fail("The corpse is gone") end
+    local e = rec.entity
+    if not job.force and game.tick % 60 == 0 then
+      local a = danger.assess(e.surface, e.position)
+      if a.level == "deadly" then util.fail("Turned back on the way to the corpse: " .. danger.describe(a)) end
+    end
+    if not approach(rec, job, job.target, 2) then return nil end
+    local before = e.get_main_inventory().get_item_count()
+    e.mine_entity(c.entity, true)
+    rec.corpse = nil
+    return {recovered = e.get_main_inventory().get_item_count() - before, inventory = util.contents(e.get_main_inventory())}
   end,
 }
 
@@ -737,6 +778,8 @@ local function craft_one(rec, name)
   triggers.update(rec)
   rec.entity.begin_crafting{recipe = name, count = 1, silent = true}
   triggers.update(rec)
+  -- The build order's own crafting ends quietly (no crafting_done to wake the AI), unless the AI's is queued too.
+  if not rec.crafting then rec.crafting_quiet = by_build_order(rec) or nil end
   rec.crafting = true
 end
 
@@ -1566,6 +1609,7 @@ local function finish(rec, job, ok, result)
     if M.on_auto_finished then M.on_auto_finished(rec, job, ok, result) end
     return
   end
+  if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
   util.emit(rec.owner, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
 end
@@ -1588,8 +1632,11 @@ function M.tick()
     if (rec.crafting or rec.queued) and e and e.valid then triggers.update(rec) end
     if rec.crafting and e and e.valid and e.crafting_queue_size == 0 then
       rec.crafting = false
-      util.emit(rec.owner, "crafting_done", {inventory = util.contents(e.get_main_inventory()), unlocked = rec.unlocked})
-      rec.unlocked = nil
+      if not rec.crafting_quiet then
+        util.emit(rec.owner, "crafting_done", {inventory = util.contents(e.get_main_inventory()), unlocked = rec.unlocked})
+        rec.unlocked = nil
+      end
+      rec.crafting_quiet = nil
     end
     if rec.remind and game.tick >= rec.remind.tick then
       util.emit(rec.owner, "reminder", {note = rec.remind.note})

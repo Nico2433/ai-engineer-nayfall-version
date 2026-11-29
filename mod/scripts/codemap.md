@@ -31,6 +31,8 @@ There is only one active job per engineer. Handcrafting also uses the character'
 | `frame.lua` | Local coordinates for rotated or mirrored layouts: `make`, `vec`, `unvec`, `at`, `dir`, `box`. |
 | `power.lua` | Water search and steam geometry: `nearest_water`, `shore_next_to`, `spot`, `plant`, `grown`, `growth_area`, `growth_dir`. |
 | `pollution.lua` | Measures the cloud and its proximity to nests or the known boundary. `status`, `threatened`, `limited`, `scout`, `manage`, `release`, `summary`; pauses and resumes owned drills. |
+| `danger.lua` | Threat assessment of a spot or a straight route: nests and worms by prototype attack range, roaming enemies, repeated deaths. Used by `walk_to` and corpse recovery. |
+| `corpse.lua` | Remembers the engineer's corpse (`on_post_entity_died`), goes back for it after respawning when the way is safe (quiet `recover` job), otherwise tells the owner once; `recover_corpse` tool for the owner's decision. |
 | `stash.lua` | Surplus storage when space runs out. `chests` and `decide`; creates chests near home and outside reserved areas. |
 | `triggers.lua` | Credits crafting by the playerless character toward technologies unlocked by crafting. `update` compares the queue; `reset` prevents cancellations from counting as production. |
 | `gui.lua` | Private owner panel, conversation, notes, input, status, autopilot switch, and size. `open`, `refresh`, `toggle`, `log`, `note`, `status`, `take_input`, `tick`, `clear`. |

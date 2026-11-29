@@ -1,0 +1,93 @@
+-- How dangerous a spot is for the engineer: enemy nests and worms (by their real attack range, so modded
+-- enemies count too), roaming enemies, and where the engineer died recently. Jobs refuse "deadly" spots,
+-- and the corpse is only fetched from a "safe" one unless the owner insists.
+local util = require("scripts.util")
+local M = {}
+
+local SEARCH = 160              -- tiles around a spot searched for nests and worms
+local WORM_MARGIN = 8           -- tiles kept beyond a worm's range
+local ROAMING = {"unit", "spider-unit", "segmented-unit"}
+local ROAMING_RADIUS = 30
+local DEATH_RADIUS = 20         -- deaths this close to a spot count against it
+local DEATH_MEMORY = 30 * 3600  -- ticks a death is remembered (30 minutes)
+local ROUTE_STEP = 8            -- tiles between the points checked along a route
+
+local LEVELS = {safe = 0, risky = 1, deadly = 2}
+
+-- How far an enemy nest's or worm's defenders reach: a worm's attack range plus a margin (read from its
+-- prototype, so modded worms count), and NEST_CLEARANCE for nests and anything without a range.
+local function reach(entity)
+  if entity.type == "turret" then
+    local attack = entity.prototype.attack_parameters
+    if attack and attack.range then return attack.range + WORM_MARGIN end
+  end
+  return util.NEST_CLEARANCE
+end
+
+-- Remembered where the engineer died (`cause` is what killed it, if known).
+function M.record_death(surface, position, cause)
+  storage.deaths = storage.deaths or {}
+  local list = storage.deaths[surface.name] or {}
+  storage.deaths[surface.name] = list
+  list[#list + 1] = {position = util.pos(position), tick = game.tick, cause = cause}
+  while #list > 20 do table.remove(list, 1) end
+end
+
+local function recent_deaths(surface, position)
+  local n = 0
+  for _, d in ipairs((storage.deaths or {})[surface.name] or {}) do
+    if game.tick - d.tick < DEATH_MEMORY and util.distance(d.position, position) < DEATH_RADIUS then n = n + 1 end
+  end
+  return n
+end
+
+-- {level = "safe" | "risky" | "deadly", reasons = {...}} for the engineer standing at `position`.
+function M.assess(surface, position)
+  local level, reasons = 0, {}
+  local function worse(to, why)
+    level = math.max(level, LEVELS[to])
+    reasons[#reasons + 1] = why
+  end
+  for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = "enemy",
+    type = {"unit-spawner", "turret"}}) do
+    local d, r = util.distance(enemy.position, position), reach(enemy)
+    if d < r then
+      worse("deadly", "within reach of an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away)")
+    elseif d < r * 1.5 then
+      worse("risky", "close to an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away)")
+    end
+  end
+  local roaming = surface.count_entities_filtered{position = position, radius = ROAMING_RADIUS, force = "enemy", type = ROAMING}
+  if roaming >= 10 then worse("deadly", roaming .. " enemies roaming nearby")
+  elseif roaming > 0 then worse("risky", roaming .. " enemies roaming nearby") end
+  -- One death alone says nothing (its corpse is always where it died, and a killer still around is found
+  -- above); dying there again is a trap the checks above miss.
+  local deaths = recent_deaths(surface, position)
+  if deaths >= 2 then worse("deadly", "the engineer died here " .. deaths .. " times in the last 30 minutes") end
+  local name = level == 2 and "deadly" or level == 1 and "risky" or "safe"
+  return {level = name, reasons = #reasons > 0 and reasons or nil}
+end
+
+-- The worst spot on the straight line from `from` to `to` (the path walked can differ, but it goes the same way).
+function M.assess_route(surface, from, to)
+  local d = util.distance(from, to)
+  local steps = math.max(1, math.ceil(d / ROUTE_STEP))
+  local worst = {level = "safe"}
+  for i = 1, steps do
+    local t = i / steps
+    local at = {x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t}
+    local a = M.assess(surface, at)
+    if LEVELS[a.level] > LEVELS[worst.level] then
+      worst = a
+      worst.at = util.pos(at)
+    end
+  end
+  return worst
+end
+
+-- A readable summary: "deadly: within reach of an enemy medium-worm-turret (20 tiles away)".
+function M.describe(a)
+  return a.level .. (a.reasons and (": " .. table.concat(a.reasons, "; ")) or "")
+end
+
+return M

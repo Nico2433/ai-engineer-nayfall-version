@@ -395,7 +395,7 @@ tools.craft = function(rec, args)
   triggers.update(rec)
   local started = e.begin_crafting{recipe = args.recipe, count = math.min(wanted, can), silent = true}
   triggers.update(rec)
-  rec.crafting = true
+  rec.crafting, rec.crafting_quiet = true, nil -- the AI's crafting always reports back
   return {crafting = started, recipe = args.recipe, asked = wanted,
     note = started < wanted and "Only had ingredients for " .. started or nil}
 end
@@ -600,6 +600,14 @@ tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", args) end
 tools.insert = function(rec, args) return jobs.start(rec, "insert", args) end
 tools.take = function(rec, args) return jobs.start(rec, "take", args) end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
+tools.recover_corpse = function(rec, args)
+  if args.forget then
+    local had = rec.corpse ~= nil
+    rec.corpse = nil
+    return {forgotten = had}
+  end
+  return jobs.start(rec, "recover", {force = args.force == true})
+end
 
 -- Cheats: only when the map setting allows them and the app offers them (its setup, sent with every poll).
 local function require_cheats(rec)
@@ -670,7 +678,7 @@ end
 
 -- Tools that move the engineer, use its hands or its inventory: refused while it builds the drills for
 -- an order (rec.starter). Small models went on placing drills and hand-smelting meanwhile, undoing it.
-local BUSY_WITH_ORDER = {craft = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true,
+local BUSY_WITH_ORDER = {craft = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
   pick_up = true, insert = true, take = true, give = true, steps = true}
 
 function M.run(owner, name, args)

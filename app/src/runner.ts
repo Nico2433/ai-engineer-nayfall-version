@@ -92,6 +92,9 @@ function describeEvent(item: PollItem): string {
 }
 
 /** What to tell the owner when a request fails. `server`: the address of a model that isn't Claude. */
+/** Events that never start a turn: they're news for the next one. */
+const RIDE_ALONG = new Set<PollItem["kind"]>(["research_finished", "corpse_recovered", "corpse_unsafe", "corpse_failed"]);
+
 export function friendly(error: unknown, server?: string): string {
   if (error instanceof Anthropic.AuthenticationError)
     return server
@@ -230,8 +233,8 @@ export class Runner {
         this.resetPending = true;
       } else if (item.kind !== "paired") {
         // Crafting finishing while a job still runs can wait for that job's event; finished research
-        // (many of them in keep-busy) rides along with the next turn.
-        const wake = !(item.kind === "crafting_done" && poll.busy) && item.kind !== "research_finished";
+        // (many of them in keep-busy) and the mod's own corpse trips (it tells the owner itself) ride along with the next turn.
+        const wake = !(item.kind === "crafting_done" && poll.busy) && !RIDE_ALONG.has(item.kind);
         this.events.push({ text: describeEvent(item), wake, routine: ROUTINE.has(item.kind) });
         // Hours of keep-busy research between owner messages: only the latest few are news.
         const research = this.events.filter((e) => e.text.startsWith("research_finished"));

@@ -127,6 +127,11 @@ M.list = {
     input_schema = object({item = item_name(), count = int(1, 10000), player = item_name()}, {"item"}),
   },
   job {
+    name = "recover_corpse",
+    description = "Go back to the engineer's corpse after it died and take back everything it carried. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back for it.",
+    input_schema = object({force = {type = "boolean"}, forget = {type = "boolean"}}),
+  },
+  job {
     name = "steps",
     description = "Do several jobs in a row as one job, e.g. place four drills and then put coal in each, or take plates from every furnace. Each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus that tool's arguments. You're woken once: job_done when all steps are done (with each step's result), or job_failed at the first step that fails (earlier steps stay done). A place or insert step waits for hand-crafting if its item is still being crafted, so you can craft and then build in one go. Prefer this over single jobs whenever you know the next few actions.",
     input_schema = object({

@@ -17,7 +17,10 @@ export type PollItem = {
     | "goal_done"
     | "goal_blocked"
     | "research_finished"
-    | "owner_died";
+    | "owner_died"
+    | "corpse_recovered"
+    | "corpse_unsafe"
+    | "corpse_failed";
   data?: Record<string, unknown>;
   tick: number;
 };
