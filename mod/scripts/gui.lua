@@ -2,7 +2,7 @@
 -- Only the owner ever gets one; nothing here is visible to other players.
 local M = {}
 local PANEL = "aie_panel"
-local LAYOUT = 11 -- bump when the element tree changes; panels from older versions are rebuilt
+local LAYOUT = 12 -- bump when the element tree changes; panels from older versions are rebuilt
 local LOG_LIMIT = 100
 local NOTE_MAX = 300 -- characters of an app log line (tool calls carry their whole JSON input)
 local ROW_HEIGHT = 28
@@ -18,7 +18,7 @@ local LIGHTS = {
   working = {"utility/status_working", "Working"},
   idle = {"utility/status_blue", "Idle"},
 }
--- Factorio windows can't be resized by dragging, so the title bar has bigger/smaller buttons.
+-- Window sizes (a player's choice from older versions is kept; the size buttons are gone).
 -- (The smallest still fits every title bar button.)
 local SIZES = {{width = 470, log = 84}, {width = 520, log = 200}, {width = 680, log = 360}, {width = 860, log = 520}}
 
@@ -139,12 +139,6 @@ build = function(player, location)
     tooltip = "Tasks: what the engineer is doing, its queue and goals (click again to hide them)"}
   titlebar.add{type = "sprite-button", name = "aie_help", sprite = "utility/questionmark", style = "frame_action_button",
     tooltip = "Commands and settings (also /ai help)"}
-  titlebar.add{type = "sprite-button", name = "aie_smaller", sprite = "utility/collapse", style = "frame_action_button",
-    tooltip = "Make the window smaller"}
-  titlebar.add{type = "sprite-button", name = "aie_bigger", sprite = "utility/expand", style = "frame_action_button",
-    tooltip = "Make the window bigger"}
-  titlebar.add{type = "sprite-button", name = "aie_clear", sprite = "utility/trash", style = "frame_action_button",
-    tooltip = "New chat: stop, and start a fresh conversation (also /ai clear). The engineer forgets this chat, which makes later requests cheaper. Nothing in the game changes."}
   titlebar.add{type = "sprite-button", name = "aie_close", sprite = "utility/close", style = "frame_action_button",
     tooltip = "Close (reopen with /ai)"}
 
@@ -182,6 +176,10 @@ build = function(player, location)
     tooltip = "Send (or press Enter)"})
   size_button(row.add{type = "button", name = "aie_stop", caption = "Stop", style = "red_button",
     tooltip = "Stop what the engineer is doing"})
+  -- New chat, away from the close button (a misclick there lost the conversation), and only on a second click.
+  local clear = row.add{type = "sprite-button", name = "aie_clear", sprite = "utility/trash", style = "tool_button",
+    tooltip = "New chat: click twice. The engineer stops and forgets this conversation (later requests get cheaper); nothing in the game changes. Also /ai clear."}
+  clear.style.size = ROW_HEIGHT
 
   -- The tasks panel (filled by M.show_tasks), as tall as the chat beside it.
   local side = body.add{type = "frame", name = "side", direction = "vertical", style = "inside_shallow_frame"}
@@ -239,24 +237,6 @@ end
 function M.note(player, text)
   if #text > NOTE_MAX then text = text:sub(1, NOTE_MAX - 3) .. "..." end
   push(player, {text = text, log = true})
-end
-
--- Bigger (+1) or smaller (-1): rebuilds the window in place, keeping any text being typed.
-function M.resize(player, step)
-  storage.chat_size = storage.chat_size or {}
-  local before = size_of(player)
-  local index = math.max(1, math.min(#SIZES, (storage.chat_size[player.index] or 1) + step))
-  if index == (storage.chat_size[player.index] or 1) then return end
-  storage.chat_size[player.index] = index
-  local frame = panel(player)
-  if not frame then return end
-  -- Grow toward the top left, keeping the bottom right corner where it was (the window starts at the right edge).
-  local after, scale = SIZES[index], player.display_scale
-  local location = {x = math.max(0, math.floor(frame.location.x - (after.width - before.width) * scale)),
-    y = math.max(0, math.floor(frame.location.y - (after.log - before.log) * scale))}
-  local typed = field_of(frame).text
-  frame.destroy()
-  field_of(build(player, location)).text = typed
 end
 
 -- Hovering the log holds its scrolling (from the tick the mouse came in, for HOVER_HOLD).
@@ -317,6 +297,27 @@ function M.tick()
       storage.chat_scroll[index] = left ~= true and left > 1 and left - 1 or nil
     end
   end
+end
+
+-- The new-chat button's first click arms it (red, for 3 seconds); returns true on the second click.
+local CLEAR_ARMED = 180
+function M.confirm_clear(player)
+  storage.clear_armed = storage.clear_armed or {}
+  local armed = storage.clear_armed[player.index]
+  local frame = panel(player)
+  local button = frame and frame.body.content.input.row.aie_clear
+  if armed and game.tick - armed <= CLEAR_ARMED then
+    storage.clear_armed[player.index] = nil
+    if button then button.style = "tool_button"; button.style.size = ROW_HEIGHT end
+    return true
+  end
+  storage.clear_armed[player.index] = game.tick
+  if button then
+    button.style = "tool_button_red"
+    button.style.size = ROW_HEIGHT
+    button.tooltip = "Click again to start a new chat"
+  end
+  return false
 end
 
 -- Opens or closes the tasks panel to the right of the chat; returns "tasks" when it's now open.

@@ -130,11 +130,7 @@ script.on_event(defines.events.on_gui_click, function(event)
   elseif element.name == "aie_help" then
     bridge.help(player)
   elseif element.name == "aie_clear" then
-    bridge.player_says(player, "clear")
-  elseif element.name == "aie_bigger" then
-    gui.resize(player, 1)
-  elseif element.name == "aie_smaller" then
-    gui.resize(player, -1)
+    if gui.confirm_clear(player) then bridge.player_says(player, "clear") end
   end
 end)
 
