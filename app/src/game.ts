@@ -158,6 +158,7 @@ export class Game {
       surface: string;
       /** Missing on a surface without a planet. */
       planet?: string;
+      position: { x: number; y: number };
     }>;
   }
 }

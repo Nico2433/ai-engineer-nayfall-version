@@ -52,6 +52,14 @@ async function freePorts(port: number): Promise<number> {
   throw new Error(`No free port pair from ${port}`);
 }
 
+/** Whether a child process has ended (by itself or by a signal). */
+const exited = (p: ChildProcess) => p.exitCode !== null || p.signalCode !== null;
+/** Kills `p` and waits for it to end. */
+async function killed(p: ChildProcess) {
+  if (!exited(p)) p.kill();
+  await new Promise((done) => (exited(p) ? done(null) : p.once("exit", done)));
+}
+
 /** Mods that ship with the game: never looked for as zips. */
 const BUILT_IN = new Set(["base", "core", "space-age", "quality", "elevated-rails", "recycler"]);
 
@@ -106,82 +114,95 @@ export async function startServer(
   const root = join(ROOT, ".local", "test-server", String(Date.now()));
   const mods = join(root, "mods");
   mkdirSync(mods, { recursive: true });
-  cpSync(join(ROOT, "mod"), join(mods, "ai-engineer"), { recursive: true });
-  const extra = modZips(options.mods ?? []);
-  for (const path of extra.values()) linkZip(path, join(mods, path.split(/[\\/]/).at(-1)!));
-  const dlc = !!options.spaceAge || (options.mods?.length ?? 0) > 0;
-  const startup = options.startup ?? {};
-  if (Object.keys(startup).length) {
-    const info = JSON.parse(readFileSync(resolve(dirname(binary), "../../data/base/info.json"), "utf8")) as { version: string };
-    writeFileSync(join(mods, "mod-settings.dat"), encodeModSettings(info.version, startup));
-  }
-  writeFileSync(
-    join(mods, "mod-list.json"),
-    JSON.stringify({
-      mods: [
-        { name: "base", enabled: true },
-        { name: "elevated-rails", enabled: dlc },
-        { name: "quality", enabled: dlc },
-        { name: "space-age", enabled: dlc },
-        { name: "recycler", enabled: dlc },
-        { name: "ai-engineer", enabled: true },
-        ...[...extra.keys()].map((name) => ({ name, enabled: true })),
-      ],
-    }),
-  );
-  const config = join(root, "config.ini");
-  const readData = resolve(dirname(binary), "../../data").replaceAll("\\", "/");
-  writeFileSync(config, `[path]\nread-data=${readData}\nwrite-data=${root.replaceAll("\\", "/")}\n`);
-  const common = ["--config", config, "--mod-directory", mods];
   let output = "";
+  let common: string[] = [];
+  let child: ChildProcess | undefined; // the last one started, killed if starting fails
   const run = (args: string[]) => {
-    const child = spawn(binary, [...common, ...args], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    child = spawn(binary, [...common, ...args], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     const append = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-40000));
     child.stdout!.on("data", append);
     child.stderr!.on("data", append);
     return child;
   };
-  if (options.save) {
-    cpSync(options.save, join(root, "test.zip"));
-  } else {
-    const created = run(["--create", join(root, "test.zip"), "--map-gen-seed", "424242"]);
-    const code = await new Promise<number | null>((done) => created.on("exit", done));
-    if (code !== 0) throw new Error("Creating the test map failed:\n" + output);
-  }
-
-  // The asked port, or the next free pair after it (another test, maybe one you're running yourself, may hold it).
-  const port = await freePorts(options.port ?? 34398);
-  const password = crypto.randomUUID();
-  writeFileSync(
-    join(root, "server-settings.json"),
-    JSON.stringify({ name: "ai-engineer test", description: "Disposable test world", require_user_verification: false, visibility: { public: false, lan: false }, auto_pause: false, autosave_interval: 0 }),
-  );
-  const server: ChildProcess = run([
-    "--start-server", join(root, "test.zip"), "--server-settings", join(root, "server-settings.json"),
-    // RCON on this computer only (--rcon-port alone listens on every network interface).
-    "--rcon-bind", `127.0.0.1:${port}`, "--rcon-password", password, "--port", String(port - 1), "--bind", "127.0.0.1",
-  ]);
-  const rcon = new Rcon({ host: "127.0.0.1", port, password });
-  const deadline = Date.now() + 90000;
-  while (!rcon.connected) {
-    if (server.exitCode !== null || Date.now() > deadline) throw new Error("Factorio server didn't start:\n" + output);
-    try {
-      await rcon.connect();
-    } catch {
-      await Bun.sleep(300);
+  let server!: ChildProcess;
+  let port = 0;
+  let rcon!: Rcon; // (unset in the catch below when starting failed before it)
+  // Anything failing from here on (a missing mod, map creation, a server that never answers, a startup setting
+  // read back wrong) stops the process it started and removes the test's folder, so no server holds the ports.
+  try {
+    cpSync(join(ROOT, "mod"), join(mods, "ai-engineer"), { recursive: true });
+    const extra = modZips(options.mods ?? []);
+    // (Absolute, so a symlink still points at it from the test's folder when FACTORIO_MODS is relative.)
+    for (const path of extra.values()) linkZip(resolve(path), join(mods, path.split(/[\\/]/).at(-1)!));
+    const dlc = !!options.spaceAge || (options.mods?.length ?? 0) > 0;
+    const startup = options.startup ?? {};
+    if (Object.keys(startup).length) {
+      const info = JSON.parse(readFileSync(resolve(dirname(binary), "../../data/base/info.json"), "utf8")) as { version: string };
+      writeFileSync(join(mods, "mod-settings.dat"), encodeModSettings(info.version, startup));
     }
-  }
-  // The startup settings the game really has (a wrong mod-settings.dat would silently give the defaults).
-  if (Object.keys(startup).length) {
-    await rcon.command("/sc rcon.print(1)"); // the first Lua command only warns about achievements
-    for (const [name, want] of Object.entries(startup)) {
-      const got = (await rcon.command(`/sc local s=settings.startup[${JSON.stringify(name)}] rcon.print(s and tostring(s.value) or "(no such setting)")`)).trim();
-      if (got !== String(want)) {
-        rcon.close();
-        server.kill();
-        throw new Error(`Startup setting ${name} is ${got} in the game, not ${want}:\n` + output.slice(-3000));
+    writeFileSync(
+      join(mods, "mod-list.json"),
+      JSON.stringify({
+        mods: [
+          { name: "base", enabled: true },
+          { name: "elevated-rails", enabled: dlc },
+          { name: "quality", enabled: dlc },
+          { name: "space-age", enabled: dlc },
+          { name: "recycler", enabled: dlc },
+          { name: "ai-engineer", enabled: true },
+          ...[...extra.keys()].map((name) => ({ name, enabled: true })),
+        ],
+      }),
+    );
+    const config = join(root, "config.ini");
+    const readData = resolve(dirname(binary), "../../data").replaceAll("\\", "/");
+    writeFileSync(config, `[path]\nread-data=${readData}\nwrite-data=${root.replaceAll("\\", "/")}\n`);
+    common = ["--config", config, "--mod-directory", mods];
+    if (options.save) {
+      cpSync(options.save, join(root, "test.zip"));
+    } else {
+      const created = run(["--create", join(root, "test.zip"), "--map-gen-seed", "424242"]);
+      const code = await new Promise<number | null>((done) => created.on("exit", done));
+      if (code !== 0) throw new Error("Creating the test map failed:\n" + output);
+    }
+
+    // The asked port, or the next free pair after it (another test, maybe one you're running yourself, may hold it).
+    port = await freePorts(options.port ?? 34398);
+    const password = crypto.randomUUID();
+    writeFileSync(
+      join(root, "server-settings.json"),
+      JSON.stringify({ name: "ai-engineer test", description: "Disposable test world", require_user_verification: false, visibility: { public: false, lan: false }, auto_pause: false, autosave_interval: 0 }),
+    );
+    server = run([
+      "--start-server", join(root, "test.zip"), "--server-settings", join(root, "server-settings.json"),
+      // RCON on this computer only (--rcon-port alone listens on every network interface).
+      "--rcon-bind", `127.0.0.1:${port}`, "--rcon-password", password, "--port", String(port - 1), "--bind", "127.0.0.1",
+    ]);
+    rcon = new Rcon({ host: "127.0.0.1", port, password });
+    const deadline = Date.now() + 90000;
+    while (!rcon.connected) {
+      if (exited(server) || Date.now() > deadline) throw new Error("Factorio server didn't start:\n" + output);
+      try {
+        await rcon.connect();
+      } catch {
+        await Bun.sleep(300);
       }
     }
+    // The startup settings the game really has (a wrong mod-settings.dat would silently give the defaults).
+    if (Object.keys(startup).length) {
+      await rcon.command("/sc rcon.print(1)"); // the first Lua command only warns about achievements
+      for (const [name, want] of Object.entries(startup)) {
+        const got = (await rcon.command(`/sc local s=settings.startup[${JSON.stringify(name)}] rcon.print(s and tostring(s.value) or "(no such setting)")`)).trim();
+        if (typeof want === "number" ? Number(got) !== want : got !== String(want)) {
+          throw new Error(`Startup setting ${name} is ${got} in the game, not ${want}:\n` + output.slice(-3000));
+        }
+      }
+    }
+  } catch (error) {
+    rcon?.close();
+    if (child) await killed(child);
+    rmSync(root, { recursive: true, force: true });
+    throw error;
   }
   // Watching: you can join the test from your own Factorio (same mods: `bun run mod:install`). While a player
   // is connected the game slows to WATCH_SPEED (default 1) so your client keeps up, and goes back to the test's
@@ -261,8 +282,7 @@ export async function startServer(
       stopped = true;
       clearInterval(watcher);
       rcon.close();
-      server.kill();
-      await new Promise((done) => (server.exitCode !== null ? done(null) : server.once("exit", done)));
+      await killed(server);
       rmSync(root, { recursive: true, force: true });
     },
   };

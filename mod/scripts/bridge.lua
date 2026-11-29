@@ -337,8 +337,8 @@ ops.test_spawn = function(req)
   local surface = named_surface(req.surface) or game.surfaces[1]
   local near = req.position or game.forces.player.get_spawn_position(surface)
   storage.apps[req.app] = 0
-  local on = engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer").entity.surface
-  return {surface = on.name, planet = on.planet and on.planet.name or nil}
+  local e = engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer").entity
+  return {surface = e.surface.name, planet = e.surface.planet and e.surface.planet.name or nil, position = e.position}
 end
 
 -- The whole tool catalog (schemas and job/cheat flags), built once when the mod loads, so it's the same every call.
