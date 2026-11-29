@@ -450,7 +450,7 @@ function M.show_tasks(player, v)
   if v.goals and #v.goals > 0 then
     section(pane, "Goals")
     for _, g in ipairs(v.goals) do
-      local detail = status_tag(g.status) .. " · " .. g.per_minute .. "/min" ..
+      local detail = status_tag(g.status) .. " · " .. g.per_minute .. "/min" .. (g.fed and g.fed:find("^by hand") and " · fed by hand" or "") ..
         (g.next and (" · next: " .. step_text(g.next)) or "") .. (g.status == "BLOCKED" and g.reason and (" · " .. g.reason) or "")
       local row = card(pane, item_caption(g.item), detail, g.reason)
       if g.status == "PAUSED" then button(row, "utility/play", "Resume this goal", {aie_goal = g.id, act = "resume"})

@@ -10,6 +10,7 @@
 local util = require("scripts.util")
 local plan = require("scripts.plan")
 local world = require("scripts.world")
+local lines = require("scripts.lines")
 local frame = require("scripts.frame")
 local M = {}
 
@@ -552,8 +553,12 @@ function M.add(rec, item, rate, origin, recipe)
     for _, name in ipairs(g.producers(item)) do if name == recipe then ok = true end end
     if not ok then util.fail("No recipe " .. recipe .. " makes " .. item .. "; the recipes for it are: " .. table.concat(g.producers(item), ", ")) end
   end
+  -- What the base supplies, except the goal's own item: a goal for plates (or bricks) plans them, and
+  -- smelting from a mined resource becomes a line that runs by itself.
+  local supplied = {}
+  for k, v in pairs(M.SUPPLIED) do if k ~= item then supplied[k] = v end end
   -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
-  local p = M.resolve(g, item, rate, {recipe = recipe, supplied = M.SUPPLIED})
+  local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied})
   local electric_machines = false
   for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
   local kit = M.cell_kit(e.force, electric_machines)
@@ -564,13 +569,21 @@ function M.add(rec, item, rate, origin, recipe)
       if machine_item then parts[#parts + 1] = machine_item end
     end
   end
-  p = M.resolve(g, item, rate, {recipe = recipe, supplied = M.SUPPLIED, parts = parts})
+  p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, parts = parts})
+  -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
+  -- its drills feeding the furnaces, instead of a cell the engineer fills by hand.
+  local line, no_line
+  if not kit.pole and #p.recipes == 1 then line, no_line = lines.plan(e.force, e.surface, e.position, p.recipes[1], rate) end
+  if line then p.recipes[1].count = line.units end
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
     root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = p.trace,
-    alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit}
+    alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line}
   book.next = book.next + 1
   local tasks, more = tasks_for(goal, p)
   goal.tasks = tasks
+  for _, t in ipairs(line and tasks or {}) do
+    if t.kind == "BUILD" then t.drills = line.units end
+  end
   local blockers = p.blockers
   for _, b in ipairs(more) do blockers[#blockers + 1] = b end
   -- Research that unlocks another planet means building a rocket and travelling there first (Lignumis puts
@@ -586,7 +599,7 @@ function M.add(rec, item, rate, origin, recipe)
   end
   local tech, place = space_tech(p.research)
   if tech then
-    local alone = M.resolve(g, item, rate, {recipe = recipe, supplied = M.SUPPLIED})
+    local alone = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied})
     local why = space_tech(alone.research) and ("its research path (" .. #p.research .. " technologies) goes through " .. tech)
       or ("the parts every production cell uses (" .. table.concat(kit_items(kit), ", ") .. ") need research through " .. tech ..
         ", though " .. item .. " itself doesn't (cells built from this world's own parts aren't done yet)")
@@ -714,6 +727,8 @@ end
 -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
 -- doesn't make it go backwards).
 local function sample(rec, goal)
+  -- A line counts once it's built: a furnace the engineer smelted in by hand on its spot isn't the line.
+  if goal.line and not (goal.block and goal.block.placed) then return end
   for _, m in ipairs(cells_of(rec, goal.recipe)) do
     local unit = tostring(m.unit_number)
     local now = m.products_finished
@@ -950,7 +965,7 @@ local function task_line(t)
   elseif t.kind == "SUPPLY" then what = "supply " .. t.rate .. "/min " .. t.target .. " (" .. tostring(t.text) .. ")"
   elseif t.kind == "BUILD" then
     what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. t.rate .. "/min" ..
-      (t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
+      (t.drills and (", fed by " .. t.drills .. " drills on the ore") or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
   elseif t.target == "mall" then what = "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "")
   else what = "check " .. t.rate .. "/min of " .. t.target .. " for a minute" .. (t.measured and (", now " .. t.measured .. "/min") or "") end
   return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. ")") or "")
@@ -963,6 +978,10 @@ function M.describe(goal, full)
     if t.status ~= "COMPLETE" and t.kind ~= "SUPPLY" then nxt = nxt or task_line(t) end
   end
   d.next = goal.status == "ACTIVE" and nxt or nil
+  -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
+  local b = goal.block
+  d.fed = goal.line and "by its own drills" or (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
+  d.why_by_hand = not goal.line and goal.no_line or nil
   if full then
     d.tasks = {}
     for _, t in ipairs(goal.tasks) do d.tasks[#d.tasks + 1] = task_line(t) end

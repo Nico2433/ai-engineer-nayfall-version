@@ -24,6 +24,9 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Recipe index cache, after measuring a big modpack | planned | [performance.md](performance.md) |
 | Faster tests: SPEED 30 for the other test scripts once each passes at it | planned | autopilot: x24 real |
 | Cell parts and fuel from the world's own tech (burner goals) | done | Bricks automated on Lignumis (`test:lignumis`) |
+| Self-running smelting lines (direct insertion) for goals | done | `lines.lua`, `test:lines` |
+| More sources for makeable: minable rocks and entities, spoiling, other mod sources | planned | Lignumis's gold from rocks makes its burner drill reachable |
+| Belt lines with fuel on a split lane, scaled to the rate | planned | |
 | Generic bootstrap for non-vanilla starts | planned | On Lignumis a stone-brick goal sits idle: its first step is trigger research (craft 10 lumber) the goal executor doesn't do outside vanilla, and bricks need 12 technologies there |
 | Shorter goal tool results (the full task list and plan repeat each other) | done | |
 | World brief for the AI on modded starts | done | `world.brief`, first turn and after a new chat |

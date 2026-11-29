@@ -28,9 +28,10 @@ try {
   assert.ok(!tasks.some((t) => /research planet-discovery-nauvis/.test(t)), "no trip to Nauvis");
   await lua(`game.speed=${SPEED}`);
   const brick = 'local n=0 for _,c in pairs(game.surfaces["lignumis"].find_entities_filtered{type="container"}) do n=n+c.get_item_count("stone-brick") end rcon.print(n)';
-  const parts = 'local o={} for _,t in pairs({"stone-furnace","burner-inserter","wooden-chest","small-electric-pole","inserter"}) do o[#o+1]=t.."="..game.surfaces["lignumis"].count_entities_filtered{name=t} end rcon.print(table.concat(o," "))';
+  const parts = 'local o={} for _,t in pairs({"burner-mining-drill","stone-furnace","burner-inserter","wooden-chest","small-electric-pole","inserter"}) do o[#o+1]=t.."="..game.surfaces["lignumis"].count_entities_filtered{name=t} end rcon.print(table.concat(o," "))';
   let last = "";
   let buildAfter = 0;
+  const seenLog: string[] = [];
   const done = await server.until("bricks in the goal's chest", 600, async () => {
     const p = await game.poll(after, { buildAfter });
     for (const it of p.items ?? []) {
@@ -41,6 +42,7 @@ try {
       buildAfter = Math.max(buildAfter, l.n);
       if (l.text === last) continue;
       last = l.text;
+      seenLog.push(l.text);
       const held = 'local c=storage.engineers[0].entity rcon.print(c.get_item_count("wooden-chest").." chests "..c.get_item_count("burner-inserter").." inserters "..c.get_item_count("stone-furnace").." furnaces held")';
       console.log("  build:", l.text, DEBUG ? "| " + (await lua(parts)).trim() + " | " + (await lua(held)).trim() : "");
     }
@@ -50,6 +52,11 @@ try {
   const built = (await lua(parts)).trim();
   console.log("bricks in chests:", done, "|", built);
   assert.match(built, /burner-inserter=[1-9]/, "a burner inserter");
+  // Lignumis's burner drill needs gold plates (deep mining, out of reach): no self-running line yet, and
+  // the goal says so instead of calling a hand-fed cell automated.
+  const final = ((await game.tool("goal", { action: "status", id: added.result.id })) as any).result;
+  assert.match(final.fed, /^by hand/);
+  assert.match(final.why_by_hand, /burner drill/);
   assert.match(built, /small-electric-pole=0/, "no poles");
   assert.match(built, / inserter=0/, "no electric inserters");
   console.log("Lignumis test passed.");

@@ -192,6 +192,10 @@ local function survey(rec)
         local ore = ore_under(entity)
         if ore then add(w, "chest:" .. ore, entity) end
       end
+    elseif entity.type == "mining-drill" and util.drill_target(entity) and util.drill_target(entity).type == "furnace"
+        and goals.cell_recipe(rec, util.drill_target(entity)) then
+      -- A goal line's drill (lines.lua): only refueled, never counted as the build order's pairs.
+      w.burners[#w.burners + 1] = entity
     elseif entity.type == "mining-drill" then
       local ore = ore_under(entity)
       local target = util.drill_target(entity)

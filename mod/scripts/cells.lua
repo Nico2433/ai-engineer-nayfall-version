@@ -12,6 +12,7 @@ local plan = require("scripts.plan")
 local power = require("scripts.power")
 local bus = require("scripts.bus")
 local frame = require("scripts.frame")
+local lines = require("scripts.lines")
 local M = {}
 
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"
@@ -566,7 +567,30 @@ local function block_places(b, list)
 end
 
 -- Places the goal's column (what's missing of it).
+-- A goal with a line (lines.lua): drills feeding furnaces by themselves, placed on the resource.
+local function build_line(rec, w, goal, h)
+  local s, e = h.state(rec), rec.entity
+  if not goal.block then
+    local b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h))
+    if not b then return nil, why, true end
+    goal.block = b
+    h.tell(rec, "Building the " .. goal.item .. " line on the " .. goal.line.resource .. ": " .. goal.line.units ..
+      " drill" .. (goal.line.units > 1 and "s" or "") .. " feeding furnaces by themselves.")
+  end
+  local action, waiting, steps = h.place_all(rec, w, lines.places(goal.block), nil, goal.item .. " line")
+  if not steps then return action, waiting end
+  if #steps == 0 then
+    goal.block.placed = true
+    return nil
+  end
+  local partial = #steps > MAX_STEPS
+  while #steps > MAX_STEPS do table.remove(steps) end
+  return {kind = "steps", describe = "building the " .. goal.item .. " line", args = {steps = steps},
+    info = {label = goal.item .. " line", partial = partial}}
+end
+
 local function build(rec, w, goal, h)
+  if goal.line then return build_line(rec, w, goal, h) end
   local s, e = h.state(rec), rec.entity
   local list = cell_tasks(goal)
   if not goal.block then
@@ -700,7 +724,8 @@ end
 local function feed(rec, w, goal, h)
   local e = rec.entity
   local b = goal.block
-  if not b then return nil end
+  -- A line's drills feed its furnaces: nothing to carry.
+  if not b or b.direct then return nil end
   local machines, makes = {}, {}
   for i in ipairs(b.cells) do
     local m = e.surface.find_entities_filtered{type = {"assembling-machine", "furnace"}, position = goals.machine_pos(b, i),

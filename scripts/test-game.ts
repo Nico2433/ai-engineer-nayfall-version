@@ -172,8 +172,10 @@ try {
   const chem = await tool("goal", { item: "chemical-science-pack" });
   console.log("goal chemical science:", JSON.stringify(chem));
   assert.ok(chem.status === "BLOCKED" && /UNKNOWN_CAPABILITY/.test(chem.reason), "fluid recipes are blocked with a reason");
+  // Plates are a goal of their own now: a line of burner drills feeding furnaces (test:lines builds one).
   const plates = await tool("goal", { item: "iron-plate" });
-  assert.ok(plates.status === "BLOCKED" && /furnaces/.test(plates.reason), "plates come from the base");
+  assert.ok(plates.status === "ACTIVE" && plates.fed === "by its own drills", "plates are planned as a self-running line");
+  assert.equal((await tool("goal", { action: "cancel", id: plates.id })).status, "CANCELLED");
   const invented = await game.tool("goal", { item: "iron-gear-wheel", recipe: "gear-from-air" });
   assert.ok(!invented.ok && /recipes for it are: iron-gear-wheel/.test(invented.error), "an invented recipe is refused");
   for (const g of [chem, plates]) await tool("goal", { action: "cancel", id: g.id });
