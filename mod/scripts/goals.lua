@@ -181,27 +181,54 @@ local function imported(ctx, item, depth, best)
   return best
 end
 
--- The best way to get `item`: {recipe or source, research, blockers, size}. Memoized unless a cycle
--- shaped it (the same item can be fine when reached another way).
-local function choose(ctx, item, stack, depth)
+-- A fluid from a tile of it here with an offshore pump that takes it: a raw source (the pump, like a machine,
+-- only needs its recipe unlocked: it's hand-crafted). Nil when no tile of it is here; a NO_PUMP blocker when
+-- no pump takes it. Of several pumps, the one needing the least (blockers, research), then the first by item.
+local function pumped(ctx, fluid)
+  local p = ctx.g.pumps and ctx.g.pumps(fluid)
+  if not (p and p.present) then return nil end
+  local best
+  for _, c in ipairs(p.candidates) do
+    local o = {source = {kind = "pump", fluid = fluid, pump_item = c.pump_item, pump_entity = c.pump_entity,
+      text = "pumped by " .. (c.pump_entity:find("^[aeiou]") and "an " or "a ") .. c.pump_entity .. " from " .. fluid .. " tiles"}, research = {}, research_seen = {}, blockers = {}, size = 0}
+    if not c.unlocked then merge(o, unlock_item(ctx, c.pump_item)) end
+    o.research_seen = nil
+    if not best or better(o, best) then best = o end
+  end
+  return best or {research = {}, blockers = {{code = "NO_PUMP", what = fluid, text = "no offshore pump here takes " .. fluid ..
+    (#p.other > 0 and (" (" .. table.concat(p.other, ", ") .. " only pump other fluids)") or "")}}, size = 0}
+end
+
+-- The best way to get `item` (`kind` "fluid" for a fluid, else an item): {recipe or source, research,
+-- blockers, size}. Memoized (by kind and name) unless a cycle shaped it (the same item can be fine when
+-- reached another way). A fluid is never supplied, acquired as an item or imported: a fluid resource (crude
+-- oil) is mined, a tile of it pumped, else it's made by a recipe.
+local function choose(ctx, item, stack, depth, kind)
   local g = ctx.g
-  if ctx.memo[item] then return ctx.memo[item] end
-  if ctx.supplied[item] then return {supplied = true, research = {}, blockers = {}, size = 0} end
-  local source = g.source(item)
+  local fluid = kind == "fluid"
+  local key = fluid and ("fluid:" .. item) or item
+  if ctx.memo[key] then return ctx.memo[key] end
+  if not fluid and ctx.supplied[item] then return {supplied = true, research = {}, blockers = {}, size = 0} end
+  local source = g.source(item, kind)
   if source then
     local o = {source = source, research = {}, blockers = {}, size = 0}
-    ctx.memo[item] = o
+    ctx.memo[key] = o
     return o
   end
-  if stack[item] then
+  local pump = fluid and pumped(ctx, item) or nil
+  if pump and not pump.blockers[1] then
+    ctx.memo[key] = pump
+    return pump
+  end
+  if stack[key] then
     return {research = {}, blockers = {{code = "CYCLE", what = item, text = item .. " is needed to make itself"}}, size = 0, cyclic = true}
   end
   if depth > MAX_DEPTH then
     return {research = {}, blockers = {{code = "TOO_DEEP", what = item, text = item .. " is too many steps away"}}, size = 0}
   end
-  stack[item] = true
+  stack[key] = true
   local best
-  local candidates = ctx.only and ctx.only[item] and {ctx.only[item]} or g.producers(item)
+  local candidates = ctx.only and ctx.only[item] and {ctx.only[item]} or g.producers(item, kind)
   for _, name in ipairs(candidates) do
     local r = g.recipe(name)
     local o = {recipe = name, research = {}, research_seen = {}, blockers = {}, size = 1, renamed = name ~= item}
@@ -215,8 +242,18 @@ local function choose(ctx, item, stack, depth)
     end
     local ok, why = g.surface_ok(name)
     if not ok then o.blockers[#o.blockers + 1] = {code = "NO_VALID_SURFACE", what = name, text = name .. " can't be made here: " .. why} end
-    local machine = g.machine(r.category)
-    if not machine then
+    local machine, unfit = g.machine(r.category, name)
+    if not machine and unfit and unfit.why == "surface" then
+      o.blockers[#o.blockers + 1] = {code = "NO_VALID_SURFACE", what = unfit.name, text = "no machine for " .. r.category ..
+        " recipes works here: " .. unfit.name .. " can't, " .. tostring(unfit.text)}
+    elseif not machine and unfit and unfit.why == "fuel" then
+      o.blockers[#o.blockers + 1] = {code = "NO_FUEL", what = unfit.name, text = "no machine for " .. r.category ..
+        " recipes can run here: nothing obtainable here fuels the " .. unfit.name}
+    elseif not machine and unfit then
+      -- (Machines make the category, but none has a fluid box for each of the recipe's fluids.)
+      o.blockers[#o.blockers + 1] = {code = "NO_FLUID_INPUT", what = name, text = "no machine for " .. r.category ..
+        " recipes takes the fluids " .. name .. " uses (" .. unfit.name .. " has no fluid box for them)"}
+    elseif not machine then
       o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", what = r.category, text = "no machine makes " .. r.category .. " recipes"}
     elseif machine.no_fuel then
       local nf = machine.no_fuel
@@ -231,38 +268,45 @@ local function choose(ctx, item, stack, depth)
     elseif not machine.unlocked and machine.item then
       merge(o, unlock_item(ctx, machine.item))
     end
-    for _, i in ipairs(r.ingredients) do merge(o, choose(ctx, i.name, stack, depth + 1)) end
+    for _, i in ipairs(r.ingredients) do merge(o, choose(ctx, i.name, stack, depth + 1, i.type)) end
     if not best or better(o, best) then best = o end
   end
-  stack[item] = nil
+  stack[key] = nil
+  -- (A tile of the fluid with no pump for it: that blocker, unless a recipe does better.)
+  if pump and (not best or better(pump, best)) then best = pump end
   if not best then
-    best = {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = "no recipe or resource makes " .. item}}, size = 0}
+    best = {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
+      ("no recipe, resource or " .. item .. " tiles near home give " .. item) or ("no recipe or resource makes " .. item)}}, size = 0}
   end
   best.alternatives = #candidates > 1 and candidates or nil
-  -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached.)
-  best = imported(ctx, item, depth, best)
-  if not best.cyclic then ctx.memo[item] = best end
+  -- (Also after a cycle: whether an item is an import doesn't depend on the way it was reached. Never a fluid.)
+  if not fluid then best = imported(ctx, item, depth, best) end
+  if not best.cyclic then ctx.memo[key] = best end
   return best
 end
 
--- Adds what it takes to make `rate` per minute of `item` along the chosen recipes: ctx.made (recipes,
--- upstream first) and ctx.raw (supplies).
-local function expand(ctx, item, rate, stack)
-  local o = choose(ctx, item, {}, 0)
-  if not o.recipe or stack[item] then
-    if not ctx.raw[item] then ctx.raw[item] = {item = item, rate = 0, source = o.source, supplied = o.supplied}; ctx.raw_order[#ctx.raw_order + 1] = item end
-    ctx.raw[item].rate = ctx.raw[item].rate + rate
+-- Adds what it takes to make `rate` per minute of `item` (`kind` "fluid" for a fluid) along the chosen
+-- recipes: ctx.made (recipes, upstream first) and ctx.raw (supplies, keyed like choose's memo).
+local function expand(ctx, item, rate, stack, kind)
+  local o = choose(ctx, item, {}, 0, kind)
+  local key = kind == "fluid" and ("fluid:" .. item) or item
+  if not o.recipe or stack[key] then
+    if not ctx.raw[key] then
+      ctx.raw[key] = {item = item, rate = 0, source = o.source, supplied = o.supplied, fluid = kind == "fluid" or nil}
+      ctx.raw_order[#ctx.raw_order + 1] = key
+    end
+    ctx.raw[key].rate = ctx.raw[key].rate + rate
     return
   end
   local r = ctx.g.recipe(o.recipe)
   local crafts = rate / math.max(plan.makes(r, item), 0.001)
-  stack[item] = true
-  for _, i in ipairs(r.ingredients) do expand(ctx, i.name, crafts * i.amount, stack) end
-  stack[item] = nil
+  stack[key] = true
+  for _, i in ipairs(r.ingredients) do expand(ctx, i.name, crafts * i.amount, stack, i.type) end
+  stack[key] = nil
   local entry = ctx.made[o.recipe]
   if not entry then
-    entry = {recipe = o.recipe, item = item, rate = 0, crafts = 0, category = r.category, energy = r.energy,
-      fluid = r.fluid, ingredients = #r.ingredients, alternatives = o.alternatives}
+    entry = {recipe = o.recipe, item = item, kind = kind == "fluid" and "fluid" or nil, rate = 0, crafts = 0, category = r.category,
+      energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients, alternatives = o.alternatives}
     ctx.made[o.recipe] = entry
     ctx.made_order[#ctx.made_order + 1] = o.recipe
   end
@@ -278,14 +322,16 @@ function M.resolve(g, item, rate, opts)
   opts = opts or {}
   local ctx = {g = g, memo = {}, made = {}, made_order = {}, raw = {}, raw_order = {}, supplied = opts.supplied or {},
     only = opts.recipe and {[item] = opts.recipe} or nil}
-  local top = choose(ctx, item, {}, 0)
+  -- (A name that's only a fluid is planned as one.)
+  local kind = g.kind and g.kind(item) or "item"
+  local top = choose(ctx, item, {}, 0, kind)
   local research, seen = {}, {}
   local blockers = {}
   for _, b in ipairs(top.blockers) do blockers[#blockers + 1] = b end
   append_unique(research, seen, top.research)
   local trace = {}
   if top.recipe then
-    expand(ctx, item, rate, {})
+    expand(ctx, item, rate, {}, kind)
   elseif not top.blockers[1] and top.source and (top.source.kind == "gather" or top.source.kind == "chop") and g.rctx then
     -- Only by hand here (ruins, rocks, plants, trees): which, and what research by doing would automate it.
     -- (Plants are "harvested from existing", the rest "collected by hand".)
@@ -309,13 +355,16 @@ function M.resolve(g, item, rate, opts)
       ". For some now, call give (or insert) with it and its count"}
   elseif not top.blockers[1] then
     blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. (top.supplied
-      and " comes from drills and furnaces (keep-busy's build order grows those), not assemblers" or " is mined, not made") ..
-      ", so it can't be a goal. For some now, call give (or insert) with it and its count: that builds drills for it if it needs them"}
+      and " comes from drills and furnaces (keep-busy's build order grows those), not assemblers" or
+      (top.source and top.source.kind == "pump" and " is pumped, not made" or " is mined, not made")) ..
+      -- (A fluid can't be given or carried: no give/insert hint.)
+      (kind == "fluid" and ", so it can't be a goal" or
+        ", so it can't be a goal. For some now, call give (or insert) with it and its count: that builds drills for it if it needs them")}
   end
   local recipes = {}
   for _, name in ipairs(ctx.made_order) do
     local e = ctx.made[name]
-    local machine = g.machine(e.category)
+    local machine = g.machine(e.category, name)
     if machine then
       e.machine = machine.name
       e.machine_type = machine.type
@@ -332,10 +381,10 @@ function M.resolve(g, item, rate, opts)
     for _, b in ipairs(o.blockers) do blockers[#blockers + 1] = b end
   end
   local raw = {}
-  for _, name in ipairs(ctx.raw_order) do
-    local r = ctx.raw[name]
+  for _, key in ipairs(ctx.raw_order) do
+    local r = ctx.raw[key]
     raw[#raw + 1] = r
-    trace[#trace + 1] = name .. ": " .. round(r.rate) .. "/min " .. (r.supplied and "from the base" or
+    trace[#trace + 1] = r.item .. ": " .. round(r.rate) .. "/min " .. (r.supplied and "from the base" or
       (r.source and r.source.text) or "with no source")
   end
   for _, t in ipairs(research) do trace[#trace + 1] = "research " .. t end
@@ -343,7 +392,7 @@ function M.resolve(g, item, rate, opts)
   local listed = {}
   for _, b in ipairs(blockers) do listed[b.code .. ":" .. b.what] = true end
   for _, e in ipairs(recipes) do
-    local o = ctx.memo[e.item] or choose(ctx, e.item, {}, 0)
+    local o = ctx.memo[e.kind == "fluid" and ("fluid:" .. e.item) or e.item] or choose(ctx, e.item, {}, 0, e.kind)
     for _, b in ipairs(o.blockers) do
       if not listed[b.code .. ":" .. b.what] then listed[b.code .. ":" .. b.what] = true; blockers[#blockers + 1] = b end
     end
@@ -401,11 +450,20 @@ function M.game_graph(force, surface, center)
     end
   end
   for _, list in pairs(unlocks) do table.sort(list) end
-  local found, machines = {}, {}
+  local found, machines, unfit = {}, {}, {}
   local g = {rctx = rctx, planet = chk.planet, import = chk.import, native = chk.native, elsewhere = chk.elsewhere}
-  g.producers = function(item)
+  g.kind = function(name) return not prototypes.item[name] and prototypes.fluid[name] and "fluid" or "item" end
+  -- (Recipes making it as that kind: an item and a fluid may share a name.)
+  g.producers = function(item, kind)
+    local want = kind == "fluid" and "fluid" or "item"
     local out = {}
-    for _, r in ipairs(ctx.index[item] or {}) do out[#out + 1] = r.name end
+    for _, r in ipairs(ctx.index[item] or {}) do
+      local makes = false
+      for _, p in ipairs(r.products) do
+        if p.name == item and (p.type == "fluid") == (want == "fluid") then makes = true end
+      end
+      if makes then out[#out + 1] = r.name end
+    end
     table.sort(out)
     return out
   end
@@ -443,11 +501,13 @@ function M.game_graph(force, surface, center)
   end
   -- Only what this surface has: an entity dropping it that its map generation places or that's near home
   -- (an earlier breakdown stage counts, reach.present). A resource first, else trees, rocks, ruins, plants.
-  g.source = function(item)
-    if found[item] == nil then
+  -- A fluid (`kind` "fluid") only from a resource (crude oil); tiles of it are g.pumps'.
+  g.source = function(item, kind)
+    local fluid = kind == "fluid"
+    local key = fluid and ("fluid:" .. item) or item
+    if found[key] == nil then
       local s = false
-      if item == "water" then s = {kind = "pump", text = "an offshore pump"}
-      else
+      do
         -- (Resources by any product, fluids too: crude oil is a resource's fluid, not in sources.of.)
         for _, name in ipairs(imports.protos().resources[item] or {}) do
           if imports.placed(mgs, name) or reach.present(rctx, name) then
@@ -458,7 +518,7 @@ function M.game_graph(force, surface, center)
           end
         end
         local other
-        for _, src in ipairs(s and {} or sources.of(item)) do
+        for _, src in ipairs((s or fluid) and {} or sources.of(item)) do
           if not src.resource and (imports.placed(mgs, src.name) or reach.present(rctx, src.name)) then
             other = src
             break
@@ -472,18 +532,33 @@ function M.game_graph(force, surface, center)
             or {kind = "gather", entity = other.name, text = "gathered from " .. other.name}
         end
       end
-      found[item] = s
+      found[key] = s
     end
-    return found[item] or nil
+    return found[key] or nil
   end
-  g.machine = function(category)
-    if machines[category] == nil then
-      local m = plan.machine_for(ctx, category)
+  -- Tiles giving `fluid` (placed by this surface's map generation or near home) and the offshore pumps for
+  -- it (reach.pumps_for): {present, candidates, other}.
+  g.pumps = function(fluid)
+    local p = reach.pumps_for(rctx, fluid)
+    local present = p.near
+    local tiles = mgs.autoplace_settings and mgs.autoplace_settings.tile and mgs.autoplace_settings.tile.settings
+    for _, t in ipairs(not present and tiles and imports.protos().fluid_tiles[fluid] or {}) do
+      if tiles[t] then present = true; break end
+    end
+    return {present = present, candidates = p.candidates, other = p.other}
+  end
+  -- The machine for `category`; with `recipe` (a name), one with a fluid box for each of its fluids. Nil and
+  -- {name, why, text} when machines make the category but none can be used here (see below).
+  g.machine = function(category, recipe)
+    local proto_r = recipe and prototypes.recipe[recipe]
+    local key = proto_r and plan.recipe_fluids(proto_r) and (category .. "|" .. recipe) or category
+    if machines[key] == nil then
+      local m = plan.machine_for(ctx, category, proto_r)
       -- Every machine the force can build now for this is a burner nothing obtainable here fuels (Fulgora's
       -- stone furnace at the start): say so (NO_FUEL) rather than plan research for one that isn't a burner.
       local no_fuel
       if not (m and m.built) and ctx.fuel_ok then
-        local any = plan.machine_for(plain, category)
+        local any = plan.machine_for(plain, category, proto_r)
         if any and any.built and any.proto.burner_prototype and not ctx.fuel_ok(any.proto) then
           local cats = {}
           for c in pairs(any.proto.burner_prototype.fuel_categories or {}) do cats[#cats + 1] = c end
@@ -493,11 +568,25 @@ function M.game_graph(force, surface, center)
           m = any
         end
       end
+      -- None here: why, when machines make the category at all ({name, why}): none has the recipe's fluid boxes
+      -- ("fluid"), or the one that does can't work on this surface ("surface", with the reason) or burns
+      -- nothing obtainable here ("fuel"). Nil: no machine makes the category.
+      if not m then
+        local fits = plan.machine_for(plain, category, proto_r)
+        if fits then
+          local ok, why = reach.surface_ok(fits.proto, surface)
+          unfit[key] = ok and {name = fits.proto.name, why = "fuel"} or {name = fits.proto.name, why = "surface", text = why}
+        elseif key ~= category then
+          local any = plan.machine_for(plain, category)
+          unfit[key] = any and {name = any.proto.name, why = "fluid"} or nil
+        end
+      end
       local item = m and m.proto.items_to_place_this and m.proto.items_to_place_this[1]
-      machines[category] = m and {name = m.proto.name, type = m.proto.type, speed = plan.crafting_speed(m.proto),
+      machines[key] = m and {name = m.proto.name, type = m.proto.type, speed = plan.crafting_speed(m.proto),
         unlocked = m.built, item = item and item.name, no_fuel = no_fuel} or false
     end
-    return machines[category] or nil
+    if machines[key] then return machines[key] end
+    return nil, unfit[key]
   end
   -- Research by doing within reach now (prerequisites done, a mine-entity trigger whose entity is near home
   -- or placed by this surface's map generation) that unlocks a recipe making something `want` accepts:
@@ -564,25 +653,31 @@ function M.game_graph(force, surface, center)
   return g
 end
 
--- A made-up graph for tests: {recipes = {{name, ingredients, products, category, energy, enabled}},
--- technologies = {{name, prerequisites, unlocks, researched}}, sources = {item names}, machines =
--- {category = {name, speed, unlocked}}, wrong_surface = {recipe names}}.
+-- A made-up graph for tests: {recipes = {{name, ingredients, products, category, energy, enabled}} (an
+-- ingredient or product is {name, amount, type} or [name, amount, type], type "item" by default or "fluid"),
+-- technologies = {{name, prerequisites, unlocks, researched}}, sources = {item names}, fluid_sources = {fluids
+-- mined from a resource}, fluids = {names that are only fluids}, tiles = {fluids with tiles here}, pumps =
+-- {{name, item, fluid (its filter; none takes any), unlocked}}, machines = {category = machine or [machines]}
+-- with machine = {name, speed, unlocked, item, type, inputs, outputs} (inputs/outputs: fluid box filters, "*"
+-- for any), wrong_surface = {recipe names}}.
 function M.fixture_graph(f)
   local recipes, techs, unlocks, producers, sources, wrong = {}, {}, {}, {}, {}, {}
   for _, r in ipairs(f.recipes or {}) do
     local function list(xs)
       local out = {}
-      for _, x in ipairs(xs or {}) do out[#out + 1] = {name = x.name or x[1], amount = x.amount or x[2] or 1, type = x.type or "item"} end
+      for _, x in ipairs(xs or {}) do out[#out + 1] = {name = x.name or x[1], amount = x.amount or x[2] or 1, type = x.type or x[3] or "item"} end
       return out
     end
     recipes[r.name] = {name = r.name, ingredients = list(r.ingredients), products = list(r.products), category = r.category or "crafting",
       energy = r.energy or 1, enabled = r.enabled == true}
+    recipes[r.name].fluid = plan.recipe_fluids(recipes[r.name]) ~= nil
     for _, p in ipairs(recipes[r.name].products) do
       local uses = false
       for _, i in ipairs(recipes[r.name].ingredients) do if i.name == p.name then uses = true end end
+      local key = (p.type == "fluid" and "fluid:" or "") .. p.name
       if not uses then
-        producers[p.name] = producers[p.name] or {}
-        table.insert(producers[p.name], r.name)
+        producers[key] = producers[key] or {}
+        table.insert(producers[key], r.name)
       end
     end
   end
@@ -596,8 +691,18 @@ function M.fixture_graph(f)
     end
   end
   for _, s in ipairs(f.sources or {}) do sources[s] = {kind = "mine", text = "mined"} end
+  for _, s in ipairs(f.fluid_sources or {}) do sources["fluid:" .. s] = {kind = "mine", text = "mined"} end
+  local only_fluids, tiles = {}, {}
+  for _, n in ipairs(f.fluids or {}) do only_fluids[n] = true end
+  for _, n in ipairs(f.tiles or {}) do tiles[n] = true end
   for _, r in ipairs(f.wrong_surface or {}) do wrong[r] = true end
   local machines = f.machines or {crafting = {name = "assembler", speed = 1, unlocked = true}}
+  local function boxes(m)
+    local out = {}
+    for _, x in ipairs(m.inputs or {}) do out[#out + 1] = {kind = "input", filter = x ~= "*" and x or nil} end
+    for _, x in ipairs(m.outputs or {}) do out[#out + 1] = {kind = "output", filter = x ~= "*" and x or nil} end
+    return out
+  end
   -- imports = {item = {planets}}: items this surface can't give that those planets do; native = {items}:
   -- items it gives some other way (no import asked for below them). Without `imports`, no import logic.
   local elsewhere, native = f.imports, {}
@@ -611,7 +716,8 @@ function M.fixture_graph(f)
     import = import,
     native = function(item) return native[item] == true end,
     elsewhere = function(item) return elsewhere and elsewhere[item] or {} end,
-    producers = function(item) return producers[item] or {} end,
+    kind = function(name) return only_fluids[name] and "fluid" or "item" end,
+    producers = function(item, kind) return producers[(kind == "fluid" and "fluid:" or "") .. item] or {} end,
     recipe = function(name) return recipes[name] end,
     enabled = function(name) return recipes[name].enabled end,
     surface_ok = function(name) return not wrong[name], "wrong surface" end,
@@ -621,10 +727,29 @@ function M.fixture_graph(f)
       return out
     end,
     tech = function(name) return techs[name] end,
-    source = function(item) return sources[item] end,
-    machine = function(category)
-      local m = machines[category]
-      return m and {name = m.name, type = m.type or "assembling-machine", speed = m.speed or 1, unlocked = m.unlocked ~= false, item = m.item} or nil
+    source = function(item, kind) return sources[(kind == "fluid" and "fluid:" or "") .. item] end,
+    pumps = function(fluid)
+      local out = {present = tiles[fluid] == true, candidates = {}, other = {}}
+      for _, p in ipairs(f.pumps or {}) do
+        if p.fluid and p.fluid ~= fluid then out.other[#out.other + 1] = p.item or p.name
+        else
+          out.candidates[#out.candidates + 1] = {fluid = fluid, pump_item = p.item or p.name, pump_entity = p.name, unlocked = p.unlocked ~= false}
+        end
+      end
+      return out
+    end,
+    -- (Of a category's machines in order, the first with fluid boxes for the recipe's fluids.)
+    machine = function(category, recipe)
+      local list = machines[category]
+      if not list then return nil end
+      if list.name then list = {list} end
+      local fl = recipe and recipes[recipe] and plan.recipe_fluids(recipes[recipe])
+      for _, m in ipairs(list) do
+        if not fl or plan.boxes_fit(boxes(m), fl) then
+          return {name = m.name, type = m.type or "assembling-machine", speed = m.speed or 1, unlocked = m.unlocked ~= false, item = m.item}
+        end
+      end
+      return nil, list[1] and {name = list[1].name, why = "fluid"}
     end,
   }
 end
@@ -670,7 +795,10 @@ M.power_sources = power_sources
 -- hand), or nil and why not. A furnace picks its recipe from what's put in it, so it can only make
 -- recipes of one ingredient (steel from iron plates, bricks from stone).
 local function executor(entry)
-  if entry.fluid then return nil, "can't pipe the fluids " .. entry.recipe .. " uses yet" end
+  -- (Fluids are planned (sources, pumps, machines with the right fluid boxes), not built yet.)
+  if entry.fluid then
+    return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: its fluids are planned, but building fluid lines isn't supported yet"
+  end
   if entry.machine_type == "furnace" and entry.ingredients ~= 1 then
     return nil, "can't feed a " .. entry.machine .. " the " .. entry.ingredients .. " ingredients of " .. entry.recipe
   end
@@ -678,6 +806,17 @@ local function executor(entry)
     return nil, "can't build " .. (entry.machine or entry.category) .. "s for " .. entry.item .. " yet"
   end
   return "cell"
+end
+
+-- What the executor refuses in a plan (M.resolve's), as goals' UNKNOWN_CAPABILITY blockers: {recipe, text}.
+-- (For test_plan: the fixtures' fluid recipes are planned, then refused here.)
+function M.refusals(p)
+  local out = {}
+  for _, e in ipairs(p.recipes) do
+    local how, why = executor(e)
+    if not how then out[#out + 1] = {recipe = e.recipe, code = "UNKNOWN_CAPABILITY", text = "the engineer " .. why} end
+  end
+  return out
 end
 
 -- Whether a machine runs on electricity (a made-up machine in a test graph counts as electric).
@@ -823,8 +962,9 @@ end
 -- The tasks for a plan. Ids are the goal's plus what the task is for, so the same plan gives the same ids.
 local function tasks_for(goal, p)
   local tasks = {}
+  -- (A fluid supply's id says so, "supply:fluid:<name>": an item and a fluid may share a name.)
   local function add(t)
-    t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. (t.target or "")
+    t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. (t.fluid and "fluid:" or "") .. (t.target or "")
     t.parent = goal.id
     t.status = "AVAILABLE"
     tasks[#tasks + 1] = t
@@ -837,7 +977,7 @@ local function tasks_for(goal, p)
   if goal.kit then powered = goal.kit.pole ~= nil end
   if powered then add({kind = "POWER", target = "electric network"}) end
   for _, r in ipairs(p.raw) do
-    add({kind = "SUPPLY", target = r.item, rate = round(r.rate), supplied = r.supplied, text = r.supplied and "from the base" or (r.source and r.source.text)})
+    add({kind = "SUPPLY", target = r.item, fluid = r.fluid, rate = round(r.rate), supplied = r.supplied, text = r.supplied and "from the base" or (r.source and r.source.text)})
   end
   local blockers = {}
   for _, e in ipairs(p.recipes) do
@@ -992,11 +1132,20 @@ function M.add(rec, item, rate, origin, recipe)
   rate = rate or DEFAULT_RATE
   local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "")
   local book = ledger(rec.owner)
-  -- (A farm of it, or of what its seed grows, already there.)
+  -- (Sources count around home, where the build order's mine jobs search from.)
+  local home = (rec.auto and rec.auto.home) or e.position
+  -- A seed an enabled recipe makes here (or a recipe asked for): a goal for the seed itself, never the farm
+  -- of what it grows, which is left alone. (The graph is made here only for a seed.)
   local seed_of = prototypes.item[item] and prototypes.item[item].plant_result
+  local g = seed_of and M.game_graph(e.force, e.surface, home)
+  local seed_made = false
+  for _, name in ipairs(seed_of and g.producers(item) or {}) do
+    if g.enabled(name) and g.surface_ok(name) then seed_made = true end
+  end
+  -- (A farm of it, or of what its seed grows, already there.)
   for _, goal in ipairs(book.list) do
     if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"
-        and (goal.item == item or (seed_of and goal.farm.plant == seed_of.name)) then
+        and (goal.item == item or (seed_of and not (recipe or seed_made) and goal.farm.plant == seed_of.name)) then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
       return goal, true
@@ -1011,9 +1160,7 @@ function M.add(rec, item, rate, origin, recipe)
       return goal, true
     end
   end
-  -- (Sources count around home, where the build order's mine jobs search from.)
-  local home = (rec.auto and rec.auto.home) or e.position
-  local g = M.game_graph(e.force, e.surface, home)
+  g = g or M.game_graph(e.force, e.surface, home)
   if recipe then
     local ok = false
     for _, name in ipairs(g.producers(item)) do if name == recipe then ok = true end end
@@ -1030,18 +1177,14 @@ function M.add(rec, item, rate, origin, recipe)
   local parts = kit_items(kit)
   for _, entry in ipairs(p.recipes) do
     if entry.machine then
-      local machine_item = g.machine(entry.category).item
+      local machine_item = g.machine(entry.category, entry.recipe).item
       if machine_item then parts[#parts + 1] = machine_item end
     end
   end
   p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, parts = parts})
   -- Something only plants give (or a seed: what it grows): a farm, when a tower can plant it here now. Else the
   -- plan as it is, its NOT_MADE saying what farming it lacks.
-  -- (A seed only when no enabled recipe makes it here: else it's a goal for the seed itself.)
-  local seed_made = false
-  for _, name in ipairs(seed_of and g.producers(item) or {}) do
-    if g.enabled(name) and g.surface_ok(name) then seed_made = true end
-  end
+  -- (A seed only when no enabled recipe makes it here (seed_made, above): else it's a goal for the seed itself.)
   if not recipe and ((seed_of and not seed_made) or not p.recipe) then
     local farm, no_farm = M.farm_plan(rec, g, item)
     if farm then
@@ -1074,7 +1217,9 @@ function M.add(rec, item, rate, origin, recipe)
   -- (Supplied raws too: on Obsidiax the stone the base supplies comes off rock plants.)
   local harvests, seen = {}, {}
   local raws = p.recipe and {} or {item}
-  for _, r in ipairs(p.raw) do raws[#raws + 1] = r.item end
+  for _, r in ipairs(p.raw) do
+    if not r.fluid then raws[#raws + 1] = r.item end
+  end
   for _, name in ipairs(raws) do
     local s = g.source(name)
     if s and s.plant and not seen[s.entity] then seen[s.entity] = true; harvests[#harvests + 1] = s.entity end

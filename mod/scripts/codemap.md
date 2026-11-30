@@ -86,7 +86,7 @@ The application sends `/aie <json>`. The command rejects calls with `player_inde
 | `test_spawn` | Optional `position`. | Creates an engineer with owner `0`, without a player. Only on a server that no player has ever joined. |
 | `test_message` | `text`. | Simulates a message from owner `0`; requires test pairing and no players. |
 | `test_keep_busy` | `on`. | Changes test autonomous mode with the same restrictions. |
-| `test_plan` | `fixture`, `item`, `rate` (default 60), `recipe`, `supplied`. | Resolves a synthetic recipe/technology graph; only without players. Builds nothing. |
+| `test_plan` | `fixture`, `item`, `rate` (default 60), `recipe`, `supplied`. | Resolves a synthetic recipe/technology graph (typed fluid ingredients, tiles, pumps, machines' fluid boxes); only without players. Builds nothing; `refused` lists what the executor would refuse. |
 
 Pairing maintains a single application per owner and creates the engineer if missing. Messages and events share a sequence; `poll` filters by owner. Players the map settings allow (`util.may_talk`) can direct messages to the nearest engineer on the same surface, be given items and receive its replies. It does not make them owners.
 

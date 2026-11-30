@@ -1185,6 +1185,36 @@ async function checkCompat(name: PlanetName, world: Awaited<ReturnType<typeof st
   return `compat packs: ${loaded || "none"}`;
 }
 
+// Obsidiax (fluids plan, commit 1): with rocks-iron-copper researched, asking for iron-rock-seed is a goal for
+// the seed itself (1000 lava in the ice foundry, the lava pumped from tiles near home), never the farm of
+// iron-rock-tree already there, which is left alone; the goal is blocked only because fluid lines aren't
+// built yet. Run last: it researches.
+async function checkSeedGoal(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const S = JSON.stringify(world.surface);
+  const ai = `__ai-engineer__ local b = storage.goals[0] `;
+  await world.lua(`__ai-engineer__ game.forces.player.technologies["rocks-iron-copper"].research_recursive() ` +
+    `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} local b = storage.goals[0] ` +
+    `b.list[#b.list + 1] = {id = "gfarm", key = "farm:iron-rock-bacteria:" .. ${S}, kind = "farm", item = "iron-rock-bacteria", rate = 10, ` +
+    `origin = "PLAYER", root_origin = "PLAYER", status = "PAUSED", paused_from = "ACTIVE", surface = ${S}, made = 0, units = {}, samples = {}, trace = {}, tasks = {}, ` +
+    `farm = {plant = "iron-rock-tree", seed = "iron-rock-seed", product = "iron-rock-bacteria", products = {"iron-rock-bacteria"}, harvested = 0, seen = 0, tower = "obsidiax-agricultural-tower"}} rcon.print(1)`);
+  const r = (await world.game.tool("goal", { item: "iron-rock-seed", per_minute: 1 })) as any;
+  assert.ok(r.ok, `the seed goal is added (${r.error})`);
+  const g = r.result;
+  assert.ok(!g.already_planned && g.id !== "gfarm" && g.item === "iron-rock-seed", `a goal for the seed itself, not the farm (${JSON.stringify(g)})`);
+  const full = ((await world.game.tool("goal", { action: "status", id: g.id })) as any).result;
+  const codes = [...String(g.reason).matchAll(/(?:^|; )([A-Z_]+):/g)].map((m) => m[1]);
+  assert.ok(g.status === "BLOCKED" && codes.length > 0 && codes.every((c) => c === "UNKNOWN_CAPABILITY") && /isn't supported yet/.test(g.reason),
+    `blocked only by the closed executor gate (${g.status} ${g.reason})`);
+  const lava = (full.plan as string[]).find((l) => l.startsWith("lava:"));
+  assert.match(lava ?? "", /pumped by an? .* from lava tiles/, `the lava is pumped (${JSON.stringify(full.plan)})`);
+  const farm = JSON.parse(await world.lua(ai + `local f for _, x in ipairs(b.list) do if x.id == "gfarm" then f = x end end ` +
+    `rcon.print(helpers.table_to_json({status = f.status, origin = f.origin}))`));
+  assert.deepEqual(farm, { status: "PAUSED", origin: "PLAYER" }, "the farm is left alone");
+  await world.game.tool("goal", { action: "cancel", id: g.id });
+  await world.lua(ai + `for i, x in ipairs(b.list) do if x.id == "gfarm" then table.remove(b.list, i) break end end rcon.print(1)`);
+  return `seed goal: ${g.id} for iron-rock-seed (${lava}), the farm left alone`;
+}
+
 // Obsidiax (its compat pack): a foundry our engineer places within 4 tiles of lava gets Obsidiax's hidden heater
 // (as a player's build would) and doesn't freeze; one it places far from lava gets none and freezes; picking up
 // the warm one takes its heater away.
@@ -1380,6 +1410,7 @@ for (const name of names) {
     if (name === "gleba") console.log(`  ${await checkTowerPlanners(world)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);
+    if (name === "obsidiax") console.log(`  ${await checkSeedGoal(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {

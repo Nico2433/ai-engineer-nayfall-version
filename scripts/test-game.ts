@@ -186,6 +186,81 @@ try {
   const chip = (await game.testPlan({ fixture: boot, item: "chip" })).plan;
   assert.deepEqual(codes(chip), [], "a machine made of its own product isn't a cycle");
   assert.deepEqual(list(chip.research), ["automation"], "it needs the machine's research");
+  // Fluids (typed ingredients, ["name", amount, "fluid"]): a tile of the fluid with a pump taking it is a raw
+  // source; no tile, NO_SOURCE (never an import); only a pump filtered to another fluid, NO_PUMP; a fluid a
+  // recipe makes is expanded through it; a fluid resource is mined; of two machines of a category the one with
+  // a fluid box for the recipe's fluid is chosen (none: NO_FLUID_INPUT). Planned, then refused by the executor.
+  const wet = (more: Record<string, unknown> = {}) => ({
+    recipes: [
+      { name: "brew", ingredients: [["water", 10, "fluid"], ["ore", 1]], products: [["brew", 1]], category: "mixing", enabled: true },
+      { name: "dry-mix", ingredients: [["ore", 2]], products: [["dry-mix", 1]], category: "mixing", enabled: true },
+      { name: "boil", ingredients: [["water", 10, "fluid"]], products: [["steam", 10, "fluid"]], category: "boiling", enabled: true },
+      { name: "steamed", ingredients: [["steam", 20, "fluid"]], products: [["steamed", 1]], category: "mixing", enabled: true },
+      { name: "slag", ingredients: [["lava", 10, "fluid"]], products: [["slag", 1]], category: "mixing", enabled: true },
+      { name: "tar", ingredients: [["crude", 10, "fluid"]], products: [["tar", 1]], category: "mixing", enabled: true },
+      { name: "rinse", ingredients: [["water", 10, "fluid"]], products: [["rinse", 1]], category: "filtered", enabled: true },
+      { name: "etch", ingredients: [["acid", 10, "fluid"], ["water", 10, "fluid"]], products: [["etch", 1]], category: "duo", enabled: true },
+    ],
+    sources: ["ore"],
+    fluid_sources: ["crude"],
+    fluids: ["water", "steam", "lava", "crude", "acid"],
+    tiles: ["water", "acid"],
+    pumps: [{ name: "pump" }],
+    imports: { water: ["nauvis"] },
+    machines: {
+      mixing: [{ name: "dry-mixer" }, { name: "wet-mixer", inputs: ["water", "steam", "crude"] }],
+      boiling: { name: "boiler", inputs: ["*"], outputs: ["steam"] },
+      // (A box filtered to the wrong fluid; a filtered and an unfiltered box competing: acid must take its own.)
+      filtered: { name: "steam-only", inputs: ["steam"] },
+      duo: { name: "duo-mixer", inputs: ["*", "acid"] },
+    },
+    ...more,
+  });
+  const wetPlan = async (item: string, more: Record<string, unknown> = {}) => (await game.testPlan({ fixture: wet(more), item })).plan;
+  const brew = await wetPlan("brew");
+  const pumpedWater = list<any>(brew.raw).find((r) => r.item === "water");
+  assert.deepEqual(codes(brew), [], `a tile and a pump give water (${JSON.stringify(brew.blockers)})`);
+  assert.ok(pumpedWater?.fluid && pumpedWater.source?.kind === "pump" && pumpedWater.source.pump_entity === "pump", `water is a pumped raw fluid (${JSON.stringify(pumpedWater)})`);
+  assert.equal(list<any>(brew.recipes).find((r) => r.recipe === "brew")?.machine, "wet-mixer", "the machine with a water input is chosen");
+  assert.deepEqual(list<any>(brew.refused).map((r) => [r.recipe, r.code]), [["brew", "UNKNOWN_CAPABILITY"]], "the executor still refuses fluid recipes");
+  assert.match(list<any>(brew.refused)[0]?.text ?? "", /isn't supported yet/, "and says execution isn't supported yet");
+  const dry = await wetPlan("dry-mix");
+  assert.equal(list<any>(dry.recipes)[0]?.machine, "dry-mixer", "an item recipe keeps the category's first machine");
+  assert.deepEqual(list(dry.refused), [], "an item recipe isn't refused");
+  const noTile = await wetPlan("brew", { tiles: [] });
+  assert.deepEqual(codes(noTile), ["NO_SOURCE"], `no water tile: no source, never an import (${JSON.stringify(noTile.blockers)})`);
+  assert.equal(noTile.ask_owner, undefined, "a fluid is never asked of the owner");
+  const wrongPump = await wetPlan("brew", { pumps: [{ name: "lava-pump", fluid: "lava" }] });
+  assert.deepEqual(codes(wrongPump), ["NO_PUMP"], `only a lava pump: no pump for water (${JSON.stringify(wrongPump.blockers)})`);
+  const steamed = await wetPlan("steamed");
+  assert.deepEqual(codes(steamed), [], `steam is made from pumped water (${JSON.stringify(steamed.blockers)})`);
+  assert.deepEqual(list<any>(steamed.recipes).map((r) => r.recipe), ["boil", "steamed"], "a recipe-made fluid expands through its producer");
+  assert.ok(list<any>(steamed.raw).some((r) => r.item === "water" && r.source?.kind === "pump"), "down to the pumped water");
+  const slag = await wetPlan("slag", { tiles: ["lava"] });
+  assert.ok(codes(slag).includes("NO_FLUID_INPUT") && !codes(slag).includes("UNKNOWN_CAPABILITY"), `no mixer takes lava (${JSON.stringify(slag.blockers)})`);
+  const rinse = await wetPlan("rinse");
+  assert.deepEqual(codes(rinse), ["NO_FLUID_INPUT"], `a box filtered to steam doesn't take water (${JSON.stringify(rinse.blockers)})`);
+  const etch = await wetPlan("etch");
+  assert.deepEqual(codes(etch), [], `acid takes its filtered box and water the open one (${JSON.stringify(etch.blockers)})`);
+  assert.equal(list<any>(etch.recipes)[0]?.machine, "duo-mixer");
+  const tar = await wetPlan("tar");
+  assert.deepEqual(codes(tar), [], `crude is mined (${JSON.stringify(tar.blockers)})`);
+  assert.equal(list<any>(tar.raw).find((r) => r.item === "crude")?.source?.kind, "mine", "a fluid resource stays a resource");
+
+  // Real prototypes: a crafting-with-fluid recipe (processing-unit, sulfuric acid) gets a machine with a fluid
+  // input, assembling-machine-2, never -1; the boiler's filtered boxes (plan.proto_boxes) are read by fluid
+  // name (they're LuaFluidPrototypes, not tables): water in, steam out fits it, steam in doesn't.
+  const machineFor = JSON.parse(await lua(`__ai-engineer__ local P for k, v in pairs(package.loaded) do ` +
+    `if k:match("scripts[./]plan$") or k:match("scripts[./]plan%.lua$") then P = v end end ` +
+    `local ctx = P.context(game.forces.player, game.surfaces[1]) local r = prototypes.recipe["processing-unit"] ` +
+    `local m, c = P.recipe_machine(ctx, r) ` +
+    `local boxes = P.proto_boxes(prototypes.entity["boiler"]) ` +
+    `rcon.print(helpers.table_to_json({machine = m and m.proto.name or "none", category = c, ` +
+    `am1 = prototypes.entity["assembling-machine-1"].crafting_categories[c] == true, ` +
+    `boiler_ok = P.boxes_fit(boxes, {inputs = {"water"}, outputs = {"steam"}}), boiler_wrong = P.boxes_fit(boxes, {inputs = {"steam"}, outputs = {}})}))`));
+  console.log("machine for processing-unit:", JSON.stringify(machineFor));
+  assert.equal(machineFor.machine, "assembling-machine-2", "a crafting-with-fluid recipe gets assembling-machine-2, not -1");
+  assert.deepEqual([machineFor.boiler_ok, machineFor.boiler_wrong], [true, false], "filtered boxes match by fluid name");
 
   // Goals from the real game data: electronic circuits plan research, two kinds of assemblers and an output
   // check; asking again gives the same goal; fluids, plates and invented recipes are refused with reasons.

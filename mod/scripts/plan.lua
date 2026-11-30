@@ -122,14 +122,89 @@ local function pick(ctx, machines, speed, bootstrap)
   return now or later, now ~= nil
 end
 
-local function machine_for(ctx, category)
-  if ctx.machines[category] == nil then
+-- The fluids a recipe takes in and gives out (distinct, sorted): {inputs, outputs}, or nil when it has none.
+-- Works on prototypes and on goals' fixture recipes alike (both list `type` per ingredient and product).
+local function recipe_fluids(recipe)
+  local ins, outs, seen = {}, {}, {}
+  for _, i in ipairs(recipe.ingredients or {}) do
+    if i.type == "fluid" and not seen["<" .. i.name] then seen["<" .. i.name] = true; ins[#ins + 1] = i.name end
+  end
+  for _, p in ipairs(recipe.products or {}) do
+    if p.type == "fluid" and not seen[">" .. p.name] then seen[">" .. p.name] = true; outs[#outs + 1] = p.name end
+  end
+  if #ins == 0 and #outs == 0 then return nil end
+  table.sort(ins)
+  table.sort(outs)
+  return {inputs = ins, outputs = outs}
+end
+
+-- Whether fluid boxes `boxes` ({kind = production_type, filter = fluid name or nil}) have one box per fluid of
+-- `fl` (recipe_fluids): an input (or input-output) box for each ingredient, an output box for each product,
+-- a filtered box only for its own fluid. Filtered boxes are given out first, so the greedy match is exact.
+local INPUT_BOXES, OUTPUT_BOXES = {input = true, ["input-output"] = true}, {output = true}
+local function boxes_fit(boxes, fl)
+  local function fits(names, kinds)
+    local used, done = {}, {}
+    for pass = 1, 2 do
+      for _, n in ipairs(names) do
+        if not done[n] then
+          for i, b in ipairs(boxes) do
+            if not used[i] and kinds[b.kind] and ((pass == 1 and b.filter == n) or (pass == 2 and b.filter == nil)) then
+              used[i], done[n] = true, true
+              break
+            end
+          end
+        end
+      end
+    end
+    for _, n in ipairs(names) do if not done[n] then return false end end
+    return true
+  end
+  return fits(fl.inputs, INPUT_BOXES) and fits(fl.outputs, OUTPUT_BOXES)
+end
+
+-- A machine prototype's fluid boxes in boxes_fit's terms. A filter is a LuaFluidPrototype (userdata), not a
+-- table. A fluid energy source's box (what the machine burns) never takes an ingredient: left out when the
+-- list has it (no crafting machine of base or Space Age has one, so that's untested in game).
+local function proto_boxes(p)
+  local ok, list = pcall(function() return p.fluidbox_prototypes end)
+  local got, fe = pcall(function() return p.fluid_energy_source_prototype end)
+  local ebox = got and fe and fe.fluid_box or nil
+  local out = {}
+  for _, b in ipairs(ok and list or {}) do
+    local own = ebox and (b == ebox or (b.index == ebox.index and b.production_type == ebox.production_type and b.volume == ebox.volume))
+    if not own then
+      local f = b.filter
+      out[#out + 1] = {kind = b.production_type, filter = f and (type(f) == "string" and f or f.name) or nil}
+    end
+  end
+  return out
+end
+
+-- Whether entity prototype `p` works on `surface` (its surface_conditions; reach.surface_ok's rule: plan can't
+-- require reach).
+local function works_on(p, surface)
+  local ok, conds = pcall(function() return p.surface_conditions end)
+  for _, c in ipairs(ok and conds or {}) do
+    local got, value = pcall(surface.get_property, c.property)
+    if got and value and ((c.min and value < c.min) or (c.max and value > c.max)) then return false end
+  end
+  return true
+end
+
+-- The machine for `category`; with `recipe` (one with fluids), only machines with a fluid box for each of its
+-- fluids (boxes_fit). With the context's surface, only machines that work there.
+local function machine_for(ctx, category, recipe)
+  local fl = recipe and recipe_fluids(recipe)
+  local key = fl and (category .. "|" .. table.concat(fl.inputs, ",") .. ">" .. table.concat(fl.outputs, ",")) or category
+  if ctx.machines[key] == nil then
     local list = {}
     for _, p in pairs(prototypes.entity) do
       -- `ctx.fuel_ok(p)` (goals' graph sets it: reach.fuel_for on its surface): a burner machine nothing
       -- obtainable fuels is passed over for the next one (Obsidiax's foundry without obsidian cubes).
       if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden
-          and not (ctx.fuel_ok and p.burner_prototype and not ctx.fuel_ok(p)) then
+          and not (ctx.fuel_ok and p.burner_prototype and not ctx.fuel_ok(p))
+          and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not works_on(p, ctx.surface)) then
         list[#list + 1] = p
       end
     end
@@ -156,19 +231,20 @@ local function machine_for(ctx, category)
     end
     local machine, built = pick(ctx, list, crafting_speed, bootstrap)
     if not built then machine, built = pick(ctx, list, crafting_speed) end
-    ctx.machines[category] = machine and {proto = machine, built = built} or false
+    ctx.machines[key] = machine and {proto = machine, built = built} or false
   end
-  return ctx.machines[category] or nil
+  return ctx.machines[key] or nil
 end
 
 -- The machine for a recipe of several categories (Gleba Reborn's `organic`): in the recipe's own order,
 -- the first category whose machine the force can build, else the first with any machine. Returns the
--- machine and that category (nil and the first category when none has one).
+-- machine and that category (nil and the first category when none has one). A recipe with fluids only
+-- gets a machine with fluid boxes for them (machine_for).
 local function recipe_machine(ctx, recipe)
   local list = util.categories(recipe)
   local first, first_category
   for _, c in ipairs(list) do
-    local m = machine_for(ctx, c)
+    local m = machine_for(ctx, c, recipe)
     if m and m.built then return m, c end
     if m and not first then first, first_category = m, c end
   end
@@ -387,12 +463,13 @@ end
 -- For goals.lua, which plans from the same recipes.
 M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
 M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
+M.recipe_fluids, M.boxes_fit, M.proto_boxes = recipe_fluids, boxes_fit, proto_boxes
 -- `M.fuel_ok_for(force, surface)`: set by reach.lua when it loads (it requires plan, so plan can't require it):
 -- a check that something obtainable on the surface fuels a burner machine.
--- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, for every caller
--- (goals, cells, the plan tool, tools' messages) alike.
+-- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, and machines whose
+-- surface conditions it doesn't meet, for every caller (goals, cells, the plan tool, tools' messages) alike.
 function M.context(force, surface)
-  local ctx = {force = force, index = product_index(), machines = {}}
+  local ctx = {force = force, index = product_index(), machines = {}, surface = surface}
   if surface and M.fuel_ok_for then ctx.fuel_ok = M.fuel_ok_for(force, surface) end
   return ctx
 end

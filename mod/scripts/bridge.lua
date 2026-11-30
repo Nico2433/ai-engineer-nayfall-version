@@ -415,7 +415,10 @@ ops.test_plan = function(req)
   test_world("test_plan")
   local supplied = {}
   for _, item in ipairs(req.supplied or {}) do supplied[item] = true end
-  return {plan = goals.resolve(goals.fixture_graph(req.fixture or {}), req.item, req.rate or 60, {recipe = req.recipe, supplied = supplied})}
+  local p = goals.resolve(goals.fixture_graph(req.fixture or {}), req.item, req.rate or 60, {recipe = req.recipe, supplied = supplied})
+  -- (What the executor would refuse: fluid recipes are planned but not built yet.)
+  p.refused = goals.refusals(p)
+  return {plan = p}
 end
 
 -- Test-only stand-in for the owner's keep-busy checkbox (see test_spawn).

@@ -307,12 +307,40 @@ end
 
 makeable = function(ctx, item, depth) return ask(ctx, item, item, depth, answer_item) end
 
+-- The tile/pump branch shared by fluid_makeable and goals (M.pumps_for): whether a tile giving `fluid` is
+-- within REACH of home, the offshore pumps ({item, entity, fluid}, by item name) whose filter allows it and
+-- that work here, and the pump items filtered to another fluid.
+local function tile_near(ctx, fluid)
+  local tiles = T.fluid_tiles[fluid]
+  return tiles ~= nil and sources.tiles_present(ctx.surface, "tile-fluid:" .. fluid, tiles, ctx.center)
+end
+local function pump_list(ctx, fluid)
+  local list, other = {}, {}
+  for _, m in ipairs(T.pumps) do
+    if m.fluid and m.fluid ~= fluid then other[#other + 1] = m.item
+    elseif works(ctx, "e:", prototypes.entity[m.entity]) then list[#list + 1] = m end
+  end
+  return list, other
+end
+
+-- Offshore pumps for `fluid`: {near (a tile of it within REACH of home), candidates = {{fluid, pump_item,
+-- pump_entity, unlocked}} (pumps that take it and work here, by item name; `unlocked`: the force has a recipe
+-- for the pump), other = {pump items filtered to another fluid}}. Goals plan a pumped fluid as a raw source.
+function M.pumps_for(ctx, fluid)
+  tables()
+  local list, other = pump_list(ctx, fluid)
+  local out = {near = tile_near(ctx, fluid), candidates = {}, other = other}
+  for _, m in ipairs(list) do
+    out.candidates[#out.candidates + 1] = {fluid = fluid, pump_item = m.item, pump_entity = m.entity, unlocked = obtainable(ctx, m.item)}
+  end
+  return out
+end
+
 -- A fluid from a tile near home and a makeable offshore pump, or from a recipe (ctx.fluids only).
 local function answer_fluid(ctx, fluid, depth)
   local taint
-  local tiles = T.fluid_tiles[fluid]
-  if tiles and sources.tiles_present(ctx.surface, "tile-fluid:" .. fluid, tiles, ctx.center) then
-    local ok, t = any_made(ctx, T.pumps, nil, depth, function(m) return not m.fluid or m.fluid == fluid end)
+  if tile_near(ctx, fluid) then
+    local ok, t = any_made(ctx, (pump_list(ctx, fluid)), nil, depth)
     if ok then return true end
     taint = t
   end
