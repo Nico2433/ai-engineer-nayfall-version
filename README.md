@@ -35,6 +35,8 @@ If you turn on cheats, the engineer can run Lua commands in your game. These run
 5. In Factorio, **host a multiplayer game**. It can be private, with just you. Single-player games don't open RCON, which the app needs.
 6. The app shows a code. Type `/ai-pair <code>` in the game chat. Your engineer appears next to you.
 
+**Friends joining your game** need exactly the same mod, byte for byte, or Factorio refuses with "mod contents differ despite matching versions". If you installed from the mod portal, they should too. If you built the mod from this repo, `bun run mod:install` installs `dist/ai-engineer_<version>.zip` and removes any other copy; send that same zip to every player (they put it in their mods folder in place of any other `ai-engineer` folder or zip). Bump the version in `mod/info.json` and `package.json` whenever you share a new build.
+
 ### Option A: a free local model (Ollama)
 
 The engineer can use a free model running on your own computer, with no account and no costs. Local models play worse than Claude: expect more mistakes and forgotten tasks. A graphics card (GPU) makes them much faster; without one, every action is slow.

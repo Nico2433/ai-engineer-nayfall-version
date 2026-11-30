@@ -1,4 +1,16 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.0
+Date: 30. 11. 2026
+  Features:
+    - The engineer reads a profile of the planet it is on and adapts its plans to it.
+    - Tips explain what the engineer can do and how to ask for it.
+    - Compatibility packs for modded planets (Obsidiax, Lignumis).
+    - The engineer can set up farming and handle fluids.
+    - Keep-busy mode works on any planet.
+    - The engineer can lay out belt lines.
+  Info:
+    - Every player in a multiplayer game must use the identical mod zip.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.4
 Date: 30. 10. 2026
   Graphics:
