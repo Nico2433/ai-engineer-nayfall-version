@@ -10,6 +10,7 @@ local sources = require("scripts.sources")
 local goals = require("scripts.goals") -- (for the world's fuel; goals doesn't require jobs)
 local reach = require("scripts.reach")
 local site = require("scripts.site")
+local compat = require("scripts.compat.loader")
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -1005,6 +1006,8 @@ kinds.place = {
       rec.built = rec.built or {}
       rec.built[placed.unit_number] = placed
     end
+    -- What a mod does for a player's build but not a script's (Obsidiax's lava heating): before the heat note.
+    compat.built(placed)
     local note = job.note
     local recipe_set = job.recipe ~= nil
     if job.recipe and not pcall(placed.set_recipe, job.recipe) then
@@ -1044,12 +1047,13 @@ kinds.pickup = {
       return entity.type ~= "resource" and entity.type ~= "corpse" and entity.minable
     end)
     if not target then util.fail("Nothing to pick up at " .. serpent.line({args.x, args.y})) end
-    return {target = target, name = target.name, describe = "picking up " .. target.name}
+    return {target = target, name = target.name, unit = target.unit_number, describe = "picking up " .. target.name}
   end,
   tick = function(rec, job)
     local e = rec.entity
     if not job.target.valid then
       engineer.halt(rec)
+      compat.removed(job.unit) -- (a mod's helper entities for it, like Obsidiax's heater)
       return {picked_up = job.name}
     end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end

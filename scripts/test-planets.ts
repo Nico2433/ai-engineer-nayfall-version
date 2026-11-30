@@ -180,7 +180,8 @@ const TIPS: Record<PlanetName, string[]> = {
   gleba: ["gleba-briefing", "agriculture", "spoilables", "spoilables-result", "spoilables-research"],
   "gleba-reborn": ["gleba-briefing", "agriculture", "spoilables", "spoilables-result", "spoilables-research"],
   lignumis: ["lignumis-briefing", "lignumis-burner-agriculture", "lignumis-noise", "lignumis-steam", "lignumis-escaping"],
-  obsidiax: [],
+  // Obsidiax ships none: its compat pack's (mod/scripts/compat/obsidiax.lua).
+  obsidiax: ["ai-engineer-obsidiax-planting", "ai-engineer-obsidiax-seeds", "ai-engineer-obsidiax-bacteria", "ai-engineer-obsidiax-cubes", "ai-engineer-obsidiax-cold"],
   fulgora: ["fulgora-briefing", "lightning-mechanics"],
   "fulgora-ext": ["fulgora-briefing", "lightning-mechanics"],
 };
@@ -200,6 +201,12 @@ async function checkTips(name: PlanetName, game: Game, surface: string) {
       assert.ok(t.title.length + t.text.length <= TIP_MAX, `${t.id} within ${TIP_MAX}`);
     }
     assert.ok(fit.reduce((n, t) => n + t.title.length + t.text.length, 0) <= TIPS_MAX, `all within ${TIPS_MAX}`);
+    if (name === "obsidiax") {
+      assert.equal(fit.length, ids.length, "every Obsidiax compat tip fits the caps");
+      const all = fit.map((t) => `${t.title}: ${t.text}`).join(" ");
+      for (const fact of ["rock plants", "1000 lava", "obsidiax-ice-foundry", "turn into stone 5 minutes", "fuel of the obsidiax-foundry, the obsidiax-ice-foundry", "obsidiax-lab", "within 4 tiles of lava"])
+        assert.ok(all.includes(fact), `the Obsidiax tips say "${fact}"`);
+    }
     // English: the server's language (a headless one has no other).
     if (fit.length) assert.match(fit.map((t) => t.text).join(" "), /\b(the|and|to)\b/, "English text");
     return `${ids.length} tips${fit.length < ids.length ? `, ${fit.length} after caps` : ""}`;
@@ -1169,6 +1176,122 @@ async function checkObsidiaxSite(world: Awaited<ReturnType<typeof startPlanet>>)
   return `site: ${out.join("; ")}`;
 }
 
+// The compat packs loaded (mod/scripts/compat/loader.lua): Obsidiax's only with Obsidiax, none elsewhere (Lignumis
+// is an optional dependency without a pack).
+async function checkCompat(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const loaded = await world.lua(`__ai-engineer__ local C for k, v in pairs(package.loaded) do if k:find("scripts.compat.loader") then C = v end end ` +
+    `rcon.print(table.concat(C.loaded(), ","))`);
+  assert.equal(loaded, name === "obsidiax" ? "obsidiax" : "", `${name}: compat packs loaded`);
+  return `compat packs: ${loaded || "none"}`;
+}
+
+// Obsidiax (its compat pack): a foundry our engineer places within 4 tiles of lava gets Obsidiax's hidden heater
+// (as a player's build would) and doesn't freeze; one it places far from lava gets none and freezes; picking up
+// the warm one takes its heater away.
+async function checkLavaHeat(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const tool = async (n: string, args: Record<string, unknown> = {}) => (await world.game.tool(n, args)) as any;
+  const text = (r: any) => (r.ok ? JSON.stringify(r.result) : String(r.error));
+  const F = "obsidiax-foundry";
+  const H = "obsidiax-heat-pipe";
+  const ai = `__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface ` +
+    `local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end ` +
+    `local function lava4(p) local px, py = math.floor(p.x), math.floor(p.y) for dx = -4, 4 do for dy = -4, 4 do ` +
+    `if s.get_tile(px + dx, py + dy).name == "lava" then return true end end end return false end ` +
+    `local function heat(p, r) return #s.find_entities_filtered{type = {"heat-pipe", "heat-interface", "reactor"}, position = p, radius = r} end `;
+  const at = (p: { x: number; y: number }) => `{${p.x}, ${p.y}}`;
+  const state = async (p: { x: number; y: number }) => JSON.parse(await world.lua(ai +
+    `local f = s.find_entities_filtered{name = "${F}", position = ${at(p)}, radius = 1}[1] ` +
+    `rcon.print(helpers.table_to_json({placed = f ~= nil, frozen = f and f.frozen or false, ` +
+    `heaters = #s.find_entities_filtered{name = "${H}", position = ${at(p)}, radius = 1}, ` +
+    `ours = f and storage.compat_obsidiax and storage.compat_obsidiax.entries[f.unit_number] ~= nil or false}))`));
+  // Has the engineer place a foundry at p (walking there from beside it) and waits for it to stand.
+  const place = async (p: { x: number; y: number }) => {
+    await tool("stop");
+    await world.lua(ai + `e.insert{name = "${F}", count = 1} ` +
+      `e.teleport(s.find_non_colliding_position("character", {${p.x}, ${p.y} + 5}, 10, 0.5)) rcon.print(1)`);
+    const r = await tool("place", { item: F, x: p.x, y: p.y });
+    assert.ok(r.ok, `placing a foundry at ${JSON.stringify(p)} starts (${text(r)})`);
+    for (let i = 0; i < 80; i++) {
+      if ((await state(p)).placed) return;
+      await Bun.sleep(250);
+    }
+    throw new Error(`The engineer didn't place the foundry at ${JSON.stringify(p)}`);
+  };
+  const spots = JSON.parse(await world.lua(ai +
+    `local near, far local why = {lava = 0, spot = 0, lava4 = 0, heat = 0, build = 0} ` +
+    `local function ok(q, w) if not q then why.spot = why.spot + 1 return false end ` +
+    `if lava4(q) ~= w then why.lava4 = why.lava4 + 1 return false end ` +
+    `if heat(q, 12) > 0 then why.heat = why.heat + 1 return false end ` +
+    `if not U.can_build(s, e.force, "${F}", q, 0) then why.build = why.build + 1 return false end return true end ` +
+    // Lava shore tiles (a neighbor that isn't lava), nearest first; a spot for the foundry by one.
+    `local shore = {} for _, t in ipairs(s.find_tiles_filtered{name = "lava", position = e.position, radius = 150}) do local x, y = t.position.x, t.position.y ` +
+    `for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do if s.get_tile(x + d[1], y + d[2]).name ~= "lava" then shore[#shore + 1] = {x = x + 0.5, y = y + 0.5, d = (x - e.position.x) ^ 2 + (y - e.position.y) ^ 2} break end end end ` +
+    `table.sort(shore, function(a, b) return a.d < b.d end) ` +
+    `for i = 1, math.min(#shore, 300) do local t = shore[i] why.lava = why.lava + 1 ` +
+    `local q = s.find_non_colliding_position("${F}", t, 6, 1) ` +
+    `if ok(q, true) then near = q break end end ` +
+    `for r = 16, 160, 16 do for _, d in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}}) do ` +
+    `local q = s.find_non_colliding_position("${F}", {e.position.x + r * d[1], e.position.y + r * d[2]}, 6, 1) ` +
+    `if not far and ok(q, false) then far = q end end end ` +
+    `rcon.print(helpers.table_to_json({near = near or false, far = far or false, why = why}))`));
+  assert.ok(spots.near && spots.far, `foundry spots by lava and away from it (${JSON.stringify(spots)})`);
+  // Far first: how long it takes to freeze is how long the near one must stay warm.
+  await place(spots.far);
+  const start = Date.now();
+  let far = await state(spots.far);
+  while (!far.frozen && Date.now() - start < 30000) {
+    await Bun.sleep(250);
+    far = await state(spots.far);
+  }
+  const took = Date.now() - start;
+  assert.ok(far.frozen && far.heaters === 0 && !far.ours, `a foundry far from lava gets no heater and freezes (${JSON.stringify(far)})`);
+  await place(spots.near);
+  await Bun.sleep(Math.max(took, 3000) + 2000);
+  const near = await state(spots.near);
+  assert.ok(near.placed && !near.frozen && near.heaters === 1 && near.ours,
+    `a foundry within 4 tiles of lava gets Obsidiax's heater and stays warm (${JSON.stringify(near)} at ${JSON.stringify(spots.near)})`);
+  // Observe doesn't list the hidden heater as a building.
+  const seen = await tool("observe", { radius: 12 });
+  assert.ok(seen.ok && !JSON.stringify(seen.result).includes(H), `observe leaves out ${H} (${text(seen)})`);
+  // Gone without an event (destroyed by script): the heater left behind goes to the building rebuilt there.
+  // Died (on_entity_died): its heater goes at once, and the rebuilt one gets a new one. Each checked after a
+  // full round of the pack's tick (one entry a tick).
+  const kill = async (how: string) => JSON.parse(await world.lua(ai +
+    `local f = s.find_entities_filtered{name = "${F}", position = ${at(spots.near)}, radius = 1}[1] f.${how}() ` +
+    `rcon.print(helpers.table_to_json({heaters = #s.find_entities_filtered{name = "${H}", position = ${at(spots.near)}, radius = 1}}))`));
+  const rounds = async () => {
+    const n = Number(await world.lua(ai + `rcon.print(storage.compat_obsidiax and #storage.compat_obsidiax.keys or 0)`));
+    await Bun.sleep(Math.max(2000, ((n + 1) / 60) * 1000 * 2));
+  };
+  const destroyed = await kill("destroy");
+  assert.equal(destroyed.heaters, 1, "a foundry destroyed by script leaves its heater until something happens");
+  await place(spots.near);
+  await rounds();
+  const rebuilt = await state(spots.near);
+  assert.ok(rebuilt.placed && !rebuilt.frozen && rebuilt.heaters === 1 && rebuilt.ours,
+    `a foundry rebuilt where one was destroyed by script is heated (${JSON.stringify(rebuilt)})`);
+  const died = await kill("die");
+  assert.equal(died.heaters, 0, "a foundry that dies takes its heater with it (on_entity_died)");
+  await place(spots.near);
+  await rounds();
+  const again = await state(spots.near);
+  assert.ok(again.placed && !again.frozen && again.heaters === 1 && again.ours,
+    `a foundry rebuilt where one died is heated (${JSON.stringify(again)})`);
+  await tool("stop");
+  const up = await tool("pick_up", { x: spots.near.x, y: spots.near.y });
+  assert.ok(up.ok, `picking the warm foundry up starts (${text(up)})`);
+  let gone = near;
+  for (let i = 0; i < 80 && gone.placed; i++) {
+    await Bun.sleep(250);
+    gone = await state(spots.near);
+  }
+  assert.ok(!gone.placed && gone.heaters === 0, `its heater goes with it (${JSON.stringify(gone)})`);
+  await tool("stop");
+  return `lava heat: far foundry at (${spots.far.x},${spots.far.y}) froze in ${(took / 1000).toFixed(1)} s with no heater; ` +
+    `near one at (${spots.near.x},${spots.near.y}) warm with its heater, still after being destroyed or dying and rebuilt; ` +
+    `not in observe; heater removed on pickup`;
+}
+
 // Gleba (Nauvis has no tower without Space Age): a vanilla agricultural tower by home (placed by script): the planners' spot checks keep production
 // buildings and storage chests out of its planting area (stash's chest spot, the hand furnace's spot, util.can_build).
 async function checkTowerPlanners(world: Awaited<ReturnType<typeof startPlanet>>) {
@@ -1229,6 +1352,7 @@ for (const name of names) {
     }
     console.log(`  ${await checkKit(name, world)}`);
     const tipped = await checkTips(name, world.game, world.surface);
+    console.log(`  ${await checkCompat(name, world)}`);
     if (name === "nauvis") await checkPlaceholders(world.lua);
     if (name === "gleba-reborn") console.log(`  ${await checkCategories(world)}`);
     console.log(`  ${await checkMakeable(name, world)}`);
@@ -1252,6 +1376,7 @@ for (const name of names) {
     console.log(`  ${await checkPlanting(name, world, plantingBefore)}`);
     if (name === "obsidiax" || name === "nauvis") console.log(`  ${await checkColdBrief(name, w.brief)}`);
     if (name === "obsidiax") console.log(`  ${await checkObsidiaxSite(world)}`);
+    if (name === "obsidiax") console.log(`  ${await checkLavaHeat(world)}`);
     if (name === "gleba") console.log(`  ${await checkTowerPlanners(world)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);

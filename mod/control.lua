@@ -10,6 +10,7 @@ local corpse = require("scripts.corpse")
 local tasks = require("scripts.tasks")
 local tools = require("scripts.tools")
 local world = require("scripts.world")
+local compat = require("scripts.compat.loader")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -110,6 +111,7 @@ script.on_event(defines.events.on_tick, function(event)
   jobs.tick(event)
   gui.tick()
   director.tick(event)
+  compat.tick()
 end)
 script.on_event(defines.events.on_pre_player_left_game, function(event)
   director.player_left(game.get_player(event.player_index))
@@ -200,6 +202,7 @@ for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
   if event.force and event.force.name == "enemy" then autopilot.attacked(entity) end
+  compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   if entity.type ~= "character" then return end
   for owner, rec in pairs(storage.engineers) do
     if rec.entity == entity then
@@ -212,6 +215,11 @@ script.on_event(defines.events.on_entity_died, function(event)
     end
   end
 end, died_filters)
+-- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
+-- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
+script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
+  compat.removed(event.entity.unit_number)
+end)
 script.on_event(defines.events.on_post_entity_died, corpse.post_died, {{filter = "type", type = "character"}})
 
 -- Milestones and setbacks for the engineer to keep its owner's spirits up about: research finished (told on

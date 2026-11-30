@@ -96,10 +96,12 @@ function M.join(parts)
 end
 
 -- The tips' texts for rcon.print (translated only when printed directly): title \x1f body, tips separated by \x1e.
-function M.localised(ids)
+-- `own`: id -> {title, text} in plain text (compat packs' tips), used instead of the game's for those ids.
+function M.localised(ids, own)
   local parts = {}
   for i, name in ipairs(ids) do
-    local title, body = M.text(name)
+    local title, body
+    if own and own[name] then title, body = own[name].title, own[name].text else title, body = M.text(name) end
     if i > 1 then parts[#parts + 1] = "\x1e" end
     parts[#parts + 1] = {"", title, "\x1f", body}
   end

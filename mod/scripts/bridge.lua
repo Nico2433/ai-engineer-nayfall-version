@@ -12,6 +12,7 @@ local gui = require("scripts.gui")
 local autopilot = require("scripts.autopilot")
 local goals = require("scripts.goals")
 local tips = require("scripts.tips")
+local compat = require("scripts.compat.loader")
 local M = {}
 
 -- The AI is (about to be) in a turn: keep-busy's build order holds off meanwhile (see autopilot.lua).
@@ -387,8 +388,15 @@ ops.tips = function(req)
   local ids = tips.for_surface(surface)
   local indent = {}
   for i, id in ipairs(ids) do indent[i] = tips.get(id).indent or 0 end
+  -- A compat pack's own tips for a planet whose mod ships none (plain English), after the game's.
+  local own = {}
+  for _, tip in ipairs(compat.tips(surface)) do
+    ids[#ids + 1] = tip.id
+    indent[#ids] = 0
+    own[tip.id] = tip
+  end
   if #ids == 0 then return {surface = surface.name} end
-  return {surface = surface.name, ids = ids, indent = indent, localised = tips.localised(ids)}
+  return {surface = surface.name, ids = ids, indent = indent, localised = tips.localised(ids, own)}
 end
 
 -- Test-only stand-in for the owner typing /ai (see test_spawn).

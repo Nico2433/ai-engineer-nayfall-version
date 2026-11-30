@@ -49,7 +49,7 @@ Title key `tips-and-tricks-item-name.<id>`, body `tips-and-tricks-item-descripti
 | Nauvis | none planet-specific; shared base tips (`entity-transfers`, `burner-inserter-refueling`, `electric-network`, ...) | `base/prototypes/tips-and-tricks.lua` |
 | Gleba | `gleba-briefing`, `agriculture`, `spoilables`, `spoilables-result`, `spoilables-research` | `space-age/prototypes/tips-and-tricks.lua` |
 | Lignumis | `lignumis-briefing`, `lignumis-burner-agriculture`, `lignumis-noise`, `lignumis-steam`, `lignumis-escaping` | Lignumis `prototypes/tips-and-tricks.lua` |
-| Obsidiax | none | |
+| Obsidiax | none of its own; our compat pack adds five (`ai-engineer-obsidiax-*`) | `mod/scripts/compat/obsidiax.lua` |
 | Fulgora | `fulgora-briefing`, `lightning-mechanics` | `space-age/prototypes/tips-and-tricks.lua:12–50` |
 
 ## 3. Any Planet Start

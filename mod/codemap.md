@@ -6,8 +6,8 @@ Implements the Factorio side of AI Engineer: a second character, associated with
 
 ## Entry points and manifest
 
-- `info.json`: identifier `ai-engineer`, title `AI Engineer`, author `Xvv`, version `0.1.4`, `factorio_version: "2.1"`, and dependency `base >= 2.0.0`. These two version requirements are separate manifest fields.
-- `control.lua`: runtime entry point; imports `util`, `engineer`, `jobs`, `gui`, `bridge`, `autopilot`, and `director` from `scripts/`. Registers commands and events and delegates their logic to those modules.
+- `info.json`: identifier `ai-engineer`, title `AI Engineer`, author `Xvv`, version `0.1.4`, `factorio_version: "2.1"`, and dependencies `base >= 2.0.0` plus the optional `? obsidiax` and `? lignumis` (mods with compat support: they load before ours when present and change nothing when absent). These version requirements are separate manifest fields.
+- `control.lua`: runtime entry point; imports `util`, `engineer`, `jobs`, `gui`, `bridge`, `autopilot`, `director` and the compat loader (`scripts/compat/loader.lua`, ticked from `on_tick`) from `scripts/`. Registers commands and events and delegates their logic to those modules.
 - `settings.lua`: declares this directory's only Factorio setting.
 - `thumbnail.png`: mod image.
 - `locale/en/locale.cfg`: available localized text, currently only in English.

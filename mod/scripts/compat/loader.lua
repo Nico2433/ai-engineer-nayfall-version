@@ -1,0 +1,55 @@
+-- Compat packs (docs/decisions.md, "General logic first; planet-specific knowledge in optional compat packs"):
+-- what a supported mod needs that can't be read from prototypes or the map, one file per mod in this folder.
+-- A pack is required only when its mod is active. script.active_mods is the same on every peer (a save only
+-- loads with the same mods), so the same packs load everywhere. Packs register no events: control.lua and
+-- jobs.lua call the hooks below, which do nothing when no pack is loaded.
+--
+-- A pack is a table with `name` (the mod's) and any of:
+--   tips(surface) -> {{id, title, text}}: plain English tips for that surface's planet (its mod ships none)
+--   built(entity): our engineer just placed `entity` (a script build, which some mods ignore)
+--   removed(unit_number): our engineer just picked up the building with that unit number
+--   tick(): every tick
+local M = {}
+
+local packs = {}
+if script.active_mods["obsidiax"] then packs[#packs + 1] = require("scripts.compat.obsidiax") end
+
+-- The names of the loaded packs, sorted.
+function M.loaded()
+  local names = {}
+  for _, pack in ipairs(packs) do names[#names + 1] = pack.name end
+  table.sort(names)
+  return names
+end
+
+-- The packs' tips for the surface's planet: {{id, title, text}}, in pack order.
+function M.tips(surface)
+  local out = {}
+  for _, pack in ipairs(packs) do
+    if pack.tips then
+      for _, tip in ipairs(pack.tips(surface) or {}) do out[#out + 1] = tip end
+    end
+  end
+  return out
+end
+
+function M.built(entity)
+  for _, pack in ipairs(packs) do
+    if pack.built and entity.valid then pack.built(entity) end
+  end
+end
+
+function M.removed(unit_number)
+  if not unit_number then return end
+  for _, pack in ipairs(packs) do
+    if pack.removed then pack.removed(unit_number) end
+  end
+end
+
+function M.tick()
+  for _, pack in ipairs(packs) do
+    if pack.tick then pack.tick() end
+  end
+end
+
+return M

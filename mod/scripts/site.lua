@@ -274,13 +274,16 @@ function M.warm(surface, name, p, dir)
   return #sources_over(surface, M.footprint(proto, p, dir)) > 0
 end
 
--- The nearest hot heat source within `radius` of p, or nil.
+-- The nearest hot heat source within `radius` of p, or nil. Not hidden ones (a mod's helpers, like Obsidiax's
+-- heaters under buildings by lava): heat can't be piped on from them, and their names mean nothing to the AI.
 function M.nearest_heat(surface, p, radius)
   local best, bd
   local area = {left_top = {x = p.x - radius, y = p.y - radius}, right_bottom = {x = p.x + radius, y = p.y + radius}}
   for _, s in ipairs(sources_over(surface, area)) do
     local d = util.distance(s.entity.position, p)
-    if not bd or d < bd or (d == bd and s.entity.position.x < best.position.x) then best, bd = s.entity, d end
+    if not s.entity.prototype.hidden and (not bd or d < bd or (d == bd and s.entity.position.x < best.position.x)) then
+      best, bd = s.entity, d
+    end
   end
   return best
 end

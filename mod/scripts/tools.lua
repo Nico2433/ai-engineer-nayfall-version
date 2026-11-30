@@ -163,7 +163,8 @@ tools.observe = function(rec, args)
         neutral[#neutral + 1] = {name = entity.name, position = util.pos(entity.position), contents = util.contents(inv),
           hint = "take items from it", d = util.distance(e.position, entity.position)}
       end
-    elseif entity.force == e.force and t ~= "character" and t ~= "character-corpse" then
+    elseif entity.force == e.force and t ~= "character" and t ~= "character-corpse" and not entity.prototype.hidden then
+      -- (Hidden ones are a mod's helpers, not buildings: Obsidiax's heaters under buildings by lava.)
       local d = machine_details(entity)
       if d.recipe or d.fuel or d.output or d.contents or d.science or (d.status and d.status ~= "working") then
         d.distance = util.distance(e.position, entity.position)
