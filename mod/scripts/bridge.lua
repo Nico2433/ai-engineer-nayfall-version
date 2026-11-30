@@ -49,17 +49,7 @@ local function stops_following(lower)
 end
 
 -- The nearest engineer on the player's surface that the map settings let this player talk to.
-local function open_engineer(player)
-  local best, best_d
-  for owner, rec in pairs(storage.engineers) do
-    if owner ~= player.index and util.may_talk(owner, player) and rec.entity and rec.entity.valid
-      and rec.entity.surface == player.surface then
-      local d = util.distance(rec.entity.position, player.position)
-      if not best_d or d < best_d then best, best_d = owner, d end
-    end
-  end
-  return best
-end
+local open_engineer = engineer.talk_target
 
 local function engineer_name(owner)
   return (storage.engineers[owner] or {}).name or "Engineer"
@@ -88,11 +78,6 @@ function M.toggle_window(player)
   if owner then gui.toggle(player, owner) else player.print(M.not_paired(player)) end
 end
 
--- Who spoke to an engineer last (storage.last_speaker[owner] = {index, tick}) when it was another
--- player: the engineer's replies for a while after go into that player's guest window too. The owner
--- speaking clears it, so replies to the owner never go there.
-local GUEST_REPLY_TICKS = 60 * 60 * 5
-
 -- `/ai help` (also the window's ? button): every command, and what the map settings allow right now.
 function M.help(player)
   local s = settings.global
@@ -101,7 +86,7 @@ function M.help(player)
     s["ai-engineer-respect-pollution"].value and {"ai-engineer.on"} or {"ai-engineer.off"}}
   -- In the chat window when it's open (it stays readable there), else in the game's chat.
   if engineer.get(player.index) or M.owns_app(player.index) then gui.log(player, "AI Engineer", help)
-  else player.print(help) end
+  elseif not gui.show_here(player, "AI Engineer", help) then player.print(help) end
 end
 
 -- Called from /ai and the chat panel; returns an error message for the player, or nil.
@@ -117,7 +102,8 @@ function M.player_says(player, text)
     local center = rec and rec.entity == at and autopilot.search_center(rec) or at.position
     local p, status = world.get(player.force, at.surface, center, player.index)
     local summary = world.brief(p) .. "\n" .. status
-    if rec or M.owns_app(player.index) then gui.log(player, "AI Engineer", summary) else player.print(summary) end
+    if rec or M.owns_app(player.index) then gui.log(player, "AI Engineer", summary)
+    elseif not gui.show_here(player, "AI Engineer", summary) then player.print(summary) end
     return nil
   end
   if #text > MAX_MESSAGE then return "That message is too long (" .. MAX_MESSAGE .. " characters max)." end
@@ -127,19 +113,14 @@ function M.player_says(player, text)
     local owner = open_engineer(player)
     if not owner then return M.not_paired(player) end
     local name = engineer_name(owner)
-    local owner_player = owner > 0 and game.get_player(owner) or nil
-    if owner_player then gui.log(owner_player, player.name, text) end
-    -- Their own line in their guest window (its replies follow, see ops.say); in game chat when it's closed.
+    -- A line of the engineer's shared chat, by name, in the windows of everyone allowed to use it (its
+    -- replies too, see ops.say); in game chat when this player's window is closed.
     gui.retarget(player, owner)
-    gui.guest_log(player, "You", text)
+    gui.said(owner, player, text)
     if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", "Got it: " .. text}) end
-    storage.last_speaker = storage.last_speaker or {}
-    storage.last_speaker[owner] = {index = player.index, tick = game.tick}
     util.emit(owner, "message", {text = text, from = player.name})
     return nil
   end
-  -- The owner speaks: replies are theirs again.
-  if storage.last_speaker then storage.last_speaker[player.index] = nil end
   local lower = text:lower()
   if lower == "autopilot" or lower == "busy" or lower == "keep busy" then
     M.set_keep_busy(player, not M.keep_busy(player.index))
@@ -207,10 +188,16 @@ function M.tasks_view(owner)
   return {now = now and now.doing or (rec and rec.crafting and "crafting") or nil, paused = q.paused, tasks = q.tasks, goals = gs}
 end
 
--- Redraws the owner's tasks view, if it's showing.
+-- Redraws the tasks view of `owner`'s engineer wherever it's showing: the owner's window, and read-only in
+-- the windows of guests the map settings let use it (gui.viewers).
 function M.refresh_tasks(owner)
-  local player = owner > 0 and game.get_player(owner) or nil
-  if player and player.connected and gui.showing_tasks(player) then gui.show_tasks(player, M.tasks_view(owner)) end
+  local view
+  for _, v in ipairs(gui.viewers(owner)) do
+    if v.player.connected and gui.showing_tasks(v.player) then
+      view = view or M.tasks_view(owner)
+      gui.show_tasks(v.player, view, v.player.index ~= owner)
+    end
+  end
 end
 tasks.on_changed = M.refresh_tasks
 
@@ -345,12 +332,6 @@ ops.say = function(req)
     local line = {"", "[color=" .. color .. "]" .. name .. ":[/color] ", text}
     for _, p in pairs(game.connected_players) do
       if util.may_talk(owner, p) then p.print(line) end
-    end
-    -- A reply after another player spoke to the engineer goes into that player's guest window too.
-    local last = (storage.last_speaker or {})[owner]
-    local guest = last and game.tick - last.tick <= GUEST_REPLY_TICKS and game.get_player(last.index) or nil
-    if guest and guest.connected and util.may_talk(owner, guest) and not engineer.get(guest.index) then
-      gui.guest_log(guest, name, text)
     end
   end
   return {}

@@ -14,6 +14,20 @@ function M.get(owner)
   return nil
 end
 
+-- The nearest engineer on the player's surface, not their own, that the map settings let them talk to
+-- (its owner's index), or nil. storage.engineers is iterated the same on every peer.
+function M.talk_target(player)
+  local best, best_d
+  for owner, rec in pairs(storage.engineers) do
+    if owner ~= player.index and util.may_talk(owner, player) and rec.entity and rec.entity.valid
+      and rec.entity.surface == player.surface then
+      local d = util.distance(rec.entity.position, player.position)
+      if not best_d or d < best_d then best, best_d = owner, d end
+    end
+  end
+  return best
+end
+
 function M.require(owner)
   local rec = M.get(owner)
   if not rec then util.fail("Your engineer isn't in the world right now (it respawns when you're online)") end

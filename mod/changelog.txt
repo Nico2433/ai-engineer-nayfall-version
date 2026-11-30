@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.2
+Date: 30. 11. 2026
+  Changes:
+    - An engineer several players may use has one shared chat: everyone allowed sees the same conversation with each speaker's name, and the engineer's replies; only its owner starts a new chat.
+    - The guest's chat window shows the tasks panel (now, queue, goals) read-only.
+  Bugfixes:
+    - help and world from a guest show in their chat window.
+    - /ai-cam and /ai-timelapse follow the engineer a guest may talk to instead of saying they have none.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.1
 Date: 30. 11. 2026
   Bugfixes:

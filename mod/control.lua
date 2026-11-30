@@ -144,8 +144,9 @@ script.on_event(defines.events.on_gui_click, function(event)
   elseif element.name == "aie_log_lines" then
     gui.toggle_log_lines(player)
   elseif element.name == "aie_view" then
-    if gui.toggle_view(player) == "tasks" then bridge.refresh_tasks(player.index) end
-  elseif element.tags and (element.tags.aie_task or element.tags.aie_queue or element.tags.aie_goal) then
+    if gui.toggle_view(player) == "tasks" then bridge.refresh_tasks(gui.shown_owner(player)) end
+  elseif element.tags and (element.tags.aie_task or element.tags.aie_queue or element.tags.aie_goal)
+    and not gui.guest_open(player) then
     -- The tasks view's buttons: the owner's own queue and goals only (the window is the owner's).
     local tags = element.tags
     local ok, err = pcall(function()
@@ -276,7 +277,11 @@ end)
 -- A dead engineer comes back at the starting area once its owner is online. The tasks view is redrawn
 -- too (the current job and goals change without the queue changing).
 script.on_nth_tick(120, function()
-  for _, player in pairs(game.connected_players) do bridge.refresh_tasks(player.index) end
+  -- (Each engineer's view, for its owner and its guests, even with the owner offline.)
+  for _, player in pairs(game.connected_players) do
+    if not storage.engineers[player.index] then bridge.refresh_tasks(player.index) end
+  end
+  for owner in pairs(storage.engineers) do bridge.refresh_tasks(owner) end
   for owner, rec in pairs(storage.engineers) do
     if not (rec.entity and rec.entity.valid) then
       local player = game.get_player(owner)
