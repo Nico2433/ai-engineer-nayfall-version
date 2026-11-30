@@ -4782,6 +4782,13 @@ function M.carry_out(rec, w, intent)
       return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
     end
     if goal.origin == "PLAYER" then return nil, nil, "your goal for " .. intent.pack .. " is " .. goal.status:lower() .. "; left as it is" end
+    -- (Blocked on something from another planet: the owner is asked, with the goal's item, count and source.)
+    local a = goal.ask_owner
+    if a and tostring(goal.reason):find("NEEDS_IMPORT", 1, true) then
+      return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason), "NEEDS_IMPORT",
+        {items = prototypes.item[a.item] and {a.item} or {}, fluids = not prototypes.item[a.item] and {a.item} or nil,
+          count = a.count, planets = a.planets, what = intent.pack .. " (goal " .. goal.id .. ")"}
+    end
     return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason)
   elseif intent.kind == "research" then
     if not tech or tech.researched then return nil, intent.tech .. " is researched" end
@@ -4792,33 +4799,171 @@ function M.carry_out(rec, w, intent)
     if action then return action end
     return nil, why, stuck and why or nil
   elseif intent.kind == "import" then
-    return nil, "needs " .. table.concat(intent.needs or {}, ", ") .. " from another planet"
+    -- (Item names kept as they are for the delivery check; fluids apart, only said.)
+    local items, fluids, said = {}, {}, {}
+    for _, n in ipairs(intent.needs or {}) do
+      if n:sub(1, 2) == "f:" then fluids[#fluids + 1] = n:sub(3); said[#said + 1] = n:sub(3) .. " (fluid)"
+      else items[#items + 1] = n; said[#said + 1] = n end
+    end
+    local why = intent.tech .. " needs " .. table.concat(said, ", ") .. " from another planet"
+    if tech and tech.prototype.research_trigger then
+      -- (Once what it needs is held, the trigger is tried: hand-crafting takes from the inventory.)
+      local held = true
+      for _, n in ipairs(intent.needs or {}) do
+        if n:sub(1, 2) == "f:" or M.held(rec, n) < 1 then held = false; break end
+      end
+      if held then
+        local action, waiting = M.unlock.advance(rec, w, tech, H)
+        if action or waiting then return action, waiting end
+      end
+      return nil, nil, why, "NEEDS_IMPORT", {items = items, fluids = fluids, what = intent.tech}
+    end
+    -- A lab technology: its first pack no goal makes here goes through the ledger, whose goal says what to
+    -- bring (item, count, source).
+    for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do
+      local g = M.goal_making(rec, i.name)
+      if not (g and (g.status == "ACTIVE" or g.status == "COMPLETE")) then
+        return M.carry_out(rec, w, {kind = "automate", key = intent.key, pack = i.name, tech = intent.tech, text = intent.text})
+      end
+    end
+    return nil, nil, why, "NEEDS_IMPORT", {items = items, fluids = fluids, what = intent.tech}
   end
   return nil, nil
 end
 
+-- Whether a machine of the engineer's is at work (a hand furnace smelting what's waited for, a drill, a lab).
+M.WORKING_TYPES = {furnace = true, ["assembling-machine"] = true, lab = true, ["mining-drill"] = true}
+function M.machines_working(rec)
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and M.WORKING_TYPES[entity.type] and entity.status == defines.entity_status.working then return true end
+  end
+  return false
+end
+
+-- How many of `item` the engineer has where it can take them: its inventory and its own chests.
+function M.held(rec, item)
+  local n = rec.entity.get_item_count(item)
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and entity.type == "container" then n = n + entity.get_item_count(item) end
+  end
+  return n
+end
+
+-- What's done toward an intent, for the record: a craft trigger's credited crafts, a goal's id, status and
+-- measured output, research progress.
+function M.progress_of(rec, intent)
+  local force = rec.entity.force
+  local tech = intent.tech and force.technologies[intent.tech]
+  local trigger = tech and tech.prototype.research_trigger
+  if intent.kind == "trigger" and trigger then
+    if trigger.type == "craft-item" then return triggers.progress(force, tech.name) .. " of " .. (trigger.count or 1) .. " crafted" end
+    return "to " .. (intent.action or "do") .. " " .. tostring(intent.target)
+  end
+  if intent.kind == "automate" or intent.kind == "import" then
+    local g = intent.pack and M.goal_making(rec, intent.pack)
+    if g then
+      local measured
+      for _, t in ipairs(g.tasks or {}) do
+        if t.kind == "VERIFY" and t.measured then measured = t.measured end
+      end
+      return "goal " .. g.id .. " " .. g.status:lower() .. (measured and (", " .. measured .. "/min measured") or "")
+    end
+  end
+  if tech and force.current_research and force.current_research.name == tech.name then
+    return "researching, " .. math.floor(force.research_progress * 100) .. "%"
+  end
+end
+
 -- Keep-busy off Nauvis: its own goals first (built and fed as anywhere), then the next milestone
 -- (milestones.lua) carried out (M.carry_out). An intent it can't carry out here is skipped, said once,
--- and another chosen.
+-- and another chosen; one needing something from another planet becomes a request to the owner (told once,
+-- then waited for). The record (milestones.record) says where it stands: working, waiting (with why),
+-- needs_owner or nothing_left; the last two wake the AI once (M.settle).
 -- (Codes of things this world can't do until research changes it: skipped till then.)
 M.STICKY = {UNSUPPORTED = true, NO_RECIPE = true}
 function M.general(rec, w)
+  local e = rec.entity
+  local r = M.milestones.record(rec.owner, e.surface)
+  -- Requests: looked at again when research changed (the research revision, not a recomputed world status),
+  -- and their delivery looked for now and then. A delivery lets the intent be tried again once per research
+  -- revision; whether it was enough shows when it's tried (M.milestones.after).
+  local research = M.milestones.research_rev(e.force)
+  if r.research_rev ~= research then
+    r.research_rev = research
+    M.milestones.reopen_all(r)
+    r.woken = nil
+  elseif next(r.requests) and game.tick >= (r.check_at or 0) then
+    r.check_at = game.tick + M.milestones.CHECK_TICKS
+    for _, key in ipairs(M.milestones.delivered(r, function(item) return M.held(rec, item) end, research)) do
+      M.milestones.unskip(rec.owner, key)
+      state(rec).replanned = {}
+    end
+  end
   local action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
-  if action then return action end
-  for _ = 1, 3 do
+  if action then return M.settle(rec, r, "working", nil, action) end
+  for _ = 1, 4 do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.owner))
-    local act, why, give_up, code = M.carry_out(rec, w, intent)
-    if act then return act end
+    if intent.kind == "idle" then
+      r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
+      local asks = {}
+      local keys = {}
+      for k in pairs(r.requests) do keys[#keys + 1] = k end
+      table.sort(keys)
+      for _, k in ipairs(keys) do asks[#asks + 1] = M.milestones.request_text(r.requests[k]) end
+      if #asks > 0 then return M.settle(rec, r, "needs_owner", table.concat(asks, "; ")) end
+      local skipped = M.milestones.skipped(rec.owner, 3)
+      return M.settle(rec, r, "nothing_left", "nothing left it can research or automate here by itself" ..
+        (#skipped > 0 and (" (left: " .. table.concat(skipped, "; ") .. ")") or ""))
+    end
+    r.tech, r.input = intent.tech, intent.pack or intent.target or (intent.needs and table.concat(intent.needs, ", "))
+    r.ordinal = M.milestones.ordinal(goals.list(rec.owner), e.surface.name)
+    r.next_check = intent.ready_at
+    local act, why, give_up, code, ask = M.carry_out(rec, w, intent)
+    r.progress = M.progress_of(rec, intent)
+    -- (What the owner brought got it going: said once, and the milestone moved on.)
+    local done = M.milestones.after(r, intent.key, ask, function(item) return M.held(rec, item) end)
+    if done == "got" then tell(rec, "Got what I asked for (" .. intent.text .. "): carrying on.") end
+    if done then r.woken = nil end
+    -- (A new target the engineer works on or waits for: needing the owner later is news again.)
+    if (act or not give_up) and r.target_key ~= intent.key then r.target_key, r.woken = intent.key, nil end
+    if act then return M.settle(rec, r, "working", nil, act) end
     if not give_up then
-      local say = "keep-busy here: " .. M.milestones.text(intent, game.tick)
-      return nil, say .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
+      local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
+      -- (The base is at work when a goal of keep-busy's is being built, crafting is queued, the lab runs or
+      -- a machine of the engineer's works.)
+      local busy = rec.crafting or e.crafting_queue_size > 0 or goals.has_work(rec, true)
+        or (intent.kind == "research" and e.force.current_research ~= nil) or M.machines_working(rec)
+      return M.settle(rec, r, busy and "working" or "waiting", say)
+    end
+    if ask then
+      if M.milestones.request(r, intent.key, ask) == "new" then
+        tell(rec, "I need something from another planet: " .. M.milestones.request_text(ask) .. ". I'll carry on once it's here.")
+        r.woken = nil
+      end
+      r.check_at = r.check_at or (game.tick + M.milestones.CHECK_TICKS)
     end
     -- (Said once per reason: a skip retried after research says it again only when the reason changed.)
-    if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""]) then
+    if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""] or code == "NEEDS_IMPORT") and not ask then
       tell(rec, "Leaving " .. intent.text .. " for now: " .. give_up .. ".")
     end
   end
-  return nil, "keep-busy here: choosing what's next"
+  return M.settle(rec, r, "waiting", "choosing what's next")
+end
+
+-- Sets the record's state and the status line; needing the owner or having nothing left wakes the AI once
+-- (an event). `r.woken` is cleared only when the milestone really changes (a new target, a request new or
+-- delivered, research), never by a job alone: a finished goal's feeding mustn't wake the AI each cycle.
+-- Returns the action (or nil and the status).
+function M.settle(rec, r, st, reason, action)
+  M.milestones.set_state(r, st, reason, game.tick)
+  if (st == "needs_owner" or st == "nothing_left") and r.woken ~= st then
+    r.woken = st
+    -- (A request was told in the chat window already: the AI is told so, not to say it again.)
+    util.emit(rec.owner, st == "needs_owner" and "keep_busy_needs_owner" or "keep_busy_done",
+      {surface = rec.entity.surface.name, reason = reason, told_owner = st == "needs_owner" or nil})
+  end
+  if action then return action end
+  return nil, "keep-busy here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
 end
 
 local function run(owner, rec, keep_busy)
@@ -5004,8 +5149,9 @@ function M.reset(rec, on)
   if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end
   -- Nothing restarts drills paused for pollution while it's off.
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
-  -- (Off Nauvis the next milestone is chosen afresh, what was given up on tried again.)
-  M.milestones.forget(rec.owner)
+  -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an
+  -- explicit retry.)
+  M.milestones.forget(rec.owner, true)
 end
 
 -- For the app's poll: whether the build order or a goal still has work to do (so the AI isn't woken to pick some).
@@ -5015,9 +5161,23 @@ function M.active(owner, rec)
   local keep_busy = (storage.keep_busy or {})[owner] == true
   if rec.entity and rec.entity.valid and goals.has_work(rec, keep_busy) then return true end
   if not keep_busy then return false end
+  -- Off Nauvis: working or waiting (explained) is keep-busy's own work; needing the owner or having nothing
+  -- left isn't (the AI was woken once for it by an event, M.settle).
+  local st = M.keep_busy_state(owner, rec)
+  if st then return st == "working" or st == "waiting" end
   -- Holding back for pollution is work too: the AI isn't woken to build more.
   if rec.entity and rec.entity.valid and pollution.limited(rec, (rec.auto and rec.auto.home) or rec.entity.position) then return true end
   return not (rec.auto and rec.auto.complete) or rec.auto.researching_more == true
+end
+
+-- Keep-busy's state off Nauvis for poll (working, waiting, needs_owner, nothing_left) and why; nil on the
+-- vanilla route, with keep-busy off, or before its first decision on this surface.
+function M.keep_busy_state(owner, rec)
+  if not (rec and rec.entity and rec.entity.valid and (storage.keep_busy or {})[owner]) then return nil end
+  if (rec.auto or {}).route ~= "general" then return nil end
+  local r = M.milestones.record_of(owner, rec.entity.surface)
+  if not (r and r.state) then return nil end
+  return r.state, r.reason
 end
 
 -- For observe: what the build order is doing.
@@ -5025,8 +5185,12 @@ function M.describe(owner, rec)
   if not (storage.keep_busy or {})[owner] then return nil end
   local s = rec.auto or {}
   local room = s.plant and s.plant.room and power.growth_area(s.plant)
+  -- (Off Nauvis: the milestone record of this surface, never the vanilla preview.)
+  local general = s.route == "general" and rec.entity and rec.entity.valid
+  local progress = s.progress
+  if general then progress = M.milestones.lines(M.milestones.record_of(owner, rec.entity.surface), game.tick) end
   return {who = "the game's own build order does all of this by itself, not you: report it as it is here, never guess",
-    doing = s.status or "starting", last = s.news, base_progress = s.progress,
+    doing = s.status or "starting", last = s.news, base_progress = progress,
     keep_clear = room and {power_plant_room = {util.pos(room.left_top), util.pos(room.right_bottom)}}}
 end
 

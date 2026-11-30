@@ -1,5 +1,7 @@
 # Plan: keep-busy on any planet (2026-11-30)
 
+Status: steps 1-4 committed (6602edb); steps 5-6 done (CLAUDE.md, autopilot Routes).
+
 By GPT (oracle). One off-Nauvis decision branch choosing a technology, a trigger action or an item to automate; existing jobs, goals, farms, fluid lines and labs do the work. A trigger unlocking a pack is progress; a pack milestone is complete only when a line has produced it at a measured rate.
 
 1. Separate the routes; pin Nauvis. Branch in autopilot after player-goal work, held starter orders and the keep-busy check, before next_goal; gate vanilla-only work (turrets_first, lines_step, smelting_sample, vanilla progress, bus moves). One route decision for execution and reporting. Done: test:autopilot unchanged; off Nauvis keep-busy never enters iron pairs, steam, bus or mall.

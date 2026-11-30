@@ -779,10 +779,11 @@ async function checkAdvice(name: PlanetName, world: Awaited<ReturnType<typeof st
     assert.ok(recipe.ok && new RegExp(`can't be made on obsidiax; ask your owner to bring it \\(found on `).test(recipe.result.import),
       `recipes for ${away[0]!.name} answers as an import (${text(recipe)})`);
     out.push(`recipes ${away[0]!.name}: ${recipe.result.import}`);
-    // Keep-busy's vanilla preview isn't shown here.
+    // Keep-busy's vanilla preview isn't shown here: base_progress is the milestone record.
     const busy = await preview();
-    assert.ok(busy.ran && busy.progress === false && busy.order && busy.order.base_progress === undefined,
-      `no vanilla build order preview on Obsidiax (${JSON.stringify(busy)})`);
+    const record: string[] = busy.order?.base_progress ?? [];
+    assert.ok(busy.ran && busy.progress === false && busy.order && /^state: /.test(record[0] ?? "") && !/drill|furnace pairs|steam power/.test(record.join(" ")),
+      `no vanilla build order preview on Obsidiax, the milestone record instead (${JSON.stringify(busy)})`);
     out.push(`keep-busy: ${busy.order.doing}, no preview`);
   }
   if (name === "lignumis") {
@@ -1432,6 +1433,37 @@ local wc, wr = {}, 0
 local function wread() wr = wr + 1 return {triggers = {t("a", {ready_at = 300})}} end
 N(wc, "k", "1", 0, wread) N(wc, "k", "1", 100, wread) N(wc, "k", "1", 300, wread)
 check("grown reads again", wr, 2)
+local fake = {name = "fixture-surface", index = 9999}
+local rr = MS.record(99, fake)
+local q = {items = {"coal"}, fluids = {"water"}, count = 14, planets = {"nauvis"}, what = "stone-brick"}
+check("request new", MS.request(rr, "k", q), "new")
+check("request same not told", MS.request(rr, "k", q), false)
+check("request text", MS.request_text(rr.requests.k), "bring 14 coal, water (fluid) (found on nauvis) for stone-brick")
+local asked = {}
+local function held(n) asked[#asked + 1] = n return n == "coal" and 14 or 0 end
+check("not delivered", #MS.delivered(rr, function() return 5 end, 0), 0)
+check("delivered", MS.delivered(rr, held, 0)[1], "k")
+check("held asked for items only", table.concat(asked, ","), "coal")
+check("delivered kept, marked", rr.requests.k.delivered, 0)
+check("not delivered twice in a research revision", #MS.delivered(rr, held, 0), 0)
+check("same request after delivery: still", MS.request(rr, "k", q), "still")
+check("still blocked: not got", MS.after(rr, "k", q, held), nil)
+check("got once", MS.after(rr, "k", nil, held), "got")
+check("got only once", MS.after(rr, "k", nil, held), nil)
+MS.request(rr, "r", {items = {"stone"}, count = 3, what = "y"})
+check("went on without it: resolved", MS.after(rr, "r", nil, held), "resolved")
+check("same request later not told again", MS.request(rr, "k", q), false)
+check("fluid only never delivered", (function() MS.request(rr, "f", {fluids = {"water"}, what = "x"}) return #MS.delivered(rr, held, 0) end)(), 0)
+MS.request(rr, "k", q) MS.delivered(rr, held, 0)
+check("reopened by research", MS.reopen_all(rr), true)
+check("delivery mark dropped", rr.requests.k.delivered, nil)
+check("another surface's record", MS.record_of(99, {name = "elsewhere"}), nil)
+MS.set_state(rr, "needs_owner", "a", 1) MS.set_state(rr, "needs_owner", "b", 2)
+check("one transition per state change", #rr.transitions, 1)
+check("lines", MS.lines(rr, 0)[1], "state: needs_owner (b)")
+MS.forget(99, true) check("retry keeps the record", MS.record_of(99, fake) ~= nil, true) check("retry reopens requests", next(MS.record_of(99, fake).requests), nil)
+MS.forget_surface(9999) check("surface deleted", MS.record_of(99, fake), nil)
+MS.forget(99) check("forgotten", MS.record_of(99, fake), nil)
 rcon.print(#out == 0 and "ok" or table.concat(out, "; "))`;
 const FIRST_INTENT: Partial<Record<PlanetName, RegExp>> = {
   lignumis: /^craft lumber -> wood-science-pack$/,
@@ -1479,7 +1511,14 @@ async function checkMilestones(name: PlanetName, world: Awaited<ReturnType<typeo
     }
     await Bun.sleep(500);
   }
+  // Observe shows the milestone record off Nauvis (no vanilla preview), and poll says keep-busy's state.
+  const seen = (await world.game.tool("observe", { radius: 8 })) as any;
+  const bo = seen.result?.engineer?.build_order;
+  const poll = (await world.game.poll(0)) as any;
   await world.game.testKeepBusy(false);
+  assert.ok(Array.isArray(bo?.base_progress) && /^state: /.test(bo.base_progress[0]) && !JSON.stringify(bo).includes("iron drill/furnace"),
+    `${name}: observe's base_progress is the milestone record (${JSON.stringify(bo)})`);
+  assert.ok(["working", "waiting"].includes(poll.keep_busy_state) && poll.autopilot === true, `${name}: poll says keep-busy works (${poll.keep_busy_state}, ${poll.autopilot})`);
   await world.lua(`__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity ` +
     `while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = e.crafting_queue[1].count} end rec.queued = nil ` +
     `${inv} inv.clear() for _, it in pairs(helpers.json_to_table('${held}') or {}) do inv.insert{name = it.name, count = it.count, quality = it.quality} end ` +
@@ -1575,6 +1614,70 @@ async function checkTriggerExec(name: PlanetName, world: Awaited<ReturnType<type
   return `trigger executor: ${out.join("; ")}`;
 }
 
+// Step 5 in the game (Fulgora): keep-busy's request for an import, with the selector and executor stubbed so
+// the case is deterministic: asked once (one chat line, one keep_busy_needs_owner event); jobs in between (as a
+// finished goal's feeding) wake nothing more; the items delivered but still not enough to plan with: no
+// "Got" line and nothing repeated over many delivery checks; once it goes on, one "Got what I asked for".
+// The request also names a fluid, which the delivery check never looks up as an item.
+async function checkDelivery(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const pre = `__ai-engineer__ local A, MS, G, C for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v elseif k:find("scripts.milestones") then MS = v ` +
+    `elseif k:find("scripts.goals") then G = v elseif k:find("scripts.cells") then C = v end end local rec = storage.engineers[0] local e = rec.entity `;
+  // (Feeding: a finished goal of keep-busy's being fed, through goal_work's cells.decide as in the game.)
+  await world.lua(pre + `aie_rr = nil aie_test = aie_test or {current = MS.current, carry = A.carry_out, runnable = G.runnable, decide = C.decide} storage.test_mode = "blocked" ` +
+    `local fed = {id = "gT", item = "stone-brick", origin = "AUTONOMOUS", status = "COMPLETE", surface = e.surface.name} ` +
+    `G.runnable = function(r, kb) if storage.test_mode == "feed" then return {fed} end return aie_test.runnable(r, kb) end ` +
+    `C.decide = function(r, w, goal, h) if goal == fed then storage.test_mode = "blocked" ` +
+    `return {kind = "walk", args = {x = r.entity.position.x + 1, y = r.entity.position.y}, describe = "feeding the stone-brick machines (test)"} end return aie_test.decide(r, w, goal, h) end ` +
+    `local intent = {kind = "automate", key = "automate:test", pack = "stone-brick", tech = "test-tech", text = "automate stone-brick -> test-tech"} ` +
+    // (As M.next does: skips end when research changes.)
+    `MS.current = function(r) local c = storage.milestones and storage.milestones[0] local rr = MS.research_rev(r.entity.force) ` +
+    `if aie_rr ~= rr then aie_rr = rr if c then c.skip = nil end end ` +
+    `if c and c.skip and c.skip[intent.key] then return {kind = "idle", key = "idle", text = "nothing left to do here"} end return intent end ` +
+    `A.carry_out = function(r) local m = storage.test_mode ` +
+    `if m == "enough" then return nil, "test: enough here" end ` +
+    `return nil, nil, "test: needs coal", "NEEDS_IMPORT", {items = {"coal"}, fluids = {"water"}, count = 14, what = "stone-brick (test)"} end ` +
+    `e.remove_item{name = "coal", count = 1000} rec.auto = nil storage.milestones = nil rcon.print(1)`);
+  const lines: string[] = [];
+  let after = 0;
+  const read = async () => {
+    const p = (await world.game.poll(0, { buildAfter: after })) as any;
+    for (const l of p.build_log ?? []) { after = Math.max(after, l.n); lines.push(l.text); }
+    return JSON.parse(await world.lua(pre + `local r = MS.record_of(0, e.surface) or {} local n = 0 ` +
+      `for _, x in ipairs(storage.events) do if x.owner == 0 and x.kind:find("^keep_busy") then n = n + 1 end end ` +
+      `rcon.print(helpers.table_to_json({state = r.state or "-", events = n, status = (rec.auto or {}).status or "-"}))`)) as { state: string; events: number; status: string };
+  };
+  const count = (re: RegExp) => lines.filter((l) => re.test(l)).length;
+  const run = async (secs: number) => { await world.lua("game.speed = 20"); await Bun.sleep(secs * 1000); await world.lua("game.speed = 1"); return read(); };
+  const events0 = Number(await world.lua(pre + `local n = 0 for _, x in ipairs(storage.events) do if x.owner == 0 and x.kind:find("^keep_busy") then n = n + 1 end end rcon.print(n)`));
+  try {
+    await world.game.testKeepBusy(true);
+    const a = await run(2);
+    assert.ok(a.state === "needs_owner" && a.events - events0 === 1 && count(/^I need something/) === 1 && !/^error/.test(a.status),
+      `asked once, woken once (${JSON.stringify(a)}; ${lines.join(" / ")})`);
+    for (let i = 0; i < 3; i++) { await world.lua(pre + `storage.test_mode = "feed" rcon.print(1)`); await run(1); }
+    const b = await read();
+    assert.ok(b.events - events0 === 1 && count(/feeding the stone-brick machines/) >= 1, `a finished goal's feeding wakes nothing more (${JSON.stringify(b)}; ${lines.join(" / ")})`);
+    await world.lua(pre + `e.insert{name = "coal", count = 14} rcon.print(1)`);
+    const c = await run(4); // (about 4,800 ticks: 16 delivery checks)
+    assert.ok(count(/^Got what I asked for/) === 0 && count(/^I need something/) === 1 && c.events - events0 === 1 && !/^error/.test(c.status),
+      `delivered but still blocked: nothing said again (${JSON.stringify(c)}; ${lines.join(" / ")})`);
+    // Research changes (here by script): the request is looked at again, the coal still held counts as a
+    // delivery once more, and this time it goes on (planning would now count it).
+    await world.lua(pre + `storage.test_mode = "enough" local f = e.force local names = {} ` +
+      `for n, t in pairs(f.technologies) do if t.enabled and not t.researched then names[#names + 1] = n end end table.sort(names) f.technologies[names[1]].researched = true rcon.print(1)`);
+    await run(2);
+    const d = await run(3);
+    assert.ok(count(/^Got what I asked for/) === 1 && count(/^I need something/) === 1 && d.state !== "needs_owner",
+      `after research, once it goes on: one "Got what I asked for", the request not told again (${JSON.stringify(d)}; ${lines.join(" / ")})`);
+    return `delivery: asked once and woken once; a finished goal's feeding woke nothing; delivered but still blocked: nothing said over 16 checks; ` +
+      `after research one "Got what I asked for" (${d.events - events0} wake events in all)`;
+  } finally {
+    await world.game.testKeepBusy(false);
+    await world.lua(pre + `MS.current = aie_test.current A.carry_out = aie_test.carry G.runnable = aie_test.runnable C.decide = aie_test.decide storage.test_mode = nil rec.auto = nil storage.milestones = nil ` +
+      `if rec.job then rec.job = nil end e.remove_item{name = "coal", count = 1000} rcon.print(1)`);
+  }
+}
+
 // The brief of a case started twice (a new server each time) must be the same: it's from map generation only.
 const AGAIN: PlanetName = "gleba";
 const briefs: Partial<Record<PlanetName, string>> = {};
@@ -1627,6 +1730,7 @@ for (const name of names) {
     console.log(`  ${await checkNoSecondKit(world)}`);
     if (name === "obsidiax") console.log(`  ${await checkSeedGoal(world)}`);
     if (name === "lignumis" || name === "fulgora" || name === "nauvis") console.log(`  ${await checkTriggerExec(name, world)}`);
+    if (name === "fulgora") console.log(`  ${await checkDelivery(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {

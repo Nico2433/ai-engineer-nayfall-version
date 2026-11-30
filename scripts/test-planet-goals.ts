@@ -260,31 +260,13 @@ async function fluidUpkeep({ world }: After) {
     `"${full.problem}" with no rebuild, a pipe destroyed then put back, the owner's removal left alone`;
 }
 
+const MOD = (mods: string) => `__ai-engineer__ local M = {} for k, v in pairs(package.loaded) do ${mods} end `;
 const RUNS: Run[] = [
   { planet: "nauvis", item: "iron-plate", per_minute: 30, expect: complete, why: "COMPLETE" },
   { planet: "gleba", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests (hand-fed from stromatolites)" },
   { planet: "gleba", item: "stone-brick", per_minute: 10, expect: (g) => (g.status === "COMPLETE" ? null : produces(g)), why: "COMPLETE or bricks in chests" },
   { planet: "gleba-reborn", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests" },
-  // Keep-busy off Nauvis (docs/plans/keep-busy-anywhere.md steps 3-4) from a fresh start, no goal asked: the
-  // lumber trigger researches wood-science-pack, then keep-busy automates wood packs (its own goal, 5/min) and
-  // the wood lab researches burner-automation.
-  { planet: "lignumis", item: "wood-science-pack", per_minute: 5, keepBusy: true, minutes: 30,
-    why: "keep-busy: wood-science-pack researched by crafting lumber, a wood lab researching burner-automation",
-    probe: `local s = storage.engineers[0].entity.surface local f = game.forces.player local labs, fueled, packs = 0, 0, 0 ` +
-      `for _, l in pairs(s.find_entities_filtered{type = "lab", force = f}) do labs = labs + 1 local fi = l.get_fuel_inventory() if fi and not fi.is_empty() then fueled = fueled + 1 end ` +
-      `packs = packs + l.get_inventory(defines.inventory.lab_input).get_item_count("wood-science-pack") end ` +
-      `local goals = {} for _, g in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do goals[#goals + 1] = g.id .. " " .. g.item .. " " .. g.origin .. " " .. g.status end ` +
-      `local cur = f.current_research rcon.print(helpers.table_to_json({wsp = f.technologies["wood-science-pack"].researched, ` +
-      `ba = f.technologies["burner-automation"].researched, current = cur and cur.name or "-", progress = f.research_progress, labs = labs, fueled = fueled, packs = packs, ` +
-      `goals = table.concat(goals, ", "), status = (storage.engineers[0].auto or {}).status or "-"}))`,
-    expect: (g) => {
-      const p = g.probe ?? {};
-      if (!p.wsp) return `wood-science-pack not researched (status ${p.status})`;
-      if (!(p.labs > 0 && p.fueled > 0)) return `no fueled wood lab (labs ${p.labs}, fueled ${p.fueled}; ${p.status})`;
-      if (!p.ba && !(p.current === "burner-automation" && p.progress > 0)) return `burner-automation not being researched (current ${p.current} ${p.progress}, packs in labs ${p.packs}; goals ${p.goals}; ${p.status})`;
-      if (!/wood-science-pack AUTONOMOUS/.test(p.goals ?? "")) return `no keep-busy goal for wood packs (${p.goals})`;
-      return null;
-    } },
+  // Keep-busy phases (docs/plans/keep-busy-anywhere.md step 6) are KEEP_BUSY_RUNS below.
   { planet: "lignumis", item: "stone-brick", per_minute: 10, expect: complete, after: lignumisLine,
     why: "COMPLETE, a self-running burner line (drills into furnaces, no poles), chests only stone-brick" },
   // Research in a burner lab: the vanilla lab is locked on Lignumis, its wood lab burns fuel and takes wood
@@ -443,6 +425,116 @@ const RUNS: Run[] = [
     expect: (g) => (/NOT_MADE: iron-plate is collected by hand from [^;]*fulgoran-ruin[^;]*; to automate it: /.test(g.created.reason ?? "") ? null
       : `wanted NOT_MADE with the hand-collected text, got ${g.created.status} ${g.created.reason}`) },
 ];
+// Keep-busy phases (docs/plans/keep-busy-anywhere.md step 6): each planet from a fresh start (the start's kit
+// and state, keep-busy on, no owner goal, no research or supplies granted), its first target chosen from the
+// game's prototypes at the start (milestones.choose on world.frontier_facts) and printed. The probe reads the
+// milestone record (state, reason, target, progress, last transitions), research, job, goals and events, so a
+// timeout dumps all of it. Checks along the way: the owner's goal takes over from keep-busy (Gleba), a blocked
+// wait is told and wakes the AI once (wherever a run ends blocked: no repeated tells or events over more
+// decisions), and an unchanged idle decision is cheap (Fulgora: the selector's cached path in the profiler).
+const KB_SETUP = MOD(`if k:find("scripts.milestones") then M.MS = v elseif k:find("scripts.world") then M.W = v end`) +
+  `local e = storage.engineers[0].entity local fx = M.W.frontier_facts(e.force, e.surface, e.position) ` +
+  `local i = M.MS.choose({tick = game.tick, triggers = fx.triggers, labs = fx.labs}) storage.test_first = i.tech ` +
+  `rcon.print("first target from the prototypes: " .. M.MS.text(i, game.tick) .. " (" .. i.kind .. ")")`;
+// (Run after the harness's MOD("") prefix, which defines M.)
+const kbProbe = (extra = "") => `for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then M.MS = v end end ` +
+  `local rec = storage.engineers[0] local e = rec.entity local f = e.force local r = M.MS.record_of(0, e.surface) or {} ` +
+  `local tr = {} for _, t in ipairs(r.transitions or {}) do tr[#tr + 1] = math.floor(t.tick / 60) .. "s " .. t.state .. ": " .. tostring(t.reason):sub(1, 140) end ` +
+  `local goals = {} for _, g in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do goals[#goals + 1] = g.id .. " " .. g.item .. " " .. g.origin .. " " .. g.status .. (g.reason and (" " .. tostring(g.reason):sub(1, 100)) or "") end ` +
+  `local ev = {} for _, x in ipairs(storage.events or {}) do if x.owner == 0 and x.kind:find("^keep_busy") then ev[x.kind] = (ev[x.kind] or 0) + 1 end end ` +
+  `local asks, told = {}, 0 for k, q in pairs(r.requests or {}) do asks[#asks + 1] = M.MS.request_text(q) end for _ in pairs(r.told or {}) do told = told + 1 end ` +
+  `local first = storage.test_first local cur = f.current_research local o = {state = r.state or "-", reason = r.reason or "", tech = r.tech or "-", input = r.input or "", ` +
+  `progress = r.progress or "", transitions = tr, first = first or "-", first_done = first ~= nil and f.technologies[first].researched, current = cur and cur.name or "-", ` +
+  `research_progress = f.research_progress, job = rec.job and rec.job.describe or "-", goals = table.concat(goals, " | "), events = ev, asks = asks, told = told, ` +
+  `inventory = (function() local l = {} for _, it in pairs(e.get_main_inventory().get_contents()) do l[#l + 1] = it.name .. "=" .. it.count end table.sort(l) return table.concat(l, " ") end)()} ` +
+  extra + `rcon.print(helpers.table_to_json(o))`;
+const BLOCKED = new Set(["needs_owner", "nothing_left"]);
+/** Moved on past the first target: another target, or an explained block. */
+function pastFirst(p: any): string | null {
+  if (!p.first_done) return `the first target ${p.first} isn't researched (state ${p.state}: ${p.reason}; job ${p.job})`;
+  if (p.tech !== p.first && p.tech !== "-") return null;
+  if (BLOCKED.has(p.state) && p.reason) return null;
+  return `${p.first} researched, but no next target or explained block yet (state ${p.state}: ${p.reason}; target ${p.tech})`;
+}
+/** A run that ends blocked: more decisions tell nothing new and wake nothing more. */
+async function blockedDedupe({ world, log }: After) {
+  const read = async () => JSON.parse(await world.lua(MOD("") + kbProbe())) as any;
+  const before = await read();
+  const asked = (l: string[]) => l.filter((x) => x.startsWith("I need something from another planet")).length;
+  const told = asked(log);
+  assert.equal(new Set(log.filter((x) => x.startsWith("I need something")).map((x) => x)).size, told, `a request told once (${told} lines)`);
+  if (!BLOCKED.has(before.state)) return `not blocked at the end (${before.state}); dedupe not exercised here`;
+  await Bun.sleep(4000); // (about 80 game seconds at SPEED 20: dozens of decisions)
+  const after = await read();
+  assert.deepEqual(after.events, before.events, `no more wake events while blocked (${JSON.stringify(before.events)} -> ${JSON.stringify(after.events)})`);
+  assert.equal(after.told, before.told, `nothing more told while blocked (${before.told} -> ${after.told})`);
+  assert.equal(after.state, before.state, "still blocked the same way");
+  return `blocked (${after.state}: ${after.reason}); over more decisions no new events (${JSON.stringify(after.events)}), ${told} request line(s)`;
+}
+const KEEP_BUSY_RUNS: Run[] = [
+  { planet: "lignumis", item: "keep-busy", per_minute: 0, keepBusy: true, minutes: 40, setup: async ({ lua }) => lua(KB_SETUP),
+    why: "keep-busy: wood-science-pack by lumber, burner-automation researched, machine-made wood packs, its goal verified",
+    probe: kbProbe(`local made = 0 for _, m in pairs(e.surface.find_entities_filtered{type = "assembling-machine", force = f}) do local rr = m.get_recipe() ` +
+      `if rr and rr.name == "wood-science-pack" then made = made + m.products_finished end end o.made = made ` +
+      `o.wsp = f.technologies["wood-science-pack"].researched o.ba = f.technologies["burner-automation"].researched `),
+    expect: (g) => {
+      const p = g.probe ?? {};
+      if (!p.wsp) return `wood-science-pack not researched (${p.state}: ${p.reason}; job ${p.job})`;
+      if (!p.ba) return `burner-automation not researched (current ${p.current} ${p.research_progress}; goals ${p.goals})`;
+      if (!(p.made > 0)) return `no machine-made wood packs yet (goals ${p.goals}; ${p.state}: ${p.reason})`;
+      if (!/wood-science-pack AUTONOMOUS COMPLETE/.test(p.goals)) return `keep-busy's wood-science-pack goal isn't verified (COMPLETE) yet (goals ${p.goals})`;
+      return null;
+    } },
+  { planet: "obsidiax", item: "keep-busy", per_minute: 0, keepBusy: true, setup: async ({ lua }) => lua(KB_SETUP),
+    why: "keep-busy: a mature rock plant mined for obsidiax-welcome, then the next target or an explained block", probe: kbProbe(),
+    expect: (g) => (g.plantsLost > 0 ? `${g.plantsLost} rock plants destroyed while growing` : pastFirst(g.probe ?? {})), after: blockedDedupe },
+  { planet: "gleba", item: "keep-busy", per_minute: 0, keepBusy: true, setup: async ({ lua }) => lua(KB_SETUP),
+    why: "keep-busy: its first trigger researched, then a pack target or an explained block; an owner goal takes over", probe: kbProbe(),
+    expect: (g) => pastFirst(g.probe ?? {}),
+    after: async ({ world }) => {
+      // The owner's goal comes first: keep-busy yields to it (and gets back to its own after).
+      const added = (await world.game.tool("goal", { item: "stone-brick", per_minute: 10 })) as any;
+      const id = added.result?.id;
+      assert.ok(id, `the owner's goal was added (${JSON.stringify(added)})`);
+      let seen = "";
+      for (let i = 0; i < 60 && !seen; i++) {
+        const j = await world.lua(MOD("") + `local a = storage.engineers[0].job local x = a and a.auto rcon.print(x and x.goal_id == "${id}" and x.origin == "PLAYER" and a.describe or "")`);
+        seen = j;
+        if (!seen) await Bun.sleep(500);
+      }
+      await world.game.tool("goal", { action: "cancel", id });
+      assert.ok(seen, `a job for the owner's goal ${id} took over from keep-busy`);
+      return `the owner's stone-brick goal ${id} took over ("${seen}"), then cancelled`;
+    } },
+  { planet: "gleba-reborn", item: "keep-busy", per_minute: 0, keepBusy: true, setup: async ({ lua }) => lua(KB_SETUP),
+    why: "keep-busy: its first trigger researched, then a pack target or an explained block", probe: kbProbe(),
+    expect: (g) => pastFirst(g.probe ?? {}), after: blockedDedupe },
+  { planet: "fulgora", item: "keep-busy", per_minute: 0, keepBusy: true, setup: async ({ lua }) => lua(KB_SETUP),
+    why: "keep-busy: the vault mined, recycling researched (or an explained block); an idle decision is cheap",
+    probe: kbProbe(`o.recycling = f.technologies["recycling"].researched `),
+    expect: (g) => {
+      const p = g.probe ?? {};
+      if (p.recycling) return null;
+      return BLOCKED.has(p.state) && p.reason ? null : `recycling not researched (${p.state}: ${p.reason}; job ${p.job})`;
+    },
+    after: async (a) => {
+      const prof = await a.world.lua(MOD(`if k:find("scripts.milestones") then M.MS = v elseif k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.goals") then M.G = v end`) +
+        `local rec = storage.engineers[0] local c = M.A.search_center(rec) M.MS.current(rec, c, M.G.list(0)) ` +
+        `local p = helpers.create_profiler() local _, read = M.MS.current(rec, c, M.G.list(0)) p.stop() rcon.print({"", read and "read " or "cached ", p})`);
+      const ms = Number(/([\d.]+)ms/.exec(prof)?.[1] ?? NaN);
+      assert.ok(prof.startsWith("cached") && ms < 1, `an unchanged idle decision reuses the cached choice, cheaply (${prof})`);
+      return `idle decision: ${prof}; ${await blockedDedupe(a)}`;
+    } },
+  { planet: "fulgora-ext", item: "keep-busy", per_minute: 0, keepBusy: true, setup: async ({ lua }) => lua(KB_SETUP),
+    why: "keep-busy: the vault mined, recycling researched (or an explained block)",
+    probe: kbProbe(`o.recycling = f.technologies["recycling"].researched `),
+    expect: (g) => {
+      const p = g.probe ?? {};
+      if (p.recycling) return null;
+      return BLOCKED.has(p.state) && p.reason ? null : `recycling not researched (${p.state}: ${p.reason}; job ${p.job})`;
+    }, after: blockedDedupe },
+];
+RUNS.push(...KEEP_BUSY_RUNS);
 const ROCKS = ["iron-rock-tree", "copper-rock-tree", "wood-rock-tree"];
 
 const names = (Bun.env.PLANET || Object.keys(PLANETS).join(",")).split(",").map((n) => n.trim()).filter(Boolean) as PlanetName[];
@@ -452,7 +544,6 @@ type Row = { case: string; goal: string; created: string; final: string; produce
 const rows: Row[] = [];
 let broken = 0;
 
-const MOD = (mods: string) => `__ai-engineer__ local M = {} for k, v in pairs(package.loaded) do ${mods} end `;
 const CODES = /NO_FUEL|NEEDS_IMPORT|UNKNOWN_CAPABILITY|NO_SOURCE|CYCLE|NO_VALID_SURFACE|RECIPE_LOCKED|NEEDS_SPACE_TRAVEL|EXECUTOR_ERROR/g;
 const FLUID = /\b(fluids?|pump|pipes?|water|steam|oil|sludge|muck|lava|acid)\b/i;
 
@@ -479,6 +570,7 @@ async function runCase(run: Run) {
     )) as Record<string, boolean | string>;
     console.log(`  makeable: ${Object.entries(mk).map(([k, v]) => `${k}=${v}`).join(" ")}`);
     const item = run.item === "auto" ? (mk["iron-plate"] === true ? "iron-plate" : "stone-brick") : run.item;
+    // (A keep-busy run has no goal: its item only labels the run.)
     const inv = 'local e = storage.engineers[0].entity local o = {} for _, it in pairs(e.get_main_inventory().get_contents()) do o[#o + 1] = it.name .. "=" .. it.count end rcon.print(table.concat(o, " "))';
     console.log(`  start inventory: ${await lua(MOD("") + inv)}`);
 
@@ -573,7 +665,7 @@ async function runCase(run: Run) {
         reason = st.reason ?? "";
         full = st;
       }
-      made = await lua(produced);
+      if (!run.keepBusy) made = await lua(produced);
       if (!/^\d+ \d+ \d+$/.test(made)) throw new Error(`Counting ${item} failed: ${made}`);
       if (rocks.plants.size > 0) {
         const now = await readRocks();
@@ -605,7 +697,7 @@ async function runCase(run: Run) {
     const gameMin = ((tick - tick0) / 3600).toFixed(1);
     const [inChests, held, inMachines] = made.split(" ");
     console.log(`  after ${gameMin} game min: goal ${status} ${reason}`);
-    console.log(`  ${item}: ${inChests} in chests, ${held} held, ${inMachines} in machine outputs`);
+    if (!run.keepBusy) console.log(`  ${item}: ${inChests} in chests, ${held} held, ${inMachines} in machine outputs`);
     console.log(`  inventory: ${await lua(MOD("") + inv)}`);
     const built = await lua(
       `local o = {} for _, e in pairs(game.surfaces[${S}].find_entities_filtered{force = "player"}) do if e.type ~= "character" then o[e.name] = (o[e.name] or 0) + 1 end end ` +

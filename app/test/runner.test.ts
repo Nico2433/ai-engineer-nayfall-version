@@ -400,6 +400,32 @@ test("keep-busy mode: a local model isn't woken when there's nothing to do (it w
   }
 });
 
+test("keep-busy off Nauvis: needing the owner wakes the AI once by its event, never by idle nudges", async () => {
+  const t = setup([{ stop_reason: "end_turn", content: [text("Please bring coal.")] }, { stop_reason: "end_turn", content: [text("ok")] }]);
+  const at = async (tick: number) => {
+    t.game.tick = tick;
+    await t.runner.tick();
+    await t.runner.idle();
+    return t.api.requests.length;
+  };
+  try {
+    await t.runner.tick();
+    t.game.keepBusy = true;
+    t.game.autopilot = false;
+    t.game.keepBusyState = "needs_owner";
+    t.game.push("keep_busy_needs_owner", { reason: "bring 14 coal (found on nauvis) for stone-furnace", told_owner: true });
+    expect(await at(10)).toBe(1);
+    const said = t.api.requests[0]!.messages.at(-1).content.map((c: { text?: string }) => c.text ?? "").join(" ");
+    expect(said).toContain("bring 14 coal");
+    expect(said).toContain("already asked your owner"); // the mod told them in the chat window: not said twice
+    for (const tick of [10 + IDLE_NUDGE_TICKS, 10 + IDLE_NUDGE_MAX_TICKS * 3]) expect(await at(tick)).toBe(1);
+    t.game.keepBusyState = "nothing_left";
+    expect(await at(10 + IDLE_NUDGE_MAX_TICKS * 6)).toBe(1);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test("keep-busy mode: automatic turns aren't limited", async () => {
   const replies = Array.from({ length: AUTO_TURNS + 4 }, () => ({ stop_reason: "end_turn", content: [text("ok")] }));
   const t = setup(replies);

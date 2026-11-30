@@ -90,6 +90,13 @@ function describeEvent(item: PollItem): string {
       return `goal_done: ${data.goal} (${data.item}): ${data.result}. Tell your owner in a sentence.`;
     case "goal_blocked":
       return `goal_blocked: ${data.goal} (${data.item}): ${data.result}. Tell your owner what's blocking it in a sentence.`;
+    case "keep_busy_needs_owner":
+      // (The mod already asked in the owner's chat window when told_owner is set: not said twice.)
+      return data.told_owner
+        ? `keep_busy_needs_owner: autopilot already asked your owner in the chat window: ${data.reason}. Don't repeat the request; autopilot carries on by itself once it's here. Answer only if they ask, and don't start other work.`
+        : `keep_busy_needs_owner: autopilot can't go further on this planet without your owner: ${data.reason}. Tell your owner in a sentence what to bring; autopilot carries on by itself once it's here. Don't start other work.`;
+    case "keep_busy_done":
+      return `keep_busy_done: autopilot has nothing left it can do on this planet by itself: ${data.reason}. Tell your owner in a sentence. Don't start other work unless they ask.`;
     default:
       return `${item.kind}: ${JSON.stringify(data)}`;
   }
@@ -304,7 +311,10 @@ export class Runner {
     // that, nothing running for a while wakes the AI to pick the next job; the wait grows while those
     // wake-ups start nothing, so an AI with nothing to do doesn't loop.
     // A pending reminder alone doesn't count: it means the AI is waiting, and keep-busy shouldn't wait.
-    const running = poll.busy || poll.crafting || poll.autopilot;
+    // (Off Nauvis, keep-busy needing the owner or having nothing left wakes the AI once by its own event:
+    // no idle nudges on top.)
+    const told = poll.keep_busy_state === "needs_owner" || poll.keep_busy_state === "nothing_left";
+    const running = poll.busy || poll.crafting || poll.autopilot || told;
     const pending = this.messages.length > 0 || this.events.some((e) => e.wake);
     if (running || pending) this.idleNudges = 0;
     // A small local model woken with nothing to do improvises (a second power plant, stray furnaces), so

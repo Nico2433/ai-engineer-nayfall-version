@@ -25,7 +25,9 @@ export type PollItem = {
     | "task_started"
     | "task_done"
     | "task_failed"
-    | "queue_done";
+    | "queue_done"
+    | "keep_busy_needs_owner"
+    | "keep_busy_done";
   data?: Record<string, unknown>;
   tick: number;
 };
@@ -48,6 +50,11 @@ export type Poll = {
   world_rev?: number;
   /** Keep-busy's build order (run by the mod) still has work to do. */
   autopilot?: boolean;
+  /** Keep-busy off Nauvis (its general route): working, waiting (with a reason), needs_owner (an import asked
+   * for) or nothing_left here. The last two wake the AI once by an event (keep_busy_needs_owner/keep_busy_done),
+   * not by idle nudges. Missing: the vanilla route, or a mod from before. */
+  keep_busy_state?: "working" | "waiting" | "needs_owner" | "nothing_left";
+  keep_busy_reason?: string;
   /** The map setting "Allow cheats" (missing from older protocol-4 mods: treated as off). */
   cheats_allowed?: boolean;
   /** The build order's log lines after `buildAfter` (numbered), for the terminal. */

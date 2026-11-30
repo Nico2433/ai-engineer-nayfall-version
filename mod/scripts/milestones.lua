@@ -121,10 +121,10 @@ function M.choose(snap)
   return pick(candidates(snap), snap.current, snap.skip)
 end
 
--- The world part of a revision ("<world rev>|<goals>").
-local function world_part(rev) return tostring(rev):match("^([^|]*)") end
+-- The research part of a revision ("<research rev>/<world rev>|<goals>").
+local function world_part(rev) return tostring(rev):match("^([^/|]*)") end
 
--- The cached intent for `key` (force, surface, home) at revision `rev` ("<world rev>|<goals>"), or a new
+-- The cached intent for `key` (force, surface, home) at revision `rev` ("<research rev>/<world rev>|<goals>"), or a new
 -- one. The frontier is read (`read()`: a snapshot without tick, current and skip) only when the place or
 -- revision moved, REFRESH_TICKS passed or the intent's plants are grown; after a skip the cached candidate
 -- list is chosen from again without reading. `cache` is the owner's table in storage. Returns the intent and
@@ -177,9 +177,185 @@ local function cache_of(owner)
   return cache
 end
 
--- Forgets the owner's choice (keep-busy turned off, the player removed).
-function M.forget(owner)
-  if storage.milestones then storage.milestones[owner] = nil end
+-- Forgets the owner's choice: everything when the player is removed; with `retry` (keep-busy turned off or
+-- on: an explicit retry) the choice and skips only, the records kept with their requests reopened (what
+-- was told is remembered, so the same request isn't told again).
+function M.forget(owner, retry)
+  local cache = storage.milestones and storage.milestones[owner]
+  if not cache then return end
+  if not retry then storage.milestones[owner] = nil; return end
+  local records = cache.records
+  for _, r in pairs(records or {}) do r.requests, r.state, r.woken = {}, nil, nil end
+  storage.milestones[owner] = {records = records}
+end
+
+---------------------------------------------------------------------------
+-- The milestone record (plan step 5): per owner and surface, what keep-busy is after and how it stands,
+-- rendered in observe's build_order (base_progress, doing) and poll (keep_busy_state). Requests: what the
+-- owner was asked to bring (an import), kept until delivered, research changes, or an explicit retry.
+
+M.CHECK_TICKS = 300 -- how often an open request looks for the delivery
+local TRANSITIONS = 6
+
+-- Items a lab of this game takes, once per load (prototypes only).
+local lab_inputs
+local function inputs()
+  if lab_inputs then return lab_inputs end
+  lab_inputs = {}
+  for _, e in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
+    for _, i in ipairs(e.lab_inputs or {}) do lab_inputs[i] = true end
+  end
+  return lab_inputs
+end
+
+-- The owner's record for `surface` (by name: a surface's index can be reused), made when missing.
+function M.record(owner, surface)
+  local cache = cache_of(owner)
+  cache.records = cache.records or {}
+  local r = cache.records[surface.name]
+  if not r then
+    r = {requests = {}, told = {}, transitions = {}}
+    cache.records[surface.name] = r
+  end
+  r.surface_index = surface.index
+  return r
+end
+
+-- The record on the owner's current surface, or nil (read-only: for observe and poll).
+function M.record_of(owner, surface)
+  local cache = storage.milestones and storage.milestones[owner]
+  return cache and cache.records and cache.records[surface.name]
+end
+
+-- The ordinal of the next lab input to automate here: one more than the distinct lab inputs goals of the
+-- owner's (either origin) make on this surface.
+function M.ordinal(goal_list, surface_name)
+  local seen, n = {}, 0
+  for _, g in ipairs(goal_list or {}) do
+    if g.surface == surface_name and inputs()[g.item or ""] and (g.status == "ACTIVE" or g.status == "COMPLETE") and not seen[g.item] then
+      seen[g.item] = true
+      n = n + 1
+    end
+  end
+  return n + 1
+end
+
+-- Sets the record's state and reason; a change of state is kept among the last transitions. Returns whether
+-- the state changed.
+function M.set_state(r, state, reason, tick)
+  local changed = r.state ~= state
+  r.state, r.reason = state, reason
+  if changed then
+    r.transitions[#r.transitions + 1] = {tick = tick, state = state, reason = reason}
+    while #r.transitions > TRANSITIONS do table.remove(r.transitions, 1) end
+  end
+  return changed
+end
+
+-- A request's text: "bring 14 coal (found on nauvis, vulcanus) for <what>". A request is {items (item names),
+-- fluids (fluid names, said only: a fluid can't be handed over), count, planets, what}.
+function M.request_text(q)
+  local names = {}
+  for _, i in ipairs(q.items or {}) do names[#names + 1] = i end
+  for _, f in ipairs(q.fluids or {}) do names[#names + 1] = f .. " (fluid)" end
+  local planets = q.planets and #q.planets > 0 and (" (found on " .. table.concat(q.planets, ", ") .. ")") or ""
+  return "bring " .. (q.count and (q.count .. " ") or "some ") .. table.concat(names, ", ") .. planets .. " for " .. q.what
+end
+
+-- Records a request for intent `key`. Returns "new" (not told before in this form: tell the owner), "still"
+-- (the same request after a delivery: what came wasn't enough to plan with; the delivered mark is kept), or
+-- false (the same request, already told).
+function M.request(r, key, q)
+  local said = M.request_text(q)
+  local old = r.requests[key]
+  if old and old.delivered and M.request_text(old) == said then return "still" end
+  r.requests[key] = q
+  if r.told[key] == said then return false end
+  r.told[key] = said
+  return "new"
+end
+
+-- The requests whose items have come (every item held `count` times, or once with no count, by
+-- `held(item)`; item names only, never fluids; a fluid-only request never counts as delivered), not yet
+-- marked delivered at research revision `research`. Marks them delivered (kept until asking again shows
+-- whether it was enough, M.after) and returns their keys, sorted.
+function M.delivered(r, held, research)
+  local keys = {}
+  for key, q in pairs(r.requests) do
+    if q.delivered ~= research and #(q.items or {}) > 0 then
+      local ok = true
+      for _, item in ipairs(q.items) do
+        if held(item) < (q.count or 1) then ok = false; break end
+      end
+      if ok then keys[#keys + 1] = key end
+    end
+  end
+  table.sort(keys)
+  for _, k in ipairs(keys) do r.requests[k].delivered = research end
+  return keys
+end
+
+-- After intent `key` was tried again: an open request it isn't asked for again in the same form (`ask`: what
+-- was asked this time, or nil) is done and removed. Returns "got" when its items are held (`held(item)`,
+-- items only) — the owner brought them: said once — "resolved" when it went on without them (research made it
+-- local), nil when it's still asked for.
+function M.after(r, key, ask, held)
+  local q = r.requests[key]
+  if not q then return nil end
+  if ask and M.request_text(ask) == M.request_text(q) then return nil end
+  r.requests[key] = nil
+  if #(q.items or {}) == 0 then return "resolved" end
+  for _, item in ipairs(q.items) do
+    if held(item) < (q.count or 1) then return "resolved" end
+  end
+  return "got"
+end
+
+-- Research changed: every request is looked at again (its delivery mark dropped, so the items held count as
+-- a delivery once more; told again only if it changes). Returns whether there were any.
+function M.reopen_all(r)
+  for _, q in pairs(r.requests) do q.delivered = nil end
+  return next(r.requests) ~= nil
+end
+
+-- The force's research revision: moved only by research finished or reversed (control.lua), never by a
+-- recomputed world status. Requests reopen and sticky skips end when it moves.
+function M.research_rev(force)
+  return (storage.research_rev or {})[force.index] or 0
+end
+function M.research_changed(force)
+  storage.research_rev = storage.research_rev or {}
+  storage.research_rev[force.index] = (storage.research_rev[force.index] or 0) + 1
+end
+
+-- Drops every owner's record of a deleted or cleared surface.
+function M.forget_surface(surface_index)
+  for _, cache in pairs(storage.milestones or {}) do
+    for name, r in pairs(cache.records or {}) do
+      if r.surface_index == surface_index then cache.records[name] = nil end
+    end
+  end
+end
+
+-- Lets intent `key` be chosen again (a request delivered).
+function M.unskip(owner, key)
+  local cache = cache_of(owner)
+  if cache.skip then cache.skip[key] = nil end
+  cache.till = 0
+end
+
+-- The record as observe's base_progress lines.
+function M.lines(r, tick)
+  if not r then return nil end
+  local out = {"state: " .. tostring(r.state or "starting") .. (r.reason and (" (" .. r.reason .. ")") or "")}
+  if r.tech then out[#out + 1] = "target: " .. r.tech .. (r.input and (" via " .. r.input) or "") .. (r.ordinal and (", lab input #" .. r.ordinal) or "") end
+  if r.progress then out[#out + 1] = "progress: " .. r.progress end
+  local keys = {}
+  for k in pairs(r.requests or {}) do keys[#keys + 1] = k end
+  table.sort(keys)
+  for _, k in ipairs(keys) do out[#out + 1] = "asked the owner: " .. M.request_text(r.requests[k]) end
+  if r.next_check and tick and r.next_check > tick then out[#out + 1] = "next check in " .. math.ceil((r.next_check - tick) / 60) .. " s" end
+  return out
 end
 
 -- The intent for the owner's engineer around `center`: goals of its (ACTIVE or COMPLETE, this surface)
@@ -197,12 +373,22 @@ function M.current(rec, center, goal_list)
   table.sort(names)
   -- (The place is the key, so the current target carries over a change of goals; the goals move the revision.)
   local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y)
-  local rev = world.rev(force, surface) .. "|" .. table.concat(names, ",")
+  local rev = M.research_rev(force) .. "/" .. world.rev(force, surface) .. "|" .. table.concat(names, ",")
   return M.next(cache_of(rec.owner), key, rev, game.tick, function()
     local snap = world.frontier_facts(force, surface, center)
     snap.automated = automated
     return snap
   end)
+end
+
+-- What was given up on here and why ("<key>: <why>"), sorted, at most `n`.
+function M.skipped(owner, n)
+  local cache = storage.milestones and storage.milestones[owner]
+  local out = {}
+  for k, v in pairs(cache and cache.skip or {}) do out[#out + 1] = k .. ": " .. tostring(v.why) end
+  table.sort(out)
+  while #out > (n or 3) do table.remove(out) end
+  return out
 end
 
 -- Skips `key` for the owner's engineer (M.skip on its cache).

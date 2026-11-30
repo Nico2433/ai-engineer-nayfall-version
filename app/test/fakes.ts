@@ -52,6 +52,7 @@ export class FakeGame {
   keepBusy = false;
   name: string | undefined;
   autopilot = false;
+  keepBusyState: Poll["keep_busy_state"];
   /** Whether each poll said the AI was in a turn. */
   thinking: boolean[] = [];
   /** Optional per-tool behavior; defaults to success. */
@@ -105,6 +106,7 @@ export class FakeGame {
       surface: this.surface,
       world_rev: this.worldRev,
       autopilot: this.autopilot,
+      keep_busy_state: this.keepBusyState,
       cheats_allowed: this.cheatsAllowed,
     };
   }

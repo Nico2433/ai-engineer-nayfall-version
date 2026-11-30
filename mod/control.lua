@@ -237,6 +237,7 @@ script.on_event(defines.events.on_research_finished, function(event)
   local research = event.research
   -- What's makeable changed: the world's dynamic facts are stale and fuels are looked for again.
   world.stale(research.force)
+  autopilot.milestones.research_changed(research.force) -- (keep-busy's requests and skips look again)
   storage.fuel_for = {}
   for owner, rec in pairs(storage.engineers) do
     if rec.entity and rec.entity.valid and rec.entity.force == research.force then
@@ -247,12 +248,14 @@ end)
 
 script.on_event(defines.events.on_research_reversed, function(event)
   world.stale(event.research.force)
+  autopilot.milestones.research_changed(event.research.force)
   storage.fuel_for = {}
 end)
 
 -- A deleted or cleared surface's cached world facts go (its map is gone or new).
 script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
   world.forget_surface(event.surface_index)
+  autopilot.milestones.forget_surface(event.surface_index)
   storage.fuel_for = {}
   storage.fuel_items = {} -- (by surface name, gone with the surface; the rest are worked out again)
 end)

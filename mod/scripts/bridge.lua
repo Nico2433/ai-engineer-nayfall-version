@@ -281,11 +281,12 @@ ops.poll = function(req)
     end
     world_rev = world.rev(e.force, e.surface)
   end
+  local ks, kr = autopilot.keep_busy_state(owner, rec)
   return {paired = true, world_rev = world_rev, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(owner) or nil, name = rec and rec.name or nil,
     surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,
-    autopilot = autopilot.active(owner, rec) or nil, build_log = autopilot.log(rec, tonumber(req.build_after) or 0),
+    autopilot = autopilot.active(owner, rec) or nil, keep_busy_state = ks, keep_busy_reason = ks and kr or nil, build_log = autopilot.log(rec, tonumber(req.build_after) or 0),
     -- The app offers the cheat tools only while this is on too (the mod refuses them anyway).
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
