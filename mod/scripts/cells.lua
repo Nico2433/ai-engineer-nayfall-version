@@ -17,6 +17,7 @@ local reach = require("scripts.reach")
 local site = require("scripts.site")
 local farm = require("scripts.farm")
 local fluid_line = require("scripts.fluid_line")
+local unlock = require("scripts.unlock")
 local M = {}
 
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"
@@ -1177,44 +1178,35 @@ local function research(rec, w, goal, h)
   local force = e.force
   local tech = next_research(goal, force)
   if not tech then return nil end
-  local trigger = tech.prototype.research_trigger
-  if trigger then
-    local item = trigger.type == "craft-item" and trigger.item
-    item = type(item) == "table" and (item.name or item[1]) or item
-    local recipe = item and force.recipes[item]
-    if recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories) then
-      local count = trigger.count or 1
-      local action, waiting, busy = h.get_items(rec, w, {{item, count}}, "unlocking " .. tech.name)
-      if busy then return action, waiting end
-      if e.crafting_queue_size == 0 then h.craft(rec, item, count) end
-      return nil, "crafting " .. item .. " to unlock " .. tech.name
-    end
-    -- Mining something unlocks it (Lignumis: trees and rocks): mine the nearest one, like a player would.
-    if trigger.type == "mine-entity" then
-      local names = trigger.entities or {trigger.entity}
-      for _, name in ipairs(names) do
-        name = type(name) == "table" and (name.name or name[1]) or name
-        local found = prototypes.entity[name] and e.surface.find_entities_filtered{name = name, position = e.position, radius = 256, limit = 1}[1]
-        if found then
-          local props = found.prototype.mineable_properties
-          local drop = props and props.products and props.products[1]
-          local per = drop and (drop.amount or drop.amount_max or 1) or 1
-          return {kind = "mine", args = {name = name, count = math.max(1, (trigger.count or 1) * per)},
-            describe = "mining " .. name .. " to unlock " .. tech.name}
-        end
-      end
-    end
-    return nil, "waiting for " .. tech.name .. " to unlock (" .. plan.trigger_text(trigger) .. ")"
+  -- Research by doing (mine, craft, build): the executor keep-busy uses too (unlock.lua).
+  if tech.prototype.research_trigger then
+    local action, why, code = unlock.advance(rec, w, tech, h)
+    -- (What the executor can't do here blocks the goal with its code: UNSUPPORTED, NOT_FOUND, NO_RECIPE,
+    -- NO_INGREDIENT, NO_SITE.)
+    if code then goals.block(rec, goal, code, why) end
+    return action, why
   end
+  local action, why, stuck = M.in_lab(rec, w, tech, h, "for " .. goal.item)
+  if stuck then goals.block(rec, goal, why:find("^no lab") and "NO_LAB" or "NO_PLACEMENT", why) end
+  return action, why
+end
+
+-- Researches `tech` in a lab that takes every pack it needs (one of the engineer's, else a new one), filled
+-- with packs from goals' chests or by hand. Never reorders the force's research: `tech` is added only when
+-- nothing is being researched. Returns a job, or nil and what it waits for (and true when no lab can be had).
+function M.in_lab(rec, w, tech, h, label)
+  local e = rec.entity
+  local force = e.force
   local lab, belted = hand_lab(rec, w, h, tech)
   if not lab then
     -- (A lab that takes these packs: the powered lab, or a burner one like Lignumis's wood lab.)
-    local action, why, stuck = new_lab(rec, w, tech, h)
-    if stuck then goals.block(rec, goal, why:find("^no lab") and "NO_LAB" or "NO_PLACEMENT", why) end
-    return action, why
+    return new_lab(rec, w, tech, h)
   end
   if not force.current_research then force.add_research(tech) end
-  local progress = "researching " .. tech.name .. " for " .. goal.item
+  -- (Another technology under way: its lab isn't filled for this one, which waits its turn.)
+  local current = force.current_research
+  if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+  local progress = "researching " .. tech.name .. (label and (" " .. label) or "")
   -- Red science comes from the build order's science assembler, when there is one; other packs from the
   -- chests other goals fill, else by hand.
   local takes, todo, list = {}, {}, {}

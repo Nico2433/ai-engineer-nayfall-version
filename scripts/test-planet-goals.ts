@@ -35,6 +35,8 @@ type Run = {
   setup?: (world: Awaited<ReturnType<typeof startPlanet>>) => Promise<string>;
   /** Run until the expectation is met even once the goal is COMPLETE (a farm completes at its first harvest). */
   keepGoing?: boolean;
+  /** No goal: keep-busy on from the fresh start (its own milestones off Nauvis); `item` only labels the run. */
+  keepBusy?: boolean;
 };
 
 // Lignumis's stone-brick goal is a self-running line with this world's parts: burner drills (made with gold
@@ -263,6 +265,26 @@ const RUNS: Run[] = [
   { planet: "gleba", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests (hand-fed from stromatolites)" },
   { planet: "gleba", item: "stone-brick", per_minute: 10, expect: (g) => (g.status === "COMPLETE" ? null : produces(g)), why: "COMPLETE or bricks in chests" },
   { planet: "gleba-reborn", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests" },
+  // Keep-busy off Nauvis (docs/plans/keep-busy-anywhere.md steps 3-4) from a fresh start, no goal asked: the
+  // lumber trigger researches wood-science-pack, then keep-busy automates wood packs (its own goal, 5/min) and
+  // the wood lab researches burner-automation.
+  { planet: "lignumis", item: "wood-science-pack", per_minute: 5, keepBusy: true, minutes: 30,
+    why: "keep-busy: wood-science-pack researched by crafting lumber, a wood lab researching burner-automation",
+    probe: `local s = storage.engineers[0].entity.surface local f = game.forces.player local labs, fueled, packs = 0, 0, 0 ` +
+      `for _, l in pairs(s.find_entities_filtered{type = "lab", force = f}) do labs = labs + 1 local fi = l.get_fuel_inventory() if fi and not fi.is_empty() then fueled = fueled + 1 end ` +
+      `packs = packs + l.get_inventory(defines.inventory.lab_input).get_item_count("wood-science-pack") end ` +
+      `local goals = {} for _, g in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do goals[#goals + 1] = g.id .. " " .. g.item .. " " .. g.origin .. " " .. g.status end ` +
+      `local cur = f.current_research rcon.print(helpers.table_to_json({wsp = f.technologies["wood-science-pack"].researched, ` +
+      `ba = f.technologies["burner-automation"].researched, current = cur and cur.name or "-", progress = f.research_progress, labs = labs, fueled = fueled, packs = packs, ` +
+      `goals = table.concat(goals, ", "), status = (storage.engineers[0].auto or {}).status or "-"}))`,
+    expect: (g) => {
+      const p = g.probe ?? {};
+      if (!p.wsp) return `wood-science-pack not researched (status ${p.status})`;
+      if (!(p.labs > 0 && p.fueled > 0)) return `no fueled wood lab (labs ${p.labs}, fueled ${p.fueled}; ${p.status})`;
+      if (!p.ba && !(p.current === "burner-automation" && p.progress > 0)) return `burner-automation not being researched (current ${p.current} ${p.progress}, packs in labs ${p.packs}; goals ${p.goals}; ${p.status})`;
+      if (!/wood-science-pack AUTONOMOUS/.test(p.goals ?? "")) return `no keep-busy goal for wood packs (${p.goals})`;
+      return null;
+    } },
   { planet: "lignumis", item: "stone-brick", per_minute: 10, expect: complete, after: lignumisLine,
     why: "COMPLETE, a self-running burner line (drills into furnaces, no poles), chests only stone-brick" },
   // Research in a burner lab: the vanilla lab is locked on Lignumis, its wood lab burns fuel and takes wood
@@ -461,8 +483,10 @@ async function runCase(run: Run) {
     console.log(`  start inventory: ${await lua(MOD("") + inv)}`);
 
     if (run.setup) console.log(`  setup: ${await run.setup(world)}`);
-    // The goal, at creation and in full.
-    const added = (await game.tool("goal", { item, per_minute: run.per_minute, ...(run.recipe ? { recipe: run.recipe } : {}) })) as any;
+    // The goal, at creation and in full (a keep-busy run has none: keep-busy turned on instead).
+    if (run.keepBusy) await game.testKeepBusy(true);
+    const added = run.keepBusy ? { ok: true, result: { status: "ACTIVE", reason: "keep-busy" } } :
+      (await game.tool("goal", { item, per_minute: run.per_minute, ...(run.recipe ? { recipe: run.recipe } : {}) })) as any;
     const g = added.ok ? added.result : { status: "ERROR", reason: added.error };
     console.log(`  goal ${item} ${run.per_minute}/min: ${JSON.stringify(g)}`);
     let full: any = null;
@@ -562,7 +586,7 @@ async function runCase(run: Run) {
       verdict = run.expect(got());
       if (verdict === null && (status !== "ACTIVE" || gameMin >= 1)) break;
       if (status === "COMPLETE" && !run.keepGoing) break;
-      if (!g.id) break;
+      if (!g.id && !run.keepBusy) break;
       if (gameMin >= (run.minutes ?? MINUTES)) break;
       if ((tick - lastNew) / 3600 >= IDLE && sm.job === "-" && status !== "ACTIVE") break;
       if ((Date.now() - started) / 1000 > WALL) { console.log("  (wall-clock limit)"); break; }

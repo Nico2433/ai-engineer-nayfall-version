@@ -24,6 +24,8 @@ local M = {}
 M.sources = require("scripts.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.reach")
 M.site = require("scripts.site")
+M.milestones = require("scripts.milestones")
+M.unlock = require("scripts.unlock")
 
 -- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
 local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
@@ -95,6 +97,13 @@ local function note(rec, text, told)
   local s = state(rec)
   s.log = s.log or {}
   if #s.log > 0 and s.log[#s.log].text == text then return end
+  -- (Off Nauvis a goal's job and keep-busy's waiting line alternate while one waits on the other: a line
+  -- among the last few isn't said again.)
+  if s.route == "general" then
+    for i = math.max(1, #s.log - 3), #s.log do
+      if s.log[i].text == text then return end
+    end
+  end
   s.log_n = (s.log_n or 0) + 1
   s.log[#s.log + 1] = {n = s.log_n, text = text}
   if #s.log > LOG_KEEP then table.remove(s.log, 1) end
@@ -4482,6 +4491,7 @@ function M.burner_lab(rec, w, name)
 end
 H.burner_lab = M.burner_lab
 H.search_center = M.search_center
+H.hand_spot = M.hand_spot
 
 -- (get_items calls acquire, which may come back here for an ingredient: at most a few deep in a tick.)
 function M.nested(rec, fn)
@@ -4590,19 +4600,23 @@ end
 -- The next job, or nil and what it's waiting for. With keep-busy off it only works on the owner's goals.
 local function decide(rec, w, keep_busy)
   local s, e = state(rec), rec.entity
-  local action = maintenance(rec, w) or (keep_busy and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
+  -- (Defense, scouting, the build order's repairs and storage chests are the vanilla route's; maintenance
+  -- runs everywhere.)
+  local vanilla = keep_busy and s.route == "vanilla"
+  local action = maintenance(rec, w) or (vanilla and (defend(rec, w) or scout(rec) or repair(rec, w)) or nil)
   if action then return action end
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.
-  if keep_busy then
+  if vanilla then
     local avoid = planned_areas(s)
     if s.plant and s.plant.room then avoid[#avoid + 1] = power.growth_area(s.plant) end
     for _, box in ipairs(goals.areas(rec.owner, true)) do avoid[#avoid + 1] = box end
     action = stash.decide(rec, w, H, avoid)
     if action then return action end
   end
-  -- With the bus up, what was built before it (fed by hand) moves onto it, before anything new.
-  if bus.geometry(s.ore_plan) ~= nil and unlocked(e.force, bus.ITEMS) then
+  -- With the bus up, what was built before it (fed by hand) moves onto it, before anything new (the bus is
+  -- the vanilla route's).
+  if s.route == "vanilla" and bus.geometry(s.ore_plan) ~= nil and unlocked(e.force, bus.ITEMS) then
     action = cells.move_to_bus(rec, w, H, keep_busy)
     if action then return action end
   end
@@ -4617,6 +4631,8 @@ local function decide(rec, w, keep_busy)
     if action or why_starter then return action, why_starter end
   end
   if not keep_busy then return nil, why_player end
+  -- Off Nauvis, keep-busy's general route: never the vanilla steps below.
+  if s.route ~= "vanilla" then return M.general(rec, w) end
   -- While pollution is held back from nests: no new drills, boilers or production (the owner's goals still run).
   local limited = pollution.limited(rec, s.home or e.position)
   local goal = next_goal(rec, w, limited)
@@ -4706,12 +4722,116 @@ function M.fuel_order(rec, s)
   if not ok then jobs.resume(rec, job) end
 end
 
+-- The route keep-busy takes where the engineer is (docs/plans/keep-busy-anywhere.md): the vanilla build
+-- order on Nauvis only, the general route (milestones.lua) everywhere else, a vanilla-like custom surface
+-- too. run decides it once per call into s.route, which deciding and reporting both read.
+function M.route(rec)
+  local planet = rec.entity.surface.planet
+  return planet and planet.name == "nauvis" and "vanilla" or "general"
+end
+
+-- Keep-busy's own goals off Nauvis start at this rate (per minute).
+M.GENERAL_RATE = 5
+
+-- A goal of the owner's ledger on this surface making `item` (not cancelled): the active or complete one
+-- first, the owner's before keep-busy's.
+function M.goal_making(rec, item)
+  local best, best_rank
+  local surface = rec.entity.surface.name
+  for _, g in ipairs(goals.list(rec.owner)) do
+    if g.item == item and g.surface == surface and g.status ~= "CANCELLED" then
+      local rank = ((g.status == "ACTIVE" or g.status == "COMPLETE") and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
+      if not best_rank or rank < best_rank then best, best_rank = g, rank end
+    end
+  end
+  return best
+end
+
+-- Carries out a milestone intent: a job, or nil, what it waits for, and why it gives up on it here (then
+-- M.general skips it and chooses again) with a code when there is one (unlock.lua's, or CANCELLED).
+function M.carry_out(rec, w, intent)
+  local s, force = state(rec), rec.entity.force
+  local tech = intent.tech and force.technologies[intent.tech]
+  if intent.kind == "trigger" then
+    if not tech or tech.researched then return nil, intent.tech .. " is researched" end
+    local action, why, code = M.unlock.advance(rec, w, tech, H)
+    if action then return action end
+    return nil, why, code and why or nil, code
+  elseif intent.kind == "automate" then
+    -- (A goal for it the owner cancelled here: never added again.)
+    for _, g in ipairs(goals.list(rec.owner)) do
+      if g.item == intent.pack and g.surface == rec.entity.surface.name and g.origin == "PLAYER" and g.status == "CANCELLED"
+          and not M.goal_making(rec, intent.pack) then
+        return nil, nil, "you cancelled your goal for " .. intent.pack .. " here; left alone", "CANCELLED"
+      end
+    end
+    -- Through the goal ledger: the owner's goal for the pack is reused (never replanned, unpaused or
+    -- replaced); keep-busy's own is added once, and planned again once per change of research or goals
+    -- while blocked.
+    local goal = M.goal_making(rec, intent.pack)
+    local rev = (storage.milestones and storage.milestones[rec.owner] or {}).rev
+    s.replanned = s.replanned or {}
+    if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
+      s.replanned[intent.pack] = rev
+      local ok, added = pcall(goals.add, rec, intent.pack, M.GENERAL_RATE, "AUTONOMOUS")
+      if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added) end
+      goal = added
+      if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. M.GENERAL_RATE .. "/min) for " .. intent.tech .. ".") end
+    end
+    if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
+      return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
+    end
+    if goal.origin == "PLAYER" then return nil, nil, "your goal for " .. intent.pack .. " is " .. goal.status:lower() .. "; left as it is" end
+    return nil, nil, intent.pack .. " can't be automated yet: " .. tostring(goal.reason)
+  elseif intent.kind == "research" then
+    if not tech or tech.researched then return nil, intent.tech .. " is researched" end
+    -- The technology first, then a lab that takes all its packs; the force's research is never reordered.
+    local current = force.current_research
+    if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+    local action, why, stuck = cells.in_lab(rec, w, tech, H, "(keep-busy)")
+    if action then return action end
+    return nil, why, stuck and why or nil
+  elseif intent.kind == "import" then
+    return nil, "needs " .. table.concat(intent.needs or {}, ", ") .. " from another planet"
+  end
+  return nil, nil
+end
+
+-- Keep-busy off Nauvis: its own goals first (built and fed as anywhere), then the next milestone
+-- (milestones.lua) carried out (M.carry_out). An intent it can't carry out here is skipped, said once,
+-- and another chosen.
+-- (Codes of things this world can't do until research changes it: skipped till then.)
+M.STICKY = {UNSUPPORTED = true, NO_RECIPE = true}
+function M.general(rec, w)
+  local action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
+  if action then return action end
+  for _ = 1, 3 do
+    local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.owner))
+    local act, why, give_up, code = M.carry_out(rec, w, intent)
+    if act then return act end
+    if not give_up then
+      local say = "keep-busy here: " .. M.milestones.text(intent, game.tick)
+      return nil, say .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
+    end
+    -- (Said once per reason: a skip retried after research says it again only when the reason changed.)
+    if M.milestones.skip_for(rec, intent.key, give_up, M.STICKY[code or ""]) then
+      tell(rec, "Leaving " .. intent.text .. " for now: " .. give_up .. ".")
+    end
+  end
+  return nil, "keep-busy here: choosing what's next"
+end
+
 local function run(owner, rec, keep_busy)
   local s = state(rec)
-  -- Pollution is watched while the engineer is busy too (pausing a drill is a switch, not a job).
+  s.route = M.route(rec)
+  local vanilla = s.route == "vanilla"
+  -- Pollution is watched while the engineer is busy too (pausing a drill is a switch, not a job). (The
+  -- vanilla route's only: it runs with keep-busy alone, never for the owner's goals.)
   if keep_busy then
-    pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
-    turrets_first(rec)
+    if vanilla then
+      pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
+      turrets_first(rec)
+    end
     -- The engineer reveals the map around it as it goes, like a player.
     local e = rec.entity
     local moved = not s.charted_at or util.distance(s.charted_at, e.position) > SIGHT / 2
@@ -4729,8 +4849,10 @@ local function run(owner, rec, keep_busy)
       if moved then s.charted_at = {x = e.position.x, y = e.position.y} end
       s.chart_again_at = here and game.tick + 120 or nil
     end
-    M.lines_step(rec)
-    M.smelting_sample(rec)
+    if vanilla then
+      M.lines_step(rec)
+      M.smelting_sample(rec)
+    end
   end
   if rec.job and not rec.job.auto then return M.fuel_order(rec, s) end
   if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
@@ -4742,7 +4864,7 @@ local function run(owner, rec, keep_busy)
     s.home = first and first.valid and first.position or rec.entity.position
   end
   local w = survey(rec)
-  s.progress = progress(rec, w)
+  s.progress = vanilla and progress(rec, w) or nil
   -- (Who `mine` decides for, within this call only: never kept past it.)
   M.deciding = rec
   local action, why = decide(rec, w, keep_busy)
@@ -4882,6 +5004,8 @@ function M.reset(rec, on)
   if not on and rec.job and rec.job.auto and rec.job.auto.origin ~= "PLAYER" then jobs.cancel(rec) end
   -- Nothing restarts drills paused for pollution while it's off.
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
+  -- (Off Nauvis the next milestone is chosen afresh, what was given up on tried again.)
+  M.milestones.forget(rec.owner)
 end
 
 -- For the app's poll: whether the build order or a goal still has work to do (so the AI isn't woken to pick some).

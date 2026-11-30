@@ -192,7 +192,11 @@ end)
 -- The chat window fits the player's screen: fitted again when it or the GUI scale changes.
 script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed},
   function(event) gui.refit(game.get_player(event.player_index)) end)
-script.on_event(defines.events.on_player_removed, function(event) gui.player_removed(event.player_index) end)
+script.on_event(defines.events.on_player_removed, function(event)
+  gui.player_removed(event.player_index)
+  -- (Keep-busy's cached milestone off Nauvis, kept per owner.)
+  autopilot.milestones.forget(event.player_index)
+end)
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
 local ATTACKED_TYPES = {"character", "mining-drill", "furnace", "assembling-machine", "electric-pole", "boiler", "generator",

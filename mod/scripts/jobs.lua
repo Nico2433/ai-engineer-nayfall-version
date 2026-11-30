@@ -319,6 +319,9 @@ kinds.mine = {
     end
     local job = {names = names, item = item, wanted = args.count or 10, mined = 0, skip = {},
       bases = bases, home = home, describe = "mining " .. args.name, arg = args.name}
+    -- `targets`: done after mining that many entities, whatever they drop (a mine trigger: drops vary, and
+    -- some, like Fulgora's vault, drop many things).
+    if args.targets then job.targets, job.wanted = true, args.targets end
     job.start_count = item and rec.entity.get_item_count(item) or 0
     -- Sources giving the item only now and then (peat's wood) are mined only when no sure one is in reach.
     if item and #names > 1 then job.first, job.rest = sources.by_yield(item, names) end
@@ -326,7 +329,10 @@ kinds.mine = {
   end,
   tick = function(rec, job)
     local e = rec.entity
-    local progress = job.item and (e.get_item_count(job.item) - job.start_count) or job.mined
+    -- (A target counts once gone: a mined one, or one taken by something else meanwhile, which the recheck
+    -- after the job sees.)
+    if job.targets and job.target and not job.target.valid then job.mined, job.target = job.mined + 1, nil end
+    local progress = (not job.targets and job.item) and (e.get_item_count(job.item) - job.start_count) or job.mined
     if progress >= job.wanted then
       engineer.halt(rec)
       -- A small model mined 250 ore and waited for a furnace to smelt it from its inventory.
@@ -1021,6 +1027,8 @@ kinds.place = {
     end
     -- What a mod does for a player's build but not a script's (Obsidiax's lava heating): before the heat note.
     compat.built(placed)
+    -- (And what the game does for a player's build but not a script's: "build an entity" research triggers.)
+    triggers.built(rec, placed)
     local note = job.note
     local recipe_set = job.recipe ~= nil
     if job.recipe and not pcall(placed.set_recipe, job.recipe) then

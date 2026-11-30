@@ -1361,6 +1361,220 @@ async function checkBriefStable(world: Awaited<ReturnType<typeof startPlanet>>, 
   return `brief unchanged with ${plants} plants removed, after researching ${researched} and with the static cache rebuilt`;
 }
 
+// Keep-busy anywhere, steps 1-2 (docs/plans/keep-busy-anywhere.md): the pure selector (milestones.lua `choose`)
+// against table fixtures, then the planet's first intent from the real frontier (before anything is
+// researched), and keep-busy on: off Nauvis the engineer idles saying that intent, starting no vanilla step.
+const MILESTONE_FIXTURES = `
+local function t(tech, extra) local x = {tech = tech, type = "craft-item", target = "thing", ok = true} for k, v in pairs(extra or {}) do x[k] = v end return x end
+local function l(tech, packs, extra) local x = {tech = tech, packs = packs, units = 10, time = 5} for k, v in pairs(extra or {}) do x[k] = v end return x end
+local out = {}
+local function check(name, got, want) if got ~= want then out[#out + 1] = name .. ": got " .. tostring(got) .. ", want " .. tostring(want) end end
+local snap = {tick = 0, triggers = {t("b-tech"), t("a-tech", {type = "mine-entity", target = "rock"})}, labs = {l("lab-tech", {"red"})}}
+local first = C(snap).key
+for i = 1, 5 do check("deterministic " .. i, C(snap).key, first) end
+check("triggers by name", first, "trigger:a-tech")
+check("higher tier trigger first", C({triggers = {t("a-tech"), t("z-tech", {tier = 2})}}).key, "trigger:z-tech")
+local wood = {automated = {wood = true}, labs = {l("basic-gun-turret", {"wood"}, {units = 5}), l("burner-automation", {"wood"}, {units = 50, tier = 2, to_goal = 2500})}}
+check("tier 2 before a cheaper tier 0", C(wood).key, "research:burner-automation")
+wood.automated = {}
+check("automate text names the tier-2 tech", C(wood).text, "automate wood -> burner-automation")
+check("tier 1 nearest the goal", C({labs = {l("far", {"red"}, {tier = 1, to_goal = 900}), l("near", {"red"}, {tier = 1, to_goal = 300, units = 99}), l("z", {"red"}, {tier = 0, units = 1})}}).text, "automate red -> near")
+check("tier before fewest packs", C({automated = {red = true}, labs = {l("a", {"red"}), l("b", {"green", "red"}, {tier = 1})}}).key, "automate:green")
+check("keeps current", C({current = "trigger:b-tech", triggers = {t("a-tech"), t("b-tech")}}).key, "trigger:b-tech")
+check("current gone", C({current = "trigger:gone", triggers = {t("a-tech")}}).key, "trigger:a-tech")
+check("local before import", C({triggers = {t("a-tech", {ok = false, needs = {"coal"}}), t("z-tech")}}).key, "trigger:z-tech")
+check("local lab before import", C({triggers = {t("a-tech", {ok = false, needs = {"coal"}})}, labs = {l("z-lab", {"red"})}}).key, "automate:red")
+check("import when nothing local", C({triggers = {t("a-tech", {ok = false, needs = {"coal"}})}, labs = {l("b-lab", {"red"}, {needs = {"iron-ore"}})}}).text, "import coal -> a-tech")
+local grow = C({tick = 600, triggers = {t("a-tech", {type = "mine-entity", target = "rock-plant", ready_at = 1800})}})
+check("grow-wait chosen", grow.key, "trigger:a-tech")
+check("grow-wait text", MS.text(grow, 600), "mine rock-plant -> a-tech (grown in 20 s)")
+check("grow-wait counts down", MS.text(grow, 1200), "mine rock-plant -> a-tech (grown in 10 s)")
+check("grown text", MS.text(grow, 1800), "mine rock-plant -> a-tech")
+check("grow-wait kept", C({tick = 700, current = "trigger:b-tech", triggers = {t("a-tech"), t("b-tech", {ready_at = 1800})}}).key, "trigger:b-tech")
+check("skips hidden, travel, unsupported", C({triggers = {t("a", {hidden = true}), t("b", {travel = true}), t("c", {type = "send-item-to-orbit"}), t("d", {ok = false})}}).key, "idle")
+local shared = {labs = {l("one", {"green", "red"}), l("two", {"red"}, {units = 50})}}
+check("fewest missing packs", C(shared).key, "automate:red")
+shared.automated = {red = true}
+check("shared pack once", C(shared).key, "research:two")
+shared.current = "automate:red"
+shared.automated = {}
+check("keeps the pack", C(shared).key, "automate:red")
+check("cheapest", C({labs = {l("b", {"red"}, {units = 5}), l("a", {"red"}, {units = 50})}}).text, "automate red -> b")
+check("idle", C({}).kind, "idle")
+local imp = {current = "import:a-tech", triggers = {t("a-tech", {ok = false, needs = {"coal"}})}}
+check("import kept while nothing local", C(imp).key, "import:a-tech")
+imp.triggers[2] = t("z-tech")
+check("import yields to a new local trigger", C(imp).key, "trigger:z-tech")
+imp.triggers[2] = nil imp.labs = {l("z-lab", {"red"})}
+check("import yields to a new local lab", C(imp).key, "automate:red")
+check("import kept among imports", C({current = "import:z", triggers = {t("a", {ok = false, needs = {"x"}}), t("z", {ok = false, needs = {"y"}})}}).key, "import:z")
+check("skipped", C({skip = {["trigger:a-tech"] = {why = "no"}}, triggers = {t("a-tech"), t("b-tech")}}).key, "trigger:b-tech")
+local sc, sr = {}, 0
+local function sread() sr = sr + 1 return {triggers = {t("a"), t("b"), t("c")}} end
+N(sc, "k", "1|", 0, sread)
+check("skip told first", MS.skip(sc, "trigger:a", "can't"), true)
+local after, read_again = N(sc, "k", "1|", 10, sread)
+check("skip chooses from the cached list", after.key, "trigger:b") check("skip doesn't read", read_again, false) check("one read", sr, 1)
+MS.skip(sc, "trigger:b", "no", true)
+check("second skip, cached", N(sc, "k", "1|", 20, sread).key, "trigger:c") check("still one read", sr, 1)
+check("skip cleared on new goals", N(sc, "k", "1|g", 30, sread).key, "trigger:c")
+check("sticky skip kept while research is the same", N(sc, "k", "1|g2", 40, function() return {triggers = {t("b")}} end).kind, "idle")
+check("sticky skip cleared once research changed", N(sc, "k", "2|g2", 50, function() return {triggers = {t("b")}} end).key, "trigger:b")
+check("same reason not told again", MS.skip(sc, "trigger:a", "can't"), false)
+check("new reason told", MS.skip(sc, "trigger:a", "other"), true)
+local reads, cache = 0, {}
+local function read() reads = reads + 1 return {} end
+local i1 = N(cache, "k", "1", 0, read) local i2, again = N(cache, "k", "1", 60, read)
+check("idle once", reads, 1) check("idle cached", again, false) check("idle kind", i2.kind, "idle")
+N(cache, "k", "2", 120, read) check("rev reads again", reads, 2)
+N(cache, "k", "2", 120 + MS.REFRESH_TICKS, read) check("refresh reads again", reads, 3)
+local wc, wr = {}, 0
+local function wread() wr = wr + 1 return {triggers = {t("a", {ready_at = 300})}} end
+N(wc, "k", "1", 0, wread) N(wc, "k", "1", 100, wread) N(wc, "k", "1", 300, wread)
+check("grown reads again", wr, 2)
+rcon.print(#out == 0 and "ok" or table.concat(out, "; "))`;
+const FIRST_INTENT: Partial<Record<PlanetName, RegExp>> = {
+  lignumis: /^craft lumber -> wood-science-pack$/,
+  obsidiax: /^mine [a-z-]*rock[a-z-]* -> obsidiax-welcome( \(grown in \d+ s\))?$/,
+  fulgora: /^mine fulgoran-ruin-vault -> recycling$/,
+  gleba: /^\w+ \S+ -> \S+/,
+  "gleba-reborn": /^\w+ \S+ -> \S+/,
+};
+async function checkMilestones(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const mod = `__ai-engineer__ local MS for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then MS = v end end local C, N = MS.choose, MS.next `;
+  const fixtures = await world.lua(mod + MILESTONE_FIXTURES.replace(/\n/g, " "));
+  assert.equal(fixtures, "ok", `selector fixtures: ${fixtures}`);
+  const raw = await world.lua(mod + `local rec = storage.engineers[0] local e = rec.entity ` +
+    `local W for k, v in pairs(package.loaded) do if k:find("scripts.world") then W = v end end ` +
+    `local f = W.frontier_facts(e.force, e.surface, e.position) local i = MS.choose({tick = game.tick, triggers = f.triggers, labs = f.labs}) i.shown = MS.text(i, game.tick) ` +
+    `local tr = {} for _, x in ipairs(f.triggers) do tr[#tr + 1] = x.tech .. (x.ok and "" or x.needs and " (import)" or " (no)") end ` +
+    `rcon.print(helpers.table_to_json({text = i.shown, kind = i.kind, tech = i.tech or "", triggers = table.concat(tr, ", "), labs = #f.labs}))`);
+  if (!raw.startsWith("{")) throw new Error(`frontier: ${raw}`);
+  const first = JSON.parse(raw) as { text: string; kind: string; tech: string; triggers: string; labs: number };
+  const want = FIRST_INTENT[name];
+  if (want) assert.match(first.text, want, `${name}'s first intent (ready triggers: ${first.triggers}; ${first.labs} lab techs)`);
+  // Keep-busy on: off Nauvis the status names the intent and no job starts. (Nauvis: only its route here;
+  // test:autopilot runs its build order.)
+  if (name === "nauvis") {
+    const route = await world.lua(`__ai-engineer__ local A for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v end end ` +
+      `rcon.print(A.route(storage.engineers[0]))`);
+    assert.equal(route, "vanilla", "Nauvis keeps the vanilla build order");
+    return `milestones: fixtures ok; first intent: ${first.text} (${first.kind}); route ${route}`;
+  }
+  // (What keep-busy does is undone after: its job cancelled, crafts cancelled, the inventory put back.)
+  const inv = `local inv = storage.engineers[0].entity.get_main_inventory() `;
+  const held = await world.lua(`__ai-engineer__ ${inv} rcon.print(helpers.table_to_json(inv.get_contents()))`);
+  await world.game.testKeepBusy(true);
+  let doing = "";
+  let job = "";
+  for (let i = 0; i < 40; i++) {
+    const out = JSON.parse(await world.lua(`__ai-engineer__ local rec = storage.engineers[0] local s = rec.auto or {} ` +
+      `rcon.print(helpers.table_to_json({doing = s.status or "", route = s.route or "", job = rec.job and rec.job.describe or ""}))`)) as
+      { doing: string; route: string; job: string };
+    doing = out.doing;
+    job = out.job;
+    if (out.route && (doing || job)) {
+      assert.equal(out.route, "general", `${name}'s route`);
+      break;
+    }
+    await Bun.sleep(500);
+  }
+  await world.game.testKeepBusy(false);
+  await world.lua(`__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity ` +
+    `while e.crafting_queue_size > 0 do e.cancel_crafting{index = 1, count = e.crafting_queue[1].count} end rec.queued = nil ` +
+    `${inv} inv.clear() for _, it in pairs(helpers.json_to_table('${held}') or {}) do inv.insert{name = it.name, count = it.count, quality = it.quality} end ` +
+    `rec.auto = nil storage.milestones = nil storage.trigger_progress = nil rcon.print(1)`);
+  // Off Nauvis keep-busy carries the intent out: a job toward its technology, or a status saying it and what it waits for.
+  const said = `${doing} ${job}`;
+  assert.ok(said.includes(first.tech) && (job !== "" || doing.startsWith("keep-busy here: ")),
+    `${name}: keep-busy works on its first intent ${first.text} (status "${doing}", job "${job || "none"}")`);
+  assert.ok(!/drill and furnace|coal loop|steam|main bus|execution comes next/.test(said), `${name}: no vanilla step, no placeholder (${said})`);
+  return `milestones: fixtures ok; first intent: ${first.text} (${first.kind}); keep-busy: ${job ? `job "${job}"` : doing}`;
+}
+
+// Step 3: the trigger executor (unlock.lua) on real triggers, each job run to its end at speed 20. Lignumis:
+// wood-science-pack's "craft 10 lumber" with 7 already credited crafts only the 3 left, then is researched once.
+// Fulgora: recycling's vault (many, varying drops) mined as one target, researched by the game itself and not
+// credited again by us; oil-processing's offshore pump built at a legal shore spot by a real place job, then
+// researched once (the game doesn't count scripted placement); a trigger kind the engineer doesn't do says so.
+async function checkTriggerExec(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const pre = `__ai-engineer__ local U, A, J for k, v in pairs(package.loaded) do if k:find("scripts.unlock") then U = v ` +
+    `elseif k:find("scripts.autopilot") then A = v elseif k:find("scripts.jobs") then J = v end end ` +
+    `local rec = storage.engineers[0] local e = rec.entity local f = e.force `;
+  const count = (tech: string) => `(function() local n = 0 for _, x in ipairs(rec.unlocked or {}) do if x == "${tech}" then n = n + 1 end end return n end)()`;
+  const advance = async (tech: string, setup = "") => JSON.parse(await world.lua(pre + setup +
+    `local a, why, code = U.advance(rec, {}, f.technologies["${tech}"], A.H) if a then J.start(rec, a.kind, a.args) end ` +
+    `local q = e.crafting_queue_size > 0 and e.crafting_queue[1] or nil ` +
+    `rcon.print(helpers.table_to_json({kind = a and a.kind or "", args = a and a.args or {}, why = why or "", code = code or "", ` +
+    `craft = q and (q.recipe .. " x" .. q.count) or ""}))`)) as { kind: string; args: any; why: string; code: string; craft: string };
+  const until = async (cond: string, what: string) => {
+    await world.lua("game.speed = 20");
+    try {
+      for (let i = 0; i < 120; i++) {
+        if ((await world.lua(pre + `rcon.print(tostring(${cond}))`)) === "true") return;
+        await Bun.sleep(500);
+      }
+      throw new Error(`${what}: not done (${await world.lua(pre + `rcon.print((rec.job and rec.job.describe or "no job") .. " / queue " .. e.crafting_queue_size)`)})`);
+    } finally {
+      await world.lua("game.speed = 1");
+    }
+  };
+  const out: string[] = [];
+  if (name === "nauvis") {
+    // A mine trigger on a resource tile (one isn't gone after a mining): the job ends at its first ore.
+    const stub = `{name = "ore-probe", prototype = {research_trigger = {type = "mine-entity", entities = {"iron-ore"}}}}`;
+    const r = JSON.parse(await world.lua(pre + `local before = e.get_item_count("iron-ore") storage.ore_probe = before ` +
+      `local a, why, code = U.advance(rec, {}, ${stub}, A.H) if a then J.start(rec, a.kind, a.args) end ` +
+      `rcon.print(helpers.table_to_json({kind = a and a.kind or "", args = a and a.args or {}, why = why or "", code = code or ""}))`));
+    assert.ok(r.kind === "mine" && r.args.count === 1 && r.args.targets === undefined, `a resource is mined for one product (${JSON.stringify(r)})`);
+    await until(`rec.job == nil`, "mining one iron ore");
+    const got = Number(await world.lua(pre + `rcon.print(e.get_item_count("iron-ore") - storage.ore_probe)`));
+    assert.ok(got >= 1 && got <= 2, `the job ended after its first ore (${got})`);
+    out.push(`resource trigger: ended after ${got} iron-ore`);
+  }
+  if (name === "lignumis") {
+    const T = "wood-science-pack";
+    const a = await advance(T, `f.technologies["burner-automation"].researched = false f.technologies["${T}"].researched = false rec.unlocked = nil e.insert{name = "wood", count = 50} ` +
+      `storage.trigger_progress = {["player/${T}"] = 7} rec.queued = nil `);
+    const per = Number(await world.lua(pre + `local n = 0 for _, p in ipairs(prototypes.recipe["lumber"].products) do if p.name == "lumber" then n = n + (p.amount or 1) end end rcon.print(n)`));
+    assert.equal(a.craft, `lumber x${Math.ceil(3 / per)}`, `only the 3 lumber left are crafted (${JSON.stringify(a)})`);
+    await until(`f.technologies["${T}"].researched and e.crafting_queue_size == 0`, `${T} by crafting`);
+    const after = JSON.parse(await world.lua(pre + `rcon.print(helpers.table_to_json({n = ${count(T)}, left = (storage.trigger_progress or {})["player/${T}"] or 0}))`));
+    assert.deepEqual(after, { n: 1, left: 0 }, `${T} credited once, progress cleared (${JSON.stringify(after)})`);
+    out.push(`${T}: 7 of 10 credited, ${a.craft} crafted, researched once`);
+    // The next choice: burner-automation (it unlocks the first assembler kind here) or its path, never a
+    // cheaper military one.
+    const next = JSON.parse(await world.lua(pre + `local MS, W for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then MS = v elseif k:find("scripts.world") then W = v end end ` +
+      `local fx = W.frontier_facts(f, e.surface, e.position) local i = MS.choose({tick = game.tick, triggers = fx.triggers, labs = fx.labs}) ` +
+      `local tiers = {} for _, l in ipairs(fx.labs) do tiers[#tiers + 1] = l.tech .. "=" .. l.tier end ` +
+      `rcon.print(helpers.table_to_json({tech = i.tech or "", text = i.text, tiers = table.concat(tiers, " ")}))`));
+    assert.equal(next.tech, "burner-automation", `after ${T}, keep-busy goes for burner-automation (${JSON.stringify(next)})`);
+    out.push(`then ${next.text}`);
+  }
+  if (name === "fulgora") {
+    const a = await advance("recycling", `f.technologies["recycling"].researched = false rec.unlocked = nil `);
+    assert.ok(a.kind === "mine" && a.args.targets === 1 && a.args.name === "fulgoran-ruin-vault", `one vault to mine (${JSON.stringify(a)})`);
+    await until(`rec.job == nil`, "mining the vault");
+    const v = JSON.parse(await world.lua(pre + `rcon.print(helpers.table_to_json({researched = f.technologies["recycling"].researched, ours = ${count("recycling")}, ` +
+      `scrap = e.get_item_count("scrap")}))`));
+    assert.ok(v.researched && v.ours === 0 && v.scrap > 0, `the vault mined once, recycling researched by the game, not credited again by us (${JSON.stringify(v)})`);
+    out.push(`recycling: one vault mined (${v.scrap} scrap among its drops), researched by the game`);
+    const T = "oil-processing";
+    const b = await advance(T, `local t = f.technologies["${T}"] for _, p in pairs(t.prerequisites) do p.research_recursive() end t.researched = false ` +
+      `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.unlock_site = nil e.insert{name = "offshore-pump", count = 1} `);
+    assert.equal(b.kind, "steps", `a place job for the offshore pump (${JSON.stringify(b)})`);
+    await until(`rec.job == nil`, "building the pump");
+    const p = JSON.parse(await world.lua(pre + `local s = rec.auto.unlock_site local pump = s and e.surface.find_entities_filtered{name = "offshore-pump", position = {s.x, s.y}, radius = 0.6}[1] ` +
+      `rcon.print(helpers.table_to_json({researched = f.technologies["${T}"].researched, ours = ${count(T)}, pump = pump ~= nil}))`));
+    assert.ok(p.researched && p.ours === 1 && p.pump, `the pump placed by a job and ${T} researched once (${JSON.stringify(p)})`);
+    out.push(`${T}: offshore pump placed at a legal shore spot, researched once`);
+    const c = await advance("space-platform");
+    assert.ok(c.kind === "" && c.code === "UNSUPPORTED" && /doesn't do by itself/.test(c.why), `an unsupported trigger says so (${JSON.stringify(c)})`);
+    out.push(`space-platform: ${c.code}`);
+  }
+  return `trigger executor: ${out.join("; ")}`;
+}
+
 // The brief of a case started twice (a new server each time) must be the same: it's from map generation only.
 const AGAIN: PlanetName = "gleba";
 const briefs: Partial<Record<PlanetName, string>> = {};
@@ -1381,6 +1595,7 @@ for (const name of names) {
       throw error;
     }
     console.log(`  ${await checkKit(name, world)}`);
+    console.log(`  ${await checkMilestones(name, world)}`);
     const tipped = await checkTips(name, world.game, world.surface);
     console.log(`  ${await checkCompat(name, world)}`);
     if (name === "nauvis") await checkPlaceholders(world.lua);
@@ -1411,6 +1626,7 @@ for (const name of names) {
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);
     if (name === "obsidiax") console.log(`  ${await checkSeedGoal(world)}`);
+    if (name === "lignumis" || name === "fulgora" || name === "nauvis") console.log(`  ${await checkTriggerExec(name, world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";
     console.log(`${name}: passed${copy} (on ${world.surface}, ${world.tile}; ${world.chunks} chunks generated; ${Object.keys(facts.resources).join(", ") || "no patches"}; ${tipped}; ${((Date.now() - started) / 1000).toFixed(0)} s)`);
   } catch (error) {

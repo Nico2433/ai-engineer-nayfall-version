@@ -1,7 +1,8 @@
 -- What the engineer's world offers, read from the loaded game (any mods) rather than assumed from vanilla,
 -- per surface and around home. Worked out on request (`/ai world`, the `world` op): it walks recipes,
 -- technologies and the map, so it isn't for hot paths, and goals and the autopilot never read it (they ask
--- reach.lua themselves).
+-- reach.lua themselves), except keep-busy's selector off Nauvis (milestones.lua), which reads the research
+-- frontier as data (`frontier_facts`) and caches what it chooses.
 --
 -- The profile is split in two (docs/plans/planet-profile.md, B2):
 -- - static: facts of the planet, from what the surface's map generation places (never from what's near
@@ -526,6 +527,229 @@ local function vanilla_fits(pctx, raw)
   return #missing == 0, #missing > 0 and missing or nil
 end
 
+-- The frontier reader (shared by the status text and keep-busy's selector, milestones.lua): each ready
+-- trigger technology with the item or entity it names, the item added to `roots` (depth 0) so `decide`
+-- looks into it.
+local function trigger_checks(triggers, roots)
+  local checks = {}
+  for _, t in ipairs(triggers) do
+    local tr, item, entity = t.trigger, nil, nil
+    if tr.type == "craft-item" then item = names_of(tr.item)[1]
+    elseif tr.type == "build-entity" then
+      entity = names_of(tr.entity)[1]
+      local e = entity and prototypes.entity[entity]
+      local place = e and e.items_to_place_this and e.items_to_place_this[1]
+      item = place and (place.name or place)
+    end
+    if item and prototypes.item[item] then roots[#roots + 1] = {item = item, depth = 0} end
+    checks[#checks + 1] = {t = t, item = item, entity = entity}
+  end
+  return checks
+end
+
+-- The trigger checks as data, in the same order: {tech, trigger, type, target (the entity mined or built,
+-- the item crafted, the fluid made), item, ok (doable here now), needs (the sorted imports it waits for,
+-- "f:" fluids, or nil)}.
+local function trigger_facts(rctx, checks, decided, here, fluid_near)
+  local mgs = rctx.surface.map_gen_settings
+  local out = {}
+  for _, c in ipairs(checks) do
+    local tr = c.t.trigger
+    local ok, needs, target = false, nil, c.entity or c.item
+    if tr.type == "mine-entity" then
+      for _, e in ipairs(names_of(tr.entities or tr.entity)) do
+        target = target or e
+        if prototypes.entity[e] and (reach.present(rctx, e) or placed(mgs, e)) then ok, target = true, e; break end
+      end
+    elseif tr.type == "craft-fluid" then
+      local f = names_of(tr.fluid)[1]
+      target = f
+      ok = f and (reach.fluid_makeable(rctx, f) or fluid_near[f]) or false
+      if f and not ok and not here["f:" .. f] then needs = {["f:" .. f] = true} end
+    elseif c.item then
+      ok = (c.entity and reach.present(rctx, c.entity)) or (decided[c.item] and decided[c.item].kind == "made") or false
+      if not ok and not here[c.item] then
+        needs = leaves(decided, c.item)
+        if not next(needs) then needs = nil end
+      end
+    end
+    out[#out + 1] = {tech = c.t.tech, trigger = tr, type = tr.type, target = target, item = c.item, ok = ok,
+      needs = needs and sorted_keys(needs) or nil}
+  end
+  return out
+end
+
+-- What the surface can give at all (imports.native from what's found near home) and the fluids of tiles near home.
+local function native_here(surface, raw, kinds, near_fluids)
+  local found, found_fluids = {}, {}
+  for name in pairs(raw) do found[name] = true end
+  for _, s in ipairs(kinds) do found[s.name] = true end
+  for _, f in ipairs(near_fluids) do found_fluids[f.fluid] = true end
+  return native(surface, function(name) return found[name] end, found_fluids), found_fluids
+end
+
+-- Whether a technology unlocks a space location (getting there is travel, which keep-busy never does).
+local function travel(proto)
+  for _, e in ipairs(proto.effects or NONE) do
+    if e.type == "unlock-space-location" then return true end
+  end
+  return false
+end
+
+-- Progress tiers of the force's technologies, for keep-busy's choice (milestones.lua). Tier 2: an enabled,
+-- unresearched technology that unlocks a recipe making a lab input or a lab not makeable here now, or a
+-- building of a machine kind (world's KINDS) none of which is makeable here now, or whose research makes a
+-- research-trigger technology ready (its last missing prerequisite). Tier 1: a prerequisite (transitively,
+-- by a bounded walk: TIER_DEPTH levels, TIER_NODES technologies per tier-2 one) of an unresearched tier-2
+-- technology. The rest (military, modifiers here) tier 0. `to_goal[tech]`: the least cost (units × time ×
+-- packs; triggers 0) of a tier-2 technology it leads to with every unresearched technology on the way.
+local TIER_DEPTH, TIER_NODES = 8, 80
+local function progress_tiers(force, rctx)
+  local memo = {}
+  local made = machines(rctx, memo)
+  local kind_of, lab_items, pack_items = {}, {}, {}
+  for _, m in ipairs(protos().machines) do
+    kind_of[m.item] = m.kind
+    if m.kind == "labs" then lab_items[m.item] = true end
+  end
+  for _, e in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
+    for _, input in ipairs(e.lab_inputs or NONE) do pack_items[input] = true end
+  end
+  local techs = force.technologies
+  local names = sorted_keys(techs)
+  local function open(t) return t.enabled and not t.researched and not t.prototype.hidden and not travel(t.prototype) end
+  local function cost(t)
+    if t.prototype.research_trigger then return 0 end
+    return t.research_unit_count * t.research_unit_energy / 60 * #t.research_unit_ingredients
+  end
+  local tier, to_goal, top = {}, {}, {}
+  for _, name in ipairs(names) do
+    local t = techs[name]
+    if open(t) then
+      for _, effect in ipairs(t.prototype.effects or NONE) do
+        local r = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
+        for _, p in ipairs(r and r.products or NONE) do
+          if p.type == "item" and not top[name] then
+            local k = kind_of[p.name]
+            if ((pack_items[p.name] or lab_items[p.name]) and not reach.makeable(rctx, p.name)) or (k and #made[k] == 0) then top[name] = true end
+          end
+        end
+      end
+      -- (A trigger technology waiting on this one alone.)
+      if t.prototype.research_trigger then
+        local missing
+        for pre_name, pre in pairs(t.prerequisites) do
+          if not pre.researched then missing = missing == nil and pre_name or false end
+        end
+        if missing then top[missing] = true end
+      end
+    end
+  end
+  for _, name in ipairs(names) do
+    local t = techs[name]
+    if top[name] and open(t) then
+      tier[name] = 2
+      -- Its unresearched prerequisites, breadth first, bounded; the path's cost is all of them and it.
+      local seen, queue, list, total = {[name] = true}, {{t, 0}}, {}, cost(t)
+      local i = 1
+      while queue[i] and #list < TIER_NODES do
+        local x, depth = queue[i][1], queue[i][2]
+        i = i + 1
+        if depth < TIER_DEPTH then
+          local pres = sorted_keys(x.prerequisites)
+          for _, pn in ipairs(pres) do
+            local pre = techs[pn]
+            if not seen[pn] and pre and not pre.researched then
+              seen[pn] = true
+              list[#list + 1] = pn
+              total = total + cost(pre)
+              queue[#queue + 1] = {pre, depth + 1}
+            end
+          end
+        end
+      end
+      if not to_goal[name] or total < to_goal[name] then to_goal[name] = total end
+      for _, pn in ipairs(list) do
+        tier[pn] = math.max(tier[pn] or 0, 1)
+        if not to_goal[pn] or total < to_goal[pn] then to_goal[pn] = total end
+      end
+    end
+  end
+  return tier, to_goal
+end
+
+-- The research frontier as data for keep-busy's selector (milestones.lua), read like the status's research
+-- by doing: `triggers` (trigger_facts, each also `hidden`, `travel`, `tier` and `to_goal` (progress_tiers)
+-- and, for a plant to mine with none grown near home, `ready_at`, the tick
+-- the first is) and `labs`, the technologies a lab can start now: {tech, packs (sorted), units, time
+-- (seconds a unit), hidden, travel, tier, to_goal, needs (sorted imports any pack waits for, or nil)}. Scans the map
+-- around `center` (resources, tile fluids, nature): milestones.lua caches what it chooses from it.
+function M.frontier_facts(force, surface, center)
+  center = util.pos(center)
+  local rctx = reach.context(force, surface, center, {fluids = true})
+  local here, fluid_near = native_here(surface, resources(surface, center), nature(surface, center), fluids_near(surface, center))
+  local triggers, in_labs = frontier(force)
+  local roots = {}
+  local checks = trigger_checks(triggers, roots)
+  -- Packs are looked into as the status's imports are (profile): their recipe here, its item ingredients
+  -- as roots at depth 1; a pack with no recipe here that the surface can't give is an import itself.
+  local labs, pack_recipe = {}, {}
+  for _, name in ipairs(in_labs) do
+    local tech = force.technologies[name]
+    local packs = {}
+    for _, i in ipairs(tech.research_unit_ingredients) do
+      packs[#packs + 1] = i.name
+      if pack_recipe[i.name] == nil then
+        pack_recipe[i.name] = recipe_here(rctx, i.name) or false
+        for _, ing in ipairs(pack_recipe[i.name] and pack_recipe[i.name].ingredients or NONE) do
+          if ing.type == "item" then roots[#roots + 1] = {item = ing.name, depth = 1} end
+        end
+      end
+    end
+    table.sort(packs)
+    labs[#labs + 1] = {tech = name, packs = packs, units = tech.research_unit_count, time = tech.research_unit_energy / 60,
+      hidden = tech.prototype.hidden or nil, travel = travel(tech.prototype) or nil}
+  end
+  local decided = decide(rctx, roots, here)
+  for _, l in ipairs(labs) do
+    local needs = {}
+    for _, pack in ipairs(l.packs) do
+      local r = pack_recipe[pack]
+      if not r then
+        if not here[pack] and not reach.makeable(rctx, pack) then needs[pack] = true end
+      else
+        for _, ing in ipairs(r.ingredients) do
+          if ing.type == "fluid" then
+            if not here["f:" .. ing.name] and not reach.fluid_makeable(rctx, ing.name) then needs["f:" .. ing.name] = true end
+          else
+            leaves(decided, ing.name, needs)
+          end
+        end
+      end
+    end
+    if next(needs) then l.needs = sorted_keys(needs) end
+  end
+  local tier, to_goal = progress_tiers(force, rctx)
+  for _, l in ipairs(labs) do l.tier, l.to_goal = tier[l.tech] or 0, to_goal[l.tech] end
+  local facts = trigger_facts(rctx, checks, decided, here, fluid_near)
+  for _, f in ipairs(facts) do
+    local proto = force.technologies[f.tech].prototype
+    f.hidden, f.travel, f.trigger = proto.hidden or nil, travel(proto) or nil, nil
+    f.tier, f.to_goal = tier[f.tech] or 0, to_goal[f.tech]
+    -- (Plants mined while growing give nothing: wait for the first to grow when none has.)
+    local proto_e = f.type == "mine-entity" and f.ok and prototypes.entity[f.target]
+    if proto_e and proto_e.type == "plant" then
+      local grown = false
+      for _, e in ipairs(surface.find_entities_filtered{name = f.target, position = center, radius = sources.REACH}) do
+        if (e.tick_grown or 0) <= game.tick then grown = true; break end
+      end
+      local soon = not grown and sources.grown_in(surface, {f.target}, center)
+      if soon then f.ready_at = game.tick + soon end
+    end
+  end
+  return {triggers = facts, labs = labs}
+end
+
 -- The profile of `surface` for `force`, around `center` (home, the engineer, or the force's spawn), worked
 -- out afresh (`static`: the cached static part, when the caller has it; `owner`: whose engineer's inventory
 -- counts as held seeds and towers, nil for none). M.get caches it.
@@ -537,17 +761,14 @@ function M.profile(force, surface, center, static, owner)
   local near_fluids = fluids_near(surface, center)
   local kinds = nature(surface, center)
 
-  local obtained, found, found_fluids = {}, {}, {}
-  for name, s in pairs(raw) do
-    found[name] = true
+  local obtained = {}
+  for _, s in pairs(raw) do
     for _, g in ipairs(s.gives) do if prototypes.item[g] then obtained[g] = true end end
   end
   for _, s in ipairs(kinds) do
-    found[s.name] = true
     for _, g in ipairs(s.gives) do obtained[g] = true end
   end
-  for _, f in ipairs(near_fluids) do found_fluids[f.fluid] = true end
-  local here = native(surface, function(name) return found[name] end, found_fluids)
+  local here = native_here(surface, raw, kinds, near_fluids)
   local triggers, in_labs, packs, next_recipes = frontier(force)
   local memo = {}
   local made = machines(rctx, memo)
@@ -571,49 +792,19 @@ function M.profile(force, surface, center, static, owner)
       end
     end
   end
-  local mgs = surface.map_gen_settings
   local fluid_near = {}
   for _, f in ipairs(near_fluids) do fluid_near[f.fluid] = true end
   -- Each ready trigger: kept only if doable here (or blocked only by imports, said so).
-  local checks = {}
-  for _, t in ipairs(triggers) do
-    local tr, item, entity = t.trigger, nil, nil
-    if tr.type == "craft-item" then item = names_of(tr.item)[1]
-    elseif tr.type == "build-entity" then
-      entity = names_of(tr.entity)[1]
-      local e = entity and prototypes.entity[entity]
-      local place = e and e.items_to_place_this and e.items_to_place_this[1]
-      item = place and (place.name or place)
-    end
-    if item and prototypes.item[item] then roots[#roots + 1] = {item = item, depth = 0} end
-    checks[#checks + 1] = {t = t, item = item, entity = entity}
-  end
+  local checks = trigger_checks(triggers, roots)
   local decided = decide(rctx, roots, here)
   local needed = {}
   local by_doing = {}
-  for _, c in ipairs(checks) do
-    local tr = c.t.trigger
-    local ok, needs = false, nil
-    if tr.type == "mine-entity" then
-      for _, e in ipairs(names_of(tr.entities or tr.entity)) do
-        if prototypes.entity[e] and (reach.present(rctx, e) or placed(mgs, e)) then ok = true; break end
-      end
-    elseif tr.type == "craft-fluid" then
-      local f = names_of(tr.fluid)[1]
-      ok = f and (reach.fluid_makeable(rctx, f) or fluid_near[f]) or false
-      if f and not ok and not here["f:" .. f] then needs = {["f:" .. f] = true} end
-    elseif c.item then
-      ok = (c.entity and reach.present(rctx, c.entity)) or (decided[c.item] and decided[c.item].kind == "made") or false
-      if not ok and not here[c.item] then
-        needs = leaves(decided, c.item)
-        if not next(needs) then needs = nil end
-      end
-    end
-    if ok or needs then
-      local text = c.t.tech .. ": " .. plan.trigger_text(tr)
-      if needs then
+  for _, c in ipairs(trigger_facts(rctx, checks, decided, here, fluid_near)) do
+    if c.ok or c.needs then
+      local text = c.tech .. ": " .. plan.trigger_text(c.trigger)
+      if c.needs then
         local list = {}
-        for _, k in ipairs(sorted_keys(needs)) do list[#list + 1] = plain(k); needed[k] = true end
+        for _, k in ipairs(c.needs) do list[#list + 1] = plain(k); needed[k] = true end
         text = text .. " (needs import " .. table.concat(list, ", ") .. ")"
       end
       by_doing[#by_doing + 1] = text

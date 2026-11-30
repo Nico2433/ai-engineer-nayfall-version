@@ -13,6 +13,16 @@ local function queued(e)
   return counts
 end
 
+-- How many of `item` a craft of `recipe` (a prototype or LuaRecipe) makes, on average: the one count both the
+-- credit below and unlock.lua's crafting use.
+function M.makes(recipe, item)
+  local n = 0
+  for _, p in ipairs(recipe.products) do
+    if p.name == item then n = n + (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1) end
+  end
+  return n
+end
+
 local function prerequisites_done(tech)
   for _, pre in pairs(tech.prerequisites) do if not pre.researched then return false end end
   return true
@@ -49,12 +59,60 @@ function M.update(rec)
     local done = count - (now[recipe] or 0)
     local proto = done > 0 and prototypes.recipe[recipe]
     if proto then
+      local seen = {}
       for _, product in ipairs(proto.products) do
-        if product.type == "item" then credit(rec, product.name, done * (product.amount or product.amount_max or 1)) end
+        if product.type == "item" and not seen[product.name] then
+          seen[product.name] = true
+          credit(rec, product.name, done * M.makes(proto, product.name))
+        end
       end
     end
   end
   rec.queued = next(now) and now or nil
+end
+
+-- Completed crafts credited so far toward `tech`'s craft trigger (cleared once it's researched).
+function M.progress(force, tech_name)
+  return (storage.trigger_progress or {})[force.name .. "/" .. tech_name] or 0
+end
+
+-- The game doesn't count a building placed by script (create_entity, raise_built too: probed on 2.1 with an
+-- offshore pump for oil-processing) toward "build an entity" triggers, so the engineer's placements are
+-- credited here: every ready trigger technology naming `entity` is researched. (Mining needs no help: the
+-- character mines the way a player does, and the game credits mine triggers itself; crediting those here too
+-- would only repeat it.)
+-- Build-entity trigger technologies by the entity they name, sorted: from prototypes only, once per load.
+local building
+local function build_triggers()
+  if building then return building end
+  building = {}
+  for name, t in pairs(prototypes.technology) do
+    local trigger = t.research_trigger
+    if trigger and trigger.type == "build-entity" then
+      local wanted = type(trigger.entity) == "table" and trigger.entity.name or trigger.entity
+      if wanted then
+        building[wanted] = building[wanted] or {}
+        table.insert(building[wanted], name)
+      end
+    end
+  end
+  for _, list in pairs(building) do table.sort(list) end
+  return building
+end
+
+function M.built(rec, entity)
+  local list = build_triggers()[entity.name]
+  if not list then return end
+  local force = rec.entity.force
+  for _, name in ipairs(list) do
+    local tech = force.technologies[name]
+    if tech and tech.enabled and not tech.researched and prerequisites_done(tech) then
+      tech.researched = true
+      force.print({"", "[technology=" .. name .. "] researched: ", rec.name, " built ", entity.name, "."})
+      rec.unlocked = rec.unlocked or {}
+      rec.unlocked[#rec.unlocked + 1] = name
+    end
+  end
 end
 
 -- Forget the snapshot after crafts were cancelled, so they aren't counted as finished.
