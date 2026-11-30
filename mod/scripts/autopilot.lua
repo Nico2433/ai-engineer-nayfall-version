@@ -37,6 +37,7 @@ local stash = require("scripts.stash")
 M.AI_QUIET_TICKS = 3 * 60
 -- A goal that failed this many times is skipped until keep-busy is turned on again.
 local MAX_FAILS = 3
+M.MAX_FAILS = MAX_FAILS -- (for test:lines-race)
 -- Refuel when a machine is below LOW coal, then top up every machine below REFUEL to FILL (big top-ups
 -- mean fewer trips around the base).
 local LOW, REFUEL, FILL = 3, 10, 20
@@ -747,14 +748,31 @@ end
 
 local ORE_OF = {["iron-plate"] = "iron-ore", ["copper-plate"] = "copper-ore"}
 
+-- The ore lines given up on (MAX_FAILS failed builds) before they were done.
+function M.lines_given_up(s)
+  return (s.fails.ore_lines or 0) >= MAX_FAILS and not (s.ore_plan and s.ore_plan.done)
+end
+
+-- Whether an ore line furnace is making (or holds) these plates or their ore: a line furnace of the other
+-- ore, or one ore never reached, doesn't count.
+function M.lines_make(w, plate)
+  for _, furnace in ipairs(w.line_furnaces) do
+    if furnace.get_item_count(plate) > 0 or furnace.get_item_count(ORE_OF[plate]) > 0 then return true end
+    local recipe = furnace.get_recipe()
+    if recipe and recipe.name == plate then return true end
+  end
+  return false
+end
+
 -- Whether any furnace is making (or holds) these plates.
 local function producing(w, plate)
-  if (w.count["pair:" .. ORE_OF[plate]] or 0) > 0 or #w.line_furnaces > 0 then return true end
+  if (w.count["pair:" .. ORE_OF[plate]] or 0) > 0 or M.lines_make(w, plate) then return true end
   for _, furnace in ipairs(w.furnaces) do
     if furnace.get_item_count(plate) > 0 or furnace.get_item_count(ORE_OF[plate]) > 0 then return true end
   end
   return false
 end
+M.producing = producing -- (for test:lines-race)
 
 -- No furnace makes these plates (the starting drill is gone): a furnace fed by hand, where the pair's
 -- furnace goes, so a drill joins it once there are plates for one. Anything else smelted (`recipe`: gold
@@ -848,7 +866,7 @@ local function acquire(rec, w, raw)
       -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
       -- what a hand-fed furnace with no drill made once nothing smelts these plates any more: a furnace holding
       -- only plates counts as producing, and the engineer waited for it for good.)
-      local idle = not recipe and ready > 0 and (w.count["pair:" .. ORE_OF[plate]] or 0) == 0 and #w.line_furnaces == 0
+      local idle = not recipe and ready > 0 and (w.count["pair:" .. ORE_OF[plate]] or 0) == 0 and not M.lines_make(w, plate)
       for _, furnace in ipairs(idle and w.furnaces or {}) do
         if furnace.get_item_count(ORE_OF[plate]) > 0 or furnace.is_crafting() then idle = false end
       end
@@ -1227,6 +1245,15 @@ end
 -- area, and the main bus with its sub-factories (unless `without_bus`: they're what's built there). Until
 -- the ore lines are built, also each of their parts outside the smelting area (field belts, drills, poles
 -- and the belts to the trunk), or a goal's column can go up across a planned belt.
+-- The tiles a planned part ({item, {position, direction 0-3}}) takes, turned with it (a splitter is 2x1).
+function M.place_box(pl)
+  local proto = prototypes.entity[prototypes.item[pl[1]].place_result.name]
+  local hw, hh = (proto.tile_width or 1) / 2, (proto.tile_height or 1) / 2
+  if pl[2].direction == EAST or pl[2].direction == WEST then hw, hh = hh, hw end
+  local p = pl[2].position
+  return {left_top = {x = p.x - hw, y = p.y - hh}, right_bottom = {x = p.x + hw, y = p.y + hh}}
+end
+
 local function planned_areas(s, without_bus)
   local out = {}
   if s.science_spot and s.science_spot.places then out[#out + 1] = places_box(s.science_spot.places) end
@@ -1235,8 +1262,7 @@ local function planned_areas(s, without_bus)
   for _, pl in ipairs(plan and not plan.done and plan.box and plan.places or {}) do
     local p, sb = pl[2].position, plan.box
     if not (p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
-      local half = (prototypes.entity[prototypes.item[pl[1]].place_result.name].tile_width or 1) / 2
-      out[#out + 1] = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+      out[#out + 1] = M.place_box(pl)
     end
   end
   local g = not without_bus and bus.geometry(s.ore_plan, true)
@@ -2080,8 +2106,9 @@ local function next_goal(rec, w, limited)
   local function met(goal)
     return (w.count[key(goal)] or 0) >= goal.target or (goal.ore == "coal" and w.count.coal_belt ~= nil)
       -- Iron and copper pairs are done with once ore lines are planned, or being planned (they replace them,
-      -- on the same fields).
-      or (goal.kind == "pair" and (s.ore_plan ~= nil or s.lines_work ~= nil))
+      -- on the same fields), unless building them was given up before they were done (M.lines_given_up):
+      -- then pairs moved out of their way are built again, or those plates stop.
+      or (goal.kind == "pair" and (s.ore_plan ~= nil or s.lines_work ~= nil) and not M.lines_given_up(s))
   end
   for _, goal in ipairs(BASE) do
     if not met(goal) then
@@ -2105,6 +2132,7 @@ local function next_goal(rec, w, limited)
   end
   return best
 end
+M.next_goal = next_goal -- (for test:lines-race)
 
 -- After the drills: steam power, the lab, then research, with a science assembler once automation is in.
 -- Returns the action or why it waits; done is true once all of it is.
@@ -2552,22 +2580,28 @@ end
 -- belts, out (the tile after the belt's end), out_dir} and its score (lower is better), or nil. With `part`
 -- of `parts` (an even number) only that share of the lines is looked at: east-west lines first, then
 -- north-south, each in bands west to east. The engineer's buildings in `removable` (its burner pairs on
--- the field, say) don't count as in the way: they're picked up first.
-local function field_plan(e, ore, n, anchor, toward, part, parts, removable)
+-- the field, say) don't count as in the way: they're picked up first. Nothing goes in `keep` (areas kept
+-- clear: goals' columns and farms, reserved before they're built).
+local function field_plan(e, ore, n, anchor, toward, part, parts, removable, keep)
   local proto = prototypes.entity[EDRILL]
   local v = proto.vector_to_place_result or {0, -2.3}
   local best, best_score
   local ax, ay = math.floor(anchor.x), math.floor(anchor.y)
+  local function kept(p, half)
+    local b = box_at(p, half)
+    for _, k in ipairs(keep or {}) do if overlaps(b, k) then return true end end
+    return false
+  end
   -- (Many lines share drill spots: each is checked once.)
   local fit_cache = {}
   local function fits_here(c, dir)
     local k = c.x .. "," .. c.y .. "," .. dir
-    if fit_cache[k] == nil then fit_cache[k] = edrill_fits(e, ore, c, dir, removable) end
+    if fit_cache[k] == nil then fit_cache[k] = not kept(c, 1.5) and edrill_fits(e, ore, c, dir, removable) end
     return fit_cache[k]
   end
   local function free(name, p, dir)
     local k = name .. p.x .. "," .. p.y .. "," .. dir
-    if fit_cache[k] == nil then fit_cache[k] = can_place(e.surface, e.force, name, p, dir, removable) end
+    if fit_cache[k] == nil then fit_cache[k] = not kept(p, 0.5) and can_place(e.surface, e.force, name, p, dir, removable) end
     return fit_cache[k]
   end
   -- (Only belt lines starting on the ore are tried.)
@@ -2806,7 +2840,7 @@ do
   local function field_step(e, work)
     local l = work.lines[work.i]
     work.part = (work.part or 0) + 1
-    local field, score = field_plan(e, l.ore, l.drills, l.anchor, work.center, work.part, FIELD_PARTS, work.removable)
+    local field, score = field_plan(e, l.ore, l.drills, l.anchor, work.center, work.part, FIELD_PARTS, work.removable, work.keep)
     if field and (not l.score or score < l.score) then l.field, l.score = field, score end
     if work.part < FIELD_PARTS then return end
     work.part = nil
@@ -3095,6 +3129,7 @@ do
     end
     local keep = {}
     if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
+    -- (Goals' areas taken while this is planned are checked for when it's done, M.lines_clash.)
     for _, box in ipairs(goals.areas(rec.owner)) do keep[#keep + 1] = box end
     for _, pl in ipairs(s.science_spot and s.science_spot.places or {}) do keep[#keep + 1] = tile_box(pl[2].position, 2.5) end
     local nest = rec.pollution and rec.pollution.nearest
@@ -3131,6 +3166,35 @@ do
     work.steps = work.steps + 1
     if not ok then work.done, work.why = true, "planning failed: " .. tostring(err) end
     log({"", "AI engineer: ore lines, ", stage, " step: ", prof})
+  end
+
+  -- Whether a finished plan still fits, right before it's published (s.ore_plan): until then nothing else
+  -- keeps out of it (planned_areas), so a goal's column may have taken its place meanwhile, or something
+  -- got built on it. (Every stage keeps out of the goals' areas known when it started, so any overlap is
+  -- one taken since.) Why not, or nil.
+  function M.lines_clash(rec, work)
+    local e, plan = rec.entity, work.plan
+    local prof = helpers.create_profiler()
+    local why
+    local areas = goals.areas(rec.owner)
+    for _, a in ipairs(plan.box and areas or {}) do
+      if overlaps(a, plan.box) then why = "a goal's machines went where the smelting area goes while it was planned"; break end
+    end
+    for _, pl in ipairs(why and {} or plan.places) do
+      local name = prototypes.item[pl[1]].place_result.name
+      local p = pl[2].position
+      local box = M.place_box(pl)
+      for _, a in ipairs(areas) do
+        if overlaps(a, box) then why = "a goal's machines went where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"; break end
+      end
+      if not why and not can_place(e.surface, e.force, name, p, pl[2].direction, work.removable) then
+        why = "something got built where a " .. pl[1] .. " goes (" .. serpent.line(util.pos(p)) .. ") while they were planned"
+      end
+      if why then break end
+    end
+    prof.stop()
+    log({"", "AI engineer: ore lines, publication check (", #plan.places, " parts): ", prof})
+    return why
   end
 end
 M.lines_plan = lines_plan -- (for planning on a saved game in tests)
@@ -3429,6 +3493,9 @@ local function ore_lines(rec, w, limited)
     if not work.done then return nil, "ore lines: planning the layout" end
     s.lines_work = nil
     log("AI engineer: ore lines planned in " .. work.steps .. " steps")
+    -- (Checked again now: the goals' columns kept out of it only from here on.)
+    local clash = work.plan and M.lines_clash(rec, work)
+    if clash then work.stale, work.why, work.plan = true, clash, nil end
     -- Out of date by the time it was done: planned again (a few times) right away.
     if work.stale and (s.lines_replans or 0) < 3 then
       s.lines_replans = (s.lines_replans or 0) + 1
@@ -3489,8 +3556,11 @@ local function ore_lines(rec, w, limited)
   end
   if not running then return nil, "ore lines: waiting for ore to reach the furnaces" end
   local steps = {}
+  -- (Each ore's pairs only once the lines make its plates: iron reaching its column first left the base
+  -- without copper.)
+  local made = {["iron-ore"] = M.lines_make(w, "iron-plate"), ["copper-ore"] = M.lines_make(w, "copper-plate")}
   local function out(pair)
-    if #steps > 18 or not (pair.ore == "iron-ore" or pair.ore == "copper-ore") then return end
+    if #steps > 18 or not made[pair.ore] then return end
     local x, y = xy(pair.drill)
     steps[#steps + 1] = {action = "pick_up", x = x, y = y}
     if pair.furnace and pair.furnace.valid then
@@ -3503,6 +3573,7 @@ local function ore_lines(rec, w, limited)
   if #steps == 0 then return nil end
   return {kind = "steps", args = {steps = steps}, describe = "picking up the drill/furnace pairs: the ore lines make the plates now", fix = "ore_lines_cleanup"}
 end
+M.ore_lines = ore_lines -- (for test:lines-race)
 -- chest for stone) next to the goal's others, on a pole line from the network.
 build_electric = function(rec, w, goal)
   local s, e = state(rec), rec.entity

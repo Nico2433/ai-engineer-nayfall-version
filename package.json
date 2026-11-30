@@ -23,6 +23,7 @@
     "test:corpse": "bun scripts/test-corpse.ts",
     "test:tasks": "bun scripts/test-tasks.ts",
     "test:lines": "bun scripts/test-lines.ts",
+    "test:lines-race": "bun scripts/test-lines-race.ts",
     "test:startup": "bun scripts/test-startup.ts",
     "test:planets": "bun scripts/test-planets.ts",
     "test:planet-goals": "bun scripts/test-planet-goals.ts",
