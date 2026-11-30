@@ -722,7 +722,8 @@ async function checkAdvice(name: PlanetName, world: Awaited<ReturnType<typeof st
   if (name === "obsidiax") {
     const seen = await tool("observe", { radius: 48 });
     const plants = list(seen.result?.nature).filter((n: any) => /rock-tree$/.test(n.name));
-    assert.ok(plants.length >= 3 && plants.every((p: any) => p.count > 0 && p.growing > 0 && p.ready_in_s > 0),
+    assert.ok(plants.length >= 3 && plants.every((p: any) => p.count > 0 && p.growing > 0 && p.ready_in_s > 0 &&
+      (p.harvestable > 0 || /ready in \d+ s/.test(p.wait))),
       `observe names the growing rock plants (${JSON.stringify(seen.result?.nature)})`);
     out.push(`observe: ${plants.map((p: any) => `${p.name} ${p.count} (${p.growing} growing, ${p.ready_in_s} s)`).join(", ")}`);
     // 11 stone off rock plants: a mine job starts, directly and as a step.
@@ -843,6 +844,46 @@ async function checkAdvice(name: PlanetName, world: Awaited<ReturnType<typeof st
     out.push("mine 11 stone: refused as before; 20 stone: drill and chest first; furnace notes name coal; preview kept");
   }
   return out.length ? `advice: ${out.join("; ")}` : "advice: (no case)";
+}
+
+// Obsidiax's failed engineer (a neutral chest at (4,10)): observe lists it with its contents, take empties
+// items from it into the engineer's inventory, insert into it is refused. Then, with every rock plant grown
+// (tick_grown forced), observe and find say they're harvestable, with no wait.
+async function checkStarterChest(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const tool = async (n: string, args: Record<string, unknown> = {}) => (await world.game.tool(n, args)) as any;
+  const ai = `__ai-engineer__ local e = storage.engineers[0].entity `;
+  await tool("stop");
+  const seen = await tool("observe", { radius: 32 });
+  const chest = list(seen.result?.neutral_containers).find((c: any) => c.name === "failed-engineer") as any;
+  assert.ok(chest && chest.position.x === 4 && chest.position.y === 10 && /take/.test(chest.hint) &&
+    list(chest.contents).some((s: any) => s.name === "lucky-coin" && s.count === 6),
+    `observe lists the failed engineer's chest with its contents (${JSON.stringify(seen.result?.neutral_containers)})`);
+  const coins = async () => Number(await world.lua(ai + `rcon.print(e.get_item_count("lucky-coin"))`));
+  const before = await coins();
+  const took = await tool("take", { x: 4, y: 10, item: "lucky-coin", count: 2 });
+  assert.ok(took.ok, `take from the failed engineer's chest starts (${JSON.stringify(took)})`);
+  let now = before;
+  for (let i = 0; i < 60 && now === before; i++) {
+    await Bun.sleep(250);
+    now = await coins();
+  }
+  assert.equal(now, before + 2, "2 lucky coins taken into the engineer's inventory");
+  const put = await tool("insert", { x: 4, y: 10, item: "lucky-coin", count: 1 });
+  assert.ok(!put.ok, `insert into the neutral chest is refused (${JSON.stringify(put)})`);
+  const left = Number(await world.lua(`rcon.print(game.surfaces["${world.surface}"].find_entities_filtered{name = "failed-engineer", limit = 1}[1].get_item_count("lucky-coin"))`));
+  assert.equal(left, 4, "the chest keeps the other 4 coins");
+  // Every plant grown: harvestable, nearest one given, no wait or growing count.
+  const grown = await world.lua(ai + `local n = 0 for _, p in pairs(e.surface.find_entities_filtered{type = "plant", position = e.position, radius = 64}) do ` +
+    `p.tick_grown = game.tick n = n + 1 end rcon.print(n)`);
+  const after = await tool("observe", { radius: 48 });
+  const plants = list(after.result?.nature).filter((n: any) => /rock-tree$/.test(n.name)) as any[];
+  assert.ok(plants.length >= 3 && plants.every((p) => p.harvestable === p.count && p.count > 0 && p.nearest && !p.growing && !p.ready_in_s && !p.wait),
+    `observe: grown rock plants harvestable, no wait (${JSON.stringify(after.result?.nature)})`);
+  const found = await tool("find", { name: "wood" });
+  const trees = list(found.result?.found).filter((f: any) => f.name === "wood-rock-tree") as any[];
+  assert.ok(found.ok && trees.length > 0 && trees.every((f) => f.harvestable === true), `find wood: harvestable wood-rock-trees (${JSON.stringify(found)})`);
+  return `starter chest: observed (${list(chest.contents).length} kinds), took 2 lucky-coin, insert refused; ${grown} plants grown: ` +
+    plants.map((p) => `${p.name} ${p.harvestable} harvestable`).join(", ");
 }
 
 // Water-like tiles by what they hold: find water only returns tiles of water (never lava), find <fluid>
@@ -1066,6 +1107,7 @@ for (const name of names) {
     console.log(`  ${await checkModded(name, world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     if (["obsidiax", "lignumis", "fulgora", "nauvis"].includes(name)) console.log(`  ${await checkAdvice(name, world)}`);
+    if (name === "obsidiax") console.log(`  ${await checkStarterChest(world)}`);
     console.log(`  ${await checkLiquids(name, world)}`);
     console.log(`  ${await checkPlanting(name, world, plantingBefore)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);

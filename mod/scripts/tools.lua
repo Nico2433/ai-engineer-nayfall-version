@@ -119,7 +119,7 @@ tools.observe = function(rec, args)
   end
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
-  local resources, nature, machines, structures, enemies = {}, {}, {}, {}, {}
+  local resources, nature, machines, structures, enemies, neutral = {}, {}, {}, {}, {}, {}
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius}) do
     local t = entity.type
     if t == "resource" then
@@ -136,18 +136,30 @@ tools.observe = function(rec, args)
       if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
       nature[key] = n
     elseif t == "plant" then
-      -- Plants by name (Obsidiax's rock plants, Gleba's fruit): how many are still growing, and when the
-      -- first of those is ready (mined before that, a plant gives nothing and is gone).
-      local n = nature[entity.name] or {name = entity.name, count = 0}
+      -- Plants by name (Obsidiax's rock plants, Gleba's fruit): how many are harvestable now (nearest: the
+      -- nearest of those), how many still growing and when the first of those is ready (mined before that, a
+      -- plant gives nothing and is gone). A local model kept waiting on an old estimate beside 25 grown ones,
+      -- so ready ones are said outright and the wait is the headline only when none are.
+      local n = nature[entity.name] or {name = entity.name, count = 0, harvestable = 0}
       n.count = n.count + 1
       local d = util.distance(e.position, entity.position)
-      if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
       if sources.growing(entity) then
         n.growing = (n.growing or 0) + 1
         local s = math.ceil((entity.tick_grown - game.tick) / 60)
         if not n.ready_in_s or s < n.ready_in_s then n.ready_in_s = s end
+        if not n.grow_d or d < n.grow_d then n.grow_at, n.grow_d = util.pos(entity.position), d end
+      else
+        n.harvestable = n.harvestable + 1
+        if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
       end
       nature[entity.name] = n
+    elseif entity.force.name == "neutral" and (t == "container" or t == "logistic-container") then
+      -- The map's own chests (Obsidiax's failed engineer, Nauvis's crash site), never another player's: take works on them.
+      local inv = entity.get_inventory(defines.inventory.chest)
+      if inv and not inv.is_empty() then
+        neutral[#neutral + 1] = {name = entity.name, position = util.pos(entity.position), contents = util.contents(inv),
+          hint = "take items from it", d = util.distance(e.position, entity.position)}
+      end
     elseif entity.force == e.force and t ~= "character" and t ~= "character-corpse" then
       local d = machine_details(entity)
       if d.recipe or d.fuel or d.output or d.contents or d.science or (d.status and d.status ~= "working") then
@@ -173,7 +185,19 @@ tools.observe = function(rec, args)
     table.sort(out, function(a, b) return a.name < b.name end)
     return #out > 0 and out or nil
   end
+  for _, n in pairs(nature) do
+    if n.harvestable == 0 then
+      n.nearest, n.wait = n.grow_at, "none harvestable yet: the first is ready in " .. n.ready_in_s .. " s"
+    end
+    n.grow_at, n.grow_d = nil, nil
+  end
   result.resources, result.nature, result.structures = list(resources), list(nature), list(structures)
+  if #neutral > 0 then
+    table.sort(neutral, function(a, b) return a.d < b.d end)
+    local out = {}
+    for i = 1, math.min(#neutral, 5) do neutral[i].d = nil; out[i] = neutral[i] end
+    result.neutral_containers = out
+  end
   table.sort(machines, function(a, b) return a.distance < b.distance end)
   local buildings = {}
   for i = 1, math.min(#machines, 30) do machines[i].distance = nil; buildings[i] = machines[i] end
@@ -255,8 +279,10 @@ tools.find = function(rec, args)
       local entity, d = jobs.nearest(e.surface, names, e.position, skip, 512)
       if not entity then break end
       skip[entity.position.x .. "," .. entity.position.y] = true
+      -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
       found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
-        threat = entity.force.name == "enemy" and util.threat(d) or nil}
+        threat = entity.force.name == "enemy" and util.threat(d) or nil,
+        harvestable = entity.type == "plant" or nil}
     end
   end
   if #found == 0 then

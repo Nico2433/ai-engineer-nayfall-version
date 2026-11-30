@@ -527,6 +527,30 @@ test("crafting finishing during a job waits for the job; routine events skip the
   }
 });
 
+test("a reminder wakes the AI saying the timer is done, with the note and a fresh look around", async () => {
+  const t = setup([
+    { stop_reason: "end_turn", content: [text("Waiting.")] },
+    { stop_reason: "end_turn", content: [text("Harvesting.")] },
+  ]);
+  try {
+    await t.runner.tick();
+    t.game.push("message", { text: "get wood" });
+    await t.runner.tick();
+    await t.runner.idle();
+    t.game.push("reminder", { note: "harvest the wood-rock-trees" });
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(t.api.requests).toHaveLength(2);
+    const input = t.api.requests[1]!.messages.at(-1).content[0].text as string;
+    expect(input).toContain(
+      "reminder: Reminder fired; this timer is no longer pending. Use the current observation and act on the note. Note: harvest the wood-rock-trees",
+    );
+    expect(input.match(/\[What you see now\]/g)).toHaveLength(1);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test("polls tell the mod while a turn runs, so the build order waits for it", async () => {
   const t = setup([{ stop_reason: "tool_use", content: [call("t", "mine", { name: "coal" })] }]);
   try {

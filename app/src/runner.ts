@@ -77,7 +77,8 @@ function describeEvent(item: PollItem): string {
     case "engineer_died":
       return `engineer_died at ${JSON.stringify(data.position)}${data.cause ? ` (killed by ${data.cause})` : ""}. ${data.note ?? ""}`;
     case "reminder":
-      return `reminder${data.note ? `: ${data.note}` : ""}`;
+      // (A local model repeated an old wait estimate and went back to waiting: the runner attaches a fresh observe.)
+      return `reminder: Reminder fired; this timer is no longer pending. Use the current observation and act on the note.${data.note ? ` Note: ${data.note}` : ""}`;
     case "engineer_respawned":
       return `engineer_respawned at ${JSON.stringify(data.position)} with an empty inventory`;
     case "research_finished":

@@ -1046,9 +1046,12 @@ kinds.pickup = {
   end,
 }
 
-local function container_at(rec, args)
+-- `neutral`: also the map's own containers (neutral force: Obsidiax's failed engineer, crash-site chests), for
+-- take only. Never another player's force, and nothing is ever inserted into a neutral one.
+local function container_at(rec, args, neutral)
   local target = entity_at(rec.entity.surface, {x = args.x, y = args.y}, function(entity)
-    return entity.force == rec.entity.force and entity.get_max_inventory_index() > 0
+    if entity.force == rec.entity.force then return entity.get_max_inventory_index() > 0 end
+    return neutral and entity.force.name == "neutral" and (entity.type == "container" or entity.type == "logistic-container")
   end)
   if not target then util.fail("No building with an inventory at " .. serpent.line({args.x, args.y})) end
   return target
@@ -1536,7 +1539,7 @@ end
 kinds.take = {
   start = function(rec, args)
     local belt = args.item and rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, type = "transport-belt"}[1]
-    local target = belt or container_at(rec, args)
+    local target = belt or container_at(rec, args, true)
     return {target = target, item = args.item, count = args.count, describe = "taking from " .. target.name}
   end,
   tick = function(rec, job)
