@@ -61,6 +61,38 @@ local function open_engineer(player)
   return best
 end
 
+local function engineer_name(owner)
+  return (storage.engineers[owner] or {}).name or "Engineer"
+end
+
+-- Why a player without an engineer can't talk to one: another player's engineer on their surface that
+-- only takes its owner's requests (the nearest, by its owner's name), else the pairing hint.
+function M.not_paired(player)
+  local best, best_d
+  for owner, rec in pairs(storage.engineers) do
+    if owner ~= player.index and rec.entity and rec.entity.valid and rec.entity.surface == player.surface then
+      local d = util.distance(rec.entity.position, player.position)
+      if not best_d or d < best_d then best, best_d = owner, d end
+    end
+  end
+  if not best then return {"ai-engineer.not-paired"} end
+  local p = best > 0 and game.get_player(best) or nil
+  return {"ai-engineer.owner-only", p and p.name or engineer_name(best)}
+end
+
+-- `/ai` alone, the shortcut and its key: the owner's window, else a guest window for the nearest engineer
+-- the map settings let this player talk to (only their own exchanges with it), else why not.
+function M.toggle_window(player)
+  if engineer.get(player.index) or M.owns_app(player.index) then gui.toggle(player); return end
+  local owner = open_engineer(player)
+  if owner then gui.toggle(player, owner) else player.print(M.not_paired(player)) end
+end
+
+-- Who spoke to an engineer last (storage.last_speaker[owner] = {index, tick}) when it was another
+-- player: the engineer's replies for a while after go into that player's guest window too. The owner
+-- speaking clears it, so replies to the owner never go there.
+local GUEST_REPLY_TICKS = 60 * 60 * 5
+
 -- `/ai help` (also the window's ? button): every command, and what the map settings allow right now.
 function M.help(player)
   local s = settings.global
@@ -93,14 +125,21 @@ function M.player_says(player, text)
     -- Another player's engineer may take this player's requests (map settings). Its owner sees them in the chat window;
     -- stop, clear and keep-busy stay the owner's.
     local owner = open_engineer(player)
-    if not owner then return "You don't have an AI Engineer yet. Start the AI Engineer app and use /ai-pair <code>." end
-    local name = storage.engineers[owner].name or "Engineer"
+    if not owner then return M.not_paired(player) end
+    local name = engineer_name(owner)
     local owner_player = owner > 0 and game.get_player(owner) or nil
     if owner_player then gui.log(owner_player, player.name, text) end
-    player.print({"", "[" .. name .. "] ", "Got it: " .. text})
+    -- Their own line in their guest window (its replies follow, see ops.say); in game chat when it's closed.
+    gui.retarget(player, owner)
+    gui.guest_log(player, "You", text)
+    if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", "Got it: " .. text}) end
+    storage.last_speaker = storage.last_speaker or {}
+    storage.last_speaker[owner] = {index = player.index, tick = game.tick}
     util.emit(owner, "message", {text = text, from = player.name})
     return nil
   end
+  -- The owner speaks: replies are theirs again.
+  if storage.last_speaker then storage.last_speaker[player.index] = nil end
   local lower = text:lower()
   if lower == "autopilot" or lower == "busy" or lower == "keep busy" then
     M.set_keep_busy(player, not M.keep_busy(player.index))
@@ -306,6 +345,12 @@ ops.say = function(req)
     local line = {"", "[color=" .. color .. "]" .. name .. ":[/color] ", text}
     for _, p in pairs(game.connected_players) do
       if util.may_talk(owner, p) then p.print(line) end
+    end
+    -- A reply after another player spoke to the engineer goes into that player's guest window too.
+    local last = (storage.last_speaker or {})[owner]
+    local guest = last and game.tick - last.tick <= GUEST_REPLY_TICKS and game.get_player(last.index) or nil
+    if guest and guest.connected and util.may_talk(owner, guest) and not engineer.get(guest.index) then
+      gui.guest_log(guest, name, text)
     end
   end
   return {}

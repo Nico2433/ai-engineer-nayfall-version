@@ -1,5 +1,7 @@
 -- The owner's chat panel: a small movable window with the conversation and an input.
--- Only the owner ever gets one; nothing here is visible to other players.
+-- Each player's window is their own (player.gui); the owner's conversation is shown only to the owner. A player
+-- the map settings let talk to another player's engineer gets a guest window (see guest_of) with only their
+-- own exchanges with it.
 local M = {}
 local PANEL = "aie_panel"
 local LAYOUT = 14 -- bump when the element tree changes; panels from older versions are rebuilt
@@ -31,9 +33,25 @@ local MIN_WIDTH, MIN_LOG = 470, 120 -- the smallest still fits every title bar b
 -- The window's height besides the log: title bar, footer and the frame's padding.
 local CHROME = 110
 
-local function log_of(player)
-  storage.chat_log[player.index] = storage.chat_log[player.index] or {}
-  return storage.chat_log[player.index]
+-- A guest is a player without an engineer whom the map settings let talk to another player's engineer
+-- (storage.chat_guest[player] = that engineer's owner). A guest's window shows only their own exchanges with
+-- it, kept apart in storage.chat_guest_log, never the owner's conversation, and none of the owner's controls.
+local function guest_of(player)
+  return (storage.chat_guest or {})[player.index]
+end
+
+local function log_of(player, guest)
+  local key = guest and "chat_guest_log" or "chat_log"
+  storage[key] = storage[key] or {}
+  storage[key][player.index] = storage[key][player.index] or {}
+  return storage[key][player.index]
+end
+
+-- The guest's title: the engineer's name, its owner in the tooltip.
+local function guest_title(owner)
+  local rec = storage.engineers[owner]
+  local p = owner > 0 and game.get_player(owner) or nil
+  return rec and rec.name or "Engineer", p and (p.name .. "'s engineer. Its owner's controls stay with them.") or nil
 end
 
 local function step_of(player)
@@ -70,7 +88,7 @@ local SIDE_WIDTH = 330
 -- frame fits its children: a fixed frame width left an empty strip at the right, as the chat didn't stretch.
 local FRAME_PAD = 16
 local function side_open(player)
-  return (storage.chat_view or {})[player.index] == "tasks"
+  return (storage.chat_view or {})[player.index] == "tasks" and guest_of(player) == nil
 end
 
 -- The chat's width and the log's height for the player's size step, shrunk to fit their screen
@@ -160,7 +178,7 @@ end
 -- Fills the log from the stored conversation (without the app's log lines when the player hid them).
 local function fill_log(player, log, width)
   local quiet = flag(player, "quiet")
-  for _, entry in ipairs(log_of(player)) do
+  for _, entry in ipairs(log_of(player, guest_of(player) ~= nil)) do
     if not (quiet and entry.log) then add_line(log, entry, width) end
   end
 end
@@ -185,7 +203,8 @@ build = function(player, location)
   local WIDTH, LOG = fit(player)
   -- A destroyed log never sends its leave event: start out not hovered.
   if storage.chat_hover then storage.chat_hover[player.index] = nil end
-  local frame = player.gui.screen.add{type = "frame", name = PANEL, direction = "vertical", tags = {layout = LAYOUT}}
+  local guest = guest_of(player)
+  local frame = player.gui.screen.add{type = "frame", name = PANEL, direction = "vertical", tags = {layout = LAYOUT, guest = guest}}
   local open_side = side_open(player)
 
   -- Everything in the title bar is centred on one line: light, title, grip, the autopilot box and buttons.
@@ -196,7 +215,8 @@ build = function(player, location)
   -- (A sprite can't be a drag target.)
   local lamp = titlebar.add{type = "sprite", name = "light", sprite = light[1], tooltip = light[2], style = "status_image"}
   lamp.style.right_margin = 4
-  local title = titlebar.add{type = "label", caption = "AI Engineer", style = "frame_title"}
+  local title = titlebar.add{type = "label", name = "title", caption = "AI Engineer", style = "frame_title"}
+  if guest then title.caption, title.tooltip = guest_title(guest) end
   title.drag_target = frame
   title.style.margin = 0
   local grip = titlebar.add{type = "empty-widget", style = "draggable_space_header", tooltip = "Drag to move"}
@@ -205,16 +225,19 @@ build = function(player, location)
   grip.style.horizontally_stretchable = true
   -- The grip gives way first, so the smallest window still fits the close button.
   grip.style.minimal_width = 8
-  -- Autopilot in a box of its own, set off from the grip and the buttons.
-  local autopilot = titlebar.add{type = "frame", name = "autopilot", style = "inside_shallow_frame"}
-  autopilot.style.padding = {0, 4}
-  autopilot.style.height = 24
-  autopilot.style.left_margin = 2
-  autopilot.style.right_margin = 2
-  autopilot.add{type = "checkbox", name = "aie_keep_busy", caption = "Autopilot",
-    state = (storage.keep_busy or {})[player.index] == true,
-    tooltip = "Between your requests, the engineer builds and grows a burner base by itself (iron, a coal loop, stone, copper, then more of each), keeps it fueled and crafts basic parts into a chest. Your requests always come first."}
-  local cost = titlebar.add{type = "label", name = "cost", caption = cost_of(storage.status[player.index]),
+  -- Autopilot in a box of its own, set off from the grip and the buttons. (The owner's: a guest's window
+  -- has no autopilot, cost, tasks, stop or new chat.)
+  if not guest then
+    local autopilot = titlebar.add{type = "frame", name = "autopilot", style = "inside_shallow_frame"}
+    autopilot.style.padding = {0, 4}
+    autopilot.style.height = 24
+    autopilot.style.left_margin = 2
+    autopilot.style.right_margin = 2
+    autopilot.add{type = "checkbox", name = "aie_keep_busy", caption = "Autopilot",
+      state = (storage.keep_busy or {})[player.index] == true,
+      tooltip = "Between your requests, the engineer builds and grows a burner base by itself (iron, a coal loop, stone, copper, then more of each), keeps it fueled and crafts basic parts into a chest. Your requests always come first."}
+  end
+  local cost = titlebar.add{type = "label", name = "cost", caption = guest and "" or cost_of(storage.status[player.index]),
     tooltip = "Estimated API cost for this save"}
   cost.drag_target = frame
   cost.style.font = "default-small"
@@ -223,8 +246,10 @@ build = function(player, location)
   cost.visible = cost.caption ~= ""
   titlebar.add{type = "sprite-button", name = "aie_size", sprite = "aie-size", style = "frame_action_button",
     mouse_button_filter = {"left", "right"}, tooltip = size_tooltip(player)}
-  titlebar.add{type = "sprite-button", name = "aie_view", sprite = "aie-tasks", style = "frame_action_button",
-    tooltip = "Tasks: what the engineer is doing, its queue and goals (click again to hide them)"}
+  if not guest then
+    titlebar.add{type = "sprite-button", name = "aie_view", sprite = "aie-tasks", style = "frame_action_button",
+      tooltip = "Tasks: what the engineer is doing, its queue and goals (click again to hide them)"}
+  end
   titlebar.add{type = "sprite-button", name = "aie_help", sprite = "utility/questionmark", style = "frame_action_button",
     tooltip = "Commands and settings (also /ai help)"}
   titlebar.add{type = "sprite-button", name = "aie_close", sprite = "utility/close", style = "frame_action_button",
@@ -262,8 +287,10 @@ build = function(player, location)
   field.style.margin = 0
   size_button(row.add{type = "button", name = "aie_send", caption = "Send", style = "green_button",
     tooltip = "Send (or press Enter)"})
-  size_button(row.add{type = "button", name = "aie_stop", caption = "Stop", style = "red_button",
-    tooltip = "Stop what the engineer is doing"})
+  if not guest then
+    size_button(row.add{type = "button", name = "aie_stop", caption = "Stop", style = "red_button",
+      tooltip = "Stop what the engineer is doing"})
+  end
   -- Your messages and the engineer's replies always scroll to the bottom; the rest only while following.
   local switches = row.add{type = "flow", name = "switches", direction = "horizontal"}
   switches.style.horizontal_spacing = 0
@@ -273,9 +300,11 @@ build = function(player, location)
   switch(switches, "aie_log_lines", "aie-log-lines", not flag(player, "quiet"),
     "Show the engineer's log lines (tool calls, timings, build order notes).")
   -- New chat, away from the close button (a misclick there lost the conversation), and only on a second click.
-  local clear = row.add{type = "sprite-button", name = "aie_clear", sprite = "utility/trash", style = "tool_button",
-    tooltip = "New chat: click twice. The engineer stops and forgets this conversation (later requests get cheaper); nothing in the game changes. Also /ai clear."}
-  clear.style.size = ROW_HEIGHT
+  if not guest then
+    local clear = row.add{type = "sprite-button", name = "aie_clear", sprite = "utility/trash", style = "tool_button",
+      tooltip = "New chat: click twice. The engineer stops and forgets this conversation (later requests get cheaper); nothing in the game changes. Also /ai clear."}
+    clear.style.size = ROW_HEIGHT
+  end
 
   -- The tasks panel (filled by M.show_tasks), as tall as the chat beside it.
   local side = body.add{type = "frame", name = "side", direction = "vertical", style = "inside_shallow_frame"}
@@ -298,8 +327,19 @@ build = function(player, location)
   return frame
 end
 
-function M.open(player)
-  local frame = panel(player)
+-- Opens the window: the owner's (guest nil), or as a guest talking to `guest`'s engineer. A window open in
+-- the other role is rebuilt in this one, so an owner's conversation and a guest's never share a window.
+function M.open(player, guest)
+  local was = guest_of(player)
+  storage.chat_guest = storage.chat_guest or {}
+  storage.chat_guest[player.index] = guest
+  local frame = player.gui.screen[PANEL]
+  if frame and (frame.tags.guest ~= guest or was ~= guest) then
+    local location = frame.location
+    frame.destroy()
+    return build(player, location)
+  end
+  frame = panel(player)
   if frame then frame.bring_to_front(); return frame end
   return build(player)
 end
@@ -309,16 +349,37 @@ function M.refresh(player)
   panel(player)
 end
 
-function M.toggle(player)
+function M.toggle(player, guest)
   local frame = panel(player)
-  if frame then frame.destroy() else M.open(player) end
+  if frame then frame.destroy() else M.open(player, guest) end
 end
 
-local function push(player, entry)
+-- A guest's window now talks to `owner`'s engineer (the nearest one they may talk to changed).
+function M.retarget(player, owner)
+  if guest_of(player) == nil or guest_of(player) == owner then return end
+  storage.chat_guest[player.index] = owner
+  local frame = player.gui.screen[PANEL]
+  if frame and frame.valid then
+    local tags = frame.tags
+    tags.guest = owner
+    frame.tags = tags
+    frame.titlebar.title.caption, frame.titlebar.title.tooltip = guest_title(owner)
+  end
+end
+
+-- Whether the player's guest window is open.
+function M.guest_open(player)
+  local frame = player.gui.screen[PANEL]
+  return frame ~= nil and frame.valid and frame.tags.guest ~= nil
+end
+
+local function push(player, entry, guest)
   local frame = panel(player) -- before the entry is stored, so a rebuilt panel doesn't show it twice
-  local list = log_of(player)
+  local list = log_of(player, guest)
   list[#list + 1] = entry
   while #list > LOG_LIMIT do table.remove(list, 1) end
+  -- Only into a window of the same role: a guest's lines never show in an owner's window, nor the reverse.
+  if frame and (frame.tags.guest ~= nil) ~= (guest == true) then frame = nil end
   if frame and not (entry.log and flag(player, "quiet")) then
     local log = frame.body.content.log
     add_line(log, entry, (fit(player)))
@@ -332,6 +393,11 @@ end
 local COLORS = {You = "0.6,1,0.6"}
 function M.log(player, who, text, progress)
   push(player, {who = who, text = text, progress = progress or nil, color = COLORS[who] or "0.6,0.85,1"})
+end
+
+-- A line of a guest's own exchange with another player's engineer (their message, its reply to them).
+function M.guest_log(player, who, text)
+  push(player, {who = who, text = text, color = COLORS[who] or "0.6,0.85,1"}, true)
 end
 
 -- A log line: what the app prints in its terminal, or a build order note, so viewers of a recording
@@ -381,7 +447,8 @@ function M.tick()
     for _, player in pairs(game.connected_players) do
       local frame = player.gui.screen[PANEL]
       if frame and frame.valid and frame.tags.layout == LAYOUT then
-        local light = light_of(player.index)
+        -- (A guest's window shows the light of the engineer it talks to.)
+        local light = light_of(frame.tags.guest or player.index)
         if storage.chat_light[player.index] ~= light then
           storage.chat_light[player.index] = light
           frame.titlebar.light.sprite, frame.titlebar.light.tooltip = LIGHTS[light][1], LIGHTS[light][2]
@@ -483,7 +550,7 @@ end
 
 -- A player removed from the game: their chat window state goes too.
 local PLAYER_KEYS = {"chat_log", "chat_step", "chat_follow", "chat_quiet", "chat_scroll", "chat_hover", "chat_light",
-  "chat_view", "clear_armed"}
+  "chat_view", "clear_armed", "chat_guest", "chat_guest_log"}
 function M.player_removed(index)
   for _, key in ipairs(PLAYER_KEYS) do
     if storage[key] then storage[key][index] = nil end
@@ -630,18 +697,18 @@ end
 function M.clear(player)
   storage.chat_log[player.index] = {}
   local frame = panel(player)
-  if frame then frame.body.content.log.clear() end
+  if frame and not frame.tags.guest then frame.body.content.log.clear() end
 end
 
 function M.set_keep_busy(player, on)
   local frame = panel(player)
-  if frame then frame.titlebar.autopilot.aie_keep_busy.state = on end
+  if frame and frame.titlebar.autopilot then frame.titlebar.autopilot.aie_keep_busy.state = on end
 end
 
 function M.status(player, text)
   storage.status[player.index] = text
   local frame = panel(player)
-  if frame then
+  if frame and not frame.tags.guest then
     local cost = frame.titlebar.cost
     cost.caption = cost_of(text)
     cost.visible = cost.caption ~= ""

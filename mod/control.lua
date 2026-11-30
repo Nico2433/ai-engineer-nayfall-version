@@ -71,8 +71,7 @@ commands.add_command("ai", {"command-help.ai"}, function(cmd)
   if not player then return end
   local text = cmd.parameter or ""
   if text:match("^%s*$") then
-    if engineer.get(player.index) or bridge.owns_app(player.index) then gui.toggle(player)
-    else player.print({"ai-engineer.not-paired"}) end
+    bridge.toggle_window(player)
     return
   end
   local err = bridge.player_says(player, text)
@@ -83,8 +82,7 @@ end)
 local function toggle_window(event)
   local player = game.get_player(event.player_index)
   if not player then return end
-  if engineer.get(player.index) or bridge.owns_app(player.index) then gui.toggle(player)
-  else player.print({"ai-engineer.not-paired"}) end
+  bridge.toggle_window(player)
 end
 script.on_event("ai-engineer-toggle", toggle_window)
 script.on_event(defines.events.on_lua_shortcut, function(event)

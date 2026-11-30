@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.1
+Date: 30. 11. 2026
+  Bugfixes:
+    - A player allowed to talk to another player's engineer (map setting access: whitelist or everyone) can open the chat window with the shortcut, Ctrl+Shift+E or /ai: it shows that engineer's name and only their own messages and its replies to them, without the owner's controls.
+    - Without access, the message names whose engineer it is and how the host can allow it, instead of asking to pair.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.0
 Date: 30. 11. 2026
   Features:
