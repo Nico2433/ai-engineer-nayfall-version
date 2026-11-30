@@ -1576,11 +1576,12 @@ kinds.come = {
   end,
 }
 
--- Up to `count` of `item` off the belts in reach (a belt tile holds 8), as much as fits.
-local function take_off_belts(e, item, count)
+-- Up to `count` of `item` off the belts in reach (a belt tile holds 8), as much as fits; with `only`, off that
+-- belt alone (a step's `belt_only`: a belt line's fuel feeder, never the belts around it).
+local function take_off_belts(e, item, count, only)
   local inv = e.get_main_inventory()
   local got = 0
-  for _, belt in ipairs(e.surface.find_entities_filtered{type = "transport-belt", position = e.position, radius = e.reach_distance - 0.5, force = e.force}) do
+  for _, belt in ipairs(only and {only} or e.surface.find_entities_filtered{type = "transport-belt", position = e.position, radius = e.reach_distance - 0.5, force = e.force}) do
     for l = 1, belt.get_max_transport_line_index() do
       local line = belt.get_transport_line(l)
       local n = math.min(line.get_item_count(item), count - got)
@@ -1600,15 +1601,16 @@ kinds.take = {
   start = function(rec, args)
     local belt = args.item and rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, type = "transport-belt"}[1]
     local target = belt or container_at(rec, args, true)
-    return {target = target, item = args.item, count = args.count, describe = "taking from " .. target.name}
+    return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name}
   end,
   tick = function(rec, job)
     local e = rec.entity
     if not job.target.valid then util.fail("The building is gone") end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
     if job.target.type == "transport-belt" then
-      local got = take_off_belts(e, job.item, job.count or 50)
-      if got == 0 then util.fail("No " .. job.item .. " on the belts here") end
+      local got = take_off_belts(e, job.item, job.count or 50, job.only and job.target)
+      -- (A feeder tile that moved on meanwhile: nothing taken, the steps go on.)
+      if got == 0 and not job.only then util.fail("No " .. job.item .. " on the belts here") end
       return {taken = {{name = job.item, count = got}}, from = "belts"}
     end
     -- Asked for more than is ready: wait while the machine is still making them.

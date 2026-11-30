@@ -10,6 +10,7 @@
 local util = require("scripts.util")
 local plan = require("scripts.plan")
 local reach = require("scripts.reach")
+local sources = require("scripts.sources")
 local M = {}
 
 local SEARCH = 200 -- tiles from home searched for room on the resource
@@ -153,18 +154,37 @@ local function fuel_budget(force, fuel)
   local char = prototypes.entity.character
   if not (res and char) then return nil end
   local props = res.mineable_properties
-  local per_mine = 1
-  for _, p in ipairs(props.products or {}) do
-    if p.name == fuel then per_mine = (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1) end
-  end
+  -- (sources.yield: amounts with probability and 2.1's independent_probability.)
+  local per_mine = sources.yield(res.name, fuel)
   local speed = (char.mining_speed or 0.5) * (1 + (force.manual_mining_speed_modifier or 0))
   return FUEL_SHARE * speed / (props.mining_time or 1) * per_mine * 60
 end
 
+-- Fuel drills for a line burning `fuel_min` of `fuel` a minute: burner drills on a patch of the fuel's resource
+-- near home, as many as cover the line's fuel and their own with FUEL_MARGIN to spare. Nil when the fuel isn't
+-- mined from a patch near home or no burner drill here mines it.
+local FUEL_MARGIN = 1.25
+local function fuel_drills(force, ctx, fuel, fuel_min)
+  local res = fuel and plan.resource_for(fuel)
+  if not res or res.mineable_properties.required_fluid or not reach.present(ctx, res.name) then return nil end
+  local name = burner_drill(ctx, force, res.resource_category)
+  if not name then return nil end
+  local props, per_mine = res.mineable_properties, sources.yield(res.name, fuel)
+  local proto = prototypes.entity[name]
+  local gross = (proto.mining_speed or 0.25) / (props.mining_time or 1) * per_mine * (1 + (force.mining_drill_productivity_bonus or 0)) * 60
+  local f = prototypes.item[fuel]
+  local own = max_use(proto) * 60 / f.fuel_value
+  if gross <= own then return nil end
+  local n = math.max(1, math.ceil(fuel_min * FUEL_MARGIN / (gross - own) - 1e-9))
+  return {drill = name, resource = res.name, count = n, gross = n * gross, own = n * own}
+end
+
 -- A belt line for `entry` at `rate` per minute (sized by M.size, its lanes and fuel budgeted), or nil and why.
--- The first slice builds one shape only: one belt whose drill side lane carries the ore and the other the fuel,
--- fed from a chest at the belt's head the engineer fills; dedicated belts and a fuel drill on a fuel patch are
--- declined with the reason, and so is a line burning more fuel than the engineer can mine by hand (fuel_budget).
+-- One belt whose drill side lane carries the ore and the other the fuel. The fuel comes from a chest at the belt's
+-- head the engineer fills while the line burns no more than the engineer can mine by hand (fuel_budget); past
+-- that, from the line's own fuel drills on a patch near the belt's head (belt_line.lua's feeder), whose output
+-- the engineer also refuels the line's burners from (no hand mining), else it's declined with the limit named.
+-- Dedicated belts are declined with the reason.
 local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
   local size = M.size(spec, rate / 60)
   size.made = spec.made
@@ -178,11 +198,12 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
   local ins = item and item.place_result
   local total, on_belt = fuel_use(size, drill, furnace, ins, fuel)
   local fuel_min = total * 60
+  local fd, over
   if fuel_min > 0 then
     local budget = fuel_budget(force, fuel)
     if not budget then
       return nil, "a belt line burns " .. string.format("%.1f", fuel_min) .. " " .. fuel .. "/min, and " .. fuel ..
-        " isn't mined from a patch here, so the engineer can't keep it in by hand (a fuel drill isn't built yet)"
+        " isn't mined from a patch here, so neither the engineer by hand nor fuel drills can keep it in"
     end
     if fuel_min > budget then
       -- The fastest rate whose line stays within the budget (a direct line always does).
@@ -192,22 +213,35 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
         s.made = spec.made
         if math.max(s.drills, s.furnaces) <= M.DIRECT_MAX or fuel_use(s, drill, furnace, ins, fuel) * 60 <= budget then most = r; break end
       end
-      return nil, string.format("%d/min of %s burns %.1f %s/min in its drills, furnaces and inserters, more than the %.1f/min " ..
-        "the engineer can keep in by hand: ask for at most %d/min until a fuel drill is built", rate, line.product, fuel_min, fuel, budget, most)
+      over = string.format("%d/min of %s burns %.1f %s/min in its drills, furnaces and inserters, more than the %.1f/min " ..
+        "the engineer can keep in by hand: ask for at most %d/min", rate, line.product, fuel_min, fuel, budget, most)
+      -- Past the budget: fuel drills, when the fuel is mined from a patch near home. (The engineer then refuels the
+      -- line's burners from their output, mining none by hand: nothing is left over the budget.)
+      fd = fuel_drills(force, ctx, fuel, fuel_min)
+      if not fd then return nil, over .. " (and there's no " .. fuel .. " patch near home for fuel drills)" end
     end
   end
-  local belt, why = pick_belt(force, ctx, math.max(size.ore, on_belt))
+  -- (With fuel drills, the fuel lane carries all they mine.)
+  local belt, why = pick_belt(force, ctx, math.max(size.ore, fd and fd.gross / 60 or on_belt))
   if not belt then return nil, why end
   line.mode = "belt"
   line.drills, line.furnaces, line.units = size.drills, size.furnaces, size.furnaces
   line.belt, line.belt_item, line.lane = belt.entity, belt.item, belt.lane
   line.ore_s, line.fuel_s = size.ore, on_belt
   line.fuel = on_belt > 0 and fuel or nil
-  line.fuel_min = fuel_min > 0 and math.floor(fuel_min * 10 + 0.5) / 10 or nil
+  line.fuel_min = fuel_min > 0 and math.floor((fuel_min + (fd and fd.own or 0)) * 10 + 0.5) / 10 or nil
   line.unit_rate = math.min(per_drill_min, plan.crafting_speed(furnace) / spec.energy * spec.made * 60)
-  -- (The other topologies, said when the line is planned: the plan doc's first slice.)
-  line.fuel_by = line.fuel and ("a chest at the belt's head the engineer keeps filled with " .. fuel ..
-    ", " .. line.fuel_min .. " " .. fuel .. "/min in all (a drill on a fuel patch isn't built yet)") or nil
+  if fd then
+    line.fuel_drills, line.fuel_drill, line.fuel_resource = fd.count, fd.drill, fd.resource
+    line.fuel_mined = math.floor(fd.gross * 10 + 0.5) / 10
+    -- (Kept for when no patch is near enough the line's head: belt_line.place blocks the goal with it.)
+    line.over_budget = over
+    line.fuel_by = "its own " .. fuel .. " drills (" .. fd.count .. " " .. fd.drill .. "s mining " .. line.fuel_mined .. " " .. fuel ..
+      "/min onto the fuel lane), " .. line.fuel_min .. " " .. fuel .. "/min in all"
+  else
+    line.fuel_by = line.fuel and ("a chest at the belt's head the engineer keeps filled with " .. fuel ..
+      ", " .. line.fuel_min .. " " .. fuel .. "/min in all") or nil
+  end
   return line
 end
 
@@ -236,10 +270,8 @@ function M.plan(force, surface, center, entry, rate, fuel, inserter)
   end
   -- What one unit makes a minute: the drill's ore, limited by what the furnace can smelt.
   local props = resource.mineable_properties
-  local per_mine = 1
-  for _, p in ipairs(props.products or {}) do
-    if p.name == ingredient.name then per_mine = (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1) end
-  end
+  local per_mine = sources.yield(resource.name, ingredient.name)
+  if per_mine <= 0 then per_mine = 1 end
   local made = plan.makes(recipe, entry.item)
   local spec = {mining_speed = prototypes.entity[drill].mining_speed or 0.25, mining_time = props.mining_time or 1,
     per_mine = per_mine, productivity = force.mining_drill_productivity_bonus or 0, amount = ingredient.amount, made = made,

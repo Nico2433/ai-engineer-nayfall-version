@@ -459,7 +459,8 @@ local function get_coal(rec, w, amount)
       return nil, "waiting for the coal loops"
     end
   end
-  return mine("coal", math.min(amount, 50), "mining coal")
+  -- (A belt line's fuel feeder, for its own burners, before mining by hand.)
+  return M.feeder_fuel(rec, "coal", math.min(amount, 50)) or mine("coal", math.min(amount, 50), "mining coal")
 end
 
 ---------------------------------------------------------------------------
@@ -471,6 +472,50 @@ local BOILER_LOW, BOILER_REFUEL, BOILER_FILL = 15, 30, 50
 local function low_at(b) return b.type == "boiler" and BOILER_LOW or LOW end
 local function refuel_at(b) return b.type == "boiler" and BOILER_REFUEL or REFUEL end
 local function fill_to(b) return b.type == "boiler" and BOILER_FILL or FILL end
+
+-- A job taking `fuel` off the backed-up feeder of one of the engineer's belt lines with fuel drills (belt_line.lua),
+-- off those feeder tiles alone (`belt_only`: never the line's own belt, the coal belt or anyone else's), at most
+-- `want` and what the line's own hand-fuelled burners (its ore drills, fuel drills and output inserters) lack of FILL,
+-- or nil. Asked only where the fuel would otherwise be mined by hand (get_coal's last branch, maintenance's mine).
+function M.feeder_fuel(rec, fuel, want)
+  local e = rec.entity
+  local s = e.surface
+  for _, goal in ipairs(goals.list(rec.owner)) do
+    local B = goal.status ~= "CANCELLED" and goal.surface == s.name and goal.line and goal.line.fuel == fuel
+      and goal.block and goal.block.belt
+    local F = B and B.feeder
+    if F then
+      local short = 0
+      local function lack(p, type)
+        local x = s.find_entities_filtered{type = type, position = p, radius = 0.5, force = e.force}[1]
+        local fi = x and x.get_fuel_inventory()
+        if fi then short = short + math.max(0, FILL - fi.get_item_count(fuel)) end
+      end
+      for _, p in ipairs(B.drills) do lack(p, "mining-drill") end
+      for _, d in ipairs(F.drills) do lack(d.position, "mining-drill") end
+      for _, p in ipairs(B.outs) do lack(p, "inserter") end
+      local cap = math.min(want, short)
+      -- (Backed up: a tile with 3 or more on it, its lane all but full.)
+      local tiles = {}
+      for _, b in ipairs(cap > 0 and F.belts or {}) do
+        local belt = s.find_entities_filtered{type = "transport-belt", position = b.position, radius = 0.3, force = e.force}[1]
+        local n = belt and (belt.get_transport_line(1).get_item_count(fuel) + belt.get_transport_line(2).get_item_count(fuel)) or 0
+        if n >= 3 then tiles[#tiles + 1] = {belt = belt, n = n} end
+      end
+      local steps, got = {}, 0
+      for _, t in ipairs(tiles) do
+        if got < cap then
+          local n = math.min(t.n, cap - got)
+          steps[#steps + 1] = {action = "take", item = fuel, count = n, belt_only = true, x = t.belt.position.x, y = t.belt.position.y}
+          got = got + n
+        end
+      end
+      if #steps > 0 then
+        return {kind = "steps", args = {steps = steps}, describe = "taking " .. fuel .. " off the " .. goal.item .. " line's fuel feeder"}
+      end
+    end
+  end
+end
 
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
 local function maintenance(rec, w, refuel_only)
@@ -536,7 +581,9 @@ local function maintenance(rec, w, refuel_only)
     -- else, that fuel is inserted when held.)
     local only_other = #low + #dead > 0 and need == 0 and not world_dead
     if #todo == 0 and not only_other then
+      -- (Not coal: a belt line's fuel feeder before mining by hand, as get_coal's last branch does.)
       local action = fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE))
+        or M.feeder_fuel(rec, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
         or mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel")
       if action then return action end
     end

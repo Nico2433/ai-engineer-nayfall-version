@@ -1289,6 +1289,7 @@ function M.add(rec, item, rate, origin, recipe)
     local fuel = furnace and M.burner_fuel(furnace, e.surface, e.force, home)
     line, no_line = lines.plan(e.force, e.surface, home, entry, rate, fuel, kit.inserter)
     if line and line.belt_item then parts[#parts + 1] = line.belt_item end
+    if line and line.fuel_drill and line.fuel_drill ~= line.drill then parts[#parts + 1] = line.fuel_drill end
   end
   p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, parts = parts})
   -- Something only plants give (or a seed: what it grows): a farm, when a tower can plant it here now. Else the

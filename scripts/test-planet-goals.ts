@@ -280,25 +280,41 @@ const beltState = (id: string, item: string) => MOD("") +
   `if bt then for i = 1, 2 do for _, it in pairs(bt.get_transport_line(i).get_contents()) do lanes[i][it.name] = (lanes[i][it.name] or 0) + it.count lanes[i].n = lanes[i].n + it.count end end end end ` +
   `local onto = 0 for _, p in ipairs(L.drills) do local d = s.find_entities_filtered{type = "mining-drill", position = p, radius = 0.5}[1] ` +
   `if d and s.find_entities_filtered{type = "transport-belt", position = d.drop_position, radius = 0.3}[1] then onto = onto + 1 end end ` +
+  `local fd, fdn, feed = 0, 0, 0 for _, x in ipairs(L.feeder and L.feeder.drills or {}) do fdn = fdn + 1 local d = s.find_entities_filtered{type = "mining-drill", position = x.position, radius = 0.5}[1] ` +
+  `if d and d.mining_target and s.find_entities_filtered{type = "transport-belt", position = d.drop_position, radius = 0.3}[1] then fd = fd + 1 end end ` +
+  `for _, x in ipairs(L.feeder and L.feeder.belts or {}) do local bt = s.find_entities_filtered{type = "transport-belt", position = x.position, radius = 0.3}[1] ` +
+  `if bt then feed = feed + bt.get_transport_line(1).get_item_count(goal.line.fuel or "") + bt.get_transport_line(2).get_item_count(goal.line.fuel or "") end end ` +
   `local fc = L.fuel_chest and s.find_entities_filtered{type = "container", position = L.fuel_chest, radius = 0.5}[1] ` +
   `rcon.print(helpers.table_to_json({tick = game.tick, out = out, lanes = lanes, onto = onto, drills = #L.drills, furnaces = #L.furnaces, belts = #L.belts, ` +
   `fuel = goal.line.fuel or "", ore = prototypes.recipe[goal.line.recipe].ingredients[1].name, fuel_chest = fc and fc.get_item_count(goal.line.fuel) or -1, ` +
-  `ore_lane = L.ore_lane, fuel_lane = L.fuel_lane, problem = goal.belt_problem or "", status = goal.status}))`;
+  `ore_lane = L.ore_lane, fuel_lane = L.fuel_lane, problem = goal.belt_problem or "", status = goal.status, ` +
+  `fuel_drills = fdn, fuel_drills_onto = fd, feeder_fuel = feed, chests = s.count_entities_filtered{type = "container", force = "player"}}))`;
 /** A belt line's delivery: fed by its own drills on a belt, every drill dropping onto it, ore only on one lane and
  * fuel only on the other, nobody carrying ore to its furnaces; then, after warm-up, its own output chests counted
  * over a full game minute against the goal's rate; then the fuel chest drained, refilled and output going on. */
-async function beltLine({ world, created, log }: After) {
+/** Build-log lines that mine fuel by hand after the goal first measured its rate (the line running). */
+function handMined(log: string[]) {
+  const from = log.findIndex((t) => /is automated: /.test(t));
+  return from < 0 ? 0 : log.slice(from).filter((t) => /\bmining (coal|peat)\b|gathering [\w-]+ for fuel/.test(t)).length;
+}
+const beltLine = (beltOpts: { tol?: number; patch?: [number, number, number, number] } = {}) => async ({ world, created, log }: After) => {
   const { lua, server } = world;
   const item = created.item as string, rate = created.per_minute as number;
   assert.match(created.fed ?? "", /^by its own drills on a belt \(/, `planned as a belt line: ${created.fed}`);
   assert.match(created.fed ?? "", /, [\d.]+ [\w-]+\/min in all/, `fed says the fuel a minute: ${created.fed}`);
   const read = async () => JSON.parse(await lua(beltState(created.id, item))) as any;
-  // The site search's bound: TRIES layouts checked in full (none taken) in one tick, timed by the profiler.
-  const worst = await lua(MOD(`if k:find("scripts.belt_line") then M.B = v end`) +
+  // The site search's worst case, run on a copy of the goal: every layout and (with fuel drills) every feeder checked
+  // in full, none taken, call by call (belt_line.step, one call a tick in play), each call timed by the profiler.
+  const steps = await lua(MOD(`if k:find("scripts.belt_line") then M.B = v end`) +
     `local rec = storage.engineers[0] local goal for _, x in pairs(storage.goals[0].list) do if x.id == "${created.id}" then goal = x end end ` +
-    `local p = helpers.create_profiler() local _, _, n = M.B.place(rec, goal, rec.auto.home or rec.entity.position, {}, true) p.stop() ` +
-    `rcon.print({"", "site search worst case: ", n, " of ", M.B.TRIES, " layouts checked in full in one tick: ", p})`);
-  console.log(`  ${worst}`);
+    `local copy = {line = goal.line, kit = goal.kit, item = goal.item} local home = rec.auto.home or rec.entity.position local done, n, calls = false, nil, 0 ` +
+    `while not done and calls < 500 do calls = calls + 1 local p = helpers.create_profiler() local _, code, k = M.B.step(rec, copy, home, {}, true) p.stop() ` +
+    `rcon.print({"", "call ", calls, ": ", p}) if code then done, n = true, k end end rcon.print("tried " .. tostring(n) .. " of " .. M.B.TRIES)`);
+  const times = [...steps.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
+  const most = Math.max(...times);
+  console.log(`  site search worst case: ${times.length} calls, ${steps.match(/tried .*/)?.[0]} layouts; the longest call ${most.toFixed(1)} ms, all ${times.reduce((a, b) => a + b, 0).toFixed(1)} ms ` +
+    `(${times.map((t) => t.toFixed(1)).join(" ")})`);
+  assert.ok(most <= 15, `no call of the site search takes more than 15 ms (the longest: ${most.toFixed(1)} ms)`);
   const s0 = await read();
   console.log(`  belt line: ${s0.drills} drills, ${s0.furnaces} furnaces, ${s0.belts} belt tiles; fuel ${s0.fuel}, chest ${s0.fuel_chest}`);
   assert.equal(s0.onto, s0.drills, "every drill drops onto the belt");
@@ -322,9 +338,31 @@ async function beltLine({ world, created, log }: After) {
     return st.tick >= a.tick + 3600 ? st : null;
   }, 250);
   const measured = ((b.out - a.out) * 3600) / (b.tick - a.tick);
-  const tol = a.furnaces + 1;
+  const tol = beltOpts.tol ?? a.furnaces + 1;
   console.log(`  measured: ${b.out - a.out} ${item} into the line's chests in ${((b.tick - a.tick) / 60).toFixed(1)} s = ${measured.toFixed(1)}/min (goal ${rate}/min, tolerance ${tol})`);
   assert.ok(measured >= rate - tol, `${measured.toFixed(1)}/min measured, wanted ${rate}/min (within ${tol})`);
+  if (s0.fuel_drills > 0) {
+    // Fuel drills: no fuel chest at all, every fuel drill dropping onto the feeder, fuel on it, and the fuel lane
+    // fed by them (checked above: only fuel on it). Mining by hand stops once they run (`handMined`).
+    assert.match(created.fed ?? "", /fuel from its own [\w-]+ drills/, `fed says its own fuel drills: ${created.fed}`);
+    assert.equal(b.fuel_chest, -1, "no fuel chest");
+    assert.equal(b.fuel_drills_onto, b.fuel_drills, `every fuel drill drops onto the feeder (${b.fuel_drills_onto} of ${b.fuel_drills})`);
+    if (beltOpts.patch) {
+      // (The scripted patch: big enough, and the fuel drills stand on it.)
+      const [x0, y0, x1, y1] = beltOpts.patch;
+      const on = JSON.parse(await lua(MOD("") + `local s = game.surfaces.nauvis local goal for _, x in pairs(storage.goals[0].list) do if x.id == "${created.id}" then goal = x end end ` +
+        `local n, at = 0, {} for _, d in ipairs(goal.block.belt.feeder.drills) do local p = d.position at[#at + 1] = p.x .. "," .. p.y ` +
+        `if p.x - 1 >= ${x0} and p.x + 1 <= ${x1 + 1} and p.y - 1 >= ${y0} and p.y + 1 <= ${y1 + 1} then n = n + 1 end end ` +
+        `rcon.print(helpers.table_to_json({tiles = s.count_entities_filtered{name = "coal", area = {{${x0}, ${y0}}, {${x1 + 1}, ${y1 + 1}}}}, on = n, at = table.concat(at, " ")}))`)) as any;
+      console.log(`  scripted coal patch: ${on.tiles} tiles; fuel drills at ${on.at}, ${on.on} on it`);
+      assert.ok(on.tiles >= 150, `the scripted coal patch has at least 150 tiles (${on.tiles})`);
+      assert.equal(on.on, b.fuel_drills, `every fuel drill stands on the scripted patch (${on.at})`);
+    }
+    const mined = handMined(log);
+    console.log(`  fuel drills: ${b.fuel_drills}, ${b.feeder_fuel} ${b.fuel} on the feeder; hand-mining of ${b.fuel} after the line was built: ${mined}`);
+    assert.equal(mined, 0, `no ${b.fuel} mined by hand once the line runs`);
+    return `belt line with ${b.fuel_drills} fuel drills: ${measured.toFixed(1)}/min measured (goal ${rate}), lanes ${lanes.ore}/${lanes.fuel} apart, no fuel chest`;
+  }
   // The fuel chest drained: refilled by the engineer, output goes on.
   await lua(MOD("") + `local rec = storage.engineers[0] for _, x in pairs(storage.goals[0].list) do if x.id == "${created.id}" then ` +
     `local L = x.block.belt rec.entity.surface.find_entities_filtered{type = "container", position = L.fuel_chest, radius = 0.5}[1].clear_items_inside() end end rcon.print(1)`);
@@ -340,9 +378,10 @@ async function beltLine({ world, created, log }: After) {
   console.log(`  fuel chest drained at ${drained.out} out, refilled to ${refilled.fuel_chest} ${refilled.fuel} after ${((refilled.tick - drained.tick) / 60).toFixed(0)} s, output ${resumed.out}`);
   assert.equal(belt.hand, 0, `nobody carries ${lanes.ore} to the line's furnaces (${belt.hand} insert steps seen)`);
   return `belt line: ${measured.toFixed(1)}/min measured (goal ${rate}), lanes ${lanes.ore}/${lanes.fuel} apart, fuel chest refilled`;
-}
-const beltRun = (planet: PlanetName, item: string, per_minute: number, extra: Partial<Run> = {}): Run => ({
-  planet, item, per_minute, minutes: 45, expect: complete, probe: BELT_PROBE, after: beltLine,
+};
+const beltRun = (planet: PlanetName, item: string, per_minute: number, extra: Partial<Run> = {}, tol?: number,
+  patch?: [number, number, number, number]): Run => ({
+  planet, item, per_minute, minutes: 45, expect: complete, probe: BELT_PROBE, after: beltLine({ tol, patch }),
   watch: (p) => { belt.hand += p.hand ?? 0; },
   why: `COMPLETE, a belt line: ${per_minute}/min measured into its chests over a game minute, lanes apart, fuel chest refilled`, ...extra,
 });
@@ -350,15 +389,36 @@ const beltRun = (planet: PlanetName, item: string, per_minute: number, extra: Pa
 const RUNS: Run[] = [
   { planet: "nauvis", item: "iron-plate", per_minute: 30, expect: complete, why: "COMPLETE" },
   beltRun("nauvis", "iron-plate", 60),
-  // 120/min burns more coal than the engineer keeps in by hand (lines.lua fuel_budget): declined until a fuel drill
-  // exists, naming the most it would build.
-  { planet: "nauvis", item: "iron-plate", per_minute: 120, why: "no belt line: its fuel is past the hand-mining budget, the limit named",
+  // 120/min burns more coal than the engineer keeps in by hand (lines.lua fuel_budget): its own fuel drills on a coal
+  // patch by the belt's head, feeding the fuel lane; at least 115/min measured.
+  // (The test map's coal is ~65 tiles from its iron, past the feeder's 20: a 12x22 coal patch is made by script
+  // beside the iron patch's west edge, on free land.)
+  beltRun("nauvis", "iron-plate", 120, {
+    setup: async ({ lua }) => lua(`local s = game.surfaces.nauvis local n = 0 for x = 2, 13 do for y = 14, 35 do ` +
+      `local box = {{x, y}, {x + 1, y + 1}} if s.count_entities_filtered{area = box, type = "resource"} == 0 and s.count_tiles_filtered{area = box, collision_mask = "water_tile"} == 0 then ` +
+      `s.create_entity{name = "coal", position = {x + 0.5, y + 0.5}, amount = 5000} n = n + 1 end end end rcon.print(n .. " coal tiles made beside the iron (x 2-13, y 14-35)")`),
+  }, 5, [2, 14, 13, 35]),
+  // The same with every coal tile within 256 of home removed and a coal patch made by script where no iron is within
+  // 45 tiles: fuel drills planned (coal is near home), but none within the feeder's reach of a row's head, so the goal
+  // is blocked naming the hand budget's limit.
+  { planet: "nauvis", item: "iron-plate", per_minute: 120, why: "BLOCKED NO_FUEL_SITE: no coal patch near a line's head, the hand limit named",
+    setup: async ({ lua }) => {
+      const out = await lua(MOD("") + `local s = game.surfaces.nauvis local e = storage.engineers[0].entity local c = e.position ` +
+      `for _, r in pairs(s.find_entities_filtered{name = "coal", position = c, radius = 256}) do r.destroy() end local at ` +
+      `for d = 60, 200, 8 do for a = 0, 15 do local p = {x = math.floor(c.x + d * math.cos(a * math.pi / 8)), y = math.floor(c.y + d * math.sin(a * math.pi / 8))} ` +
+      `local box = {{p.x, p.y}, {p.x + 8, p.y + 8}} if not at and s.count_entities_filtered{name = "iron-ore", position = p, radius = 45} == 0 ` +
+      `and s.count_entities_filtered{area = box, type = "resource"} == 0 and s.count_tiles_filtered{area = box, collision_mask = "water_tile"} == 0 then at = p end end end ` +
+      `if not at then rcon.print("ERROR: no free spot 60-200 tiles from home with no iron within 45 for the coal patch") return end ` +
+      `for x = 0, 7 do for y = 0, 7 do s.create_entity{name = "coal", position = {at.x + x + 0.5, at.y + y + 0.5}, amount = 5000} end end ` +
+      `storage.sources_seen = nil rcon.print("coal within 256 removed; an 8x8 coal patch made at " .. serpent.line(at))`);
+      if (out.startsWith("ERROR")) throw new Error(`The far-coal fixture couldn't be set up: ${out}`);
+      return out;
+    },
     expect: (g) => {
-      const c = g.created;
-      const m = /^120\/min of iron-plate burns ([\d.]+) coal\/min .*more than the ([\d.]+)\/min the engineer can keep in by hand: ask for at most (\d+)\/min until a fuel drill is built$/.exec(c.why_by_hand ?? "");
-      if (!m) return `wanted why_by_hand to name the fuel limit, got ${c.status} ${c.fed} | ${c.why_by_hand}`;
-      if (!(Number(m[1]) > Number(m[2])) || !(Number(m[3]) >= 60 && Number(m[3]) < 120)) return `the numbers don't add up: ${c.why_by_hand}`;
-      if (/its own drills/.test(c.fed ?? "")) return `still claims a line: ${c.fed}`;
+      if (!/fuel from its own coal drills/.test(g.created.fed ?? "")) return `wanted fuel drills planned, got ${g.created.fed} | ${g.created.why_by_hand}`;
+      if (g.status !== "BLOCKED") return `wanted BLOCKED, got ${g.status} ${g.reason}`;
+      if (!/NO_FUEL_SITE/.test(g.reason) || !/more than the [\d.]+\/min the engineer can keep in by hand: ask for at most \d+\/min/.test(g.reason)
+          || !/no coal patch within 20 tiles of a belt line's head/.test(g.reason)) return `wanted NO_FUEL_SITE naming the limit and the reach, got ${g.reason}`;
       return null;
     } },
   { planet: "gleba", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests (hand-fed from stromatolites)" },

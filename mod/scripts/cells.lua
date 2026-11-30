@@ -592,14 +592,18 @@ local function build_line(rec, w, goal, h)
   local belt = L.mode == "belt"
   if not goal.block then
     local b, code, why
-    if belt then b, code, why = belt_line.place(rec, goal, s.home or e.position, keep_out(rec, s, h))
+    -- (A belt line's site is searched for over several calls, a bounded share each: belt_line.step.)
+    if belt then b, code, why = belt_line.step(rec, goal, s.home or e.position, keep_out(rec, s, h))
     else b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h)) end
+    if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
     if not b then return nil, why, true, code end
     goal.block = b
     if belt then
+      local fuel_from = L.fuel_drills and (" from " .. L.fuel_drills .. " drills on the " .. L.fuel_resource .. " beside its head")
+        or " from a chest at its head that I keep filled"
       h.tell(rec, "Building the " .. goal.item .. " belt line on the " .. L.resource .. ": " .. L.drills .. " " .. L.drill .. "s onto a " ..
         L.belt .. ", " .. L.furnaces .. " " .. L.furnace .. "s taking the ore" .. (L.fuel and (" and " .. L.fuel .. " off it, the " .. L.fuel ..
-        " from a chest at its head that I keep filled") or " off it") .. ".")
+        fuel_from) or " off it") .. ".")
     else
       h.tell(rec, "Building the " .. goal.item .. " line on the " .. L.resource .. ": " .. L.units ..
         " drill" .. (L.units > 1 and "s" or "") .. " feeding furnaces by themselves.")
@@ -638,7 +642,8 @@ end
 local BELT_FUEL_LOW, BELT_FUEL_HIGH = 10, 50
 local function keep_belt(rec, w, goal, h)
   local b, L = goal.block, goal.line
-  if not (b and b.placed and b.belt and L.fuel) then return nil end
+  -- (A line with fuel drills has no chest: its feeder brings the fuel.)
+  if not (b and b.placed and b.belt and L.fuel and b.belt.fuel_chest) then return nil end
   local chest = belt_line.fuel_chest(rec, goal)
   -- (Gone: the finished line's parts check puts it back; said meanwhile.)
   if not chest then
