@@ -137,6 +137,21 @@ function farmWatch(p: any, min: number) {
   if (now !== farmSeen) console.log(`  farm [${min.toFixed(1)}m]: ${now}`);
   farmSeen = now;
 }
+// A fluid line's state: its pump and what it pumps, its pipes, its machine (frozen?), parts that freeze and
+// aren't kept warm (site.needs_heat without a heat source or the compat pack's heating), farm goals.
+const FLUID_PROBE =
+  `local M = {} for k, v in pairs(package.loaded) do if k:find("scripts.fluid_line") then M.FL = v end end ` +
+  `local rec = storage.engineers[0] local s = rec.entity.surface local goal, farms = nil, 0 ` +
+  `for _, x in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do if x.fluid then goal = x end if x.farm then farms = farms + 1 end end ` +
+  `local o = {farms = farms, pipes = 0, cold_parts = 0} local F = goal and goal.block and goal.block.fluid ` +
+  `if F then local pump = s.find_entities_filtered{name = F.pump.entity, position = F.pump.position, radius = 0.6}[1] o.pump = pump ~= nil ` +
+  `o.source = pump and pump.get_fluid_source_fluid() or nil ` +
+  `for _, p in ipairs(F.pipes) do if s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1] then o.pipes = o.pipes + 1 end end ` +
+  `local m = s.find_entities_filtered{name = F.machine.entity, position = F.machine.position, radius = 0.6}[1] o.foundry = m ~= nil ` +
+  `if m then local ok, fr = pcall(function() return m.frozen end) o.frozen = ok and fr or false o.lava = m.get_fluid_count("lava") o.made = m.products_finished end ` +
+  `for _, x in pairs(s.find_entities_filtered{area = goal.block.area, force = "player"}) do if x.type ~= "character" and not x.prototype.hidden and not M.FL.warm(s, x.name, x.position, 0) then o.cold_parts = o.cold_parts + 1 end end ` +
+  `local t = goal.tasks[#goal.tasks - 1] o.built = t and t.status o.build_reason = t and t.reason ` +
+  `local ok, why = M.FL.built(rec, goal) o.connected = ok o.why = why end rcon.print(helpers.table_to_json(o))`;
 const FED_FARM = /^planted by a tower \([\w-]+(, not placed yet| at \{.*\})\); seeds: (finite \(\d+ [\w-]+ left\)|self-seeding)$/;
 /** A farm run's expectation: an ACTIVE farm goal at creation (fed honest), a tower placed outside other machines' way,
  * warm, seeded, its harvest counted; then `more` (planet specifics). */
@@ -258,6 +273,30 @@ const RUNS: Run[] = [
       if (stray.length) return `the farm's chest holds more than the harvest: ${stray.join(", ")}`;
       return null;
     }) },
+  // A fluid line (fluid_line.lua): rocks-iron-copper researched by script, the ice foundry, Obsidiax's pump, pipes
+  // and the cell's burner inserter and chest given (the starter chest has none of them; its obsidian cubes fuel the
+  // foundry). A pump on lava, pipes, a warm foundry making seeds into the goal's own chest; no farm goal.
+  { planet: "obsidiax", item: "iron-rock-seed", per_minute: 1, probe: FLUID_PROBE,
+    why: "a fluid line: a pump on lava piped to a warm ice foundry, new seeds in the goal's own chest, no farm goal",
+    setup: async ({ lua }) => lua(MOD("") + `game.forces.player.technologies["rocks-iron-copper"].research_recursive() local e = storage.engineers[0].entity ` +
+      `for name, n in pairs({["obsidiax-ice-foundry"] = 1, ["obsidiax-offshore-pump"] = 1, pipe = 30, ["burner-inserter"] = 1, ["wooden-chest"] = 1}) do e.insert{name = name, count = n} end ` +
+      `rcon.print("rocks-iron-copper researched; ice foundry, pump, 30 pipes, burner inserter, chest given")`),
+    expect: (g) => {
+      const c = g.created;
+      if (c.status !== "ACTIVE") return `wanted an ACTIVE goal, got ${c.status} ${c.reason}`;
+      if (!/^by its own pump \(an obsidiax-offshore-pump on lava/.test(c.fed ?? "")) return `wanted fed by its own pump, got ${c.fed}`;
+      const p = g.probe ?? {};
+      if (p.farms > 0) return `a farm goal was made (${p.farms})`;
+      if (!p.pump) return `no pump yet (${g.status} ${g.reason})`;
+      if (p.source !== "lava") return `the pump pumps ${p.source}, not lava`;
+      if (!(p.pipes > 0)) return "no pipes";
+      if (!p.foundry) return "no ice foundry yet";
+      if (p.frozen) return "the ice foundry is frozen";
+      if (p.cold_parts > 0) return `${p.cold_parts} parts of the line freeze here and aren't kept warm`;
+      if (p.built !== "COMPLETE") return `BUILD isn't complete: ${p.built} ${p.build_reason ?? ""} (${g.status} ${g.reason})`;
+      if (g.status !== "COMPLETE") return `wanted COMPLETE (VERIFY counts this foundry's output), got ${g.status} ${g.reason}`;
+      return produces(g);
+    } },
   { planet: "fulgora", item: "stone-brick", per_minute: 10, why: "BLOCKED NEEDS_IMPORT of a fuel, ask_owner, vault hint",
     expect: (g) => {
       const c = g.created;

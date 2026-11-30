@@ -16,6 +16,7 @@ local lines = require("scripts.lines")
 local reach = require("scripts.reach")
 local site = require("scripts.site")
 local farm = require("scripts.farm")
+local fluid_line = require("scripts.fluid_line")
 local M = {}
 
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"
@@ -612,8 +613,90 @@ local function build_line(rec, w, goal, h)
     info = {label = goal.item .. " line", partial = partial}}
 end
 
+-- A goal with a fluid line (fluid_line.lua): a pump on a shore near home piped to its one machine, an inserter
+-- and chest for the output. Laid out once (kept in goal.block), built with the usual place steps, the machine
+-- primed with its fuel. Fourth result: the code when it can't be laid out (NO_FLUID_SITE, NO_PIPE_ROUTE).
+local FLUID_FUEL = 5
+local function build_fluid(rec, w, goal, h)
+  local s, e = h.state(rec), rec.entity
+  local home = s.home or e.position
+  if not goal.block then
+    local b, code, why = fluid_line.place(rec, goal, home, keep_out(rec, s, h), M)
+    if not b then return nil, why, true, code end
+    goal.block = b
+    local F = b.fluid
+    h.tell(rec, "Building the " .. goal.item .. " fluid line: " .. (F.pump.entity:find("^[aeiou]") and "an " or "a ") .. F.pump.entity .. " on the " .. F.fluid .. " at " ..
+      serpent.line(util.pos(F.pump.position)) .. ", " .. #F.pipes .. " pipe" .. (#F.pipes == 1 and "" or "s") .. " to " .. (F.machine.entity:find("^[aeiou]") and "an " or "a ") ..
+      F.machine.entity .. " making " .. goal.item .. ", its output into a chest.")
+  end
+  local b = goal.block
+  local F = b.fluid
+  local surface = e.surface
+  -- The machine's fuel (a burner: Obsidiax's ice foundry burns obsidian cubes), gathered with the parts when the
+  -- machine goes up now, and put in after it.
+  -- (A fuel obtainable here, else one at hand: held, or in a starter chest near home, taken from there as farms
+  -- take theirs, the line being the owner's request too.)
+  local proto = prototypes.entity[F.machine.entity]
+  local burner = proto.burner_prototype
+  local fuel = burner and goals.burner_fuel(proto, surface, e.force, home) or nil
+  local made = fuel ~= nil
+  local chests = {}
+  if burner then
+    chests = surface.find_entities_filtered{position = home, radius = goals.STARTER_RADIUS, type = {"container", "logistic-container"}, force = "neutral"}
+    table.sort(chests, function(a, c)
+      if a.position.x ~= c.position.x then return a.position.x < c.position.x end
+      return a.position.y < c.position.y
+    end)
+    for _, f in ipairs(fuel and {} or reach.fuels()) do
+      if not fuel and reach.burns(burner, f.name) then
+        local here = e.get_item_count(f.name) > 0
+        for _, c in ipairs(chests) do if c.get_item_count(f.name) > 0 then here = true end end
+        if here then fuel = f.name end
+      end
+    end
+  end
+  local standing = present(surface, F.machine.entity, F.machine.position)
+  local extra
+  if fuel and not standing and e.get_item_count(fuel) < FLUID_FUEL then
+    local want, takes = FLUID_FUEL - e.get_item_count(fuel), {}
+    for _, c in ipairs(chests) do
+      local n = math.min(c.get_item_count(fuel), want)
+      if n > 0 then
+        takes[#takes + 1] = {action = "take", item = fuel, count = n, x = c.position.x, y = c.position.y}
+        want = want - n
+      end
+    end
+    if #takes > 0 then
+      return {kind = "steps", describe = "taking " .. fuel .. " for the " .. F.machine.entity .. " from the starter chest",
+        args = {steps = takes}, info = {label = goal.item .. " fluid line"}}
+    end
+    if made then extra = {{fuel, FLUID_FUEL}} end
+  end
+  local action, waiting, steps = h.place_all(rec, w, fluid_line.places(b), extra, goal.item .. " fluid line")
+  if not steps then return action, waiting end
+  -- (Right after the machine goes up, so a batch cut short still fuels it.)
+  for i, st in ipairs(fuel and not standing and e.get_item_count(fuel) > 0 and steps or {}) do
+    if st.action == "place" and st.item == F.machine.item then
+      table.insert(steps, i + 1, {action = "insert", item = fuel, count = math.min(FLUID_FUEL, e.get_item_count(fuel)),
+        x = F.machine.position.x, y = F.machine.position.y})
+      break
+    end
+  end
+  if #steps == 0 then
+    local ok, why = fluid_line.built(rec, goal)
+    if not ok then return nil, "the " .. goal.item .. " fluid line: " .. why end
+    b.placed = true
+    return nil
+  end
+  local partial = #steps > MAX_STEPS
+  while #steps > MAX_STEPS do table.remove(steps) end
+  return {kind = "steps", describe = "building the " .. goal.item .. " fluid line", args = {steps = steps},
+    info = {label = goal.item .. " fluid line", partial = partial}}
+end
+
 local function build(rec, w, goal, h)
   if goal.line then return build_line(rec, w, goal, h) end
+  if goal.fluid then return build_fluid(rec, w, goal, h) end
   local s, e = h.state(rec), rec.entity
   local list = cell_tasks(goal)
   if not goal.block then
@@ -747,8 +830,8 @@ end
 local function feed(rec, w, goal, h)
   local e = rec.entity
   local b = goal.block
-  -- A line's drills feed its furnaces: nothing to carry.
-  if not b or b.direct then return nil end
+  -- A line's drills feed its furnaces, a fluid line's pump its machine: nothing to carry.
+  if not b or b.direct or b.fluid then return nil end
   local machines, makes = {}, {}
   -- (Whether the goal's own product has come out of any of its machines yet: goal.item, or one of the
   -- mall's product recipes.)
@@ -1181,7 +1264,8 @@ function M.move_to_bus(rec, w, h, keep_busy)
     local fix = "move:" .. goal.id
     -- (Moved once at most: one the bus has no room for is built off it again, and stays there.)
     s.moved = s.moved or {}
-    if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
+    -- (Not a fluid line: it stands by its shore.)
+    if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not goal.fluid and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
       local entities = {}
       for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
         if pl[1] ~= POLE then
@@ -1261,11 +1345,11 @@ function M.decide(rec, w, goal, h)
       if t.kind == "BUILD" and t.status ~= "COMPLETE" then building = true end
     end
     if building then
-      local stuck
-      action, why, stuck = build(rec, w, goal, h)
+      local stuck, code
+      action, why, stuck, code = build(rec, w, goal, h)
       if stuck then
         goal.block = nil
-        goals.block(rec, goal, "NO_PLACEMENT", why)
+        goals.block(rec, goal, code or "NO_PLACEMENT", why)
         return nil, why
       end
       if action then

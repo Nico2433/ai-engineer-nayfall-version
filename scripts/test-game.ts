@@ -198,6 +198,7 @@ try {
       { name: "steamed", ingredients: [["steam", 20, "fluid"]], products: [["steamed", 1]], category: "mixing", enabled: true },
       { name: "slag", ingredients: [["lava", 10, "fluid"]], products: [["slag", 1]], category: "mixing", enabled: true },
       { name: "tar", ingredients: [["crude", 10, "fluid"]], products: [["tar", 1]], category: "mixing", enabled: true },
+      { name: "soak", ingredients: [["water", 10, "fluid"]], products: [["soak", 1]], category: "mixing", enabled: true },
       { name: "rinse", ingredients: [["water", 10, "fluid"]], products: [["rinse", 1]], category: "filtered", enabled: true },
       { name: "etch", ingredients: [["acid", 10, "fluid"], ["water", 10, "fluid"]], products: [["etch", 1]], category: "duo", enabled: true },
     ],
@@ -238,6 +239,11 @@ try {
   assert.ok(list<any>(steamed.raw).some((r) => r.item === "water" && r.source?.kind === "pump"), "down to the pumped water");
   const slag = await wetPlan("slag", { tiles: ["lava"] });
   assert.ok(codes(slag).includes("NO_FLUID_INPUT") && !codes(slag).includes("UNKNOWN_CAPABILITY"), `no mixer takes lava (${JSON.stringify(slag.blockers)})`);
+  // The one shape fluid lines build (one pumped fluid in, items out, one machine) isn't refused; more machines are.
+  assert.deepEqual(list((await wetPlan("soak")).refused), [], "one pumped fluid into one machine is built");
+  const soakMany = list<any>((await game.testPlan({ fixture: wet(), item: "soak", rate: 120 })).plan.refused);
+  assert.match(soakMany[0]?.text ?? "", /takes 2 wet-mixer and a fluid line has one: ask for at most 60\/min/, `more than one machine is refused (${JSON.stringify(soakMany)})`);
+  assert.deepEqual(list<any>(steamed.refused).map((r) => r.recipe), ["boil", "steamed"], "a fluid made by another recipe isn't built yet");
   const rinse = await wetPlan("rinse");
   assert.deepEqual(codes(rinse), ["NO_FLUID_INPUT"], `a box filtered to steam doesn't take water (${JSON.stringify(rinse.blockers)})`);
   const etch = await wetPlan("etch");
@@ -246,6 +252,86 @@ try {
   const tar = await wetPlan("tar");
   assert.deepEqual(codes(tar), [], `crude is mined (${JSON.stringify(tar.blockers)})`);
   assert.equal(list<any>(tar.raw).find((r) => r.item === "crude")?.source?.kind, "mine", "a fluid resource stays a resource");
+
+  // Fluid line layouts (fluid_line.lua) on a pond west of the test area, home west of it: a route detours round
+  // a wall (and finds none when boxed in); with the nearest shore walled off another is used; a chemical plant
+  // forced to face east (its off-centre input turned) is built by script and the pump's fluid box reaches it
+  // through the pipes; a pipe of another system beside the first route is kept apart (nothing connects to it).
+  const FL = `__ai-engineer__ local FL for k, v in pairs(package.loaded) do if k:find("scripts.fluid_line") then FL = v end end local s = game.surfaces[1] local f = game.forces.player `;
+  const routes = JSON.parse(await lua(FL +
+    `local wall = {} for y = -3, 3 do wall["3," .. y] = true end ` +
+    `local function ok(x, y) return not wall[x .. "," .. y] end ` +
+    `local p = FL.route({x = 0.5, y = 0.5}, {x = 6.5, y = 0.5}, ok, {-10, -10, 10, 10}, 1200) ` +
+    `local box = {} for x = -1, 1 do for y = -1, 1 do if x ~= 0 or y ~= 0 then box[x .. "," .. y] = true end end end ` +
+    `local none = FL.route({x = 0.5, y = 0.5}, {x = 6.5, y = 0.5}, function(x, y) return not box[x .. "," .. y] end, {-10, -10, 10, 10}, 1200) ` +
+    `local through = false for _, q in ipairs(p or {}) do if wall[math.floor(q.x) .. "," .. math.floor(q.y)] then through = true end end ` +
+    `rcon.print(helpers.table_to_json({n = p and #p or 0, through = through, boxed = none == nil}))`));
+  assert.ok(routes.n > 7 && !routes.through, `the route detours round the wall (${JSON.stringify(routes)})`);
+  assert.ok(routes.boxed, "no route out of a boxed-in tile");
+  const pond = FL + `s.request_to_generate_chunks({-170, 0}, 2) s.force_generate_chunk_requests() ` +
+    `for _, x in pairs(s.find_entities_filtered{area = {{-200, -30}, {-140, 30}}}) do if x.type ~= "character" then x.destroy() end end ` +
+    `local t = {} for x = -200, -140 do for y = -30, 30 do t[#t + 1] = {name = (x >= -170 and x < -160 and y >= -10 and y < 10) and "water" or "grass-1", position = {x, y}} end end s.set_tiles(t) ` +
+    `f.recipes["sulfur"].enabled = true `;
+  const search = (extra: string, opts = "") => `local L, code, why = FL.search(s, f, {home = {x = -185, y = 0.5}, fluid = "water", pump = "offshore-pump", ` +
+    `machine = "chemical-plant", inserter = "inserter", chest = "wooden-chest", pipe = "pipe", avoid = {} ${opts}}) ${extra}`;
+  const firstLayout = JSON.parse(await lua(pond + search(`rcon.print(helpers.table_to_json(L and {pump = L.pump, n = #L.pipes} or {code = code, why = why}))`)));
+  assert.ok(firstLayout.pump, `a layout by the pond (${JSON.stringify(firstLayout)})`);
+  const walled = JSON.parse(await lua(FL + `local p = helpers.json_to_table('${JSON.stringify(firstLayout.pump.position)}') ` +
+    `for dy = -4, 4 do s.create_entity{name = "stone-wall", position = {p.x, p.y + dy}, force = "player"} end ` +
+    search(`for _, w in pairs(s.find_entities_filtered{name = "stone-wall"}) do w.destroy() end ` +
+      `rcon.print(helpers.table_to_json(L and {pump = L.pump} or {code = code, why = why}))`)));
+  console.log("fluid line layouts:", JSON.stringify(firstLayout), JSON.stringify(walled));
+  assert.ok(walled.pump && Math.abs(walled.pump.position.y - firstLayout.pump.position.y) + Math.abs(walled.pump.position.x - firstLayout.pump.position.x) >= 1,
+    `the nearest shore walled off, another is used (${JSON.stringify(walled)})`);
+  // An electric machine's pole line keeps off the planned parts: a stand-in network whose line puts a pole a tile
+  // west of the pole spot (on the inserter, chest or machine for some sides) is used only where that pole is clear,
+  // each pole tile asked once; a line onto the pole spot itself, or none, is NO_POWER_LINE (never NO_PIPE_ROUTE).
+  const powered = JSON.parse(await lua(FL + `local asked, twice = {}, false ` +
+    `local function west(p) local k = p.x .. "," .. p.y if asked[k] then twice = true end asked[k] = true return {{x = p.x - 1, y = p.y}} end ` +
+    `local o = {home = {x = -185, y = 0.5}, fluid = "water", pump = "offshore-pump", machine = "chemical-plant", inserter = "inserter", chest = "wooden-chest", pipe = "pipe", pole = "small-electric-pole", avoid = {}} ` +
+    `o.power = west local L = FL.search(s, f, o) ` +
+    `local bad = {} if L then local parts = {L.pump.position, L.inserter.position, L.chest, L.pole} for _, p in ipairs(L.pipes) do parts[#parts + 1] = p end ` +
+    `for _, lp in ipairs(L.line) do for _, p in ipairs(parts) do if math.floor(p.x) == math.floor(lp.x) and math.floor(p.y) == math.floor(lp.y) then bad[#bad + 1] = lp end end ` +
+    `local m = L.machine.position if math.abs(lp.x - m.x) < 1.5 and math.abs(lp.y - m.y) < 1.5 then bad[#bad + 1] = lp end end end ` +
+    `o.power = function(p) return {{x = p.x, y = p.y}} end local _, c1 = FL.search(s, f, o) ` +
+    `o.power = function() return nil end local _, c2 = FL.search(s, f, o) ` +
+    `rcon.print(helpers.table_to_json({ok = L ~= nil, bad = #bad, twice = twice, onto = c1, none = c2}))`));
+  console.log("fluid line power lines:", JSON.stringify(powered));
+  assert.ok(powered.ok && powered.bad === 0, `the pole line keeps off the line's parts (${JSON.stringify(powered)})`);
+  assert.equal(powered.twice, false, "each pole tile's power line is asked once");
+  assert.deepEqual([powered.onto, powered.none], ["NO_POWER_LINE", "NO_POWER_LINE"], "a power failure is NO_POWER_LINE");
+  // A pipe of another system on a port tile the line doesn't use rules that machine spot out.
+  const foreignPort = JSON.parse(await lua(FL + search(
+    `local box = FL.input_box("chemical-plant", "water") local pk = math.floor(L.port.x) .. "," .. math.floor(L.port.y) local spot ` +
+      `for i = 1, #prototypes.entity["chemical-plant"].fluidbox_prototypes do for _, c in ipairs(FL.connections("chemical-plant", i, L.machine.position, L.machine.direction)) do ` +
+      `local k = math.floor(c.target.x) .. "," .. math.floor(c.target.y) if not spot and k ~= pk and s.can_place_entity{name = "pipe", position = c.target, force = f} then spot = c.target end end end ` +
+      `local pipe = spot and s.create_entity{name = "pipe", position = spot, force = f} ` +
+      `local L2 = FL.search(s, f, {home = {x = -185, y = 0.5}, fluid = "water", pump = "offshore-pump", machine = "chemical-plant", inserter = "inserter", chest = "wooden-chest", pipe = "pipe", avoid = {}}) ` +
+      `local same = L2 and L2.machine.position.x == L.machine.position.x and L2.machine.position.y == L.machine.position.y and L2.machine.direction == L.machine.direction ` +
+      `if pipe then pipe.destroy() end rcon.print(helpers.table_to_json({placed = pipe ~= nil, found = L2 ~= nil, same = same or false}))`)));
+  console.log("fluid line, foreign pipe on a port:", JSON.stringify(foreignPort));
+  assert.ok(foreignPort.placed && foreignPort.found && !foreignPort.same, `that spot is ruled out (${JSON.stringify(foreignPort)})`);
+  // Turned east, with a pipe of another system beside where the first route ran.
+  const built = JSON.parse(await lua(FL + search(
+    `local mid = L.pipes[math.max(1, math.floor(#L.pipes / 2))] local other ` +
+      `for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do local q = {x = mid.x + d[1], y = mid.y + d[2]} ` +
+      `if not other and s.can_place_entity{name = "pipe", position = q, force = f} then local on = false for _, r in ipairs(L.pipes) do if r.x == q.x and r.y == q.y then on = true end end ` +
+      `if not on and not (q.x == L.machine.position.x and q.y == L.machine.position.y) then other = s.create_entity{name = "pipe", position = q, force = f} end end end ` +
+      `local L2, code2, why2 = FL.search(s, f, {home = {x = -185, y = 0.5}, fluid = "water", pump = "offshore-pump", machine = "chemical-plant", inserter = "inserter", chest = "wooden-chest", pipe = "pipe", avoid = {}, dirs = {1}}) ` +
+      `if not L2 then rcon.print(helpers.table_to_json({code = code2, why = why2})) return end ` +
+      `local pump = s.create_entity{name = "offshore-pump", position = L2.pump.position, direction = FL.dir(L2.pump.direction), force = f} ` +
+      `local m = s.create_entity{name = "chemical-plant", position = L2.machine.position, direction = FL.dir(L2.machine.direction), force = f} m.set_recipe("sulfur") ` +
+      `local near = false for _, q in ipairs(L2.pipes) do s.create_entity{name = "pipe", position = q, force = f} ` +
+      `if other and math.abs(q.x - other.position.x) + math.abs(q.y - other.position.y) <= 1 then near = true end end ` +
+      `local port = L2.port local mp = L2.machine.position ` +
+      `rcon.print(helpers.table_to_json({dir = L2.machine.direction, port = port, machine = mp, pipes = #L2.pipes, other = other and other.position, near = near, ` +
+      `reaches = FL.reaches(pump, m, #L2.pipes + 4), source = pump.get_fluid_source_fluid(), ` +
+      `isolated = other == nil or #(other.get_fluid_box_neighbours(1) or {}) == 0}))`, ", dirs = {1}")));
+  console.log("fluid line built by script:", JSON.stringify(built));
+  assert.ok(built.reaches && built.source === "water", `the pump's fluid box reaches the turned chemical plant (${JSON.stringify(built)})`);
+  assert.equal(built.dir, 1, "the plant faces east");
+  assert.ok(built.port.x !== built.machine.x && built.port.y !== built.machine.y, "its input is off-centre");
+  assert.ok(built.other && !built.near && built.isolated, `the other system's pipe is left apart (${JSON.stringify(built)})`);
 
   // Real prototypes: a crafting-with-fluid recipe (processing-unit, sulfuric acid) gets a machine with a fluid
   // input, assembling-machine-2, never -1; the boiler's filtered boxes (plan.proto_boxes) are read by fluid

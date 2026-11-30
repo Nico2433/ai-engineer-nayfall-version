@@ -1047,7 +1047,16 @@ local function steam(rec, w)
   local spot = s.plant
   if not (spot and (present(e.surface, "boiler", spot.boiler.position)
       or can_place(e.surface, e.force, "boiler", spot.boiler.position, spot.boiler.direction))) then
-    spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})))
+    -- (Out of fluid lines' blocks, a tile round: a steam pipe beside a line's would join the two.)
+    local fluid_areas = {}
+    for _, goal in ipairs(goals.list(rec.owner)) do
+      local a = goal.status ~= "CANCELLED" and goal.block and goal.block.fluid and goal.block.area
+      if a then
+        fluid_areas[#fluid_areas + 1] = {left_top = {x = a.left_top.x - 1, y = a.left_top.y - 1},
+          right_bottom = {x = a.right_bottom.x + 1, y = a.right_bottom.y + 1}}
+      end
+    end
+    spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
     s.plant = spot
   end
   if not (spot and spot.boiler) then return nil, "there's no room by the water near " .. serpent.line(util.pos(water)), true end

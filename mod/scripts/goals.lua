@@ -11,6 +11,7 @@ local util = require("scripts.util")
 local plan = require("scripts.plan")
 local sources = require("scripts.sources")
 local lines = require("scripts.lines")
+local fluid_line = require("scripts.fluid_line")
 local reach = require("scripts.reach")
 local imports = require("scripts.imports")
 local frame = require("scripts.frame")
@@ -305,8 +306,15 @@ local function expand(ctx, item, rate, stack, kind)
   stack[key] = nil
   local entry = ctx.made[o.recipe]
   if not entry then
+    -- (Its fluids, for the executor: the fluid ingredients' names, how many item ingredients, any fluid product.)
+    local fluid_in, items_in, fluid_out = {}, 0, false
+    for _, i in ipairs(r.ingredients) do
+      if i.type == "fluid" then fluid_in[#fluid_in + 1] = i.name else items_in = items_in + 1 end
+    end
+    for _, p in ipairs(r.products) do if p.type == "fluid" then fluid_out = true end end
     entry = {recipe = o.recipe, item = item, kind = kind == "fluid" and "fluid" or nil, rate = 0, crafts = 0, category = r.category,
-      energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients, alternatives = o.alternatives}
+      energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients, alternatives = o.alternatives,
+      fluid_in = #fluid_in > 0 and fluid_in or nil, items_in = items_in, fluid_out = fluid_out or nil}
     ctx.made[o.recipe] = entry
     ctx.made_order[#ctx.made_order + 1] = o.recipe
   end
@@ -368,7 +376,8 @@ function M.resolve(g, item, rate, opts)
     if machine then
       e.machine = machine.name
       e.machine_type = machine.type
-      e.count = math.max(1, math.ceil(e.crafts * e.energy / (60 * machine.speed) - 0.001))
+      e.exact = e.crafts * e.energy / (60 * machine.speed)
+      e.count = math.max(1, math.ceil(e.exact - 0.001))
       if not machine.unlocked and machine.item then append_unique(research, seen, unlock_item(ctx, machine.item).research) end
     end
     recipes[#recipes + 1] = e
@@ -431,13 +440,28 @@ end
 -- surface has (placed by its map generation, or near `center`, default the spawn), and imports what it
 -- can't give but other planets do: asked of reach and imports.lua afresh (one memo per graph), never of
 -- world.lua's cached facts. `g.rctx` is that reach context, for the caller's own makeable questions.
-function M.game_graph(force, surface, center)
+function M.game_graph(force, surface, center, at_hand)
   center = center or force.get_spawn_position(surface)
   local rctx = reach.context(force, surface, center)
   local chk = imports.checker(force, surface, center, rctx)
   local mgs = surface.map_gen_settings
-  -- (With the surface: a burner machine counts only when something obtainable here fuels it.)
+  -- (With the surface: a burner machine counts only when something obtainable here fuels it. For a fluid line's
+  -- machine also a fuel at hand (`at_hand`, a set of items the engineer holds or a starter chest has: Obsidiax's
+  -- obsidian cubes for its ice foundry); never for other recipes, whose machines would burn that up and stop.)
   local ctx = plan.context(force, surface)
+  local hctx = ctx
+  if at_hand and ctx.fuel_ok then
+    hctx = plan.context(force, surface)
+    local base = hctx.fuel_ok
+    hctx.fuel_ok = function(p)
+      if base(p) then return true end
+      local burner = reach.burner(p)
+      for name in pairs(at_hand) do
+        if reach.burns(burner, name) then return true end
+      end
+      return false
+    end
+  end
   -- The same without the fuel check, to tell "only unfuelable burners make this" (NO_FUEL) apart.
   local plain = plan.context(force)
   local unlocks = {}
@@ -553,13 +577,15 @@ function M.game_graph(force, surface, center)
     local proto_r = recipe and prototypes.recipe[recipe]
     local key = proto_r and plan.recipe_fluids(proto_r) and (category .. "|" .. recipe) or category
     if machines[key] == nil then
-      local m = plan.machine_for(ctx, category, proto_r)
+      -- (A fluid recipe's machine may burn a fuel at hand: hctx.)
+      local c = key ~= category and hctx or ctx
+      local m = plan.machine_for(c, category, proto_r)
       -- Every machine the force can build now for this is a burner nothing obtainable here fuels (Fulgora's
       -- stone furnace at the start): say so (NO_FUEL) rather than plan research for one that isn't a burner.
       local no_fuel
-      if not (m and m.built) and ctx.fuel_ok then
+      if not (m and m.built) and c.fuel_ok then
         local any = plan.machine_for(plain, category, proto_r)
-        if any and any.built and any.proto.burner_prototype and not ctx.fuel_ok(any.proto) then
+        if any and any.built and any.proto.burner_prototype and not c.fuel_ok(any.proto) then
           local cats = {}
           for c in pairs(any.proto.burner_prototype.fuel_categories or {}) do cats[#cats + 1] = c end
           table.sort(cats)
@@ -794,11 +820,36 @@ M.power_sources = power_sources
 -- How the engineer can build a recipe's machines: "cell" (an assembler or furnace it places and feeds by
 -- hand), or nil and why not. A furnace picks its recipe from what's put in it, so it can only make
 -- recipes of one ingredient (steel from iron plates, bricks from stone).
-local function executor(entry)
-  -- (Fluids are planned (sources, pumps, machines with the right fluid boxes), not built yet.)
-  if entry.fluid then
-    return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: its fluids are planned, but building fluid lines isn't supported yet"
+-- A recipe with fluids is built only in the one shape fluid_line.lua builds: the plan's only recipe, one fluid
+-- in (no item ingredients), pumped from tiles of it, items out, in one assembling machine. "fluid_line" and
+-- {fluid, pump_item, pump_entity, recipe, machine, machine_item}, or nil and why not.
+local function fluid_shape(entry, p)
+  local function no(why)
+    return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
   end
+  if #p.recipes ~= 1 then return no("its fluids come from other recipes or it's one of several (" .. #p.recipes .. " recipes)") end
+  local fin = entry.fluid_in or {}
+  if #fin ~= 1 or (entry.items_in or 0) > 0 then return no("only one fluid and no items going in is") end
+  if entry.fluid_out then return no("fluids coming out aren't") end
+  if entry.machine_type ~= "assembling-machine" then return no("only an assembling machine is") end
+  local src
+  for _, r in ipairs(p.raw) do
+    if r.fluid and r.item == fin[1] then src = r.source end
+  end
+  if not (src and src.kind == "pump") then return no(fin[1] .. " from anything but a pump on its tiles isn't") end
+  if (entry.count or 1) > 1 then
+    local most = entry.exact and entry.exact > 0 and math.floor(entry.rate / entry.exact * 10) / 10 or nil
+    return no(entry.rate .. "/min of " .. entry.item .. " takes " .. entry.count .. " " .. tostring(entry.machine) ..
+      " and a fluid line has one" .. (most and (": ask for at most " .. most .. "/min") or ""))
+  end
+  local proto = entry.machine and prototypes and prototypes.entity[entry.machine]
+  local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
+  return "fluid_line", {fluid = fin[1], pump_item = src.pump_item, pump_entity = src.pump_entity, recipe = entry.recipe,
+    machine = entry.machine, machine_item = item and item.name or entry.machine}
+end
+
+local function executor(entry, p)
+  if entry.fluid then return fluid_shape(entry, p) end
   if entry.machine_type == "furnace" and entry.ingredients ~= 1 then
     return nil, "can't feed a " .. entry.machine .. " the " .. entry.ingredients .. " ingredients of " .. entry.recipe
   end
@@ -813,7 +864,7 @@ end
 function M.refusals(p)
   local out = {}
   for _, e in ipairs(p.recipes) do
-    local how, why = executor(e)
+    local how, why = executor(e, p)
     if not how then out[#out + 1] = {recipe = e.recipe, code = "UNKNOWN_CAPABILITY", text = "the engineer " .. why} end
   end
   return out
@@ -981,8 +1032,10 @@ local function tasks_for(goal, p)
   end
   local blockers = {}
   for _, e in ipairs(p.recipes) do
-    local how, why = executor(e)
+    local how, why = executor(e, p)
     if not how then blockers[#blockers + 1] = {code = "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. why} end
+    -- (A fluid line: what fluid_line.lua builds, kept on the goal.)
+    if how == "fluid_line" then goal.fluid = why end
     add({kind = "BUILD", target = e.recipe, item = e.item, rate = round(e.rate), count = e.count, machine = e.machine, executor = how,
       depends = research})
   end
@@ -1012,6 +1065,21 @@ function M.farm_supplies(e, home)
   local inv = e.get_main_inventory()
   for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.held[s.name] = (supplies.held[s.name] or 0) + s.count end
   return supplies
+end
+
+-- Fuels at hand (a set of item names): the non-building fuels (reach.fuels) the engineer holds or a starter chest
+-- near `home` has. Goals count a burner machine they fuel as usable (game_graph's `at_hand`), and fluid lines take
+-- them from there (cells.lua).
+function M.fuel_at_hand(e, home)
+  local supplies = M.farm_supplies(e, home)
+  local out
+  for _, f in ipairs(reach.fuels()) do
+    if (supplies.held[f.name] or 0) > 0 or (supplies.chest[f.name] or 0) > 0 then
+      out = out or {}
+      out[f.name] = true
+    end
+  end
+  return out
 end
 
 -- The plant's products, in its own order (the first is what a farm of its seed is for).
@@ -1137,7 +1205,8 @@ function M.add(rec, item, rate, origin, recipe)
   -- A seed an enabled recipe makes here (or a recipe asked for): a goal for the seed itself, never the farm
   -- of what it grows, which is left alone. (The graph is made here only for a seed.)
   local seed_of = prototypes.item[item] and prototypes.item[item].plant_result
-  local g = seed_of and M.game_graph(e.force, e.surface, home)
+  local at_hand = M.fuel_at_hand(e, home)
+  local g = seed_of and M.game_graph(e.force, e.surface, home, at_hand)
   local seed_made = false
   for _, name in ipairs(seed_of and g.producers(item) or {}) do
     if g.enabled(name) and g.surface_ok(name) then seed_made = true end
@@ -1160,7 +1229,7 @@ function M.add(rec, item, rate, origin, recipe)
       return goal, true
     end
   end
-  g = g or M.game_graph(e.force, e.surface, home)
+  g = g or M.game_graph(e.force, e.surface, home, at_hand)
   if recipe then
     local ok = false
     for _, name in ipairs(g.producers(item)) do if name == recipe then ok = true end end
@@ -1395,10 +1464,19 @@ end
 
 -- Output of the goal's machines, in crafts (summed over each machine's own count, so a rebuilt one
 -- doesn't make it go backwards).
+-- The goal's machines making `recipe`: a fluid line's own machine only (this block's), else every cell of it.
+local function goal_machines(rec, goal, recipe)
+  if goal.fluid then
+    local m = fluid_line.machine(rec, goal)
+    return m and {m} or {}
+  end
+  return cells_of(rec, recipe)
+end
+
 local function sample(rec, goal)
   -- A line counts once it's built: a furnace the engineer smelted in by hand on its spot isn't the line.
   if goal.line and not (goal.block and goal.block.placed) then return end
-  for _, m in ipairs(cells_of(rec, goal.recipe)) do
+  for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
     local unit = tostring(m.unit_number)
     local now = m.products_finished
     local last = goal.units[unit]
@@ -1455,6 +1533,17 @@ function M.evaluate(rec, goal)
         ok = res ~= nil and drills_on(surface, force, res.name)
       end
       t.status = ok and "COMPLETE" or "AVAILABLE"
+    elseif t.kind == "BUILD" and goal.fluid then
+      -- A fluid line: built once the pump feeds this machine and its output inserter and chest are there.
+      local waiting = false
+      for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
+      local ok, why = fluid_line.built(rec, goal)
+      t.built = ok and 1 or 0
+      t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
+      -- (A code, and what's wrong in words beside it.)
+      local broken = not waiting and not ok and goal.block and goal.block.placed
+      t.reason = waiting and "MISSING_RESEARCH" or (broken and "NOT_BUILT") or nil
+      t.detail = broken and why or nil
     elseif t.kind == "BUILD" then
       local waiting = false
       for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
@@ -1494,7 +1583,7 @@ function M.evaluate(rec, goal)
         -- Why it's slow: the machines are out of power or fuel.
         t.reason = nil
         if built and rate and rate < VERIFY_SHARE * goal.rate then
-          for _, m in ipairs(cells_of(rec, goal.recipe)) do
+          for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
             local st = m.status
             if st == defines.entity_status.low_power or st == defines.entity_status.no_power then t.reason = "INSUFFICIENT_POWER"
             elseif st == defines.entity_status.no_fuel then t.reason = "NO_FUEL" end
@@ -1644,10 +1733,11 @@ local function task_line(t)
     what = "check " .. t.target .. " reaches the farm's chest" .. (t.measured and (", " .. t.measured .. " so far") or "")
   elseif t.kind == "BUILD" then
     what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. t.rate .. "/min" ..
-      (t.drills and (", fed by " .. t.drills .. " drills on the ore") or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
+      (t.drills and (", fed by " .. t.drills .. " drills on the ore") or t.executor == "fluid_line" and ", fed by its own pump"
+        or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
   elseif t.target == "mall" then what = "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "")
   else what = "check " .. t.rate .. "/min of " .. t.target .. " for a minute" .. (t.measured and (", now " .. t.measured .. "/min") or "") end
-  return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. ")") or "")
+  return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
 end
 
 function M.describe(goal, full)
@@ -1660,7 +1750,9 @@ function M.describe(goal, full)
   d.next = goal.status == "ACTIVE" and nxt or nil
   -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
   local b = goal.block
-  d.fed = goal.line and "by its own drills" or (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
+  d.fed = goal.line and "by its own drills" or
+    (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ")")) or
+    (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
   d.why_by_hand = not goal.line and goal.no_line or nil
   -- A farm: planted by its tower; its seeds either come back from the plant or run out.
   local F = goal.farm

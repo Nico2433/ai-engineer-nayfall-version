@@ -1187,8 +1187,8 @@ async function checkCompat(name: PlanetName, world: Awaited<ReturnType<typeof st
 
 // Obsidiax (fluids plan, commit 1): with rocks-iron-copper researched, asking for iron-rock-seed is a goal for
 // the seed itself (1000 lava in the ice foundry, the lava pumped from tiles near home), never the farm of
-// iron-rock-tree already there, which is left alone; the goal is blocked only because fluid lines aren't
-// built yet. Run last: it researches.
+// iron-rock-tree already there, which is left alone; it's planned as a fluid line (fluid_line.lua). Run last:
+// it researches.
 async function checkSeedGoal(world: Awaited<ReturnType<typeof startPlanet>>) {
   const S = JSON.stringify(world.surface);
   const ai = `__ai-engineer__ local b = storage.goals[0] `;
@@ -1202,9 +1202,9 @@ async function checkSeedGoal(world: Awaited<ReturnType<typeof startPlanet>>) {
   const g = r.result;
   assert.ok(!g.already_planned && g.id !== "gfarm" && g.item === "iron-rock-seed", `a goal for the seed itself, not the farm (${JSON.stringify(g)})`);
   const full = ((await world.game.tool("goal", { action: "status", id: g.id })) as any).result;
-  const codes = [...String(g.reason).matchAll(/(?:^|; )([A-Z_]+):/g)].map((m) => m[1]);
-  assert.ok(g.status === "BLOCKED" && codes.length > 0 && codes.every((c) => c === "UNKNOWN_CAPABILITY") && /isn't supported yet/.test(g.reason),
-    `blocked only by the closed executor gate (${g.status} ${g.reason})`);
+  // (A fluid line now: one fluid pumped from its tiles into one machine; test:planet-goals builds it.)
+  assert.ok(g.status === "ACTIVE" && /^by its own pump \(an? obsidiax-offshore-pump on lava/.test(g.fed ?? ""),
+    `planned as a fluid line (${g.status} ${g.reason} | ${g.fed})`);
   const lava = (full.plan as string[]).find((l) => l.startsWith("lava:"));
   assert.match(lava ?? "", /pumped by an? .* from lava tiles/, `the lava is pumped (${JSON.stringify(full.plan)})`);
   const farm = JSON.parse(await world.lua(ai + `local f for _, x in ipairs(b.list) do if x.id == "gfarm" then f = x end end ` +
