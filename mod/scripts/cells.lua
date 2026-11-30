@@ -30,6 +30,9 @@ local FEED_CRAFTS, LOW_CRAFTS = 30, 10
 -- Until the goal's machines have made their first product, materials are gathered FIRST_CRAFTS crafts'
 -- worth at a time (not a full trip), so the first machine-made output comes early.
 local FIRST_CRAFTS = 3
+-- How long (ticks) a machine fed by inserter from other cells waits short of an input before the engineer
+-- brings one craft's worth from stock.
+local STARVED = 1800
 -- Free cell slots kept past a column's end, so it can grow there.
 local GROWTH_CELLS = 2
 local LAB_LOW, PACK_BATCH = 5, 10
@@ -988,21 +991,40 @@ local function feed(rec, w, goal, h)
   -- What each machine is short of. An input slot holds one stack (10 coal a grenade is 5 crafts a stack),
   -- so a machine is filled to that at most, and topped up once it's half empty.
   local short, order, need, first = {}, {}, {}, {}
+  -- (Items some machine needs that aren't only parts belt starters: those may be gathered.)
+  local gatherable = {}
   -- What comes by inserter from the cell next to it: not carried by hand while that inserter is there.
-  local linked = {}
+  local linked, belted = {}, {}
   for _, link in ipairs(links(b)) do
     if present(e.surface, kit(b).inserter, link.position) then linked[link.to .. ":" .. link.item] = true end
   end
   -- (And what comes down the parts belt, once the inserter off it is there.)
   for _, j in ipairs(b.parts and b.span and b.parts.consumers or {}) do
     local c = b.cells[j]
-    if present(e.surface, kit(b).inserter, off(b, c, 2, -1)) then linked[j .. ":" .. b.parts.item] = true end
+    if present(e.surface, kit(b).inserter, off(b, c, 2, -1)) then
+      linked[j .. ":" .. b.parts.item] = true
+      belted[j .. ":" .. b.parts.item] = true
+    end
   end
   -- (No plates while another goal saves them up to build with: see build.)
   local saving = h.state(rec).saving_plates
   saving = saving and saving.goal ~= goal.id and game.tick < saving.till
+  -- Since when each machine has stood short of an ingredient without finishing a craft (math.huge while it
+  -- isn't): {tick, finished}, kept only for the machines seen now (a busy one caught between crafts has
+  -- finished more since).
+  local was, starved = goal.starved or {}, {}
+  local function starved_since(m)
+    if m.status ~= defines.entity_status.item_ingredient_shortage or m.is_crafting() then return math.huge end
+    local s = was[m.unit_number]
+    if type(s) ~= "table" or s.finished ~= m.products_finished then s = {tick = game.tick, finished = m.products_finished} end
+    starved[m.unit_number] = s
+    return s.tick
+  end
+  -- (Machines given an input from stock, and their other hand-fed inputs to top up on the same trip.)
+  local stocked, topup = {}, {}
   for _, c in ipairs(machines) do
     local m = c.entity
+    local st, since = m.status, starved_since(m)
     for _, i in ipairs(c.recipe.ingredients) do
       -- On the bus, plates come to assemblers by belt.
       local by_belt = (b.bus and m.type == "assembling-machine" and bus.PLATES[i.name]) or linked[c.cell .. ":" .. i.name]
@@ -1010,55 +1032,122 @@ local function feed(rec, w, goal, h)
       local have = input_count(m, i.name)
       local full = math.min(i.amount * FEED_CRAFTS,
         prototypes.item[i.name].stack_size * (m.type == "furnace" and #input_inventory(m) or 1))
-      if not by_belt and have < math.min(i.amount * LOW_CRAFTS, full / 2) then
+      -- (Not topped up while it can't use it: its output full, or stopped for something else with this
+      -- input still enough for two crafts.)
+      local idle = st == defines.entity_status.full_output or (have >= i.amount * 2 and st ~= defines.entity_status.working
+        and st ~= defines.entity_status.low_power)
+      if not idle and not by_belt and have < full then
+        topup[#topup + 1] = {machine = m, item = i.name, want = full - have}
+      end
+      if idle then
+        -- (nothing to bring)
+      elseif not by_belt and have < math.min(i.amount * LOW_CRAFTS, full / 2) then
         local want = full - have
         if want > 0 then
           short[#short + 1] = {machine = m, item = i.name, want = want}
           if not need[i.name] then need[i.name] = 0; order[#order + 1] = i.name end
           need[i.name] = need[i.name] + want
           first[i.name] = (first[i.name] or 0) + math.min(want, i.amount * FIRST_CRAFTS)
+          gatherable[i.name] = true
         end
+      elseif linked[c.cell .. ":" .. i.name] and not m.is_crafting() and have < i.amount
+        and (belted[c.cell .. ":" .. i.name] and m.products_finished == 0 or since <= game.tick - STARVED) then
+        -- A machine fed by inserter from other cells that hasn't made anything yet (off the parts belt: the
+        -- parts can all be taken upstream), or has waited a while for this input: one craft's worth from
+        -- what the engineer has, this goal's machines made or a chest holds (not an owner's goal's output),
+        -- never gathered; then the inserter's.
+        local want = i.amount - have
+        short[#short + 1] = {machine = m, item = i.name, want = want}
+        if not need[i.name] then need[i.name] = 0; order[#order + 1] = i.name end
+        need[i.name] = need[i.name] + want
+        stocked[m.unit_number] = true
       end
     end
   end
+  goal.starved = starved
   if #short == 0 then return nil end
+  -- The output chests of the owner's other goals (not the mall's): never emptied for an input from stock.
+  local owners
+  local function owners_output(chest)
+    if not owners then
+      owners = {}
+      for _, g in ipairs(goals.list(rec.owner)) do
+        local gb = g.block
+        if g ~= goal and g.origin == "PLAYER" and g.item ~= "mall" and gb and gb.kit then
+          local spots = {gb.fluid and gb.fluid.chest}
+          for _, u in ipairs(gb.direct and gb.direct.units or {}) do spots[#spots + 1] = u.chest end
+          for _, o in ipairs(gb.outputs or {}) do if o.chest then spots[#spots + 1] = o.chest end end
+          for _, p in pairs(spots) do
+            local found = present(e.surface, kit(gb).chest, p)
+            if found and found.unit_number then owners[found.unit_number] = true end
+          end
+        end
+      end
+    end
+    return owners[chest.unit_number]
+  end
   -- Take what other cells made first.
   local takes, available, gather, stopped = {}, {}, {}, {}
   for _, item in ipairs(order) do
     available[item] = e.get_item_count(item)
+    -- (Only for one craft from stock: no owner's goal's output, and no more of a machine's than that.)
+    local from_stock = not gatherable[item]
     if makes[item] then
       for _, m in ipairs(makes[item]) do
         local n = output_count(m, item)
         -- (A machine with its output full makes no more until it's taken: whatever is there is worth taking.)
         if n > 0 and m.status == defines.entity_status.full_output then stopped[item] = true end
         if n > 0 and available[item] < need[item] then
-          takes[#takes + 1] = h.take(m, nil, nil)
+          if from_stock then
+            n = math.min(n, need[item] - available[item])
+            takes[#takes + 1] = h.take(m, item, n)
+          else
+            takes[#takes + 1] = h.take(m, nil, nil)
+          end
           available[item] = available[item] + n
         end
       end
       -- Its maker here may pass all it makes on by inserter: then another goal's chest of it (the circuits
       -- goal's, for the mall's inserters).
       for _, chest in ipairs(available[item] < need[item] and M.holding(rec, item) or {}) do
-        if available[item] < need[item] then
+        if available[item] < need[item] and not (from_stock and owners_output(chest)) then
           local n = math.min(chest.get_item_count(item), need[item] - available[item])
           takes[#takes + 1] = h.take(chest, item, n)
           available[item] = available[item] + n
         end
       end
-    elseif available[item] < need[item] then
+    elseif available[item] < need[item] and gatherable[item] then
       gather[#gather + 1] = {item, need[item]}
     end
   end
-  local inserts = {}
+  local inserts, brought, short_of = {}, {}, {}
   for _, sh in ipairs(short) do
+    short_of[sh.machine.unit_number .. ":" .. sh.item] = true
     local n = math.min(sh.want, available[sh.item])
     -- Worth a trip: a fair share of what it wants, or all that's left.
     if n > 0 and (n >= math.min(sh.want, 5) or not makes[sh.item] or stopped[sh.item]) then
       inserts[#inserts + 1] = h.insert(sh.machine, sh.item, n)
       available[sh.item] = available[sh.item] - n
+      if stocked[sh.machine.unit_number] then brought[sh.machine.unit_number] = true end
+    end
+  end
+  -- (A machine given an input from stock gets its other hand-fed inputs topped up on the same trip, from
+  -- what the engineer has left.)
+  for _, t in ipairs(topup) do
+    if brought[t.machine.unit_number] and not short_of[t.machine.unit_number .. ":" .. t.item] then
+      available[t.item] = available[t.item] or e.get_item_count(t.item)
+      local k = math.min(t.want, available[t.item])
+      if k > 0 then
+        inserts[#inserts + 1] = h.insert(t.machine, t.item, k)
+        available[t.item] = available[t.item] - k
+      end
     end
   end
   if #inserts == 0 then
+    -- (Only inputs from stock, and none to hand: the inserters bring them.)
+    if next(gatherable) == nil then
+      return nil, "waiting for " .. table.concat(order, ", ") .. " for the " .. goal.item .. " machines"
+    end
     -- Nothing on hand to bring: gather the base's materials, or wait for the cells upstream.
     if #gather > 0 then
       -- A trip's worth at a time: gathering waits until all of it is ready in the furnaces. Before the
