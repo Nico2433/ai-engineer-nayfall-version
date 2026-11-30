@@ -48,14 +48,21 @@ end
 -- on 4-5, their output inserters on 6 and chests on 7; the fuel chest and its inserter at x -1, rows 0 and 1).
 -- The drills are on the belt's left, so their ore is on its left lane (transport line 1) and the fuel, put on
 -- the far lane by an inserter from the drills' side, on its right (2).
-local function layout(line, kit, o, m)
-  local D, F = line.drills, line.furnaces
+-- `slots` (a patch-fitted row, docs/plans/outposts.md commit 1): the drill slots k used, in order, some skipped;
+-- nil is the compact row, slots 0 to D-1. The row's span is the last slot's.
+local function layout(line, kit, o, m, slots)
+  local F = line.furnaces
+  local D = slots and (slots[#slots] + 1) or line.drills
   local len = 2 * math.max(D, F)
   local ins = entity_of(kit.inserter)
   local L = {drills = {}, belts = {}, feeds = {}, furnaces = {}, outs = {}, chests = {}, m = m,
     drill_dir = frame.dir(m, 2), belt_dir = frame.dir(m, 1), down = inserter_toward(ins, frame.vec(m, 0, 1)),
-    ore_lane = 1, fuel_lane = 2}
-  for k = 0, D - 1 do L.drills[#L.drills + 1] = frame.at(m, o, 2 * k + 1, 1) end
+    ore_lane = 1, fuel_lane = 2, fitted = slots and true or nil}
+  if slots then
+    for _, k in ipairs(slots) do L.drills[#L.drills + 1] = frame.at(m, o, 2 * k + 1, 1) end
+  else
+    for k = 0, D - 1 do L.drills[#L.drills + 1] = frame.at(m, o, 2 * k + 1, 1) end
+  end
   -- (With fuel drills, a tile more at the head: the feeder sideloads into x -1 from below, which a belt behind
   -- keeps straight; the head tile alone would turn into a curve and mix the lanes.)
   for t = line.fuel_drills and -2 or -1, len - 1 do L.belts[#L.belts + 1] = frame.at(m, o, t + 0.5, 2.5) end
@@ -259,6 +266,10 @@ end
 -- within reach, avoided areas) and STEP_FITS rows checked for room, or one feeder search. No call takes more than
 -- about 15 ms (test:planet-goals times each call of the worst case).
 local STEP_CHEAP, STEP_FITS = 150, 4
+-- Patch-fitted rows: drill slots skipped at most, and candidates kept for the full check.
+local FIT_SKIP, FIT_KEEP, FIT_CHEAP = 4, 40, 100
+-- Seconds the ore under each of a fitted row's drills lasts at least, at the drill's mining rate: 2 game hours.
+local FIT_LIFE = 2 * 3600
 
 local frames
 local function frame_list()
@@ -325,7 +336,8 @@ function M.step(rec, goal, home, avoid, all)
       local x, y = math.floor(t.position.x), math.floor(t.position.y)
       local k = key(x, y)
       if not ore[k] then
-        ore[k] = true
+        -- (What it holds: a fitted row's drills are ranked and kept by the ore under them.)
+        ore[k] = t.amount
         list[#list + 1] = {x = x, y = y, d = (x + 0.5 - home.x) ^ 2 + (y + 0.5 - home.y) ^ 2}
       end
     end
@@ -354,8 +366,39 @@ function M.step(rec, goal, home, avoid, all)
     end
     return nil
   end
+  -- A layout with room checked in full (and its feeder searched, which takes the call's share): "found" and the
+  -- block, "spent" when the call's share is used up by a feeder search, else nil.
+  local function check(L)
+    local ok, why = fits(surface, force, line, kit, L, all)
+    if why == "cold" then S.cold = S.cold + 1 end
+    if S.fuel_ore and (ok or (all and S.rows < FEED_LAYOUTS)) then
+      S.rows = S.rows + 1
+      L.feeder = feeder(surface, force, line, kit, L, S.fuel_ore, avoid, all)
+      if L.feeder then
+        -- (The block's area takes the feeder and its drills in.)
+        local a = L.area
+        for _, pt in ipairs(parts(line, kit, L)) do
+          local p = pt[2]
+          a.left_top.x, a.left_top.y = math.min(a.left_top.x, p.x - 1.5), math.min(a.left_top.y, p.y - 1.5)
+          a.right_bottom.x, a.right_bottom.y = math.max(a.right_bottom.x, p.x + 1.5), math.max(a.right_bottom.y, p.y + 1.5)
+        end
+      elseif ok then
+        S.feedless = S.feedless + 1
+      end
+      if ok and L.feeder and not all then return "found", block_of(line, kit, L) end
+      return "spent"
+    end
+    if ok and not all then return "found", block_of(line, kit, L) end
+  end
+  -- (Fuel within reach of the row's head, and clear of avoided areas.)
+  local function clear_of(L)
+    local clear = not S.cells or all or fuel_near(S.cells, L)
+    if not clear then S.far = S.far + 1 end
+    for _, a in ipairs(clear and avoid or {}) do if overlaps(L.area, a) then clear = false; break end end
+    return clear
+  end
   local fl, cheap, fitted = frame_list(), 0, 0
-  while S.i <= #S.list and S.tries < TRIES and S.feedless < FEED_LAYOUTS do
+  while not S.fit and S.i <= #S.list and S.tries < TRIES and S.feedless < FEED_LAYOUTS do
     local c = S.list[S.i]
     -- (A copy: the layout keeps it in storage.)
     local f = fl[S.f]
@@ -370,35 +413,105 @@ function M.step(rec, goal, home, avoid, all)
       if not (S.ore[key(d.x - 1, d.y - 1)] and S.ore[key(d.x, d.y - 1)] and S.ore[key(d.x - 1, d.y)] and S.ore[key(d.x, d.y)]) then on = false; break end
     end
     local L = on and layout(line, kit, o, m)
-    local clear = on and (not S.cells or all or fuel_near(S.cells, L))
-    if on and not clear then S.far = S.far + 1 end
-    for _, a in ipairs(clear and avoid or {}) do if overlaps(L.area, a) then clear = false; break end end
-    if clear then
+    if L and clear_of(L) then
       S.tries, fitted = S.tries + 1, fitted + 1
-      local ok, why = fits(surface, force, line, kit, L, all)
-      if why == "cold" then S.cold = S.cold + 1 end
-      if S.fuel_ore and (ok or (all and S.rows < FEED_LAYOUTS)) then
-        -- (One feeder search is a call's share.)
-        S.rows = S.rows + 1
-        L.feeder = feeder(surface, force, line, kit, L, S.fuel_ore, avoid, all)
-        if L.feeder then
-          -- (The block's area takes the feeder and its drills in.)
-          local a = L.area
-          for _, pt in ipairs(parts(line, kit, L)) do
-            local p = pt[2]
-            a.left_top.x, a.left_top.y = math.min(a.left_top.x, p.x - 1.5), math.min(a.left_top.y, p.y - 1.5)
-            a.right_bottom.x, a.right_bottom.y = math.max(a.right_bottom.x, p.x + 1.5), math.max(a.right_bottom.y, p.y + 1.5)
-          end
-        elseif ok then
-          S.feedless = S.feedless + 1
-        end
-        ok = ok and L.feeder ~= nil
-        if ok and not all then goal.belt_search = nil; return block_of(line, kit, L) end
-        return nil
-      end
-      if ok and not all then goal.belt_search = nil; return block_of(line, kit, L) end
+      local r, b = check(L)
+      if r == "found" then goal.belt_search = nil; return b end
+      if r == "spent" then return nil end
     end
     if cheap >= STEP_CHEAP or fitted >= STEP_FITS then return nil end
+  end
+  -- No compact row: a row fitted to the patch (docs/plans/outposts.md commit 1). Every corner and frame again, its
+  -- drill slots along the belt each usable: touching the ore (some of its four tiles; the full check makes sure no
+  -- other resource), with ore enough under it to last FIT_LIFE at the drill's mining rate (a partly covered drill runs
+  -- dry first), and nothing built on it (`S.blocked`, read once); the first D usable slots from slot 0 with at most
+  -- FIT_SKIP skipped. Rows the compact phase already checked (every drill fully on the ore, none skipped) are left
+  -- out unless it stopped early by its budget. The best FIT_KEEP kept, ranked by the ore under the drills, then the
+  -- shorter belt, then the corner's distance from home and the frame; then those checked in full in that order.
+  if S.feedless < FEED_LAYOUTS then
+    if not S.fit then
+      -- (The phase starts in a call of its own: what's built over the corners' rows, by tile, and the least ore a
+      -- drill may stand on.)
+      local x0, y0, x1, y1
+      for _, c in ipairs(S.list) do
+        x0, y0 = math.min(x0 or c.x, c.x), math.min(y0 or c.y, c.y)
+        x1, y1 = math.max(x1 or c.x, c.x), math.max(y1 or c.y, c.y)
+      end
+      local r = 2 * (line.drills + FIT_SKIP) + 2
+      local blocked = {}
+      for _, x in ipairs(x0 and surface.find_entities_filtered{area = {{x0 - r, y0 - r}, {x1 + r + 1, y1 + r + 1}}, type = util.PASSABLE, invert = true} or {}) do
+        local bb = x.bounding_box
+        for tx = math.floor(bb.left_top.x + 0.01), math.ceil(bb.right_bottom.x - 0.01) - 1 do
+          for ty = math.floor(bb.left_top.y + 0.01), math.ceil(bb.right_bottom.y - 0.01) - 1 do blocked[key(tx, ty)] = true end
+        end
+      end
+      local res = prototypes.entity[line.resource]
+      local rate = (prototypes.entity[entity_of(line.drill)].mining_speed or 0.25) / (res and res.mineable_properties.mining_time or 1)
+      S.fit = {i = 1, f = 1, cands = {}, j = 1, blocked = blocked, min = math.ceil(rate * FIT_LIFE),
+        compact_all = S.i > #S.list}
+      return nil
+    end
+    local T = S.fit
+    local function amount(k)
+      local v = S.ore[k]
+      return v == true and math.huge or (v or 0)
+    end
+    while not T.ranked and T.i <= #S.list do
+      local c = S.list[T.i]
+      local fi, ci = T.f, T.i
+      local f = fl[fi]
+      local o, m = {x = c.x, y = c.y}, {f[1], f[2], f[3], f[4]}
+      T.f = T.f + 1
+      if T.f > #fl then T.f, T.i = 1, T.i + 1 end
+      cheap = cheap + 1
+      local slots, tiles, ore = {}, 0, 0
+      for k = 0, line.drills + FIT_SKIP - 1 do
+        -- (frame.at inlined: the drill's centre, no table made.)
+        local dx, dy = o.x + m[1] * (2 * k + 1) + m[2], o.y + m[3] * (2 * k + 1) + m[4]
+        local cells = {key(dx - 1, dy - 1), key(dx, dy - 1), key(dx - 1, dy), key(dx, dy)}
+        local n, a, free = 0, 0, true
+        for _, q in ipairs(cells) do
+          if S.ore[q] then n, a = n + 1, a + amount(q) end
+          if T.blocked[q] then free = false end
+        end
+        if n > 0 and free and a >= T.min then
+          slots[#slots + 1], tiles, ore = k, tiles + n, ore + a
+          if #slots == line.drills then break end
+        elseif k == 0 or k + 1 - #slots > FIT_SKIP then break end
+      end
+      local compact = tiles == 4 * line.drills and #slots == line.drills and slots[#slots] + 1 == line.drills
+      if #slots == line.drills and not (compact and T.compact_all) then
+        local cand = {x = c.x, y = c.y, i = ci, f = fi, slots = slots, tiles = tiles, ore = ore, span = slots[#slots] + 1}
+        local function better(a, b)
+          if a.ore ~= b.ore then return a.ore > b.ore end
+          if a.span ~= b.span then return a.span < b.span end
+          if a.i ~= b.i then return a.i < b.i end
+          return a.f < b.f
+        end
+        local list = T.cands
+        local at = #list + 1
+        while at > 1 and better(cand, list[at - 1]) do at = at - 1 end
+        if at <= FIT_KEEP then
+          table.insert(list, at, cand)
+          list[FIT_KEEP + 1] = nil
+        end
+      end
+      if cheap >= FIT_CHEAP then return nil end
+    end
+    T.ranked = true
+    while T.j <= #T.cands do
+      local cand = T.cands[T.j]
+      T.j = T.j + 1
+      local f = fl[cand.f]
+      local L = layout(line, kit, {x = cand.x, y = cand.y}, {f[1], f[2], f[3], f[4]}, cand.slots)
+      if clear_of(L) then
+        S.tries, fitted = S.tries + 1, fitted + 1
+        local r, b = check(L)
+        if r == "found" then goal.belt_search = nil; return b end
+        if r == "spent" then return nil end
+      end
+      if fitted >= STEP_FITS then return nil end
+    end
   end
   goal.belt_search = nil
   if all then return nil, "TRIED", S.tries end

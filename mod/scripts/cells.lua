@@ -601,7 +601,8 @@ local function build_line(rec, w, goal, h)
     if belt then
       local fuel_from = L.fuel_drills and (" from " .. L.fuel_drills .. " drills on the " .. L.fuel_resource .. " beside its head")
         or " from a chest at its head that I keep filled"
-      h.tell(rec, "Building the " .. goal.item .. " belt line on the " .. L.resource .. ": " .. L.drills .. " " .. L.drill .. "s onto a " ..
+      h.tell(rec, "Building the " .. goal.item .. " belt line on the " .. L.resource .. (b.belt.fitted and " (fitted to the patch's shape)" or "") ..
+        ": " .. L.drills .. " " .. L.drill .. "s onto a " ..
         L.belt .. ", " .. L.furnaces .. " " .. L.furnace .. "s taking the ore" .. (L.fuel and (" and " .. L.fuel .. " off it, the " .. L.fuel ..
         fuel_from) or " off it") .. ".")
     else

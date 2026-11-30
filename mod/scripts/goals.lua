@@ -1801,8 +1801,11 @@ function M.describe(goal, full)
   -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
   local b = goal.block
   local L = goal.line
+  local fitted = b and b.belt and b.belt.fitted
   d.fed = L and L.mode == "belt" and ("by its own drills on a belt (" .. L.drills .. " " .. L.drill .. "s, " .. L.furnaces .. " " .. L.furnace ..
-      "s, " .. L.belt .. (L.fuel_by and ("; fuel from " .. L.fuel_by) or "") .. ")") or
+      "s, " .. L.belt .. (L.fuel_by and ("; fuel from " .. L.fuel_by) or "") .. ")" ..
+      -- (A row fitted to an irregular patch: its partly covered drills, at its edge, run dry first.)
+      (fitted and "; fitted to the patch's shape, so its output drops as its edge drills run dry (each was placed with ore for at least 2 game hours)" or "")) or
     L and "by its own drills" or
     (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ")")) or
     (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil

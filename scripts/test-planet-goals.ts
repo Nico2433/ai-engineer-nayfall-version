@@ -297,7 +297,7 @@ function handMined(log: string[]) {
   const from = log.findIndex((t) => /is automated: /.test(t));
   return from < 0 ? 0 : log.slice(from).filter((t) => /\bmining (coal|peat)\b|gathering [\w-]+ for fuel/.test(t)).length;
 }
-const beltLine = (beltOpts: { tol?: number; patch?: [number, number, number, number] } = {}) => async ({ world, created, log }: After) => {
+const beltLine = (beltOpts: { tol?: number; patch?: [number, number, number, number]; fitted?: boolean; skipped?: boolean; partial?: boolean; low?: [number, number]; built?: boolean } = {}) => async ({ world, created, final, log }: After) => {
   const { lua, server } = world;
   const item = created.item as string, rate = created.per_minute as number;
   assert.match(created.fed ?? "", /^by its own drills on a belt \(/, `planned as a belt line: ${created.fed}`);
@@ -315,6 +315,37 @@ const beltLine = (beltOpts: { tol?: number; patch?: [number, number, number, num
   console.log(`  site search worst case: ${times.length} calls, ${steps.match(/tried .*/)?.[0]} layouts; the longest call ${most.toFixed(1)} ms, all ${times.reduce((a, b) => a + b, 0).toFixed(1)} ms ` +
     `(${times.map((t) => t.toFixed(1)).join(" ")})`);
   assert.ok(most <= 15, `no call of the site search takes more than 15 ms (the longest: ${most.toFixed(1)} ms)`);
+  if (beltOpts.fitted) {
+    // The crescent: no compact row of the line's drills fully on the ore anywhere on it (every iron tile within 230 of
+    // home, the crescent's, a corner, in the four frames), and the line built is the patch-fitted one, its drills on the ore and no other resource.
+    const fit = JSON.parse(await lua(MOD(`if k:find("scripts.frame") then M.F = v end`) +
+      `local s = game.surfaces.nauvis local goal for _, x in pairs(storage.goals[0].list) do if x.id == "${created.id}" then goal = x end end ` +
+      `local ore = {} for _, r in pairs(s.find_entities_filtered{name = "iron-ore", position = {0, 0}, radius = 230}) do ore[math.floor(r.position.x) .. "," .. math.floor(r.position.y)] = true end ` +
+      `local function on(x, y) return ore[math.floor(x) .. "," .. math.floor(y)] end local compact = 0 ` +
+      `for k in pairs(ore) do local cx, cy = k:match("(-?%d+),(-?%d+)") local o = {x = tonumber(cx), y = tonumber(cy)} for dir = 0, 3 do local m = M.F.make(dir) local all = true ` +
+      `for i = 0, goal.line.drills - 1 do local d = M.F.at(m, o, 2 * i + 1, 1) if not (on(d.x - 1, d.y - 1) and on(d.x, d.y - 1) and on(d.x - 1, d.y) and on(d.x, d.y)) then all = false break end end ` +
+      `if all then compact = compact + 1 end end end local L = goal.block.belt local touch, other = 0, 0 ` +
+      `for _, d in ipairs(L.drills) do local area = {{d.x - 1, d.y - 1}, {d.x + 1, d.y + 1}} if s.count_entities_filtered{area = area, name = "iron-ore"} > 0 then touch = touch + 1 end ` +
+      `other = other + s.count_entities_filtered{area = area, type = "resource"} - s.count_entities_filtered{area = area, name = "iron-ore"} end ` +
+      `local tiles, least, gap, low = 0, nil, 0, 0 for i, d in ipairs(L.drills) do local a = 0 ` +
+      `for _, r in pairs(s.find_entities_filtered{area = {{d.x - 1, d.y - 1}, {d.x + 1, d.y + 1}}, name = "iron-ore"}) do tiles = tiles + 1 a = a + r.amount ` +
+      `${beltOpts.low ? `if math.floor(r.position.x) == ${beltOpts.low[0]} and math.floor(r.position.y) == ${beltOpts.low[1]} then low = low + 1 a = a - r.amount end ` : ""}end ` +
+      `least = math.min(least or a, a) local p = L.drills[i - 1] if p then gap = math.max(gap, math.abs(d.x - p.x) + math.abs(d.y - p.y)) end end ` +
+      `rcon.print(helpers.table_to_json({compact = compact, fitted = L.fitted or false, drills = #L.drills, touch = touch, other = other, belts = #L.belts, tiles = tiles, least = least, gap = gap, low = low}))`)) as any;
+    console.log(`  fitted patch: ${fit.compact} compact rows on the ore; fitted line ${fit.fitted}, ${fit.drills} drills (${fit.touch} on the ore, ${fit.tiles} ore tiles under them, ` +
+      `${fit.other} other resource tiles, the least ore under one ${fit.least}${beltOpts.low ? " not counting the low tile" : ""}, widest drill spacing ${fit.gap}, on the low tile ${fit.low}), ${fit.belts} belt tiles`);
+    // (Where buildings stand on the ore, compact rows are on the ore but have no room: `built`.)
+    if (!beltOpts.built) assert.equal(fit.compact, 0, "no compact row of the line's drills fully on the patch");
+    assert.ok(fit.fitted, "the line built is the patch-fitted one");
+    assert.equal(fit.touch, fit.drills, "every drill on the ore");
+    assert.equal(fit.other, 0, "no drill on another resource");
+    // (A burner drill mines 0.25 ore a second: 2 game hours is 1,800. With `low`, the low tile isn't counted: no drill
+    // relies on it.)
+    assert.ok(fit.least >= 1800, `the ore under every drill lasts 2 game hours${beltOpts.low ? " without the low tile" : ""} (the least: ${fit.least})`);
+    if (beltOpts.partial) assert.ok(fit.tiles < 4 * fit.drills, `partly covered drills (${fit.tiles} ore tiles under ${fit.drills} drills)`);
+    if (beltOpts.skipped) assert.ok(fit.gap > 2, `a drill slot skipped (widest spacing ${fit.gap})`);
+    assert.match(final?.fed ?? "", /fitted to the patch's shape, so its output drops as its edge drills run dry/, `fed says it's fitted: ${final?.fed}`);
+  }
   const s0 = await read();
   console.log(`  belt line: ${s0.drills} drills, ${s0.furnaces} furnaces, ${s0.belts} belt tiles; fuel ${s0.fuel}, chest ${s0.fuel_chest}`);
   assert.equal(s0.onto, s0.drills, "every drill drops onto the belt");
@@ -379,9 +410,19 @@ const beltLine = (beltOpts: { tol?: number; patch?: [number, number, number, num
   assert.equal(belt.hand, 0, `nobody carries ${lanes.ore} to the line's furnaces (${belt.hand} insert steps seen)`);
   return `belt line: ${measured.toFixed(1)}/min measured (goal ${rate}), lanes ${lanes.ore}/${lanes.fuel} apart, fuel chest refilled`;
 };
-const beltRun = (planet: PlanetName, item: string, per_minute: number, extra: Partial<Run> = {}, tol?: number,
-  patch?: [number, number, number, number]): Run => ({
-  planet, item, per_minute, minutes: 45, expect: complete, probe: BELT_PROBE, after: beltLine({ tol, patch }),
+type BeltOpts = Parameters<typeof beltLine>[0];
+/** A scripted iron patch for the fitting fixtures: every iron tile within 230 of home removed, then `body` (Lua, with
+ * `put(x, y)` making an iron tile of 20,000 on free land and `s` the surface) run. */
+async function patchFixture(lua: (c: string) => Promise<string>, what: string, body: string) {
+  const out = await lua(`local s = game.surfaces.nauvis for _, r in pairs(s.find_entities_filtered{name = "iron-ore", position = {0, 0}, radius = 230}) do r.destroy() end ` +
+    `local n = 0 local function put(x, y) if s.count_entities_filtered{area = {{x, y}, {x + 1, y + 1}}, type = "resource"} == 0 ` +
+    `and s.count_tiles_filtered{area = {{x, y}, {x + 1, y + 1}}, collision_mask = "water_tile"} == 0 then s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 20000} n = n + 1 end end ` +
+    `${body} storage.sources_seen = nil rcon.print("iron within 230 removed; ${what} of " .. n .. " iron tiles made")`);
+  if (!/of [1-9]\d+ iron tiles/.test(out)) throw new Error(`The ${what} fixture couldn't be set up: ${out}`);
+  return out;
+}
+const beltRun = (planet: PlanetName, item: string, per_minute: number, extra: Partial<Run> = {}, opts: BeltOpts = {}): Run => ({
+  planet, item, per_minute, minutes: 45, expect: complete, probe: BELT_PROBE, after: beltLine(opts),
   watch: (p) => { belt.hand += p.hand ?? 0; },
   why: `COMPLETE, a belt line: ${per_minute}/min measured into its chests over a game minute, lanes apart, fuel chest refilled`, ...extra,
 });
@@ -389,6 +430,36 @@ const beltRun = (planet: PlanetName, item: string, per_minute: number, extra: Pa
 const RUNS: Run[] = [
   { planet: "nauvis", item: "iron-plate", per_minute: 30, expect: complete, why: "COMPLETE" },
   beltRun("nauvis", "iron-plate", 60),
+  // A belt line fitted to an irregular patch (docs/plans/outposts.md commit 1): every iron tile within 230 of home
+  // removed and a crescent made by script (tiles 9 to 11 from (30, 10), its upper half), two tiles thick and curved,
+  // so no compact row of 4 drills fits fully on it; the fitted row (drills touching the ore, slots skipped) delivers.
+  beltRun("nauvis", "iron-plate", 60, {
+    why: "COMPLETE, a belt line fitted to a crescent patch: no compact row, 60/min measured, lanes apart, no ore carried",
+    setup: async ({ lua }) => {
+      const out = await lua(`local s = game.surfaces.nauvis for _, r in pairs(s.find_entities_filtered{name = "iron-ore", position = {0, 0}, radius = 230}) do r.destroy() end ` +
+        `local n = 0 for x = 15, 45 do for y = -5, 15 do local d = math.sqrt((x + 0.5 - 30) ^ 2 + (y + 0.5 - 10) ^ 2) ` +
+        `if d >= 9 and d < 11 and y + 0.5 <= 11 and s.count_entities_filtered{area = {{x, y}, {x + 1, y + 1}}, type = "resource"} == 0 ` +
+        `and s.count_tiles_filtered{area = {{x, y}, {x + 1, y + 1}}, collision_mask = "water_tile"} == 0 then ` +
+        `s.create_entity{name = "iron-ore", position = {x + 0.5, y + 0.5}, amount = 20000} n = n + 1 end end end ` +
+        `local low = s.find_entities_filtered{name = "iron-ore", position = {30.5, -0.5}, radius = 0.1}[1] if low then low.amount = 300 end ` +
+        `storage.sources_seen = nil rcon.print("iron within 230 removed; a crescent of " .. n .. " iron tiles made round (30, 10), the one at (30, -1) holding " .. (low and low.amount or "none"))`);
+      if (!/crescent of [1-9]\d+ iron/.test(out)) throw new Error(`The crescent fixture couldn't be set up: ${out}`);
+      return out;
+    },
+  }, { fitted: true, partial: true, low: [30, -1] }),
+  // A straight patch 2 tiles thick with 2-tile gaps in it (columns 20-25, 28-33, 36-41): no 8 tiles of ore in a row, so
+  // no compact row; the fitted row skips the slot over a gap.
+  beltRun("nauvis", "iron-plate", 60, {
+    why: "COMPLETE, a belt line fitted to a patch with gaps: a drill slot skipped, 60/min measured",
+    setup: async ({ lua }) => patchFixture(lua, "a gapped strip", `for x = 20, 41 do if not (x >= 26 and x <= 27) and not (x >= 34 and x <= 35) then for y = 0, 1 do put(x, y) end end end`),
+  }, { fitted: true, skipped: true }),
+  // A 20x4 patch (x 20-39, y 0-3) with stone walls (neutral) over it at columns 24 and 32: no compact row has room; the
+  // fitted row skips the slots under the walls.
+  beltRun("nauvis", "iron-plate", 60, {
+    why: "COMPLETE, a belt line fitted round buildings on a patch: a drill slot skipped, 60/min measured",
+    setup: async ({ lua }) => patchFixture(lua, "a walled block", `for x = 20, 39 do for y = 0, 3 do put(x, y) end end ` +
+      `for _, x in ipairs({24, 32}) do for y = 0, 3 do s.create_entity{name = "stone-wall", position = {x + 0.5, y + 0.5}, force = "neutral"} end end`),
+  }, { fitted: true, skipped: true, built: true }),
   // 120/min burns more coal than the engineer keeps in by hand (lines.lua fuel_budget): its own fuel drills on a coal
   // patch by the belt's head, feeding the fuel lane; at least 115/min measured.
   // (The test map's coal is ~65 tiles from its iron, past the feeder's 20: a 12x22 coal patch is made by script
@@ -397,7 +468,7 @@ const RUNS: Run[] = [
     setup: async ({ lua }) => lua(`local s = game.surfaces.nauvis local n = 0 for x = 2, 13 do for y = 14, 35 do ` +
       `local box = {{x, y}, {x + 1, y + 1}} if s.count_entities_filtered{area = box, type = "resource"} == 0 and s.count_tiles_filtered{area = box, collision_mask = "water_tile"} == 0 then ` +
       `s.create_entity{name = "coal", position = {x + 0.5, y + 0.5}, amount = 5000} n = n + 1 end end end rcon.print(n .. " coal tiles made beside the iron (x 2-13, y 14-35)")`),
-  }, 5, [2, 14, 13, 35]),
+  }, { tol: 5, patch: [2, 14, 13, 35] }),
   // The same with every coal tile within 256 of home removed and a coal patch made by script where no iron is within
   // 45 tiles: fuel drills planned (coal is near home), but none within the feeder's reach of a row's head, so the goal
   // is blocked naming the hand budget's limit.
