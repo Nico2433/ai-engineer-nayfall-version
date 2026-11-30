@@ -595,6 +595,8 @@ local function how_to_get(rec, item, ctx)
   end
   return machine or locked or (short and ("not yet: " .. short)) or "no recipe you can use here yet"
 end
+-- (Farms' "no more <seed>: <how>" and what farming lacks, said the same way.)
+goals.how_to_get = function(rec, item) return how_to_get(rec, item, {}) end
 
 -- For an item this surface can't give but another planet does: goals' NEEDS_IMPORT words ("needs X, which
 -- can't be made on P: ask your owner to bring N (found on ...)"), else nil. `chk` reuses one checker.

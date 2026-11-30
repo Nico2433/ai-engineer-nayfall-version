@@ -64,14 +64,16 @@ function M.tower_areas(surface, center, radius)
 end
 
 -- Logistics allowed in a planting area (automated harvesting needs them, as players build: inserters by the
--- tower, belts underground across it): they take cells (counted) but aren't refused. Containers only next to
--- a tower (its output chest, within ADJACENT tiles of its footprint). Everything else (furnaces, assemblers,
--- labs, drills, boilers, other towers, ...) is refused.
+-- tower, belts underground across it): they take cells (counted) but aren't refused. Containers only next to a
+-- tower (within ADJACENT tiles of its footprint); a farm's output chest (farm.lua, the place step's `farm_chest`)
+-- within FARM_ADJACENT: past the inserter taking from the tower. Everything else (furnaces, assemblers, labs,
+-- drills, boilers, other towers, ...) is refused.
 local LOGISTICS = {inserter = true, ["transport-belt"] = true, ["underground-belt"] = true, splitter = true,
   ["lane-splitter"] = true, loader = true, ["loader-1x1"] = true, ["linked-belt"] = true, ["electric-pole"] = true,
   pipe = true, ["pipe-to-ground"] = true, ["heat-pipe"] = true}
 local CONTAINERS = {container = true, ["logistic-container"] = true}
 local ADJACENT = 1
+M.FARM_ADJACENT = 2
 M.LOGISTICS = LOGISTICS
 
 local function inside(a, b)
@@ -80,8 +82,10 @@ local function inside(a, b)
 end
 
 -- The first tower (sorted) whose planting area `proto` at p facing dir may not stand in, else nil; and, when
--- it's allowed in, how many of the towers' cells it takes.
-function M.blocking(surface, proto, p, dir)
+-- it's allowed in, how many of the towers' cells it takes. `adjacent`: how far from a tower a container may be
+-- (default ADJACENT; a farm's output chest FARM_ADJACENT).
+function M.blocking(surface, proto, p, dir, adjacent)
+  adjacent = adjacent or ADJACENT
   if proto.type == "plant" then return nil, 0 end
   local foot = M.footprint(proto, p, dir)
   local taken = 0
@@ -90,7 +94,7 @@ function M.blocking(surface, proto, p, dir)
     local ok = LOGISTICS[proto.type]
     if not ok and CONTAINERS[proto.type] then
       -- (By tiles: the tower's tiles and ADJACENT more round them.)
-      local hx, hy = (t.prototype.tile_width or 1) / 2 + ADJACENT, (t.prototype.tile_height or 1) / 2 + ADJACENT
+      local hx, hy = (t.prototype.tile_width or 1) / 2 + adjacent, (t.prototype.tile_height or 1) / 2 + adjacent
       local near = {left_top = {x = t.position.x - hx, y = t.position.y - hy}, right_bottom = {x = t.position.x + hx, y = t.position.y + hy}}
       ok = inside(foot, near)
     end
@@ -122,10 +126,10 @@ end
 -- Whether `name` at p facing dir may stand where it is with towers around: nil, or a message saying whose area
 -- it's in and where it could go instead (the nearest spot just outside that's buildable and allowed). Second
 -- result: the planting cells it takes when allowed in an area (logistics).
-function M.tower_refusal(surface, force, name, p, dir)
+function M.tower_refusal(surface, force, name, p, dir, adjacent)
   local proto = prototypes.entity[name]
   if not proto then return nil, 0 end
-  local over, taken = M.blocking(surface, proto, p, dir)
+  local over, taken = M.blocking(surface, proto, p, dir, adjacent)
   if not over then return nil, taken end
   local box, t = over.box, over.entity
   -- (The area's edges are on tile edges for a tower on the grid: half a building's size out lands on its grid.)
@@ -189,22 +193,25 @@ local function plant_tiles(plant)
   return tiles
 end
 
--- Cells a tower `name` at p could plant: their tile takes one of its seeds' plants, no water, and no building
--- in them (trees, rocks, plants and items don't count). Returns plantable, total.
-function M.plantable(surface, name, p)
+-- Cells a tower `name` at p could plant: their tile takes one of its seeds' plants (opts.plant: only that
+-- plant's), no water, and no building in them (trees, rocks, plants and items don't count; with opts.free, a
+-- plant already there does: the cell is taken until it's harvested). Returns plantable, total, and the
+-- plantable cells' centers.
+function M.plantable(surface, name, p, opts)
   local proto = prototypes.entity[name]
   local r, g = proto.agricultural_tower_radius or 0, proto.growth_grid_tile_size or 3
   local allowed = {}
-  for _, plant in ipairs(tower_plants(proto)) do
+  local plants = opts and opts.plant and {prototypes.entity[opts.plant]} or tower_plants(proto)
+  for _, plant in ipairs(plants) do
     local tiles = plant_tiles(plant)
     if not tiles then allowed = nil; break end
     for t in pairs(tiles) do allowed[t] = true end
   end
   -- (No tile named at all: any tile.)
   if allowed and next(allowed) == nil then allowed = nil end
-  local skip = {plant = true}
+  local skip = {plant = not (opts and opts.free)}
   for _, t in ipairs(util.PASSABLE) do skip[t] = true end
-  local count, total = 0, 0
+  local count, total, centers = 0, 0, {}
   for i = -r, r do
     for j = -r, r do
       if i ~= 0 or j ~= 0 then
@@ -219,11 +226,22 @@ function M.plantable(surface, name, p)
             if not skip[other.type] then ok = false; break end
           end
         end
-        if ok then count = count + 1 end
+        if ok then count = count + 1; centers[#centers + 1] = c end
       end
     end
   end
-  return count, total
+  return count, total, centers
+end
+
+-- The tiles plant `name` grows on (sorted names), or nil when any tile will do.
+function M.plant_tiles(name)
+  local proto = prototypes.entity[name]
+  local tiles = proto and plant_tiles(proto)
+  if not tiles then return nil end
+  local out = {}
+  for t in pairs(tiles) do out[#out + 1] = t end
+  table.sort(out)
+  return #out > 0 and out or nil
 end
 
 ---------------------------------------------------------------------------

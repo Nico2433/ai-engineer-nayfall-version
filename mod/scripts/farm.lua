@@ -1,0 +1,466 @@
+-- Farms: goals.lua's farm goals (goal.farm), built and kept here. An agricultural tower the force can use is
+-- placed where most of its cells can be planted (the plant's planting tiles, free of buildings and plants,
+-- out of other goals' and towers' areas), warm where machines freeze (a heat source, or a compat pack that
+-- heats our builds there), with an inserter taking its harvest into a chest beside it (logistics, allowed in
+-- its area) and, for an electric tower, a pole line from the network. Then the tower is kept fuelled and
+-- seeded: from the engineer, starter chests near home (taken from, as the owner asked for the farm), seeds the
+-- plant gives back into the chest, or made. Seeds that don't come back run out: that's said once ("no more
+-- <seed>: <how to get more>"), never a self-running line. The harvest stays in the chest (the build order's
+-- gathering takes from it). Status is read from the world (evaluate), like goals.lua's.
+--
+-- Prototypes and the map only; every list is sorted or scanned in a fixed order, so every peer chooses alike.
+local util = require("scripts.util")
+local goals = require("scripts.goals")
+local reach = require("scripts.reach")
+local site = require("scripts.site")
+local compat = require("scripts.compat.loader")
+local M = {}
+
+local EVAL_TICKS = 120
+-- Sites: a grid around home this far (any tile), or this far for a plant's planting tiles.
+local GRID_SEARCH, TILE_SEARCH = 48, 256
+-- One search stays bounded within its tick: candidates at most (each a couple of cheap checks: keep-out areas,
+-- buildable, warm), of those tried at most (an inserter and chest beside it), sites scored at most (each counts
+-- its cells), and power lines tried at most for an electric tower.
+local MAX_CANDIDATES, MAX_TRIED, MAX_SITES, MAX_LINES = 1200, 300, 40, 5
+-- The tower's fuel is topped up to FUEL_FILL once under FUEL_LOW; seeds once under SEED_LOW, SEED_BATCH at most.
+local FUEL_LOW, FUEL_FILL = 1, 5
+local SEED_LOW, SEED_BATCH = 2, 50
+-- A burner inserter's fuel, put in when it has none.
+local INSERTER_FUEL = 5
+-- Seeds made by hand at a time, when the seed is makeable.
+local SEED_MAKE = 10
+local MAKE_CHECK = 1800
+
+local function find(surface, item, p)
+  local e = prototypes.item[item] and prototypes.item[item].place_result
+  return e and surface.find_entities_filtered{name = e.name, position = p, radius = 0.6}[1] or nil
+end
+
+-- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
+local function inserter_dir(name, vx, vy)
+  local drop = prototypes.entity[name].inserter_drop_position
+  local x, y = drop.x or drop[1], drop.y or drop[2]
+  for d = 0, 3 do
+    if x * vx + y * vy > 0.5 then return d end
+    x, y = -y, x
+  end
+  return 0
+end
+
+-- Whether `name` at p stays warm: no freezing here, a heat source reaches it, or a compat pack heats it.
+local function warm(surface, name, p, dir)
+  local proto = prototypes.entity[name]
+  if not site.needs_heat(surface, proto) then return true end
+  return site.warm(surface, name, p, dir) or compat.heats(surface, name, p)
+end
+
+local function cell_of(t, g, p)
+  return {math.floor((p.x - t.x) / g + 0.5), math.floor((p.y - t.y) / g + 0.5)}
+end
+
+-- The inserter, chest (and pole) beside a tower at t: on the first side (east, west, south, north; middle,
+-- then either side) where they can be built and stay warm. Nil when none fits.
+local SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+local function layout(e, F, t, half)
+  local surface, force = e.surface, e.force
+  local ins = prototypes.item[F.inserter].place_result.name
+  local chest = prototypes.item[F.chest].place_result.name
+  local pole = F.pole and prototypes.item[F.pole].place_result.name
+  local out = half + 0.5
+  for _, v in ipairs(SIDES) do
+    local u = {-v[2], v[1]}
+    for _, k in ipairs({0, -1, 1}) do
+      local ip = {x = t.x + v[1] * out + u[1] * k, y = t.y + v[2] * out + u[2] * k}
+      local cp = {x = ip.x + v[1], y = ip.y + v[2]}
+      local dir = inserter_dir(ins, v[1], v[2])
+      if util.can_build(surface, force, ins, ip, dir) and util.can_build(surface, force, chest, cp, 0)
+          and warm(surface, ins, ip, dir) and warm(surface, chest, cp, 0) then
+        local pp
+        for _, q in ipairs(pole and {k + 1, k - 1} or {}) do
+          if not pp and q >= -1 and q <= 1 then
+            local c = {x = t.x + v[1] * out + u[1] * q, y = t.y + v[2] * out + u[2] * q}
+            if util.can_build(surface, force, pole, c, 0) and warm(surface, pole, c, 0) then pp = c end
+          end
+        end
+        if not pole or pp then return {inserter = ip, dir = dir, chest = cp, pole = pp} end
+      end
+    end
+  end
+end
+
+local function overlaps_any(box, list)
+  for _, k in ipairs(list) do
+    if site.overlaps(box, k) then return true end
+  end
+  return false
+end
+
+-- Where the tower goes: candidates nearest home first (the plant's planting tiles when it names any, else a
+-- grid), each buildable, out of the keep-out areas, warm, with its inserter and chest; scored by the cells it
+-- can plant (none lost to its own logistics) plus the compat packs' bonus; the best wins (nearest on a tie).
+function M.find_site(rec, goal, h, C)
+  local F, e = goal.farm, rec.entity
+  local surface, force = e.surface, e.force
+  local proto = prototypes.entity[F.entity]
+  local home = F.home or e.position
+  local own = site.tower_box(proto, {x = 0, y = 0})
+  local half_tiles = (proto.tile_width or 3) / 2
+  local g = proto.growth_grid_tile_size or 3
+  local keep = C.keep_out(rec, h.state(rec), h)
+  local odd = (proto.tile_width or 3) % 2 == 1
+  local function snap(v) return odd and (math.floor(v) + 0.5) or math.floor(v + 0.5) end
+  local cands, seen = {}, {}
+  local function add(x, y)
+    local p = {x = snap(x), y = snap(y)}
+    local k = p.x .. "," .. p.y
+    if not seen[k] then seen[k] = true; cands[#cands + 1] = p end
+  end
+  local tiles = site.plant_tiles(F.plant)
+  if tiles then
+    -- Growing radii, the tiles of each sorted nearest first: the nearest MAX_CANDIDATES cells' worth, without reading
+    -- every tile out to TILE_SEARCH when some are close.
+    for _, r in ipairs({32, 64, 128, TILE_SEARCH}) do
+      local found = surface.find_tiles_filtered{name = tiles, position = home, radius = r}
+      if #found > 0 then
+        local list = {}
+        for _, t in ipairs(found) do list[#list + 1] = t.position end
+        table.sort(list, function(a, b)
+          local da, db = util.distance(a, home), util.distance(b, home)
+          if da ~= db then return da < db end
+          if a.x ~= b.x then return a.x < b.x end
+          return a.y < b.y
+        end)
+        cands, seen = {}, {}
+        for _, t in ipairs(list) do
+          add(math.floor(t.x / g) * g + g / 2, math.floor(t.y / g) * g + g / 2)
+          if #cands >= MAX_CANDIDATES then break end
+        end
+        if #cands >= MAX_SITES then break end
+      end
+    end
+  else
+    for x = -GRID_SEARCH, GRID_SEARCH, g do
+      for y = -GRID_SEARCH, GRID_SEARCH, g do add(home.x + x, home.y + y) end
+    end
+  end
+  table.sort(cands, function(a, b)
+    local da, db = util.distance(a, home), util.distance(b, home)
+    if da ~= db then return da < db end
+    if a.x ~= b.x then return a.x < b.x end
+    return a.y < b.y
+  end)
+  local scored, cold, blocked, tried = {}, false, 0, 0
+  for i, t in ipairs(cands) do
+    if #scored >= MAX_SITES or tried >= MAX_TRIED or i > MAX_CANDIDATES then break end
+    local box = {left_top = {x = t.x + own.left_top.x, y = t.y + own.left_top.y},
+      right_bottom = {x = t.x + own.right_bottom.x, y = t.y + own.right_bottom.y}}
+    if not overlaps_any(box, keep) and util.can_build(surface, force, F.entity, t, 0) then
+      if not warm(surface, F.entity, t, 0) then
+        cold = true
+      else
+        tried = tried + 1
+        local parts = layout(e, F, t, half_tiles)
+        if parts then
+          local n, total, centers = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
+          -- (Cells its own logistics take.)
+          local lost = {}
+          for _, p in ipairs({parts.inserter, parts.chest, parts.pole}) do
+            local c = cell_of(t, g, p)
+            lost[c[1] .. "," .. c[2]] = true
+          end
+          local kept = {}
+          for _, c in ipairs(centers) do
+            local k = cell_of(t, g, c)
+            if not lost[k[1] .. "," .. k[2]] then kept[#kept + 1] = c end
+          end
+          if #kept > 0 then
+            local bonus = compat.site_bonus(surface, F.entity, kept)
+            scored[#scored + 1] = {tower = t, parts = parts, cells = #kept, total = total, bonus = bonus, score = #kept + bonus,
+              order = #scored}
+          end
+        else
+          blocked = blocked + 1
+        end
+      end
+    end
+  end
+  table.sort(scored, function(a, b)
+    if a.score ~= b.score then return a.score > b.score end
+    return a.order < b.order
+  end)
+  for i, s in ipairs(scored) do
+    if i > (F.electric and MAX_LINES or 1) then break end
+    local line
+    if F.electric then
+      local poles = C.network_poles(e, s.tower)
+      line = poles[1] and C.pole_line(e, poles[1].position, s.parts.pole, C.wire_reach(), keep)
+    end
+    if not F.electric or line then
+      -- (Wild plants of other kinds and trees in its area: the tower harvests those too, Gleba's funneltrunk and
+      -- water-cane giving wood.)
+      local box = site.tower_box(proto, s.tower)
+      local wild, seen_wild = {}, {}
+      for _, p in ipairs(surface.find_entities_filtered{type = {"plant", "tree"}, area = box}) do
+        if p.name ~= F.plant and not seen_wild[p.name] then seen_wild[p.name] = true; wild[#wild + 1] = p.name end
+      end
+      table.sort(wild)
+      return {tower = s.tower, inserter = s.parts.inserter, dir = s.parts.dir, chest = s.parts.chest, pole = s.parts.pole,
+        line = line, cells = s.cells, total = s.total, bonus = s.bonus, wild = #wild > 0 and wild or nil}
+    end
+  end
+  if #scored > 0 then
+    local best = scored[1].tower
+    local pole = C.network_poles(e, best)[1]
+    return nil, "no power line reaches a site for the " .. F.tower .. " from the electric network (the best at " ..
+      serpent.line(util.pos(best)) .. (pole and (", " .. math.floor(util.distance(pole.position, best)) .. " tiles from a powered pole")
+        or ", no powered pole within 200 tiles") .. ")"
+  end
+  return nil, "no spot for the " .. F.tower .. " near home: none where it can be built with cells to plant" ..
+    (tiles and (" (" .. F.plant .. " needs " .. table.concat(tiles, ", ") .. ")") or "") ..
+    (cold and ", and the spots found would leave it frozen (it needs heat)" or "") ..
+    (blocked > 0 and ", or no room beside it for an inserter and a chest" or "")
+end
+
+-- Take steps from starter chests near home for `wants` ({item, count} list): {steps, got = {item = n}}.
+local function starter_takes(F, e, wants)
+  local steps, got = {}, {}
+  local chests = e.surface.find_entities_filtered{position = F.home or e.position, radius = goals.STARTER_RADIUS,
+    type = {"container", "logistic-container"}, force = "neutral"}
+  table.sort(chests, function(a, b)
+    if a.position.x ~= b.position.x then return a.position.x < b.position.x end
+    return a.position.y < b.position.y
+  end)
+  for _, want in ipairs(wants) do
+    local item, n = want[1], want[2]
+    for _, c in ipairs(chests) do
+      local have = n > 0 and c.get_item_count(item) or 0
+      if have > 0 then
+        local k = math.min(have, n)
+        steps[#steps + 1] = {action = "take", item = item, count = k, x = c.position.x, y = c.position.y}
+        got[item] = (got[item] or 0) + k
+        n = n - k
+      end
+    end
+  end
+  return steps, got
+end
+
+local function job(goal, steps, describe)
+  return {kind = "steps", describe = describe, args = {steps = steps},
+    info = {goal_id = goal.id, origin = goal.origin, label = "farm for " .. goal.item}}
+end
+
+-- Whether the seed can be made here now (asked every MAKE_CHECK ticks: a reach context costs a few ms).
+local function seed_makeable(rec, F)
+  if F.make_at and game.tick < F.make_at then return F.makeable end
+  local e = rec.entity
+  F.make_at = game.tick + MAKE_CHECK
+  local r = e.force.recipes[F.seed]
+  F.makeable = (r ~= nil and r.enabled or false) and reach.makeable(reach.context(e.force, e.surface, F.home or e.position), F.seed) or false
+  return F.makeable
+end
+
+-- Out of seeds: said once (the owner's goals wake the AI with goal_blocked; the goal itself keeps running, its
+-- plants still grow and are harvested).
+local function out_of_seeds(rec, goal, h, left)
+  local F = goal.farm
+  if F.out_of_seeds then return end
+  local how = goals.how_to_get and goals.how_to_get(rec, F.seed) or "none can be had here yet"
+  F.out_of_seeds = "no more " .. F.seed .. ": " .. how ..
+    (left > 0 and (" (the tower still has " .. left .. " to plant)") or "")
+  h.tell(rec, "The " .. goal.item .. " farm: " .. F.out_of_seeds .. ".")
+  if goal.origin == "PLAYER" then
+    util.emit(rec.owner, "goal_blocked", {goal = goal.id, item = goal.item, result = "seeds running out: " .. F.out_of_seeds})
+  end
+end
+
+-- Keeping the tower going: fuel (a burner tower), seeds, and the inserter's fuel. A steps job, or nil and why.
+local function supply(rec, w, goal, h, tower)
+  local F, e = goal.farm, rec.entity
+  local takes, inserts, gather = {}, {}, {}
+  local tp = tower.position
+  if F.fuel then
+    local inv = tower.get_fuel_inventory()
+    local have = inv and inv.get_item_count() or 0
+    if inv and have < FUEL_LOW then
+      local want = FUEL_FILL - have
+      local held = e.get_item_count(F.fuel)
+      local steps, got = starter_takes(F, e, held < want and {{F.fuel, want - held}} or {})
+      for _, s in ipairs(steps) do takes[#takes + 1] = s end
+      local n = math.min(want, held + (got[F.fuel] or 0))
+      if n > 0 then inserts[#inserts + 1] = {action = "insert", item = F.fuel, count = n, x = tp.x, y = tp.y}
+      else gather[#gather + 1] = {F.fuel, want} end
+    end
+  end
+  local input = tower.get_inventory(defines.inventory.agricultural_tower_input)
+  local in_tower = input and input.get_item_count(F.seed) or 0
+  if in_tower < SEED_LOW then
+    local held = e.get_item_count(F.seed)
+    local steps, got = starter_takes(F, e, {{F.seed, SEED_BATCH - held}})
+    for _, s in ipairs(steps) do takes[#takes + 1] = s end
+    local n = held + (got[F.seed] or 0)
+    -- (Seeds the plant gave back, in the farm's chest.)
+    local chest = F.site and find(e.surface, F.chest, F.site.chest)
+    local back = chest and math.min(chest.get_item_count(F.seed), SEED_BATCH - n) or 0
+    if back > 0 then
+      takes[#takes + 1] = {action = "take", item = F.seed, count = back, x = chest.position.x, y = chest.position.y}
+      n = n + back
+    end
+    if n > 0 then
+      inserts[#inserts + 1] = {action = "insert", item = F.seed, count = n, x = tp.x, y = tp.y}
+      F.out_of_seeds = nil
+    elseif seed_makeable(rec, F) then
+      gather[#gather + 1] = {F.seed, SEED_MAKE}
+      F.out_of_seeds = nil
+    else
+      out_of_seeds(rec, goal, h, in_tower)
+    end
+  end
+  local ins = find(e.surface, F.inserter, F.site.inserter)
+  local fi = ins and ins.get_fuel_inventory()
+  if fi and fi.is_empty() and F.inserter_fuel and e.get_item_count(F.inserter_fuel) > 0 then
+    local p = ins.position
+    inserts[#inserts + 1] = {action = "insert", item = F.inserter_fuel, count = math.min(INSERTER_FUEL, e.get_item_count(F.inserter_fuel)), x = p.x, y = p.y}
+  end
+  if #takes + #inserts > 0 then
+    for _, s in ipairs(inserts) do takes[#takes + 1] = s end
+    return job(goal, takes, "keeping the " .. goal.item .. " farm fuelled and seeded")
+  end
+  if #gather > 0 then
+    local action, waiting, busy = h.get_items(rec, w, gather, goal.item .. " farm")
+    if busy then return action, waiting end
+  end
+  return nil, F.out_of_seeds or nil
+end
+
+-- What the farm still needs placed: {item, {position, direction}} (the pole line, the tower, the chest, the
+-- inserter (after what it takes from and drops into), the tower's pole).
+local function places(F)
+  local S = F.site
+  local out = {}
+  for _, p in ipairs(S.line or {}) do out[#out + 1] = {F.pole, {position = p}} end
+  out[#out + 1] = {F.tower, {position = S.tower}}
+  out[#out + 1] = {F.chest, {position = S.chest, farm_chest = true}}
+  out[#out + 1] = {F.inserter, {position = S.inserter, direction = S.dir}}
+  if S.pole then out[#out + 1] = {F.pole, {position = S.pole}} end
+  return out
+end
+
+-- The next job for a farm goal, or nil and what it waits for. `C` is cells.lua (keep-out areas, power lines).
+function M.decide(rec, w, goal, h, C)
+  M.evaluate(rec, goal)
+  if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
+  local F, e = goal.farm, rec.entity
+  if not F.site then
+    local s, why = M.find_site(rec, goal, h, C)
+    if not s then
+      goals.block(rec, goal, "NO_PLACEMENT", why)
+      return nil, why
+    end
+    F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
+    h.tell(rec, "Farming " .. goal.item .. ": a " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ", " .. s.cells ..
+      " of " .. s.total .. " cells plantable" .. (s.bonus > 0 and (" (planet preference +" .. s.bonus .. ")") or "") ..
+      ", the harvest into a chest; seeds: " .. (F.self_seeding and "self-seeding" or "finite") ..
+      (s.wild and ("; it also harvests the wild " .. table.concat(s.wild, ", ") .. " in its area") or "") .. ".")
+  end
+  local surface = e.surface
+  local t = F.site.tower
+  -- Fuel and seeds held go into the tower (steps after placing it).
+  local function primed(steps)
+    if F.fuel and e.get_item_count(F.fuel) > 0 then
+      steps[#steps + 1] = {action = "insert", item = F.fuel, count = math.min(FUEL_FILL, e.get_item_count(F.fuel)), x = t.x, y = t.y}
+    end
+    if e.get_item_count(F.seed) > 0 then
+      steps[#steps + 1] = {action = "insert", item = F.seed, count = math.min(SEED_BATCH, e.get_item_count(F.seed)), x = t.x, y = t.y}
+    end
+    return steps
+  end
+  local tower = find(surface, F.tower, t)
+  -- A standing tower is kept fuelled and seeded first: it plants while the rest is still being made.
+  if tower then
+    local action, why = supply(rec, w, goal, h, tower)
+    if action then return action, why end
+  end
+  local list = places(F)
+  local missing = {}
+  for _, pl in ipairs(list) do
+    if not find(surface, pl[1], pl[2].position) then missing[pl[1]] = (missing[pl[1]] or 0) + 1 end
+  end
+  if next(missing) then
+    -- What starter chests hold of it (the tower in Obsidiax's) is taken from there, not made.
+    -- (And the seeds and the tower's fuel, on the same trip.)
+    local wants = {}
+    for _, item in ipairs({F.tower, F.chest, F.inserter, F.pole}) do
+      local short = item and (missing[item] or 0) - e.get_item_count(item)
+      if short and short > 0 then wants[#wants + 1] = {item, short} end
+    end
+    if #wants > 0 then
+      if e.get_item_count(F.seed) == 0 then wants[#wants + 1] = {F.seed, SEED_BATCH} end
+      if F.fuel and e.get_item_count(F.fuel) == 0 then wants[#wants + 1] = {F.fuel, FUEL_FILL} end
+    end
+    local takes = starter_takes(F, e, wants)
+    if #takes > 0 then return job(goal, takes, "taking the " .. goal.item .. " farm's parts from the starter chest") end
+    -- The tower at hand goes up at once (with its seeds and fuel), before the parts still to be made.
+    if not tower and e.get_item_count(F.tower) > 0 then
+      return job(goal, primed({{action = "place", item = F.tower, x = t.x, y = t.y}}), "placing the " .. F.tower .. " for " .. goal.item)
+    end
+    local action, waiting, steps = h.place_all(rec, w, list, nil, goal.item .. " farm")
+    if not steps then return action, waiting end
+    if #steps > 0 then return job(goal, primed(steps), "building the " .. goal.item .. " farm") end
+  end
+  tower = tower or find(surface, F.tower, t)
+  if not tower then return nil, "waiting for the " .. F.tower end
+  if F.electric and not tower.is_connected_to_electric_network() then
+    return nil, "the " .. F.tower .. " has no power"
+  end
+  return nil, F.out_of_seeds
+end
+
+-- The farm's status from the world: built (tower, chest, inserter, power for an electric tower), what was
+-- harvested into the chest or is waiting in the tower (counted as it rises, so taking some out doesn't go back),
+-- the seeds left (held, starter chests, the tower, the chest), plants growing in its area. Complete once the
+-- first harvest is there.
+function M.evaluate(rec, goal)
+  if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
+  goal.evaluated = game.tick
+  local F, e = goal.farm, rec.entity
+  local surface = e.surface
+  local S = F.site
+  local tower = S and find(surface, F.tower, S.tower)
+  local chest = S and find(surface, F.chest, S.chest)
+  local ins = S and find(surface, F.inserter, S.inserter)
+  local built = tower ~= nil and chest ~= nil and ins ~= nil and (not F.electric or tower.is_connected_to_electric_network())
+  local now = chest and chest.get_item_count(goal.item) or 0
+  local out = tower and tower.get_inventory(defines.inventory.agricultural_tower_output)
+  if out then now = now + out.get_item_count(goal.item) end
+  if now > F.seen then F.harvested = F.harvested + now - F.seen end
+  F.seen = now
+  -- (The most of it the chest itself has held: what the inserter really brought.)
+  F.chest_max = math.max(F.chest_max or 0, chest and chest.get_item_count(goal.item) or 0)
+  local supplies = goals.farm_supplies(e, F.home or e.position)
+  local input = tower and tower.get_inventory(defines.inventory.agricultural_tower_input)
+  F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +
+    (out and out.get_item_count(F.seed) or 0) + (chest and chest.get_item_count(F.seed) or 0)
+  F.growing = F.area and surface.count_entities_filtered{name = F.plant, area = F.area} or 0
+  for _, t in ipairs(goal.tasks) do
+    local before = t.status
+    if t.kind == "BUILD" then
+      t.built = built and 1 or 0
+      t.status = built and "COMPLETE" or "AVAILABLE"
+    elseif t.kind == "VERIFY" then
+      t.measured = F.harvested
+      t.status = (built and F.harvested > 0) and "COMPLETE" or (built and "VERIFYING" or "BLOCKED")
+    end
+    if t.status ~= before then t.changed = game.tick end
+  end
+  if goal.status == "ACTIVE" and goal.tasks[#goal.tasks].status == "COMPLETE" then
+    goals.finish(rec, goal, "COMPLETE", goal.item .. " is farmed: a " .. F.tower .. " at " .. serpent.line(util.pos(S.tower)) ..
+      " plants " .. F.seed .. " and its harvest reaches the chest (" .. F.harvested .. " so far); seeds: " ..
+      (F.self_seeding and "self-seeding" or ("finite (" .. F.seeds_left .. " left)")))
+  end
+end
+
+goals.evaluate_farm = M.evaluate
+
+return M

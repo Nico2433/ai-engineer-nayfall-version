@@ -33,12 +33,8 @@ end
 local function near_lava(surface, position)
   if not (surface and surface.valid) then return false end
   local px, py = math.floor(position.x), math.floor(position.y)
-  for dx = -4, 4 do
-    for dy = -4, 4 do
-      if surface.get_tile(px + dx, py + dy).name == "lava" then return true end
-    end
-  end
-  return false
+  -- (The 9x9 tiles around it in one call: farm sites ask this of up to a thousand spots.)
+  return surface.count_tiles_filtered{name = "lava", area = {{px - 4, py - 4}, {px + 5, py + 5}}, limit = 1} > 0
 end
 
 ---------------------------------------------------------------------------
@@ -46,26 +42,49 @@ end
 
 local TIPS = {
   {id = "ai-engineer-obsidiax-planting", title = "Grown, not mined",
-    text = "Obsidiax has no ore patches: iron, copper and wood grow on rock plants (iron-rock-tree, copper-rock-tree, " ..
-      "wood-rock-tree). A rock plant takes 5 minutes to grow; harvesting a grown iron-rock-tree gives iron-rock-bacteria. " ..
-      "The obsidiax-agricultural-tower plants rock seeds around itself and harvests them."},
+    text = "No ore patches: iron, copper and wood grow on rock plants (iron-rock-tree, copper-rock-tree, " ..
+      "wood-rock-tree) in 5 minutes; a grown iron-rock-tree gives iron-rock-bacteria. The " ..
+      "obsidiax-agricultural-tower plants rock seeds around itself and harvests them."},
   {id = "ai-engineer-obsidiax-seeds", title = "Rock seeds from lava",
     text = "Rock seeds (iron-rock-seed, copper-rock-seed, wood-rock-seed) are made from 1000 lava each in the " ..
       "obsidiax-ice-foundry, after researching rocks-iron-copper."},
   {id = "ai-engineer-obsidiax-bacteria", title = "Fresh rock bacteria",
-    text = "Rock bacteria (iron-rock-bacteria, copper-rock-bacteria) turn into stone 5 minutes after harvest, so smelt " ..
-      "them fresh: 5 in a furnace give 1-3 plates (iron-bacteria-raw, after obsidiax-welcome), and once researched, " ..
-      "5 in the obsidiax-foundry give 1-10 plates and 5 obsidian cubes."},
+    text = "Rock bacteria turn into stone 5 minutes after harvest, so smelt them fresh: 5 in a furnace give 1-3 " ..
+      "plates (iron-bacteria-raw, after obsidiax-welcome), and once researched, 5 in the obsidiax-foundry give " ..
+      "1-10 plates and 5 obsidian cubes."},
   {id = "ai-engineer-obsidiax-cubes", title = "Obsidian cubes",
     text = "The obsidiax-obsidian-cube is the fuel of the obsidiax-foundry, the obsidiax-ice-foundry and the " ..
       "obsidiax-agricultural-tower, and the science the obsidiax-lab consumes."},
   {id = "ai-engineer-obsidiax-cold", title = "The cold",
     text = "Machines freeze away from heat. Anything built within 4 tiles of lava is kept warm; elsewhere heat it " ..
       "with heat pipes from a heat source."},
+  -- (Obsidiax 1.0.30's on_tower_mined_plant: a tower's harvest on frozen-obsidiax-tile or -foundation.)
+  {id = "ai-engineer-obsidiax-ice", title = "Ice from towers",
+    text = "Rock plants a tower harvests on frozen ground also give 1 ice each (a water source: melt it in the " ..
+      "obsidiax-ice-foundry); hand harvesting doesn't."},
 }
 
 function M.tips(surface)
   return is_obsidiax(surface) and TIPS or nil
+end
+
+---------------------------------------------------------------------------
+-- Farm sites (farm.lua): our builds by lava are heated (below), and a tower's harvest on frozen ground also
+-- gives ice (Obsidiax's on_tower_mined_plant), so cells on frozen tiles count double.
+
+local FROZEN = {["frozen-obsidiax-tile"] = true, ["frozen-obsidiax-foundation"] = true}
+
+function M.heats(surface, name, position)
+  return heating and is_obsidiax(surface) and near_lava(surface, position)
+end
+
+function M.site_bonus(surface, tower, cells)
+  if not is_obsidiax(surface) then return 0 end
+  local n = 0
+  for _, c in ipairs(cells) do
+    if FROZEN[surface.get_tile(c.x, c.y).name] then n = n + 1 end
+  end
+  return n
 end
 
 ---------------------------------------------------------------------------

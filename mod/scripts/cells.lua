@@ -15,6 +15,7 @@ local frame = require("scripts.frame")
 local lines = require("scripts.lines")
 local reach = require("scripts.reach")
 local site = require("scripts.site")
+local farm = require("scripts.farm")
 local M = {}
 
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"
@@ -275,9 +276,8 @@ local TOWER_REACH = 256
 local function keep_out(rec, s, h, without_bus)
   local out = {}
   if s.plant and s.plant.room then out[#out + 1] = power.growth_area(s.plant) end
-  for _, goal in ipairs(goals.list(rec.owner)) do
-    if goal.block and goal.status ~= "CANCELLED" then out[#out + 1] = goal.block.area end
-  end
+  -- (Goals' columns and lines, and farms' planting areas.)
+  for _, box in ipairs(goals.areas(rec.owner)) do out[#out + 1] = box end
   -- (Keep-busy's planned science units and smelting area.)
   for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
   -- (Agricultural towers' planting areas, any force's: a building there stops the tower planting.)
@@ -1238,6 +1238,8 @@ end
 
 -- The next job for a goal, or nil and what it's waiting for.
 function M.decide(rec, w, goal, h)
+  -- (A farm: farm.lua.)
+  if goal.farm then return farm.decide(rec, w, goal, h, M) end
   goals.evaluate(rec, goal)
   if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
   local building_why

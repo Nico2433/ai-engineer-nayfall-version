@@ -178,17 +178,29 @@ function M.nearest(surface, names, from, skip, max_radius, bases, home)
 end
 
 -- The entity whose footprint covers `position`, else the nearest one within a tile.
+-- In order: a non-hidden entity covering it, a hidden one covering it, the nearest non-hidden within a tile, the
+-- nearest hidden one. (A mod's helper under a building, like the heater the Obsidiax compat pack puts under our
+-- builds by lava, was taken for the burner inserter above it; Obsidiax's failed engineer's chest is hidden too,
+-- and a take at its spot must not hit a container beside it.)
 local function entity_at(surface, position, filter)
-  local function ok(entity) return entity.valid and entity.type ~= "character" and (not filter or filter(entity)) end
-  for _, entity in ipairs(surface.find_entities_filtered{position = position}) do
-    if ok(entity) then return entity end
+  local function ok(entity, hidden)
+    return entity.valid and entity.type ~= "character" and entity.prototype.hidden == hidden and (not filter or filter(entity))
   end
-  local best, best_d
-  for _, entity in ipairs(surface.find_entities_filtered{position = position, radius = 1.2}) do
-    local d = util.distance(position, entity.position)
-    if ok(entity) and (not best_d or d < best_d) then best, best_d = entity, d end
+  local exact = surface.find_entities_filtered{position = position}
+  for _, hidden in ipairs({false, true}) do
+    for _, entity in ipairs(exact) do
+      if ok(entity, hidden) then return entity end
+    end
   end
-  return best
+  local near = surface.find_entities_filtered{position = position, radius = 1.2}
+  for _, hidden in ipairs({false, true}) do
+    local best, best_d
+    for _, entity in ipairs(near) do
+      local d = util.distance(position, entity.position)
+      if ok(entity, hidden) and (not best_d or d < best_d) then best, best_d = entity, d end
+    end
+    if best then return best end
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -895,7 +907,8 @@ kinds.place = {
     -- (site.LOGISTICS, a chest next to the tower) refused before walking or clearing anything, with a spot
     -- outside it. A tower itself: how many of its cells can be planted.
     local at, dir4 = snapped(item.place_result, args, direction), util.direction_index(direction) or 0
-    local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4)
+    local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4,
+      args.farm_chest and site.FARM_ADJACENT or nil)
     if refusal then util.fail(refusal) end
     -- (Logistics may stand in a planting area: said what it costs.)
     if taken > 0 then note = "this takes " .. taken .. " planting cell" .. (taken > 1 and "s" or "") .. " of an agricultural tower" end
@@ -1142,7 +1155,14 @@ kinds.insert = {
     local done = job.done or 0
     local have = e.get_item_count(job.item)
     local count = math.min(job.count and (job.count - done) or have, have)
-    local inserted = count > 0 and job.target.insert({name = job.item, count = count}) or 0
+    -- An inserter takes fuel only into its fuel slot: LuaEntity.insert put it in the inserter's hand, which dropped
+    -- it into the chest it serves (wood in a farm's chest).
+    local into = job.target.type == "inserter" and job.target.get_fuel_inventory() or job.target
+    if into ~= job.target and count > 0 and not into.can_insert({name = job.item, count = 1}) then
+      local held = into.get_contents()[1]
+      util.fail(job.target.name .. " won't take " .. job.item .. (held and (": its fuel slot holds " .. held.name) or ": it isn't fuel it burns"))
+    end
+    local inserted = count > 0 and into.insert({name = job.item, count = count}) or 0
     if inserted > 0 then e.remove_item({name = job.item, count = inserted}) end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).

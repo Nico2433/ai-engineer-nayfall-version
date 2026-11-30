@@ -29,6 +29,10 @@ type Run = {
   watch?: (probe: any, gameMin: number) => void;
   /** More checks once the expectation is met (asserts; a throw fails the run). Returns what it saw. */
   after?: (a: After) => Promise<string>;
+  /** Done before the goal is added (research by script, items given); returns what it did, printed. */
+  setup?: (world: Awaited<ReturnType<typeof startPlanet>>) => Promise<string>;
+  /** Run until the expectation is met even once the goal is COMPLETE (a farm completes at its first harvest). */
+  keepGoing?: boolean;
 };
 
 // Lignumis's stone-brick goal is a self-running line with this world's parts: burner drills (made with gold
@@ -96,8 +100,61 @@ function plantGoal(g: Got, item: string, plant: string) {
     return `wanted NOT_MADE harvested from existing ${plant}, got ${c.status} ${c.reason}`;
   if (!HARVESTS.test(c.fed ?? "") || !HARVESTS.test(c.why_by_hand ?? "")) return `wanted fed and why_by_hand to say it harvests existing plants: ${c.fed} | ${c.why_by_hand}`;
   if (/its own drills|self-running|by the main bus/.test(text)) return `claims a line: ${text}`;
+  if (!/To farm it with an agricultural tower: \S/.test(c.reason ?? "")) return `wanted the reason to say what farming it lacks: ${c.reason}`;
   if (g.plantsLost > 0) return `${g.plantsLost} plants destroyed while still growing`;
   return null;
+}
+
+// Farms (farm.lua): the farm goal's state as the probe reads it (its tower, chest, seeds, power, frozen).
+const FARM_PROBE =
+  `local rec = storage.engineers[0] local s = rec.entity.surface local goal ` +
+  `for _, x in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do if x.farm then goal = x end end ` +
+  `if not goal then rcon.print("{}") return end local F, S = goal.farm, goal.farm.site ` +
+  `local o = {status = goal.status, seeds = F.out_of_seeds or "", harvested = F.harvested, chest_max = F.chest_max or 0, growing = F.growing or 0, left = F.seeds_left or 0, ` +
+  `bonus = S and S.bonus or 0, cells = S and S.cells or 0, others = {}, chest = {}, tower = false, ` +
+  `auto = rec.auto and rec.auto.status or "", crafting = rec.crafting and true or false, queue = rec.entity.crafting_queue_size, ` +
+  `paused_s = math.max(0, math.floor(((rec.auto and rec.auto.pause_until or 0) - game.tick) / 60))} ` +
+  `if S then local t = s.find_entities_filtered{name = F.entity, position = S.tower, radius = 0.6}[1] o.tower = t ~= nil ` +
+  `if t then local ok, fr = pcall(function() return t.frozen end) o.frozen = ok and fr or false o.powered = (not F.electric) or t.is_connected_to_electric_network() ` +
+  `o.in_tower = t.get_inventory(defines.inventory.agricultural_tower_input).get_item_count(F.seed) o.at = t.position end ` +
+  `local c = s.find_entities_filtered{type = "container", force = "player", position = S.chest, radius = 0.5}[1] ` +
+  `if c then for _, it in pairs(c.get_inventory(defines.inventory.chest).get_contents()) do o.chest[it.name] = (o.chest[it.name] or 0) + it.count end end ` +
+  `local ins = s.find_entities_filtered{type = "inserter", force = "player", position = S.inserter, radius = 0.5}[1] ` +
+  `if ins then local fi = ins.get_fuel_inventory() local f = fi and fi.get_contents()[1] o.inserter = (f and (f.name .. "=" .. f.count) or "no fuel") .. ` +
+  `(ins.held_stack.valid_for_read and (", holding " .. ins.held_stack.name) or "") end ` +
+  `local ok = {} local names = {} for _, n in ipairs(F.products) do names[#names + 1] = n end ` +
+  // (The tower also harvests the wild plants of other kinds in its area: their products are a harvest too.)
+  `for _, w in ipairs(S and S.wild or {}) do local pr = prototypes.entity[w].mineable_properties for _, x in ipairs(pr and pr.products or {}) do names[#names + 1] = x.name end end ` +
+  `for _, n in ipairs(names) do ok[n] = true local it = prototypes.item[n] local r = it and it.spoil_result if r then ok[r.name] = true end end ` +
+  `local stray = {} for n in pairs(o.chest) do if not ok[n] then stray[#stray + 1] = n end end table.sort(stray) if #stray > 0 then o.stray = stray end ` +
+  `for _, x in pairs(s.find_entities_filtered{area = F.area, force = "player"}) do local ty = x.type ` +
+  `if not x.prototype.hidden and ty ~= "agricultural-tower" and ty ~= "inserter" and ty ~= "container" and ty ~= "electric-pole" and ty ~= "character" then o.others[#o.others + 1] = x.name end end end ` +
+  `if #o.others == 0 then o.others = nil end o.wild = S and S.wild rcon.print(helpers.table_to_json(o))`;
+// Prints the farm's chest and tower whenever they change (what the harvest does over the run).
+let farmSeen = "";
+function farmWatch(p: any, min: number) {
+  const now = `chest ${JSON.stringify(p.chest ?? {})}, inserter ${p.inserter ?? "-"}, engineer ${p.auto ?? "-"}, tower seeds ${p.in_tower ?? "-"}, growing ${p.growing}, harvested ${p.harvested}`;
+  if (now !== farmSeen) console.log(`  farm [${min.toFixed(1)}m]: ${now}`);
+  farmSeen = now;
+}
+const FED_FARM = /^planted by a tower \([\w-]+(, not placed yet| at \{.*\})\); seeds: (finite \(\d+ [\w-]+ left\)|self-seeding)$/;
+/** A farm run's expectation: an ACTIVE farm goal at creation (fed honest), a tower placed outside other machines' way,
+ * warm, seeded, its harvest counted; then `more` (planet specifics). */
+function farmGoal(seed: string, more: (p: any, g: Got) => string | null): Expect {
+  return (g) => {
+    const c = g.created;
+    if (c.status !== "ACTIVE") return `wanted an ACTIVE farm goal, got ${c.status} ${c.reason}`;
+    if (!FED_FARM.test(c.fed ?? "")) return `wanted fed to say planted by a tower and how the seeds go: ${c.fed}`;
+    if (/self-running|its own drills/.test(c.fed ?? "") ) return `claims a line: ${c.fed}`;
+    const p = g.probe ?? {};
+    if (!p.tower) return `no tower placed yet (${g.status} ${g.reason})`;
+    if (p.others) return `other machines in the farm's area: ${p.others.join(", ")}`;
+    if (p.frozen) return "the tower is frozen";
+    if (p.powered === false) return "the tower has no power";
+    if (!(p.growing > 0) && !(p.in_tower > 0) && !(p.harvested > 0)) return `no ${seed} in the tower or planted yet`;
+    if (g.plantsLost > 0) return `${g.plantsLost} plants destroyed while still growing`;
+    return more(p, g);
+  };
 }
 
 const RUNS: Run[] = [
@@ -143,8 +200,64 @@ const RUNS: Run[] = [
   // Plant products (step E): harvested from existing plants, never a self-running planting line.
   { planet: "gleba", item: "yumako", per_minute: 10, why: "NOT_MADE, harvested from existing yumako-tree, no planting claimed",
     expect: (g) => plantGoal(g, "yumako", "yumako-tree") },
-  { planet: "obsidiax", item: "iron-rock-bacteria", per_minute: 10, why: "NOT_MADE, harvested from existing iron-rock-tree, no planting claimed",
+  // A farm with vanilla's electric tower: agriculture (and electronics) researched by script, the tower, seeds,
+  // poles, a burner inserter, a chest and the inserter's fuel given, an electric energy interface at home.
+  { planet: "gleba", item: "yumako", per_minute: 10, keepGoing: true, probe: FARM_PROBE, watch: farmWatch,
+    why: "a farm: powered tower on yumako soil outside other machines' way, seeded, yumako harvested into its chest (only the tower's harvest), seeds finite",
+    // The site search's time in the game (profiler), run again on the built farm (its own area now kept out).
+    after: async ({ world }) => {
+      const timed = await world.lua(MOD(`if k:find("scripts.farm") then M.F = v elseif k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.cells") then M.C = v end`) +
+        `local rec = storage.engineers[0] local goal for _, x in pairs(storage.goals[0].list) do if x.farm then goal = x end end ` +
+        `local p = helpers.create_profiler() local s, why = M.F.find_site(rec, goal, M.A.H, M.C) p.stop() ` +
+        `rcon.print({"", "site search: ", p, " (", s and ("found " .. s.cells .. " cells") or tostring(why), ")"})`);
+      console.log(`  ${timed}`);
+      return timed;
+    },
+    setup: async ({ lua, surface }) => {
+      const S = JSON.stringify(surface);
+      return lua(MOD("") + `local f = game.forces.player for _, t in pairs({"agriculture", "electronics"}) do f.technologies[t].research_recursive() end ` +
+        `local s = game.surfaces[${S}] local e = storage.engineers[0].entity local c = e.position ` +
+        // (Gleba's yumako soil is ~200 tiles from the spawn: the network is put by the nearest soil, not at home.)
+        `local soil, sd for _, t in pairs(s.find_tiles_filtered{name = {"natural-yumako-soil", "artificial-yumako-soil", "overgrowth-yumako-soil"}, position = c, radius = 256}) do ` +
+        `local d = (t.position.x - c.x) ^ 2 + (t.position.y - c.y) ^ 2 if not sd or d < sd then soil, sd = t.position, d end end ` +
+        `local at = soil and {soil.x + (c.x - soil.x) * 12 / math.sqrt(sd), soil.y + (c.y - soil.y) * 12 / math.sqrt(sd)} or {c.x - 6, c.y - 6} ` +
+        `local q = s.find_non_colliding_position("electric-energy-interface", at, 30, 1, true) ` +
+        `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+        `local pq = s.find_non_colliding_position("small-electric-pole", {q.x + 2, q.y}, 10, 1, true) s.create_entity{name = "small-electric-pole", position = pq, force = "player"} ` +
+        `for name, n in pairs({["agricultural-tower"] = 1, ["yumako-seed"] = 10, ["small-electric-pole"] = 50, ["burner-inserter"] = 1, ["wooden-chest"] = 1}) do e.insert{name = name, count = n} end ` +
+        `rcon.print("agriculture, electronics researched; nearest yumako soil " .. serpent.line(soil) .. ", interface at " .. serpent.line(q) .. "; tower, 10 yumako-seed, poles, burner inserter, chest given")`);
+    },
+    expect: farmGoal("yumako-seed", (p) => {
+      if (p.powered !== true) return "the tower isn't powered";
+      if (!(p.chest_max > 0)) return `no yumako harvested into the chest yet (harvested ${p.harvested}, growing ${p.growing}, in tower ${p.in_tower}, chest ${JSON.stringify(p.chest)})`;
+      if (p.stray) return `the farm's chest holds more than the tower's harvest (yumako, the wild ${(p.wild ?? []).join(", ") || "none"}, their spoilage): ${p.stray.join(", ")}`;
+      return null;
+    }) },
+  // At the start the burner inserter for the harvest needs iron plates, locked behind obsidiax-welcome.
+  { planet: "obsidiax", item: "iron-rock-bacteria", per_minute: 10, why: "NOT_MADE, harvested from existing iron-rock-tree, says what farming lacks",
     expect: (g) => plantGoal(g, "iron-rock-bacteria", "iron-rock-tree") },
+  // A farm (farm.lua): obsidiax-welcome researched by script, the east half around home frozen (as Obsidiax's
+  // first visit freezes the ground near a player; the fixture doesn't). The tower, seeds and cubes come from the
+  // failed engineer's chest; the inserter is made from rock bacteria plates.
+  { planet: "obsidiax", item: "iron-rock-bacteria", per_minute: 10, keepGoing: true, probe: FARM_PROBE, watch: farmWatch,
+    why: "a farm: tower from the chest placed warm (by lava) outside other machines' way, seeded, bacteria harvested into its chest, ice from frozen cells, seeds running out said",
+    setup: async ({ lua, surface }) => {
+      const S = JSON.stringify(surface);
+      return lua(`local f = game.forces.player f.technologies["obsidiax-welcome"].research_recursive() ` +
+        `local s = game.surfaces[${S}] local c = f.get_spawn_position(s) local list = {} ` +
+        `for _, t in pairs(s.find_tiles_filtered{name = "obsidiax-tile", position = c, radius = 60}) do if t.position.x > c.x then list[#list + 1] = {name = "frozen-obsidiax-tile", position = t.position} end end ` +
+        `s.set_tiles(list, true, false) rcon.print("obsidiax-welcome researched; " .. #list .. " tiles east of home frozen")`);
+    },
+    expect: farmGoal("iron-rock-seed", (p) => {
+      if (!(p.chest_max > 0)) return `no iron-rock-bacteria harvested into the chest yet (harvested ${p.harvested}, growing ${p.growing}, chest ${JSON.stringify(p.chest)})`;
+      if (!(p.bonus > 0)) return `the site has no frozen cells (bonus ${p.bonus}): the compat pack's preference wasn't used`;
+      if (!(p.chest?.ice > 0)) return `no ice in the chest from frozen cells yet (chest ${JSON.stringify(p.chest)})`;
+      if (!/^no more iron-rock-seed: /.test(p.seeds ?? "")) return `seeds running out not reported (seeds left ${p.left}, "${p.seeds}")`;
+      // (Ice is Obsidiax's extra from a tower harvest on frozen ground.)
+      const stray = (p.stray ?? []).filter((n: string) => n !== "ice");
+      if (stray.length) return `the farm's chest holds more than the harvest: ${stray.join(", ")}`;
+      return null;
+    }) },
   { planet: "fulgora", item: "stone-brick", per_minute: 10, why: "BLOCKED NEEDS_IMPORT of a fuel, ask_owner, vault hint",
     expect: (g) => {
       const c = g.created;
@@ -200,6 +313,7 @@ async function runCase(run: Run) {
     const inv = 'local e = storage.engineers[0].entity local o = {} for _, it in pairs(e.get_main_inventory().get_contents()) do o[#o + 1] = it.name .. "=" .. it.count end rcon.print(table.concat(o, " "))';
     console.log(`  start inventory: ${await lua(MOD("") + inv)}`);
 
+    if (run.setup) console.log(`  setup: ${await run.setup(world)}`);
     // The goal, at creation and in full.
     const added = (await game.tool("goal", { item, per_minute: run.per_minute })) as any;
     const g = added.ok ? added.result : { status: "ERROR", reason: added.error };
@@ -222,6 +336,7 @@ async function runCase(run: Run) {
       `for _, x in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do if x.id == ${JSON.stringify(g.id ?? "")} then goal = x end end ` +
       `local b = goal and goal.block local at = {} for _, o in ipairs(b and b.outputs or {}) do if o.chest then at[#at + 1] = o.chest end end ` +
       `for _, u in ipairs(b and b.direct and b.direct.units or {}) do at[#at + 1] = u.chest end ` +
+      `if goal and goal.farm and goal.farm.site then at[#at + 1] = goal.farm.site.chest end ` +
       `for _, p in ipairs(at) do local c = s.find_entities_filtered{type = "container", force = "player", position = p, radius = 0.5}[1] if c then n = n + c.get_item_count("${item}") end end ` +
       `for _, c in pairs(s.find_entities_filtered{type = {"furnace", "assembling-machine"}, force = "player"}) do local o = c.get_inventory(defines.inventory.crafter_output) if o then f = f + o.get_item_count("${item}") end end ` +
       `local e = storage.engineers[0].entity m = e and e.valid and e.get_item_count("${item}") or 0 rcon.print(n .. " " .. m .. " " .. f)`;
@@ -299,7 +414,7 @@ async function runCase(run: Run) {
       if (probe && run.watch) run.watch(probe, gameMin);
       verdict = run.expect(got());
       if (verdict === null && (status !== "ACTIVE" || gameMin >= 1)) break;
-      if (status === "COMPLETE") break;
+      if (status === "COMPLETE" && !run.keepGoing) break;
       if (!g.id) break;
       if (gameMin >= (run.minutes ?? MINUTES)) break;
       if ((tick - lastNew) / 3600 >= IDLE && sm.job === "-" && status !== "ACTIVE") break;

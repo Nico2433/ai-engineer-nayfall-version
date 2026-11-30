@@ -181,7 +181,7 @@ const TIPS: Record<PlanetName, string[]> = {
   "gleba-reborn": ["gleba-briefing", "agriculture", "spoilables", "spoilables-result", "spoilables-research"],
   lignumis: ["lignumis-briefing", "lignumis-burner-agriculture", "lignumis-noise", "lignumis-steam", "lignumis-escaping"],
   // Obsidiax ships none: its compat pack's (mod/scripts/compat/obsidiax.lua).
-  obsidiax: ["ai-engineer-obsidiax-planting", "ai-engineer-obsidiax-seeds", "ai-engineer-obsidiax-bacteria", "ai-engineer-obsidiax-cubes", "ai-engineer-obsidiax-cold"],
+  obsidiax: ["ai-engineer-obsidiax-planting", "ai-engineer-obsidiax-seeds", "ai-engineer-obsidiax-bacteria", "ai-engineer-obsidiax-cubes", "ai-engineer-obsidiax-cold", "ai-engineer-obsidiax-ice"],
   fulgora: ["fulgora-briefing", "lightning-mechanics"],
   "fulgora-ext": ["fulgora-briefing", "lightning-mechanics"],
 };
@@ -204,7 +204,7 @@ async function checkTips(name: PlanetName, game: Game, surface: string) {
     if (name === "obsidiax") {
       assert.equal(fit.length, ids.length, "every Obsidiax compat tip fits the caps");
       const all = fit.map((t) => `${t.title}: ${t.text}`).join(" ");
-      for (const fact of ["rock plants", "1000 lava", "obsidiax-ice-foundry", "turn into stone 5 minutes", "fuel of the obsidiax-foundry, the obsidiax-ice-foundry", "obsidiax-lab", "within 4 tiles of lava"])
+      for (const fact of ["rock plants", "1000 lava", "obsidiax-ice-foundry", "turn into stone 5 minutes", "fuel of the obsidiax-foundry, the obsidiax-ice-foundry", "obsidiax-lab", "within 4 tiles of lava", "on frozen ground also give 1 ice"])
         assert.ok(all.includes(fact), `the Obsidiax tips say "${fact}"`);
     }
     // English: the server's language (a headless one has no other).

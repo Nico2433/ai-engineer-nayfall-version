@@ -640,6 +640,20 @@ end
 
 function M.list(owner) return ledger(owner).list end
 
+-- The areas goals take on the map, for anything else looking for room: each goal's block (column or line) and
+-- each farm's planting area (from when its site is chosen: its tower may not stand yet). Cancelled ones aside
+-- unless `cancelled` (their buildings stay: stash keeps out of them too).
+function M.areas(owner, cancelled)
+  local out = {}
+  for _, goal in ipairs(ledger(owner).list) do
+    if cancelled or goal.status ~= "CANCELLED" then
+      if goal.block and goal.block.area then out[#out + 1] = goal.block.area end
+      if goal.farm and goal.farm.area then out[#out + 1] = goal.farm.area end
+    end
+  end
+  return out
+end
+
 function M.get(owner, id)
   for _, goal in ipairs(ledger(owner).list) do
     if goal.id == id then return goal end
@@ -836,6 +850,141 @@ local function tasks_for(goal, p)
   return tasks, blockers
 end
 
+---------------------------------------------------------------------------
+-- Farms: an agricultural tower planting seeds and harvesting what grows, an inserter taking the harvest into
+-- a chest (farm.lua builds and keeps them). Planned from prototypes and what's at hand, any planet: the plant
+-- grows near home, its seed is held, in a starter chest, harvested or makeable, a tower that takes the seed
+-- is held, in a starter chest or makeable, with a fuel it burns or a power network near home, and the
+-- inserter and chest can be had.
+
+-- Starter chests: the map's own containers (neutral force) within this many tiles of home.
+M.STARTER_RADIUS = 64
+
+-- What's at hand for farming: {held = {item = count}, chest = {item = count}}: the engineer's own inventory
+-- (owner isolation) and starter chests near `home`.
+function M.farm_supplies(e, home)
+  local supplies = {held = {}, chest = {}}
+  for _, c in ipairs(e.surface.find_entities_filtered{position = home, radius = M.STARTER_RADIUS,
+      type = {"container", "logistic-container"}, force = "neutral"}) do
+    local inv = c.get_inventory(defines.inventory.chest)
+    for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.chest[s.name] = (supplies.chest[s.name] or 0) + s.count end
+  end
+  local inv = e.get_main_inventory()
+  for _, s in ipairs(inv and inv.get_contents() or {}) do supplies.held[s.name] = (supplies.held[s.name] or 0) + s.count end
+  return supplies
+end
+
+-- The plant's products, in its own order (the first is what a farm of its seed is for).
+local function plant_products(plant)
+  local out = {}
+  local props = prototypes.entity[plant].mineable_properties
+  for _, p in ipairs(props and props.minable and props.products or {}) do
+    if p.type == "item" then out[#out + 1] = p.name end
+  end
+  return out
+end
+
+-- A farm for `item` (a plant's product, or a seed: farming what it grows), or nil and why the best plant can't
+-- be farmed yet (nil, nil: no plant gives it). `g` is the goal's game graph (its reach context around home).
+function M.farm_plan(rec, g, item)
+  local e = rec.entity
+  local it = prototypes.item[item]
+  local plants = {}
+  if it and it.plant_result then
+    plants[1] = it.plant_result.name
+  else
+    for _, src in ipairs(sources.of(item)) do
+      local proto = prototypes.entity[src.name]
+      if proto and proto.type == "plant" then plants[#plants + 1] = src.name end
+    end
+    table.sort(plants)
+  end
+  if #plants == 0 then return nil end
+  local rctx = g.rctx
+  local home = rctx.center
+  local supplies = M.farm_supplies(e, home)
+  local have = {held = {}, chest = {}}
+  for k in pairs(supplies.held) do have.held[k] = true end
+  for k in pairs(supplies.chest) do have.chest[k] = true end
+  local powered = #power_sources(e.surface, e.force, home) > 0
+  local function obtainable_part(name)
+    return have.held[name] or have.chest[name] or (obtainable(e.force, name) and reach.makeable(rctx, name))
+  end
+  local function how(name)
+    local text = M.how_to_get and M.how_to_get(rec, name)
+    return text and (" (" .. text .. ")") or ""
+  end
+  local why
+  for _, plant in ipairs(plants) do
+    local p = reach.planting(rctx, plant, have, powered)
+    if p then
+      local missing = {}
+      if not p.grows then
+        missing[#missing + 1] = plant .. " doesn't grow near home" .. (p.tiles and (" (it needs " .. table.concat(p.tiles, ", ") .. ")") or "")
+      end
+      if not p.seed_from then missing[#missing + 1] = "no " .. p.seed .. " here" .. how(p.seed) end
+      local t = p.tower
+      local proto = t and prototypes.entity[prototypes.item[t.item].place_result.name]
+      local electric = proto and proto.electric_energy_source_prototype ~= nil
+      if not t then
+        missing[#missing + 1] = "no agricultural tower takes " .. p.seed
+      else
+        if not (t.supplied or t.makeable) then missing[#missing + 1] = "no " .. t.item .. how(t.item) end
+        if not t.energy then
+          missing[#missing + 1] = t.burner and ("nothing here fuels the " .. t.item) or "no power network near home for the " .. t.item
+        end
+      end
+      local kit = M.cell_kit(e.force, false, rctx)
+      local parts = {kit.inserter, kit.chest}
+      if electric then parts[#parts + 1] = VANILLA_KIT.pole end
+      for _, part in ipairs(parts) do
+        if not obtainable_part(part) then missing[#missing + 1] = "no " .. part .. how(part) end
+      end
+      if #missing == 0 then
+        local products = plant_products(plant)
+        local self_seeding = false
+        for _, x in ipairs(products) do if x == p.seed then self_seeding = true end end
+        local product = item
+        if it and it.plant_result then
+          product = products[1] or item
+          for _, x in ipairs(products) do if x ~= p.seed then product = x; break end end
+        end
+        -- (A burner inserter's fuel: what it burns here.)
+        local inserter_fuel = M.burner_fuel(prototypes.entity[kit.inserter], e.surface, e.force, home)
+        return {plant = plant, seed = p.seed, product = product, products = products, self_seeding = self_seeding,
+          seed_from = p.seed_from, tower = t.item, entity = proto.name, electric = electric,
+          fuel = (not electric) and t.energy or nil, inserter = kit.inserter, chest = kit.chest,
+          pole = electric and VANILLA_KIT.pole or nil, inserter_fuel = inserter_fuel, harvested = 0, seen = 0,
+          home = {x = home.x, y = home.y}}
+      end
+      why = why or table.concat(missing, "; ")
+    end
+  end
+  return nil, why
+end
+
+-- A farm goal: one BUILD task (the tower, its inserter and chest) and a VERIFY task (the harvest reaches the chest).
+local function add_farm(rec, book, key, rate, origin, farm)
+  local e = rec.entity
+  local goal = {id = "g" .. book.next, key = key, kind = "farm", item = farm.product, rate = rate, origin = origin,
+    root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, made = 0, units = {}, samples = {},
+    farm = farm, trace = {"farm: " .. farm.seed .. " -> " .. farm.plant .. " -> " .. table.concat(farm.products, " + ") ..
+      ", planted and harvested by a " .. farm.tower .. " (" .. (farm.electric and "power" or ("burns " .. tostring(farm.fuel))) ..
+      "), its harvest taken by a " .. farm.inserter .. " into a " .. farm.chest,
+      "seed: " .. farm.seed_from .. (farm.self_seeding and " (the plant gives its seed back: self-seeding)" or " (finite: the plant doesn't give it back)")}}
+  book.next = book.next + 1
+  goal.tasks = {
+    {kind = "BUILD", target = farm.tower, item = farm.product, rate = rate, count = 1, machine = farm.entity, executor = "farm"},
+    {kind = "VERIFY", target = farm.product, rate = rate, farm = true},
+  }
+  for _, t in ipairs(goal.tasks) do
+    t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
+    t.parent, t.status = goal.id, "AVAILABLE"
+  end
+  book.list[#book.list + 1] = goal
+  return goal, false
+end
+
 -- A new goal to automate `item` at `rate` per minute, or the same one if it's already there.
 -- origin: "PLAYER" (the owner asked) or "AUTONOMOUS" (keep-busy chose it).
 function M.add(rec, item, rate, origin, recipe)
@@ -843,6 +992,16 @@ function M.add(rec, item, rate, origin, recipe)
   rate = rate or DEFAULT_RATE
   local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "")
   local book = ledger(rec.owner)
+  -- (A farm of it, or of what its seed grows, already there.)
+  local seed_of = prototypes.item[item] and prototypes.item[item].plant_result
+  for _, goal in ipairs(book.list) do
+    if goal.farm and goal.surface == e.surface.name and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED"
+        and (goal.item == item or (seed_of and goal.farm.plant == seed_of.name)) then
+      if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
+      if origin == "PLAYER" then goal.origin = "PLAYER" end
+      return goal, true
+    end
+  end
   for _, goal in ipairs(book.list) do
     -- A blocked goal is planned again: the world may have changed since.
     if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" end
@@ -876,6 +1035,33 @@ function M.add(rec, item, rate, origin, recipe)
     end
   end
   p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, parts = parts})
+  -- Something only plants give (or a seed: what it grows): a farm, when a tower can plant it here now. Else the
+  -- plan as it is, its NOT_MADE saying what farming it lacks.
+  -- (A seed only when no enabled recipe makes it here: else it's a goal for the seed itself.)
+  local seed_made = false
+  for _, name in ipairs(seed_of and g.producers(item) or {}) do
+    if g.enabled(name) and g.surface_ok(name) then seed_made = true end
+  end
+  if not recipe and ((seed_of and not seed_made) or not p.recipe) then
+    local farm, no_farm = M.farm_plan(rec, g, item)
+    if farm then
+      -- A blocked farm of the same product here is planned again: this one replaces it.
+      for _, goal in ipairs(book.list) do
+        if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
+          goal.status = "CANCELLED"
+        end
+      end
+      return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
+    end
+    if no_farm then
+      for i, b in ipairs(p.blockers) do
+        if b.code == "NOT_MADE" and b.what == item then
+          p.blockers[i] = {code = b.code, what = b.what, text = b.text .. ". To farm it with an agricultural tower: " .. no_farm}
+        end
+      end
+      p.trace[#p.trace + 1] = "can't farm it yet: " .. no_farm
+    end
+  end
   -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
   -- its drills feeding the furnaces, instead of a cell the engineer fills by hand.
   local line, no_line
@@ -1094,10 +1280,15 @@ local function finish(rec, goal, status, text)
   goal.finished = game.tick
   if M.on_change then M.on_change(rec, goal, text) end
 end
+M.finish = finish
 
--- Reads each task's status from the world.
+-- Reads each task's status from the world. (A farm's: farm.lua's, set as M.evaluate_farm.)
 function M.evaluate(rec, goal)
   if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return end
+  if goal.farm then
+    if M.evaluate_farm then M.evaluate_farm(rec, goal) end
+    return
+  end
   if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
   goal.evaluated = game.tick
   local e = rec.entity
@@ -1301,6 +1492,11 @@ local function task_line(t)
   if t.kind == "RESEARCH" then what = "research " .. t.target
   elseif t.kind == "POWER" then what = "power: an electric network"
   elseif t.kind == "SUPPLY" then what = "supply " .. t.rate .. "/min " .. t.target .. " (" .. tostring(t.text) .. ")"
+  elseif t.kind == "BUILD" and t.executor == "farm" then
+    what = "place a " .. tostring(t.machine) .. " planting " .. t.item .. ", an inserter and a chest for the harvest" ..
+      (t.built and t.built > 0 and ", placed" or "")
+  elseif t.kind == "VERIFY" and t.farm then
+    what = "check " .. t.target .. " reaches the farm's chest" .. (t.measured and (", " .. t.measured .. " so far") or "")
   elseif t.kind == "BUILD" then
     what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. t.rate .. "/min" ..
       (t.drills and (", fed by " .. t.drills .. " drills on the ore") or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
@@ -1321,6 +1517,16 @@ function M.describe(goal, full)
   local b = goal.block
   d.fed = goal.line and "by its own drills" or (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
   d.why_by_hand = not goal.line and goal.no_line or nil
+  -- A farm: planted by its tower; its seeds either come back from the plant or run out.
+  local F = goal.farm
+  if F then
+    local at = F.site and F.site.tower
+    d.fed = "planted by a tower (" .. F.tower .. (at and (" at " .. serpent.line(util.pos(at))) or ", not placed yet") .. "); seeds: " ..
+      (F.self_seeding and "self-seeding" or ("finite (" .. (F.seeds_left or 0) .. " " .. F.seed .. " left)"))
+    d.harvested = F.harvested > 0 and F.harvested or nil
+    d.growing = F.growing and F.growing > 0 and F.growing or nil
+    d.seeds = F.out_of_seeds
+  end
   -- (Plants: harvested, never planted; step E.)
   if goal.harvests then
     local text = "it harvests existing " .. table.concat(goal.harvests, ", ") .. " near home and waits for growing ones; nothing plants or replants them"

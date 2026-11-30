@@ -500,6 +500,10 @@ local function maintenance(rec, w, refuel_only)
     local need = 0
     for _, l in ipairs(low) do
       local f = fuel_of(l.entity)
+      -- (A fuel slot holding another fuel can't take it: a burner inserter fuels itself from what it carries,
+      -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
+      local fi = f and l.entity.get_fuel_inventory()
+      if fi and not fi.can_insert({name = f, count = 1}) then f = nil end
       local n = f and math.min(l.fill - l.fuel, spare[f]) or 0
       if n > 0 then todo[#todo + 1] = insert(l.entity, f, n); spare[f] = spare[f] - n end
       if f == fuel_item then need = need + l.fill - l.fuel end
@@ -788,6 +792,10 @@ local function get_items(rec, w, list, label)
       local chest = out.chest and e.surface.find_entities_filtered{name = CHEST, position = out.chest, radius = 0.5}[1]
       if chest then sources[#sources + 1] = chest end
     end
+    -- (A farm's harvest chest, farm.lua.)
+    local f = goal.farm and goal.farm.site
+    local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
+    if chest then sources[#sources + 1] = chest end
   end
   for _, chest in ipairs(sources) do
     for _, item in ipairs(list) do
@@ -1015,7 +1023,7 @@ local function place_all(rec, w, places, extra, label)
       if not counts[item] then counts[item] = 0; order[#order + 1] = item end
       counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,
-        belt_type = at.belt_type}
+        belt_type = at.belt_type, farm_chest = at.farm_chest}
     end
   end
   local list = {}
@@ -2983,9 +2991,7 @@ do
     end
     local keep = {}
     if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
-    for _, goal in ipairs(goals.list(rec.owner)) do
-      if goal.block and goal.status ~= "CANCELLED" then keep[#keep + 1] = goal.block.area end
-    end
+    for _, box in ipairs(goals.areas(rec.owner)) do keep[#keep + 1] = box end
     for _, pl in ipairs(s.science_spot and s.science_spot.places or {}) do keep[#keep + 1] = tile_box(pl[2].position, 2.5) end
     local nest = rec.pollution and rec.pollution.nearest
     work.lines, work.center, work.keep, work.nest = lines, center, keep, nest and {x = nest.x, y = nest.y}
@@ -4198,9 +4204,7 @@ local function radar(rec, w)
     local middle = {x = sx / n, y = sy / n}
     local keep = planned_areas(s)
     if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
-    for _, goal in ipairs(goals.list(rec.owner)) do
-      if goal.block and goal.status ~= "CANCELLED" then keep[#keep + 1] = goal.block.area end
-    end
+    for _, box in ipairs(goals.areas(rec.owner)) do keep[#keep + 1] = box end
     local reach = prototypes.entity[POLE].get_supply_area_distance()
     for _, pole in ipairs(cells.network_poles(e, middle)) do
       local c = pole.position
@@ -4584,9 +4588,7 @@ local function decide(rec, w, keep_busy)
   if keep_busy then
     local avoid = planned_areas(s)
     if s.plant and s.plant.room then avoid[#avoid + 1] = power.growth_area(s.plant) end
-    for _, goal in ipairs(goals.list(rec.owner)) do
-      if goal.block and goal.block.area then avoid[#avoid + 1] = goal.block.area end
-    end
+    for _, box in ipairs(goals.areas(rec.owner, true)) do avoid[#avoid + 1] = box end
     action = stash.decide(rec, w, H, avoid)
     if action then return action end
   end

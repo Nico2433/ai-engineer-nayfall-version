@@ -9,6 +9,9 @@
 --   built(entity): our engineer just placed `entity` (a script build, which some mods ignore)
 --   removed(unit_number): our engineer just picked up the building with that unit number
 --   tick(): every tick
+--   heats(surface, name, position) -> bool: the pack keeps `name` built there warm (Obsidiax: by lava)
+--   site_bonus(surface, tower, cells) -> number: how much better a farm site is for this planet, given the
+--     plantable cells' centers (Obsidiax: cells on frozen ground also give ice). General scoring stays neutral.
 local M = {}
 
 local packs = {}
@@ -44,6 +47,21 @@ function M.removed(unit_number)
   for _, pack in ipairs(packs) do
     if pack.removed then pack.removed(unit_number) end
   end
+end
+
+function M.heats(surface, name, position)
+  for _, pack in ipairs(packs) do
+    if pack.heats and pack.heats(surface, name, position) then return true end
+  end
+  return false
+end
+
+function M.site_bonus(surface, tower, cells)
+  local n = 0
+  for _, pack in ipairs(packs) do
+    if pack.site_bonus then n = n + (pack.site_bonus(surface, tower, cells) or 0) end
+  end
+  return n
 end
 
 function M.tick()
