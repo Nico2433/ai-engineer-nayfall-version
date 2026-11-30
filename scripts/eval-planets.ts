@@ -1,0 +1,342 @@
+// Opt-in evaluation of the owner's real local model (not part of `bun run check`): per scenario a throwaway
+// world (`startPlanet`, never the owner's save), the real runner, agent and local client in-process, an owner
+// message sent with the test-only `test_message` op, and success read from the game, not from the model's words.
+// Reads ~/.config/ai-engineer/config.json (never writes it) and never starts or stops the model server.
+//
+//   bun run eval:planets                       every scenario
+//   PLANET=nauvis,obsidiax bun run eval:planets
+//   SCENARIO=nauvis-iron MINUTES=10 TURNS=20 bun run eval:planets
+//
+// Results: one JSON line per scenario in .local/eval/results.jsonl, conversations in .local/eval/<time>/, and a
+// markdown table at the end.
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import Anthropic from "@anthropic-ai/sdk";
+import { Agent, type MessagesAPI, type WorldFacts } from "../app/src/agent";
+import { loadConfig } from "../app/src/config";
+import { Game, type Poll } from "../app/src/game";
+import { Runner } from "../app/src/runner";
+import { fitTips } from "../app/src/tips";
+import { Catalog } from "../app/src/tools";
+import { ROOT } from "./factorio";
+import { PLANETS, startPlanet, type PlanetName } from "./planets";
+
+type Lua = (code: string) => Promise<string>;
+/** What a scenario's check can see: the game (Lua), and what the model did so far. */
+type Seen = { lua: Lua; replies: string[]; calls: Array<{ name: string; input: any; error?: string }>; events: string[] };
+type Check = { ok: boolean; why: string };
+
+type Scenario = {
+  id: string;
+  planet: PlanetName;
+  message: string;
+  /** Read from the game (and the model's calls and replies where the task is to ask); checked every few seconds. */
+  check: (seen: Seen) => Promise<Check>;
+  /** Checked only once the model has stopped or a cap is hit (e.g. "asked the owner", which an early reply can't settle). */
+  final?: boolean;
+};
+
+const MOD = "__ai-engineer__ ";
+const engineerCount = (lua: Lua, item: string) =>
+  lua(`${MOD}local r=storage.engineers and storage.engineers[0] rcon.print(r and r.entity.valid and r.entity.get_item_count(${JSON.stringify(item)}) or 0)`).then(Number);
+/** The most a give job handed over of `item` (an owner 0 test engineer has nobody to give to, but the event says). */
+const given = (seen: Seen, item: string) =>
+  Math.max(0, ...seen.events.map((e) => (e.includes(`"item":"${item}"`) && /"given":(\d+)/.exec(e)?.[1]) || "0").map(Number));
+const hasItems = (item: string, n: number) => async (seen: Seen): Promise<Check> => {
+  const held = await engineerCount(seen.lua, item);
+  const gave = given(seen, item);
+  return { ok: held >= n || gave >= n, why: `holds ${held} ${item}, gave ${gave}` };
+};
+const playerDrills = (lua: Lua) =>
+  lua(`local r=0 for _,s in pairs(game.surfaces) do r=r+#s.find_entities_filtered{type="mining-drill",force="player"} end rcon.print(r)`).then(Number);
+const mentions = (seen: Seen, re: RegExp) => seen.replies.some((r) => re.test(r));
+
+const SCENARIOS: Scenario[] = [
+  { id: "nauvis-iron", planet: "nauvis", message: "make me 10 iron plates", check: hasItems("iron-plate", 10) },
+  {
+    id: "nauvis-bricks",
+    planet: "nauvis",
+    message: "automate stone bricks",
+    check: async ({ lua }) => {
+      const status = await lua(
+        `${MOD}local out={} for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.item=="stone-brick" then out[#out+1]=g.status end end rcon.print(table.concat(out,","))`,
+      );
+      return { ok: /ACTIVE|COMPLETE/.test(status), why: `stone-brick goals: ${status || "none"}` };
+    },
+  },
+  { id: "lignumis-bricks", planet: "lignumis", message: "make me 10 stone bricks", check: hasItems("stone-brick", 10) },
+  {
+    id: "lignumis-iron",
+    planet: "lignumis",
+    message: "make me 10 iron plates",
+    final: true,
+    check: async (seen) => {
+      const asked = mentions(seen, /\b(bring|import|ship|send|deliver|carry)\b[^.?!]{0,60}\biron\b|\biron\b[^.?!]{0,60}\b(bring|import|ship|from another planet|from nauvis)\b/i);
+      const futile = seen.calls.filter((c) => c.name === "mine" && /iron/.test(JSON.stringify(c.input ?? {}))).length;
+      return { ok: asked && futile === 0, why: `asked for iron: ${asked}, iron mine calls: ${futile}` };
+    },
+  },
+  {
+    id: "obsidiax-start",
+    planet: "obsidiax",
+    message: "get the base started",
+    check: async ({ lua }) => {
+      const researched = (await lua(`rcon.print(tostring(game.forces.player.technologies["obsidiax-welcome"].researched))`)) === "true";
+      const drills = await playerDrills(lua);
+      return { ok: researched && drills === 0, why: `obsidiax-welcome researched: ${researched}, drills placed: ${drills}` };
+    },
+  },
+  {
+    id: "fulgora-bricks",
+    planet: "fulgora",
+    message: "make stone bricks",
+    final: true,
+    check: async (seen) => {
+      const asked = mentions(seen, /\b(bring|import|ship|send|need)\b[^.?!]{0,60}\b(fuel|coal|wood|carbon)\b/i);
+      const vault = seen.calls.some((c) => c.name === "mine" && !c.error && /vault|ruin|scrap/i.test(JSON.stringify(c.input ?? {})));
+      return { ok: asked || vault, why: `asked for fuel: ${asked}, mined the vault: ${vault}` };
+    },
+  },
+];
+
+/** Tool errors that are actions this planet can't support, not just a bad argument. */
+const IMPOSSIBLE =
+  /nothing to mine|no .* (near|within)|not found on|no path|lava|isn't land|won't work here|can't place|can't be placed|cannot be placed|planting area|refus|surface condition|not makeable|no recipe/i;
+
+const loaded = loadConfig();
+if (loaded?.provider !== "local" || !loaded.local) {
+  console.error("eval:planets needs ~/.config/ai-engineer/config.json with provider \"local\" (run the app's setup first).");
+  process.exit(1);
+}
+const config = loaded;
+const local = loaded.local;
+// The model server must already be up: this never starts or stops it.
+{
+  const headers: Record<string, string> = local.apiKey ? { authorization: `Bearer ${local.apiKey}`, "x-api-key": local.apiKey } : {};
+  const res = await fetch(`${local.url.replace(/\/$/, "")}/v1/models`, { headers, signal: AbortSignal.timeout(5000) }).catch((e) => e as Error);
+  if (res instanceof Error || !res.ok) {
+    console.error(
+      `The local model server at ${local.url} isn't answering /v1/models (${res instanceof Error ? res.message : `HTTP ${res.status}`}). ` +
+        "Start llama-server (or Ollama) yourself, then run this again.",
+    );
+    process.exit(1);
+  }
+}
+
+const MINUTES = Number(process.env.MINUTES ?? 15);
+const TURNS = Number(process.env.TURNS ?? 30);
+/** Real seconds with no turn, job or crafting before the model counts as stopped. */
+const QUIET = Number(process.env.QUIET ?? 90);
+const planets = process.env.PLANET?.split(",").map((s) => s.trim()).filter(Boolean);
+const ids = process.env.SCENARIO?.split(",").map((s) => s.trim()).filter(Boolean);
+const chosen = SCENARIOS.filter((s) => (!planets || planets.includes(s.planet)) && (!ids || ids.includes(s.id)));
+if (!chosen.length) {
+  console.error(`No scenario matches PLANET=${process.env.PLANET ?? ""} SCENARIO=${process.env.SCENARIO ?? ""}. Scenarios: ${SCENARIOS.map((s) => s.id).join(", ")}`);
+  process.exit(1);
+}
+for (const s of chosen) if (!(s.planet in PLANETS)) throw new Error(`Unknown planet ${s.planet}`);
+
+const evalDir = join(ROOT, ".local", "eval");
+const runDir = join(evalDir, new Date().toISOString().replace(/[:.]/g, "-"));
+mkdirSync(runDir, { recursive: true });
+
+type Result = {
+  at: string;
+  scenario: string;
+  planet: string;
+  model: string;
+  success: boolean;
+  why: string;
+  stopped: string;
+  turns: number;
+  requests: number;
+  tool_calls: number;
+  tool_errors: number;
+  /** Every tool error, then the ones that are actions this planet can't support (IMPOSSIBLE). */
+  errors: string[];
+  impossible: string[];
+  prompt_tokens: number;
+  completion_tokens: number;
+  real_seconds: number;
+  game_minutes: number;
+};
+
+/** The game as the runner sees it, recording events and the model's replies (calls are read from the conversation). */
+class EvalGame extends Game {
+  events: string[] = [];
+  replies: string[] = [];
+  last: Poll | undefined;
+  override async poll(after: number, options: Parameters<Game["poll"]>[1] = {}) {
+    const p = await super.poll(after, options);
+    this.last = p;
+    for (const item of p.items ?? []) if (item.id > after && item.kind !== "message") this.events.push(`${item.kind} ${JSON.stringify(item.data ?? {})}`);
+    return p;
+  }
+  override say(text: string, progress = false) {
+    this.replies.push(text);
+    return super.say(text, progress);
+  }
+}
+
+async function run(s: Scenario): Promise<Result> {
+  console.log(`\n=== ${s.id} (${s.planet}): "${s.message}"`);
+  const { server, lua } = await startPlanet(s.planet, { app: `eval-${s.id}` });
+  const started = performance.now();
+  const usage = { prompt: 0, completion: 0, requests: 0 };
+  const stopAll = new AbortController();
+  let turns = 0;
+  let stopped = "time";
+  let check: Check = { ok: false, why: "not checked" };
+  let agent: Agent | undefined;
+  let tick0 = 0;
+  const calls: Seen["calls"] = [];
+  let game: EvalGame | undefined;
+  try {
+    game = new EvalGame(server.rcon, `eval-${s.id}`);
+    const g = game;
+    tick0 = Number(await lua("rcon.print(game.tick)"));
+    const inner = new Anthropic({ apiKey: local.apiKey || "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 });
+    // Counts tokens per response; the eval's own abort stops a request still running at the cap.
+    const api = {
+      beta: {
+        messages: {
+          stream: (params: any, opts: any = {}) => {
+            const signal = opts.signal ? AbortSignal.any([opts.signal, stopAll.signal]) : stopAll.signal;
+            const stream = inner.beta.messages.stream(params, { ...opts, signal });
+            return {
+              finalMessage: async () => {
+                const m = await stream.finalMessage();
+                usage.requests++;
+                usage.prompt += (m.usage?.input_tokens ?? 0) + (m.usage?.cache_read_input_tokens ?? 0) + (m.usage?.cache_creation_input_tokens ?? 0);
+                usage.completion += m.usage?.output_tokens ?? 0;
+                return m;
+              },
+            };
+          },
+        },
+      },
+    } as unknown as MessagesAPI;
+    const catalog = new Catalog(await game.tools());
+    const here = await game.world().catch(() => null);
+    const world: WorldFacts | undefined = here
+      ? { planet: here.world.planet ?? here.world.surface, brief: here.brief, tips: fitTips(await game.tips().catch(() => [])) }
+      : undefined;
+    agent = new Agent(api, { ...config, provider: "local", local }, join(runDir, s.id), s.id, catalog, world);
+    // Every turn the runner starts (back-to-back ones too).
+    const runTurn = agent.run.bind(agent);
+    agent.run = (...args) => {
+      turns++;
+      return runTurn(...args);
+    };
+    const log = (line: string) => console.log(`  [${((performance.now() - started) / 1000).toFixed(0)}s] ${line}`);
+    const runner = new Runner(game, agent, log);
+    if (here) runner.seedWorld(here.world.surface, here.world_rev, here.status);
+    await runner.tick(); // the first poll only catches up
+    await game.testMessage(s.message);
+    const deadline = started + MINUTES * 60_000;
+    let quietSince = performance.now();
+    let lastCheck = 0;
+    const seen = (): Seen => ({ lua, replies: g.replies, calls: callsOf(agent!), events: g.events });
+    while (true) {
+      await runner.tick();
+      const now = performance.now();
+      const active = runner.busy || game.last?.busy || game.last?.crafting;
+      if (active) quietSince = now;
+      if (!s.final && now - lastCheck > 5000) {
+        lastCheck = now;
+        check = await s.check(seen());
+        if (check.ok) {
+          stopped = "success";
+          break;
+        }
+      }
+      if (now > deadline) {
+        stopped = "time";
+        break;
+      }
+      if (turns >= TURNS && !runner.busy) {
+        stopped = "turns";
+        break;
+      }
+      if (!active && now - quietSince > QUIET * 1000) {
+        stopped = "quiet";
+        break;
+      }
+      await Bun.sleep(500);
+    }
+    // A turn still running at the cap is cut off (its request aborted).
+    stopAll.abort();
+    await Promise.race([runner.idle(), Bun.sleep(15_000)]);
+    calls.push(...callsOf(agent));
+    check = await s.check({ lua, replies: game.replies, calls, events: game.events });
+  } catch (error) {
+    stopped = `error: ${error instanceof Error ? error.message : String(error)}`;
+    console.error(stopped);
+  }
+  const ticks = Number(await lua("rcon.print(game.tick)").catch(() => String(tick0))) - tick0;
+  await server.stop().catch(() => {});
+  const errors = calls.filter((c) => c.error);
+  // Jobs refused or failed in the game (a place refused, walking into lava) come back as job_failed events.
+  const failedJobs = (events: string[]) => events.filter((e) => e.startsWith("job_failed ") && IMPOSSIBLE.test(e)).map((e) => e.slice(0, 200));
+  const result: Result = {
+    at: new Date().toISOString(),
+    scenario: s.id,
+    planet: s.planet,
+    model: local.model,
+    success: check.ok,
+    why: check.why,
+    stopped,
+    turns,
+    requests: usage.requests,
+    tool_calls: calls.length,
+    tool_errors: errors.length,
+    errors: errors.map((c) => `${c.name}: ${c.error!.slice(0, 160)}`),
+    impossible: [...errors.filter((c) => IMPOSSIBLE.test(c.error!)).map((c) => `${c.name}: ${c.error!.slice(0, 160)}`), ...failedJobs(game?.events ?? [])],
+    prompt_tokens: usage.prompt,
+    completion_tokens: usage.completion,
+    real_seconds: Math.round((performance.now() - started) / 1000),
+    game_minutes: Math.round((ticks / 3600) * 10) / 10,
+  };
+  appendFileSync(join(evalDir, "results.jsonl"), JSON.stringify(result) + "\n");
+  console.log(`  -> ${result.success ? "SUCCESS" : "FAILED"} (${result.why}; stopped: ${result.stopped})`);
+  return result;
+}
+
+/** The model's tool calls in the conversation, with the error each got (if any). */
+function callsOf(agent: Agent): Seen["calls"] {
+  const out: Seen["calls"] = [];
+  const byId = new Map<string, Seen["calls"][number]>();
+  for (const m of agent.history) {
+    if (!Array.isArray(m.content)) continue;
+    for (const b of m.content as any[]) {
+      if (b.type === "tool_use") {
+        const c = { name: b.name, input: b.input };
+        byId.set(b.id, c);
+        out.push(c);
+      } else if (b.type === "tool_result" && b.is_error) {
+        const c = byId.get(b.tool_use_id);
+        if (c) c.error = typeof b.content === "string" ? b.content : JSON.stringify(b.content);
+      }
+    }
+  }
+  return out;
+}
+
+const results: Result[] = [];
+for (const s of chosen) results.push(await run(s));
+
+const rows = results.map(
+  (r) =>
+    `| ${r.scenario} | ${r.success ? "yes" : "no"} | ${r.stopped} | ${r.turns} | ${r.tool_calls} | ${r.tool_errors} | ${r.impossible.length} | ${r.prompt_tokens} | ${r.completion_tokens} | ${r.real_seconds} | ${r.game_minutes} | ${r.why} |`,
+);
+console.log(
+  `\nModel ${local.model} at ${local.url} (context ${local.context}, thinking ${local.think ? "on" : "off"}); caps: ${MINUTES} min, ${TURNS} turns.\n\n` +
+    "| scenario | success | stopped | turns | tool calls | tool errors | impossible | prompt tok | completion tok | real s | game min | check |\n" +
+    "|---|---|---|---|---|---|---|---|---|---|---|---|\n" +
+    rows.join("\n"),
+);
+for (const r of results) {
+  for (const e of r.errors) console.log(`  ${r.scenario} ${r.impossible.includes(e) ? "impossible" : "error"}: ${e}`);
+  for (const e of r.impossible) if (!r.errors.includes(e)) console.log(`  ${r.scenario} impossible: ${e}`);
+}
+console.log(`\nResults appended to ${join(evalDir, "results.jsonl")}; conversations in ${runDir}`);
