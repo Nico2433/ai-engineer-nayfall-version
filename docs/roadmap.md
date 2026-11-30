@@ -35,7 +35,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Oil/fluid outposts (ideas from Oil Outpost Planner, MIT, (c) 2024 Coppermine): pumpjack outlet choice, pipe Steiner tree, underground conversion; beacons later | planned | With fluids in goals |
 | Optional: build from the owner's MPP/OOP ghosts (owner selects, engineer builds the ghosts) | idea | |
 | Outpost tools for the model: one call to mine a patch or tap an oil/fluid field at a rate; layout, routing and power are the mod's (the model never places drills/pipes one by one) | planned | Owner's decision: the mod carries the weight |
-| Fluids in goals and lines: offshore pumps on any fluid tile (water, lava, ammonia...), pipes, fluid recipes (chemical plants, oil, Fulgora's/Vulcanus's/Gleba's fluid chains) | planned | Goals block fluid recipes today (UNKNOWN_CAPABILITY); several planets need it early |
+| Fluids in goals and lines: offshore pumps on any fluid tile (water, lava, ammonia...), pipes, fluid recipes (chemical plants, oil, Fulgora's/Vulcanus's/Gleba's fluid chains) | partial | docs/plans/fluids.md commits 1-5: fluids planned as fluids; one fluid pumped from its tiles into one machine making items is built, kept and verified (Obsidiax seeds from lava, Fulgora solid fuel from heavy oil). Not yet: underground pipes, mixed item/fluid feeding, shared networks, several machines or fluids, fluid products, pumpjack/refinery chains (UNKNOWN_CAPABILITY) |
 | Generic bootstrap for non-vanilla starts | planned | On Lignumis a stone-brick goal sits idle: its first step is trigger research (craft 10 lumber) the goal executor doesn't do outside vanilla, and bricks need 12 technologies there |
 | Shorter goal tool results (the full task list and plan repeat each other) | done | |
 | World brief for the AI on modded starts | done | `world.brief`, first turn and after a new chat |
@@ -49,7 +49,7 @@ None chosen yet. Add each with: what the player asks for, why existing tools can
 
 Known gaps from the upstream docs worth considering:
 
-- Oil and fluid production chains: the goal executor does not handle them.
+- Oil and fluid production chains: the goal executor builds only one pumped fluid into one machine (docs/plans/fluids.md).
 
 ## Improvements and optimizations
 

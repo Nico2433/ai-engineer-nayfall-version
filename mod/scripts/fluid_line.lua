@@ -496,7 +496,7 @@ function M.place(rec, goal, home, avoid, C)
       pipe = pipe, pipes = L.pipes, machine = {item = F.machine_item, entity = F.machine, position = L.machine.position,
       direction = L.machine.direction}, recipe = F.recipe, box = L.box, port = L.port,
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
-      pole = L.pole, line = L.line},
+      pole = L.pole, line = L.line, home = {x = home.x, y = home.y}},
     cells = {L.machine.position}, machines = {F.machine}, recipes = {F.recipe},
     outputs = {{inserter = L.inserter.position, chest = L.chest}}, area = L.area, kit = kit}
   return b
@@ -556,39 +556,125 @@ function M.reaches(from, to, steps)
   return false
 end
 
--- Whether the line is built and the pump feeds this machine (2.1: get_fluid_source_fluid, then the pump's
--- fluid box neighbours followed through the pipes to the machine), with its recipe set and its output
--- inserter and chest there. True, or false and why.
-function M.built(rec, goal)
+-- A part's key in `F.removed`: entity name and tile.
+function M.part_key(name, p) return name .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) end
+
+-- Whether `entity` (just mined by a player or a robot) is a part of line `F`; then it's recorded as the owner's
+-- removal (diagnose: OWNER_REMOVED, never put back while it's gone).
+function M.part_removed(F, kit, entity)
+  local name, p = entity.name, entity.position
+  local function same(q) return q and math.abs(q.x - p.x) < 0.6 and math.abs(q.y - p.y) < 0.6 end
+  local hit = (name == F.pump.entity and same(F.pump.position)) or (name == F.machine.entity and same(F.machine.position))
+    or (name == entity_of(F.inserter.item) and same(F.inserter.position)) or (name == entity_of(kit.chest) and same(F.chest))
+    or (kit.pole and name == entity_of(kit.pole) and same(F.pole))
+  for _, q in ipairs(F.pipes) do if not hit and name == prototypes.item[F.pipe].place_result.name and same(q) then hit = true end end
+  for _, q in ipairs(F.line or {}) do if not hit and kit.pole and name == entity_of(kit.pole) and same(q) then hit = true end end
+  if not hit then return false end
+  F.removed = F.removed or {}
+  F.removed[M.part_key(name, p)] = true
+  return true
+end
+
+-- A fluid-starved machine is said so only after this long (a pump and pipes fill up after a rebuild).
+M.STARVED_GRACE = 600
+
+local STARVED = {}
+for _, n in ipairs({"fluid_ingredient_shortage", "no_input_fluid", "low_input_fluid"}) do
+  if defines.entity_status[n] then STARVED[defines.entity_status[n]] = true end
+end
+
+-- What a placed line lacks, or what stops it: nil when it runs (or just crafts), else a code and words.
+-- Structural first (the line isn't whole: BUILD isn't complete): MISSING_PART (the pump, machine, a pipe, the
+-- chest, inserter or a pole, naming which and where), WRONG_FLUID (the pump's tile gives another fluid), NO_RECIPE,
+-- DISCONNECTED (the pipes don't reach the machine's input), NO_POWER (an electric machine off the network). Then
+-- why a whole line doesn't make anything: FROZEN, NO_FUEL, OUTPUT_FULL (the machine's output or the chest),
+-- FLUID_STARVED (its fluid input short for STARVED_GRACE ticks running; `F.starved_since` remembers when).
+-- Third result: true when the code is structural.
+function M.diagnose(rec, goal)
   local b = goal.block
   local F = b and b.fluid
-  if not F then return false, "not laid out yet" end
+  if not F then return "NOT_PLACED", "not laid out yet", true end
   local e = rec.entity
   local surface = e.surface
-  local pump = find(surface, F.pump.entity, F.pump.position, e.force)
-  if not pump then return false, "no " .. F.pump.entity .. " at " .. serpent.line(util.pos(F.pump.position)) end
-  local src = pump.get_fluid_source_fluid()
-  if src ~= F.fluid then
-    return false, "the " .. F.pump.entity .. " at " .. serpent.line(util.pos(F.pump.position)) .. " pumps " .. tostring(src or "nothing") ..
-      ", not " .. F.fluid
-  end
-  local m = find(surface, F.machine.entity, F.machine.position, e.force)
-  if not m then return false, "no " .. F.machine.entity .. " at " .. serpent.line(util.pos(F.machine.position)) end
-  local r = m.get_recipe()
-  if not (r and r.name == F.recipe) then return false, "the " .. F.machine.entity .. " isn't set to " .. F.recipe end
-  for _, p in ipairs(F.pipes) do
-    if not find(surface, prototypes.item[F.pipe].place_result.name, p, e.force) then
-      return false, "a pipe is missing at " .. serpent.line(util.pos(p))
+  local function at(p) return serpent.line(util.pos(p)) end
+  -- Every part at its saved spot; what's missing, in this order: the pump, the machine, the pipes, the chest,
+  -- the inserter, the pole and the pole line. One the owner mined (`F.removed`, M.part_removed) isn't put back:
+  -- the line is down until it's back (then forgotten) or the goal is cancelled.
+  local pipe = prototypes.item[F.pipe].place_result.name
+  local parts = {{F.pump.entity, F.pump.position}, {F.machine.entity, F.machine.position}}
+  for _, p in ipairs(F.pipes) do parts[#parts + 1] = {pipe, p, true} end
+  parts[#parts + 1] = {entity_of(b.kit.chest), F.chest, false, "output "}
+  parts[#parts + 1] = {entity_of(F.inserter.item), F.inserter.position, false, "output "}
+  if F.pole then parts[#parts + 1] = {entity_of(b.kit.pole), F.pole} end
+  for _, p in ipairs(F.line or {}) do parts[#parts + 1] = {entity_of(b.kit.pole), p} end
+  local first, owners, pipes_gone = nil, nil, 0
+  for _, part in ipairs(parts) do
+    local k = M.part_key(part[1], part[2])
+    if find(surface, part[1], part[2], e.force) then
+      if F.removed then F.removed[k] = nil end
+    else
+      if part[3] then pipes_gone = pipes_gone + 1 end
+      if F.removed and F.removed[k] then owners = owners or part
+      else first = first or part end
     end
   end
-  if not M.reaches(pump, m, #F.pipes + 4) then
-    return false, "the pipes from the " .. F.pump.entity .. " don't reach the " .. F.machine.entity .. "'s input at " ..
-      serpent.line(util.pos(F.port))
+  if owners then
+    return "OWNER_REMOVED", "the owner removed the " .. owners[1] .. " at " .. at(owners[2]) ..
+      "; the line is down until it's back or the goal is cancelled", true
   end
+  if first then
+    return "MISSING_PART", "the " .. (first[4] or "") .. first[1] .. " at " .. at(first[2]) .. " is missing" ..
+      (first[3] and pipes_gone > 1 and (" (" .. pipes_gone .. " of the " .. #F.pipes .. " pipes)") or ""), true
+  end
+  local pump = find(surface, F.pump.entity, F.pump.position, e.force)
+  local m = find(surface, F.machine.entity, F.machine.position, e.force)
   local ins = find(surface, entity_of(F.inserter.item), F.inserter.position, e.force)
+  local src = pump.get_fluid_source_fluid()
+  if src ~= F.fluid then
+    return "WRONG_FLUID", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " pumps " .. tostring(src or "nothing") .. ", not " .. F.fluid, true
+  end
+  local r = m.get_recipe()
+  if not (r and r.name == F.recipe) then return "NO_RECIPE", "the " .. F.machine.entity .. " isn't set to " .. F.recipe, true end
+  if not M.reaches(pump, m, #F.pipes + 4) then
+    return "DISCONNECTED", "the pipes from the " .. F.pump.entity .. " don't reach the " .. F.machine.entity .. "'s input at " .. at(F.port), true
+  end
+  if F.pole and not m.is_connected_to_electric_network() then
+    return "NO_POWER", "the " .. F.machine.entity .. " has no power", true
+  end
+  local ok, frozen = pcall(function() return m.frozen end)
+  if ok and frozen then return "FROZEN", "the " .. F.machine.entity .. " is frozen: it needs heat" .. site.heat_help(surface, m.position) end
+  local st = m.status
+  if st == defines.entity_status.no_power or st == defines.entity_status.low_power then
+    return "NO_POWER", "the " .. F.machine.entity .. " has " .. (st == defines.entity_status.low_power and "low" or "no") .. " power"
+  end
+  if st == defines.entity_status.no_fuel then return "NO_FUEL", "the " .. F.machine.entity .. " has no fuel" end
   local chest = find(surface, entity_of(b.kit.chest), F.chest, e.force)
-  if not (ins and chest) then return false, "no output inserter and chest yet" end
-  if F.pole and not m.is_connected_to_electric_network() then return false, "the " .. F.machine.entity .. " has no power" end
+  local inv = chest.get_inventory(defines.inventory.chest)
+  if st == defines.entity_status.full_output or (inv and not inv.can_insert({name = goal.item, count = 1})) then
+    F.starved_since = nil
+    local ifuel = ins.get_fuel_inventory()
+    return "OUTPUT_FULL", "the " .. F.machine.entity .. "'s output is full" ..
+      ((inv and not inv.can_insert({name = goal.item, count = 1})) and (": the " .. chest.name .. " at " .. at(F.chest) .. " is full")
+        or (ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel) and (": the " .. ins.name .. " has no fuel") or "")
+  end
+  if STARVED[st] then
+    F.starved_since = F.starved_since or game.tick
+    if game.tick - F.starved_since >= M.STARVED_GRACE then
+      return "FLUID_STARVED", "the " .. F.machine.entity .. " is short of " .. F.fluid .. " (for " ..
+        math.floor((game.tick - F.starved_since) / 60) .. " s) though the pipes reach it"
+    end
+  else
+    F.starved_since = nil
+  end
+  return nil
+end
+
+-- Whether the line is built and the pump feeds this machine (2.1: get_fluid_source_fluid, then the pump's
+-- fluid box neighbours followed through the pipes to the machine), with its recipe set, its output inserter and
+-- chest there and power for an electric machine: diagnose has no structural code. True, or false and why.
+function M.built(rec, goal)
+  local code, why, structural = M.diagnose(rec, goal)
+  if code and structural then return false, why, code end
   return true
 end
 

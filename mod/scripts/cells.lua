@@ -613,10 +613,64 @@ local function build_line(rec, w, goal, h)
     info = {label = goal.item .. " line", partial = partial}}
 end
 
+-- A building of ours at p (diagnose's lookups: by force, never someone else's at that spot).
+local function own(e, name, p)
+  return e.surface.find_entities_filtered{name = name, position = p, radius = 0.6, force = e.force}[1]
+end
+
+-- How a fluid line's burner machine `proto` gets its fuel, in this order: one obtainable here (goals.burner_fuel:
+-- made or gathered, `made`), one the engineer holds that burns in it, else (only for the owner's goals, the line
+-- being their request as a farm is) one a starter chest near `home` holds, `chests` sorted by position. The chest
+-- search (64 tiles round home) runs only when the rest gives nothing and at most every FLUID_CHEST_CHECK ticks
+-- (`F.chest_at`). Nil when nothing fuels it now.
+local FLUID_CHEST_CHECK = 600
+local function fluid_fuel(e, goal, proto, home)
+  local burner = proto.burner_prototype
+  if not burner then return nil, false, {} end
+  local surface = e.surface
+  local fuel = goals.burner_fuel(proto, surface, e.force, home)
+  if fuel then return fuel, true, {} end
+  for _, f in ipairs(reach.fuels()) do
+    if reach.burns(burner, f.name) and e.get_item_count(f.name) > 0 then return f.name, false, {} end
+  end
+  local F = goal.block.fluid
+  if goal.origin ~= "PLAYER" or game.tick < (F.chest_at or 0) then return nil, false, {} end
+  local chests = surface.find_entities_filtered{position = home, radius = goals.STARTER_RADIUS, type = {"container", "logistic-container"}, force = "neutral"}
+  table.sort(chests, function(a, c)
+    if a.position.x ~= c.position.x then return a.position.x < c.position.x end
+    return a.position.y < c.position.y
+  end)
+  for _, f in ipairs(reach.fuels()) do
+    if reach.burns(burner, f.name) then
+      for _, c in ipairs(chests) do
+        if c.get_item_count(f.name) > 0 then return f.name, false, chests end
+      end
+    end
+  end
+  F.chest_at = game.tick + FLUID_CHEST_CHECK
+  return nil, false, {}
+end
+
+-- Take steps from `chests` for up to `want` of `item`, and how many.
+local function chest_takes(chests, item, want)
+  local takes, got = {}, 0
+  for _, c in ipairs(chests) do
+    local n = math.min(c.get_item_count(item), want - got)
+    if n > 0 then
+      takes[#takes + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y}
+      got = got + n
+    end
+  end
+  return takes, got
+end
+
 -- A goal with a fluid line (fluid_line.lua): a pump on a shore near home piped to its one machine, an inserter
 -- and chest for the output. Laid out once (kept in goal.block), built with the usual place steps, the machine
--- primed with its fuel. Fourth result: the code when it can't be laid out (NO_FLUID_SITE, NO_PIPE_ROUTE).
-local FLUID_FUEL = 5
+-- primed with its fuel. Fourth result: the code when it can't be laid out (NO_FLUID_SITE, NO_PIPE_ROUTE,
+-- NO_POWER_LINE).
+-- A fluid line's burner machine is topped up to FLUID_FUEL once its fuel slot is empty: small batches, so a farm's
+-- tower burning the same fuel from the same starter chest (Obsidiax's cubes) gets its share too while there is any.
+local FLUID_FUEL = 3
 local function build_fluid(rec, w, goal, h)
   local s, e = h.state(rec), rec.entity
   local home = s.home or e.position
@@ -631,51 +685,30 @@ local function build_fluid(rec, w, goal, h)
   end
   local b = goal.block
   local F = b.fluid
-  local surface = e.surface
   -- The machine's fuel (a burner: Obsidiax's ice foundry burns obsidian cubes), gathered with the parts when the
   -- machine goes up now, and put in after it.
-  -- (A fuel obtainable here, else one at hand: held, or in a starter chest near home, taken from there as farms
-  -- take theirs, the line being the owner's request too.)
+  home = F.home or home
   local proto = prototypes.entity[F.machine.entity]
-  local burner = proto.burner_prototype
-  local fuel = burner and goals.burner_fuel(proto, surface, e.force, home) or nil
-  local made = fuel ~= nil
-  local chests = {}
-  if burner then
-    chests = surface.find_entities_filtered{position = home, radius = goals.STARTER_RADIUS, type = {"container", "logistic-container"}, force = "neutral"}
-    table.sort(chests, function(a, c)
-      if a.position.x ~= c.position.x then return a.position.x < c.position.x end
-      return a.position.y < c.position.y
-    end)
-    for _, f in ipairs(fuel and {} or reach.fuels()) do
-      if not fuel and reach.burns(burner, f.name) then
-        local here = e.get_item_count(f.name) > 0
-        for _, c in ipairs(chests) do if c.get_item_count(f.name) > 0 then here = true end end
-        if here then fuel = f.name end
+  local standing = own(e, F.machine.entity, F.machine.position)
+  local extra, fuel
+  if proto.burner_prototype and not standing then
+    local made, chests
+    fuel, made, chests = fluid_fuel(e, goal, proto, home)
+    if fuel and e.get_item_count(fuel) < FLUID_FUEL then
+      if made then extra = {{fuel, FLUID_FUEL}}
+      else
+        local takes = chest_takes(chests, fuel, FLUID_FUEL - e.get_item_count(fuel))
+        if #takes > 0 then
+          return {kind = "steps", describe = "taking " .. fuel .. " for the " .. F.machine.entity .. " from the starter chest",
+            args = {steps = takes}, info = {label = goal.item .. " fluid line"}}
+        end
       end
     end
-  end
-  local standing = present(surface, F.machine.entity, F.machine.position)
-  local extra
-  if fuel and not standing and e.get_item_count(fuel) < FLUID_FUEL then
-    local want, takes = FLUID_FUEL - e.get_item_count(fuel), {}
-    for _, c in ipairs(chests) do
-      local n = math.min(c.get_item_count(fuel), want)
-      if n > 0 then
-        takes[#takes + 1] = {action = "take", item = fuel, count = n, x = c.position.x, y = c.position.y}
-        want = want - n
-      end
-    end
-    if #takes > 0 then
-      return {kind = "steps", describe = "taking " .. fuel .. " for the " .. F.machine.entity .. " from the starter chest",
-        args = {steps = takes}, info = {label = goal.item .. " fluid line"}}
-    end
-    if made then extra = {{fuel, FLUID_FUEL}} end
   end
   local action, waiting, steps = h.place_all(rec, w, fluid_line.places(b), extra, goal.item .. " fluid line")
   if not steps then return action, waiting end
   -- (Right after the machine goes up, so a batch cut short still fuels it.)
-  for i, st in ipairs(fuel and not standing and e.get_item_count(fuel) > 0 and steps or {}) do
+  for i, st in ipairs(fuel and e.get_item_count(fuel) > 0 and steps or {}) do
     if st.action == "place" and st.item == F.machine.item then
       table.insert(steps, i + 1, {action = "insert", item = fuel, count = math.min(FLUID_FUEL, e.get_item_count(fuel)),
         x = F.machine.position.x, y = F.machine.position.y})
@@ -692,6 +725,104 @@ local function build_fluid(rec, w, goal, h)
   while #steps > MAX_STEPS do table.remove(steps) end
   return {kind = "steps", describe = "building the " .. goal.item .. " fluid line", args = {steps = steps},
     info = {label = goal.item .. " fluid line", partial = partial}}
+end
+
+-- Keeping a placed fluid line going, from the goal's diagnosis (goals.evaluate's `fluid_diag`, fluid_line.diagnose):
+--  * a missing part (destroyed: MISSING_PART) is put back at its saved spot, never anything else or anyone else's,
+--    whatever else is the matter (a full chest too); said once per break. A rebuild that failed MAX_FAILS times
+--    waits 10 game minutes (`goal.fluid_retry`, set by autopilot's job handling), said once;
+--  * a part the owner mined (OWNER_REMOVED) isn't put back: said once, the line is down until it's back;
+--  * the machine refuelled to FLUID_FUEL once its fuel slot is empty (fluid_fuel's order); the burner inserter fed
+--    from what's held; while the inserter is out, the machine's output carried into the chest by hand.
+-- A full chest, a crafting machine or a starved one never starts a rebuild: only a missing part does. An action, or
+-- nil and what's wrong.
+local FLUID_COLLECT = 5
+local function keep_fluid(rec, w, goal, h)
+  local b = goal.block
+  if not (b and b.placed and b.fluid) then return nil end
+  local s, e = h.state(rec), rec.entity
+  local F = b.fluid
+  -- (Where the line was planned from: the starter chests are looked for there, wherever the engineer is.)
+  local home = F.home or s.home or e.position
+  local d = goal.fluid_diag or {}
+  local code, text, structural = d.code, d.text, d.structural
+  -- (Said once per break: the key is the code, so a count going down as parts come back isn't said again.)
+  local function say(extra)
+    local key = tostring(code) .. (extra and ":retry" or "")
+    if F.told ~= key then
+      F.told = key
+      h.tell(rec, "The " .. goal.item .. " fluid line: " .. text .. (extra or (code == "MISSING_PART" and "; putting it back." or ".")))
+    end
+  end
+  if code == "MISSING_PART" then
+    -- (The last break, kept: the goal's status says it while it's open, this after it's mended.)
+    F.last_break = {text = text, tick = game.tick}
+    local retry = goal.fluid_retry
+    if retry and game.tick < retry.at then
+      say("; putting it back failed " .. 3 .. " times (" .. tostring(retry.why) .. "), trying again in " ..
+        math.ceil((retry.at - game.tick) / 3600) .. " minutes.")
+      return nil, text .. "; trying again later"
+    end
+    goal.fluid_retry = nil
+    say()
+    local action, why = build_fluid(rec, w, goal, h)
+    if action then return action end
+    return nil, why or text
+  end
+  if structural then
+    say()
+    return nil, text
+  end
+  F.told = nil
+  local steps = {}
+  local m = fluid_line.machine(rec, goal)
+  local fi = m and m.prototype.burner_prototype and m.get_fuel_inventory()
+  if fi and fi.is_empty() then
+    local fuel, made, chests = fluid_fuel(e, goal, m.prototype, home)
+    if fuel then
+      local held = e.get_item_count(fuel)
+      if made and held == 0 then
+        local action, waiting, busy = h.get_items(rec, w, {{fuel, FLUID_FUEL}}, goal.item .. " fluid line")
+        if busy then return action, waiting end
+      end
+      local takes, got = chest_takes(chests, fuel, math.max(0, FLUID_FUEL - held))
+      for _, st in ipairs(takes) do steps[#steps + 1] = st end
+      if held + got > 0 then
+        steps[#steps + 1] = {action = "insert", item = fuel, count = math.min(FLUID_FUEL, held + got), x = m.position.x, y = m.position.y}
+      end
+    end
+  end
+  local ins = own(e, prototypes.item[F.inserter.item].place_result.name, F.inserter.position)
+  local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
+  local out_of_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
+  if ifuel and ifuel.is_empty() then
+    -- (The world's fuel first, else any fuel held that burns in it.)
+    local burner = ins.prototype.burner_prototype
+    local pick
+    local world = goals.fuel_item(e.surface, e.force)
+    if reach.burns(burner, world) and e.get_item_count(world) > 0 then pick = world end
+    for _, f in ipairs(pick and {} or reach.fuels()) do
+      if not pick and reach.burns(burner, f.name) and e.get_item_count(f.name) > 0 then pick = f.name end
+    end
+    if pick then
+      steps[#steps + 1] = {action = "insert", item = pick, count = math.min(util.PRIME_FUEL, e.get_item_count(pick)),
+        x = ins.position.x, y = ins.position.y}
+      out_of_fuel = false
+    end
+  end
+  -- (The inserter out of fuel: what the machine made goes into the chest by hand, if the chest takes it.)
+  local chest = own(e, prototypes.item[b.kit.chest].place_result.name, F.chest)
+  local out = m and m.get_output_inventory()
+  local made_n = out and out.get_item_count(goal.item) or 0
+  if out_of_fuel and chest and made_n >= FLUID_COLLECT and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then
+    steps[#steps + 1] = {action = "take", item = goal.item, count = made_n, x = m.position.x, y = m.position.y}
+    steps[#steps + 1] = {action = "insert", item = goal.item, count = made_n, x = chest.position.x, y = chest.position.y}
+  end
+  if #steps > 0 then
+    return {kind = "steps", describe = "keeping the " .. goal.item .. " fluid line going", args = {steps = steps},
+      info = {label = goal.item .. " fluid line"}}
+  end
+  return nil, code and text or nil
 end
 
 local function build(rec, w, goal, h)
@@ -1341,8 +1472,10 @@ function M.decide(rec, w, goal, h)
     -- Building goes on past the machines (BUILD's measure) to everything around them: the inserters
     -- into them go up last.
     local building = not (goal.block and goal.block.placed)
+    -- (A placed fluid line's parts are put back by keep_fluid, which leaves the owner's removals alone.)
+    local kept = goal.fluid and goal.block and goal.block.placed
     for _, t in ipairs(goal.tasks) do
-      if t.kind == "BUILD" and t.status ~= "COMPLETE" then building = true end
+      if t.kind == "BUILD" and t.status ~= "COMPLETE" and not kept then building = true end
     end
     if building then
       local stuck, code
@@ -1361,10 +1494,20 @@ function M.decide(rec, w, goal, h)
       building_why = why
     end
   end
+  -- A fluid line is kept going (refuelled, a part put back, its output carried while the inserter is out).
+  if goal.fluid then
+    local keep, why = keep_fluid(rec, w, goal, h)
+    if keep then
+      keep.info = keep.info or {label = goal.item .. " fluid line"}
+      keep.info.goal_id, keep.info.origin = goal.id, goal.origin
+      return keep
+    end
+    building_why = building_why or why
+  end
   -- A finished column gets what's missing from it (a part destroyed, or one added since it was built,
   -- like the inserters between cells), but nothing is torn down if that can't be done.
   -- Checked every 10 minutes (it looks at every part).
-  if goal.status == "COMPLETE" and goal.block and game.tick - (goal.parts_checked or -36000) >= 36000 then
+  if goal.status == "COMPLETE" and goal.block and not goal.fluid and game.tick - (goal.parts_checked or -36000) >= 36000 then
     local fill, waiting = build(rec, w, goal, h)
     if fill then
       fill.info = fill.info or {label = "feeding"}

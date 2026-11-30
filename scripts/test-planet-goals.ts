@@ -25,6 +25,8 @@ const produces: Expect = (g) => (g.chests > 0 ? null : `wanted some in the goal'
 type After = { world: Awaited<ReturnType<typeof startPlanet>>; created: any; final: any; log: string[] };
 type Run = {
   planet: PlanetName; item: string | "auto"; per_minute: number; expect: Expect; why: string; minutes?: number; probe?: string;
+  /** The recipe the goal is pinned to (the goal tool's `recipe`). */
+  recipe?: string;
   /** Called with each probe reading and the game minutes so far (to track things over the run). */
   watch?: (probe: any, gameMin: number) => void;
   /** More checks once the expectation is met (asserts; a throw fails the run). Returns what it saw. */
@@ -172,6 +174,90 @@ function farmGoal(seed: string, more: (p: any, g: Got) => string | null): Expect
   };
 }
 
+// Upkeep of the Obsidiax fluid line (commit 4), once it has made seeds: a pipe destroyed by script is named in
+// the goal's status and put back by the engineer, and output resumes; the foundry burns past its first batch of
+// cubes, more taken from the starter chest; with its chest full the status says so and nothing gets rebuilt.
+async function fluidUpkeep({ world }: After) {
+  const { lua, server } = world;
+  const G = MOD(`if k:find("scripts.fluid_line") then M.FL = v end`) +
+    `local rec = storage.engineers[0] local s = rec.entity.surface local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local F = goal.block.fluid `;
+  const state = async () => JSON.parse(await lua(G + `local m = M.FL.machine(rec, goal) local pipes = 0 ` +
+    `for _, p in ipairs(F.pipes) do if s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1] then pipes = pipes + 1 end end ` +
+    `local cubes = 0 for _, c in pairs(s.find_entities_filtered{name = "failed-engineer"}) do cubes = cubes + c.get_item_count("obsidiax-obsidian-cube") end ` +
+    `rcon.print(helpers.table_to_json({made = m and m.products_finished or 0, pipes = pipes, total = #F.pipes, cubes = cubes, ` +
+    `problem = goal.fluid_problem or "", told = F.told or "", last = F.last_break and F.last_break.text or "", job = rec.job and rec.job.describe or "-"}))`));
+  const s0 = await state();
+  const gone = await lua(G + `local p = F.pipes[math.ceil(#F.pipes / 2)] s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1].destroy() rcon.print(serpent.line(p))`);
+  console.log(`  upkeep: made ${s0.made}, chest cubes ${s0.cubes}; destroyed the pipe at ${gone}`);
+  const named = await server.until("the break named", 120, async () => {
+    const st = await state();
+    return /the pipe at .* is missing/.test(`${st.problem} ${st.told} ${st.last}`) ? st : null;
+  }, 250);
+  console.log(`  upkeep: named "${named.problem || named.told || named.last}"`);
+  const back = await server.until("the pipe put back", 300, async () => {
+    const st = await state();
+    return st.pipes === st.total ? st : null;
+  }, 500);
+  console.log(`  upkeep: pipe back (job ${back.job}), made ${back.made}`);
+  const resumed = await server.until("output resumed", 300, async () => {
+    const st = await state();
+    return st.made >= back.made + 3 ? st : null;
+  }, 1000);
+  console.log(`  upkeep: output resumed, made ${resumed.made}, problem "${resumed.problem}"`);
+  const burned = await server.until("the foundry past its first cubes", 400, async () => {
+    const st = await state();
+    // (Taken 3 at a time as its fuel slot empties: the chest down to 1 means 9 taken, so it burned at least 6.)
+    return st.cubes <= 1 && st.made > resumed.made ? st : null;
+  }, 1000);
+  console.log(`  upkeep: ${10 - burned.cubes} cubes taken from the starter chest so far, made ${burned.made}`);
+  // The chest full: said, and no rebuilding meanwhile.
+  await lua(G + `local c = s.find_entities_filtered{name = "wooden-chest", position = F.chest, radius = 0.6}[1] c.get_inventory(defines.inventory.chest).set_bar(1) rcon.print(1)`);
+  const full = await server.until("the full chest said", 200, async () => {
+    const st = await state();
+    return /^OUTPUT_FULL/.test(st.problem) ? st : null;
+  }, 500);
+  let rebuilds = 0;
+  for (let i = 0; i < 20; i++) {
+    const st = await state();
+    if (/building the .* fluid line|putting/.test(st.job)) rebuilds++;
+    await Bun.sleep(500);
+  }
+  assert.equal(rebuilds, 0, `no rebuilding while the chest is full and nothing is missing (${full.problem})`);
+  // A part destroyed while the chest is full is still put back (only a missing part starts a rebuild; a full chest
+  // never does, nor stops one).
+  await lua(G + `local p = F.pipes[1] s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1].destroy() rcon.print(1)`);
+  const mended = await server.until("a pipe destroyed with the chest full put back", 300, async () => {
+    const st = await state();
+    return st.pipes === st.total && /^OUTPUT_FULL/.test(st.problem) ? st : null;
+  }, 500);
+  console.log(`  upkeep: with the chest full, the destroyed pipe put back ("${mended.problem}")`);
+  await lua(G + `local c = s.find_entities_filtered{name = "wooden-chest", position = F.chest, radius = 0.6}[1] c.get_inventory(defines.inventory.chest).set_bar() rcon.print(1)`);
+  // A pipe the owner mined (control.lua's mined handler: goals.part_removed, called here as a player's mining would)
+  // isn't put back: said once, the line down until it's back.
+  const removed = await lua(G + `local p = F.pipes[#F.pipes] local x = s.find_entities_filtered{name = "pipe", position = p, radius = 0.6}[1] ` +
+    `for k, v in pairs(package.loaded) do if k:find("scripts.goals") then v.part_removed(x) end end x.destroy() rcon.print(serpent.line(p))`);
+  const down = await server.until("the owner's removal said", 120, async () => {
+    const st = await state();
+    return /^OWNER_REMOVED: the owner removed the pipe at .*; the line is down until it's back or the goal is cancelled/.test(st.problem) ? st : null;
+  }, 500);
+  let putBack = 0, jobs = 0;
+  for (let i = 0; i < 20; i++) {
+    const st = await state();
+    if (st.pipes === st.total) putBack++;
+    if (/fluid line/.test(st.job)) jobs++;
+    await Bun.sleep(500);
+  }
+  assert.ok(putBack === 0 && jobs === 0, `a pipe the owner removed isn't put back (back ${putBack}, line jobs ${jobs})`);
+  await lua(G + `local p = helpers.json_to_table(helpers.table_to_json(F.pipes[#F.pipes])) s.create_entity{name = "pipe", position = p, force = "player"} rcon.print(1)`);
+  const whole = await server.until("the line whole again once the owner's pipe is back", 120, async () => {
+    const st = await state();
+    return st.pipes === st.total && !/OWNER_REMOVED|MISSING_PART/.test(st.problem) ? st : null;
+  }, 500);
+  console.log(`  upkeep: the owner's removal at ${removed} said ("${down.problem}"), not put back; whole again ("${whole.problem}")`);
+  return `the break named, the pipe put back, output resumed (${resumed.made}), ${10 - burned.cubes} cubes taken from the chest, ` +
+    `"${full.problem}" with no rebuild, a pipe destroyed then put back, the owner's removal left alone`;
+}
+
 const RUNS: Run[] = [
   { planet: "nauvis", item: "iron-plate", per_minute: 30, expect: complete, why: "COMPLETE" },
   { planet: "gleba", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests (hand-fed from stromatolites)" },
@@ -276,7 +362,7 @@ const RUNS: Run[] = [
   // A fluid line (fluid_line.lua): rocks-iron-copper researched by script, the ice foundry, Obsidiax's pump, pipes
   // and the cell's burner inserter and chest given (the starter chest has none of them; its obsidian cubes fuel the
   // foundry). A pump on lava, pipes, a warm foundry making seeds into the goal's own chest; no farm goal.
-  { planet: "obsidiax", item: "iron-rock-seed", per_minute: 1, probe: FLUID_PROBE,
+  { planet: "obsidiax", item: "iron-rock-seed", per_minute: 1, probe: FLUID_PROBE, after: fluidUpkeep,
     why: "a fluid line: a pump on lava piped to a warm ice foundry, new seeds in the goal's own chest, no farm goal",
     setup: async ({ lua }) => lua(MOD("") + `game.forces.player.technologies["rocks-iron-copper"].research_recursive() local e = storage.engineers[0].entity ` +
       `for name, n in pairs({["obsidiax-ice-foundry"] = 1, ["obsidiax-offshore-pump"] = 1, pipe = 30, ["burner-inserter"] = 1, ["wooden-chest"] = 1}) do e.insert{name = name, count = n} end ` +
@@ -295,6 +381,28 @@ const RUNS: Run[] = [
       if (p.cold_parts > 0) return `${p.cold_parts} parts of the line freeze here and aren't kept warm`;
       if (p.built !== "COMPLETE") return `BUILD isn't complete: ${p.built} ${p.build_reason ?? ""} (${g.status} ${g.reason})`;
       if (g.status !== "COMPLETE") return `wanted COMPLETE (VERIFY counts this foundry's output), got ${g.status} ${g.reason}`;
+      return produces(g);
+    } },
+  // A fluid line on a second planet: solid fuel from heavy oil (Fulgora's oil ocean) in a powered chemical plant.
+  // The recipe and the parts' recipes unlocked by script, the plant, pump, pipes, inserter, chest and poles given,
+  // an electric energy interface with a pole by home for power.
+  { planet: "fulgora", item: "solid-fuel", recipe: "solid-fuel-from-heavy-oil", per_minute: 10, probe: FLUID_PROBE,
+    why: "a fluid line: an offshore pump on heavy oil piped to a powered chemical plant, solid fuel in the goal's own chest",
+    setup: async ({ lua, surface }) => lua(MOD("") + `local f = game.forces.player for _, r in pairs({"solid-fuel-from-heavy-oil", "chemical-plant", "offshore-pump", "pipe", "inserter", "small-electric-pole", "wooden-chest"}) do f.recipes[r].enabled = true end ` +
+      `local s = game.surfaces[${JSON.stringify(surface)}] local e = storage.engineers[0].entity ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {e.position.x - 6, e.position.y - 6}, 30, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `local pq = s.find_non_colliding_position("small-electric-pole", {q.x + 2, q.y}, 10, 1, true) s.create_entity{name = "small-electric-pole", position = pq, force = "player"} ` +
+      `for name, n in pairs({["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 40, inserter = 2, ["wooden-chest"] = 2, ["small-electric-pole"] = 50}) do e.insert{name = name, count = n} end ` +
+      `rcon.print("solid-fuel-from-heavy-oil and the parts unlocked; electric energy interface at " .. serpent.line(q) .. " with a pole at " .. serpent.line(pq) .. "; plant, pump, 40 pipes, inserters, chests, 50 poles given")`),
+    expect: (g) => {
+      const c = g.created;
+      if (c.status !== "ACTIVE") return `wanted an ACTIVE goal, got ${c.status} ${c.reason}`;
+      if (!/^by its own pump \(an offshore-pump on heavy-oil, piped to the chemical-plant\)/.test(c.fed ?? "")) return `wanted fed by its own pump on heavy-oil, got ${c.fed}`;
+      const p = g.probe ?? {};
+      if (!p.pump) return `no pump yet (${g.status} ${g.reason})`;
+      if (p.source !== "heavy-oil") return `the pump pumps ${p.source}, not heavy-oil`;
+      if (!p.foundry) return "no chemical plant yet";
       return produces(g);
     } },
   { planet: "fulgora", item: "stone-brick", per_minute: 10, why: "BLOCKED NEEDS_IMPORT of a fuel, ask_owner, vault hint",
@@ -354,7 +462,7 @@ async function runCase(run: Run) {
 
     if (run.setup) console.log(`  setup: ${await run.setup(world)}`);
     // The goal, at creation and in full.
-    const added = (await game.tool("goal", { item, per_minute: run.per_minute })) as any;
+    const added = (await game.tool("goal", { item, per_minute: run.per_minute, ...(run.recipe ? { recipe: run.recipe } : {}) })) as any;
     const g = added.ok ? added.result : { status: "ERROR", reason: added.error };
     console.log(`  goal ${item} ${run.per_minute}/min: ${JSON.stringify(g)}`);
     let full: any = null;

@@ -5,6 +5,7 @@ local jobs = require("scripts.jobs")
 local gui = require("scripts.gui")
 local bridge = require("scripts.bridge")
 local autopilot = require("scripts.autopilot")
+local goals = require("scripts.goals")
 local director = require("scripts.director")
 local corpse = require("scripts.corpse")
 local tasks = require("scripts.tasks")
@@ -217,8 +218,11 @@ script.on_event(defines.events.on_entity_died, function(event)
 end, died_filters)
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
+-- A part of a goal's fluid line mined by a player or robot is the owner's choice: not put back (goals.part_removed).
+-- (The engineer's own pickups aren't these events: it has no player.)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   compat.removed(event.entity.unit_number)
+  goals.part_removed(event.entity)
 end)
 script.on_event(defines.events.on_post_entity_died, corpse.post_died, {{filter = "type", type = "character"}})
 

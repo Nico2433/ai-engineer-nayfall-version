@@ -805,6 +805,20 @@ function M.areas(owner, cancelled)
   return out
 end
 
+-- A building a player or robot mined: when it's a part of a goal's fluid line, recorded as removed by the owner
+-- (fluid_line.part_removed), so it isn't put back (control.lua's mined handler).
+function M.part_removed(entity)
+  if not (entity and entity.valid) then return end
+  for _, book in pairs(storage.goals or {}) do
+    for _, goal in ipairs(book.list) do
+      local F = goal.block and goal.block.fluid
+      if F and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and fluid_line.part_removed(F, goal.block.kit, entity) then
+        goal.evaluated = nil
+      end
+    end
+  end
+end
+
 function M.get(owner, id)
   for _, goal in ipairs(ledger(owner).list) do
     if goal.id == id then return goal end
@@ -1537,7 +1551,13 @@ function M.evaluate(rec, goal)
       -- A fluid line: built once the pump feeds this machine and its output inserter and chest are there.
       local waiting = false
       for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
-      local ok, why = fluid_line.built(rec, goal)
+      -- What's wrong with the line (fluid_line.diagnose), once per evaluation: kept on the goal (`fluid_diag`,
+      -- which cells.keep_fluid acts on), its structural half deciding BUILD, the rest said while it's placed.
+      local code, why, structural = fluid_line.diagnose(rec, goal)
+      local ok = not (code and structural)
+      goal.fluid_diag = {code = code, text = why, structural = structural, tick = game.tick}
+      local placed = goal.block and goal.block.placed
+      goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
       t.built = ok and 1 or 0
       t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
       -- (A code, and what's wrong in words beside it.)
@@ -1581,8 +1601,11 @@ function M.evaluate(rec, goal)
         elseif rate and rate >= VERIFY_SHARE * goal.rate then t.status = "COMPLETE"
         else t.status = "VERIFYING" end
         -- Why it's slow: the machines are out of power or fuel.
-        t.reason = nil
-        if built and rate and rate < VERIFY_SHARE * goal.rate then
+        t.reason, t.detail = nil, nil
+        if built and rate and rate < VERIFY_SHARE * goal.rate and goal.fluid_problem then
+          -- (A fluid line says what stops it: its diagnosis's code, the words beside it.)
+          t.reason, t.detail = goal.fluid_problem:match("^([%u_]+): (.*)$")
+        elseif built and rate and rate < VERIFY_SHARE * goal.rate then
           for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
             local st = m.status
             if st == defines.entity_status.low_power or st == defines.entity_status.no_power then t.reason = "INSUFFICIENT_POWER"
@@ -1754,6 +1777,8 @@ function M.describe(goal, full)
     (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ")")) or
     (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
   d.why_by_hand = not goal.line and goal.no_line or nil
+  -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
+  d.problem = goal.fluid and goal.fluid_problem or nil
   -- A farm: planted by its tower; its seeds either come back from the plant or run out.
   local F = goal.farm
   if F then
@@ -1790,8 +1815,10 @@ function M.summary(owner)
       -- Observe is resent with every request: a long reason is cut short (goal status has all of it).
       local reason = goal.reason and goal.status ~= "COMPLETE" and goal.reason or nil
       if reason and #reason > 150 then reason = reason:sub(1, 150) .. "..." end
+      local problem = d.problem and #d.problem > 150 and (d.problem:sub(1, 150) .. "...") or d.problem
       out[#out + 1] = goal.id .. " " .. goal.item .. " " .. goal.rate .. "/min: " .. goal.status:lower() ..
-        (d.next and (", next " .. d.next) or "") .. (reason and (" (" .. reason .. ")") or "")
+        (d.next and (", next " .. d.next) or "") .. (reason and (" (" .. reason .. ")") or "") ..
+        (problem and (" [" .. problem .. "]") or "")
     end
   end
   return #out > 0 and out or nil

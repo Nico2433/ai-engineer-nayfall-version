@@ -4803,6 +4803,8 @@ function M.finished(rec, job, ok, result)
       -- (Filling in a finished goal's missing parts: it still works, so it isn't blocked, only left till the
       -- next check.)
       s.fails[key], goal.parts_checked = nil, game.tick
+      -- (A fluid line puts its parts back at once, not at the 10-minute check: it waits that long too.)
+      if goal.fluid then goal.fluid_retry = {at = game.tick + 36000, why = reason} end
     elseif goal and s.fails[key] >= MAX_FAILS then
       s.fails[key] = nil
       goals.block(rec, goal, "EXECUTOR_ERROR", job.describe .. " failed " .. MAX_FAILS .. " times: " .. reason)
