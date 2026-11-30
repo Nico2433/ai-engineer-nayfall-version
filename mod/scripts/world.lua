@@ -16,6 +16,7 @@ local plan = require("scripts.plan")
 local reach = require("scripts.reach")
 local sources = require("scripts.sources")
 local imports = require("scripts.imports")
+local site = require("scripts.site")
 local M = {}
 
 M.BRIEF_MAX = 900
@@ -229,7 +230,44 @@ local function static_facts(surface)
   end
   -- `scripted`: map generation places no resource or natural entity at all (Obsidiax: its rock plants come
   -- from a script).
-  return {resources = res, nature = nature, fluids = fluids, spoils = spoils(items), planted = planted, scripted = not any}
+  -- `freezing`: where the planet requires heating, the buildings that freeze away from heat (heating_energy).
+  -- Only the planet's own are named (built from recipes of technologies after the one unlocking it: Obsidiax's
+  -- foundry and turbine, not vanilla's assemblers), by name; `cold` says whether anything freezes here.
+  local freezing = site.freezing(surface, function(e) return reach.surface_ok(e, surface) end)
+  local cold = #freezing > 0
+  if #freezing > 0 then
+    local memo, own = {}, {}
+    local function after(t)
+      if memo[t.name] == nil then
+        memo[t.name] = link[t.name] or false
+        if not memo[t.name] then
+          for _, pre in pairs(t.prerequisites) do
+            if after(pre) then memo[t.name] = true; break end
+          end
+        end
+      end
+      return memo[t.name]
+    end
+    for _, name in ipairs(next(link) and sorted_keys(prototypes.technology) or NONE) do
+      local t = prototypes.technology[name]
+      if not link[name] and after(t) then
+        for _, fx in ipairs(t.effects or NONE) do
+          local r = fx.type == "unlock-recipe" and prototypes.recipe[fx.recipe]
+          for _, p in ipairs(r and r.products or NONE) do
+            local it = p.type == "item" and prototypes.item[p.name]
+            if it and it.place_result then own[it.place_result.name] = true end
+          end
+        end
+      end
+    end
+    local first = {}
+    for _, n in ipairs(freezing) do
+      if own[n] then first[#first + 1] = n end
+    end
+    freezing = first
+  end
+  return {resources = res, nature = nature, fluids = fluids, spoils = spoils(items), planted = planted, scripted = not any,
+    cold = cold or nil, freezing = #freezing > 0 and freezing or nil}
 end
 
 -- ---------------------------------------------------------------------------------------------------
@@ -805,6 +843,14 @@ local function source_summary(s)
 end
 M.source_summary = source_summary
 
+-- "Cold: buildings with heating needs freeze away from heat, among them a, b and c." where the planet requires heating.
+local function cold_text(s)
+  if not s.cold then return "" end
+  local list = s.freezing or NONE
+  return "Cold: buildings with heating needs freeze away from heat" ..
+    (#list > 0 and (", among them " .. and_list(list)) or "") .. "."
+end
+
 -- Static facts only (how the planet's start works, ground, tile fluids, kinds of nature, spoils), all from
 -- map generation and prototypes: the same text while the planet and mods are. A standard start gets one
 -- short line.
@@ -818,7 +864,8 @@ function M.brief(p)
     for _, r in ipairs(s.resources) do
       if not hand_patch(r) then more[#more + 1] = r.name end
     end
-    return fit({summary, #more > 0 and ("Also " .. and_list(more) .. ".") or "", fl.water and "Water." or ""}, 160)
+    return fit({summary, #more > 0 and ("Also " .. and_list(more) .. ".") or "", fl.water and "Water." or "",
+      cold_text(s)}, 160 + #cold_text(s))
   end
   local ground = {}
   for _, x in ipairs(s.resources) do
@@ -848,6 +895,7 @@ function M.brief(p)
     summary,
     #ground > 0 and ("Ground: " .. table.concat(ground, "; ") .. ".") or "",
     #fluid_text > 0 and ("Tile fluids: " .. table.concat(fluid_text, "; ") .. ".") or "No fluid tiles.",
+    cold_text(s),
     #kinds > 0 and ("Nature (by hand): " .. table.concat(kinds, "; ") .. ".") or "",
     #spoil > 0 and ("Spoils: " .. table.concat(spoil, "; ") .. ".") or "",
   }, M.BRIEF_MAX)

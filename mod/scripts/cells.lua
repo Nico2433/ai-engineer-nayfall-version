@@ -14,6 +14,7 @@ local bus = require("scripts.bus")
 local frame = require("scripts.frame")
 local lines = require("scripts.lines")
 local reach = require("scripts.reach")
+local site = require("scripts.site")
 local M = {}
 
 local POLE, INSERTER, CHEST, LONG = "small-electric-pole", "inserter", "wooden-chest", "long-handed-inserter"
@@ -270,6 +271,7 @@ end
 
 -- Areas a new column must stay out of: the power plant's room and other goals' columns (with their growth
 -- room), and the bus's area unless `without_bus` (columns on the bus go there).
+local TOWER_REACH = 256
 local function keep_out(rec, s, h, without_bus)
   local out = {}
   if s.plant and s.plant.room then out[#out + 1] = power.growth_area(s.plant) end
@@ -278,6 +280,9 @@ local function keep_out(rec, s, h, without_bus)
   end
   -- (Keep-busy's planned science units and smelting area.)
   for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
+  -- (Agricultural towers' planting areas, any force's: a building there stops the tower planting.)
+  local e = rec.entity
+  for _, box in ipairs(site.tower_areas(e.surface, s.home or e.position, TOWER_REACH)) do out[#out + 1] = box end
   return out
 end
 M.keep_out = keep_out

@@ -14,6 +14,7 @@ local imports = require("scripts.imports")
 local pollution = require("scripts.pollution")
 local sources = require("scripts.sources")
 local reach = require("scripts.reach")
+local site = require("scripts.site")
 local M = {}
 local tools = {}
 
@@ -30,6 +31,8 @@ local nearest_water, shore_next_to, power_spot = power.nearest_water, power.shor
 
 local function machine_details(entity)
   local d = {name = entity.name, position = util.pos(entity.position), status = util.status_name(entity.status)}
+  -- (Where machines freeze: what heats here and the nearest heat.)
+  if d.status == "frozen" then d.hint = site.frozen_hint(entity.surface, entity.position) end
   if entity.type == "assembling-machine" or entity.type == "furnace" then
     local recipe = entity.get_recipe()
     d.recipe = recipe and recipe.name
@@ -322,46 +325,96 @@ tools.recipes = function(rec, args)
   local import = type(args.item) == "string" and off_world(rec, args.item)
   if import then return {item = args.item, import = import} end
   local handcraft = e.prototype.crafting_categories or {}
-  local out, ctx, elsewhere, chk = {}, {}, 0, nil
+  local ctx, chk = {}, nil
+  -- One recipe's entry (`product` the one asked for; nil when the recipe itself was named) and its rank:
+  -- enabled, every input found here, a machine for it here (or by hand).
+  local function entry(name, recipe, product)
+    local ingredients, not_here = {}, nil
+    for _, i in ipairs(recipe.ingredients) do
+      ingredients[#ingredients + 1] = {name = i.name, amount = i.amount}
+      -- An ingredient this planet never gives (Obsidiax's iron ore): said, so it isn't sought here.
+      if i.type == "item" then
+        local text
+        text, chk = off_world(rec, i.name, chk)
+        if text or not chk.native(i.name) then
+          not_here = not_here or {}
+          not_here[#not_here + 1] = i.name
+        end
+      end
+    end
+    local hand = util.crafted_by(recipe, handcraft) ~= nil
+    local machine
+    if not hand then
+      ctx.plan = ctx.plan or plan.context(e.force, e.surface)
+      local m = plan.recipe_machine(ctx.plan, recipe)
+      machine = m and m.built and reach.surface_ok(m.proto, e.surface) and m.proto.name or nil
+    end
+    local function amount(p)
+      return p.amount or (p.amount_min and p.amount_max and (p.amount_min == p.amount_max and p.amount_min or
+        (p.amount_min .. "-" .. p.amount_max))) or 1
+    end
+    local makes
+    if product then makes = amount(product)
+    else
+      makes = {}
+      for _, p in ipairs(recipe.products) do makes[#makes + 1] = {name = p.name, amount = amount(p)} end
+    end
+    local o = {recipe = name, enabled = recipe.enabled, time = recipe.energy, ingredients = ingredients,
+      makes = makes, handcraftable = hand,
+      machine_only = not hand and machine_category(ctx, e.force, recipe, e.surface) or nil, machine = machine,
+      can_craft_now = recipe.enabled and hand and e.get_craftable_count(name) or 0,
+      not_found_on_this_planet = not_here}
+    -- (At hand: crafted by hand, or its machine held or one of the force's within 64 tiles: usable right now.)
+    local places = machine and prototypes.entity[machine].items_to_place_this
+    local at_hand = hand or (machine and ((places and places[1] and e.get_item_count(places[1].name) > 0) or e.surface.count_entities_filtered{name = machine,
+      force = e.force, position = e.position, radius = 64, limit = 1} > 0))
+    local rank = (recipe.enabled and 8 or 0) + (not_here and 0 or 4) + ((hand or machine) and 2 or 0) + (at_hand and 1 or 0)
+    return o, rank
+  end
+  local found, elsewhere = {}, 0
   for name, recipe in pairs(e.force.recipes) do
     -- (Only recipes whose surface conditions this surface meets.)
-    if not recipe.hidden and not reach.surface_ok(recipe.prototype, e.surface) then
-      for _, product in ipairs(recipe.products) do
-        if product.name == args.item then elsewhere = elsewhere + 1; break end
-      end
-    elseif not recipe.hidden and #out < 5 then
+    if not recipe.hidden then
       for _, product in ipairs(recipe.products) do
         if product.name == args.item then
-          local ingredients, not_here = {}, nil
-          for _, i in ipairs(recipe.ingredients) do
-            ingredients[#ingredients + 1] = {name = i.name, amount = i.amount}
-            -- An ingredient this planet never gives (Obsidiax's iron ore): said, so it isn't sought here.
-            if i.type == "item" then
-              local text
-              text, chk = off_world(rec, i.name, chk)
-              if text or not chk.native(i.name) then
-                not_here = not_here or {}
-                not_here[#not_here + 1] = i.name
-              end
-            end
-          end
-          local hand = util.crafted_by(recipe, handcraft) ~= nil
-          out[#out + 1] = {recipe = name, enabled = recipe.enabled, time = recipe.energy, ingredients = ingredients,
-            makes = product.amount, handcraftable = hand,
-            machine_only = not hand and machine_category(ctx, e.force, recipe, e.surface) or nil,
-            can_craft_now = recipe.enabled and hand and e.get_craftable_count(name) or 0,
-            not_found_on_this_planet = not_here}
+          if reach.surface_ok(recipe.prototype, e.surface) then found[#found + 1] = {name = name, product = product}
+          else elsewhere = elsewhere + 1 end
           break
         end
       end
     end
   end
+  -- Every match ranked before the first five are kept (by name in a tie: the same in every game).
+  local ranked = {}
+  for _, f in ipairs(found) do
+    local o, rank = entry(f.name, e.force.recipes[f.name], f.product)
+    ranked[#ranked + 1] = {o = o, rank = rank}
+  end
+  table.sort(ranked, function(a, b)
+    if a.rank ~= b.rank then return a.rank > b.rank end
+    return a.o.recipe < b.o.recipe
+  end)
+  local out = {}
+  for i = 1, math.min(#ranked, 5) do out[i] = ranked[i].o end
   if #out == 0 and elsewhere > 0 then
     util.fail("No recipe for " .. tostring(args.item) .. " works on " .. imports.planet_name(e.surface) ..
       " (its " .. elsewhere .. " need another planet's conditions)")
   end
-  if #out == 0 then util.fail("No recipe makes " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
-  return {recipes = out}
+  if #out == 0 then
+    -- A recipe's own name (iron-bacteria-raw): what it makes, from what, in what.
+    local named = type(args.item) == "string" and e.force.recipes[args.item]
+    if named and not named.hidden then
+      local o = entry(args.item, named)
+      return {recipes = {o}, note = args.item .. " is a recipe, not an item; it makes " ..
+        table.concat((function()
+          local names = {}
+          for _, p in ipairs(o.makes) do names[#names + 1] = p.name end
+          return names
+        end)(), ", ") .. (reach.surface_ok(named.prototype, e.surface) and "" or ", but not on this planet")}
+    end
+    util.fail("No recipe makes " .. tostring(args.item) .. "." .. util.did_you_mean(args.item))
+  end
+  return {recipes = out, more = #ranked > 5 and (#ranked - 5) or nil}
 end
 
 -- What players call kinds of items, for search ("weapon" -> guns, ammo, grenades, armor).

@@ -9,6 +9,7 @@ local danger = require("scripts.danger")
 local sources = require("scripts.sources")
 local goals = require("scripts.goals") -- (for the world's fuel; goals doesn't require jobs)
 local reach = require("scripts.reach")
+local site = require("scripts.site")
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -889,6 +890,22 @@ kinds.place = {
     end
     local direction = util.direction_arg(args.direction)
     local note
+    -- Inside an agricultural tower's planting area (any force's, the owner's too): anything but logistics
+    -- (site.LOGISTICS, a chest next to the tower) refused before walking or clearing anything, with a spot
+    -- outside it. A tower itself: how many of its cells can be planted.
+    local at, dir4 = snapped(item.place_result, args, direction), util.direction_index(direction) or 0
+    local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4)
+    if refusal then util.fail(refusal) end
+    -- (Logistics may stand in a planting area: said what it costs.)
+    if taken > 0 then note = "this takes " .. taken .. " planting cell" .. (taken > 1 and "s" or "") .. " of an agricultural tower" end
+    if item.place_result.type == "agricultural-tower" then
+      local n, total = site.plantable(e.surface, item.place_result.name, at)
+      if n == 0 then
+        util.fail("None of the " .. total .. " cells around " .. serpent.line(util.pos(at)) .. " can be planted (wrong ground, " ..
+          "water or buildings in them); place the tower where the ground around it is open")
+      end
+      note = n .. " of " .. total .. " cells plantable"
+    end
     if item.place_result.type == "mining-drill" then
       local problem
       problem, note = check_drill_spot(rec.entity, item.place_result, snapped(item.place_result, args, direction), direction)
@@ -898,7 +915,8 @@ kinds.place = {
     -- Where the game will really put it, so stepping out of the way checks the right spot.
     return {item = args.item, entity = item.place_result.name, position = snapped(item.place_result, args, direction), recipe = args.recipe,
       direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather,
-      describe = (to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item}
+      describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
+        (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
   end,
   tick = function(rec, job)
     local e = rec.entity
@@ -988,7 +1006,10 @@ kinds.place = {
       rec.built[placed.unit_number] = placed
     end
     local note = job.note
-    if job.recipe and not pcall(placed.set_recipe, job.recipe) then note = "Couldn't set recipe " .. job.recipe end
+    local recipe_set = job.recipe ~= nil
+    if job.recipe and not pcall(placed.set_recipe, job.recipe) then
+      note, recipe_set = "Couldn't set recipe " .. job.recipe, false
+    end
     -- Drills and furnaces only connect when the furnace is right in front of the drill: say whether they do.
     local link = (placed.type == "mining-drill" and drill_output_note(placed))
       or (placed.type == "furnace" and furnace_input_note(placed)) or nil
@@ -1004,7 +1025,13 @@ kinds.place = {
       end
     end
     if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
-    return {placed = placed.name, position = util.pos(placed.position), recipe = job.recipe and not note and job.recipe or nil, note = note}
+    -- Where machines freeze (Obsidiax): said when no heat source reaches it.
+    if site.needs_heat(e.surface, placed.prototype) and
+        not site.warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then
+      note = (note and (note .. ". ") or "") .. "It needs heat here and no heat source reaches it, so it will freeze" ..
+        site.heat_help(e.surface, placed.position)
+    end
+    return {placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil, note = note}
   end,
 }
 

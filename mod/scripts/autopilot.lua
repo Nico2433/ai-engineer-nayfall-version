@@ -23,6 +23,7 @@ local bus = require("scripts.bus")
 local M = {}
 M.sources = require("scripts.sources") -- (on M: this file is at Lua's limit of 200 locals)
 M.reach = require("scripts.reach")
+M.site = require("scripts.site")
 
 -- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
 local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
@@ -2536,6 +2537,8 @@ local function area_clear(surface, box, removable)
   local area = {{box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.right_bottom.y}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end
   if surface.count_entities_filtered{area = area, type = "resource"} > 0 then return false end
+  -- (Boxes for production buildings and their room: none in an agricultural tower's planting area.)
+  if #M.site.towers_over(surface, box) > 0 then return false end
   local n = 0
   for _, other in ipairs(surface.find_entities_filtered{area = area, type = PASSABLE, invert = true}) do
     if not (removable and other.unit_number and removable[other.unit_number]) then return false end
@@ -4266,6 +4269,7 @@ end
 local H = {state = state, tell = tell, offsets = offsets, get_items = get_items, route = route, insert = insert, take = take,
   place_all = place_all, craft = craft, steam = steam, powered_lab = powered_lab, feed_science = feed_science,
   planned_areas = planned_areas}
+M.H = H -- (tests)
 
 ---------------------------------------------------------------------------
 -- Getting anything else (acquire's last resort), from the game's prototypes rather than names: mined by
@@ -4414,6 +4418,10 @@ function M.hand_spot(rec, name)
   local odd = proto and proto.tile_width % 2 == 1 and 0.5 or 0
   local half = proto and math.ceil(proto.tile_width / 2) + 1 or 2
   local hx, hy = math.floor(home.x + 0.5), math.floor(home.y + 0.5)
+  -- (Where machines freeze, the first spot a heat source reaches; else the first spot. Heat is only looked for
+  -- with a heat source within reach of the spots.)
+  local cold = proto and M.site.needs_heat(e.surface, proto) and M.site.nearest_heat(e.surface, {x = hx, y = hy}, 24) ~= nil
+  local first
   for _, o in ipairs(offsets()) do
     local p = {x = hx + o[1] + odd, y = hy + o[2] + odd}
     local area = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
@@ -4424,9 +4432,11 @@ function M.hand_spot(rec, name)
     end
     if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
         and can_place(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
-      return p
+      if not cold or M.site.warm(e.surface, name, p, 0) then return p end
+      first = first or p
     end
   end
+  return first
 end
 
 -- A burner lab `name` (cells.lab_for chose it: it takes the research's packs) near home, without poles,

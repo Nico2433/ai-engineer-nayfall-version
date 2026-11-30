@@ -1047,6 +1047,146 @@ async function checkPlanting(name: PlanetName, world: Awaited<ReturnType<typeof 
 }
 const t0Text = (x: Planting) => `${x.tower?.item} (${x.tower?.usable ? "usable" : "not usable"})`;
 
+// Cold: the brief says machines freeze only where the planet requires heating (Obsidiax, not Nauvis).
+async function checkColdBrief(name: PlanetName, brief: string) {
+  const cold = /freeze away from heat/.test(brief);
+  if (name === "obsidiax") {
+    assert.ok(cold && /obsidiax-foundry/.test(brief) && !/assembling-machine|\d+ more/.test(brief), `the brief names Obsidiax's own freezing buildings (${brief})`);
+    assert.ok(!/Nature|Spoils/.test(brief) || brief.indexOf("Cold:") < brief.search(/Nature|Spoils/), `cold before nature and spoils (${brief})`);
+  }
+  else assert.ok(!cold, `no freezing on ${name} (${brief})`);
+  return cold ? `cold: ${/Cold: [^.]*\./.exec(brief)?.[0]}` : "cold: not said";
+}
+
+// Obsidiax, after obsidiax-welcome (checkPlanting researched it): recipes ranks every match before cutting
+// (iron-bacteria-raw first for iron-plate) and describes a recipe named by its own name; agricultural towers'
+// planting areas refuse buildings and a tower reports its plantable cells; a foundry freezes away from heat
+// with observe's hint and stays warm by a heat source.
+async function checkObsidiaxSite(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const tool = async (n: string, args: Record<string, unknown> = {}) => (await world.game.tool(n, args)) as any;
+  const text = (r: any) => (r.ok ? JSON.stringify(r.result) : String(r.error));
+  const ai = `__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface ` +
+    `local SI for k, v in pairs(package.loaded) do if k:find("scripts.site") then SI = v end end `;
+  const out: string[] = [];
+  await tool("stop");
+  // (The kit's stone furnace in hand, as at the start of the owner's session; earlier checks may have used it.)
+  await world.lua(ai + `game.forces.player.technologies["obsidiax-welcome"].researched = true ` +
+    `if e.get_item_count("stone-furnace") == 0 then e.insert{name = "stone-furnace", count = 1} end rcon.print(1)`);
+  // A: recipes (iron-bacteria-raw in a held furnace before the foundry's, whose recipes earlier checks enabled).
+  const plates = await tool("recipes", { item: "iron-plate" });
+  assert.ok(plates.ok && plates.result.recipes[0]?.recipe === "iron-bacteria-raw" && plates.result.recipes[0].enabled,
+    `recipes(iron-plate) lists iron-bacteria-raw first (${text(plates)})`);
+  const named = await tool("recipes", { item: "iron-bacteria-raw" });
+  const r0 = named.result?.recipes?.[0];
+  assert.ok(named.ok && r0?.recipe === "iron-bacteria-raw" && list(r0.makes).some((p: any) => p.name === "iron-plate") &&
+    r0.ingredients.some((i: any) => i.name === "iron-rock-bacteria") && /is a recipe/.test(named.result.note),
+    `recipes(iron-bacteria-raw) describes the recipe (${text(named)})`);
+  out.push(`recipes iron-plate: ${plates.result.recipes.map((r: any) => r.recipe).join(", ")}`, `recipes iron-bacteria-raw: ${named.result.note}`);
+  // B: a tower placed by script (the engineer's force), a furnace inside its area refused, outside accepted.
+  const T = "obsidiax-agricultural-tower";
+  const tower = JSON.parse(await world.lua(ai +
+    `local p = s.find_non_colliding_position("${T}", {e.position.x + 12, e.position.y}, 60, 1, true) ` +
+    `local t = s.create_entity{name = "${T}", position = p, force = e.force} ` +
+    `e.insert{name = "stone-furnace", count = 2} e.insert{name = "${T}", count = 1} ` +
+    `rcon.print(helpers.table_to_json({x = t.position.x, y = t.position.y, box = SI.tower_box(t.prototype, t.position)}))`));
+  const inside = await tool("place", { item: "stone-furnace", x: tower.x + 3, y: tower.y + 3 });
+  assert.ok(!inside.ok && /planting area/.test(inside.error) && /Place it outside/.test(inside.error),
+    `a furnace inside the tower's area is refused (${text(inside)})`);
+  const at = /e\.g\. at \{x = (-?[\d.]+), y = (-?[\d.]+)\}/.exec(inside.error);
+  assert.ok(at, `the refusal suggests a spot (${inside.error})`);
+  const spot = { x: Number(at![1]), y: Number(at![2]) };
+  const outside = await tool("place", { item: "stone-furnace", x: spot.x, y: spot.y });
+  assert.ok(outside.ok, `a furnace outside the area is accepted (${text(outside)})`);
+  let placed = "";
+  for (let i = 0; i < 60 && !placed; i++) {
+    await Bun.sleep(250);
+    placed = (await world.lua(ai + `local f = s.find_entities_filtered{name = "stone-furnace", position = {${spot.x}, ${spot.y}}, radius = 1.5}[1] rcon.print(f and "yes" or "")`)).trim();
+  }
+  assert.ok(placed, `the furnace went up outside the area at ${JSON.stringify(spot)}`);
+  out.push(`tower at (${tower.x},${tower.y}) area ${JSON.stringify(tower.box)}: inside refused, placed at (${spot.x},${spot.y})`);
+  await tool("stop");
+  // Logistics may go in the area (an inserter, a chest next to the tower), a chest away from it may not; the
+  // planners' shared check (util.can_build) agrees.
+  const logi = JSON.parse(await world.lua(ai + `e.insert{name = "burner-inserter", count = 1} e.insert{name = "wooden-chest", count = 2} ` +
+    `local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end ` +
+    `rcon.print(helpers.table_to_json({furnace = U.can_build(s, e.force, "stone-furnace", {x = ${tower.x} + 4, y = ${tower.y} + 4}, 0), ` +
+    `inserter = U.can_build(s, e.force, "burner-inserter", {x = ${tower.x} + 2, y = ${tower.y}}, 1), ` +
+    `chest_next = U.tower_ok(s, "wooden-chest", {x = ${tower.x} + 2, y = ${tower.y} + 1}, 0), ` +
+    `chest_away = U.tower_ok(s, "wooden-chest", {x = ${tower.x} + 5, y = ${tower.y} + 5}, 0)}))`));
+  assert.deepEqual(logi, { furnace: false, inserter: true, chest_next: true, chest_away: false }, `util.can_build in a tower's area (${JSON.stringify(logi)})`);
+  const ins = await tool("place", { item: "burner-inserter", x: tower.x + 2, y: tower.y, direction: 1 });
+  assert.ok(ins.ok, `an inserter by the tower is accepted (${text(ins)})`);
+  await tool("stop");
+  const away = await tool("place", { item: "wooden-chest", x: tower.x + 5, y: tower.y + 5 });
+  assert.ok(!away.ok && /only logistics/.test(away.error), `a chest away from the tower is refused (${text(away)})`);
+  out.push("logistics: inserter accepted, chest next to the tower allowed, chest away refused");
+  // A tower next to an obstruction: placed by the tool, its plantable cells counted.
+  const t2 = JSON.parse(await world.lua(ai +
+    `local p = s.find_non_colliding_position("${T}", {${tower.x}, ${tower.y} + 30}, 60, 1, true) ` +
+    `local q = s.find_non_colliding_position("wooden-chest", {p.x + 3, p.y}, 2, 1, true) ` +
+    `local c = q and s.create_entity{name = "wooden-chest", position = q, force = "neutral"} ` +
+    `local n, total = SI.plantable(s, "${T}", p) rcon.print(helpers.table_to_json({x = p.x, y = p.y, chest = c ~= nil, n = n, total = total}))`));
+  const second = await tool("place", { item: T, x: t2.x, y: t2.y });
+  assert.ok(t2.chest && t2.n < t2.total, `an obstruction takes a cell (${JSON.stringify(t2)})`);
+  if (t2.n > 0) {
+    assert.ok(second.ok && new RegExp(`${t2.n} of ${t2.total} cells plantable`).test(second.result.started),
+      `the tower reports its plantable cells (${text(second)})`);
+  } else assert.ok(!second.ok && /can be planted/.test(second.error), `a tower with no plantable cell is refused (${text(second)})`);
+  out.push(`second tower: ${text(second)}`);
+  await tool("stop");
+  // C: a foundry away from heat freezes, observe says so with the hint; one by a hot heat source stays warm.
+  const F = "obsidiax-foundry";
+  const cold = JSON.parse(await world.lua(ai +
+    `local function far(p) return #s.find_entities_filtered{type = {"heat-pipe", "heat-interface", "reactor"}, position = p, radius = 12} == 0 end ` +
+    `local p for i = 1, 20 do local q = s.find_non_colliding_position("${F}", {e.position.x - 10 * i, e.position.y - 20}, 30, 1, true) if q and far(q) then p = q break end end ` +
+    `local f = s.create_entity{name = "${F}", position = p, force = e.force} ` +
+    `rcon.print(helpers.table_to_json({x = f.position.x, y = f.position.y, warm = SI.warm(s, "${F}", f.position, 0), heating = f.prototype.heating_energy}))`));
+  let frozen = false;
+  for (let i = 0; i < 80 && !frozen; i++) {
+    await Bun.sleep(250);
+    frozen = (await world.lua(ai + `rcon.print(tostring(s.find_entities_filtered{name = "${F}", position = {${cold.x}, ${cold.y}}, radius = 0.5}[1].frozen))`)).trim() === "true";
+  }
+  assert.ok(!cold.warm && frozen, `a foundry away from heat freezes (${JSON.stringify(cold)}, frozen ${frozen})`);
+  await world.lua(ai + `e.teleport(s.find_non_colliding_position("character", {${cold.x}, ${cold.y} + 5}, 10, 0.5)) rcon.print(1)`);
+  const seen = await tool("observe", { radius: 12 });
+  const fd = list(seen.result?.buildings).find((b: any) => b.name === F) as any;
+  assert.ok(fd && fd.status === "frozen" && /^frozen: needs heat/.test(fd.hint), `observe: frozen with the hint (${JSON.stringify(fd)})`);
+  out.push(`cold foundry: ${fd.hint}`);
+  // Warm: by one of Obsidiax's shore heaters if the fixture has any, else by a hot heat pipe placed by script.
+  const warm = JSON.parse(await world.lua(ai +
+    `local h = s.find_entities_filtered{name = "obsidiax-tile-pipe", position = e.position, radius = 512, limit = 1}[1] ` +
+    `local o = {shore = h ~= nil} ` +
+    `if not h then local q = s.find_non_colliding_position("${F}", {${cold.x} + 20, ${cold.y}}, 40, 1, true) ` +
+    `h = s.create_entity{name = "heat-pipe", position = {q.x - 2, q.y}, force = e.force} h.temperature = 800 o.at = q ` +
+    `else o.at = s.find_non_colliding_position("${F}", h.position, 3, 1, true) end ` +
+    `local f = o.at and s.create_entity{name = "${F}", position = o.at, force = e.force} ` +
+    `o.placed = f ~= nil o.warm = f and SI.warm(s, "${F}", f.position, 0) or false o.source = h.name rcon.print(helpers.table_to_json(o))`));
+  if (!warm.shore) out.push("no shore heaters in the fixture (Obsidiax adds them only when lava-side tiles change), so a hot heat-pipe stands in");
+  await Bun.sleep(5000);
+  const still = (await world.lua(ai + `rcon.print(tostring(s.find_entities_filtered{name = "${F}", position = {${warm.at?.x}, ${warm.at?.y}}, radius = 0.5}[1].frozen))`)).trim();
+  assert.ok(warm.placed && warm.warm && still === "false", `a foundry by ${warm.source} stays warm (${JSON.stringify(warm)}, frozen ${still})`);
+  out.push(`warm foundry by ${warm.source}: not frozen`);
+  return `site: ${out.join("; ")}`;
+}
+
+// Gleba (Nauvis has no tower without Space Age): a vanilla agricultural tower by home (placed by script): the planners' spot checks keep production
+// buildings and storage chests out of its planting area (stash's chest spot, the hand furnace's spot, util.can_build).
+async function checkTowerPlanners(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const r = JSON.parse(await world.lua(`__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface ` +
+    `local A, ST, SI, U for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v elseif k:find("scripts.stash") then ST = v ` +
+    `elseif k:find("scripts.site") then SI = v elseif k:find("scripts.util") then U = v end end ` +
+    `local st = A.H.state(rec) local home = st.home or e.position ` +
+    `local p = s.find_non_colliding_position("agricultural-tower", {home.x + 4, home.y}, 20, 1, true) ` +
+    `local t = s.create_entity{name = "agricultural-tower", position = p, force = e.force} local box = SI.tower_box(t.prototype, t.position) ` +
+    `local function inside(q, h) return q and q.x + h > box.left_top.x and q.x - h < box.right_bottom.x and q.y + h > box.left_top.y and q.y - h < box.right_bottom.y end ` +
+    `local chest = ST.spot(rec, st, A.H, {}) local furnace = A.hand_spot(rec, "stone-furnace") ` +
+    `rcon.print(helpers.table_to_json({box = box, chest = chest or false, furnace = furnace or false, chest_in = inside(chest, 0.5), furnace_in = inside(furnace, 1), ` +
+    `can = U.can_build(s, e.force, "stone-furnace", {x = t.position.x + 3, y = t.position.y + 3}, 0)})) t.destroy()`));
+  assert.ok(r.chest && r.furnace && !r.chest_in && !r.furnace_in && r.can === false,
+    `planners keep out of the tower's planting area (${JSON.stringify(r)})`);
+  return `tower planners: stash chest at (${r.chest.x},${r.chest.y}), hand furnace at (${r.furnace.x},${r.furnace.y}), both outside ${JSON.stringify(r.box)}`;
+}
+
 // Run last (it removes plants and researches): the brief keeps the same bytes with every plant near home gone
 // (Obsidiax's starter rock plants), after research, and with the static cache rebuilt.
 async function checkBriefStable(world: Awaited<ReturnType<typeof startPlanet>>, brief: string) {
@@ -1110,6 +1250,9 @@ for (const name of names) {
     if (name === "obsidiax") console.log(`  ${await checkStarterChest(world)}`);
     console.log(`  ${await checkLiquids(name, world)}`);
     console.log(`  ${await checkPlanting(name, world, plantingBefore)}`);
+    if (name === "obsidiax" || name === "nauvis") console.log(`  ${await checkColdBrief(name, w.brief)}`);
+    if (name === "obsidiax") console.log(`  ${await checkObsidiaxSite(world)}`);
+    if (name === "gleba") console.log(`  ${await checkTowerPlanners(world)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";

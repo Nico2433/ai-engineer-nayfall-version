@@ -63,3 +63,9 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 **Why.** On Obsidiax (no patches; rock plants are planted and replanted) the local model tried to place a burner mining drill: it had one in its inventory and generic advice in mind. Small models follow whatever is in front of them.
 
 **How we'll check it.** The planet eval cases (optimization phase) record actions that can't work on that planet (a drill with no ore, walking into lava, a recipe locked by surface conditions) as failures.
+
+## 2026-11-29: General logic first; planet-specific knowledge in optional compat packs
+
+**Decision (owner + orchestrator).** The engineer's logic stays general: everything it knows about a planet comes from the loaded prototypes and the map (sources, recipes, fuels, planting, heating, tips). What can't be derived that way goes into a per-mod compat pack that loads only when that mod is active (`script.active_mods`): hand-written tips for a planet whose mod ships none (Obsidiax), and integration code a mod needs (Obsidiax heats only player/robot builds, so its compat pack gives our scripted builds the same heating, tied to the mod's version and tested). Each supported mod is an optional dependency in `info.json` (`? obsidiax`), which documents support and makes our mod load after it.
+
+**Why.** Most of the work so far (Obsidiax, Lignumis, Gleba Reborn, Fulgora Extended) needed no per-mod code; the few exceptions should be isolated, switched off when the mod is absent, and easy to drop when the mod changes.

@@ -3,6 +3,7 @@
 -- mined for one fed by hand), burner drills once the coal belt runs (electric drills from then on), stone
 -- furnaces past a few once the ore lines run, and more stone, wood or coal than it needs. Building and
 -- crafting take from them first (autopilot's `get_items`), so nothing put away is lost.
+local util = require("scripts.util")
 local M = {}
 
 M.CHEST = "iron-chest"
@@ -59,6 +60,7 @@ local function spot(rec, s, h, avoid)
     local p = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
     local ok = not (last and p.x == last.x and p.y == last.y)
       and surface.can_place_entity{name = M.CHEST, position = p, force = e.force}
+      and util.tower_ok(surface, M.CHEST, p, 0)
     for _, a in ipairs(ok and avoid or {}) do
       if overlaps(box(p, 1.5), a) then ok = false; break end
     end
@@ -71,6 +73,8 @@ local function spot(rec, s, h, avoid)
     if ok then return p end
   end
 end
+
+M.spot = spot -- (tests)
 
 -- A job putting surplus away once there are fewer than MIN_FREE empty slots, or nil.
 function M.decide(rec, w, h, avoid)

@@ -138,8 +138,12 @@ M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "
 
 -- Whether `name` can go at p facing dir (0-3) once the trees and rocks there are chopped (the place job
 -- does that first, like a player would). Trees never make a spot unusable: in a forest every spot has some.
--- `removable` (unit numbers as keys) is what gets picked up first, so it doesn't count either.
+-- `removable` (unit numbers as keys) is what gets picked up first, so it doesn't count either. Nor inside an
+-- agricultural tower's planting area unless it's logistics (util.tower_ok, site.lua).
+-- (site.lua sets tower_ok: production buildings stay out of agricultural towers' planting areas.)
+function M.tower_ok() return true end
 function M.can_build(surface, force, name, p, dir, removable)
+  if not M.tower_ok(surface, name, p, dir) then return false end
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} then return true end
   local box = prototypes.entity[name].collision_box
