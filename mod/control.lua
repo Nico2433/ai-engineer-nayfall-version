@@ -27,7 +27,7 @@ local function init_storage()
   storage.timelapses = storage.timelapses or {} -- player index -> {folder, interval, ...} while /ai-timelapse runs
   -- The world profile's caches and revisions (world.lua), and reach.fuel_for's answers.
   storage.world_static = storage.world_static or {}   -- surface index -> static facts
-  storage.world_dynamic = storage.world_dynamic or {} -- force index -> surface index -> center -> {dynamic, status, till, stale}
+  storage.world_dynamic = storage.world_dynamic or {} -- force index -> surface index -> center "|" owner -> {dynamic, status, till, stale}
   storage.world_rev = storage.world_rev or {}         -- force index -> surface index -> revision
   storage.fuel_for = storage.fuel_for or {}           -- surface|force|machine|center -> {fuel, till}
   -- Identifies this save to the app, which keeps one conversation per save.

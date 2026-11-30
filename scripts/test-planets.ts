@@ -924,6 +924,88 @@ async function checkNoSecondKit(world: Awaited<ReturnType<typeof startPlanet>>) 
   return "no second kit after a respawn";
 }
 
+// Step E: planting shown honestly (world.lua `planting`, reach.planting). Where static facts tie plants to the
+// surface: seed -> plant -> products, whether it grows near home, where the seed comes from, and the tower that
+// takes the seed (accepted_seeds), with what it lacks; a "Planting:" clause in the status after fuels.
+// Researching the tower's technology by script flips "not unlocked". Nauvis and Fulgora: no clause.
+type Planting = {
+  plant: string; seed: string; products: string[]; grows: boolean; tiles?: string[]; seed_from?: string;
+  tower?: { item: string; supplied?: string; unlocked: boolean; makeable: boolean; burner?: boolean; energy?: string; fuel_from?: string; usable: boolean };
+};
+async function checkPlanting(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>, before: Awaited<ReturnType<Game["world"]>>) {
+  const list = arr<Planting>(before.world.dynamic.planting);
+  if (!PLANTED[name].length) {
+    assert.deepEqual(list, [], `no planting facts on ${name} (${JSON.stringify(list)})`);
+    assert.ok(!/Planting/.test(before.status!), `no planting clause on ${name} (${before.status})`);
+    return "no planting clause";
+  }
+  const tower = list[0]?.tower?.item;
+  // The technology unlocking the tower's recipe, researched by script (prerequisites left as they are).
+  const tech = tower ? await world.lua(
+    `local f = game.forces.player local want = {} for n, r in pairs(prototypes.recipe) do for _, p in pairs(r.products) do if p.name == "${tower}" then want[n] = true end end end ` +
+      `local names = {} for n, t in pairs(f.technologies) do for _, e in pairs(t.prototype.effects or {}) do if e.type == "unlock-recipe" and want[e.recipe] and not t.researched then names[#names + 1] = n end end end ` +
+      `table.sort(names) if names[1] then f.technologies[names[1]].researched = true end storage.fuel_for = {} rcon.print(names[1] or "none")`,
+  ) : "none";
+  const after = await world.game.world();
+  const later = arr<Planting>(after.world.dynamic.planting);
+  const clause = (s: string) => /Planting: [^.]*\./.exec(s)?.[0] ?? "";
+  try {
+    assert.ok(has(list.map((x) => x.plant), ...PLANTED[name]), `planting for ${PLANTED[name]} (got ${list.map((x) => x.plant)})`);
+    for (const x of list) {
+      assert.ok(x.seed && arr(x.products).length > 0, `${x.plant}: seed and products (${JSON.stringify(x)})`);
+      assert.ok(x.tower, `${x.plant}: a tower that takes ${x.seed} (${JSON.stringify(x)})`);
+    }
+    assert.ok(before.status!.includes(`Planting: ${list[0]!.seed} -> ${list[0]!.plant} -> `), `the planting clause in the status (${before.status})`);
+    if (name === "obsidiax") {
+      // The seed filter itself: vanilla's tower lists its seeds (not nil, which takes any) and iron-rock-seed isn't one.
+      const vanilla = JSON.parse(await world.lua(
+        `local e = prototypes.entity["agricultural-tower"] local a = e and e.accepted_seeds local o = {listed = a ~= nil, iron = false} ` +
+          `for _, x in pairs(a or {}) do if (type(x) == "table" and x.name or x) == "iron-rock-seed" then o.iron = true end end rcon.print(helpers.table_to_json(o))`,
+      )) as { listed: boolean; iron: boolean };
+      assert.deepEqual(vanilla, { listed: true, iron: false }, `vanilla agricultural-tower doesn't take iron-rock-seed (${JSON.stringify(vanilla)})`);
+      assert.ok(!list.some((x) => x.tower?.item === "agricultural-tower"), "no rock plant gets vanilla's tower");
+    }
+    // After imports, makeable, research by doing and fuels (research by doing survives the cap), at most 280 chars.
+    const s = before.status!;
+    const at = (part: string) => s.indexOf(part);
+    if (arr(before.world.dynamic.imports).length) assert.ok(s.startsWith("Imports: "), `imports first (${s})`);
+    if (arr(before.world.dynamic.research_by_doing).length) assert.ok(at("Research by doing: ") >= 0 && at("Research by doing: ") < at("Planting: "), `research by doing kept, before planting (${s})`);
+    assert.ok(at("Fuels: ") >= 0 && at("Fuels: ") < at("Planting: "), `planting after fuels (${s})`);
+    assert.ok(clause(s).length <= 340, `the clause within 340 (${clause(s).length})`);
+    assert.ok(s.length <= STATUS_MAX, `status within ${STATUS_MAX}`);
+    const t0 = list[0]!.tower!, t1 = later[0]!.tower!;
+    assert.equal(t0.unlocked, false, `${t0.item} locked at the start (${JSON.stringify(t0)})`);
+    if (!t0.supplied) {
+      assert.ok(!t0.usable && clause(before.status!).includes("not unlocked"), `"not unlocked" before (${clause(before.status!)})`);
+    }
+    assert.ok(t1.unlocked && !clause(after.status!).includes("not unlocked"), `after ${tech}: unlocked (${JSON.stringify(t1)}; ${clause(after.status!)})`);
+    switch (name) {
+      case "obsidiax":
+        // Rock seeds go only in Obsidiax's tower, which the failed engineer's chest holds with seeds and cubes.
+        assert.equal(t0.item, "obsidiax-agricultural-tower", "Obsidiax's own tower (vanilla's doesn't take rock seeds)");
+        assert.equal(t0.supplied, "starter chest", "the tower is in the starter chest");
+        assert.equal(list.find((x) => x.plant === "iron-rock-tree")?.seed_from, "starter chest", "iron-rock-seed in the starter chest");
+        break;
+      case "gleba":
+      case "gleba-reborn":
+        assert.equal(t0.item, "agricultural-tower", "Gleba's tower");
+        assert.equal(list.find((x) => x.plant === "jellystem")?.seed_from, "held", "the kit's jellynut-seed is held");
+        break;
+      case "lignumis":
+        assert.ok(t0.burner && t0.energy, `Lignumis's burner tower with a fuel (${JSON.stringify(t0)})`);
+        break;
+    }
+  } catch (error) {
+    console.error(`${name}: planting before:`, JSON.stringify(list), "\nstatus:", before.status);
+    console.error(`${name}: planting after ${tech}:`, JSON.stringify(later), "\nstatus:", after.status);
+    throw error;
+  }
+  console.log(`  planting (before): ${clause(before.status!)}`);
+  console.log(`  planting (after ${tech}): ${clause(after.status!) || `(left out by the status cap: ${after.status})`}`);
+  return `planting: ${list.length} plants; tower ${t0Text(list[0]!)} -> unlocked after ${tech}`;
+}
+const t0Text = (x: Planting) => `${x.tower?.item} (${x.tower?.usable ? "usable" : "not usable"})`;
+
 // Run last (it removes plants and researches): the brief keeps the same bytes with every plant near home gone
 // (Obsidiax's starter rock plants), after research, and with the static cache rebuilt.
 async function checkBriefStable(world: Awaited<ReturnType<typeof startPlanet>>, brief: string) {
@@ -972,6 +1054,8 @@ for (const name of names) {
     const w = await checkWorld(name, world, facts);
     briefs[name] = w.brief;
     console.log(`  ${w.text}`);
+    // (Planting at the start, before the other checks research anything; checked with the tower flip later.)
+    const plantingBefore = await world.game.world();
     console.log(`  ${await printNotes(name, world.game)}`);
     if (name === "obsidiax" || name === "fulgora") console.log(`  ${await checkNative(name, world)}`);
     console.log(`  ${await checkFuel(name, world)}`);
@@ -983,6 +1067,7 @@ for (const name of names) {
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
     if (["obsidiax", "lignumis", "fulgora", "nauvis"].includes(name)) console.log(`  ${await checkAdvice(name, world)}`);
     console.log(`  ${await checkLiquids(name, world)}`);
+    console.log(`  ${await checkPlanting(name, world, plantingBefore)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);
     const copy = name === "obsidiax" ? " (fixture copy)" : "";

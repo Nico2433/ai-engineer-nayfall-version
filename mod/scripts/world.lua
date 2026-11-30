@@ -20,7 +20,8 @@ local M = {}
 
 M.BRIEF_MAX = 900
 M.STATUS_MAX = 600
-local NATURE_MAX, IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, FUELS_MAX, KIND_MAX = 8, 5, 12, 5, 8, 8
+local NATURE_MAX, IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, FUELS_MAX, KIND_MAX, PLANTING_MAX = 8, 5, 12, 5, 8, 8, 3
+local PLANTING_CHARS = 340 -- the planting clause's cap in the status
 local SCAN_LIMIT = 5000 -- entities read per nature scan (one per entity type)
 local WALK_DEPTH = 4
 local NONE = {}
@@ -488,8 +489,9 @@ local function vanilla_fits(pctx, raw)
 end
 
 -- The profile of `surface` for `force`, around `center` (home, the engineer, or the force's spawn), worked
--- out afresh (`static`: the cached static part, when the caller has it). M.get caches it.
-function M.profile(force, surface, center, static)
+-- out afresh (`static`: the cached static part, when the caller has it; `owner`: whose engineer's inventory
+-- counts as held seeds and towers, nil for none). M.get caches it.
+function M.profile(force, surface, center, static, owner)
   center = util.pos(center)
   static = static or static_facts(surface)
   local rctx = reach.context(force, surface, center, {fluids = true})
@@ -609,7 +611,30 @@ function M.profile(force, surface, center, static)
   end
   table.sort(hand)
   local fits, missing = vanilla_fits(rctx.plan, raw)
+  -- Planting (step E): for each plant static facts tie to this surface, seed -> plant -> products and whether
+  -- it grows near home, the seed is at hand and a tower that takes it is usable now. Supplies: what the
+  -- force's engineers here carry and starter chests near home (neutral containers within 64 tiles) hold.
+  local planting = {}
+  if #(static.planted or NONE) > 0 then
+    local supplies = {held = {}, chest = {}}
+    for _, c in ipairs(surface.find_entities_filtered{position = center, radius = 64, type = "container", force = "neutral"}) do
+      local inv = c.get_inventory(defines.inventory.chest)
+      for _, s in ipairs(inv and inv.get_contents() or NONE) do supplies.chest[s.name] = true end
+    end
+    -- (Held: only the asking owner's engineer, owner isolation; no owner, nothing held.)
+    local rec = owner and storage.engineers and storage.engineers[owner]
+    local e = rec and rec.entity
+    if e and e.valid and e.force == force and e.surface == surface then
+      local inv = e.get_main_inventory()
+      for _, s in ipairs(inv and inv.get_contents() or NONE) do supplies.held[s.name] = true end
+    end
+    for _, p in ipairs(static.planted) do
+      if #planting >= PLANTING_MAX then break end
+      planting[#planting + 1] = reach.planting(rctx, p.name, supplies, #made.power > 0)
+    end
+  end
   local dynamic = {
+    planting = #planting > 0 and planting or nil,
     resources = next(raw) and raw or nil,
     fluids = near_fluids,
     nature = cap(kinds, NATURE_MAX),
@@ -828,7 +853,75 @@ function M.brief(p)
   }, M.BRIEF_MAX)
 end
 
--- Dynamic facts (imports first, so the cap never drops them; makeable now, research by doing, fuels).
+-- The tower part of the planting clause: "agricultural-tower: not unlocked, no power".
+local function tower_text(t)
+  if not t then return "no tower here takes the seed" end
+  local parts = {}
+  if t.supplied then parts[#parts + 1] = t.supplied == "held" and "held" or "in starter chest" end
+  if t.usable then
+    parts[#parts + 1] = "usable" .. (t.energy == "power" and ", powered" or
+      (", burns " .. t.energy .. (t.fuel_from and (" (" .. (t.fuel_from == "held" and "held" or t.fuel_from) .. ")") or "")))
+  else
+    if not t.supplied and not t.unlocked then parts[#parts + 1] = "not unlocked"
+    elseif not t.supplied and not t.makeable then parts[#parts + 1] = "not makeable" end
+    if not t.energy then parts[#parts + 1] = t.burner and "no fuel" or "no power" end
+  end
+  return t.item .. ": " .. table.concat(parts, ", ")
+end
+
+-- "Planting: seed -> plant -> products (seed: from; ...); tower …": what static facts say grows here, and what
+-- planting it would take now. Nothing plants or replants yet (goals harvest existing plants).
+local function planting_text(list)
+  if not list or #list == 0 then return "" end
+  local towers, same = {}, true
+  for i, x in ipairs(list) do
+    towers[i] = tower_text(x.tower)
+    if towers[i] ~= towers[1] then same = false end
+  end
+  -- (Products every plant gives, like the rock plants' stone, aren't repeated: what tells them apart is left.)
+  local shared = {}
+  if #list > 1 then
+    for _, p in ipairs(list[1].products) do shared[p] = true end
+    for i = 2, #list do
+      local has = {}
+      for _, p in ipairs(list[i].products) do has[p] = true end
+      for p in pairs(shared) do if not has[p] then shared[p] = nil end end
+    end
+  end
+  -- Plants with the same notes share one "(…)" ("a -> b -> c, d -> e -> f (seed: starter chest)"), groups in
+  -- the order of their first plant.
+  local groups, by_notes = {}, {}
+  for i, x in ipairs(list) do
+    local notes = {"seed: " .. (x.seed_from or "none here")}
+    if not x.grows then
+      notes[#notes + 1] = x.tiles and ("needs " .. table.concat(cap(x.tiles, 2), ", ") .. (#x.tiles > 2 and ", ..." or "") .. " near home") or "doesn't grow here"
+    end
+    if not same then notes[#notes + 1] = "tower " .. towers[i] end
+    local own = {}
+    for _, p in ipairs(x.products) do if not shared[p] then own[#own + 1] = p end end
+    if #own == 0 then own = x.products end
+    local key = table.concat(notes, "; ")
+    local grp = by_notes[key]
+    if not grp then grp = {notes = key, chains = {}}; by_notes[key] = grp; groups[#groups + 1] = grp end
+    grp.chains[#grp.chains + 1] = x.seed .. " -> " .. x.plant .. " -> " .. table.concat(cap(own, 3), " + ") .. (#own > 3 and " + ..." or "")
+  end
+  local items = {}
+  for i, grp in ipairs(groups) do items[i] = table.concat(grp.chains, ", ") .. " (" .. grp.notes .. ")" end
+  -- At most PLANTING_CHARS: plants past it are counted, never cut mid-way (the tower part always stays).
+  local tail = (same and ("; tower " .. towers[1]) or "") .. "."
+  local out, n = "Planting: " .. items[1], 1
+  for i = 2, #items do
+    if #out + 2 + #items[i] + #tail + 12 > PLANTING_CHARS then break end
+    out, n = out .. "; " .. items[i], i
+  end
+  local more = 0
+  for i = n + 1, #groups do more = more + #groups[i].chains end
+  if more > 0 then out = out .. "; " .. more .. " more" end
+  return out .. tail
+end
+
+-- Dynamic facts (imports first, so the cap never drops them; makeable now, research by doing, fuels, then
+-- planting, capped itself, so it never pushes research by doing out).
 function M.status(p)
   local d = p.dynamic
   local kinds = {}
@@ -848,6 +941,7 @@ function M.status(p)
     "Makeable now: " .. (#kinds > 0 and table.concat(kinds, "; ") or "no machines") .. ".",
     #d.research_by_doing > 0 and ("Research by doing: " .. table.concat(d.research_by_doing, "; ") .. ".") or "",
     "Fuels: " .. (#fuel > 0 and table.concat(fuel, ", ") or "none makeable") .. ".",
+    planting_text(d.planting),
     #d.makeable.materials > 0 and ("Materials: " .. table.concat(d.makeable.materials, ", ") .. ".") or "",
     #d.pumpable > 0 and ("Pumpable: " .. table.concat(d.pumpable, ", ") .. ".") or "",
   }, M.STATUS_MAX)
@@ -862,7 +956,7 @@ end
 -- Caches (B2b), all in storage and on game ticks, so every peer has the same:
 -- - storage.world_static[surface index]: the static part. Cleared when the mods change and when the surface
 --   is deleted or cleared; not kept while fewer than 49 chunks (7x7) around home are generated.
--- - storage.world_dynamic[force index][surface index][center tile]: {dynamic, status, till, stale}, kept
+-- - storage.world_dynamic[force index][surface index][center tile "|" owner]: {dynamic, status, till, stale}, kept
 --   DYNAMIC_TICKS (5 game minutes), stale once research finishes or is reversed (control.lua) or the
 --   engineer changes surface (poll). Recomputed only inside the `world` op and /ai world (RCON and commands
 --   run in a tick on every peer). Goals and the autopilot never read these.
@@ -940,7 +1034,8 @@ function M.static(surface, center)
 end
 
 -- The profile with its status text, from the caches when they're fresh: what the world op answers.
-function M.get(force, surface, center)
+-- (`owner`: the asking owner, for held seeds; part of the cache key, so owners never see each other's inventory.)
+function M.get(force, surface, center, owner)
   center = util.pos(center)
   local static = M.static(surface, center)
   storage.world_dynamic = storage.world_dynamic or {}
@@ -948,13 +1043,13 @@ function M.get(force, surface, center)
   storage.world_dynamic[force.index] = by_force
   local by_center = by_force[surface.index] or {}
   by_force[surface.index] = by_center
-  local key = tile_key(center)
+  local key = tile_key(center) .. "|" .. tostring(owner or "-")
   local c = by_center[key]
   if c and not c.stale and game.tick < c.till then
     return {surface = surface.name, planet = surface.planet and surface.planet.name or nil, center = center,
       static = static, dynamic = c.dynamic}, c.status
   end
-  local p = M.profile(force, surface, center, static)
+  local p = M.profile(force, surface, center, static, owner)
   local status = M.status(p)
   if c and c.status ~= status and not c.stale then bump(force.index, surface.index) end
   for k, old in pairs(by_center) do

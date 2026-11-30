@@ -26,6 +26,9 @@ local VERIFY_TICKS, VERIFY_SHARE = 60 * 60, 0.8
 M.SUPPLIED = {["iron-plate"] = true, ["copper-plate"] = true, coal = true, stone = true, wood = true}
 -- How long an import lasts: the owner is asked for this many minutes of the goal's rate.
 local IMPORT_MINUTES = 10
+-- A plant source's text (step E): goals harvest grown plants and wait for growing ones, but nothing plants or
+-- replants a farm yet, so no goal claims a self-running planting line.
+local function harvest_text(plant) return "harvested from existing " .. plant .. " near home (nothing plants or replants them)" end
 
 -- M.SUPPLIED without `except`, keeping only what this surface's base can supply (`g`, a game graph): what
 -- reach finds makeable (g.rctx, the graph's per-call context), or a resource patch this surface has (g.source
@@ -285,14 +288,24 @@ function M.resolve(g, item, rate, opts)
     expand(ctx, item, rate, {})
   elseif not top.blockers[1] and top.source and (top.source.kind == "gather" or top.source.kind == "chop") and g.rctx then
     -- Only by hand here (ruins, rocks, plants, trees): which, and what research by doing would automate it.
-    local from = {}
-    for _, src in ipairs(sources.of(item)) do
-      if not src.resource and #from < 3 and reach.present(g.rctx, src.name) then from[#from + 1] = src.name end
+    -- (Plants are "harvested from existing", the rest "collected by hand".)
+    local plants, other = {}, {}
+    local function note(name)
+      local list = prototypes.entity[name].type == "plant" and plants or other
+      list[#list + 1] = name
     end
-    if #from == 0 then from[1] = top.source.entity end
+    local n = 0
+    for _, src in ipairs(sources.of(item)) do
+      if not src.resource and n < 3 and reach.present(g.rctx, src.name) then n = n + 1; note(src.name) end
+    end
+    if n == 0 then note(top.source.entity) end
     local hint = g.doing_hint and g.doing_hint(function(i) return i == item end)
-    blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. " is collected by hand from " .. table.concat(from, ", ") ..
-      " here, so it can't be a goal yet; to automate it: " .. (hint or "nothing here makes it by machine yet") ..
+    local ways = {}
+    if #plants > 0 then ways[#ways + 1] = harvest_text(table.concat(plants, ", ")) end
+    if #other > 0 then ways[#ways + 1] = "collected by hand from " .. table.concat(other, ", ") .. " here" end
+    local how = table.concat(ways, " and ")
+    blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. " is " .. how ..
+      ", so it can't be a goal yet; to automate it: " .. (hint or "nothing here makes it by machine yet") ..
       ". For some now, call give (or insert) with it and its count"}
   elseif not top.blockers[1] then
     blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. (top.supplied
@@ -452,8 +465,10 @@ function M.game_graph(force, surface, center)
           end
         end
         if not s and other then
-          local tree = prototypes.entity[other.name].type == "tree"
-          s = tree and {kind = "chop", entity = other.name, text = "chopped from trees"}
+          local kind = prototypes.entity[other.name].type
+          -- (Plants: the executor harvests grown ones and waits for growing ones; nothing plants or replants them.)
+          s = kind == "tree" and {kind = "chop", entity = other.name, text = "chopped from trees"}
+            or kind == "plant" and {kind = "gather", plant = true, entity = other.name, text = harvest_text(other.name)}
             or {kind = "gather", entity = other.name, text = "gathered from " .. other.name}
         end
       end
@@ -869,6 +884,17 @@ function M.add(rec, item, rate, origin, recipe)
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
     root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = p.trace,
     alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line}
+  -- The plants its raw inputs come from (or the goal's item itself, NOT_MADE): harvested, never planted.
+  -- (Supplied raws too: on Obsidiax the stone the base supplies comes off rock plants.)
+  local harvests, seen = {}, {}
+  local raws = p.recipe and {} or {item}
+  for _, r in ipairs(p.raw) do raws[#raws + 1] = r.item end
+  for _, name in ipairs(raws) do
+    local s = g.source(name)
+    if s and s.plant and not seen[s.entity] then seen[s.entity] = true; harvests[#harvests + 1] = s.entity end
+  end
+  table.sort(harvests)
+  goal.harvests = #harvests > 0 and harvests or nil
   book.next = book.next + 1
   local tasks, more = tasks_for(goal, p)
   goal.tasks = tasks
@@ -1295,6 +1321,14 @@ function M.describe(goal, full)
   local b = goal.block
   d.fed = goal.line and "by its own drills" or (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
   d.why_by_hand = not goal.line and goal.no_line or nil
+  -- (Plants: harvested, never planted; step E.)
+  if goal.harvests then
+    local text = "it harvests existing " .. table.concat(goal.harvests, ", ") .. " near home and waits for growing ones; nothing plants or replants them"
+    if not d.fed then d.fed = "by hand (" .. text .. ")"
+    elseif d.fed:find("%)$") then d.fed = d.fed:sub(1, -2) .. ", " .. text .. ")"
+    else d.fed = d.fed .. " (" .. text .. ")" end
+    d.why_by_hand = d.why_by_hand and (d.why_by_hand .. "; " .. text) or text
+  end
   if full then
     d.tasks = {}
     for _, t in ipairs(goal.tasks) do d.tasks[#d.tasks + 1] = task_line(t) end

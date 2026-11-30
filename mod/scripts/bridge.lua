@@ -82,7 +82,7 @@ function M.player_says(player, text)
     local at = rec and rec.entity and rec.entity.valid and rec.entity or player
     -- (Around the engineer's home, as the world op: the autopilot's search center.)
     local center = rec and rec.entity == at and autopilot.search_center(rec) or at.position
-    local p, status = world.get(player.force, at.surface, center)
+    local p, status = world.get(player.force, at.surface, center, player.index)
     local summary = world.brief(p) .. "\n" .. status
     if rec or M.owns_app(player.index) then gui.log(player, "AI Engineer", summary) else player.print(summary) end
     return nil
@@ -369,7 +369,7 @@ ops.world = function(req)
   local surface = named_surface(req.surface) or (rec and rec.entity.surface) or game.surfaces[1]
   local force = rec and rec.entity.force or game.forces.player
   local center = req.position or (rec and rec.entity.surface == surface and autopilot.search_center(rec)) or force.get_spawn_position(surface)
-  local p, status = world.get(force, surface, center)
+  local p, status = world.get(force, surface, center, owner)
   -- The revision after this answer (world.get may bump it), so the app needn't ask again on its next poll.
   return {world = p, brief = world.brief(p), status = status, world_rev = world.rev(force, surface)}
 end

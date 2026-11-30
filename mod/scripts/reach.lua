@@ -52,6 +52,12 @@ local function build()
         entry.fluid = fb and fb.filter and fb.filter.name
         T.pumps[#T.pumps + 1] = entry
       elseif e.type == "agricultural-tower" then
+        -- accepts: the seeds it takes (nil: any seed). Obsidiax's tower takes only rock seeds, vanilla's not those.
+        local ok, list = pcall(function() return e.accepted_seeds end)
+        if ok and list then
+          entry.accepts = {}
+          for _, s in pairs(list) do entry.accepts[type(s) == "table" and s.name or s] = true end
+        end
         T.towers[#T.towers + 1] = entry
       end
       if e.crafting_categories and e.type ~= "character" then
@@ -233,13 +239,19 @@ local function by_recipe(ctx, item, depth)
   return false, taint
 end
 
--- Plants grown from a makeable seed by a makeable agricultural tower.
+local function accepts(tower, seed) return not tower.accepts or tower.accepts[seed] == true end
+
+-- Plants grown from a makeable seed by a makeable agricultural tower that takes that seed. (Theory: nothing
+-- plants or replants a farm yet; goals harvest existing plants.)
 local function planted(ctx, plant, depth)
   if not (T.seeds[plant] and works(ctx, "e:", prototypes.entity[plant])) then return false end
   local taint
   for _, s in ipairs(T.seeds[plant]) do
     local ok, t = makeable(ctx, s, depth + 1)
-    if ok then return any_made(ctx, T.towers, nil, depth) end
+    if ok then
+      ok, t = any_made(ctx, T.towers, nil, depth, function(m) return accepts(m, s) end)
+      if ok then return true end
+    end
     taint = worse(taint, t)
   end
   return false, taint
@@ -389,6 +401,68 @@ function M.fuel_for(proto, surface, force, center, ctx)
   end
   cache[key] = {fuel = fuel, till = game.tick + FUEL_TICKS}
   return fuel or nil
+end
+
+-- What planting `plant` (a plant entity) would take here now, honestly (the world profile and status; nothing
+-- plants or replants yet: goals only harvest existing plants). `supplies` = {held = {item = true}, chest =
+-- {item = true}}: what the force's engineers carry and starter chests near home hold; `power`: whether a power
+-- machine is makeable (an electric tower). Nil when no seed grows it. Returns {plant, seed, products, grows,
+-- tiles (when it doesn't grow: its planting tiles), seed_from ("held", "starter chest", "harvested",
+-- "makeable" or nil), tower = {item, supplied, unlocked, makeable, burner, energy ("power", a fuel, or nil),
+-- fuel_from, usable} or nil (no tower takes the seed here)}.
+function M.planting(ctx, plant, supplies, power)
+  tables()
+  local proto = prototypes.entity[plant]
+  local seed = proto and (T.seeds[plant] or NONE)[1]
+  if not seed then return nil end
+  local held, chest = supplies and supplies.held or NONE, supplies and supplies.chest or NONE
+  local out = {plant = plant, seed = seed, products = {}}
+  local drops = {}
+  local props = proto.mineable_properties
+  for _, p in ipairs(props and props.minable and props.products or NONE) do
+    if p.type == "item" then drops[p.name] = true end
+  end
+  for _, name in ipairs(sorted_keys(drops)) do out.products[#out.products + 1] = name end
+  -- Grows here: the surface's conditions suit it and one of its planting tiles (if it names any) is near home.
+  local tiles = {}
+  local ok, spec = pcall(function() return proto.autoplace_specification end)
+  for _, r in ipairs(ok and spec and spec.tile_restriction or NONE) do
+    if r.first then tiles[#tiles + 1] = r.first end
+  end
+  out.grows = works(ctx, "e:", proto) and (#tiles == 0 or sources.tiles_present(ctx.surface, "plant-tiles:" .. plant, tiles, ctx.center))
+  if not out.grows and #tiles > 0 then out.tiles = tiles end
+  -- The seed: carried, in a starter chest, off the plant near home, or makeable some other way.
+  if held[seed] then out.seed_from = "held"
+  elseif chest[seed] then out.seed_from = "starter chest"
+  elseif drops[seed] and M.present(ctx, plant) then out.seed_from = "harvested"
+  elseif M.makeable(ctx, seed) then out.seed_from = "makeable" end
+  -- The tower: of those taking the seed and working here, the best by usable, supplied, unlocked, energy, name.
+  local best, best_score
+  for _, m in ipairs(T.towers) do
+    local e = prototypes.entity[m.entity]
+    if accepts(m, seed) and works(ctx, "e:", e) then
+      local t = {item = m.item, supplied = held[m.item] and "held" or chest[m.item] and "starter chest" or nil}
+      t.unlocked = obtainable(ctx, m.item)
+      t.makeable = t.unlocked and M.makeable(ctx, m.item) or false
+      local burner = M.burner(e)
+      if burner then
+        t.burner = true
+        t.energy = M.fuel_for(e, ctx.surface, ctx.force, ctx.center, ctx)
+        -- (Else fuel already at hand: Obsidiax's chest holds obsidian cubes.)
+        for _, f in ipairs(t.energy and NONE or T.fuels) do
+          if (held[f.name] or chest[f.name]) and M.burns(burner, f.name) then
+            t.energy, t.fuel_from = f.name, held[f.name] and "held" or "starter chest"
+            break
+          end
+        end
+      elseif power then t.energy = "power" end
+      t.usable = (t.supplied ~= nil or t.makeable) and t.energy ~= nil
+      local score = (t.usable and 8 or 0) + (t.supplied and 4 or 0) + (t.unlocked and 2 or 0) + (t.energy and 1 or 0)
+      if not best or score > best_score then best, best_score = t, score end
+    end
+  end
+  out.tower = best
+  return out
 end
 
 -- plan.context(force, surface)'s fuel check (plan can't require reach): one reach context per plan context.

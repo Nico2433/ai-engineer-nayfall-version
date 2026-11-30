@@ -86,6 +86,20 @@ const WOOD_PEAT_MAX = 100;
 const WOOD_FIRST_PACK = 25;
 const wood = { peat: 0, lastPeat: -1, firstPack: null as number | null };
 
+// A goal for a plant's product says it harvests existing plants (the executor waits for growing ones and never
+// plants or replants a farm), and never claims drills or a line.
+const HARVESTS = /harvests existing [\w-]+(, [\w-]+)* near home and waits for growing ones; nothing plants or replants them/;
+function plantGoal(g: Got, item: string, plant: string) {
+  const c = g.created;
+  const text = `${c.reason ?? ""} ${c.fed ?? ""} ${c.why_by_hand ?? ""}`;
+  if (!new RegExp(`NOT_MADE: ${item} is harvested from existing [^;]*${plant}[^;]* near home \\(nothing plants or replants them\\), so it can't be a goal yet`).test(c.reason ?? ""))
+    return `wanted NOT_MADE harvested from existing ${plant}, got ${c.status} ${c.reason}`;
+  if (!HARVESTS.test(c.fed ?? "") || !HARVESTS.test(c.why_by_hand ?? "")) return `wanted fed and why_by_hand to say it harvests existing plants: ${c.fed} | ${c.why_by_hand}`;
+  if (/its own drills|self-running|by the main bus/.test(text)) return `claims a line: ${text}`;
+  if (g.plantsLost > 0) return `${g.plantsLost} plants destroyed while still growing`;
+  return null;
+}
+
 const RUNS: Run[] = [
   { planet: "nauvis", item: "iron-plate", per_minute: 30, expect: complete, why: "COMPLETE" },
   { planet: "gleba", item: "iron-plate", per_minute: 10, expect: produces, why: "plates in chests (hand-fed from stromatolites)" },
@@ -123,8 +137,14 @@ const RUNS: Run[] = [
       return produces(g);
     } },
   // iron-plate when the profile finds it makeable, else stone-brick; its rock plants grow for 5 minutes first.
-  { planet: "obsidiax", item: "auto", per_minute: 10, why: "bricks in chests, no rock plant lost while growing",
-    expect: (g) => (g.plantsLost > 0 ? `${g.plantsLost} rock plants destroyed while still growing` : produces(g)) },
+  { planet: "obsidiax", item: "auto", per_minute: 10, why: "bricks in chests, no rock plant lost while growing, fed says it harvests existing rock plants",
+    expect: (g) => (g.plantsLost > 0 ? `${g.plantsLost} rock plants destroyed while still growing`
+      : !HARVESTS.test(g.created.fed ?? "") ? `wanted fed to say it harvests existing plants, got ${g.created.fed}` : produces(g)) },
+  // Plant products (step E): harvested from existing plants, never a self-running planting line.
+  { planet: "gleba", item: "yumako", per_minute: 10, why: "NOT_MADE, harvested from existing yumako-tree, no planting claimed",
+    expect: (g) => plantGoal(g, "yumako", "yumako-tree") },
+  { planet: "obsidiax", item: "iron-rock-bacteria", per_minute: 10, why: "NOT_MADE, harvested from existing iron-rock-tree, no planting claimed",
+    expect: (g) => plantGoal(g, "iron-rock-bacteria", "iron-rock-tree") },
   { planet: "fulgora", item: "stone-brick", per_minute: 10, why: "BLOCKED NEEDS_IMPORT of a fuel, ask_owner, vault hint",
     expect: (g) => {
       const c = g.created;
