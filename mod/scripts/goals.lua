@@ -807,6 +807,21 @@ end
 
 -- A building a player or robot mined: when it's a part of a goal's fluid line, recorded as removed by the owner
 -- (fluid_line.part_removed), so it isn't put back (control.lua's mined handler).
+-- Whether `entity` is a belt line's fuel chest (any goal's, any origin, not cancelled): nothing takes from it but
+-- the line (jobs' give and collecting, other goals' stock).
+function M.fuel_chest(entity)
+  if not (entity and entity.valid and (entity.type == "container" or entity.type == "logistic-container")) then return false end
+  local p = entity.position
+  for _, book in pairs(storage.goals or {}) do
+    for _, goal in ipairs(book.list) do
+      local L = goal.status ~= "CANCELLED" and goal.block and goal.block.belt
+      local at = L and L.fuel_chest
+      if at and goal.surface == entity.surface.name and math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return true end
+    end
+  end
+  return false
+end
+
 function M.part_removed(entity)
   if not (entity and entity.valid) then return end
   for _, book in pairs(storage.goals or {}) do
@@ -1264,6 +1279,17 @@ function M.add(rec, item, rate, origin, recipe)
       if machine_item then parts[#parts + 1] = machine_item end
     end
   end
+  -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
+  -- its drills feeding the furnaces, instead of a cell the engineer fills by hand. Chosen before the parts are
+  -- resolved, so a belt line's belt is planned (and researched) with them.
+  local line, no_line
+  if not kit.pole and #p.recipes == 1 then
+    local entry = p.recipes[1]
+    local furnace = entry.machine and prototypes.entity[entry.machine]
+    local fuel = furnace and M.burner_fuel(furnace, e.surface, e.force, home)
+    line, no_line = lines.plan(e.force, e.surface, home, entry, rate, fuel, kit.inserter)
+    if line and line.belt_item then parts[#parts + 1] = line.belt_item end
+  end
   p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied, parts = parts})
   -- Something only plants give (or a seed: what it grows): a farm, when a tower can plant it here now. Else the
   -- plan as it is, its NOT_MADE saying what farming it lacks.
@@ -1288,10 +1314,10 @@ function M.add(rec, item, rate, origin, recipe)
       p.trace[#p.trace + 1] = "can't farm it yet: " .. no_farm
     end
   end
-  -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
-  -- its drills feeding the furnaces, instead of a cell the engineer fills by hand.
-  local line, no_line
-  if not kit.pole and #p.recipes == 1 then line, no_line = lines.plan(e.force, e.surface, home, p.recipes[1], rate) end
+  -- (The line was planned on the first resolve's recipe: kept only while the parts didn't change it.)
+  if line and not (#p.recipes == 1 and p.recipes[1].recipe == line.recipe) then
+    line, no_line = nil, "planning the line's parts changed its recipe, so it's built as cells fed by hand"
+  end
   if line then p.recipes[1].count = line.units end
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
     root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = p.trace,
@@ -1313,7 +1339,7 @@ function M.add(rec, item, rate, origin, recipe)
   local tasks, more = tasks_for(goal, p)
   goal.tasks = tasks
   for _, t in ipairs(line and tasks or {}) do
-    if t.kind == "BUILD" then t.drills = line.units end
+    if t.kind == "BUILD" then t.drills = line.drills or line.units end
   end
   local blockers = p.blockers
   for _, b in ipairs(more) do blockers[#blockers + 1] = b end
@@ -1773,12 +1799,15 @@ function M.describe(goal, full)
   d.next = goal.status == "ACTIVE" and nxt or nil
   -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
   local b = goal.block
-  d.fed = goal.line and "by its own drills" or
+  local L = goal.line
+  d.fed = L and L.mode == "belt" and ("by its own drills on a belt (" .. L.drills .. " " .. L.drill .. "s, " .. L.furnaces .. " " .. L.furnace ..
+      "s, " .. L.belt .. (L.fuel_by and ("; fuel from " .. L.fuel_by) or "") .. ")") or
+    L and "by its own drills" or
     (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ")")) or
     (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
   d.why_by_hand = not goal.line and goal.no_line or nil
   -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
-  d.problem = goal.fluid and goal.fluid_problem or nil
+  d.problem = goal.fluid and goal.fluid_problem or goal.belt_problem or nil
   -- A farm: planted by its tower; its seeds either come back from the plant or run out.
   local F = goal.farm
   if F then

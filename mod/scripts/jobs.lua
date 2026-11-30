@@ -790,7 +790,8 @@ local function machines_with(e, item, radius)
   local found = {}
   for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius or SUPPLY_RADIUS, force = e.force,
       type = {"furnace", "assembling-machine", "container", "logistic-container"}}) do
-    if takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item) then found[#found + 1] = m end
+    -- (Never a belt line's fuel chest: it's the line's.)
+    if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not goals.fuel_chest(m) then found[#found + 1] = m end
   end
   table.sort(found, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
   return {table.unpack(found, 1, math.min(#found, 5))}

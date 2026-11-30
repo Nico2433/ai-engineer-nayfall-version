@@ -13,6 +13,7 @@ local power = require("scripts.power")
 local bus = require("scripts.bus")
 local frame = require("scripts.frame")
 local lines = require("scripts.lines")
+local belt_line = require("scripts.belt_line")
 local reach = require("scripts.reach")
 local site = require("scripts.site")
 local farm = require("scripts.farm")
@@ -583,14 +584,26 @@ end
 
 -- Places the goal's column (what's missing of it).
 -- A goal with a line (lines.lua): drills feeding furnaces by themselves, placed on the resource.
+-- A belt line (goal.line.mode "belt", belt_line.lua): drills onto one belt, furnaces taking ore and fuel off it,
+-- the fuel from a chest at the belt's head.
 local function build_line(rec, w, goal, h)
   local s, e = h.state(rec), rec.entity
+  local L = goal.line
+  local belt = L.mode == "belt"
   if not goal.block then
-    local b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h))
-    if not b then return nil, why, true end
+    local b, code, why
+    if belt then b, code, why = belt_line.place(rec, goal, s.home or e.position, keep_out(rec, s, h))
+    else b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h)) end
+    if not b then return nil, why, true, code end
     goal.block = b
-    h.tell(rec, "Building the " .. goal.item .. " line on the " .. goal.line.resource .. ": " .. goal.line.units ..
-      " drill" .. (goal.line.units > 1 and "s" or "") .. " feeding furnaces by themselves.")
+    if belt then
+      h.tell(rec, "Building the " .. goal.item .. " belt line on the " .. L.resource .. ": " .. L.drills .. " " .. L.drill .. "s onto a " ..
+        L.belt .. ", " .. L.furnaces .. " " .. L.furnace .. "s taking the ore" .. (L.fuel and (" and " .. L.fuel .. " off it, the " .. L.fuel ..
+        " from a chest at its head that I keep filled") or " off it") .. ".")
+    else
+      h.tell(rec, "Building the " .. goal.item .. " line on the " .. L.resource .. ": " .. L.units ..
+        " drill" .. (L.units > 1 and "s" or "") .. " feeding furnaces by themselves.")
+    end
   end
   -- Fuel for the burner inserters still to place, gathered with the parts: they're primed as they go up.
   local extra
@@ -598,14 +611,15 @@ local function build_line(rec, w, goal, h)
   local name = kit(b).inserter
   local ins = prototypes.entity[name]
   local f = ins and ins.burner_prototype and goals.fuel_item(e.surface, e.force)
+  local places = belt and belt_line.places(goal) or lines.places(b)
   if f and prototypes.item[f] then
     local missing = 0
-    for _, u in ipairs(b.direct.units) do
-      if not present(e.surface, name, u.inserter) then missing = missing + 1 end
+    for _, pl in ipairs(places) do
+      if pl[1] == name and not present(e.surface, name, pl[2].position) then missing = missing + 1 end
     end
     if missing > 0 then extra = {{f, missing * util.PRIME_FUEL}} end
   end
-  local action, waiting, steps = h.place_all(rec, w, lines.places(goal.block), extra, goal.item .. " line")
+  local action, waiting, steps = h.place_all(rec, w, places, extra, goal.item .. " line")
   if not steps then return action, waiting end
   if #steps == 0 then
     goal.block.placed = true
@@ -615,6 +629,41 @@ local function build_line(rec, w, goal, h)
   while #steps > MAX_STEPS do table.remove(steps) end
   return {kind = "steps", describe = "building the " .. goal.item .. " line", args = {steps = steps},
     info = {label = goal.item .. " line", partial = partial}}
+end
+
+-- A placed belt line's fuel chest, refilled by watermarks (ACTIVE or COMPLETE): once under BELT_FUEL_LOW it's
+-- filled to BELT_FUEL_HIGH (at most a stack) with the line's fuel, gathered like any other (`goal.fuel_refill`
+-- until it's there). It's never collected from or cleaned. An action, or nil and what it waits for; an empty
+-- chest is the goal's problem (`goal.belt_problem`) until fuel is in it again.
+local BELT_FUEL_LOW, BELT_FUEL_HIGH = 10, 50
+local function keep_belt(rec, w, goal, h)
+  local b, L = goal.block, goal.line
+  if not (b and b.placed and b.belt and L.fuel) then return nil end
+  local chest = belt_line.fuel_chest(rec, goal)
+  -- (Gone: the finished line's parts check puts it back; said meanwhile.)
+  if not chest then
+    goal.belt_problem = "NO_FUEL_CHEST: the fuel chest at the " .. goal.item .. " line's head is gone; it's put back with the line's missing parts"
+    return nil
+  end
+  local fuel = L.fuel
+  local have = chest.get_item_count(fuel)
+  local high = math.min(BELT_FUEL_HIGH, prototypes.item[fuel].stack_size)
+  if have >= high or (have >= BELT_FUEL_LOW and not goal.fuel_refill) then
+    goal.fuel_refill, goal.belt_problem = nil, nil
+    return nil
+  end
+  goal.fuel_refill = true
+  goal.belt_problem = have == 0 and ("NO_FUEL: the fuel chest at the " .. goal.item .. " line's head is empty; bringing " .. fuel) or nil
+  local e = rec.entity
+  local want = high - have
+  if e.get_item_count(fuel) < want then
+    local action, waiting, busy = h.get_items(rec, w, {{fuel, want}}, goal.item .. " line's fuel")
+    if busy then return action, waiting end
+  end
+  local held = e.get_item_count(fuel)
+  if held == 0 then return nil, "gathering " .. fuel .. " for the " .. goal.item .. " line's fuel chest" end
+  return {kind = "steps", describe = "filling the " .. goal.item .. " line's fuel chest",
+    args = {steps = {{action = "insert", item = fuel, count = math.min(want, held), x = chest.position.x, y = chest.position.y}}}}
 end
 
 -- A building of ours at p (diagnose's lookups: by force, never someone else's at that spot).
@@ -965,8 +1014,8 @@ end
 local function feed(rec, w, goal, h)
   local e = rec.entity
   local b = goal.block
-  -- A line's drills feed its furnaces, a fluid line's pump its machine: nothing to carry.
-  if not b or b.direct or b.fluid then return nil end
+  -- A line's drills feed its furnaces (by belt too), a fluid line's pump its machine: nothing to carry.
+  if not b or b.direct or b.fluid or b.belt then return nil end
   local machines, makes = {}, {}
   -- (Whether the goal's own product has come out of any of its machines yet: goal.item, or one of the
   -- mall's product recipes.)
@@ -1084,7 +1133,8 @@ local function feed(rec, w, goal, h)
         end
       end
     end
-    return owners[chest.unit_number]
+    -- (A belt line's fuel chest, whatever goal it's for: the line's only.)
+    return owners[chest.unit_number] or goals.fuel_chest(chest)
   end
   -- Take what other cells made first.
   local takes, available, gather, stopped = {}, {}, {}, {}
@@ -1476,8 +1526,8 @@ function M.move_to_bus(rec, w, h, keep_busy)
     local fix = "move:" .. goal.id
     -- (Moved once at most: one the bus has no room for is built off it again, and stays there.)
     s.moved = s.moved or {}
-    -- (Not a fluid line: it stands by its shore.)
-    if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not goal.fluid and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
+    -- (Not a fluid line: it stands by its shore; nor a belt line, which feeds itself on its resource.)
+    if goal.status == "COMPLETE" and goal.block and not goal.block.bus and not goal.fluid and not goal.block.belt and not s.moved[goal.id] and (s.fails[fix] or 0) < 3 then
       local entities = {}
       for _, pl in ipairs(block_places(goal.block, cell_tasks(goal))) do
         if pl[1] ~= POLE then
@@ -1580,6 +1630,17 @@ function M.decide(rec, w, goal, h)
     local keep, why = keep_fluid(rec, w, goal, h)
     if keep then
       keep.info = keep.info or {label = goal.item .. " fluid line"}
+      keep.info.goal_id, keep.info.origin = goal.id, goal.origin
+      return keep
+    end
+    building_why = building_why or why
+  end
+  -- A belt line's fuel chest is kept filled.
+  if goal.line and goal.line.mode == "belt" then
+    local keep, why = keep_belt(rec, w, goal, h)
+    if keep then
+      -- (Feeding: its end isn't "Built the … line.")
+      keep.info = {label = "feeding"}
       keep.info.goal_id, keep.info.origin = goal.id, goal.origin
       return keep
     end

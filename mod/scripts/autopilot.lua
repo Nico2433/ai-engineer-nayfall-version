@@ -177,6 +177,10 @@ local function survey(rec)
       elseif entity.type == "container" then w.plate_chests[#w.plate_chests + 1] = entity
       elseif entity.type == "electric-pole" then w.poles[#w.poles + 1] = entity
       elseif entity.type == "inserter" then w.inserters[#w.inserters + 1] = entity end
+    elseif entity.type == "mining-drill" and entity.get_fuel_inventory()
+        and entity.surface.find_entities_filtered{position = entity.drop_position, radius = 0.3, type = "transport-belt"}[1] then
+      -- A burner drill onto a belt (a goal's belt line, belt_line.lua): only refueled, while it has ore.
+      if ore_under(entity) then w.burners[#w.burners + 1] = entity end
     elseif entity.type == "mining-drill" and entity.name ~= DRILL then
       -- Electric drills feed a belt (the coal line) or a furnace (a pair that replaced a burner one, which
       -- counts toward the pairs the same way).
@@ -346,6 +350,17 @@ local function survey(rec)
   end
   -- An inserter keeps only a few coal in a boiler, always under BOILER_LOW, so a boiler on the belt was
   -- topped up by hand over and over. It's refueled by hand only once it's empty (the belt ran dry).
+  -- A goal's belt line (belt_line.lua) is the same: its furnaces get fuel off the belt by burner inserters, and
+  -- burner inserters taking from or onto a belt fuel themselves from what they carry.
+  for _, inserter in ipairs(w.inserters) do
+    if inserter.get_fuel_inventory() then
+      local from, drop = inserter.pickup_target, inserter.drop_target
+      if (from and from.type == "transport-belt") or (drop and drop.type == "transport-belt") then
+        belt_fed[inserter.unit_number] = true
+        if from and from.type == "transport-belt" and drop and drop.type == "furnace" and drop.unit_number then belt_fed[drop.unit_number] = true end
+      end
+    end
+  end
   if next(belt_fed) then
     local kept = {}
     for _, b in ipairs(w.burners) do
@@ -613,8 +628,11 @@ end
 
 -- A spot for `goal`'s drill (whole-number coordinates): next to the first one like it, else on the patch
 -- nearest home. Returns nil and why when there's none.
+-- A spot whose drill and furnace below it would be in a goal's area (goals.areas: a belt line laid out there would
+-- find its spot taken) is passed over.
 local function find_spot(rec, w, goal)
   local s, e = state(rec), rec.entity
+  local avoid = goals.areas(rec.owner)
   local first = w.first[key(goal)] or w.first["loop:" .. goal.ore]
   local anchor = first and first.position
   if not anchor then
@@ -627,7 +645,12 @@ local function find_spot(rec, w, goal)
   local ax, ay = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
   for _, o in ipairs(offsets()) do
     local p = {x = ax + o[1], y = ay + o[2]}
-    if not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and fits(e.surface, e.force, goal, p)
+    local clear = true
+    for _, a in ipairs(avoid) do
+      -- (The 4x4 from the drill's corner: a pair's furnace below it, a loop's or ring's drills beside it.)
+      if p.x - 1 < a.right_bottom.x and a.left_top.x < p.x + 3 and p.y - 1 < a.right_bottom.y and a.left_top.y < p.y + 3 then clear = false; break end
+    end
+    if clear and not s.skip[p.x .. "," .. p.y] and not util.base_near(bases, p) and fits(e.surface, e.force, goal, p)
       and owner_clear(e.surface, e.force, p) then
       return p
     end
@@ -704,6 +727,16 @@ local function bootstrap(rec, w, plate, wanted, recipe)
     local action, why = M.obtain(rec, w, fuel_item, 15)
     return action, why or ("needs " .. fuel_item .. " to smelt " .. plate)
   end
+  -- A hand-fed furnace of an earlier batch, done and emptied, gets the next one (no drill feeds it).
+  for _, f in ipairs(w.orphans) do
+    if f.valid and f.get_output_inventory().is_empty() and f.get_inventory(defines.inventory.crafter_input).is_empty() and not f.is_crafting() then
+      local x, y = f.position.x, f.position.y
+      return {kind = "steps", describe = "smelting hand-mined " .. goal.ore, args = {steps = {
+        {action = "insert", item = fuel_item, count = 5, x = x, y = y},
+        {action = "insert", item = goal.ore, count = math.min(math.max(wanted, 10), 50), x = x, y = y},
+      }}}
+    end
+  end
   local p, why = find_spot(rec, w, goal)
   if not p then return nil, why end
   local x, y = p.x, p.y + 2
@@ -765,8 +798,14 @@ local function acquire(rec, w, raw)
         local n = furnace.get_output_inventory().get_item_count(plate)
         if n > 0 then todo[#todo + 1] = take(furnace); ready = ready + n end
       end
-      -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time.)
-      if ready >= wanted or (recipe and ready > 0) then return route(rec, todo, "collecting " .. plate) end
+      -- (Fed by hand: whatever is done is taken at once, since maintenance only collects 40 at a time. So is
+      -- what a hand-fed furnace with no drill made once nothing smelts these plates any more: a furnace holding
+      -- only plates counts as producing, and the engineer waited for it for good.)
+      local idle = not recipe and ready > 0 and (w.count["pair:" .. ORE_OF[plate]] or 0) == 0 and #w.line_furnaces == 0
+      for _, furnace in ipairs(idle and w.furnaces or {}) do
+        if furnace.get_item_count(ORE_OF[plate]) > 0 or furnace.is_crafting() then idle = false end
+      end
+      if ready >= wanted or ((recipe or idle) and ready > 0) then return route(rec, todo, "collecting " .. plate) end
       if recipe then
         -- More goes in once what the furnaces hold won't make enough, if there's more to be had.
         local short = wanted - M.smelting(w, plate, recipe)
