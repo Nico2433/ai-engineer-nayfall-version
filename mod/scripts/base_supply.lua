@@ -29,7 +29,7 @@ M.RADIUS = 64
 M.TTL = 60
 M.CELL = 8
 M.CELLS_PER_TICK = 8
-M.UNITS_PER_TICK = 16
+M.UNITS_PER_TICK = 12
 M.MAX_REACH = 6 -- inserters reaching further than this (tiles) make chests fail closed
 -- Left in each source: a few in a chest, one in a result slot or on a belt tile.
 M.FLOOR = {chest = 5, machine = 1, belt = 1}
