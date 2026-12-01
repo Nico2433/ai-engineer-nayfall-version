@@ -217,22 +217,31 @@ test("after a reconnect the new runner and agent carry on with the switched mode
   }
 });
 
-test("cheats: the mod is told before the next tool call, and the agent's offer follows the model", async () => {
+test("cheats: no work starts in the switching tick; the next poll tells the mod before any tool call", async () => {
   const t = setup(LOCAL);
   try {
     t.game.cheatsAllowed = true;
     await t.runner.tick();
     expect(t.agent.cheats).toBe(true);
     expect(t.game.cheatsSent.at(-1)).toBe(true);
+    const sentAtCall: boolean[] = [];
+    t.game.handlers.observe = async () => {
+      sentAtCall.push(t.game.cheatsSent.at(-1)!);
+      return { ok: true, result: {} };
+    };
+    t.apis.sonnet.responses.push(end("Hi."));
     t.runner.requestProfile("sonnet");
+    t.game.push("message", { text: "hi" });
     await t.runner.tick();
+    expect(t.runner.busy).toBe(false); // switched, nothing started
     expect(t.agent.cheats).toBe(false);
-    // An extra poll right after the switch said cheats are off.
-    expect(t.game.cheatsSent.at(-1)).toBe(false);
-    const polls = t.game.cheatsSent.length;
+    await t.runner.tick();
+    await t.runner.idle();
+    expect(sentAtCall).toEqual([false]); // the turn's observe came after a poll offering no cheats
+    expect(t.apis.sonnet.requests).toHaveLength(1);
     t.runner.requestProfile("local");
     await t.runner.tick();
-    expect(t.game.cheatsSent.length).toBe(polls + 2);
+    await t.runner.tick();
     expect(t.game.cheatsSent.at(-1)).toBe(true);
     expect(t.agent.cheats).toBe(true);
   } finally {

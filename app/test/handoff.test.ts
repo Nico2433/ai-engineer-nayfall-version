@@ -13,11 +13,12 @@ const OPENAI = { ...CLAUDE, provider: "openai" as const, openai: { url: "http://
 /** The fingerprint the test agents have: their saved thinking stays (a mismatch would drop it on load). */
 const FP = promptFingerprint(undefined, CATALOG, "");
 const hooks: AgentHooks = { say: () => {}, tool: async () => ({ ok: true, result: { ok: true } }), takeMessages: () => [] };
-const run = (agent: Agent, input: string) => agent.run(input, hooks, new AbortController().signal);
+/** A turn whose whole input is one player's message, passed as the runner does (trusted for the summary). */
+const run = (agent: Agent, input: string) => agent.run(input, hooks, new AbortController().signal, [input]);
 
 /** A Claude conversation: an owner request, signed thinking, a tool pair, a guest's request, a finished job. */
 const claudeHistory = () => [
-  { role: "user", content: [{ type: "text", text: '[What you see now]\n{"secret_payload":1}\n\n[Your owner says] make 10 gears' }] },
+  { role: "user", content: [{ type: "text", text: '[What you see now]\n{"secret_payload":1}\n\n[Current request: act on this]\n[Your owner says] make 10 gears' }] },
   { role: "assistant", content: [{ type: "thinking", thinking: "PRIVATE REASONING", signature: "sig" }, text("Making gears."), call("toolu_1", "craft", { item: "iron-gear-wheel", count: 10 })] },
   { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: '{"queued":10,"raw":"PAYLOAD"}' }, text("[New message] [Player Bob says] come here please")] },
   { role: "assistant", content: [text("Bob, on my way after the gears.")] },
@@ -122,8 +123,8 @@ test("legacy files: a bare array and an untagged file count as the backend in us
   try {
     expect(untagged.agent.switchBackend(new FakeAPI([]).asAPI(), CLAUDE)).toBe("reused");
     expect(untagged.agent.history.length).toBe(4);
-    // Its next words come from Claude: the tag follows (written on the next assistant message).
-    expect(untagged.file().format).toBe("plain");
+    // Still unknown until Claude writes the next reply (then tagged claude).
+    expect(untagged.file().format).toBeUndefined();
   } finally {
     untagged.cleanup();
   }

@@ -204,8 +204,13 @@ async function session(rcon: Rcon) {
       await Bun.sleep(500);
     }
   } finally {
+    // The connection dropped: the old runner's turn is aborted and drained (a late reply must not land in the history
+    // or spend the next session loads) and a clear it already took is applied, before the session is opened again.
+    rcon.close();
+    await current.shutdown();
+    // A newer request typed meanwhile wins over the one the old runner held.
+    queuedModel = current.pendingModel ?? queuedModel;
     runner = null;
-    queuedModel = current.pendingModel;
   }
 }
 

@@ -413,7 +413,8 @@ export const promptFingerprint = (humor: Humor | undefined, catalog: Catalog, wo
 
 /**
  * Which kind of backend wrote a history: Claude (thinking signatures, compaction and other extensions) or a plain
- * one (local, OpenAI-compatible: thinking without signatures, ids of their own).
+ * one (local, OpenAI-compatible: thinking without signatures, ids of their own). Unknown (undefined) for files from
+ * before the tag.
  */
 export type HistoryFormat = "claude" | "plain";
 
@@ -421,59 +422,166 @@ export type HistoryFormat = "claude" | "plain";
 export type HandoffEntry = { kind: "request" | "reply" | "done"; text: string };
 
 /**
- * The saved conversation file. Older versions saved the bare messages array, then no `format` (read as the backend
- * in use). `handoff`: what came before the last switch to a backend that couldn't take the history.
+ * A player's message as the runner labelled it ("[Your owner says] …", "[Player Bob says] …"), and the index of the
+ * history message that carries it: the only place a summary takes requests from (never text quoted in observations,
+ * events or tool results).
  */
-type SavedConversation = { format?: HistoryFormat; fingerprint: string; messages: MessageParam[]; handoff?: HandoffEntry[] };
+export type Spoken = { at: number; text: string };
+
+/**
+ * The saved conversation file. Older versions saved the bare messages array, then no `format` (unknown: checked block
+ * by block). `handoff`: what came before the last switch to a backend that couldn't take the history. `spoken`: the
+ * players' messages from `spokenFrom` on (older files' messages before it are read at the app's own block boundaries).
+ */
+type SavedConversation = {
+  format?: HistoryFormat;
+  fingerprint: string;
+  messages: MessageParam[];
+  handoff?: HandoffEntry[];
+  spoken?: Spoken[];
+  spokenFrom?: number;
+};
 
 export const formatOf = (config: Pick<Config, "provider">): HistoryFormat =>
   config.provider === "local" || config.provider === "openai" ? "plain" : "claude";
 
-/** Blocks every backend takes as they are. */
-const PORTABLE = new Set(["text", "tool_use", "tool_result"]);
+/**
+ * Tool calls and results pair exactly: every call id is unique and answered once, in the very next message, which
+ * answers nothing else; no result without its call.
+ */
+function pairsExact(messages: readonly MessageParam[]): boolean {
+  const ids = new Set<string>();
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]!;
+    const blocks = blocksOf(message);
+    const calls = blocks.filter((b): b is ToolUse => b.type === "tool_use");
+    const results = blocks.filter((b): b is ToolResultBlock => b.type === "tool_result");
+    if (message.role === "user" && calls.length) return false;
+    if (message.role === "assistant" && results.length) return false;
+    for (const call of calls) {
+      if (typeof call.id !== "string" || ids.has(call.id)) return false;
+      ids.add(call.id);
+    }
+    if (calls.length && messages[i + 1]?.role !== "user") return false;
+    if (message.role === "user") {
+      const previous = messages[i - 1];
+      const expected = previous?.role === "assistant" ? blocksOf(previous).flatMap((b) => (b.type === "tool_use" ? [b.id] : [])) : [];
+      const answered = results.map((r) => r.tool_use_id);
+      if (new Set(answered).size !== answered.length || answered.length !== expected.length) return false;
+      if (!expected.every((id) => answered.includes(id))) return false;
+    }
+  }
+  return true;
+}
 
-/** Every tool call is answered in the next message (Agent.repair makes it so at a turn boundary). */
-function pairsComplete(messages: readonly MessageParam[]): boolean {
-  return messages.every((m, i) => {
-    const calls = blocksOf(m).filter((b) => b.type === "tool_use") as ToolUse[];
-    if (!calls.length) return true;
-    const next = messages[i + 1];
-    const answered = new Set(next ? blocksOf(next).flatMap((b) => (b.type === "tool_result" ? [b.tool_use_id] : [])) : []);
-    return calls.every((c) => answered.has(c.id));
-  });
+/** Claude's tool ids. */
+const CLAUDE_ID = /^[a-zA-Z0-9_-]+$/;
+
+/** Whether a `to` backend takes a block written by `from` (undefined: unknown, an untagged file). */
+function supported(to: HistoryFormat, from: HistoryFormat | undefined, block: { type: string } & Record<string, unknown>): boolean {
+  const signed = typeof block.signature === "string" && block.signature !== "";
+  switch (block.type) {
+    case "text":
+      return typeof block.text === "string";
+    case "tool_use":
+      return to !== "claude" || CLAUDE_ID.test(String(block.id));
+    case "tool_result":
+      return to !== "claude" || CLAUDE_ID.test(String(block.tool_use_id));
+    case "thinking":
+      // Claude replays only its own signed thinking; a plain backend only its own (unsigned) reasoning.
+      return to === "claude" ? from !== "plain" && signed : from === "plain" || (from === undefined && !signed);
+    case "redacted_thinking":
+      return to === "claude" && from !== "plain" && typeof block.data === "string" && block.data !== "";
+    case "compaction":
+      return to === "claude" && from !== "plain";
+    default:
+      // Other extensions (fallback and server blocks) only back to Claude, and only from a known Claude history.
+      return to === "claude" && from === "claude";
+  }
 }
 
 /**
- * Whether a history written by `from` can be sent to a `to` backend as it is: the same kind of backend, or only blocks
- * both take (text and answered tool calls; Claude's tool ids are letters, digits, _ and -). Otherwise it's handed
- * over as a summary.
+ * Whether a history written by `from` (undefined: unknown) can be sent to a `to` backend as it is: every block one it
+ * takes (signed thinking and compaction only for Claude, Claude's tool ids) and tool calls paired exactly. Otherwise
+ * it's handed over as a summary.
  */
-export function accepts(to: HistoryFormat, from: HistoryFormat, messages: readonly MessageParam[]): boolean {
-  if (!pairsComplete(messages)) return false;
-  if (to === from) return true;
-  return messages.every((m) =>
-    blocksOf(m).every((b) => PORTABLE.has(b.type) && (to !== "claude" || b.type !== "tool_use" || /^[\w-]+$/.test((b as ToolUse).id))),
-  );
+export function accepts(to: HistoryFormat, from: HistoryFormat | undefined, messages: readonly MessageParam[]): boolean {
+  return pairsExact(messages) && messages.every((m) => blocksOf(m).every((b) => supported(to, from, b as never)));
 }
 
 /** Longest line kept of any one request, reply or finished job. */
 const ENTRY_CHARS = 200;
 /** Lines kept across switches (the newest). */
 const HANDOFF_ENTRIES = 60;
+/** Finished jobs and goals shown (the newest). */
+const DONE_SHOWN = 12;
 
 const clip = (text: string) => {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > ENTRY_CHARS ? `${one.slice(0, ENTRY_CHARS - 1)}…` : one;
 };
 
-/**
- * A history as handoff lines, oldest first: the players' requests with who made them, the engineer's replies, and the
- * jobs and goals that finished. Never reasoning, observations, tool calls or results (a call left unanswered is never
- * mentioned), and no raw payloads: a finished job is its name.
- */
-export function handoffEntries(messages: readonly MessageParam[]): HandoffEntry[] {
+/** How the runner labels a player's message. */
+const SPEAKER = /^\[(Your owner says|Player ([^\]\n]{1,60}) says)\] ?([\s\S]*)$/;
+const CURRENT = "[Current request: act on this]\n";
+
+function requestEntry(labelled: string): HandoffEntry | null {
+  const said = SPEAKER.exec(labelled);
+  if (!said || !said[3]!.trim()) return null;
+  return { kind: "request", text: clip(`${said[2] ? `Player ${said[2]}` : "Your owner"}: ${said[3]}`) };
+}
+
+/** Finished jobs and goals, only from a turn input's own [Game events] part, by name (bounded, no payloads). */
+function doneEntries(text: string): HandoffEntry[] {
   const out: HandoffEntry[] = [];
-  for (const message of messages) {
+  for (const part of text.split("\n\n")) {
+    if (!part.startsWith("[Game events]\n")) continue;
+    for (const line of part.split("\n").slice(1)) {
+      const job = /^job_done: ([\w-]{1,40})(?: ->|$)/.exec(line);
+      if (job) out.push({ kind: "done", text: `job_done: ${job[1]}` });
+      const goal = /^goal_done: ([\w-]{1,40}) \(([\w.-]{1,80})\):/.exec(line);
+      if (goal) out.push({ kind: "done", text: `goal_done: ${goal[1]} (${goal[2]})` });
+    }
+  }
+  return out;
+}
+
+/**
+ * Requests in a history saved before `spoken` was kept, read only at the boundaries the app itself writes: a mid-turn
+ * "[New message…] " block, and a turn input's message parts (the last ones, after its other parts, the last of them
+ * marked as the current request; or the whole input when it's only messages).
+ */
+function legacyRequests(text: string): HandoffEntry[] {
+  const mid = /^\[New message(?:: the current request)?\] (\[[\s\S]*)$/.exec(text);
+  if (mid) return [requestEntry(mid[1]!)].filter((e): e is HandoffEntry => e !== null);
+  const parts = text.split("\n\n");
+  let start: number;
+  const marked = parts.findLastIndex((p) => p.startsWith(CURRENT));
+  if (marked >= 0) {
+    start = marked;
+    while (start > 0 && SPEAKER.test(parts[start - 1]!)) start--;
+  } else if (SPEAKER.test(parts[0]!)) start = 0;
+  else return [];
+  // A message's own blank lines: a part not starting with a label belongs to the one before.
+  const messages: string[] = [];
+  for (const part of parts.slice(start)) {
+    const p = part.startsWith(CURRENT) ? part.slice(CURRENT.length) : part;
+    if (SPEAKER.test(p) || !messages.length) messages.push(p);
+    else messages[messages.length - 1] += `\n\n${p}`;
+  }
+  return messages.map(requestEntry).filter((e): e is HandoffEntry => e !== null);
+}
+
+/**
+ * A history as handoff lines, oldest first: the players' requests with who made them (`spoken`, from `spokenFrom` on;
+ * before it, or without `spoken`, the app's own message boundaries), the engineer's replies, and the jobs and goals that finished. Never
+ * reasoning, observations, tool calls or results (a call left unanswered is never mentioned), and no raw payloads: a
+ * finished job is its name.
+ */
+export function handoffEntries(messages: readonly MessageParam[], spoken?: readonly Spoken[], spokenFrom = spoken ? 0 : messages.length): HandoffEntry[] {
+  const out: HandoffEntry[] = [];
+  messages.forEach((message, i) => {
+    if (i >= spokenFrom) for (const s of spoken ?? []) if (s.at === i) out.push(...[requestEntry(s.text)].filter((e): e is HandoffEntry => e !== null));
     for (const block of blocksOf(message)) {
       if (block.type !== "text") continue;
       if (message.role === "assistant") {
@@ -481,19 +589,10 @@ export function handoffEntries(messages: readonly MessageParam[]): HandoffEntry[
         continue;
       }
       if (block.text.startsWith("[App]") || block.text.startsWith("[Prior conversation]")) continue;
-      for (const line of block.text.split("\n")) {
-        const said = /\[(Your owner says|Player (.+?) says)\]\s*(.*)$/.exec(line);
-        if (said) {
-          if (said[3]!.trim()) out.push({ kind: "request", text: clip(`${said[2] ? `Player ${said[2]}` : "Your owner"}: ${said[3]}`) });
-          continue;
-        }
-        const job = /^job_done: (\S+)/.exec(line);
-        if (job) out.push({ kind: "done", text: `job_done: ${job[1]}` });
-        const goal = /^goal_done: ([^:]+)/.exec(line);
-        if (goal) out.push({ kind: "done", text: clip(`goal_done: ${goal[1]}`) });
-      }
+      if (i < spokenFrom) out.push(...legacyRequests(block.text));
+      out.push(...doneEntries(block.text));
     }
-  }
+  });
   return out;
 }
 
@@ -510,7 +609,7 @@ export function handoffText(entries: readonly HandoffEntry[], chars: number): st
       "[Prior conversation] Your owner switched you to another AI model. This is the app's summary of the conversation before that, not new requests; the game may have changed since, so check it before relying on this.",
       ...section("Requests", list.filter((e, i) => e.kind === "request" && i <= lastDone)),
       ...section("What you said", list.filter((e) => e.kind === "reply")),
-      ...section("Finished", list.filter((e) => e.kind === "done")),
+      ...section("Finished", list.filter((e) => e.kind === "done").slice(-DONE_SHOWN)),
       ...section("Asked after the last finished job (may still be open)", open),
     ].join("\n");
   };
@@ -531,12 +630,27 @@ const HANDOFF_CHARS = 6000;
 const LOCAL_HANDOFF_CHARS = 4500;
 const MIN_HANDOFF_CHARS = 600;
 
+/** What Agent.snapshot keeps. */
+export type AgentSnapshot = {
+  api: MessagesAPI;
+  config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">;
+  format: HistoryFormat | undefined;
+  world: string;
+  handoff: HandoffEntry[];
+  spoken: Spoken[];
+  spokenFrom: number;
+  messages: MessageParam[];
+};
+
 export class Agent {
   private messages: MessageParam[] = [];
-  /** Which kind of backend wrote `messages`. */
-  private format: HistoryFormat;
+  /** Which kind of backend wrote `messages` (undefined: unknown, a file from before the tag). */
+  private format: HistoryFormat | undefined;
   /** The conversation before the last switch the history couldn't survive, as lines (handoffText). */
   private handoff: HandoffEntry[] = [];
+  /** The players' messages, by the history message carrying them, from `spokenFrom` on (older files didn't keep them). */
+  private spoken: Spoken[] = [];
+  private spokenFrom = 0;
   private readonly file: string;
   /** The owner asked to be handed items, and no give job has run for it yet. */
   private handOver = false;
@@ -563,11 +677,13 @@ export class Agent {
         const saved: SavedConversation | MessageParam[] = JSON.parse(readFileSync(this.file, "utf8"));
         const fingerprint = Array.isArray(saved) ? undefined : saved.fingerprint;
         this.messages = Array.isArray(saved) ? saved : saved.messages;
-        // Files from before the tag were written by the backend in use.
-        if (!Array.isArray(saved)) {
-          if (saved.format === "claude" || saved.format === "plain") this.format = saved.format;
-          if (Array.isArray(saved.handoff)) this.handoff = saved.handoff;
-        }
+        // Files from before the tag: unknown, so every block is checked against the backend in use.
+        this.format = !Array.isArray(saved) && (saved.format === "claude" || saved.format === "plain") ? saved.format : undefined;
+        if (!Array.isArray(saved) && Array.isArray(saved.handoff)) this.handoff = saved.handoff;
+        if (!Array.isArray(saved) && Array.isArray(saved.spoken)) {
+          this.spoken = saved.spoken.filter((x) => Number.isInteger(x?.at) && typeof x.text === "string");
+          this.spokenFrom = Number.isInteger(saved.spokenFrom) ? saved.spokenFrom! : 0;
+        } else this.spokenFrom = this.messages.length;
         if (fingerprint !== promptFingerprint(config.humor, catalog, this.world) && this.messages.length > 0) {
           this.forgetThinking();
           this.save();
@@ -650,6 +766,8 @@ export class Agent {
   reset() {
     this.messages = [];
     this.handoff = [];
+    this.spoken = [];
+    this.spokenFrom = 0;
     this.handOver = false;
     this.format = formatOf(this.config);
     this.save();
@@ -661,39 +779,72 @@ export class Agent {
    * to the new backend's context. One conversation per session, whichever model speaks.
    */
   switchBackend(api: MessagesAPI, config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">): "reused" | "summarized" {
-    // A call left unanswered gets its result first (appended, as on load).
+    // A call left unanswered gets its result first (appended, as on load; valid for either backend).
     this.repair();
-    const to = formatOf(config);
-    let outcome: "reused" | "summarized" = "reused";
-    if (this.messages.length && !accepts(to, this.format, this.messages)) {
-      this.handOff(to);
-      outcome = "summarized";
+    const before = this.snapshot();
+    try {
+      const to = formatOf(config);
+      let outcome: "reused" | "summarized" = "reused";
+      if (this.messages.length && !accepts(to, this.format, this.messages)) {
+        this.handOff(to);
+        outcome = "summarized";
+      }
+      if (!this.messages.length) this.format = to;
+      this.api = api;
+      this.config = config;
+      const notes = this.fitNotes(this.facts);
+      if (notes !== this.world) {
+        this.world = notes;
+        if (this.messages.length) this.forgetThinking();
+      }
+      this.save();
+      return outcome;
+    } catch (error) {
+      // The history couldn't be written: everything stays as it was, on the old backend.
+      this.restore(before, false);
+      throw error;
     }
-    if (!this.messages.length) this.format = to;
-    this.api = api;
-    this.config = config;
-    const notes = this.fitNotes(this.facts);
-    if (notes !== this.world) {
-      this.world = notes;
-      if (this.messages.length) this.forgetThinking();
-    }
-    this.save();
-    return outcome;
+  }
+
+  /** Everything a switch changes, to undo it (Agent.restore). */
+  snapshot(): AgentSnapshot {
+    return {
+      api: this.api,
+      config: this.config,
+      format: this.format,
+      world: this.world,
+      handoff: [...this.handoff],
+      spoken: [...this.spoken],
+      spokenFrom: this.spokenFrom,
+      // forgetThinking replaces a message's content array, never edits one: a shallow copy of each keeps it.
+      messages: this.messages.map((m) => ({ ...m })),
+    };
+  }
+
+  /**
+   * Undoes a switch (the runner, when saving the new active profile failed): the old backend and history, written back
+   * when `write` (the history file had already been switched).
+   */
+  restore(state: AgentSnapshot, write = true) {
+    Object.assign(this, { ...state, handoff: [...state.handoff], spoken: [...state.spoken], messages: state.messages.map((m) => ({ ...m })) });
+    if (write) this.save();
   }
 
   /** Replaces the history with handoff lines for a backend that can't take it. */
   private handOff(to: HistoryFormat) {
-    this.handoff = [...this.handoff, ...handoffEntries(this.messages)].slice(-HANDOFF_ENTRIES);
+    this.handoff = [...this.handoff, ...handoffEntries(this.messages, this.spoken, this.spokenFrom)].slice(-HANDOFF_ENTRIES);
     // The full history stays readable next to the conversation (the last one handed over).
     writeFileSync(this.file.replace(/\.json$/, ".prev.json"), JSON.stringify(this.messages));
     this.messages = [];
+    this.spoken = [];
+    this.spokenFrom = 0;
     this.format = to;
     this.save();
   }
 
-  /** Loads a local model and caches its prompt and tools (warmUp); null for Claude. */
+  /** Loads a model on this computer's server and caches its prompt and tools (warmUp); null for Claude and OpenAI-compatible APIs. */
   warmUp(): Promise<void> | null {
-    const local = this.local;
+    const local = this.config.provider === "local" ? this.config.local : undefined;
     return local ? warmUp(this.api, local, this.config.humor, this.catalog, this.world, this.cheats) : null;
   }
 
@@ -715,9 +866,10 @@ export class Agent {
     return [{ role: "user", content: [block] }, ...messages];
   }
 
-  /** Run one turn: the input, then as many tool rounds as Claude needs. */
-  async run(input: string, hooks: AgentHooks, signal: AbortSignal): Promise<void> {
+  /** Run one turn: the input, then as many tool rounds as Claude needs. `labelled`: the players' messages in `input`, as labelled. */
+  async run(input: string, hooks: AgentHooks, signal: AbortSignal, labelled: readonly string[] = []): Promise<void> {
     const turnStart = this.messages.length;
+    for (const text of labelled) this.spoken.push({ at: turnStart, text });
     this.append({ role: "user", content: [{ type: "text", text: input }] });
     let jsonRetries = 0;
     let nudged = false;
@@ -876,6 +1028,7 @@ export class Agent {
         results.push(result);
       }
       const news = hooks.takeMessages();
+      for (const text of news) this.spoken.push({ at: this.messages.length, text });
       // Owner first in priority: their latest is the current request, other players' come before it.
       const ordered = byPriority(news);
       ordered.forEach((text, i) =>
@@ -1022,6 +1175,8 @@ export class Agent {
       fingerprint: promptFingerprint(this.config.humor, this.catalog, this.world),
       messages: this.messages,
       ...(this.handoff.length ? { handoff: this.handoff } : {}),
+      spoken: this.spoken,
+      ...(this.spokenFrom ? { spokenFrom: this.spokenFrom } : {}),
     };
     writeFileSync(this.file + ".tmp", JSON.stringify(saved));
     renameSync(this.file + ".tmp", this.file);

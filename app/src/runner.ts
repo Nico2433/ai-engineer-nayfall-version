@@ -185,8 +185,8 @@ export class Runner {
   private resetPending = false;
   /** A model the owner asked for, switched to once the current turn has ended (the latest request wins). */
   private pendingProfile: string | null = null;
-  /** The cheats setting the mod was last told in a poll. */
-  private cheatsSent: boolean | undefined;
+  /** Shut down (the connection dropped): no more ticks. */
+  private closed = false;
   private autoTurns = 0;
   private turn: Promise<void> | null = null;
   private abort: AbortController | null = null;
@@ -243,11 +243,30 @@ export class Runner {
     while (this.turn) await this.turn;
   }
 
+  /**
+   * Stops this runner for good (the connection dropped, before main.ts opens the next session): aborts the running
+   * turn and waits for it and its finalizer, so nothing it still writes (history, spend) lands after the next agent has
+   * loaded; then applies a clear the mod already reported, which would otherwise be lost with this runner. A pending
+   * model switch stays in `pendingModel` for the next runner.
+   */
+  async shutdown() {
+    this.closed = true;
+    this.abort?.abort();
+    await this.idle();
+    if (this.resetPending) {
+      this.resetPending = false;
+      this.agent.reset();
+      this.log("chat cleared: new conversation");
+      this.worldTold = undefined;
+    }
+    this.saveState();
+  }
+
   async tick(): Promise<void> {
+    if (this.closed) return;
     const saved = this.started ? null : this.store?.load();
     if (saved) this.after = saved.after;
     const local = this.agent.local;
-    this.cheatsSent = local?.cheats === true;
     const poll = await this.game.poll(this.after, {
       cheats: local?.cheats,
       thinking: this.turn !== null,
@@ -351,8 +370,14 @@ export class Runner {
       if (this.name) this.nameNotice = true;
       this.worldTold = undefined;
     }
-    // A new model between turns: after a clear (so nothing is handed over), before the next turn starts.
-    if (this.pendingProfile && !this.turn && !this.resetPending) await this.switchProfile(this.pendingProfile);
+    // A new model between turns: after a clear (so nothing is handed over), before the next turn starts. No work starts
+    // in the tick that switched: the next poll tells the mod the new model's cheats offer and brings any Stop, clear,
+    // message or newer model request first.
+    if (this.pendingProfile && !this.turn && !this.resetPending) {
+      await this.switchProfile(this.pendingProfile);
+      this.saveState();
+      return;
+    }
     // Keep-busy: the game keeps progressing. While the mod's build order has work, it picks the jobs. After
     // that, nothing running for a while wakes the AI to pick the next job; the wait grows while those
     // wake-ups start nothing, so an AI with nothing to do doesn't loop.
@@ -406,30 +431,48 @@ export class Runner {
   }
 
   /**
-   * Switches the agent to profile `name`: the backend is built and checked (its key read) and saved as the active one
-   * before the agent takes it; any failure keeps the old one and says why. The cursor, pending messages, spend and turn
-   * budget stay; the paid limits follow the new model on the next tick.
+   * Switches the agent to profile `name`: the backend is built and checked (its key read), the agent's history is
+   * switched (written first: a summary when the new backend can't take it), then the profile is saved as the active
+   * one. Any failure keeps the old model, its history and settings, and says why. A newer request arriving while the
+   * key is read replaces this one. The cursor, pending messages, spend and turn budget stay; the paid limits follow
+   * the new model.
    */
   private async switchProfile(name: string) {
     this.pendingProfile = null;
     if (!this.profiles) return;
+    const failed = (error: unknown) =>
+      this.note(`model: couldn't switch to ${name}, still on the previous one: ${error instanceof Error ? error.message : String(error)}`);
     let backend: Backend;
     try {
       backend = await this.profiles.prepare(name);
-      await this.profiles.commit(backend);
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
-      this.note(`model: couldn't switch to ${name}, still on the previous one: ${why}`);
+      failed(error);
       return;
     }
-    const outcome = this.agent.switchBackend(backend.api, backend.settings);
-    this.note(`model: now ${backend.label}${outcome === "summarized" ? " (the earlier conversation was handed over as a summary)" : ""}`);
-    // The mod refuses cheat tools the app didn't offer in its last poll: tell it now, before any tool call.
-    if ((this.agent.local?.cheats === true) !== this.cheatsSent) {
-      this.cheatsSent = this.agent.local?.cheats === true;
-      const poll = await this.game.poll(this.after, { cheats: this.agent.local?.cheats, thinking: false, buildAfter: this.buildSeen ?? 0 }).catch(() => null);
-      if (poll?.paired) this.agent.setMapCheats(poll.cheats_allowed === true);
+    if (this.pendingProfile !== null || this.closed) {
+      this.note(`model: ${name} was replaced by a newer request before it was switched to`);
+      return;
     }
+    const before = this.agent.snapshot();
+    let outcome: "reused" | "summarized";
+    try {
+      outcome = this.agent.switchBackend(backend.api, backend.settings);
+    } catch (error) {
+      failed(error);
+      return;
+    }
+    try {
+      await this.profiles.commit(backend);
+    } catch (error) {
+      try {
+        this.agent.restore(before);
+      } catch (undo) {
+        this.note(`model: the conversation file couldn't be put back (${undo instanceof Error ? undo.message : String(undo)}); the previous model goes on with it in memory`);
+      }
+      failed(error);
+      return;
+    }
+    this.note(`model: now ${backend.label}${outcome === "summarized" ? " (the earlier conversation was handed over as a summary)" : ""}`);
     const warning = roomWarning(this.agent, this.profiles.settingsPath ?? "config.json");
     if (warning) this.note(warning);
     this.profiles.switched?.(backend, this.agent);
@@ -584,6 +627,7 @@ export class Runner {
           },
         },
         abort.signal,
+        messages,
       );
       // run() appends the input before its first await.
       if (worldNew !== undefined && this.agent.history.length > before) this.worldTold = worldNew;
@@ -600,9 +644,10 @@ export class Runner {
         await this.game.say(friendly(error, this.agent.local?.url && redactUrl(this.agent.local.url)), false).catch(() => {});
       })
       .finally(async () => {
-        this.turn = null;
         this.abort = null;
+        // Still the running turn until its last status write is done: nothing else starts (or shuts down) before.
         await this.setStatus("").catch(() => {});
+        this.turn = null;
       });
   }
 
