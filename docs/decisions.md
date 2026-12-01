@@ -73,3 +73,7 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-11-30: Several engineers per owner; shared chat for shared engineers
 
 **Decision (owner).** An owner may create and remove several engineers, each with its own chat (clearable), goals and tasks, all driven by the owner's one app. The host can assign one of its engineers to another player, who then uses it without running an app (the host's model and key play it); any player may instead host their own engineer with their own app. A map setting caps engineers per player. An engineer that several players may use keeps one shared conversation, with each speaker's name, replacing the per-guest private chat (everyone allowed to use it sees what the others asked); only its owner clears it.
+
+## 2026-11-30: Any backend the installer wants; small local models stay the target
+
+**Decision (owner).** Whoever installs the mod chooses freely what plays the engineer: Claude API, any OpenAI-compatible API, a local server, or a local CLI (Claude Code, Codex, OpenCode) driving the game tools over MCP with its own file/shell tools off. One backend is active at a time and the owner can switch backend and model live. Optimization still targets a small local model (Qwen3.5-9B): every feature must work for it, and bigger models are a bonus, not a requirement.
