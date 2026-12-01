@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.3
+Date: 30. 11. 2026
+  Features:
+    - build_ghosts: the engineer builds the ghosts around a point (pasted blueprints, planner mods) with their direction and settings, getting the items like it does for its own builds; only ghosts placed by its owner, players allowed to use it, or a script. It skips and reports ghosts it can't build (no item here, reserved areas, freezing without heat), and builds drills first instead of hand-mining more than 10 ore, coal or stone.
+    - observe lists nearby ghosts: counts, the nearest of each, what the held items are enough for and what's missing.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.2
 Date: 30. 11. 2026
   Changes:

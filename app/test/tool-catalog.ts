@@ -26,7 +26,7 @@ const TOOLS: Tool[] = [
   {
     name: "observe",
     description:
-      "Report local sources, fluids, structures, threats, inventory and work in progress: the engineer's position, health, inventory (with free slots) and current job, your position, nearby resources and nature (with counts and nearest position), your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures (counts with the nearest one), enemies (with the nearest one's distance and threat) and the nearest tile of each fluid on the ground (fluids).",
+      "Report local sources, fluids, structures, threats, inventory and work in progress: the engineer's position, health, inventory (with free slots) and current job, your position, nearby resources and nature (with counts and nearest position), your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures (counts with the nearest one), enemies (with the nearest one's distance and threat), the nearest tile of each fluid on the ground (fluids) and ghosts to build (what can be built now, items missing).",
     input_schema: object({ radius: { type: "integer", minimum: 8, maximum: 64, description: "Default 24" } }),
   },
   {
@@ -217,6 +217,18 @@ const TOOLS: Tool[] = [
       },
       ["steps"],
     ),
+  },
+  {
+    name: "build_ghosts",
+    description:
+      "Build the ghosts (planned buildings and tiles: a pasted blueprint, a planner mod) around a point, nearest first: gets the item that places each one (held, crafted, from your own chests, or gathered), walks there and builds it with the ghost's direction and settings (recipe). x, y: the center (default: where the engineer stands). radius: default 32. name: only ghosts of that entity, tile or item. Ghosts it can't build (no item to be had here, a reserved area, freezing with no heat, placed by a player who can't use you) are skipped; job_done lists what was built and what was skipped and why." +
+      JOB,
+    input_schema: object({
+      x: coordinate,
+      y: coordinate,
+      radius: { type: "integer", minimum: 1, maximum: 64, description: "Default 32" },
+      name: itemName,
+    }),
   },
 ];
 

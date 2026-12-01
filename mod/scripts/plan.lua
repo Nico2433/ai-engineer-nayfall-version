@@ -165,15 +165,22 @@ end
 
 -- A machine prototype's fluid boxes in boxes_fit's terms. A filter is a LuaFluidPrototype (userdata), not a
 -- table. A fluid energy source's box (what the machine burns) never takes an ingredient: left out when the
--- list has it (no crafting machine of base or Space Age has one, so that's untested in game).
+-- list has it (no crafting machine of base or Space Age has one, so that's untested in game). Matched by
+-- LuaFluidBoxPrototype.index (its index in the owning entity): 2.1 has no other identifying key (no volume),
+-- and prototype objects raise on unknown keys.
 local function proto_boxes(p)
   local ok, list = pcall(function() return p.fluidbox_prototypes end)
   local got, fe = pcall(function() return p.fluid_energy_source_prototype end)
-  local ebox = got and fe and fe.fluid_box or nil
+  local energy = {}
+  if got and fe then
+    for _, key in ipairs({"fluid_box", "output_fluid_box"}) do
+      local okb, eb = pcall(function() return fe[key] end)
+      if okb and eb then energy[eb.index] = true end
+    end
+  end
   local out = {}
   for _, b in ipairs(ok and list or {}) do
-    local own = ebox and (b == ebox or (b.index == ebox.index and b.production_type == ebox.production_type and b.volume == ebox.volume))
-    if not own then
+    if not energy[b.index] then
       local f = b.filter
       out[#out + 1] = {kind = b.production_type, filter = f and (type(f) == "string" and f or f.name) or nil}
     end

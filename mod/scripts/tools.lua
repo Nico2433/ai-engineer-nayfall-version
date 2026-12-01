@@ -103,6 +103,70 @@ local FURTHER_RADIUS = 256
 local FURTHER_TYPES = {"mining-drill", "furnace", "assembling-machine", "lab", "boiler", "generator", "offshore-pump", "container",
   "inserter", "transport-belt", "electric-pole"}
 
+-- Observe's ghosts of the engineer's force (planned buildings and tiles), compact: how many, by name with the
+-- nearest of each (8 names at most), for how many the held items are enough (items_ready_for: a ghost in a
+-- reserved area or too cold still counts, build_ghosts finds those out), and the items short for the rest.
+-- Ghosts placed by players who can't use this engineer are only counted.
+local function ghost_summary(rec, found)
+  if #found == 0 then return nil end
+  local e = rec.entity
+  local by, others, need, allowed = {}, 0, {}, {}
+  for _, g in ipairs(found) do
+    -- (util.may_talk once per player: a blueprint's ghosts mostly share one.)
+    local user = g.last_user
+    local ok = user == nil
+    if user then
+      if allowed[user.index] == nil then allowed[user.index] = util.may_talk(rec.owner, user) end
+      ok = allowed[user.index]
+    end
+    if ok then
+      local k = by[g.ghost_name]
+      if not k then
+        k = {name = g.ghost_name, count = 0}
+        by[g.ghost_name] = k
+      end
+      k.count = k.count + 1
+      local d = util.distance(e.position, g.position)
+      if not k.d or d < k.d then k.d, k.nearest = d, util.pos(g.position) end
+      local item, n = jobs.ghost_item(g)
+      if item then
+        local key = item .. "\0" .. g.quality.name
+        need[key] = need[key] or {item = item, quality = g.quality.name, per = n, ghosts = 0}
+        need[key].ghosts = need[key].ghosts + 1
+      end
+    else
+      others = others + 1
+    end
+  end
+  local kinds = {}
+  for _, k in pairs(by) do kinds[#kinds + 1] = k end
+  table.sort(kinds, function(a, b)
+    if a.d ~= b.d then return a.d < b.d end
+    return a.name < b.name
+  end)
+  local total, out = 0, {}
+  for i, k in ipairs(kinds) do
+    total = total + k.count
+    if i <= 8 then out[#out + 1] = {name = k.name, count = k.count, nearest = k.nearest} end
+  end
+  local now, missing = 0, {}
+  for _, n in pairs(need) do
+    local have = e.get_item_count({name = n.item, quality = n.quality})
+    local can = math.min(n.ghosts, math.floor(have / n.per))
+    now = now + can
+    if can < n.ghosts then
+      missing[#missing + 1] = {item = n.item, quality = n.quality ~= "normal" and n.quality or nil, short = (n.ghosts - can) * n.per}
+    end
+  end
+  table.sort(missing, function(a, b)
+    if a.item ~= b.item then return a.item < b.item end
+    return (a.quality or "normal") < (b.quality or "normal")
+  end)
+  return {count = total, kinds = #out > 0 and out or nil, more_kinds = #kinds > 8 and (#kinds - 8) or nil,
+    items_ready_for = now, missing_items = #missing > 0 and missing or nil,
+    not_yours = others > 0 and others or nil, hint = total > 0 and "build_ghosts builds them" or nil}
+end
+
 tools.observe = function(rec, args)
   local e = rec.entity
   local radius = math.min(math.max(args.radius or 24, 8), 64)
@@ -122,7 +186,7 @@ tools.observe = function(rec, args)
   end
   -- Machines with something to report are listed in detail; belts, poles, pipes and other plain
   -- structures only as counts (observe results are resent with every later request, so size matters).
-  local resources, nature, machines, structures, enemies, neutral = {}, {}, {}, {}, {}, {}
+  local resources, nature, machines, structures, enemies, neutral, ghosts = {}, {}, {}, {}, {}, {}, {}
   for _, entity in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius}) do
     local t = entity.type
     if t == "resource" then
@@ -156,6 +220,8 @@ tools.observe = function(rec, args)
         if not n.nearest_d or d < n.nearest_d then n.nearest, n.nearest_d = util.pos(entity.position), d end
       end
       nature[entity.name] = n
+    elseif t == "entity-ghost" or t == "tile-ghost" then
+      if entity.force == e.force then ghosts[#ghosts + 1] = entity end
     elseif entity.force.name == "neutral" and (t == "container" or t == "logistic-container") then
       -- The map's own chests (Obsidiax's failed engineer, Nauvis's crash site), never another player's: take works on them.
       local inv = entity.get_inventory(defines.inventory.chest)
@@ -196,6 +262,7 @@ tools.observe = function(rec, args)
     n.grow_at, n.grow_d = nil, nil
   end
   result.resources, result.nature, result.structures = list(resources), list(nature), list(structures)
+  result.ghosts = ghost_summary(rec, ghosts)
   if #neutral > 0 then
     table.sort(neutral, function(a, b) return a.d < b.d end)
     local out = {}
@@ -946,6 +1013,22 @@ tools.queue = function(rec, args)
   return tasks.act(rec.owner, action, args.id)
 end
 
+-- Ghosts around a point, built one by one (jobs' kind "ghosts"): items got like the build order gets them.
+tools.build_ghosts = function(rec, args)
+  if args.x ~= nil or args.y ~= nil then number_arg(args, "x"); number_arg(args, "y") end
+  return jobs.start(rec, "ghosts", args)
+end
+jobs.get_items = function(rec, list, label)
+  return autopilot.nested(rec, function()
+    return autopilot.H.get_items(rec, autopilot.survey(rec), list, label, {no_harvest = true})
+  end)
+end
+-- While a goal saves plates up to build with (cells' saving_plates), other work doesn't fetch plates.
+jobs.saving_plates = function(rec)
+  local saving = rec.auto and rec.auto.saving_plates
+  return saving ~= nil and game.tick < saving.till
+end
+
 tools.recover_corpse = function(rec, args)
   if args.forget then
     local had = rec.corpse ~= nil
@@ -1027,7 +1110,7 @@ end
 -- Tools that move the engineer, use its hands or its inventory: refused while it builds the drills for
 -- an order (rec.starter). Small models went on placing drills and hand-smelting meanwhile, undoing it.
 local BUSY_WITH_ORDER = {craft = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
-  pick_up = true, insert = true, take = true, give = true, steps = true}
+  pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true}
 
 function M.run(owner, name, args)
   local handler = tools[name]

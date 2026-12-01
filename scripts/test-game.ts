@@ -713,6 +713,108 @@ try {
   assert.deepEqual((lab.data as any).unlocked, ["automation-science-pack"]);
   assert.equal(await lua('rcon.print(game.forces.player.technologies["automation-science-pack"].researched)').then((s) => s.trim()), "true");
 
+  // Ghosts placed by script (no player: allowed): a furnace, an assembler with a recipe, a belt line facing east
+  // and stone-path tiles; a steel chest nothing here makes (skipped and reported), and a ghost of another force
+  // (never built, nor listed). The furnace and assembler are held, the belts crafted from plates, the tiles
+  // laid from held bricks. (The engineer goes back where it was afterwards: find water below picks the shore nearest it.)
+  const beforeGhosts = (await lua('local e=game.surfaces[1].find_entities_filtered{type="character"}[1] rcon.print(e.position.x..","..e.position.y)')).trim();
+  await lua(
+    'local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] e.teleport({14,17}) ' +
+      'for _,n in pairs({"stone-furnace","assembling-machine-1","transport-belt","stone-brick","steel-chest"}) do e.remove_item{name=n,count=1000} end ' +
+      'e.insert{name="stone-furnace",count=1} e.insert{name="assembling-machine-1",count=1} e.insert{name="stone-brick",count=5} e.insert{name="iron-plate",count=20} ' +
+      's.create_entity{name="entity-ghost",inner_name="stone-furnace",position={10,22},force="player"} ' +
+      'local a=s.create_entity{name="entity-ghost",inner_name="assembling-machine-1",position={14.5,22.5},force="player",recipe="iron-gear-wheel"} ' +
+      'if not a.get_recipe() then a.set_recipe("iron-gear-wheel") end ' +
+      'for x=10,15 do s.create_entity{name="entity-ghost",inner_name="transport-belt",position={x+0.5,26.5},direction=defines.direction.east,force="player"} end ' +
+      'for x=10,12 do s.create_entity{name="tile-ghost",inner_name="stone-path",position={x+0.5,30.5},force="player"} end ' +
+      's.create_entity{name="entity-ghost",inner_name="steel-chest",position={18.5,22.5},force="player"} ' +
+      'if not game.forces.other then game.create_force("other") end ' +
+      's.create_entity{name="entity-ghost",inner_name="wooden-chest",position={17.5,28.5},force="other"} rcon.print(1)',
+  );
+  const seenGhosts = (await tool("observe", { radius: 20 })).ghosts;
+  console.log("observe ghosts:", JSON.stringify(seenGhosts));
+  assert.equal(seenGhosts?.count, 12, "observe counts the force's ghosts, not another force's");
+  assert.equal(seenGhosts.items_ready_for, 2 + 3, "the held furnace and assembler, and 3 tiles from 5 bricks");
+  assert.deepEqual(
+    seenGhosts.missing_items.map((m: any) => `${m.item} ${m.short}`),
+    ["steel-chest 1", "transport-belt 6"],
+    "missing items are listed",
+  );
+  await tool("build_ghosts", { x: 14, y: 26, radius: 10 });
+  const ghostsDone = await waitFor(["job_done", "job_failed"], 120000);
+  console.log("build_ghosts:", JSON.stringify(ghostsDone.data));
+  assert.equal(ghostsDone.kind, "job_done", JSON.stringify(ghostsDone.data));
+  const ghostResult = (ghostsDone.data as any).result;
+  assert.deepEqual(
+    ghostResult.built.map((b: any) => `${b.name} ${b.count}`),
+    ["assembling-machine-1 1", "stone-furnace 1", "stone-path 3", "transport-belt 6"],
+  );
+  assert.ok(
+    ghostResult.skipped?.length === 1 && ghostResult.skipped[0].name === "steel-chest" && /no steel-chest to be had here/.test(ghostResult.skipped[0].why),
+    "the steel chest is reported",
+  );
+  const ghostWorld = JSON.parse(
+    await lua(
+      'local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] ' +
+        'local a=s.find_entities_filtered{name="assembling-machine-1",position={14.5,22.5},radius=0.5}[1] ' +
+        'local belts=0 for _,b in pairs(s.find_entities_filtered{name="transport-belt",area={{10,26},{16,27}}}) do if b.direction==defines.direction.east then belts=belts+1 end end ' +
+        'local tiles=0 for x=10,12 do if s.get_tile(x,30).name=="stone-path" then tiles=tiles+1 end end ' +
+        'rcon.print(helpers.table_to_json({furnace=s.count_entities_filtered{name="stone-furnace",position={10,22},radius=0.5}, ' +
+        'recipe=a and a.get_recipe() and a.get_recipe().name or "none", belts=belts, tiles=tiles, ' +
+        'steel_ghost=s.count_entities_filtered{name="entity-ghost",ghost_name="steel-chest"}, ' +
+        'other_ghost=s.count_entities_filtered{name="entity-ghost",force="other"}, ' +
+        'held={furnace=e.get_item_count("stone-furnace"), assembler=e.get_item_count("assembling-machine-1"), bricks=e.get_item_count("stone-brick")}}))',
+    ),
+  );
+  console.log("after build_ghosts:", JSON.stringify(ghostWorld));
+  assert.deepEqual(ghostWorld, {
+    furnace: 1, recipe: "iron-gear-wheel", belts: 6, tiles: 3, steel_ghost: 1, other_ghost: 1,
+    held: { furnace: 0, assembler: 0, bricks: 2 },
+  });
+
+  // A big blueprint: 300 belt ghosts (held) never make a tick of the job heavy (start and every tick timed).
+  const modLua = `local J, T for k,v in pairs(package.loaded) do if k:find("scripts.jobs") then J=v end if k:find("scripts.tools") then T=v end end `;
+  const startOut = await server.rcon.command(
+    `/sc __ai-engineer__ ${modLua} local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] e.insert{name="transport-belt",count=300} ` +
+      `for x=20,39 do for y=34,48 do s.create_entity{name="entity-ghost",inner_name="transport-belt",position={x+0.5,y+0.5},direction=defines.direction.east,force="player"} end end ` +
+      `local K = J.kinds.ghosts K.orig = K.orig or K.tick J.prof = {} ` +
+      `K.tick = function(rec, job) local p = helpers.create_profiler() local ok, r = pcall(K.orig, rec, job) p.stop() J.prof[#J.prof + 1] = p if not ok then error(r, 0) end return r end ` +
+      `local p = helpers.create_profiler() local ok, r = pcall(T.run, 0, "build_ghosts", {x = 30, y = 41, radius = 15}) p.stop() rcon.print({"", "start ", p, " ", tostring(ok)})`,
+  );
+  assert.match(startOut, /true/, startOut);
+  const bigDone = await waitFor(["job_done", "job_failed"], 180000);
+  const tickOut = await server.rcon.command(
+    `/sc __ai-engineer__ ${modLua} local K = J.kinds.ghosts K.tick = K.orig for _, p in ipairs(J.prof) do rcon.print({"", p}) end J.prof = nil`,
+  );
+  const startMs = Number(startOut.match(/Duration: ([\d.]+)ms/)?.[1]);
+  const ticks = [...tickOut.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
+  const longest = Math.max(...ticks);
+  console.log(`300 belt ghosts: start ${startMs.toFixed(2)} ms, ${ticks.length} ticks, the longest ${longest.toFixed(2)} ms; ${JSON.stringify((bigDone.data as any).result)}`);
+  assert.equal(bigDone.kind, "job_done", JSON.stringify(bigDone.data));
+  assert.deepEqual((bigDone.data as any).result.built, [{ name: "transport-belt", count: 300 }]);
+  assert.ok(startMs <= 15 && longest <= 15, `no tick of the ghost job over 15 ms (start ${startMs}, longest tick ${longest})`);
+
+  // The owner's HAND_MAX rule: three furnace ghosts (15 stone) with no stone anywhere and no stone drill: the drill
+  // and chest come first (as for give and insert), then the job runs again by itself, hand-mining 10 stone at most.
+  await lua(
+    'local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] ' +
+      'for _,d in pairs(s.find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target if d.mining_target and d.mining_target.name=="stone" then if t then t.destroy() end d.destroy() end end ' +
+      'for _,c in pairs(s.find_entities_filtered{type="container",force="player"}) do c.remove_item{name="stone",count=10000} end ' +
+      'for _,n in pairs({"stone","stone-furnace"}) do e.remove_item{name=n,count=10000} end ' +
+      'e.insert{name="burner-mining-drill",count=2} e.insert{name="wooden-chest",count=2} e.insert{name="coal",count=20} ' +
+      'for i=0,2 do s.create_entity{name="entity-ghost",inner_name="stone-furnace",position={i*3,52},force="player"} end rcon.print(1)',
+  );
+  const stoneGhosts = await game.tool("build_ghosts", { x: 3, y: 52, radius: 5 });
+  console.log("furnace ghosts needing stone:", JSON.stringify(stoneGhosts));
+  assert.ok(!stoneGhosts.ok && /Not started yet: the ghosts take more stone than is mined by hand.*a drill and chest, for stone/.test(stoneGhosts.error), JSON.stringify(stoneGhosts));
+  const stoneDone = await waitFor(["job_done", "job_failed"], 300000);
+  console.log("furnace ghosts after the drill:", JSON.stringify(stoneDone.data));
+  assert.equal(stoneDone.kind, "job_done", JSON.stringify(stoneDone.data));
+  const stoneResult = (stoneDone.data as any).result;
+  assert.deepEqual(stoneResult.built, [{ name: "stone-furnace", count: 3 }], JSON.stringify(stoneResult));
+  assert.ok((stoneResult.mined_by_hand?.stone ?? 0) <= 10, "no more than 10 stone by hand");
+  await lua(`game.surfaces[1].find_entities_filtered{type="character"}[1].teleport({${beforeGhosts}}) rcon.print(1)`);
+
   // Steam power from find water: pump, boiler and engine placed exactly as returned, a pole, and the lab researching.
   const water = (await tool("find", { name: "water" })).found[0];
   console.log("water:", JSON.stringify(water));

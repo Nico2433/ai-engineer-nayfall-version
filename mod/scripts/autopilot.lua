@@ -896,17 +896,18 @@ end
 -- Gather for and queue the crafts of `list`; returns nil, nil once it's all in the inventory. What the
 -- mall's chests (goals.add_mall) and the storage chests (stash.lua) hold is taken from there first
 -- instead of being hand-crafted or mined.
-local function get_items(rec, w, list, label)
+-- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
+local function get_items(rec, w, list, label, opts)
   local e = rec.entity
   local todo, taking = {}, {}
   local sources = stash.chests(rec, state(rec))
   for _, goal in ipairs(goals.list(rec.owner)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
-      local chest = out.chest and e.surface.find_entities_filtered{name = CHEST, position = out.chest, radius = 0.5}[1]
+      local chest = out.chest and e.surface.find_entities_filtered{name = CHEST, force = e.force, position = out.chest, radius = 0.5}[1]
       if chest then sources[#sources + 1] = chest end
     end
     -- (A farm's harvest chest, farm.lua.)
-    local f = goal.farm and goal.farm.site
+    local f = not (opts and opts.no_harvest) and goal.farm and goal.farm.site
     local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
     if chest then sources[#sources + 1] = chest end
   end

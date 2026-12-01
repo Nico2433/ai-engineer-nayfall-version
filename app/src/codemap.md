@@ -51,7 +51,7 @@ Normal Claude uses up to twelve automatic continuations per message. Claude with
 
 ## Tools and transport
 
-The catalog (`mod/scripts/catalog.lua`) groups queries (`observe`, `find`, `recipes`, `items`, `inventory`, `plan`), crafting/research/goals, reminders/stopping, and physical jobs (`walk_to`, `come_to_me`, `follow_me`, `mine`, `place`, `pick_up`, `insert`, `take`, `give`, `steps`). `steps` composes a bounded sequence of actions, also validated by each step's schemas. `cheat_items` and `run_lua` are additional tools enabled only for the local cheats option.
+The catalog (`mod/scripts/catalog.lua`) groups queries (`observe`, `find`, `recipes`, `items`, `inventory`, `plan`), crafting/research/goals, reminders/stopping, and physical jobs (`walk_to`, `come_to_me`, `follow_me`, `mine`, `place`, `pick_up`, `insert`, `take`, `give`, `steps`, `build_ghosts`). `steps` composes a bounded sequence of actions, also validated by each step's schemas. `cheat_items` and `run_lua` are additional tools enabled only for the local cheats option.
 
 `Agent.run` persists input and responses, validates each call, and attaches a `tool_result` even on error. It only starts one job per response; it can run other non-job tools in that response. A started job ends the turn unless new messages arrive. It remembers exact failed calls during the turn and stops after repetitions; it also limits the size of a local turn.
 

@@ -562,7 +562,24 @@ async function checkBurnerPlan(world: Awaited<ReturnType<typeof startPlanet>>) {
   await world.game.tool("goal", { action: "cancel", id: r.result.id });
   assert.ok(!tasks.some((t) => /power: an electric network/.test(t)), `no electric network for burner cells (${tasks.join(" | ")})`);
   assert.ok(!tasks.some((t) => /research planet-discovery-nauvis/.test(t)), `no trip to Nauvis (${tasks.join(" | ")})`);
-  return `stone-brick goal planned without power or a trip to Nauvis: ${tasks.join(" | ")}`;
+  // gold-plate (Lignumis's machines with fluid energy sources): plan.proto_boxes reads only 2.1's
+  // LuaFluidBoxPrototype keys, so the goal is planned instead of raising; and it reads every such machine.
+  const planned: string[] = [];
+  for (const [item, per_minute] of [["gold-plate", 10], ["agricultural-tower", 1]] as const) {
+    const g = (await world.game.tool("goal", { item, per_minute })) as any;
+    const said = JSON.stringify(g);
+    assert.ok(!/doesn't contain key|\.lua:\d+/.test(said), `a ${item} goal on Lignumis plans or says why not, no exception (${said})`);
+    assert.ok(g.ok ? g.result?.id : g.error, `a ${item} goal on Lignumis (${said})`);
+    if (g.ok) await world.game.tool("goal", { action: "cancel", id: g.result.id });
+    planned.push(`${item}: ${g.ok ? g.result.status ?? "planned" : g.error}`);
+  }
+  const boxes = await world.lua(`__ai-engineer__ local P for k, v in pairs(package.loaded) do if k:match("scripts[./]plan$") or k:match("scripts[./]plan%.lua$") then P = v end end ` +
+    `local n, bad = 0, {} for name, p in pairs(prototypes.entity) do if p.fluid_energy_source_prototype then n = n + 1 ` +
+    `local ok, err = pcall(P.proto_boxes, p) if not ok then bad[#bad + 1] = name .. ": " .. tostring(err) end end end ` +
+    `rcon.print(n .. " " .. table.concat(bad, " | "))`);
+  assert.match(boxes, /^\d+$/, `proto_boxes reads every machine with a fluid energy source (${boxes})`);
+  return `stone-brick goal planned without power or a trip to Nauvis: ${tasks.join(" | ")}; ${planned.join("; ")}; ` +
+    `${boxes} fluid-energy machines read`;
 }
 
 // The mod alongside each case's mods: it answers hello and keeps its tool catalog. On Lignumis (a start that
