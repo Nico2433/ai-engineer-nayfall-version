@@ -831,16 +831,15 @@ function M.withdraw(rec, src, item, quality, need)
     if have > floor then return nil, "no room in the inventory for " .. item end
     return nil, "only " .. have .. " " .. item .. " left there"
   end
-  local removed = 0
+  -- (The source's own stacks, each item's state kept; what doesn't fit stays.)
+  local kept = 0
   if entry.kind == "belt" then
     for i = 1, ent.get_max_transport_line_index() do
-      if removed < want then removed = removed + ent.get_transport_line(i).remove_item({name = item, quality = quality, count = want - removed}) end
+      if kept < want then kept = kept + util.move_off_line(ent.get_transport_line(i), main, item, quality, want - kept) end
     end
   else
-    removed = inventory_of(entry).remove({name = item, quality = quality, count = want})
+    kept = util.move_items(inventory_of(entry), main, item, quality, want)
   end
-  local kept = removed > 0 and e.insert({name = item, quality = quality, count = removed}) or 0
-  if kept < removed and entry.kind ~= "belt" then inventory_of(entry).insert({name = item, quality = quality, count = removed - kept}) end
   local left = stock(entry, item, quality)
   if cached then M.set_snapshot(cached, item_key(item, quality), left) end
   local p = util.pos(ent.position)

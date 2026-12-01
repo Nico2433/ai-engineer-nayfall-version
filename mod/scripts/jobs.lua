@@ -465,12 +465,10 @@ local function clear_nature(e, job)
   for _, thing in ipairs(e.surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}},
       type = {"tree", "simple-entity", "item-entity"}}) do
     if thing.valid and thing.type == "item-entity" then
-      local stack = thing.stack
-      if stack.valid_for_read and e.can_insert(stack) then
-        e.insert(stack)
-        thing.destroy()
-        n = n + 1
-      end
+      -- (What fits, with its state; the rest stays on the ground.)
+      local moved = util.move_stack(thing.stack, e.get_main_inventory())
+      if thing.valid and not thing.stack.valid_for_read then thing.destroy() end
+      if moved > 0 then n = n + 1 end
     elseif thing.valid and thing.minable and thing.mine{inventory = e.get_main_inventory(), raise_destroyed = true} then n = n + 1 end
   end
   return n
@@ -833,12 +831,11 @@ local function keep_waiting(job, machine, item, wanted)
   return game.tick - job.progress_at < stall and game.tick - job.wait_from < WAIT_TICKS
 end
 
--- Moves up to `count` of `item` from a building into the engineer's inventory; returns how many.
+-- Moves up to `count` of `item` from a building into the engineer's inventory, each item's state kept (a
+-- machine's output first, util.move_from); returns how many.
 local function take_out(e, target, item, count, quality)
-  local removed = count > 0 and target.remove_item({name = item, count = count, quality = quality}) or 0
-  local kept = removed > 0 and e.insert({name = item, count = removed, quality = quality}) or 0
-  if kept < removed then target.insert({name = item, count = removed - kept, quality = quality}) end
-  return kept
+  if count <= 0 then return 0 end
+  return util.move_from(target, e.get_main_inventory(), item, quality, count)
 end
 
 -- How far machines and storage are looked for: the base around the engineer (drills built for an order
@@ -1293,7 +1290,7 @@ kinds.place = {
       -- A burner inserter is primed with the world's fuel when held (util.PRIME_FUEL).
       local n = prototypes.item[world_fuel] and math.min(util.PRIME_FUEL, e.get_item_count(world_fuel)) or 0
       if n > 0 and fuel.can_insert({name = world_fuel, count = n}) then
-        e.remove_item({name = world_fuel, count = fuel.insert({name = world_fuel, count = n})})
+        util.move_from(e, fuel, world_fuel, nil, n)
       end
     end
     if fuel and fuel.is_empty() then note = (note and (note .. ". ") or "") .. M.fuel_note(rec, placed, "to run") end
@@ -1474,8 +1471,8 @@ function M.insert_tick(rec, job)
       local held = into.get_contents()[1]
       util.fail(job.target.name .. " won't take " .. job.item .. (held and (": its fuel slot holds " .. held.name) or ": it isn't fuel it burns"))
     end
-    local inserted = count > 0 and into.insert({name = job.item, count = count}) or 0
-    if inserted > 0 then e.remove_item({name = job.item, count = inserted}) end
+    -- (Each item as it is: its durability, spoilage and tags go with it.)
+    local inserted = count > 0 and util.move_from(e, into, job.item, nil, count) or 0
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
     if inserted > 0 or not job.progress_at then job.progress_at = game.tick end
@@ -1941,8 +1938,7 @@ function M.give_tick(rec, job)
     local have = e.get_item_count(job.item)
     local count = math.min(job.count or have, have)
     if count == 0 then util.fail("No " .. job.item .. " in inventory") end
-    local given = character.insert({name = job.item, count = count})
-    if given > 0 then e.remove_item({name = job.item, count = given}) end
+    local given = util.move_from(e, character, job.item, nil, count)
     if given == 0 then util.fail((job.player and (job.player .. "'s") or "Your owner's") .. " inventory is full") end
     return {given = given, item = job.item, mined_first = job.mined, collected_first = job.collected, from_base = job.from_base,
       note = short_note(given, job.count, job.item, given < have and "their inventory is full" or "that's all you had and all that was ready nearby")}
@@ -1980,10 +1976,8 @@ local function take_off_belts(e, item, count, only)
       local line = belt.get_transport_line(l)
       local n = math.min(line.get_item_count(item), count - got)
       if n > 0 and inv.can_insert{name = item, count = n} then
-        local removed = line.remove_item{name = item, count = n}
-        local kept = removed > 0 and e.insert{name = item, count = removed} or 0
-        if kept < removed then line.insert_at_back({name = item, count = removed - kept}) end
-        got = got + kept
+        -- (The belt's own stacks, each item's state kept; what doesn't fit stays on the belt.)
+        got = got + util.move_off_line(line, inv, item, nil, n)
       end
     end
     if got >= count then break end

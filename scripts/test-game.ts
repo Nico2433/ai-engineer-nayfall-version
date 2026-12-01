@@ -332,6 +332,47 @@ async function useTheBase() {
   await run(`storage.goals[42] = nil rec.built[T.drill and T.drill.valid and T.drill.unit_number or 0] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)`);
 }
 
+// Items are moved, never removed and made again (docs/plans/api-audit.md item 1): a ground stack bigger than
+// the room left leaves the rest on the ground, and durability survives a take and an insert.
+async function itemsKeepState() {
+  const IK = `/sc __ai-engineer__ local rec for _,r in pairs(storage.engineers) do rec=r end local s=game.surfaces[1] local e=rec.entity local inv=e.get_main_inventory() `;
+  const run = (code: string) => server.rcon.command(IK + code);
+  const ground = `local n = 0 for _, x in ipairs(s.find_entities_filtered{type = "item-entity", position = {203.5, 50.5}, radius = 3}) do ` +
+    `if x.stack.valid_for_read and x.stack.name == "iron-gear-wheel" then n = n + x.stack.count end end `;
+  // 70 gears held and no empty slot (wood held, so the tree's fits): room for 30 of the 100 lying where the chest goes.
+  assert.equal((await run(
+    `storage.test_ik = {x = e.position.x, y = e.position.y} e.teleport({200.5, 50.5}) ` +
+      `e.remove_item{name = "iron-gear-wheel", count = 100000} e.remove_item{name = "wood", count = 100000} e.insert{name = "wood", count = 10} ` +
+      `e.insert{name = "wooden-chest", count = 1} e.insert{name = "iron-gear-wheel", count = 70} ` +
+      `inv.insert{name = "stone-brick", count = inv.count_empty_stacks() * 100} ` +
+      // (A tree in the way: placing clears the spot, picking up what lies there.)
+      `s.create_entity{name = "tree-01", position = {203.5, 50.5}} ` +
+      `s.create_entity{name = "item-on-ground", position = {203.5, 50.5}, stack = {name = "iron-gear-wheel", count = 100}} ` +
+      `rcon.print(inv.count_empty_stacks() .. " " .. inv.get_insertable_count("iron-gear-wheel"))`)).trim(), "0 30", "the room left");
+  await tool("place", { item: "wooden-chest", x: 203.5, y: 50.5 });
+  const placed = await waitFor(["job_done", "job_failed"], 60000);
+  const after = JSON.parse(await run(ground + `rcon.print(helpers.table_to_json({held = e.get_item_count("iron-gear-wheel"), ground = n}))`));
+  console.log("ground stack:", JSON.stringify(placed.data), JSON.stringify(after));
+  assert.deepEqual(after, { held: 100, ground: 70 }, "30 picked up, the other 70 left on the ground");
+  // Durability kept through a take from a chest and an insert into another.
+  await run(`e.remove_item{name = "stone-brick", count = 100000} e.remove_item{name = "iron-gear-wheel", count = 100000} e.remove_item{name = "repair-pack", count = 100000} ` +
+    `${ground} for _, x in ipairs(s.find_entities_filtered{type = "item-entity", position = {203.5, 50.5}, radius = 3}) do x.destroy() end ` +
+    `local c = s.create_entity{name = "wooden-chest", position = {206.5, 50.5}, force = "player"} c.insert{name = "repair-pack", count = 5} ` +
+    `c.get_inventory(defines.inventory.chest)[1].durability = 123 s.create_entity{name = "wooden-chest", position = {209.5, 50.5}, force = "player"} rcon.print(1)`);
+  await tool("take", { x: 206.5, y: 50.5, item: "repair-pack", count: 5 });
+  const took = await waitFor(["job_done", "job_failed"], 60000);
+  assert.equal(took.kind, "job_done", JSON.stringify(took.data));
+  const heldDur = Number(await run(`local st = inv.find_item_stack("repair-pack") rcon.print(st and st.count == 5 and st.durability or -1)`));
+  await tool("insert", { x: 209.5, y: 50.5, item: "repair-pack", count: 5 });
+  const put = await waitFor(["job_done", "job_failed"], 60000);
+  assert.equal(put.kind, "job_done", JSON.stringify(put.data));
+  const chestDur = Number(await run(`local c = s.find_entity("wooden-chest", {209.5, 50.5}) local st = c.get_inventory(defines.inventory.chest)[1] ` +
+    `rcon.print(st.valid_for_read and st.count == 5 and st.durability or -1)`));
+  console.log(`repair pack durability: held ${heldDur}, in the chest ${chestDur}`);
+  assert.deepEqual([heldDur, chestDur], [123, 123], "durability survives take and insert");
+  await run(`e.teleport(storage.test_ik) storage.test_ik = nil rcon.print(1)`);
+}
+
 try {
   // Console commands need confirming once per save.
   await lua('rcon.print("ok")');
@@ -1384,6 +1425,7 @@ try {
   assert.match(JSON.stringify(fled.data), /biters came within/, "mining stops for a biter nearby");
   await lua("if storage.test_biter.valid then storage.test_biter.destroy() end");
   await useTheBase();
+  await itemsKeepState();
   // End to end: an owner message runs a (scripted) Claude turn through the real runner,
   // the job runs in the game, and its job_done event wakes the AI again.
   const api = new FakeAPI([

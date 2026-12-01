@@ -176,6 +176,102 @@ function M.emit(owner, kind, data)
   while #events > 200 do table.remove(events, 1) end
 end
 
+-- Moving items without losing what they are (docs/plans/api-audit.md item 1): never removed by name and
+-- count and made again (that loses spoilage, durability, tags), and what doesn't fit stays where it was.
+--
+-- Moves up to `amount` (nil: all) of the items in `stack` (a LuaItemStack: in an inventory, on the ground,
+-- on a belt) into `dst` (a LuaInventory, or an entity or character, whose own insert picks the slot), each
+-- item's state kept; the rest stays in `stack`. Returns how many moved.
+function M.move_stack(stack, dst, amount)
+  if not (stack and stack.valid and stack.valid_for_read) then return 0 end
+  local n = stack.count
+  local want = amount and math.min(amount, n) or n
+  if want <= 0 then return 0 end
+  local put
+  if want >= n then
+    put = dst.insert(stack)
+  else
+    -- (A part of it: a copy of the stack cut to that count, in a script inventory made for the move.)
+    local tmp = game.create_inventory(1)
+    tmp[1].set_stack(stack)
+    tmp[1].count = want
+    put = dst.insert(tmp[1])
+    tmp.destroy()
+  end
+  if put > 0 then
+    if put >= n then stack.clear() else stack.count = n - put end
+  end
+  return put
+end
+
+-- Moves up to `amount` (nil: all) of `name` at `quality` (default normal) from the inventory `src` into
+-- `dst` (as move_stack), stack by stack; returns how many moved.
+function M.move_items(src, dst, name, quality, amount)
+  local moved, id = 0, {name = name, quality = quality or "normal"}
+  for _ = 1, #src do
+    if amount and moved >= amount then break end
+    local stack = src.find_item_stack(id)
+    if not stack then break end
+    local n = M.move_stack(stack, dst, amount and (amount - moved) or nil)
+    if n <= 0 then break end
+    moved = moved + n
+  end
+  return moved
+end
+
+-- Moves up to `amount` of `name` at `quality` (default normal) off the transport line `line` into `dst` (as
+-- move_stack), the items' own stacks; returns how many moved. (Taking one off makes the line's other stacks
+-- read before invalid: the line is read again after each.)
+function M.move_off_line(line, dst, name, quality, amount)
+  quality = quality or "normal"
+  local moved = 0
+  for _ = 1, 64 do
+    if moved >= amount then break end
+    local found
+    for _, it in ipairs(line.get_detailed_contents()) do
+      local st = it.stack
+      if st.valid_for_read and st.name == name and st.quality.name == quality then found = st break end
+    end
+    if not found then break end
+    local n = M.move_stack(found, dst, amount - moved)
+    if n <= 0 then break end
+    moved = moved + n
+  end
+  return moved
+end
+
+-- An entity's inventories in the order things are taken from it: a machine's output first, then the rest by
+-- index (as LuaEntity.remove_item reached them all); a character's main inventory, then ammo and trash.
+function M.inventories(entity)
+  local out, seen = {}, {}
+  local function add(inv)
+    if inv and not seen[inv.index] then
+      seen[inv.index] = true
+      out[#out + 1] = inv
+    end
+  end
+  if entity.type == "character" then
+    for _, i in ipairs({defines.inventory.character_main, defines.inventory.character_ammo, defines.inventory.character_trash}) do
+      add(entity.get_inventory(i))
+    end
+    return out
+  end
+  if entity.type == "furnace" or entity.type == "assembling-machine" then add(entity.get_output_inventory()) end
+  for i = 1, entity.get_max_inventory_index() do add(entity.get_inventory(i)) end
+  return out
+end
+
+-- Moves up to `amount` (nil: all) of `name` at `quality` out of `entity` (its inventories in M.inventories'
+-- order) into `dst`; returns how many moved.
+function M.move_from(entity, dst, name, quality, amount)
+  local moved = 0
+  for _, inv in ipairs(M.inventories(entity)) do
+    if amount and moved >= amount then break end
+    moved = moved + M.move_items(inv, dst, name, quality, amount and (amount - moved) or nil)
+  end
+  return moved
+end
+
 function M.fail(message)
   error({expected = true, message = message}, 0)
 end
