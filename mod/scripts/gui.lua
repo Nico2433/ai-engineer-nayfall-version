@@ -6,7 +6,7 @@
 local util = require("scripts.util")
 local M = {}
 local PANEL = "aie_panel"
-local LAYOUT = 14 -- bump when the element tree changes; panels from older versions are rebuilt
+local LAYOUT = 15 -- bump when the element tree changes; panels from older versions are rebuilt
 local LOG_LIMIT = 100
 local NOTE_MAX = 300 -- characters of an app log line (tool calls carry their whole JSON input)
 local ROW_HEIGHT = 28
@@ -87,6 +87,32 @@ end
 -- The cost part of the app's status ("Thinking... · $0.12", "$0.12 spent"), or "".
 local function cost_of(text)
   return (text or ""):match("%$[%d%.]+") or ""
+end
+
+-- The app's models for `owner` ({names, labels, active, pending}, or nil before the app published them); set by
+-- bridge.lua, which keeps them (gui can't require bridge).
+M.models_of = function() return nil end
+local MODEL_WIDTH = 130
+
+-- Fills the owner's model list: the published labels (names in the tags, so a choice is read by name, never by
+-- a row that may have changed), the active one selected; the one being switched to beside it, apart.
+local function fill_models(player, titlebar)
+  local list, pending = titlebar.aie_model, titlebar.model_pending
+  if not (list and pending) then return end
+  local view = M.models_of(player.index)
+  list.visible = view ~= nil and #view.names > 0
+  pending.visible = false
+  if not list.visible then return end
+  list.items = view.labels
+  list.tags = {names = view.names}
+  list.selected_index = 0
+  for i, n in ipairs(view.names) do if n == view.active then list.selected_index = i end end
+  list.tooltip = {"", "Model: ", view.active or "unknown", "\nChoose another to switch at the end of the current turn (also /ai model <name>)."}
+  if view.pending and view.pending ~= view.active then
+    pending.caption = "→ " .. view.pending
+    pending.tooltip = "Switching to " .. view.pending .. " once the engineer's current turn ends"
+    pending.visible = true
+  end
 end
 
 -- Whether the tasks panel (the queue and goals) is open beside the chat.
@@ -269,6 +295,16 @@ build = function(player, location)
     autopilot.add{type = "checkbox", name = "aie_keep_busy", caption = "Autopilot",
       state = (storage.keep_busy or {})[player.index] == true,
       tooltip = "Between your requests, the engineer builds and grows a burner base by itself (iron, a coal loop, stone, copper, then more of each), keeps it fueled and crafts basic parts into a chest. Your requests always come first."}
+    -- The model the app uses, and the one it's switching to (the owner's window only: guests never see either).
+    local list = titlebar.add{type = "drop-down", name = "aie_model"}
+    list.style.width = MODEL_WIDTH
+    list.style.height = 24
+    local pending = titlebar.add{type = "label", name = "model_pending"}
+    pending.style.font = "default-small"
+    pending.style.font_color = {1, 0.85, 0.5}
+    pending.style.left_margin = 2
+    pending.drag_target = frame
+    fill_models(player, titlebar)
   end
   local cost = titlebar.add{type = "label", name = "cost", caption = guest and "" or cost_of(storage.status[player.index]),
     tooltip = "Estimated API cost for this save"}
@@ -395,6 +431,25 @@ end
 -- The owner of the engineer whose chat the player's window shows (or would show).
 function M.shown_owner(player)
   return guest_of(player) or player.index
+end
+
+-- The owner's window shows the app's models again (published, chosen or refused). Guests' windows have no list.
+function M.show_models(owner)
+  local player = owner > 0 and game.get_player(owner) or nil
+  local frame = player and player.gui.screen[PANEL]
+  if not (frame and frame.valid and frame.tags.layout == LAYOUT and not frame.tags.guest) then return end
+  fill_models(player, frame.titlebar)
+end
+
+-- The model name picked in the owner's list (by the name its row stood for when drawn), else nil: another
+-- element, another mod's, a guest's window or nothing picked.
+function M.model_choice(player, element)
+  if element.name ~= "aie_model" or element.get_mod() ~= "ai-engineer" then return nil end
+  local frame = player.gui.screen[PANEL]
+  if not (frame and frame.valid and not frame.tags.guest) then return nil end
+  local names = element.tags and element.tags.names
+  local name = type(names) == "table" and names[element.selected_index] or nil
+  return type(name) == "string" and name or nil
 end
 
 -- Whether the player's guest window is open.

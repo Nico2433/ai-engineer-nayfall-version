@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { MessagesAPI } from "../src/agent";
 import type { SecretStore } from "../src/credentials";
-import { PROTOCOL, type Game, type Poll, type PollItem, type ToolResult } from "../src/game";
+import { PROTOCOL, type Game, type ModelsPayload, type Poll, type PollItem, type ToolResult } from "../src/game";
 import type { Tip } from "../src/tips";
 
 type Scripted = { content: Array<Record<string, unknown>>; stop_reason: string; stop_details?: unknown };
@@ -91,6 +91,21 @@ export class FakeGame {
   async hello() {
     return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true, cheats_allowed: this.cheatsAllowed };
   }
+  /** Protocol 5: what `models` published (each call), whether the mod holds them, and the owner's pending request. */
+  published: ModelsPayload[] = [];
+  modelsKnown = false;
+  modelRequest: { id: number; name: string } | undefined;
+  modelsFail = 0;
+  async models(payload: ModelsPayload) {
+    if (this.modelsFail > 0) {
+      this.modelsFail--;
+      throw new Error("The game didn't answer");
+    }
+    this.published.push(payload);
+    this.modelsKnown = true;
+    if (payload.ack !== undefined && this.modelRequest?.id === payload.ack) this.modelRequest = undefined;
+    return {};
+  }
   /** The cheats setting each poll sent (the mod refuses cheat tools the app didn't offer). */
   cheatsSent: boolean[] = [];
   async poll(after: number, options: { thinking?: boolean; buildAfter?: number; cheats?: boolean } = {}): Promise<Poll & { ok: true }> {
@@ -112,6 +127,8 @@ export class FakeGame {
       autopilot: this.autopilot,
       keep_busy_state: this.keepBusyState,
       cheats_allowed: this.cheatsAllowed,
+      models_known: this.modelsKnown || undefined,
+      model_request: this.modelRequest,
     };
   }
   push(kind: PollItem["kind"], data: Record<string, unknown> = {}) {

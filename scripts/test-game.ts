@@ -69,6 +69,66 @@ try {
   const modTools = await game.tools();
   assert.deepEqual(modTools, TOOL_DEFS, "app/test/tool-catalog.ts matches mod/scripts/catalog.lua");
   assert.deepEqual(new Catalog(modTools).claudeTools(), CATALOG.claudeTools(), "the tools sent to Claude are byte-stable");
+  // Model picker (protocol 5): each app's models and the owner's choice stay with that pairing. A is the test owner 0,
+  // B another owner (7, no player needed); a choice is returned by poll until acknowledged by id, never as an event.
+  {
+    const raw = async (app: string, op: string, payload: Record<string, unknown> = {}) =>
+      JSON.parse(await server.rcon.command("/aie " + JSON.stringify({ op, app, ...payload })));
+    const choose = async (as: number, name?: string) => String((await raw("test-app", "test_model", { as, ...(name ? { name } : {}) })).answer);
+    const gameB = new Game(server.rcon, "app-b");
+    assert.ok((await raw("app-b", "test_pair", { owner: 7 })).ok);
+    assert.equal((await game.poll(0)).models_known, undefined, "nothing published yet");
+    assert.match(await choose(0, "local-a"), /hasn't sent its list of models/);
+    await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "[color=red]A[/color] (local)" }], active: "claude-sonnet" });
+    await gameB.models({ catalog: [{ name: "openai-b", label: "B" }], active: "openai-b" });
+    assert.equal((await game.poll(0)).models_known, true);
+    // Bad payloads are refused whole.
+    assert.equal((await raw("test-app", "models", { catalog: [{ name: "Bad Name!", label: "x" }], active: "x" })).ok, false);
+    assert.equal((await raw("unpaired-app", "models", { catalog: [], active: "" })).ok, false, "an unpaired app can't publish");
+    const list = await choose(0);
+    assert.match(list, /claude-sonnet: Claude Sonnet \(active\)/);
+    assert.match(list, /local-a: A \(local\)/, "labels lose rich text");
+    assert.doesNotMatch(list, /openai-b/, "only the asking owner's app's models");
+    // Unknown names, and a name only another owner's app has.
+    assert.match(await choose(0, "openai-b"), /no model called "openai-b"/);
+    assert.match(await choose(7, "local-a"), /no model called "local-a"/);
+    assert.match(await choose(99, "local-a"), /Only the owner of a paired AI Engineer app/);
+    assert.match(await choose(0, "claude-sonnet"), /Already using/);
+    assert.equal((await game.poll(0)).model_request, undefined);
+    assert.equal((await gameB.poll(0)).model_request, undefined);
+    // A's choice reaches A only, until acknowledged; the newer choice replaces the older.
+    assert.match(await choose(0, "LOCAL-A"), /Switching to/);
+    const first = (await game.poll(0)).model_request!;
+    assert.equal(first.name, "local-a");
+    assert.equal((await gameB.poll(0)).model_request, undefined, "B never sees A's request");
+    const pollA = await game.poll(0);
+    assert.deepEqual(pollA.model_request, first, "returned again until acknowledged");
+    assert.ok(!(pollA.items ?? []).some((i) => JSON.stringify(i).includes("local-a")), "not an event or message");
+    assert.match(await choose(7, "openai-b"), /Already using/);
+    await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "A" }], active: "claude-sonnet", ack: first.id + 1000 });
+    assert.deepEqual((await game.poll(0)).model_request, first, "a wrong id doesn't acknowledge it");
+    await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "A" }], active: "claude-sonnet", pending: "local-a", ack: first.id });
+    assert.equal((await game.poll(0)).model_request, undefined, "acknowledged");
+    assert.match(await choose(0), /local-a: A \(switching to it\)/);
+    // A request for a model the app no longer offers is dropped.
+    assert.match(await choose(0, "claude-sonnet"), /Switching to/);
+    await game.models({ catalog: [{ name: "local-a", label: "A" }], active: "local-a" });
+    assert.equal((await game.poll(0)).model_request, undefined);
+    // Re-pairing B's owner with another app drops B's pairing and data; the new app starts with nothing published.
+    assert.match(await choose(7, "openai-b"), /Already using/);
+    assert.ok((await raw("app-c", "test_pair", { owner: 7 })).ok);
+    assert.equal((await gameB.poll(0)).paired, false);
+    const pollC = await new Game(server.rcon, "app-c").poll(0);
+    assert.deepEqual([pollC.models_known, pollC.model_request], [undefined, undefined], "re-pair drops the old data");
+    assert.match(await choose(7), /hasn't sent its list of models/);
+    // A removed player's app data goes too.
+    await new Game(server.rcon, "app-c").models({ catalog: [{ name: "openai-c", label: "C" }], active: "openai-c" });
+    assert.ok((await raw("app-c", "test_player_removed", { index: 7 })).ok);
+    assert.equal((await new Game(server.rcon, "app-c").poll(0)).models_known, undefined, "player removal drops it");
+    // Test owner A's models stay (they're per pairing).
+    assert.equal((await game.poll(0)).models_known, true);
+    assert.equal(await lua(`__ai-engineer__ storage.apps["app-c"] = nil storage.models["app-c"] = nil rcon.print("ok")`).then((s) => s.trim()), "ok");
+  }
   // Map pings: a [gps] in the owner's plain chat is kept, told with their next message (whose own [gps] reads as
   // plain coordinates) and listed by marks with the force's map tags; one from a player who may not talk to the
   // engineer, or from another force, isn't kept.

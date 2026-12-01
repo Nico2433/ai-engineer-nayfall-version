@@ -51,6 +51,10 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 - A plaintext key not moved yet never dropped by switching or setup, profile validation and field allowlist, model aliases without hosts.
 - `runner-state.test.ts`: no state saved before the first poll, a switch tick's message surviving a disconnect, finished jobs only from event data, one conversation write per switch. `runner-final.test.ts`: a failed first status write keeping its request queued (a Stop still dropping it), a failed save after a turn started aborting and draining it, the latest speaker's authority across a restart, ambiguous old inputs left out. `resume.test.ts`: a turn cut off before its first response resumed once on reconnect without a second append, never twice, and not after a Stop or a clear. Profiles: warnings instead of silent drops, bindings checked against their address, names within 64 characters.
 
+### `model-picker.test.ts`
+
+- Protocol 5: models published once after the first poll and again when the mod lost them, with no address or key; an in-game request taken once per id, acknowledged, shown as pending and switched at the turn boundary (waiting for a running turn); an unknown name acknowledged and dropped; a failed publish retried. The model never sees the choice.
+
 ### `switch.test.ts`
 
 - Two switch requests during a held turn plus a guest's message: the turn ends on the old model, only the latest switch applies, the new model gets the handoff.

@@ -25,6 +25,7 @@ local function init_storage()
   storage.status = storage.status or {}
   storage.keep_busy = storage.keep_busy or {} -- owner index -> true
   storage.options = storage.options or {}     -- owner index -> {cheats}, from the app's poll
+  storage.models = storage.models or {}       -- app id -> {catalog, active, pending, request} (bridge.lua, protocol 5)
   storage.ai_turn = storage.ai_turn or {}     -- owner index -> tick the AI was last seen in a turn
   storage.cams = storage.cams or {}           -- player index -> {body, ...} while /ai-cam follows the engineer
   storage.timelapses = storage.timelapses or {} -- player index -> {folder, interval, ...} while /ai-timelapse runs
@@ -183,6 +184,13 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   end
 end)
 
+-- The owner's model list in the chat window: the same handler as /ai model <name>, by the chosen row's name.
+script.on_event(defines.events.on_gui_selection_state_changed, function(event)
+  local player = game.get_player(event.player_index)
+  local name = player and event.element.valid and gui.model_choice(player, event.element)
+  if name then bridge.model_said(player, name) end
+end)
+
 script.on_event(defines.events.on_gui_confirmed, function(event)
   if event.element.valid and event.element.name == "aie_message" then
     local player = game.get_player(event.player_index)
@@ -201,6 +209,7 @@ script.on_event({defines.events.on_player_display_resolution_changed, defines.ev
 script.on_event(defines.events.on_player_removed, function(event)
   gui.player_removed(event.player_index)
   marks.player_removed(event.player_index)
+  bridge.player_removed(event.player_index)
   -- (Keep-busy's cached milestone off Nauvis, kept per owner.)
   autopilot.milestones.forget(event.player_index)
 end)

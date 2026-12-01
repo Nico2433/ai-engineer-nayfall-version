@@ -8,7 +8,7 @@ import { Agent, roomWarning, type WorldFacts } from "./agent";
 import { configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
-import { Profiles, type Backend } from "./profiles";
+import { Profiles, publicProfile, type Backend } from "./profiles";
 import { Rcon } from "./rcon";
 import { fileStore, Runner, type ProfileSwitcher } from "./runner";
 import { runSetup } from "./setup";
@@ -94,6 +94,9 @@ const switcher: ProfileSwitcher = {
   },
   switched: (_, agent) => warm(agent),
   settingsPath: configPath(),
+  // Published to the game (names and labels only) for /ai model and the owner's model list.
+  catalog: () => profiles.list().map(publicProfile),
+  active: () => profiles.active,
 };
 /** The paired game's runner, and a switch asked for while there was none. */
 let runner: Runner | null = null;

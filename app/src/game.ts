@@ -59,11 +59,25 @@ export type Poll = {
   cheats_allowed?: boolean;
   /** The build order's log lines after `buildAfter` (numbered), for the terminal. */
   build_log?: Array<{ n: number; text: string }>;
+  /** Protocol 5: whether the mod holds this pairing's published models (missing: publish them, after a new pairing or a reload). */
+  models_known?: boolean;
+  /** Protocol 5: the owner's model choice (`/ai model <name>`, the window's list), returned until acknowledged by `id` with `models`. */
+  model_request?: { id: number; name: string };
+};
+/** What the app publishes about its models (protocol 5): public names and labels only, never addresses or keys. */
+export type ModelsPayload = {
+  catalog: Array<{ name: string; label: string }>;
+  /** The confirmed active profile's name. */
+  active: string;
+  /** A switch the app has taken and not finished yet. */
+  pending?: string;
+  /** Acknowledges poll's `model_request` with this id. */
+  ack?: number;
 };
 export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
 
 /** The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua. */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 
 /** Why this app can't talk to the mod that answered `hello`, naming the side to update; undefined when they match. */
 export function protocolMismatch(hello: { protocol?: unknown }): string | undefined {
@@ -133,6 +147,10 @@ export class Game {
   }
   testKeepBusy(on: boolean) {
     return this.call("test_keep_busy", { on });
+  }
+  /** Publishes the app's models (after pairing or a reconnect, and on change) and acknowledges a model request. */
+  models(payload: ModelsPayload) {
+    return this.call("models", payload);
   }
   say(text: string, progress = false) {
     return this.call("say", { text, progress });

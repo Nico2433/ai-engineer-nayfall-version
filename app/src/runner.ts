@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 import { byPriority, completion, isGreeting, roomWarning, worldKey, type Agent, type AgentHooks, type WorldFacts } from "./agent";
-import type { Game, PollItem } from "./game";
+import type { Game, ModelsPayload, Poll, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
-import type { Backend } from "./profiles";
+import type { Backend, PublicProfile } from "./profiles";
 
 /**
  * How the runner switches models (main.ts wraps profiles.ts): `prepare` reads the key and builds the backend without
@@ -18,6 +18,9 @@ export type ProfileSwitcher = {
   switched?(backend: Backend, agent: Agent): void;
   /** Where config.json is, for the context warning. */
   settingsPath?: string;
+  /** The models the owner can switch to (public names and labels) and the active one's name, published to the game. */
+  catalog?(): PublicProfile[];
+  active?(): string;
 };
 
 /** Turns the AI may take on its own (reacting to finished jobs) per owner message. */
@@ -213,6 +216,10 @@ export class Runner {
   private resetPending = false;
   /** A model the owner asked for, switched to once the current turn has ended (the latest request wins). */
   private pendingProfile: string | null = null;
+  /** The models last published to the game (their JSON), and the last model request taken from it, by id. */
+  private publishedModels = "";
+  private takenRequest: number | null = null;
+  private modelsError = "";
   /** Shut down (the connection dropped): no more ticks. */
   private closed = false;
   private autoTurns = 0;
@@ -410,6 +417,7 @@ export class Runner {
       this.name = poll.name;
       this.nameNotice = true;
     }
+    await this.syncModels(poll);
     for (const item of poll.items ?? []) this.after = Math.max(this.after, item.id); // skipped ones too
     if (this.messages.length > 0) this.pausedNotice = false;
     if (this.pendingWorld && !this.turn) {
@@ -536,6 +544,48 @@ export class Runner {
     this.profiles.switched?.(backend, this.agent);
     // The status shows the spend only for paid models.
     this.lastStatus = null;
+  }
+
+  /**
+   * The owner's model choice in game (`/ai model <name>`, the window's list) becomes a request at the next turn boundary
+   * like the terminal's, taken once per id and acknowledged; it's never a message or event for the model. Then the
+   * models are published when they changed or the mod doesn't hold them (a new pairing, a reloaded save). A failed
+   * publish is tried again on the next tick (the mod returns the request until acknowledged).
+   */
+  private async syncModels(poll: Poll) {
+    const catalog = this.profiles?.catalog?.();
+    const active = this.profiles?.active?.();
+    if (!catalog || active === undefined) return;
+    const request = poll.model_request;
+    let ack: number | undefined;
+    if (request && typeof request.id === "number") {
+      ack = request.id;
+      if (request.id !== this.takenRequest) {
+        this.takenRequest = request.id;
+        if (catalog.some((p) => p.name === request.name)) {
+          this.requestProfile(request.name);
+          this.log(`model: ${request.name} chosen in game${this.turn ? "; switching once the current turn ends" : ""}`);
+        }
+      }
+    }
+    const payload: ModelsPayload = {
+      catalog: catalog.map((p) => ({ name: p.name, label: p.label })),
+      active,
+      ...(this.pendingProfile ? { pending: this.pendingProfile } : {}),
+    };
+    const key = JSON.stringify(payload);
+    if (key === this.publishedModels && poll.models_known === true && ack === undefined) return;
+    try {
+      await this.game.models(ack === undefined ? payload : { ...payload, ack });
+      this.publishedModels = key;
+      this.modelsError = "";
+    } catch (error) {
+      this.publishedModels = "";
+      // (Said once per distinct error: it's tried again every tick.)
+      const message = `model: couldn't tell the game the models: ${error instanceof Error ? error.message : String(error)}`;
+      if (message !== this.modelsError) this.log(message);
+      this.modelsError = message;
+    }
   }
 
   private saveState() {

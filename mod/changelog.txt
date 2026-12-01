@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.6
+Date: 01. 12. 2026
+  Features:
+    - Switch the engineer's model in game: /ai model lists the models the app is set up with, /ai model <name> switches to one once the current turn ends, and the owner's chat window has the same list in its title bar (the model being switched to is shown beside it). Only the app's owner can switch; other players are refused and never see the list. The conversation carries over (as a summary when the new model can't read it as is).
+    - The app keeps its API keys and RCON password in the operating system's credential store (older plaintext settings are moved there on start), lists every model set up so far, and switches between them with model <name> in its terminal.
+  Changes:
+    - Protocol 5: update the app and the mod together.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.5
 Date: 01. 12. 2026
   Changes:

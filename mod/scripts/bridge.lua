@@ -23,9 +23,16 @@ local function ai_turn(owner)
 end
 
 -- The /aie protocol version, returned by `hello`. Bump it with PROTOCOL in app/src/game.ts when the protocol changes.
-local PROTOCOL = 4
+local PROTOCOL = 5
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000
+-- The app's models (protocol 5), by app id: storage.models[app] = {catalog = {{name, label}}, active, pending,
+-- request = {id, name}}. `catalog` and `active` are what the app published (public names and labels only);
+-- `request` is the owner's choice, returned by poll until the app acknowledges its id; `pending` is the
+-- app's own switch in progress. Dropped when the app is paired again or its owner is removed.
+local MAX_MODELS = 64
+local MAX_MODEL_NAME = 64
+local MAX_MODEL_LABEL = 120
 
 -- The app's owner index and player. Index 0 is the player-less test owner (see test_spawn).
 local function owner_of(app)
@@ -109,6 +116,12 @@ function M.player_says(player, text)
     local summary = world.brief(p) .. "\n" .. status
     if rec or M.owns_app(player.index) then gui.log(player, "AI Engineer", summary)
     elseif not gui.show_here(player, "AI Engineer", summary) then player.print(summary) end
+    return nil
+  end
+  -- Choosing the app's model: the owner's alone, never a message to anyone's engineer (a guest is refused).
+  local lower_text = text:lower()
+  if lower_text == "model" or lower_text:match("^model%s") then
+    M.model_said(player, text:sub(6))
     return nil
   end
   if #text > MAX_MESSAGE then return "That message is too long (" .. MAX_MESSAGE .. " characters max)." end
@@ -231,6 +244,92 @@ function M.owns_app(owner)
   return false
 end
 
+-- The app paired with `owner` (one per owner; the test owner 0 may have several: the first one paired).
+local function app_of(owner)
+  for app, index in pairs(storage.apps) do if index == owner then return app end end
+  return nil
+end
+
+-- Pairs `app` with player `index`: one app per owner, so an older pairing of this player goes, and with it
+-- (and with any earlier data of this app) the published models and any model request not yet taken.
+local function bind(app, index)
+  storage.models = storage.models or {}
+  for other, owner in pairs(storage.apps) do
+    if owner == index then storage.apps[other] = nil; storage.models[other] = nil end
+  end
+  storage.models[app] = nil
+  storage.apps[app] = index
+end
+
+-- What the owner's chat window shows of the app's models (gui.lua): names and labels as published, the
+-- active one and the one being switched to (the owner's request until the app takes it, then the app's own).
+local function models_view(owner)
+  local app = app_of(owner)
+  local m = app and (storage.models or {})[app]
+  if not (m and m.catalog) then return nil end
+  local names, labels = {}, {}
+  for i, entry in ipairs(m.catalog) do names[i], labels[i] = entry.name, entry.label end
+  return {names = names, labels = labels, active = m.active, pending = m.request and m.request.name or m.pending}
+end
+gui.models_of = models_view
+
+-- A string from the app or a player, safe to show: no rich text brackets or control characters, cut to `max`.
+local function plain(text, max)
+  text = tostring(text or ""):gsub("%[[^%[%]]*%]", ""):gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
+  return #text > max and text:sub(1, max) or text
+end
+
+-- `/ai model [name]` and the chat window's model list: the one place an owner chooses the app's model.
+-- `index` is the player asking (only the owner of a paired app may); without `name` it lists the models.
+-- Choosing records one request per pairing (a newer one replaces it), which poll hands to the app until it
+-- acknowledges the id; nothing goes into the chat or the AI's events. Returns the answer for that player.
+function M.choose_model(index, name)
+  if not M.owns_app(index) then
+    return "Only the owner of a paired AI Engineer app can choose its model."
+  end
+  local app = app_of(index)
+  local m = (storage.models or {})[app]
+  if not (m and m.catalog) then
+    return "The AI Engineer app hasn't sent its list of models yet (it needs version 0.2.6 or later)."
+  end
+  local view = models_view(index)
+  name = plain(name, MAX_MODEL_NAME):lower()
+  if name == "" then
+    local lines = {"Models (choose with /ai model <name>):"}
+    for i, n in ipairs(view.names) do
+      local mark = n == view.active and " (active)" or n == view.pending and " (switching to it)" or ""
+      lines[#lines + 1] = "  " .. n .. ": " .. view.labels[i] .. mark
+    end
+    return table.concat(lines, "\n")
+  end
+  local label
+  for i, n in ipairs(view.names) do if n == name then label = view.labels[i] end end
+  if not label then
+    return "There's no model called \"" .. name .. "\". Choose one of: " .. table.concat(view.names, ", ") .. "."
+  end
+  if name == m.active and not view.pending then return "Already using " .. label .. "." end
+  storage.model_seq = (storage.model_seq or 0) + 1
+  m.request = {id = storage.model_seq, name = name}
+  gui.show_models(index)
+  return "Switching to " .. label .. " once the engineer's current turn ends."
+end
+
+-- `/ai model [name]` typed, or a model picked in the window's list (by its name): the answer goes to this
+-- player's own window (not stored, nobody else sees it), else their game chat. The window shows the active
+-- model again (a refused or unknown choice doesn't stay selected).
+function M.model_said(player, name)
+  local answer = M.choose_model(player.index, name)
+  if not gui.show_here(player, "AI Engineer", answer) then player.print(answer) end
+  gui.show_models(player.index)
+end
+
+-- A removed player's app data goes (the pairing itself stays, as before: the app finds out on its next poll).
+function M.player_removed(index)
+  for app, owner in pairs(storage.apps) do
+    if owner == index and storage.models then storage.models[app] = nil end
+  end
+end
+
 -- The only app waiting to pair, for an admin's `/ai-pair` without a code (an app started in the background,
 -- whose terminal nobody sees). Nil when none or several are waiting.
 local function only_waiting()
@@ -254,9 +353,8 @@ function M.pair(player, code)
     return "That pairing code isn't valid. Start the AI Engineer app to get a new one."
   end
   storage.pairing[code] = nil
-  -- One app per owner: drop any older pairing for this player.
-  for app, index in pairs(storage.apps) do if index == player.index then storage.apps[app] = nil end end
-  storage.apps[pending.app] = player.index
+  -- One app per owner: drop any older pairing for this player (and stale model data).
+  bind(pending.app, player.index)
   if not engineer.get(player.index) then engineer.spawn(player) end
   gui.open(player)
   gui.log(player, "AI Engineer", "Paired! Talk to your engineer here or with /ai <message>. Here's what I can do:\n"
@@ -314,13 +412,46 @@ ops.poll = function(req)
     world_rev = world.rev(e.force, e.surface)
   end
   local ks, kr = autopilot.keep_busy_state(owner, rec)
-  return {paired = true, world_rev = world_rev, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
+  -- The app's models (protocol 5): whether it has published them for this pairing (it does again when not:
+  -- a new pairing, a reloaded save), and the owner's request until the app acknowledges its id.
+  local m = (storage.models or {})[req.app]
+  local request = m and m.request
+  return {models_known = (m and m.catalog) and true or nil,
+    model_request = request and {id = request.id, name = request.name} or nil,
+    paired = true, world_rev = world_rev, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(owner) or nil, name = rec and rec.name or nil,
     surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,
     autopilot = autopilot.active(owner, rec) or nil, keep_busy_state = ks, keep_busy_reason = ks and kr or nil, build_log = autopilot.log(rec, tonumber(req.build_after) or 0),
     -- The app offers the cheat tools only while this is on too (the mod refuses them anyway).
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
+end
+
+-- The app's models (protocol 5): `catalog` ({name, label} each: public names and labels only, no addresses),
+-- the confirmed `active` name and its own `pending` switch, published after pairing or a reconnect and when
+-- they change; `ack` acknowledges the request poll returned (by id), which then stops being returned.
+ops.models = function(req)
+  local owner = owner_of(req.app)
+  if not owner then util.fail("Not paired") end
+  if type(req.catalog) ~= "table" or #req.catalog > MAX_MODELS then util.fail("Bad model list") end
+  local catalog, known = {}, {}
+  for i, entry in ipairs(req.catalog) do
+    local name = type(entry) == "table" and type(entry.name) == "string" and entry.name or ""
+    if not name:match("^[%w%._%-]+$") or #name > MAX_MODEL_NAME or known[name] then util.fail("Bad model name") end
+    known[name] = true
+    local label = plain(type(entry.label) == "string" and entry.label or name, MAX_MODEL_LABEL)
+    catalog[i] = {name = name, label = label ~= "" and label or name}
+  end
+  local active = type(req.active) == "string" and known[req.active] and req.active or nil
+  local pending = type(req.pending) == "string" and known[req.pending] and req.pending or nil
+  storage.models = storage.models or {}
+  local m = storage.models[req.app] or {}
+  storage.models[req.app] = m
+  m.catalog, m.active, m.pending = catalog, active, pending
+  -- Taken (the app's own pending shows it from now on), or no longer a model the app offers.
+  if m.request and (m.request.id == tonumber(req.ack) or not known[m.request.name]) then m.request = nil end
+  gui.show_models(owner)
+  return {}
 end
 
 ops.say = function(req)
@@ -389,6 +520,7 @@ ops.test_spawn = function(req)
   local surface = named_surface(req.surface) or game.surfaces[1]
   local near = req.position or game.forces.player.get_spawn_position(surface)
   storage.apps[req.app] = 0
+  if storage.models then storage.models[req.app] = nil end
   local e = engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer").entity
   return {surface = e.surface.name, planet = e.surface.planet and e.surface.planet.name or nil, position = e.position}
 end
@@ -466,6 +598,29 @@ ops.test_plan = function(req)
   -- (What the executor would refuse: fluid recipes are planned but not built yet.)
   p.refused = goals.refusals(p)
   return {plan = p}
+end
+
+-- Test-only: pairs the app with player index `owner` (no player needs to exist) as /ai-pair does, dropping
+-- that player's older pairing and its model data.
+ops.test_pair = function(req)
+  test_world("test_pair")
+  local owner = tonumber(req.owner)
+  if not owner or owner < 1 then util.fail("Bad owner") end
+  bind(req.app, owner)
+  return {}
+end
+
+-- Test-only stand-in for player `as` typing `/ai model [name]` (M.choose_model): its answer.
+ops.test_model = function(req)
+  test_world("test_model")
+  return {answer = M.choose_model(tonumber(req.as) or -1, req.name)}
+end
+
+-- Test-only: a player removed from the game (control.lua's on_player_removed, for the app data).
+ops.test_player_removed = function(req)
+  test_world("test_player_removed")
+  M.player_removed(tonumber(req.index) or -1)
+  return {}
 end
 
 -- Test-only stand-in for the owner's keep-busy checkbox (see test_spawn).

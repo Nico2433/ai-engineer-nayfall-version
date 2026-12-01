@@ -18,7 +18,7 @@ There is only one active job per engineer. Handcrafting also uses the character'
 
 | File | Role and entry points |
 |---|---|
-| `bridge.lua` | Application/mod protocol, pairing, messages, permissions, and options. `handle`, `player_says`, `push_message`, `pair`, `clear`, `set_keep_busy`. Dispatches RCON operations to `tools`. |
+| `bridge.lua` | Application/mod protocol, pairing, messages, permissions, and options. `handle`, `player_says`, `push_message`, `pair`, `clear`, `set_keep_busy`; the app's models (`storage.models[app]`, protocol 5): `choose_model` (the one owner-only handler for `/ai model [name]` and the window's list, `model_said`), the `models` op, poll's `model_request` until acknowledged, `player_removed`. Dispatches RCON operations to `tools`. |
 | `catalog.lua` | The tool catalog the model sees: names, descriptions, JSON schemas and `job`/`cheat` flags, returned by the `tools` op. |
 | `tools.lua` | Tool handlers; refuses to load unless they match `catalog.lua` one to one. `run(owner,name,args)` checks that the engineer exists, blocks interference with orders, and dispatches the handler. |
 | `engineer.lua` | Lifecycle: `get`, `require`, `spawn`, `spawn_at`, `respawn`, `halt`; private labels, starting equipment, defense, and care. |
@@ -48,7 +48,7 @@ There is only one active job per engineer. Handcrafting also uses the character'
 | `corpse.lua` | Remembers the engineer's corpse (`on_post_entity_died`), goes back for it after respawning when the way is safe (quiet `recover` job), otherwise tells the owner once; `recover_corpse` tool for the owner's decision. |
 | `stash.lua` | Surplus storage when space runs out. `chests` and `decide`; creates chests near home and outside reserved areas. |
 | `triggers.lua` | Credits crafting by the playerless character toward technologies unlocked by crafting. `update` compares the queue; `reset` prevents cancellations from counting as production. |
-| `gui.lua` | Private owner panel, conversation, notes, input, status, autopilot switch, and size. `open`, `refresh`, `toggle`, `log`, `note`, `status`, `take_input`, `tick`, `clear`. |
+| `gui.lua` | Private owner panel, conversation, notes, input, status, autopilot switch, and size. `open`, `refresh`, `toggle`, `log`, `note`, `status`, `take_input`, `tick`, `clear`; the owner layout's model list (`aie_model`, by name from its tags; pending shown beside it; never in guests' windows): `show_models`, `model_choice`, `models_of` (set by bridge). |
 | `director.lua` | Tracking camera and timelapse captures. `cam_command`, `timelapse_command`, `tick`, `player_left`. Independent of the planner. |
 | `util.lua` | Distances, rounded positions, directions, inventories, recipe-category compatibility, nest safety, placement, drill output targets, name suggestions, errors, and events. |
 
