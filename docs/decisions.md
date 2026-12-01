@@ -77,3 +77,7 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-11-30: Any backend the installer wants; small local models stay the target
 
 **Decision (owner).** Whoever installs the mod chooses freely what plays the engineer: Claude API, any OpenAI-compatible API, a local server, or a local CLI (Claude Code, Codex, OpenCode) driving the game tools over MCP with its own file/shell tools off. One backend is active at a time and the owner can switch backend and model live. Optimization still targets a small local model (Qwen3.5-9B): every feature must work for it, and bigger models are a bonus, not a requirement.
+
+## 2026-11-30: API keys in the OS credential store
+
+**Decision (owner).** API keys live in the OS credential store (Secret Service, macOS Keychain, Windows Credential Manager) through Bun.secrets, not in config.json, which keeps only the provider and model. Keys already in config.json migrate on start and are removed from the file. Where no store exists, an environment variable or the 0600 file with a warning. Keys never reach the mod or the map. Done together with the model picker.
