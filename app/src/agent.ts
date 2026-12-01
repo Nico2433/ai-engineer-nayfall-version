@@ -394,11 +394,132 @@ export const promptFingerprint = (humor: Humor | undefined, catalog: Catalog, wo
     .digest("hex")
     .slice(0, 16);
 
-/** The saved conversation file. Older versions saved the bare messages array. */
-type SavedConversation = { fingerprint: string; messages: MessageParam[] };
+/**
+ * Which kind of backend wrote a history: Claude (thinking signatures, compaction and other extensions) or a plain
+ * one (local, OpenAI-compatible: thinking without signatures, ids of their own).
+ */
+export type HistoryFormat = "claude" | "plain";
+
+/** One line of a handed-off conversation (handoffEntries): who asked what, what the engineer said, what got done. */
+export type HandoffEntry = { kind: "request" | "reply" | "done"; text: string };
+
+/**
+ * The saved conversation file. Older versions saved the bare messages array, then no `format` (read as the backend
+ * in use). `handoff`: what came before the last switch to a backend that couldn't take the history.
+ */
+type SavedConversation = { format?: HistoryFormat; fingerprint: string; messages: MessageParam[]; handoff?: HandoffEntry[] };
+
+export const formatOf = (config: Pick<Config, "provider">): HistoryFormat =>
+  config.provider === "local" || config.provider === "openai" ? "plain" : "claude";
+
+/** Blocks every backend takes as they are. */
+const PORTABLE = new Set(["text", "tool_use", "tool_result"]);
+
+/** Every tool call is answered in the next message (Agent.repair makes it so at a turn boundary). */
+function pairsComplete(messages: readonly MessageParam[]): boolean {
+  return messages.every((m, i) => {
+    const calls = blocksOf(m).filter((b) => b.type === "tool_use") as ToolUse[];
+    if (!calls.length) return true;
+    const next = messages[i + 1];
+    const answered = new Set(next ? blocksOf(next).flatMap((b) => (b.type === "tool_result" ? [b.tool_use_id] : [])) : []);
+    return calls.every((c) => answered.has(c.id));
+  });
+}
+
+/**
+ * Whether a history written by `from` can be sent to a `to` backend as it is: the same kind of backend, or only blocks
+ * both take (text and answered tool calls; Claude's tool ids are letters, digits, _ and -). Otherwise it's handed
+ * over as a summary.
+ */
+export function accepts(to: HistoryFormat, from: HistoryFormat, messages: readonly MessageParam[]): boolean {
+  if (!pairsComplete(messages)) return false;
+  if (to === from) return true;
+  return messages.every((m) =>
+    blocksOf(m).every((b) => PORTABLE.has(b.type) && (to !== "claude" || b.type !== "tool_use" || /^[\w-]+$/.test((b as ToolUse).id))),
+  );
+}
+
+/** Longest line kept of any one request, reply or finished job. */
+const ENTRY_CHARS = 200;
+/** Lines kept across switches (the newest). */
+const HANDOFF_ENTRIES = 60;
+
+const clip = (text: string) => {
+  const one = text.replace(/\s+/g, " ").trim();
+  return one.length > ENTRY_CHARS ? `${one.slice(0, ENTRY_CHARS - 1)}…` : one;
+};
+
+/**
+ * A history as handoff lines, oldest first: the players' requests with who made them, the engineer's replies, and the
+ * jobs and goals that finished. Never reasoning, observations, tool calls or results (a call left unanswered is never
+ * mentioned), and no raw payloads: a finished job is its name.
+ */
+export function handoffEntries(messages: readonly MessageParam[]): HandoffEntry[] {
+  const out: HandoffEntry[] = [];
+  for (const message of messages) {
+    for (const block of blocksOf(message)) {
+      if (block.type !== "text") continue;
+      if (message.role === "assistant") {
+        if (block.text.trim()) out.push({ kind: "reply", text: clip(block.text) });
+        continue;
+      }
+      if (block.text.startsWith("[App]") || block.text.startsWith("[Prior conversation]")) continue;
+      for (const line of block.text.split("\n")) {
+        const said = /\[(Your owner says|Player (.+?) says)\]\s*(.*)$/.exec(line);
+        if (said) {
+          if (said[3]!.trim()) out.push({ kind: "request", text: clip(`${said[2] ? `Player ${said[2]}` : "Your owner"}: ${said[3]}`) });
+          continue;
+        }
+        const job = /^job_done: (\S+)/.exec(line);
+        if (job) out.push({ kind: "done", text: `job_done: ${job[1]}` });
+        const goal = /^goal_done: ([^:]+)/.exec(line);
+        if (goal) out.push({ kind: "done", text: clip(`goal_done: ${goal[1]}`) });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The handoff as the text a new backend gets before the conversation, marked as a prior conversation, within `chars`
+ * (the oldest lines go first). The same lines always give the same text.
+ */
+export function handoffText(entries: readonly HandoffEntry[], chars: number): string {
+  const render = (list: readonly HandoffEntry[]) => {
+    const lastDone = list.findLastIndex((e) => e.kind === "done");
+    const section = (title: string, items: HandoffEntry[]) => (items.length ? [`${title}:`, ...items.map((e) => `- ${e.text}`)] : []);
+    const open = list.filter((e, i) => e.kind === "request" && i > lastDone);
+    return [
+      "[Prior conversation] Your owner switched you to another AI model. This is the app's summary of the conversation before that, not new requests; the game may have changed since, so check it before relying on this.",
+      ...section("Requests", list.filter((e, i) => e.kind === "request" && i <= lastDone)),
+      ...section("What you said", list.filter((e) => e.kind === "reply")),
+      ...section("Finished", list.filter((e) => e.kind === "done")),
+      ...section("Asked after the last finished job (may still be open)", open),
+    ].join("\n");
+  };
+  let list = entries.slice(-HANDOFF_ENTRIES);
+  let text = render(list);
+  while (list.length && text.length > chars) {
+    // Older replies go before any request; then the oldest line.
+    const reply = list.findIndex((e) => e.kind === "reply");
+    const drop = reply >= 0 && reply < list.length - 1 ? reply : 0;
+    list = list.filter((_, i) => i !== drop);
+    text = render(list);
+  }
+  return list.length ? text : "";
+}
+
+/** The handoff's room: a compact share of a local model's room for the conversation (its context is small), more for Claude. */
+const HANDOFF_CHARS = 6000;
+const LOCAL_HANDOFF_CHARS = 4500;
+const MIN_HANDOFF_CHARS = 600;
 
 export class Agent {
   private messages: MessageParam[] = [];
+  /** Which kind of backend wrote `messages`. */
+  private format: HistoryFormat;
+  /** The conversation before the last switch the history couldn't survive, as lines (handoffText). */
+  private handoff: HandoffEntry[] = [];
   private readonly file: string;
   /** The owner asked to be handed items, and no give job has run for it yet. */
   private handOver = false;
@@ -406,8 +527,8 @@ export class Agent {
   readonly interrupted: boolean;
 
   constructor(
-    private readonly api: MessagesAPI,
-    private readonly config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">,
+    private api: MessagesAPI,
+    private config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">,
     directory: string,
     session: string,
     /** The mod's tools, as it described them when the app connected. */
@@ -416,6 +537,7 @@ export class Agent {
     world?: WorldFacts,
   ) {
     this.facts = world;
+    this.format = formatOf(config);
     this.world = this.fitNotes(world);
     mkdirSync(directory, { recursive: true });
     this.file = join(directory, `${session.replace(/[^\w-]/g, "")}.json`);
@@ -424,6 +546,11 @@ export class Agent {
         const saved: SavedConversation | MessageParam[] = JSON.parse(readFileSync(this.file, "utf8"));
         const fingerprint = Array.isArray(saved) ? undefined : saved.fingerprint;
         this.messages = Array.isArray(saved) ? saved : saved.messages;
+        // Files from before the tag were written by the backend in use.
+        if (!Array.isArray(saved)) {
+          if (saved.format === "claude" || saved.format === "plain") this.format = saved.format;
+          if (Array.isArray(saved.handoff)) this.handoff = saved.handoff;
+        }
         if (fingerprint !== promptFingerprint(config.humor, catalog, this.world) && this.messages.length > 0) {
           this.forgetThinking();
           this.save();
@@ -502,8 +629,57 @@ export class Agent {
   /** Start a new conversation (the owner cleared the chat). Only call between turns. */
   reset() {
     this.messages = [];
+    this.handoff = [];
     this.handOver = false;
+    this.format = formatOf(this.config);
     this.save();
+  }
+
+  /**
+   * Continues the conversation on another backend (only between turns): the history as it is when the new backend
+   * takes its blocks and tool pairs, else a summary of it (handoffText) and a fresh history. The world notes are fitted
+   * to the new backend's context. One conversation per session, whichever model speaks.
+   */
+  switchBackend(api: MessagesAPI, config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">): "reused" | "summarized" {
+    // A call left unanswered gets its result first (appended, as on load).
+    this.repair();
+    const to = formatOf(config);
+    let outcome: "reused" | "summarized" = "reused";
+    if (this.messages.length && !accepts(to, this.format, this.messages)) {
+      this.handoff = [...this.handoff, ...handoffEntries(this.messages)].slice(-HANDOFF_ENTRIES);
+      // The full history stays readable next to the conversation (the last one handed over).
+      writeFileSync(this.file.replace(/\.json$/, ".prev.json"), JSON.stringify(this.messages));
+      this.messages = [];
+      outcome = "summarized";
+    }
+    if (!this.messages.length) this.format = to;
+    this.api = api;
+    this.config = config;
+    const notes = this.fitNotes(this.facts);
+    if (notes !== this.world) {
+      this.world = notes;
+      if (this.messages.length) this.forgetThinking();
+    }
+    this.save();
+    return outcome;
+  }
+
+  /** The summary of what came before the last handoff, fitted to the backend in use ("" when there's none). */
+  get handoffSummary(): string {
+    if (!this.handoff.length) return "";
+    const local = this.local;
+    const chars = local ? Math.max(MIN_HANDOFF_CHARS, Math.min(LOCAL_HANDOFF_CHARS, Math.floor(this.localRoom(local) / 4) * 3)) : HANDOFF_CHARS;
+    return handoffText(this.handoff, chars);
+  }
+
+  /** The history as sent: the handoff summary first, when there is one. */
+  private withHandoff(messages: MessageParam[]): MessageParam[] {
+    const summary = this.handoffSummary;
+    if (!summary) return messages;
+    const block = { type: "text" as const, text: summary };
+    const first = messages[0];
+    if (first?.role === "user") return [{ role: "user", content: [block, ...blocksOf(first)] as MessageParam["content"] }, ...messages.slice(1)];
+    return [{ role: "user", content: [block] }, ...messages];
   }
 
   /** Run one turn: the input, then as many tool rounds as Claude needs. */
@@ -753,7 +929,7 @@ export class Agent {
       // run past the 5-minute cache, and rewriting this prefix every time costs more than the 2x write.
       system: [{ type: "text" as const, text: SYSTEM_PROMPT + this.world + personality(this.config.humor), cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
       tools: this.catalog.claudeTools(),
-      messages: this.messages,
+      messages: this.withHandoff(this.messages),
       // Short notes between tool calls arrive as "updates"; the reasoning itself stays hidden.
       // drop_block: thinking the API can't replay (e.g. saved before an app update) is skipped instead of a 400.
       thinking: {
@@ -781,7 +957,8 @@ export class Agent {
    */
   private localRequest(local: LocalModel) {
     const request = localPrefix(local, this.config.humor, this.catalog, this.world, this.cheats);
-    return { ...request, messages: localHistory(this.messages, this.localBudget(local)) };
+    const budget = Math.max(this.localBudget(local) - tokens(this.handoffSummary), MIN_ROOM / 2);
+    return { ...request, messages: this.withHandoff(localHistory(this.messages, budget)) };
   }
 
   /**
@@ -802,11 +979,17 @@ export class Agent {
 
   private append(message: MessageParam) {
     this.messages.push(message);
+    if (message.role === "assistant") this.format = formatOf(this.config);
     this.save();
   }
 
   private save() {
-    const saved: SavedConversation = { fingerprint: promptFingerprint(this.config.humor, this.catalog, this.world), messages: this.messages };
+    const saved: SavedConversation = {
+      format: this.format,
+      fingerprint: promptFingerprint(this.config.humor, this.catalog, this.world),
+      messages: this.messages,
+      ...(this.handoff.length ? { handoff: this.handoff } : {}),
+    };
     writeFileSync(this.file + ".tmp", JSON.stringify(saved));
     renameSync(this.file + ".tmp", this.file);
   }

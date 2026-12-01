@@ -31,6 +31,11 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 - Humor in both providers, rejection of disabled cheats, local history selection, and trimming by whole turns.
 - Explicit message when output is exhausted before producing text or action.
 
+### `handoff.test.ts`
+
+- Compatible reuse (Claude to Claude, local to OpenAI-compatible); Claude to local to Claude summarized each time with no reasoning, payloads or calls, merged across switches.
+- Legacy files (bare array, untagged), repeated switches and a restart giving the same summary, guest attribution, a pending call answered and never summarized, clear then switch, and the size bound for a small context.
+
 ### `profiles.test.ts`
 
 - The legacy selection as the active profile; Claude models only with a key (bound, in memory or its variable; a removed key hides them).
