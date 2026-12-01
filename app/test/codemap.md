@@ -31,6 +31,13 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 - Humor in both providers, rejection of disabled cheats, local history selection, and trimming by whole turns.
 - Explicit message when output is exhausted before producing text or action.
 
+### `profiles.test.ts`
+
+- The legacy selection as the active profile; Claude models only with a key (bound, in memory or its variable; a removed key hides them).
+- Unique, stable names for the same model on two backends and two servers; the exact public payload (name and label, no address or binding).
+- The adapter per backend (Claude pinned, local with a dummy key when keyless, OpenAI translation) and its settings.
+- Lazy key reads for inactive profiles, a missing keyed credential as an error, switching saved without secrets with bindings moving between profiles, and setup adding a model without dropping the old one's key.
+
 ### `runner.test.ts`
 
 - Skipping history before the first poll, initial observation, and response to the owner.

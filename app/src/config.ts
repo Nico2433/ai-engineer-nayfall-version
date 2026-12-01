@@ -132,11 +132,35 @@ export type Binding = {
   envAllowed?: true;
 };
 
+/**
+ * A local or OpenAI-compatible model the owner set up before, kept so they can switch back to it (profiles.ts). Never
+ * holds a key: `credential` binds it to its endpoint's key only while that endpoint isn't the one in `local`/`openai`
+ * (whose binding is `credentials[backend]`).
+ */
+export type StoredProfile = {
+  /** Stable and unique: how the owner names it (`model <name>`). */
+  name: string;
+  backend: "local" | "openai";
+  url: string;
+  model: string;
+  context: number;
+  think: boolean;
+  cheats?: boolean;
+  credential?: Binding;
+};
+
 export type Config = {
-  /** "local" uses `local` (Ollama, llama.cpp), "openai" uses `openai` (Chat Completions) instead of Claude; absent means Claude. */
+  /**
+   * "local" uses `local` (Ollama, llama.cpp), "openai" uses `openai` (Chat Completions) instead of Claude; absent means
+   * Claude. Always the active profile's backend: `provider`, `model` and `local`/`openai` mirror it.
+   */
   provider?: "anthropic" | "local" | "openai";
   local?: LocalModel;
   openai?: OpenAIModel;
+  /** Earlier local and OpenAI-compatible models (profiles.ts); the Claude ones are listed from MODELS. */
+  profiles?: StoredProfile[];
+  /** The active profile's name (the settings above say the same; this keeps its name stable). */
+  activeProfile?: string;
   /**
    * Empty when only a local model has been set up. This and the other credentials (`local.apiKey`, `openai.apiKey`,
    * `rcon.password`) are only in memory: they're kept in the OS credential store (credentials.ts), not in config.json
@@ -256,6 +280,7 @@ function sanitized(config: Config, plain: Partial<Record<Slot, string>> = {}): u
   if (!plain.local) delete out.local?.apiKey;
   if (!plain.openai) delete out.openai?.apiKey;
   if (!plain.rcon && out.rcon) delete (out.rcon as Partial<Config["rcon"]>).password;
+  for (const profile of out.profiles ?? []) delete (profile as { apiKey?: string }).apiKey;
   return out;
 }
 
@@ -486,6 +511,22 @@ function normalize(config: Config) {
   config.effort ??= "medium";
   if (!(config.humor !== undefined && config.humor in HUMOR_LABELS)) config.humor = DEFAULT_HUMOR;
   config.apiKey ??= "";
+  // Hand-edited profiles: only well-formed ones, first of each name.
+  const names = new Set<string>();
+  const profiles = (Array.isArray(config.profiles) ? config.profiles : []).filter((p) => {
+    const ok =
+      p && typeof p === "object" && typeof p.name === "string" && /^[a-z0-9][a-z0-9._-]*$/.test(p.name) && !names.has(p.name) &&
+      (p.backend === "local" || p.backend === "openai") && typeof p.url === "string" && typeof p.model === "string" && p.model !== "";
+    if (ok) names.add(p.name);
+    return ok;
+  });
+  for (const p of profiles) {
+    const defaults = p.backend === "local" ? LOCAL_DEFAULTS : OPENAI_DEFAULTS;
+    if (!(Number.isInteger(p.context) && p.context > 0)) p.context = defaults.context;
+    if (typeof p.think !== "boolean") p.think = defaults.think;
+  }
+  if (profiles.length) config.profiles = profiles;
+  else delete config.profiles;
 }
 
 /** What setup decided for a credential: a new value to save, the slot's variable only (never stored), or none. */
@@ -609,13 +650,15 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
   }
   config.credentials = next.credentials;
 
-  // Committed: now the replaced generations can go (never one the new settings still use).
+  // Committed: now the replaced generations can go (never one the new settings or a kept profile still use).
   const inUse = new Set(
     SLOTS.map((slot) => {
       const b = next.credentials?.[slot];
       return b?.source === "saved" ? credentialName(config.appId, slot, b.endpoint, b.id) : "";
     }),
   );
+  for (const p of next.profiles ?? [])
+    if (p.credential?.source === "saved") inUse.add(credentialName(config.appId, p.backend, p.credential.endpoint, p.credential.id));
   for (const name of replaced) {
     if (inUse.has(name)) continue;
     const problem = await creds.remove(name);

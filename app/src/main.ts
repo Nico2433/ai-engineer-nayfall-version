@@ -3,12 +3,11 @@
 // config.json (its keys in the OS credential store); the setup questions only run the first time or with --setup. Who may talk to the
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
-import Anthropic from "@anthropic-ai/sdk";
 import { Agent, MIN_ROOM, warmUp, type MessagesAPI, type WorldFacts } from "./agent";
-import { openAIMessages } from "./openai";
-import { ANTHROPIC_ENDPOINT, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
+import { configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
+import { Profiles, type Backend } from "./profiles";
 import { Rcon } from "./rcon";
 import { fileStore, Runner } from "./runner";
 import { runSetup } from "./setup";
@@ -64,14 +63,17 @@ const label =
   : MODELS[config.model].label) + ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
 log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit it, or start with --setup)`);
 
-// Ollama and llama.cpp serve the same Messages API on the user's computer and ignore the key; an OpenAI-compatible
-// server gets the agent's requests translated to Chat Completions.
-const api: MessagesAPI = openai
-  ? openAIMessages(openai.url, openai.apiKey)
-  : local
-    ? new Anthropic({ apiKey: local.apiKey || "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 })
-    : // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
-      new Anthropic({ apiKey: config.apiKey, baseURL: ANTHROPIC_ENDPOINT, maxRetries: 3 });
+// The active profile's client (profiles.ts createBackend): Claude, a local server's Messages API, or an
+// OpenAI-compatible server through the Chat Completions translation.
+const profiles = new Profiles(config, { warn: log });
+let backend: Backend;
+try {
+  backend = await profiles.current();
+} catch (error) {
+  log(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
+const api: MessagesAPI = backend.api;
 
 /** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
 function warm(catalog: Catalog, world: string, cheats: boolean) {
@@ -140,7 +142,7 @@ async function session(rcon: Rcon) {
     ? { planet: here.world.planet ?? here.world.surface, brief: here.brief, tips: fitTips(await game.tips().catch(() => [])) }
     : undefined;
   const conversations = join(dataDir(), "conversations");
-  const agent = new Agent(api, config!, conversations, hello.session, catalog, world);
+  const agent = new Agent(api, backend.settings, conversations, hello.session, catalog, world);
   agent.setMapCheats(hello.cheats_allowed === true);
   warm(catalog, agent.worldText, agent.cheats);
   // A small context with thinking on leaves no room for the conversation once the instructions and tools are in.

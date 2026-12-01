@@ -28,6 +28,7 @@ import {
   type OpenAIModel,
 } from "./config";
 import { ENV_VARS, LABELS, type Slot } from "./credentials";
+import { activeName, attach, detach, materialize } from "./profiles";
 
 const ask = (question: string, fallback = "") => (prompt(question) ?? "").trim() || fallback;
 
@@ -423,6 +424,9 @@ export async function runSetup(saved: Config | null, options: SaveOptions = {}):
   // The chosen backend's key, read only now if it was inactive.
   if (previous && !secretOf(previous, provider)) setSecret(previous, provider, (await resolveCredential(previous, provider, options)).value);
   const changes: Changes = {};
+  // The models set up before stay profiles to switch back to, each keeping its own endpoint's key binding.
+  const kept = previous ? structuredClone(previous) : null;
+  if (kept) detach(kept);
   const config: Config = {
     provider,
     // Settings for the option not chosen are kept, so switching back doesn't ask again.
@@ -435,7 +439,11 @@ export async function runSetup(saved: Config | null, options: SaveOptions = {}):
     rcon: await askRcon(previous, changes),
     appId: previous?.appId ?? crypto.randomUUID(),
     credentials: previous?.credentials,
+    profiles: kept?.profiles,
   };
+  materialize(config);
+  attach(config);
+  config.activeProfile = activeName(config);
   const windows = process.platform === "win32";
   await saveConfig(config, {
     ...options,

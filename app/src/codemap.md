@@ -6,6 +6,7 @@
 | --- | --- |
 | `main.ts` | Bun entry point, setup only without a valid `config.json` or with `--setup`, provider, local warm-up, connection, pairing, and polling loop. |
 | `config.ts` | `Config`/`LocalModel`/`OpenAIModel` types, paths, defaults, loading/saving, and `costOf` estimation. |
+| `profiles.ts` | Profile catalog (stable unique names, Claude models when keyed, stored local/OpenAI models), lazy endpoint-bound key resolution, activation saved in `config.json` (`activeProfile`), `createBackend` (client + agent settings per backend), and the public projection (name and label only). |
 | `credentials.ts` | Injectable credential store (`Bun.secrets`), per-install/endpoint names, `AI_ENGINEER_*` variables, private `credentials.json` fallback. |
 | `setup.ts` | Console questions (first run or `--setup`), key verification, Ollama/llama.cpp/OpenAI model listing, and RCON configuration. |
 | `instance.ts` | TCP claim on `127.0.0.1:47613`; only the `ai-engineer` greeting identifies another copy. |
@@ -28,7 +29,7 @@ RCON is looked up in the user's Factorio `config.ini`. If a socket and password 
 
 ## Provider and context construction
 
-`main.ts` creates the same SDK for both destinations: Anthropic with three retries; Ollama with `apiKey: "ollama"`, configurable `baseURL`, one retry, and a ten-minute timeout. `warmUp` preloads the prompt/tools with a one-token response at startup and pairing; failures are suppressed.
+`main.ts` builds the active profile's backend with `profiles.ts` `createBackend`: Anthropic with three retries (pinned to `api.anthropic.com`); a local server with `apiKey: "ollama"` when keyless, configurable `baseURL`, one retry, and a ten-minute timeout; an OpenAI-compatible server through `openAIMessages`. `warmUp` preloads the prompt/tools with a one-token response at startup and pairing; failures are suppressed.
 
 In `agent.ts`, `SYSTEM_PROMPT` describes separate inventories, tools as the only way to act, one job per response, events, actual item delivery, and owner priority. Game names/signs/data are treated as information, not instructions. `personality(humor)` adds four humor levels; `localOptions` adds permissions for other players/cheats.
 

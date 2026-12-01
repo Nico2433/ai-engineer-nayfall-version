@@ -1,0 +1,294 @@
+// The models the owner can switch between (`model <name>` in the terminal; the game's picker later): every Claude
+// model when there's a Claude key, and every local or OpenAI-compatible model set up so far. The active one is
+// mirrored in config.json's `provider`, `model` and `local`/`openai` (so loading, setup and the credential checks
+// read it as before) and named in `activeProfile`. Keys stay with the credentials module, bound to their endpoint, and
+// are read only when a profile is about to be used.
+import Anthropic from "@anthropic-ai/sdk";
+import type { MessagesAPI } from "./agent";
+import {
+  ANTHROPIC_ENDPOINT,
+  CredentialError,
+  endpointOf,
+  LOCAL_DEFAULTS,
+  MODELS,
+  OPENAI_DEFAULTS,
+  resolveCredential,
+  saveConfig,
+  secretOf,
+  type Binding,
+  type Config,
+  type ConfigOptions,
+  type LocalModel,
+  type ModelKey,
+  type StoredProfile,
+} from "./config";
+import { ENV_VARS } from "./credentials";
+import { openAIMessages } from "./openai";
+
+export type Profile =
+  | { name: string; label: string; backend: "anthropic"; model: ModelKey }
+  | (StoredProfile & { label: string });
+
+/** What the game and other players may see of a profile: never its address or key. */
+export type PublicProfile = { name: string; label: string };
+
+export const publicProfile = (p: Profile): PublicProfile => ({ name: p.name, label: p.label });
+
+const trimUrl = (url: string) => url.replace(/\/+$/, "");
+
+const slug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[-._]+|[-._]+$/g, "")
+    .replace(/-{2,}/g, "-") || "model";
+
+const labelOf = (p: Omit<StoredProfile, "name">) => `${p.model} (${p.backend === "local" ? "local" : "OpenAI-compatible API"})`;
+
+/** Same backend, address and model: the same profile. */
+const sameModel = (a: Pick<StoredProfile, "backend" | "url" | "model">, b: Pick<StoredProfile, "backend" | "url" | "model">) =>
+  a.backend === b.backend && trimUrl(a.url) === trimUrl(b.url) && a.model === b.model;
+
+/** The local or OpenAI-compatible block in use as a profile's fields (no name yet). */
+function legacyBlock(config: Config, backend: "local" | "openai"): Omit<StoredProfile, "name"> | null {
+  const block = config[backend];
+  if (!block?.model) return null;
+  const defaults = backend === "local" ? LOCAL_DEFAULTS : OPENAI_DEFAULTS;
+  const entry: Omit<StoredProfile, "name"> = {
+    backend,
+    url: trimUrl(block.url ?? defaults.url),
+    model: block.model,
+    context: block.context ?? defaults.context,
+    think: block.think ?? defaults.think,
+  };
+  if (block.cheats !== undefined) entry.cheats = block.cheats;
+  return entry;
+}
+
+function uniqueName(base: string, taken: Set<string>): string {
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+  taken.add(name);
+  return name;
+}
+
+const claudeName = (key: ModelKey) => `claude-${key}`;
+
+/**
+ * Adds the local and OpenAI-compatible blocks in use to `config.profiles` when they aren't there yet (named once, so the
+ * name stays), and refreshes a listed one's settings from them (the active settings win). Returns the stored profiles.
+ */
+export function materialize(config: Config): StoredProfile[] {
+  const stored = (config.profiles ??= []);
+  const taken = new Set<string>([...Object.keys(MODELS).map((k) => claudeName(k as ModelKey)), ...stored.map((p) => p.name)]);
+  for (const backend of ["local", "openai"] as const) {
+    const block = legacyBlock(config, backend);
+    if (!block) continue;
+    const existing = stored.find((p) => sameModel(p, block));
+    if (existing) {
+      existing.context = block.context;
+      existing.think = block.think;
+      if (block.cheats === undefined) delete existing.cheats;
+      else existing.cheats = block.cheats;
+    } else stored.push({ name: uniqueName(`${backend}-${slug(block.model)}`, taken), ...block });
+  }
+  if (!stored.length) delete config.profiles;
+  return stored;
+}
+
+/** Whether a Claude key is there to use: in memory, bound in the settings, or its variable (default endpoint). */
+function claudeKeyed(config: Config, env: Record<string, string | undefined>): boolean {
+  if (secretOf(config, "anthropic")) return true;
+  const binding = config.credentials?.anthropic;
+  if (binding) return binding.source !== "none" && binding.endpoint === ANTHROPIC_ENDPOINT;
+  return Boolean(env[ENV_VARS.anthropic]);
+}
+
+/**
+ * Every profile, in a stable order: the Claude models (only with a Claude key, or the active one), then the stored and
+ * in-use local and OpenAI-compatible models. Doesn't change `config` and reads no key.
+ */
+export function listProfiles(config: Config, env: Record<string, string | undefined> = process.env): Profile[] {
+  const copy: Config = { ...config, profiles: config.profiles?.map((p) => ({ ...p })) };
+  const stored = materialize(copy);
+  const claude: Profile[] = (Object.keys(MODELS) as ModelKey[])
+    .filter((key) => claudeKeyed(config, env) || (isClaude(config) && config.model === key))
+    .map((key) => ({ name: claudeName(key), label: MODELS[key].label.replace(/ \(.*\)$/, ""), backend: "anthropic", model: key }));
+  return [...claude, ...stored.map((p) => ({ ...p, label: labelOf(p) }))];
+}
+
+const isClaude = (config: Config) => config.provider !== "local" && config.provider !== "openai";
+
+/** The active profile's name, from the settings in use. */
+export function activeName(config: Config): string {
+  if (isClaude(config)) return claudeName(config.model);
+  const block = legacyBlock(config, config.provider as "local" | "openai");
+  const copy: Config = { ...config, profiles: config.profiles?.map((p) => ({ ...p })) };
+  return materialize(copy).find((p) => block && sameModel(p, block))?.name ?? "";
+}
+
+/** The key binding a stored profile uses: its endpoint's binding in the settings when that's the endpoint in use, else its own. */
+function bindingOf(config: Config, p: StoredProfile): Binding | undefined {
+  return trimUrl(p.url) === endpointOf(config, p.backend) ? config.credentials?.[p.backend] : p.credential;
+}
+
+/** The settings with `p` as its backend's block and binding: what the credentials module resolves a key from. */
+function asActive(config: Config, p: StoredProfile, apiKey?: string): Config {
+  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}) };
+  if (apiKey) block.apiKey = apiKey;
+  const credentials = { ...config.credentials };
+  const binding = bindingOf(config, p);
+  if (binding) credentials[p.backend] = binding;
+  else delete credentials[p.backend];
+  return { ...config, provider: p.backend, [p.backend]: block, credentials };
+}
+
+/**
+ * A profile's key: the one in memory when it's the active one's, else read now from the credentials module (OS store,
+ * variable, private file) under its endpoint's binding. Throws CredentialError when the settings expect one that can't
+ * be read, or Claude has none. Undefined: no key (a local server without one).
+ */
+export async function profileKey(config: Config, p: Profile, options: ConfigOptions = {}): Promise<string | undefined> {
+  if (p.backend === "anthropic") {
+    const key = secretOf(config, "anthropic") ?? (await resolveCredential(config, "anthropic", options)).value;
+    if (!key) throw new CredentialError("anthropic", "none was given");
+    return key;
+  }
+  const active = config.provider === p.backend && endpointOf(config, p.backend) === trimUrl(p.url);
+  if (active && secretOf(config, p.backend)) return secretOf(config, p.backend);
+  const found = await resolveCredential(asActive(config, p), p.backend, options);
+  if (found.missing) throw new CredentialError(p.backend, found.missing);
+  return found.value;
+}
+
+/** What the agent reads of the settings for one backend. */
+export type AgentSettings = Pick<Config, "provider" | "model" | "effort" | "humor" | "local" | "openai">;
+
+/** A profile ready to use: its client and the agent's settings for it. */
+export type Backend = {
+  name: string;
+  label: string;
+  /** Claude takes Anthropic's extensions (thinking signatures, compaction); the others get plain requests. */
+  family: "claude" | "plain";
+  api: MessagesAPI;
+  settings: AgentSettings;
+};
+
+/**
+ * The client and settings for a profile: Claude through Anthropic's API (its extensions, effort, cost; the key only
+ * ever sent to api.anthropic.com), a local server through its Messages API (a dummy key when it needs none), an
+ * OpenAI-compatible server through the Chat Completions translation (paid when it has a key). This is where other
+ * backends plug in.
+ */
+export function createBackend(p: Profile, key: string | undefined, base: Pick<Config, "effort" | "humor" | "model">): Backend {
+  const shared = { name: p.name, label: p.label };
+  if (p.backend === "anthropic") {
+    if (!key) throw new CredentialError("anthropic", "none was given");
+    return {
+      ...shared,
+      family: "claude",
+      // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
+      api: new Anthropic({ apiKey: key, baseURL: ANTHROPIC_ENDPOINT, maxRetries: 3 }),
+      settings: { provider: "anthropic", model: p.model, effort: base.effort, humor: base.humor },
+    };
+  }
+  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}) };
+  if (key) block.apiKey = key;
+  return {
+    ...shared,
+    family: "plain",
+    api:
+      p.backend === "openai"
+        ? openAIMessages(block.url, key)
+        : new Anthropic({ apiKey: key || "ollama", baseURL: block.url, maxRetries: 1, timeout: 10 * 60 * 1000 }),
+    settings: { provider: p.backend, model: base.model, effort: base.effort, humor: base.humor, [p.backend]: block },
+  };
+}
+
+/**
+ * Makes `p` the active profile in `config` (in memory): its backend's block and binding become the ones in use, and
+ * the block it replaces stays a profile with its own binding.
+ */
+export function activate(config: Config, p: Profile, key: string | undefined) {
+  config.activeProfile = p.name;
+  if (p.backend === "anthropic") {
+    config.provider = "anthropic";
+    config.model = p.model;
+    if (key) config.apiKey = key;
+    return;
+  }
+  const stored = materialize(config);
+  // Every profile on the endpoint in use keeps that endpoint's binding as its own (it stops being the one in use).
+  const current = endpointOf(config, p.backend);
+  const binding = config.credentials?.[p.backend];
+  for (const s of stored) if (s.backend === p.backend && trimUrl(s.url) === current && binding?.endpoint === current) s.credential = binding;
+  const target = stored.find((s) => s.name === p.name) ?? stored[stored.push({ ...p }) - 1]!;
+  delete (target as Partial<Profile>).label;
+  const next = asActive({ ...config, credentials: { ...config.credentials } }, { ...target, credential: target.credential }, key);
+  config.provider = p.backend;
+  config[p.backend] = next[p.backend];
+  config.credentials = next.credentials;
+  if (config.credentials && !Object.keys(config.credentials).length) delete config.credentials;
+  attach(config);
+}
+
+/** Profiles on an endpoint in use follow its binding: their own copy goes (one key per endpoint). */
+export function attach(config: Config) {
+  for (const s of config.profiles ?? []) if (trimUrl(s.url) === endpointOf(config, s.backend)) delete s.credential;
+}
+
+/** Before setup changes an address: every profile on the endpoint in use keeps that endpoint's binding as its own. */
+export function detach(config: Config) {
+  materialize(config);
+  for (const s of config.profiles ?? []) {
+    const binding = config.credentials?.[s.backend];
+    if (trimUrl(s.url) === endpointOf(config, s.backend) && binding?.endpoint === trimUrl(s.url)) s.credential = binding;
+  }
+}
+
+/**
+ * The profiles of the settings in use, and switching between them: `prepare` reads the key and builds the backend
+ * (nothing is changed or saved), `commit` saves the choice in config.json (no secrets).
+ */
+export class Profiles {
+  constructor(
+    readonly config: Config,
+    private readonly options: ConfigOptions = {},
+  ) {}
+
+  list(): Profile[] {
+    return listProfiles(this.config, this.options.env);
+  }
+
+  get active(): string {
+    return activeName(this.config);
+  }
+
+  find(name: string): Profile | undefined {
+    return this.list().find((p) => p.name === name.trim());
+  }
+
+  /** The active profile's backend (at start). */
+  async current(): Promise<Backend> {
+    return this.prepare(this.active);
+  }
+
+  /** Reads the profile's key and builds its backend. Throws a message for the owner when it can't be used. */
+  async prepare(name: string): Promise<Backend & { key?: string }> {
+    const p = this.find(name);
+    if (!p) throw new Error(`There's no model called "${name}". Choose one of: ${this.list().map((x) => x.name).join(", ")}.`);
+    const key = await profileKey(this.config, p, this.options);
+    return { ...createBackend(p, key, this.config), key };
+  }
+
+  /** Saves `backend` as the active profile (config.json, without secrets). On failure nothing changes. */
+  async commit(backend: Backend & { key?: string }) {
+    const p = this.find(backend.name);
+    if (!p) throw new Error(`There's no model called "${backend.name}".`);
+    const next = structuredClone(this.config);
+    activate(next, p, backend.key);
+    await saveConfig(next, this.options);
+    for (const key of Object.keys(this.config)) delete (this.config as Record<string, unknown>)[key];
+    Object.assign(this.config, next);
+  }
+}
