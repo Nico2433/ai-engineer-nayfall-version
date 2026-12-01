@@ -43,7 +43,20 @@ const slug = (text: string) =>
     .replace(/^[-._]+|[-._]+$/g, "")
     .replace(/-{2,}/g, "-") || "model";
 
-const labelOf = (p: Omit<StoredProfile, "name">) => `${p.model} (${p.backend === "local" ? "local" : "OpenAI-compatible API"})`;
+/**
+ * A model id safe to show: a path or URL-like id (a file on a server, "host:port", an address) never shows its host,
+ * path or query, only the last part of it, in plain characters; an id that is only an address shows as "model".
+ */
+export function modelAlias(model: string): string {
+  const noHost = model.trim().replace(/^[a-z][\w+.-]*:\/\/[^/?#]*/i, "");
+  const last = noHost.replace(/[?#].*$/, "").split(/[/\\]/).filter(Boolean).at(-1) ?? "";
+  const plain = last.replace(/^.*@/, "").replace(/[^\w.:+-]+/g, "-").replace(/^[-.:]+|[-.:]+$/g, "").slice(0, 60);
+  const addressLike =
+    /:\d+$/.test(plain) || /^\d{1,3}(\.\d{1,3}){3}$/.test(plain) || /^([a-z0-9-]+\.){2,}[a-z]{2,}$/i.test(plain) || /^[a-z][\w+.-]*:$/i.test(plain);
+  return !plain || addressLike ? "model" : plain;
+}
+
+const labelOf = (p: Omit<StoredProfile, "name">) => `${modelAlias(p.model)} (${p.backend === "local" ? "local" : "OpenAI-compatible API"})`;
 
 /** Same backend, address and model: the same profile. */
 const sameModel = (a: Pick<StoredProfile, "backend" | "url" | "model">, b: Pick<StoredProfile, "backend" | "url" | "model">) =>
@@ -90,7 +103,7 @@ export function materialize(config: Config): StoredProfile[] {
       existing.think = block.think;
       if (block.cheats === undefined) delete existing.cheats;
       else existing.cheats = block.cheats;
-    } else stored.push({ name: uniqueName(`${backend}-${slug(block.model)}`, taken), ...block });
+    } else stored.push({ name: uniqueName(`${backend}-${slug(modelAlias(block.model))}`, taken), ...block });
   }
   if (!stored.length) delete config.profiles;
   return stored;
@@ -154,8 +167,9 @@ export async function profileKey(config: Config, p: Profile, options: ConfigOpti
     if (!key) throw new CredentialError("anthropic", "none was given");
     return key;
   }
-  const active = config.provider === p.backend && endpointOf(config, p.backend) === trimUrl(p.url);
-  if (active && secretOf(config, p.backend)) return secretOf(config, p.backend);
+  // The key of the endpoint in that backend's block is already in memory, active or not (a key not moved out of
+  // config.json yet is only there).
+  if (endpointOf(config, p.backend) === trimUrl(p.url) && secretOf(config, p.backend)) return secretOf(config, p.backend);
   const found = await resolveCredential(asActive(config, p), p.backend, options);
   if (found.missing) throw new CredentialError(p.backend, found.missing);
   return found.value;

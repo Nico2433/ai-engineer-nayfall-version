@@ -280,7 +280,12 @@ function sanitized(config: Config, plain: Partial<Record<Slot, string>> = {}): u
   if (!plain.local) delete out.local?.apiKey;
   if (!plain.openai) delete out.openai?.apiKey;
   if (!plain.rcon && out.rcon) delete (out.rcon as Partial<Config["rcon"]>).password;
-  for (const profile of out.profiles ?? []) delete (profile as { apiKey?: string }).apiKey;
+  // Only the known fields of each profile (never a key or anything else put there in memory).
+  if (out.profiles) {
+    const profiles = out.profiles.flatMap((p) => cleanProfile(p) ?? []);
+    if (profiles.length) out.profiles = profiles;
+    else delete out.profiles;
+  }
   return out;
 }
 
@@ -504,6 +509,43 @@ export async function loadConfig(options: ConfigOptions = {}): Promise<Config | 
   return config;
 }
 
+function cleanBinding(value: unknown): Binding | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const b = value as Record<string, unknown>;
+  if (typeof b.endpoint !== "string" || !b.endpoint || (b.source !== "saved" && b.source !== "env" && b.source !== "none")) return undefined;
+  const out: Binding = { endpoint: b.endpoint, source: b.source };
+  if (typeof b.id === "string" && b.id) out.id = b.id;
+  if (b.envAllowed === true) out.envAllowed = true;
+  return out;
+}
+
+/**
+ * A stored profile with only its known fields, or null when it can't be used: a name that isn't a plain lowercase id
+ * (or is a Claude model's), another backend, an address urlProblem rejects (user info, a query, not http), no model.
+ * Used when loading and when writing config.json, so nothing else is kept or sent.
+ */
+export function cleanProfile(value: unknown): StoredProfile | null {
+  if (!value || typeof value !== "object") return null;
+  const p = value as Record<string, unknown>;
+  if (typeof p.name !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(p.name) || p.name.startsWith("claude-")) return null;
+  if (p.backend !== "local" && p.backend !== "openai") return null;
+  if (typeof p.url !== "string" || urlProblem(p.url)) return null;
+  if (typeof p.model !== "string" || !p.model.trim() || p.model.length > 200) return null;
+  const defaults = p.backend === "local" ? LOCAL_DEFAULTS : OPENAI_DEFAULTS;
+  const out: StoredProfile = {
+    name: p.name,
+    backend: p.backend,
+    url: p.url.replace(/\/+$/, ""),
+    model: p.model,
+    context: Number.isInteger(p.context) && (p.context as number) > 0 ? (p.context as number) : defaults.context,
+    think: typeof p.think === "boolean" ? p.think : defaults.think,
+  };
+  if (typeof p.cheats === "boolean") out.cheats = p.cheats;
+  const credential = cleanBinding(p.credential);
+  if (credential) out.credential = credential;
+  return out;
+}
+
 function normalize(config: Config) {
   if (config.local) config.local = { ...LOCAL_DEFAULTS, ...config.local };
   if (config.openai) config.openai = { ...OPENAI_DEFAULTS, ...config.openai };
@@ -511,20 +553,14 @@ function normalize(config: Config) {
   config.effort ??= "medium";
   if (!(config.humor !== undefined && config.humor in HUMOR_LABELS)) config.humor = DEFAULT_HUMOR;
   config.apiKey ??= "";
-  // Hand-edited profiles: only well-formed ones, first of each name.
+  // Hand-edited profiles: only well-formed ones (a usable address, known fields), first of each name.
   const names = new Set<string>();
-  const profiles = (Array.isArray(config.profiles) ? config.profiles : []).filter((p) => {
-    const ok =
-      p && typeof p === "object" && typeof p.name === "string" && /^[a-z0-9][a-z0-9._-]*$/.test(p.name) && !names.has(p.name) &&
-      (p.backend === "local" || p.backend === "openai") && typeof p.url === "string" && typeof p.model === "string" && p.model !== "";
-    if (ok) names.add(p.name);
-    return ok;
+  const profiles = (Array.isArray(config.profiles) ? config.profiles : []).flatMap((p) => {
+    const clean = cleanProfile(p);
+    if (!clean || names.has(clean.name)) return [];
+    names.add(clean.name);
+    return [clean];
   });
-  for (const p of profiles) {
-    const defaults = p.backend === "local" ? LOCAL_DEFAULTS : OPENAI_DEFAULTS;
-    if (!(Number.isInteger(p.context) && p.context > 0)) p.context = defaults.context;
-    if (typeof p.think !== "boolean") p.think = defaults.think;
-  }
   if (profiles.length) config.profiles = profiles;
   else delete config.profiles;
 }
@@ -583,6 +619,16 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
       await fail(`the current config.json can't be read (${error instanceof SyntaxError ? "it isn't valid JSON" : ((error as NodeJS.ErrnoException).code ?? "error")})`);
   }
   if (onDisk !== null && (typeof onDisk !== "object" || Array.isArray(onDisk))) await fail("the current config.json isn't a settings file");
+  // A key still only in config.json (its move to the credential store failed) is lost if its block moves to another
+  // address: refused until it has been moved, so switching models or setup never drops it.
+  for (const slot of ["local", "openai"] as const) {
+    const old = onDisk ? endpointOf(onDisk, slot) : null;
+    if (onDisk && secretOf(onDisk, slot) && old !== endpointOf(config, slot))
+      await fail(
+        `the ${LABELS[slot]} for ${redactUrl(old ?? "?")} is still only in config.json (it couldn't be moved to the credential store yet), ` +
+          `and this would drop it; start the app once with the credential store available so it's moved, then try again`,
+      );
+  }
   if (onDisk)
     for (const slot of SLOTS) {
       const value = secretOf(onDisk, slot);

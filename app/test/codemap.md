@@ -44,6 +44,12 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 - The adapter per backend (Claude pinned, local with a dummy key when keyless, OpenAI translation) and its settings.
 - Lazy key reads for inactive profiles, a missing keyed credential as an error, switching saved without secrets with bindings moving between profiles, and setup adding a model without dropping the old one's key.
 
+### `switch-safety.test.ts`, `handoff-safety.test.ts`, `profiles-safety.test.ts`
+
+- Review regressions: reconnect draining (no late reply, a taken clear kept, a turn busy until its status write ends), a handoff write or profile save failing with everything rolled back, a newer request or a Stop during a switch handled before any work.
+- Untagged histories checked block by block, exact tool pairing (orphans, duplicates, foreign ids), requests only from trusted boundaries, bounded finished jobs, warm-up only for local servers.
+- A plaintext key not moved yet never dropped by switching or setup, profile validation and field allowlist, model aliases without hosts.
+
 ### `switch.test.ts`
 
 - Two switch requests during a held turn plus a guest's message: the turn ends on the old model, only the latest switch applies, the new model gets the handoff.
