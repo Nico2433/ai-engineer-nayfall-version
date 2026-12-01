@@ -121,7 +121,16 @@ export const DEFAULT_HUMOR: Humor = 2;
  * ignored). A binding for another endpoint (the address changed by hand) gives no key at all. No binding: the
  * variable, and only for the slot's default endpoint (any other needs the owner to confirm it in setup).
  */
-export type Binding = { endpoint: string; source: "saved" | "env" | "none"; id?: string };
+export type Binding = {
+  endpoint: string;
+  source: "saved" | "env" | "none";
+  id?: string;
+  /**
+   * For `saved`: the slot's variable may stand in when the saved key can't be read. Set only when the owner confirmed
+   * the variable for this endpoint; the default endpoint always allows it.
+   */
+  envAllowed?: true;
+};
 
 export type Config = {
   /** "local" uses `local` (Ollama, llama.cpp), "openai" uses `openai` (Chat Completions) instead of Claude; absent means Claude. */
@@ -327,7 +336,7 @@ async function resolveSlot(creds: Credentials, config: Config, slot: Slot, optio
     };
   if (binding.source === "env") return creds.fromEnv(slot) ? { value: creds.fromEnv(slot) } : { missing: `${ENV_VARS[slot]} isn't set` };
   const name = credentialName(config.appId, slot, endpoint, binding.id);
-  const found = await creds.resolve(name, slot, { env: true });
+  const found = await creds.resolve(name, slot, { env: Boolean(binding.envAllowed) || endpoint === defaultEndpoint(slot) });
   if (found.conflict) return { missing: `the credential store and ${creds.file} hold different ones; run --setup to choose one` };
   if (!found.value) return { missing: found.storeError ?? found.fileError ?? `not in the credential store, ${ENV_VARS[slot]} or ${creds.file}` };
   if (found.from === "file") {
@@ -387,14 +396,18 @@ async function migrate(creds: Credentials, config: Config, options: ConfigOption
     const value = secretOf(config, slot)!;
     const id = newGeneration();
     const name = credentialName(config.appId, slot, endpoint, id);
-    written.push(name);
     const put = await creds.put(name, value);
+    // Never undo a name this run didn't create (a write that failed may still have landed: undone too).
+    if (!(put.result === "stored" && put.existed) && put.result !== "conflict") written.push(name);
     if (put.result === "mismatch" || put.result === "conflict")
       return keep(`The OS credential store gave back a different ${LABELS[slot]} than it was given.`);
     if (put.result === "unavailable") {
       if (windows) return keep(`The OS credential store isn't available (${put.error}).`);
       try {
-        if (creds.putFile(name, value) === "conflict") return keep(`${creds.file} already has another value under the same name.`);
+        const filed = creds.putFile(name, value);
+        if (filed === "conflict") return keep(`${creds.file} already has another value under the same name.`);
+        // Already in the file before this run: not this run's to undo.
+        if (filed === "existed" && written.includes(name)) written.splice(written.indexOf(name), 1);
       } catch (error) {
         return keep(`Couldn't keep the ${LABELS[slot]} in ${creds.file} (${message(error)}).`);
       }
@@ -483,6 +496,8 @@ export type SaveOptions = ConfigOptions & {
   previous?: Config | null;
   /** Per slot; a slot not listed keeps its binding (and a plaintext credential not moved yet stays as it is). */
   changes?: Partial<Record<Slot, Change>>;
+  /** For tests: the generation ids new credentials get. */
+  generation?: () => string;
   /**
    * Asked when the OS store can't take a credential: keep it in the private credentials.json instead? Declining
    * fails the save.
@@ -521,8 +536,13 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
   let onDisk: Partial<Config> | null = null;
   try {
     onDisk = JSON.parse(readFileSync(file(false), "utf8"));
-  } catch {}
-  if (onDisk && typeof onDisk === "object")
+  } catch (error) {
+    // Only a missing file is "no settings yet": anything else could hide credentials this save would lose.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      await fail(`the current config.json can't be read (${error instanceof SyntaxError ? "it isn't valid JSON" : ((error as NodeJS.ErrnoException).code ?? "error")})`);
+  }
+  if (onDisk !== null && (typeof onDisk !== "object" || Array.isArray(onDisk))) await fail("the current config.json isn't a settings file");
+  if (onDisk)
     for (const slot of SLOTS) {
       const value = secretOf(onDisk, slot);
       if (value && !options.changes?.[slot] && endpointOf(onDisk, slot) === endpointOf(config, slot)) plain[slot] = value;
@@ -547,18 +567,21 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
       bindings[slot] = { endpoint, source: "env" };
       continue;
     }
-    const id = newGeneration();
+    const id = (options.generation ?? newGeneration)();
     const name = credentialName(config.appId, slot, endpoint, id);
-    // Removed again on failure (a write that timed out may have landed).
-    staged.push(name);
     const put = await creds.put(name, change.value);
-    if (put.result === "mismatch" || put.result === "conflict")
-      await fail(`the OS credential store gave back a different ${LABELS[slot]} than it was given`);
+    // Removed again on failure (a write that timed out may have landed), unless the name was there before this save.
+    if (!(put.result === "stored" && put.existed) && put.result !== "conflict") staged.push(name);
+    if (put.result === "conflict") await fail(`the credential store already has another value under the new ${LABELS[slot]}'s name`);
+    if (put.result === "mismatch") await fail(`the OS credential store gave back a different ${LABELS[slot]} than it was given`);
     if (put.result === "unavailable") {
       if (!options.allowFallback?.(slot))
         await fail(`the OS credential store couldn't take the ${LABELS[slot]} (${put.error}); set ${ENV_VARS[slot]} instead, or allow the private file`);
       try {
-        if (creds.putFile(name, change.value) === "conflict") await fail(`${creds.file} already has another value under the same name`);
+        const filed = creds.putFile(name, change.value);
+        if (filed === "conflict") await fail(`${creds.file} already has another value under the same name`);
+        // Already in the file before this save: not this save's to remove.
+        if (filed === "existed" && staged.includes(name)) staged.splice(staged.indexOf(name), 1);
       } catch (error) {
         if (error instanceof SaveError) throw error;
         await fail(`the ${LABELS[slot]} couldn't be written to ${creds.file} (${message(error)})`);
@@ -568,7 +591,10 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
           ((options.platform ?? process.platform) === "win32" ? "(not encrypted, and not limited to your user on Windows)." : "(only your user can read it; not encrypted)."),
       );
     }
-    bindings[slot] = { endpoint, source: "saved", id };
+    // The variable may stand in only where the owner allowed it: the default endpoint, or this endpoint's earlier
+    // confirmation (never one given for another address).
+    const allowed = endpoint === defaultEndpoint(slot) || (old?.endpoint === endpoint && (old.source === "env" || old.envAllowed === true));
+    bindings[slot] = allowed ? { endpoint, source: "saved", id, envAllowed: true } : { endpoint, source: "saved", id };
   }
 
   const next = { ...config, credentials: Object.keys(bindings).length ? bindings : undefined };
@@ -583,8 +609,15 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
   }
   config.credentials = next.credentials;
 
-  // Committed: now the replaced generations can go.
+  // Committed: now the replaced generations can go (never one the new settings still use).
+  const inUse = new Set(
+    SLOTS.map((slot) => {
+      const b = next.credentials?.[slot];
+      return b?.source === "saved" ? credentialName(config.appId, slot, b.endpoint, b.id) : "";
+    }),
+  );
   for (const name of replaced) {
+    if (inUse.has(name)) continue;
     const problem = await creds.remove(name);
     if (problem) warn(`Couldn't remove an old credential (${problem}).`);
   }

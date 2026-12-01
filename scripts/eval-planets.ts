@@ -13,7 +13,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, type MessagesAPI, type WorldFacts } from "../app/src/agent";
-import { CredentialError, loadConfig } from "../app/src/config";
+import { CredentialError, loadConfig, redactUrl } from "../app/src/config";
 import { Game, type Poll } from "../app/src/game";
 import { Runner } from "../app/src/runner";
 import { fitTips } from "../app/src/tips";
@@ -121,7 +121,7 @@ const local = loaded.local;
   const res = await fetch(`${local.url.replace(/\/$/, "")}/v1/models`, { headers, signal: AbortSignal.timeout(5000) }).catch((e) => e as Error);
   if (res instanceof Error || !res.ok) {
     console.error(
-      `The local model server at ${local.url} isn't answering /v1/models (${res instanceof Error ? res.message : `HTTP ${res.status}`}). ` +
+      `The local model server at ${redactUrl(local.url)} isn't answering /v1/models (${res instanceof Error ? res.message : `HTTP ${res.status}`}). ` +
         "Start llama-server (or Ollama) yourself, then run this again.",
     );
     process.exit(1);
@@ -335,7 +335,7 @@ const rows = results.map(
     `| ${r.scenario} | ${r.success ? "yes" : "no"} | ${r.stopped} | ${r.turns} | ${r.tool_calls} | ${r.tool_errors} | ${r.impossible.length} | ${r.prompt_tokens} | ${r.completion_tokens} | ${r.real_seconds} | ${r.game_minutes} | ${r.why} |`,
 );
 console.log(
-  `\nModel ${local.model} at ${local.url} (context ${local.context}, thinking ${local.think ? "on" : "off"}); caps: ${MINUTES} min, ${TURNS} turns.\n\n` +
+  `\nModel ${local.model} at ${redactUrl(local.url)} (context ${local.context}, thinking ${local.think ? "on" : "off"}); caps: ${MINUTES} min, ${TURNS} turns.\n\n` +
     "| scenario | success | stopped | turns | tool calls | tool errors | impossible | prompt tok | completion tok | real s | game min | check |\n" +
     "|---|---|---|---|---|---|---|---|---|---|---|---|\n" +
     rows.join("\n"),

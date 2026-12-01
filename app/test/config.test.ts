@@ -1,5 +1,5 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -258,7 +258,11 @@ test("variables only for the endpoint they're authorized for; a removed key stay
   write(c);
   expect((await run(store, { env }).load())!.local?.apiKey).toBe(SECRETS.local);
   store.values.delete(g0("local"));
+  // The saved key is gone: the variable stands in only where it was allowed for this (non-default) address.
+  expect(await run(store, { env }).load().catch((e) => e)).toBeInstanceOf(CredentialError);
+  write({ ...c, credentials: { ...c.credentials, local: { ...c.credentials.local, envAllowed: true } } });
   expect((await run(store, { env }).load())!.local?.apiKey).toBe("env-local");
+  write(c);
 
   // The address changed by hand: neither the old key nor the variable goes to the new one.
   write({ ...c, local: { ...c.local, url: "http://elsewhere:8080" } });
@@ -622,4 +626,110 @@ test("the plaintext fallback by consent: 0600 file, and a failed save removes it
   }).catch((e) => e);
   expect(failed).toBeInstanceOf(SaveError);
   expect(Object.values(JSON.parse(readFileSync(credsFile(), "utf8")))).toEqual(["sk-ant-rotated"]);
+});
+
+// ---------- Final review ----------
+
+test("a variable declined for one address never stands in for that address's saved key", async () => {
+  // Server A's variable is set; the owner declined it for B and entered a key for B.
+  const store = filled();
+  const previous = await loaded(store);
+  const env = { AI_ENGINEER_LOCAL_API_KEY: "SENTINEL-env-for-A" };
+  const atB = edit(previous, (c) => (c.local = { ...c.local!, url: "http://b:8080", apiKey: "key-for-b" }));
+  await saveConfig(atB, { store, env, warn: () => {}, previous, changes: { local: { value: "key-for-b" } } });
+  const binding = JSON.parse(onDisk()).credentials.local;
+  expect(binding.envAllowed).toBeUndefined();
+
+  // The keyring is out: the variable is not sent to B, the start stops instead.
+  store.fail = "locked";
+  const error = await run(store, { env: { ...env, AI_ENGINEER_RCON_PASSWORD: "p" } }).load().catch((e) => e);
+  expect(error).toBeInstanceOf(CredentialError);
+
+  // Confirmed for B in setup (an env binding), then a key entered: the variable may stand in there.
+  store.fail = null;
+  const confirmed = { ...atB, credentials: { ...atB.credentials, local: { endpoint: "http://b:8080", source: "env" as const } } };
+  write({ ...JSON.parse(onDisk()), credentials: confirmed.credentials });
+  await saveConfig(edit(confirmed, (c) => (c.local!.apiKey = "key-for-b-2")), { store, env, warn: () => {}, previous: confirmed, changes: { local: { value: "key-for-b-2" } } });
+  expect(JSON.parse(onDisk()).credentials.local.envAllowed).toBe(true);
+  store.fail = "locked";
+  expect((await run(store, { env: { ...env, AI_ENGINEER_RCON_PASSWORD: "p" } }).load())!.local?.apiKey).toBe("SENTINEL-env-for-A");
+
+  // The default address always allows it.
+  const atDefault = edit(previous, (c) => (c.local = { ...c.local!, url: LOCAL_DEFAULTS.url, apiKey: "key-default" }));
+  store.fail = null;
+  await saveConfig(atDefault, { store, env, warn: () => {}, previous, changes: { local: { value: "key-default" } } });
+  expect(JSON.parse(onDisk()).credentials.local.envAllowed).toBe(true);
+});
+
+test("setup aborts without writing when the current config.json can't be read", async () => {
+  const store = filled();
+  const previous = await loaded(store);
+  const rotated = edit(previous, (c) => (c.openai!.apiKey = "sk-rotated"));
+  const save = () => saveConfig(rotated, { store, env: {}, warn: () => {}, previous, changes: { openai: { value: "sk-rotated" } } }).catch((e) => e);
+
+  writeFileSync(configFile(), "{ broken");
+  const malformed = await save();
+  expect(malformed).toBeInstanceOf(SaveError);
+  expect(malformed.message).toContain("isn't valid JSON");
+  expect(onDisk()).toBe("{ broken");
+  expect(valuesFor(store, "openai")).toEqual([SECRETS.openai]);
+
+  writeFileSync(configFile(), "[1]");
+  expect(await save()).toBeInstanceOf(SaveError);
+
+  if (posix && process.getuid?.() !== 0) {
+    writeFileSync(configFile(), "{}");
+    chmodSync(configFile(), 0);
+    const unreadable = await save();
+    chmodSync(configFile(), 0o600);
+    expect(unreadable).toBeInstanceOf(SaveError);
+    expect(readFileSync(configFile(), "utf8")).toBe("{}");
+    expect(valuesFor(store, "openai")).toEqual([SECRETS.openai]);
+  }
+
+  // Absent is fine: a first save.
+  rmSync(configFile());
+  expect(await save()).toBeUndefined();
+});
+
+test("a generation name that existed before the save is neither rolled back nor deleted", async () => {
+  const store = filled();
+  const previous = await loaded(store);
+  // The "new" generation is the one already in use (as a collision would be), with the same value.
+  const same = edit(previous, (c) => (c.openai!.apiKey = SECRETS.openai));
+  const failing = await saveConfig(same, {
+    store,
+    env: {},
+    warn: () => {},
+    previous,
+    changes: { openai: { value: SECRETS.openai } },
+    generation: () => "g0",
+    rename: () => {
+      throw new Error("rename failed");
+    },
+  }).catch((e) => e);
+  expect(failing).toBeInstanceOf(SaveError);
+  expect(store.values.get(g0("openai"))).toBe(SECRETS.openai);
+
+  await saveConfig(same, { store, env: {}, warn: () => {}, previous, changes: { openai: { value: SECRETS.openai } }, generation: () => "g0" });
+  expect(store.values.get(g0("openai"))).toBe(SECRETS.openai);
+  expect(JSON.parse(onDisk()).credentials.openai.id).toBe("g0");
+
+  // Another value under an existing name is refused, and the existing one stays.
+  const other = await saveConfig(edit(previous, (c) => (c.openai!.apiKey = "different")), {
+    store,
+    env: {},
+    warn: () => {},
+    previous,
+    changes: { openai: { value: "different" } },
+    generation: () => "g0",
+  }).catch((e) => e);
+  expect(other).toBeInstanceOf(SaveError);
+  expect(store.values.get(g0("openai"))).toBe(SECRETS.openai);
+});
+
+test("addresses are redacted in setup prompts and eval:planets output", () => {
+  const sources = ["app/src/setup.ts", "scripts/eval-planets.ts"].map((p) => readFileSync(join(ROOT, p), "utf8"));
+  for (const source of sources) for (const line of source.split("\n").filter((l) => /\$\{(start|local)\.url\}/.test(l))) expect(line).toContain("redactUrl");
+  expect(redactUrl("http://u:SENTINEL@h:1/v1?k=SENTINEL")).not.toContain("SENTINEL");
 });

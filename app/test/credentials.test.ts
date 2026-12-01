@@ -18,14 +18,16 @@ test("names are per install, backend, endpoint and generation", () => {
   expect(credentialName("app", "local", "http://a:1")).toBe("app/local/http://a:1");
   expect(credentialName("app", "local", "http://a:1", "g1")).toBe("app/local/http://a:1#g1");
   expect(newGeneration()).not.toBe(newGeneration());
+  // A full UUID: collisions aren't a practical concern.
+  expect(newGeneration()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 });
 
 test("a stored credential reads back; a missing one is none, not an error", async () => {
   const { store, creds, done } = setup();
-  expect(await creds.put("n", KEY)).toEqual({ result: "stored" });
+  expect(await creds.put("n", KEY)).toEqual({ result: "stored", existed: false });
   expect(store.values.get("n")).toBe(KEY);
   // The same value again is fine (an earlier attempt may have half-landed); another value under the name isn't.
-  expect(await creds.put("n", KEY)).toEqual({ result: "stored" });
+  expect(await creds.put("n", KEY)).toEqual({ result: "stored", existed: true });
   expect(await creds.put("n", "other")).toEqual({ result: "conflict" });
   expect(await creds.resolve("n", "anthropic", { env: true })).toEqual({ value: KEY, from: "store", fileError: undefined });
   expect(await creds.resolve("missing", "openai", { env: true })).toEqual({});
@@ -53,6 +55,7 @@ test("a store that disagrees with credentials.json is a conflict, not the store'
 test("credentials.json: a different value is a conflict, and only a missing file is empty", async () => {
   const { creds, done } = setup();
   expect(creds.putFile("n", "one")).toBe("stored");
+  expect(creds.putFile("n", "one")).toBe("existed");
   expect(creds.putFile("n", "two")).toBe("conflict");
   expect(creds.readFile()).toEqual({ n: "one" });
   if (posix) expect(statSync(creds.file).mode & 0o777).toBe(0o600);

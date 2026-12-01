@@ -145,7 +145,7 @@ export function credentialName(appId: string, slot: Slot, endpoint: string, id?:
 }
 
 /** A fresh generation id. */
-export const newGeneration = () => crypto.randomUUID().slice(0, 8);
+export const newGeneration = () => crypto.randomUUID();
 
 export type WriteOptions = {
   /** For tests: replace the rename that puts the file in place, and the folder flush after it. */
@@ -222,7 +222,8 @@ export type Resolved = {
   conflict?: boolean;
 };
 export type PutResult =
-  | { result: "stored" }
+  /** `existed`: the name already held this value before (so it isn't this write's to undo). */
+  | { result: "stored"; existed: boolean }
   | { result: "unavailable"; error: string }
   /** Something else is already stored under that name. */
   | { result: "conflict" }
@@ -323,11 +324,11 @@ export class Credentials {
     } catch (error) {
       return { result: "unavailable", error: reason(error) };
     }
-    if (existing === value) return { result: "stored" };
+    if (existing === value) return { result: "stored", existed: true };
     if (existing) return { result: "conflict" };
     try {
       await this.op((signal) => this.store.set(name, value, signal));
-      return (await this.op((signal) => this.store.get(name, signal))) === value ? { result: "stored" } : { result: "mismatch" };
+      return (await this.op((signal) => this.store.get(name, signal))) === value ? { result: "stored", existed: false } : { result: "mismatch" };
     } catch (error) {
       // A write that failed or timed out may or may not have landed: reported, never retried. Its name is a fresh
       // generation nothing refers to yet.
@@ -355,9 +356,9 @@ export class Credentials {
    * The private fallback, credentials.json; a different value already under that name is a conflict. Flushed to
    * disk before returning (a WriteError with `renamed` means it's there but maybe not durable).
    */
-  putFile(name: string, value: string): "stored" | "conflict" {
+  putFile(name: string, value: string): "stored" | "existed" | "conflict" {
     const all = this.readFile();
-    if (all[name] === value) return "stored";
+    if (all[name] === value) return "existed";
     if (all[name] !== undefined) return "conflict";
     all[name] = value;
     this.writeFile(all);

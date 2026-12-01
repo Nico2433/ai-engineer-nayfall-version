@@ -134,7 +134,9 @@ export function keepOption(
 /** The slot's variable may be used for `endpoint` without asking: bound to it in setup, or the default endpoint unbound. */
 function envAuthorized(previous: Config | null, slot: Slot, endpoint: string): boolean {
   const binding = previous?.credentials?.[slot];
-  return binding ? binding.endpoint === endpoint && binding.source === "env" : endpoint === defaultEndpoint(slot);
+  if (!binding) return endpoint === defaultEndpoint(slot);
+  if (binding.endpoint !== endpoint || binding.source === "none") return false;
+  return binding.source === "env" || binding.envAllowed === true || endpoint === defaultEndpoint(slot);
 }
 
 /** Asks before a slot's variable is first used for an endpoint it isn't authorized for. */
@@ -264,7 +266,7 @@ async function askLocal(previousConfig: Config | null, changes: Changes): Promis
     "It plays far worse than Claude: expect more mistakes, and slow turns without a graphics card.",
   );
   console.log("");
-  const url = askUrl(`Model server address [${start.url}]: `, start.url);
+  const url = askUrl(`Model server address [${redactUrl(start.url)}]: `, start.url);
   // A key belongs to its server: a new address never gets the old one, and nothing is sent there unconfirmed.
   let apiKey: string | undefined;
   if (keepOption(previousConfig, "local", url)) apiKey = askKey("The server's API key", previousConfig, "local", url, true, changes).now;
@@ -334,7 +336,7 @@ async function askOpenAI(previousConfig: Config | null, changes: Changes): Promi
     "With an API key, every response is billed to that key, and automatic turns are limited like with Claude.",
   );
   console.log("");
-  const url = askUrl(`API address [${start.url}]: `, start.url);
+  const url = askUrl(`API address [${redactUrl(start.url)}]: `, start.url);
   // A key belongs to its server: a new address never gets the old one.
   const keep = keepOption(previousConfig, "openai", url);
   const apiKey = askKey(keep ? "API key" : "API key (Enter for none)", previousConfig, "openai", url, true, changes).now;
