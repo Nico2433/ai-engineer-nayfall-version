@@ -225,7 +225,7 @@ async function useTheBase() {
     `for x = 209, 213 do for y = 29, 33 do s.create_entity{name = "stone", position = {x + 0.5, y + 0.5}, amount = 500} end end ` +
       `local d = s.create_entity{name = "burner-mining-drill", position = {211, 31}, direction = 8, force = "player"} ` +
       `local c = s.create_entity{name = "wooden-chest", position = d.drop_position, force = "player"} ` +
-      `rec.built[d.unit_number] = d rec.built[c.unit_number] = c T.drill = d ` +
+      `rec.built[d.unit_number] = d rec.built[c.unit_number] = c T.drill = d rec.own_view = nil ` +
       `local a = J.make_steps(rec, "stone", 60, nil, true) local b1, w1, o1 = J.make_steps(rec, "stone", 60) ` +
       `d.destroy() local b2, w2, o2 = J.make_steps(rec, "stone", 60, nil, true) ` +
       `rcon.print(helpers.table_to_json({own = a and a[1], ores = o1 and #o1 or 0, after = b2 and "plan" or w2, again = o2 and #o2 or 0}))`);
@@ -241,6 +241,40 @@ async function useTheBase() {
   console.log("handoff:", JSON.stringify(handoff.data));
   assert.equal(handoff.kind, "job_done", JSON.stringify(handoff.data));
   assert.match(String((handoff.data as any).result?.pending), /^Not started yet/);
+  // As a queued task: it stays running through the handover (no task_done or queue_done), its id going with the
+  // order, and finishes with the restarted order's own result.
+  const queued = await game.tool("queue", { tool: "insert", args: { x: 230.5, y: -10.5, item: "stone", count: 60 }, title: "stone into the chest" });
+  assert.ok(queued.ok, JSON.stringify(queued));
+  let pendingTask = false;
+  for (let i = 0; i < 80 && !pendingTask; i++) {
+    await Bun.sleep(250);
+    pendingTask = (await run(`rcon.print(tostring(rec.starter ~= nil and rec.starter.task ~= nil))`)).trim() === "true";
+  }
+  assert.ok(pendingTask, "the task's id goes with the order to its drills");
+  const early = ((await game.poll(after)).items ?? []).map((i: any) => i.kind);
+  assert.ok(!early.includes("task_done") && !early.includes("queue_done") && !early.includes("task_failed"), `no task end at the handover (${early})`);
+  // (The drills taken as built: the order restarted as the build order would, with the stone at hand.)
+  await run(home + `J.cancel(rec) e.insert{name = "stone", count = 60} local st = rec.starter rec.starter = nil A.start_order(rec, st) rcon.print(1)`);
+  const taskEnd = await waitFor(["task_done", "task_failed"], 240000);
+  console.log("task after the drills:", JSON.stringify(taskEnd.data));
+  assert.equal(taskEnd.kind, "task_done", JSON.stringify(taskEnd.data));
+  assert.equal((taskEnd.data as any).result?.inserted, 60, JSON.stringify(taskEnd.data));
+  // Own and shared counted once: an own output chest the force's scan also finds (10 gears) and the assembler's
+  // 9 past its floor make 19 to collect first, not 24 (the chest past its floor counted again).
+  await run(`s.create_entity{name = "stone-furnace", position = {246, 12}, force = "player"} ` +
+    `for _, d in ipairs({0, 4, 8, 12}) do local x = s.create_entity{name = "inserter", position = {245.5, 13.5}, direction = d, force = "player"} ` +
+    `if math.floor(x.drop_position.y) == 14 and math.floor(x.drop_position.x) == 245 then break end x.destroy() end ` +
+    `T.own = s.create_entity{name = "wooden-chest", position = {245.5, 14.5}, force = "player"} T.own.insert{name = "iron-gear-wheel", count = 10} ` +
+    `rec.built[T.own.unit_number] = T.own rec.own_view = nil e.remove_item{name = "iron-gear-wheel", count = 100000} B.forget(T.own) rcon.print(1)`);
+  const once = await steps(`local st, w = J.make_steps(rec, "iron-gear-wheel", 24) rcon.print(helpers.table_to_json(st or {why = w}))`);
+  assert.deepEqual(once[0], { action: "collect", item: "iron-gear-wheel", count: 19 }, `own and shared counted once (${JSON.stringify(once)})`);
+  // An own source is checked again when it's reached: given to another force meanwhile, it isn't taken from;
+  // the base's assembler gives the 5 instead.
+  await run(home + `J.start(rec, "steps", {steps = {{action = "collect", item = "iron-gear-wheel", count = 5}}}) T.own.force = "rival" rcon.print(1)`);
+  const recheck = await waitFor(["job_done", "job_failed"], 60000);
+  console.log("own source given away:", JSON.stringify(recheck.data));
+  assert.equal((recheck.data as any).result?.results?.[0]?.collected, 5, JSON.stringify(recheck.data));
+  assert.equal(Number(await run(`rcon.print(T.own.get_item_count("iron-gear-wheel"))`)), 10, "the chest given away kept its gears");
   // A belt tile whose chest is reserved isn't a source either.
   await run(`storage.goals[43] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-plate", ` +
     `block = {area = {left_top = {x = 241, y = -21}, right_bottom = {x = 242, y = -20}}}}}} storage.base_supply.res = nil rcon.print(1)`);
@@ -271,8 +305,8 @@ async function useTheBase() {
   const legacy = await waitFor(["job_done", "job_failed"], 60000);
   console.log("legacy collect:", JSON.stringify(legacy.data));
   assert.equal((legacy.data as any).result?.results?.[0]?.collected, 0, JSON.stringify(legacy.data));
-  const after = await counts();
-  assert.deepEqual([after.D1, after.D2], [100, 100], "nothing taken from others' chests once on");
+  const legacyCounts = await counts();
+  assert.deepEqual([legacyCounts.D1, legacyCounts.D2], [100, 100], "nothing taken from others' chests once on");
   // The cost: a cold discovery with a dense chunk (rows of belt, inserter, chest: 320 chests fed from belts),
   // each tick of base_supply.tick timed (budget: the 95th percentile under 1 ms, no tick over 2 ms, so a GC step
   // landing in one tick doesn't fail it), then warm around/find/surplus (surplus only runs in observe/inventory tool calls).
@@ -313,7 +347,23 @@ async function useTheBase() {
     if (ms) decisions.push(Number(ms[1]));
     await Bun.sleep(50); // (a tick apart: no view to reuse)
   }
+  // A give or insert deciding (its stock stage and the plan for the rest), each in its own tick, the own tier
+  // from rec.built.
+  const orderDecision = `local p = helpers.create_profiler() if not B.around(rec) then p.stop() rcon.print("scanning") return end ` +
+    `J.stock_stage(rec, {}, "copper-plate", e.get_item_count("copper-plate") + 20) ` +
+    `J.make_steps(rec, "iron-gear-wheel", e.get_item_count("iron-gear-wheel") + 5) p.stop() rcon.print({"", p})`;
+  const orders: number[] = [];
+  for (let i = 0; i < 60; i++) {
+    const ms = (await run(orderDecision)).match(/Duration: ([\d.]+)ms/);
+    if (ms) orders.push(Number(ms[1]));
+    await Bun.sleep(50);
+  }
   await run(`B.VIEW_TTL = 60 rcon.print(1)`);
+  const os = [...orders].sort((a, b) => b - a);
+  const op95 = os[Math.floor(os.length * 0.05)]!;
+  console.log(`give/insert decisions on the dense chunk: ${os.length}, 95th percentile ${op95.toFixed(3)} ms, longest ${os[0]!.toFixed(3)} ms, ` +
+    `median ${os[Math.floor(os.length / 2)]!.toFixed(3)} ms`);
+  assert.ok(os.length >= 55 && op95 < 1, `a give/insert decision's 95th percentile under 1 ms (${op95})`);
   const ds = [...decisions].sort((a, b) => b - a);
   const dp95 = ds[Math.floor(ds.length * 0.05)]!;
   const surplusMs = Number((await run(`local p = helpers.create_profiler() B.surplus(rec, 8) p.stop() rcon.print({"", p})`)).match(/Duration: ([\d.]+)ms/)?.[1]);
@@ -329,7 +379,7 @@ async function useTheBase() {
   assert.ok(ds.length >= 55 && dp95 < 1, `a decision's 95th percentile under 1 ms (${dp95})`);
   // Clean up: off, the reservation gone, the engineer back.
   await setOn(false);
-  await run(`storage.goals[42] = nil rec.built[T.drill and T.drill.valid and T.drill.unit_number or 0] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)`);
+  await run(`storage.goals[42] = nil rec.built[T.drill and T.drill.valid and T.drill.unit_number or 0] = nil rec.built[T.own and T.own.valid and T.own.unit_number or 0] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)`);
 }
 
 // Items are moved, never removed and made again (docs/plans/api-audit.md item 1): a ground stack bigger than
@@ -370,6 +420,22 @@ async function itemsKeepState() {
     `rcon.print(st.valid_for_read and st.count == 5 and st.durability or -1)`));
   console.log(`repair pack durability: held ${heldDur}, in the chest ${chestDur}`);
   assert.deepEqual([heldDur, chestDur], [123, 123], "durability survives take and insert");
+  // Rounds are conserved when only part fits: 10 magazines (the top one with 4 of its 10 rounds) and room for 3.
+  const rounds = `local function rounds(inv) local n = 0 for i = 1, #inv do local st = inv[i] if st.valid_for_read and st.name == "firearm-magazine" then ` +
+    `n = n + (st.count - 1) * 10 + st.ammo end end return n end `;
+  const before = Number(await run(rounds + `e.remove_item{name = "repair-pack", count = 100000} ` +
+    `for i = 1, #inv do if inv[i].valid_for_read and inv[i].name == "firearm-magazine" then inv[i].clear() end end ` +
+    `inv.insert{name = "firearm-magazine", count = 197} inv.insert{name = "stone-brick", count = inv.count_empty_stacks() * 100} ` +
+    `local c = s.create_entity{name = "wooden-chest", position = {212.5, 50.5}, force = "player"} c.insert{name = "firearm-magazine", count = 10} ` +
+    `c.get_inventory(defines.inventory.chest)[1].ammo = 4 storage.test_mag = c ` +
+    `rcon.print(rounds(inv) + rounds(c.get_inventory(defines.inventory.chest)))`));
+  await tool("take", { x: 212.5, y: 50.5, item: "firearm-magazine", count: 5 });
+  const mags = await waitFor(["job_done", "job_failed"], 60000);
+  const afterRounds = JSON.parse(await run(rounds + `local c = storage.test_mag.get_inventory(defines.inventory.chest) ` +
+    `rcon.print(helpers.table_to_json({total = rounds(inv) + rounds(c), held = inv.get_item_count("firearm-magazine"), left = c.get_item_count("firearm-magazine")}))`));
+  console.log("magazines:", JSON.stringify(mags.data), before, JSON.stringify(afterRounds));
+  assert.deepEqual(afterRounds, { total: before, held: 200, left: 7 }, "3 moved, every round kept");
+  await run(`e.remove_item{name = "stone-brick", count = 100000} e.remove_item{name = "firearm-magazine", count = 100000} storage.test_mag = nil rcon.print(1)`);
   await run(`e.teleport(storage.test_ik) storage.test_ik = nil rcon.print(1)`);
 }
 

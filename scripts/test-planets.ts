@@ -1448,6 +1448,22 @@ async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
     `rcon.print(helpers.table_to_json({status = g.status, harvested = g.farm.harvested, delivered = g.farm.chest_max or 0}))`));
   assert.ok(deposited.status !== "COMPLETE" && deposited.harvested === 0,
     `a deposit into the farm chest isn't harvest (${JSON.stringify(deposited)})`);
+  // A farm's tower is bound to it: one standing at its spot that the engineer didn't build isn't taken; the one
+  // it built (farm.placed) is, and its harvest counts; a same-kind replacement isn't used or counted.
+  const bound = JSON.parse(await world.lua(ai + `local FM for k, v in pairs(package.loaded) do if k:find("scripts.farm") then FM = v end end ` +
+    `local c = {x = ${spots[2].x}, y = ${spots[2].y}} ` +
+    `local g = {id = "gbind", surface = s.name, status = "ACTIVE", item = "moist-stromatolite-remnant", ` +
+    `farm = {tower = "${T}", entity = "${T}", bind = true, harvested = 0, site = {tower = c}}} ` +
+    `table.insert(storage.goals[0].list, g) local F = g.farm ` +
+    `local t1 = s.create_entity{name = "${T}", position = c, force = e.force} ` +
+    `local foreign = FM.tower_of(s, F, t1.position) == nil ` +
+    `FM.placed(rec, t1) local bound = F.unit == t1.unit_number and F.force == e.force.name ` +
+    `local buf = game.create_inventory(4) buf.insert{name = "moist-stromatolite-remnant", count = 3} FM.tower_mined({tower = t1, buffer = buf}) local h1 = F.harvested ` +
+    `local p = t1.position t1.destroy() local t2 = s.create_entity{name = "${T}", position = p, force = e.force} ` +
+    `local used, replaced = FM.tower_of(s, F, p) FM.tower_mined({tower = t2, buffer = buf}) local h2 = F.harvested buf.destroy() t2.destroy() ` +
+    `for i, x in ipairs(storage.goals[0].list) do if x.id == "gbind" then table.remove(storage.goals[0].list, i) break end end ` +
+    `rcon.print(helpers.table_to_json({foreign = foreign, bound = bound, h1 = h1, used = used ~= nil, replaced = replaced == true, h2 = h2}))`));
+  assert.deepEqual(bound, { foreign: true, bound: true, h1: 3, used: false, replaced: true, h2: 3 }, `a farm's tower is bound to it (${JSON.stringify(bound)})`);
   // Replaced (destroyed and rebuilt by script): the goal is blocked, not carried over to the new tower.
   await world.lua(ai + `local t = s.find_entities_filtered{name = "${T}", position = {${built.tower.x}, ${built.tower.y}}, radius = 0.6}[1] t.destroy() ` +
     `s.create_entity{name = "${T}", position = {${built.tower.x}, ${built.tower.y}}, force = "neutral"} rcon.print(1)`);

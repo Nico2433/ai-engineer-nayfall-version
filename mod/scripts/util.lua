@@ -179,29 +179,51 @@ end
 -- Moving items without losing what they are (docs/plans/api-audit.md item 1): never removed by name and
 -- count and made again (that loses spoilage, durability, tags), and what doesn't fit stays where it was.
 --
+-- The inventory of `dst` an item goes into: `dst` itself when it's an inventory; a character's main one; for
+-- other entities as LuaEntity.insert would choose: the fuel slot for fuel it burns, else the first inventory
+-- that takes it but a crafting machine's output.
+local function target_inventory(dst, stack)
+  if dst.object_name == "LuaInventory" then return dst end
+  if dst.type == "character" then return dst.get_main_inventory() end
+  local fuel = dst.get_fuel_inventory and dst.get_fuel_inventory()
+  if fuel and fuel.can_insert(stack) then return fuel end
+  -- (A crafting machine's results never take anything put in; a chest's "output" is the chest itself.)
+  local crafter = dst.type == "furnace" or dst.type == "assembling-machine" or dst.type == "rocket-silo"
+  local out = crafter and dst.get_output_inventory()
+  for i = 1, dst.get_max_inventory_index() do
+    local inv = dst.get_inventory(i)
+    if inv and not (out and inv.index == out.index) and not (fuel and inv.index == fuel.index) and inv.can_insert(stack) then return inv end
+  end
+end
+
 -- Moves up to `amount` (nil: all) of the items in `stack` (a LuaItemStack: in an inventory, on the ground,
--- on a belt) into `dst` (a LuaInventory, or an entity or character, whose own insert picks the slot), each
--- item's state kept; the rest stays in `stack`. Returns how many moved.
+-- on a belt) into `dst` (a LuaInventory, or an entity or character: target_inventory picks the slot), with
+-- the game's own transfers (transfer_from_stack, transfer_stack with an amount), so each item's state goes
+-- with it and nothing is copied; the rest stays in `stack`. Returns how many moved.
 function M.move_stack(stack, dst, amount)
   if not (stack and stack.valid and stack.valid_for_read) then return 0 end
   local n = stack.count
   local want = amount and math.min(amount, n) or n
   if want <= 0 then return 0 end
-  local put
+  local inv = target_inventory(dst, stack)
+  if not inv then return 0 end
+  local function left() return stack.valid and stack.valid_for_read and stack.count or 0 end
   if want >= n then
-    put = dst.insert(stack)
-  else
-    -- (A part of it: a copy of the stack cut to that count, in a script inventory made for the move.)
-    local tmp = game.create_inventory(1)
-    tmp[1].set_stack(stack)
-    tmp[1].count = want
-    put = dst.insert(tmp[1])
-    tmp.destroy()
+    inv.transfer_from_stack(stack)
+    return n - left()
   end
-  if put > 0 then
-    if put >= n then stack.clear() else stack.count = n - put end
+  -- (Part of it: into stacks of the same item first, then empty slots, each by transfer_stack's amount.)
+  local name = stack.name
+  for pass = 1, 2 do
+    for i = 1, #inv do
+      local moved = n - left()
+      if moved >= want or left() == 0 then return moved end
+      local slot = inv[i]
+      local fits = pass == 1 and slot.valid_for_read and slot.name == name or (pass == 2 and not slot.valid_for_read)
+      if fits then slot.transfer_stack(stack, want - moved) end
+    end
   end
-  return put
+  return n - left()
 end
 
 -- Moves up to `amount` (nil: all) of `name` at `quality` (default normal) from the inventory `src` into

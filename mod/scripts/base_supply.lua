@@ -395,11 +395,12 @@ end
 
 -- Every owner's goals on this surface (not cancelled): their areas, farms' harvest chests and belt lines'
 -- fuel chests (as goals.fuel_chest reads them), as plain bounds and points. Worked out once a tick per
--- surface (storage.base_supply.res).
-function M.reservations(surface)
+-- surface (storage.base_supply.res); `fresh`: read now (the final check before anything is taken), and the
+-- memo with it.
+function M.reservations(surface, fresh)
   local d = storage.base_supply
   local memo = d and d.res
-  if memo and memo.tick == game.tick and memo.surface == surface.index then return memo.value end
+  if not fresh and memo and memo.tick == game.tick and memo.surface == surface.index then return memo.value end
   local areas, spots = {}, {}
   local owners = {}
   for owner in pairs(storage.goals or {}) do owners[#owners + 1] = owner end
@@ -817,7 +818,7 @@ function M.withdraw(rec, src, item, quality, need)
     M.forget(ent)
     return nil, "the " .. ent.name .. " at " .. serpent.line(util.pos(ent.position)) .. " isn't production output any more"
   end
-  if entry_reserved(entry, M.reservations(ent.surface), true) then return nil, "a goal reserves the " .. ent.name end
+  if entry_reserved(entry, M.reservations(ent.surface, true), true) then return nil, "a goal reserves the " .. ent.name end
   local have = stock(entry, item, quality)
   -- (The cached entry's snapshot follows what's really there, so later decisions don't count it again.)
   local cached = src.entry and src.entry.stock

@@ -1193,7 +1193,8 @@ function M.farm_plan(rec, g, item)
           seed_from = p.seed_from, tower = t.item, entity = proto.name, electric = electric,
           fuel = (not electric) and t.energy or nil, inserter = kit.inserter, chest = kit.chest,
           pole = electric and VANILLA_KIT.pole or nil, inserter_fuel = inserter_fuel, harvested = 0, seen = 0,
-          home = {x = home.x, y = home.y}}
+          -- (bind: its tower is bound to this farm when the engineer builds it, farm.placed.)
+          home = {x = home.x, y = home.y}, bind = true}
       end
       why = why or table.concat(missing, "; ")
     end
@@ -1325,7 +1326,7 @@ function M.add_farm_at(rec, item, at, rate, origin)
     tower = proto.items_to_place_this[1].name, entity = tower.name, electric = electric, fuel = fuel,
     inserter = kit.inserter, chest = kit.chest, pole = electric and VANILLA_KIT.pole or nil,
     inserter_fuel = M.burner_fuel(prototypes.entity[kit.inserter], surface, e.force, home), harvested = 0, seen = 0,
-    home = {x = home.x, y = home.y}, at = tp, unit = tower.unit_number}
+    home = {x = home.x, y = home.y}, at = tp, unit = tower.unit_number, force = tower.force.name}
   return add_farm(rec, book, "farm:" .. product .. ":" .. surface.name .. ":" .. tp.x .. "," .. tp.y, rate or DEFAULT_RATE, origin, farm)
 end
 

@@ -135,6 +135,12 @@ function M.tick()
             t.status = "running"
             rec.job.task = t.id
             util.emit(owner, "task_started", {id = t.id, title = t.title})
+          elseif not ok and type(err) == "table" and err.pending and rec.starter then
+            -- Drills first (jobs' wait_for_drills): the task runs on with the order, which keeps its id and
+            -- finishes it with its own result (autopilot's M.start_order).
+            t.status = "running"
+            rec.starter.task = t.id
+            util.emit(owner, "task_started", {id = t.id, title = t.title})
           elseif ok then
             -- Finished at once (nothing to do): counts as done.
             t.status, t.result = "done", "nothing left to do"

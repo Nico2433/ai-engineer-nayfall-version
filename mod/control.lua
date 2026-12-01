@@ -123,7 +123,9 @@ end)
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   if event.setting == base_supply.SETTING and not base_supply.on() then base_supply.drop() end
 end)
--- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined).
+-- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined); a tower the
+-- engineer builds for one is bound to it (farm.placed).
+jobs.on_placed = farm.placed
 script.on_event(defines.events.on_tower_mined_plant, farm.tower_mined)
 script.on_event(defines.events.on_pre_player_left_game, function(event)
   director.player_left(game.get_player(event.player_index))

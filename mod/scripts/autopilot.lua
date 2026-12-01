@@ -5457,8 +5457,7 @@ function M.starter(rec, w)
   local function give_up(why)
     rec.starter = nil
     tell(rec, "Couldn't build the drills for your " .. st.order.kind .. ": " .. why .. ".")
-    util.emit(rec.owner, "job_failed", {job = st.order.kind .. " " .. tostring(st.order.args.item),
-      reason = "couldn't build the drills it needs first: " .. why})
+    M.order_failed(rec, st, "couldn't build the drills it needs first: " .. why)
     return nil, why
   end
   for _, goal in ipairs(wanted) do
@@ -5474,13 +5473,26 @@ function M.starter(rec, w)
   rec.starter = nil
   tell(rec, "The drills for your order are up. Starting the " .. st.order.kind .. " of " .. tostring(st.order.args.count) ..
     " " .. tostring(st.order.args.item) .. ".")
+  M.start_order(rec, st)
+  return nil, "started the " .. st.order.kind .. " it was building for"
+end
+
+-- The order the drills were built for, started again (drills_ready: it collects from them or ends). A queued
+-- task's order keeps its task (st.task): the task finishes with this order's own result (tasks.lua).
+function M.start_order(rec, st)
   st.order.args.drills_ready = true -- (so it collects from them instead of asking for more)
   local ok, err = pcall(jobs.start, rec, st.order.kind, st.order.args)
-  if not ok then
-    util.emit(rec.owner, "job_failed", {job = st.order.kind .. " " .. tostring(st.order.args.item),
-      reason = type(err) == "table" and err.message or tostring(err)})
+  if ok and st.task and rec.job then rec.job.task = st.task end
+  if not ok then M.order_failed(rec, st, type(err) == "table" and err.message or tostring(err)) end
+end
+
+-- An order waiting for its drills failed: its task fails (pausing the queue), else the AI is told.
+function M.order_failed(rec, st, reason)
+  if st.task and jobs.on_task_finished then
+    jobs.on_task_finished(rec, {task = st.task}, false, reason)
+  else
+    util.emit(rec.owner, "job_failed", {job = st.order.kind .. " " .. tostring(st.order.args.item), reason = reason})
   end
-  return nil, "started the " .. st.order.kind .. " it was building for"
 end
 
 -- For the app's poll: the build order's log lines after `after` (the app prints them in its terminal).

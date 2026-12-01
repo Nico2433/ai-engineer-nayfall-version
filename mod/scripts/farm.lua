@@ -37,12 +37,37 @@ local function find(surface, item, p)
   return e and surface.find_entities_filtered{name = e.name, position = p, radius = 0.6}[1] or nil
 end
 
--- The farm's tower at p: for a farm on a tower that already stood (F.unit), only that very tower; a different
--- one there since (rebuilt, maybe by someone the engineer may not work for) gives nil, true.
+-- The farm's tower at p: only the tower bound to it (F.unit, F.force): the standing one a farm was added on,
+-- or the one the engineer built for it (M.placed). Any other there (rebuilt, a replacement of the same kind,
+-- another force's, one the engineer didn't build) gives nil, true: the goal is blocked, never carried over
+-- with its harvest count. Older farms, from before towers were bound (no F.bind), bind the one there once.
 local function tower_of(surface, F, p)
   local t = find(surface, F.tower, p)
-  if t and F.unit and t.unit_number ~= F.unit then return nil, true end
+  if not t then return nil end
+  if F.unit then
+    if t.unit_number ~= F.unit or (F.force and t.force.name ~= F.force) then return nil, true end
+    return t
+  end
+  if F.bind then return nil, true end
+  F.unit, F.force = t.unit_number, t.force.name
   return t
+end
+
+M.tower_of = tower_of -- (tests)
+
+-- jobs' place (jobs.on_placed, set by control.lua): a tower the engineer built for one of its farm goals, at
+-- the goal's tower spot, is bound to it (unit number and force), harvest counted from zero.
+function M.placed(rec, entity)
+  if not (entity and entity.valid and entity.unit_number) then return end
+  local p = entity.position
+  for _, goal in ipairs(goals.list(rec.owner)) do
+    local F = goal.farm
+    local at = F and F.site and F.site.tower
+    if at and F.bind and not F.unit and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name
+      and entity.name == F.entity and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then
+      F.unit, F.force, F.harvested = entity.unit_number, entity.force.name, 0
+    end
+  end
 end
 
 -- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
@@ -496,8 +521,8 @@ end
 -- Harvest is counted from the game's own event (control.lua's on_tower_mined_plant, docs/plans/api-audit.md
 -- item 3): what a farm goal's tower mined of the goal's item, into F.harvested (in storage, with the goal).
 -- The event's buffer is only valid during the event. Items put into the chest or tower by anyone else never
--- count. Every owner's farm goals on the tower's surface, by owner and goal order; a farm on a standing tower
--- only for that very tower (F.unit).
+-- count. Every owner's farm goals on the tower's surface, by owner and goal order, only for the tower bound
+-- to the farm (F.unit and F.force: tower_of, M.placed).
 function M.tower_mined(event)
   local tower, buffer = event.tower, event.buffer
   if not (tower and tower.valid and buffer and buffer.valid) then return end
@@ -510,7 +535,7 @@ function M.tower_mined(event)
       local F = goal.farm
       local at = F and F.site and F.site.tower
       if at and goal.status ~= "CANCELLED" and goal.surface == name and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6
-        and (not F.unit or F.unit == tower.unit_number) then
+        and F.unit == tower.unit_number and (not F.force or F.force == tower.force.name) then
         local n = buffer.get_item_count(goal.item)
         if n > 0 then F.harvested = (F.harvested or 0) + n end
       end

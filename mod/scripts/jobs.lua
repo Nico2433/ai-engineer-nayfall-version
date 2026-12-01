@@ -953,20 +953,78 @@ kinds.supply = {
 -- With base_supply's setting on, only the engineer's own (`rec.built`; a machine in a goal's area isn't),
 -- the "own" tier: the rest of the force's are taken from by errands, never waited on. `exclude`: a unit
 -- number left out (an insert's destination).
+local OWN_TYPES = {furnace = true, ["assembling-machine"] = true, container = true, ["logistic-container"] = true}
+
+-- (base_supply on) Whether `m` is still one of the engineer's own sources: its own building, valid, of its
+-- force and surface, not a belt line's fuel chest, and (but for chests: goals' output chests are the
+-- engineer's own storage) outside goals' areas. `res`: base_supply.reservations.
+local function own_ok(rec, m, res)
+  local e = rec.entity
+  return m.valid and owned(rec, m) and OWN_TYPES[m.type] and m.force == e.force and m.surface == e.surface
+    and not goals.fuel_chest(m) and (m.type == "container" or m.type == "logistic-container" or not base_supply.reserved(m, res))
+end
+
+-- (base_supply on) The engineer's own sources near it (rec.built within SUPPLY_RADIUS that own_ok): one pass
+-- over rec.built, kept in rec.own_view for OWN_TTL ticks while it stays where it is, so a decision reads a
+-- short list. Each is checked again when it's reached.
+local OWN_TTL = 30
+local function own_sources(rec)
+  local e = rec.entity
+  local pos = e.position
+  local v = rec.own_view
+  if v and game.tick - v.tick < OWN_TTL and v.x == pos.x and v.y == pos.y then return v.list end
+  local res = base_supply.reservations(e.surface)
+  local list = {}
+  -- (Where each own building stands and whether it's a source kind, read once: they don't move, so the far
+  -- ones cost arithmetic only. rec.built_info follows rec.built.)
+  local info, built = rec.built_info or {}, rec.built or {}
+  rec.built_info = info
+  for unit in pairs(info) do
+    if not built[unit] then info[unit] = nil end
+  end
+  local r2 = SUPPLY_RADIUS * SUPPLY_RADIUS
+  for unit, m in pairs(built) do
+    local i = info[unit]
+    if not i and m.valid then
+      local p = m.position
+      i = {x = p.x, y = p.y, src = OWN_TYPES[m.type] or false}
+      info[unit] = i
+    end
+    if i and i.src and (i.x - pos.x) ^ 2 + (i.y - pos.y) ^ 2 <= r2 and m.valid and own_ok(rec, m, res) then
+      list[#list + 1] = m
+    end
+  end
+  table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
+  rec.own_view = {tick = game.tick, x = pos.x, y = pos.y, list = list}
+  return list
+end
+
 local function machines_with(rec, item, radius, exclude)
   local e = rec.entity
-  local on = base_supply.on()
-  local res = on and base_supply.reservations(e.surface)
   local found = {}
-  for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius or SUPPLY_RADIUS, force = e.force,
+  radius = radius or SUPPLY_RADIUS
+  if base_supply.on() then
+    local pos = e.position
+    for _, m in ipairs(own_sources(rec)) do
+      if m.valid and m.unit_number ~= exclude and util.distance(m.position, pos) <= radius
+        and (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) then
+        found[#found + 1] = m
+      end
+    end
+    table.sort(found, function(a, b)
+      local da, db = util.distance(a.position, pos), util.distance(b.position, pos)
+      if da ~= db then return da < db end
+      return a.unit_number < b.unit_number
+    end)
+    return {table.unpack(found, 1, math.min(#found, 5))}
+  end
+  for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, force = e.force,
       type = {"furnace", "assembling-machine", "container", "logistic-container"}}) do
     -- (Never a belt line's fuel chest: it's the line's.)
-    local ok = (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not goals.fuel_chest(m)
-      and not (exclude and m.unit_number == exclude)
-    if ok and on then
-      ok = owned(rec, m) and (m.type == "container" or m.type == "logistic-container" or not base_supply.reserved(m, res))
+    if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not goals.fuel_chest(m)
+      and not (exclude and m.unit_number == exclude) then
+      found[#found + 1] = m
     end
-    if ok then found[#found + 1] = m end
   end
   table.sort(found, function(a, b) return util.distance(a.position, e.position) < util.distance(b.position, e.position) end)
   return {table.unpack(found, 1, math.min(#found, 5))}
@@ -974,26 +1032,23 @@ end
 
 -- (base_supply on) What the engineer's own buildings hold of `item` ready to take now, within SUPPLY_RADIUS.
 local function own_ready(rec, item, exclude)
-  local e = rec.entity
-  local res = base_supply.reservations(e.surface)
   local n = 0
-  for _, m in pairs(rec.built or {}) do
-    local t = m.valid and m.type
-    if (t == "furnace" or t == "assembling-machine" or t == "container" or t == "logistic-container")
-      and m.surface == e.surface and m.unit_number ~= exclude and util.distance(m.position, e.position) <= SUPPLY_RADIUS
-      and not goals.fuel_chest(m) and (t == "container" or t == "logistic-container" or not base_supply.reserved(m, res)) then
-      n = n + takeable(m, item)
-    end
+  for _, m in ipairs(own_sources(rec)) do
+    if m.valid and m.unit_number ~= exclude then n = n + takeable(m, item) end
   end
   return n
 end
 
--- (base_supply on) What can be had of an item past what's held: the own tier and the force's production,
--- memoized for one decision; `stock(name, used)` counts `used` of it as spoken for (several items planned
--- at once share it). Nil with the setting off.
+-- (base_supply on) What can be had of an item past what's held: the own tier and the force's production
+-- (never counting an own building twice: the shared sum leaves rec.built out), memoized for one decision;
+-- `stock(name, used)` counts `used` of it as spoken for (several items planned at once share it). Nil with
+-- the setting off.
 local function stocked(rec, exclude)
   if not base_supply.on() then return nil end
-  local memo, skip = {}, exclude and {[exclude] = true} or nil
+  local built = rec.built or {}
+  -- (A lookup, not stored: own buildings and the excluded unit.)
+  local skip = setmetatable({}, {__index = function(_, unit) return unit == exclude or built[unit] ~= nil end})
+  local memo = {}
   return function(name, used)
     local n = memo[name]
     if n == nil then
@@ -1030,7 +1085,8 @@ local function collected(rec, job, target)
       job.collect, job.again = job.again, nil
     end
     local m = job.collect[1]
-    if m.valid and not (base_supply.on() and not owned(rec, m)) then
+    -- (With using the base on, an own source is checked again: still its own, force, surface, not reserved.)
+    if m.valid and (not base_supply.on() or own_ok(rec, m, base_supply.reservations(e.surface, true))) then
       if not approach(rec, job, m.position, e.reach_distance - 0.5) then return false end
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
       if not job.no_wait and keep_waiting(job, m, job.item, share) then return false end
@@ -1270,6 +1326,8 @@ kinds.place = {
       rec.built = rec.built or {}
       rec.built[placed.unit_number] = placed
     end
+    -- (A farm's tower is bound to its goal: farm.placed, set as M.on_placed by control.lua.)
+    if M.on_placed then M.on_placed(rec, placed) end
     -- What a mod does for a player's build but not a script's (Obsidiax's lava heating): before the heat note.
     compat.built(placed)
     -- (And what the game does for a player's build but not a script's: "build an entity" research triggers.)
@@ -2596,8 +2654,16 @@ function M.tick()
       local ok, result = pcall(kinds[job.kind].tick, rec, job)
       if not ok and type(result) == "table" and result.pending then
         -- An order handing over to its drills (wait_for_drills): pending, not failed; the drills' build order
-        -- starts it again.
-        finish(rec, job, true, {pending = result.message, started = false})
+        -- starts it again. A queued task's order stays running: its task id goes with the order (rec.starter)
+        -- and finishes with the restarted order's own result (autopilot's M.start_order).
+        if job.task and rec.starter then
+          rec.starter.task = job.task
+          job.task = nil
+          if rec.job == job then rec.job = nil end
+          engineer.halt(rec)
+        else
+          finish(rec, job, true, {pending = result.message, started = false})
+        end
       elseif not ok then
         finish(rec, job, false, type(result) == "table" and result.message or tostring(result))
       elseif result then
