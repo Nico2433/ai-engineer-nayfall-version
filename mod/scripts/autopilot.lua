@@ -5480,6 +5480,9 @@ end
 -- The order the drills were built for, started again (drills_ready: it collects from them or ends). A queued
 -- task's order keeps its task (st.task): the task finishes with this order's own result (tasks.lua).
 function M.start_order(rec, st)
+  -- (A task's order starts again only while its task is still running: cancelled, stopped or cleared meanwhile,
+  -- it's left alone.)
+  if st.task and jobs.task_running and not jobs.task_running(rec, st.task) then return end
   st.order.args.drills_ready = true -- (so it collects from them instead of asking for more)
   local ok, err = pcall(jobs.start, rec, st.order.kind, st.order.args)
   if ok and st.task and rec.job then rec.job.task = st.task end

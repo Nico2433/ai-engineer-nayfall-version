@@ -95,6 +95,12 @@ function M.act(owner, action, id)
       rec.job.task = nil -- (cancelled above: no interruption bookkeeping)
       jobs.cancel(rec)
     end
+    -- (A task whose order waits for its drills: cancelled with it.)
+    if rec and rec.starter and rec.starter.task then
+      local waiting = find(q, rec.starter.task)
+      if waiting then waiting.status = "cancelled" end
+      rec.starter = nil
+    end
   else
     local t, i = find(q, tonumber(id))
     if not t then util.fail("No task " .. tostring(id)) end
@@ -104,6 +110,8 @@ function M.act(owner, action, id)
       if t.status == "running" and rec and rec.job and rec.job.task == t.id then
         rec.job.task = nil
         jobs.cancel(rec)
+      elseif t.status == "running" and rec and rec.starter and rec.starter.task == t.id then
+        rec.starter = nil -- (its order waiting for the drills goes with it)
       end
       t.status = "cancelled"
     elseif action == "up" or action == "down" or action == "now" then
@@ -176,6 +184,12 @@ jobs.on_task_finished = function(rec, job, ok, result)
   end
   trim(q)
   M.changed(rec.owner)
+end
+
+-- Whether the task is still running (jobs.task_running, for an order restarted after its drills).
+jobs.task_running = function(rec, id)
+  local t = find(queue_of(rec.owner), id)
+  return t ~= nil and t.status == "running"
 end
 
 -- A direct job replaced the task's (back to the front of the queue), or stop cancelled it (and pauses the queue).

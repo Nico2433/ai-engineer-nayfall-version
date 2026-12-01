@@ -957,7 +957,7 @@ tools.stop = function(rec, args)
   local stopped = jobs.cancel(rec)
   if rec.starter then
     stopped = "building the drills for the " .. rec.starter.order.kind .. " of " .. tostring(rec.starter.order.args.item)
-    rec.starter = nil
+    jobs.drop_starter(rec, true)
   end
   if rec.held_order then
     stopped = rec.held_order.describe

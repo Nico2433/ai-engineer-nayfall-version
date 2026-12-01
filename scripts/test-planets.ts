@@ -1464,6 +1464,16 @@ async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
     `for i, x in ipairs(storage.goals[0].list) do if x.id == "gbind" then table.remove(storage.goals[0].list, i) break end end ` +
     `rcon.print(helpers.table_to_json({foreign = foreign, bound = bound, h1 = h1, used = used ~= nil, replaced = replaced == true, h2 = h2}))`));
   assert.deepEqual(bound, { foreign: true, bound: true, h1: 3, used: false, replaced: true, h2: 3 }, `a farm's tower is bound to it (${JSON.stringify(bound)})`);
+  // A farm from before towers were bound (no bind, no unit) binds only a tower that is the engineer's own build:
+  // a foreign one at its spot blocks it until the goal is added again there (x, y).
+  const legacy = JSON.parse(await world.lua(ai + `local FM for k, v in pairs(package.loaded) do if k:find("scripts.farm") then FM = v end end ` +
+    `local c = {x = ${spots[2].x}, y = ${spots[2].y}} local F = {tower = "${T}", entity = "${T}", harvested = 0, site = {tower = c}} ` +
+    `local t = s.create_entity{name = "${T}", position = c, force = e.force} ` +
+    `local foreign, f2 = FM.tower_of(s, F, c, rec) local unbound = F.unit == nil ` +
+    `rec.built = rec.built or {} rec.built[t.unit_number] = t local own = FM.tower_of(s, F, c, rec) ` +
+    `local out = {foreign = foreign == nil and f2 == true, unbound = unbound, own = own == t and F.unit == t.unit_number} rec.built[t.unit_number] = nil t.destroy() ` +
+    `rcon.print(helpers.table_to_json(out))`));
+  assert.deepEqual(legacy, { foreign: true, unbound: true, own: true }, `a legacy farm binds only its own build (${JSON.stringify(legacy)})`);
   // Replaced (destroyed and rebuilt by script): the goal is blocked, not carried over to the new tower.
   await world.lua(ai + `local t = s.find_entities_filtered{name = "${T}", position = {${built.tower.x}, ${built.tower.y}}, radius = 0.6}[1] t.destroy() ` +
     `s.create_entity{name = "${T}", position = {${built.tower.x}, ${built.tower.y}}, force = "neutral"} rcon.print(1)`);

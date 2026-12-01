@@ -148,7 +148,7 @@ function M.player_says(player, text)
   end
   if text:lower() == "stop" then
     local rec = engineer.get(player.index)
-    if rec then jobs.cancel(rec); rec.remind = nil; rec.starter = nil; goals.pause_all(rec) end
+    if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, true); goals.pause_all(rec) end
     tasks.act(player.index, "pause") -- the queue too, also between two tasks
     -- Stop means stop: the build order and goals too.
     if M.keep_busy(player.index) then M.set_keep_busy(player, false) end
@@ -175,7 +175,7 @@ end
 -- resends the whole conversation, so a short one is cheaper. The game itself is untouched.
 function M.clear(player)
   local rec = engineer.get(player.index)
-  if rec then jobs.cancel(rec); rec.remind = nil; rec.starter = nil end
+  if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, false) end
   gui.clear(player)
   gui.log(player, "AI Engineer", "New chat started. Your engineer has forgotten the earlier conversation.")
   util.emit(player.index, "reset", {})

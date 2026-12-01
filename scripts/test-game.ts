@@ -259,6 +259,28 @@ async function useTheBase() {
   console.log("task after the drills:", JSON.stringify(taskEnd.data));
   assert.equal(taskEnd.kind, "task_done", JSON.stringify(taskEnd.data));
   assert.equal((taskEnd.data as any).result?.inserted, 60, JSON.stringify(taskEnd.data));
+  // Cancel and Stop while an order waits for its drills: the task is cancelled (cancel) or goes back to the front
+  // with the queue paused (stop), the starter is gone, and the order isn't started again afterwards.
+  const taskStatus = (id: number) => run(`for _, t in ipairs(storage.tasks[rec.owner].list) do if t.id == ${id} then rcon.print(t.status .. " " .. tostring(storage.tasks[rec.owner].paused == true)) end end`);
+  for (const how of ["cancel", "stop"]) {
+    await game.tool("queue", { action: "resume" });
+    await game.tool("queue", { tool: "insert", args: { x: 230.5, y: -10.5, item: "stone", count: 60 }, title: `stone, then ${how}` });
+    let id = -1;
+    for (let i = 0; i < 80 && id < 0; i++) {
+      await Bun.sleep(250);
+      id = Number(await run(`rcon.print(rec.starter and rec.starter.task or -1) if rec.starter then T.st = rec.starter end`));
+    }
+    assert.ok(id >= 0, `${how}: the task waits with its order for the drills`);
+    if (how === "cancel") assert.ok((await game.tool("queue", { action: "cancel", id })).ok);
+    else await tool("stop");
+    assert.equal((await run(`rcon.print(tostring(rec.starter == nil))`)).trim(), "true", `${how}: no starter left`);
+    assert.equal((await taskStatus(id)).trim(), how === "cancel" ? "cancelled false" : "queued true", `${how}: the task's state`);
+    // (The build order finishing the drills later would restart it: it doesn't while the task isn't running.)
+    await run(`J.cancel(rec) A.start_order(rec, T.st) rcon.print(tostring(rec.job == nil))`);
+    assert.equal((await run(`rcon.print(tostring(rec.job == nil))`)).trim(), "true", `${how}: the order isn't started again`);
+  }
+  await game.tool("queue", { action: "clear" });
+  await game.tool("queue", { action: "resume" });
   // Own and shared counted once: an own output chest the force's scan also finds (10 gears) and the assembler's
   // 9 past its floor make 19 to collect first, not 24 (the chest past its floor counted again).
   await run(`s.create_entity{name = "stone-furnace", position = {246, 12}, force = "player"} ` +
@@ -275,6 +297,19 @@ async function useTheBase() {
   console.log("own source given away:", JSON.stringify(recheck.data));
   assert.equal((recheck.data as any).result?.results?.[0]?.collected, 5, JSON.stringify(recheck.data));
   assert.equal(Number(await run(`rcon.print(T.own.get_item_count("iron-gear-wheel"))`)), 10, "the chest given away kept its gears");
+  // Reservations are checked on arrival, right before taking: an own assembler's gears (8), its area taken by a
+  // goal while the engineer walks there, stay; the base's other assembler gives the 4 it has past its floor.
+  await run(`local a = s.create_entity{name = "assembling-machine-1", position = {236.5, 18.5}, force = "player"} a.set_recipe("iron-gear-wheel") ` +
+    `a.get_output_inventory().insert{name = "iron-gear-wheel", count = 8} rec.built[a.unit_number] = a T.asm = a rec.own_view = nil ` +
+    `e.remove_item{name = "iron-gear-wheel", count = 100000} rcon.print(1)`);
+  await run(home + `J.start(rec, "steps", {steps = {{action = "collect", item = "iron-gear-wheel", count = 4}}}) ` +
+    `storage.goals[44] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-gear-wheel", block = {area = {left_top = {x = 233, y = 15}, right_bottom = {x = 240, y = 22}}}}}} ` +
+    `storage.base_supply.res = nil rcon.print(1)`);
+  const reservedOwn = await waitFor(["job_done", "job_failed"], 60000);
+  console.log("own assembler reserved:", JSON.stringify(reservedOwn.data));
+  assert.equal((reservedOwn.data as any).result?.results?.[0]?.collected, 4, JSON.stringify(reservedOwn.data));
+  assert.equal(Number(await run(`rcon.print(T.asm.get_output_inventory().get_item_count("iron-gear-wheel"))`)), 8, "the reserved assembler kept its gears");
+  await run(`storage.goals[44] = nil rec.built[T.asm.unit_number] = nil T.asm.destroy() rec.own_view = nil storage.base_supply.res = nil rcon.print(1)`);
   // A belt tile whose chest is reserved isn't a source either.
   await run(`storage.goals[43] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-plate", ` +
     `block = {area = {left_top = {x = 241, y = -21}, right_bottom = {x = 242, y = -20}}}}}} storage.base_supply.res = nil rcon.print(1)`);
@@ -349,6 +384,12 @@ async function useTheBase() {
   }
   // A give or insert deciding (its stock stage and the plan for the rest), each in its own tick, the own tier
   // from rec.built.
+  // (From a clean state: no job, no starter left from the cases above, the engineer at home, standing still.)
+  await run(home + `J.cancel(rec) rec.starter = nil rec.own_view = nil rcon.print(1)`);
+  await Bun.sleep(1500);
+  console.log("order decision state:", (await run(`local n = 0 for _ in pairs(rec.built) do n = n + 1 end ` +
+    `rcon.print(helpers.table_to_json({built = n, near = #(rec.own_view and rec.own_view.list or {}), job = rec.job and rec.job.describe or false, ` +
+    `x = e.position.x, y = e.position.y}))`)).trim());
   const orderDecision = `local p = helpers.create_profiler() if not B.around(rec) then p.stop() rcon.print("scanning") return end ` +
     `J.stock_stage(rec, {}, "copper-plate", e.get_item_count("copper-plate") + 20) ` +
     `J.make_steps(rec, "iron-gear-wheel", e.get_item_count("iron-gear-wheel") + 5) p.stop() rcon.print({"", p})`;

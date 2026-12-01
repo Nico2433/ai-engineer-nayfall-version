@@ -1085,9 +1085,16 @@ local function collected(rec, job, target)
       job.collect, job.again = job.again, nil
     end
     local m = job.collect[1]
-    -- (With using the base on, an own source is checked again: still its own, force, surface, not reserved.)
-    if m.valid and (not base_supply.on() or own_ok(rec, m, base_supply.reservations(e.surface, true))) then
+    -- (With using the base on, an own source is checked while walking only for being valid, the engineer's own,
+    -- of its force and surface; and once there, right before taking, fully: not a fuel chest, not reserved,
+    -- reservations read fresh.)
+    local on = base_supply.on()
+    local fine = m.valid and (not on or (owned(rec, m) and m.force == e.force and m.surface == e.surface))
+    if fine then
       if not approach(rec, job, m.position, e.reach_distance - 0.5) then return false end
+      fine = not on or own_ok(rec, m, base_supply.reservations(e.surface, true))
+    end
+    if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
       if not job.no_wait and keep_waiting(job, m, job.item, share) then return false end
       job.collected = (job.collected or 0) + take_out(e, m, job.item, math.min(need, takeable(m, job.item)))
@@ -2581,6 +2588,14 @@ function M.start(rec, kind, args, auto)
   end
   rec.job = job
   return {started = job.describe, replaced = replaced}
+end
+
+-- An order waiting for its drills (rec.starter) is dropped: Stop, new chat. A queued task it carries goes back
+-- to the front of its queue, the queue paused when stopped, as for a running task's job (tasks.lua).
+function M.drop_starter(rec, stopped)
+  local st = rec.starter
+  rec.starter = nil
+  if st and st.task and M.on_task_interrupted then M.on_task_interrupted(rec, {task = st.task}, stopped) end
 end
 
 function M.cancel(rec)

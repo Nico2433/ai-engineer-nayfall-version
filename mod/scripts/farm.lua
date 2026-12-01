@@ -40,8 +40,10 @@ end
 -- The farm's tower at p: only the tower bound to it (F.unit, F.force): the standing one a farm was added on,
 -- or the one the engineer built for it (M.placed). Any other there (rebuilt, a replacement of the same kind,
 -- another force's, one the engineer didn't build) gives nil, true: the goal is blocked, never carried over
--- with its harvest count. Older farms, from before towers were bound (no F.bind), bind the one there once.
-local function tower_of(surface, F, p)
+-- with its harvest count. Older farms, from before towers were bound (no F.bind), bind the one there once,
+-- only when it's the engineer's own build (`rec`: in rec.built, the engineer's force): any other is a foreign
+-- or replacement tower, so the goal blocks until it's added again on that tower (the goal tool's x, y).
+local function tower_of(surface, F, p, rec)
   local t = find(surface, F.tower, p)
   if not t then return nil end
   if F.unit then
@@ -49,6 +51,9 @@ local function tower_of(surface, F, p)
     return t
   end
   if F.bind then return nil, true end
+  if not (rec and rec.entity and rec.entity.valid and t.force == rec.entity.force and (rec.built or {})[t.unit_number] == t) then
+    return nil, true
+  end
   F.unit, F.force = t.unit_number, t.force.name
   return t
 end
@@ -269,7 +274,7 @@ end
 function M.existing_site(rec, goal)
   local F, e = goal.farm, rec.entity
   local surface = e.surface
-  local tower, replaced = tower_of(surface, F, F.at)
+  local tower, replaced = tower_of(surface, F, F.at, rec)
   if not tower then
     return nil, "the " .. F.tower .. " at " .. serpent.line(F.at) .. (replaced and " was replaced by another one; add the goal again to use it" or " is gone")
   end
@@ -472,7 +477,7 @@ function M.decide(rec, w, goal, h, C)
     end
     return steps
   end
-  local tower, replaced = tower_of(surface, F, t)
+  local tower, replaced = tower_of(surface, F, t, rec)
   if replaced or (F.at and not tower) then
     local why = "the " .. F.tower .. " at " .. serpent.line(util.pos(t)) .. (replaced and " was replaced by another one; add the goal again to use it" or " is gone")
     goals.block(rec, goal, "NO_PLACEMENT", why)
@@ -510,7 +515,7 @@ function M.decide(rec, w, goal, h, C)
     if not steps then return action, waiting end
     if #steps > 0 then return job(goal, primed(steps), "building the " .. goal.item .. " farm") end
   end
-  tower = tower or tower_of(surface, F, t)
+  tower = tower or tower_of(surface, F, t, rec)
   if not tower then return nil, "waiting for the " .. F.tower end
   if F.electric and not tower.is_connected_to_electric_network() then
     return nil, "the " .. F.tower .. " has no power"
@@ -553,7 +558,7 @@ function M.evaluate(rec, goal)
   local F, e = goal.farm, rec.entity
   local surface = e.surface
   local S = F.site
-  local tower = S and tower_of(surface, F, S.tower)
+  local tower = S and tower_of(surface, F, S.tower, rec)
   local chest = S and find(surface, F.chest, S.chest)
   local ins = S and find(surface, F.inserter, S.inserter)
   local built = tower ~= nil and chest ~= nil and ins ~= nil and (not F.electric or tower.is_connected_to_electric_network())
