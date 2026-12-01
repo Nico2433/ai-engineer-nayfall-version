@@ -142,15 +142,19 @@ export class FakeGame {
 export class MemoryStore implements SecretStore {
   readonly values = new Map<string, string>();
   fail: string | null = null;
-  /** Makes `set` keep something else, as a store that mangles values would. */
-  mangle = false;
+  /** Makes `set` keep something else, as a store that mangles values would (all values, or just this one). */
+  mangle: boolean | string = false;
+  /** Every name asked for or written, in order. */
+  readonly touched: string[] = [];
   async get(name: string) {
+    this.touched.push(name);
     if (this.fail) throw new Error(this.fail);
     return this.values.get(name) ?? null;
   }
   async set(name: string, value: string) {
+    this.touched.push(name);
     if (this.fail) throw new Error(this.fail);
-    this.values.set(name, this.mangle ? value + "?" : value);
+    this.values.set(name, this.mangle === true || this.mangle === value ? value + "?" : value);
   }
   async delete(name: string) {
     if (this.fail) throw new Error(this.fail);

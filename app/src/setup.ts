@@ -4,9 +4,14 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  ANTHROPIC_ENDPOINT,
   DEFAULT_HUMOR,
   DEFAULT_MODEL,
   endpointOf,
+  resolveCredential,
+  secretOf,
+  setSecret,
+  type Change,
   HUMOR_LABELS,
   LOCAL_DEFAULTS,
   MODELS,
@@ -19,7 +24,7 @@ import {
   type ModelKey,
   type OpenAIModel,
 } from "./config";
-import { LABELS, SLOTS, type Slot } from "./credentials";
+import { ENV_VARS, LABELS, type Slot } from "./credentials";
 
 const ask = (question: string, fallback = "") => (prompt(question) ?? "").trim() || fallback;
 
@@ -95,42 +100,80 @@ const explain = (first: boolean, ...lines: string[]) => {
 const yesNo = (question: string, current: boolean | undefined) =>
   ask(`${question} [${current ? "Y/n" : "y/N"}] `, current ? "y" : "n").toLowerCase().startsWith("y");
 
-/** Which credentials are saved (`Config.keys`); a removed one is dropped from it. */
-type Keys = Partial<Record<Slot, true>>;
+type Changes = Partial<Record<Slot, Change>>;
 export type KeyChoice = { keep: true } | { remove: true } | { value: string };
 
 /**
- * Asks for a credential without ever showing the saved one: Enter keeps it, "-" removes it (when `removable`),
- * anything else replaces it. With nothing saved, Enter means none.
+ * What Enter keeps for a slot's credential at `endpoint`, or null when there's nothing to keep. `change` is null when
+ * the saved one stays as it is, `{ env }` when it's only the slot's variable (never copied into storage), `{ value }`
+ * for a plaintext one still to be stored. A removed key stays removed; another address never gets the old key.
  */
-export function askSecret(question: string, saved: boolean, removable: boolean, answer: (q: string) => string = (q) => ask(q)): KeyChoice {
-  const hint = saved ? (removable ? " [Enter keeps the saved one, - removes it]" : " [Enter keeps the saved one]") : "";
+export function keepOption(
+  previous: Config | null,
+  slot: Slot,
+  endpoint: string,
+  env: Record<string, string | undefined> = process.env,
+): { change: Change | null; value?: string; label: string } | null {
+  const same = previous !== null && endpointOf(previous, slot) === endpoint;
+  const binding = previous?.credentials?.[slot];
+  const value = previous ? secretOf(previous, slot) : undefined;
+  const fromEnv = env[ENV_VARS[slot]] || undefined;
+  if (same && binding?.endpoint === endpoint && binding.source === "none") return null;
+  if (same && binding?.endpoint === endpoint && binding.source === "saved")
+    return { change: null, value, label: value ? "the saved one" : "the saved one, which can't be read right now" };
+  if (fromEnv && (!same || !value || value === fromEnv)) return { change: { env: true }, value: fromEnv, label: `using ${ENV_VARS[slot]}` };
+  if (same && value) return { change: { value }, value, label: "the saved one" };
+  return null;
+}
+
+/**
+ * Asks for a credential without ever showing it: Enter keeps `keep` (when there's one), "-" removes it (when
+ * `removable`), anything else replaces it. With nothing to keep, Enter means none.
+ */
+export function askSecret(question: string, keep: string | null, removable: boolean, answer: (q: string) => string = (q) => ask(q)): KeyChoice {
+  const hint = keep ? ` [Enter keeps ${keep}${removable ? ", - removes it" : ""}]` : "";
   const typed = answer(`${question}${hint}: `).trim();
-  if (!typed) return saved ? { keep: true } : { remove: true };
+  if (!typed) return keep ? { keep: true } : { remove: true };
   if (typed === "-" && removable) return { remove: true };
   return { value: typed };
 }
 
-async function askApiKey(previous: string | undefined, keys: Keys): Promise<string> {
-  const saved = Boolean(keys.anthropic || previous);
+/** Asks for a slot's credential and records the decision in `changes`; `now` is the value to use this run. */
+function askKey(question: string, previous: Config | null, slot: Slot, endpoint: string, removable: boolean, changes: Changes): KeyChoice & { now?: string } {
+  const offer = keepOption(previous, slot, endpoint);
+  const choice = askSecret(question, offer?.label ?? null, removable);
+  if ("keep" in choice) {
+    if (offer?.change) changes[slot] = offer.change;
+    else delete changes[slot];
+    return { ...choice, now: offer?.value };
+  }
+  changes[slot] = choice;
+  return { ...choice, now: "value" in choice ? choice.value : undefined };
+}
+
+async function askApiKey(previous: Config | null, changes: Changes): Promise<string> {
   explain(
-    !saved,
+    !keepOption(previous, "anthropic", ANTHROPIC_ENDPOINT),
     "\nYour engineer uses Claude through your own Anthropic API key (usage is billed to your account).",
     "Create one at https://console.anthropic.com/settings/keys",
     "Tip: make it in a workspace with a spend limit, just for this app.\n",
   );
   while (true) {
     // The saved key was checked when it was entered, so keeping it needs no request.
-    const choice = askSecret("Anthropic API key", saved, false);
-    if ("keep" in choice) return previous ?? "";
-    if ("remove" in choice) continue;
+    const choice = askKey("Anthropic API key", previous, "anthropic", ANTHROPIC_ENDPOINT, false, changes);
+    if ("keep" in choice) return choice.now ?? "";
+    if ("remove" in choice) {
+      delete changes.anthropic;
+      continue;
+    }
     const key = choice.value;
     if (!/^sk-ant-[\w-]{20,}$/.test(key)) {
       console.log("That doesn't look like an Anthropic API key (they start with sk-ant-).");
+      delete changes.anthropic;
       continue;
     }
     try {
-      await new Anthropic({ apiKey: key, maxRetries: 1 }).models.list({ limit: 1 });
+      await new Anthropic({ apiKey: key, baseURL: ANTHROPIC_ENDPOINT, maxRetries: 1 }).models.list({ limit: 1 });
       return key;
     } catch (error) {
       console.log(
@@ -170,7 +213,8 @@ function askProvider(previous: Config | null): NonNullable<Config["provider"]> {
   return choice === "2" ? "local" : choice === "3" ? "openai" : "anthropic";
 }
 
-async function askLocal(previous: LocalModel | undefined, keys: Keys): Promise<LocalModel> {
+async function askLocal(previousConfig: Config | null, changes: Changes): Promise<LocalModel> {
+  const previous = previousConfig?.local;
   const start = previous ?? LOCAL_DEFAULTS;
   explain(
     !previous,
@@ -182,11 +226,8 @@ async function askLocal(previous: LocalModel | undefined, keys: Keys): Promise<L
   const url = ask(`Model server address [${start.url}]: `, start.url).replace(/\/+$/, "");
   // A key belongs to its server: a new address never gets the old one.
   let apiKey: string | undefined;
-  if (previous && url === endpointOf({ local: previous }, "local") && (keys.local || previous.apiKey)) {
-    const choice = askSecret("The server's API key", true, true);
-    if ("remove" in choice) delete keys.local;
-    apiKey = "value" in choice ? choice.value : "keep" in choice ? previous.apiKey : undefined;
-  } else delete keys.local;
+  if (keepOption(previousConfig, "local", url)) apiKey = askKey("The server's API key", previousConfig, "local", url, true, changes).now;
+  else changes.local = { remove: true };
   let installed: string[];
   while (true) {
     try {
@@ -195,8 +236,9 @@ async function askLocal(previous: LocalModel | undefined, keys: Keys): Promise<L
     } catch (error) {
       if (error instanceof KeyNeeded) {
         // llama-server started with --api-key (or LLAMA_API_KEY) wants it on every request.
-        const choice = askSecret("The server asks for an API key (llama-server's --api-key or LLAMA_API_KEY). Key", false, false);
+        const choice = askSecret("The server asks for an API key (llama-server's --api-key or LLAMA_API_KEY). Key", null, false);
         apiKey = "value" in choice ? choice.value : undefined;
+        changes.local = apiKey ? { value: apiKey } : { remove: true };
         continue;
       }
       ask(`Couldn't reach a model server at ${url}. Start Ollama or llama-server, then press Enter to try again.`);
@@ -238,7 +280,8 @@ async function askLocal(previous: LocalModel | undefined, keys: Keys): Promise<L
   return { url, model, apiKey, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think, cheats };
 }
 
-async function askOpenAI(previous: OpenAIModel | undefined, keys: Keys): Promise<OpenAIModel> {
+async function askOpenAI(previousConfig: Config | null, changes: Changes): Promise<OpenAIModel> {
+  const previous = previousConfig?.openai;
   const start = previous ?? OPENAI_DEFAULTS;
   explain(
     !previous,
@@ -249,10 +292,8 @@ async function askOpenAI(previous: OpenAIModel | undefined, keys: Keys): Promise
   console.log("");
   const url = ask(`API address [${start.url}]: `, start.url).replace(/\/+$/, "");
   // A key belongs to its server: a new address never gets the old one.
-  const same = previous !== undefined && url === endpointOf({ openai: previous }, "openai") && Boolean(keys.openai || previous.apiKey);
-  const choice = askSecret(same ? "API key" : "API key (Enter for none)", same, true);
-  if ("remove" in choice || !same) delete keys.openai;
-  const apiKey = "value" in choice ? choice.value : "keep" in choice ? previous?.apiKey : undefined;
+  const keep = keepOption(previousConfig, "openai", url);
+  const apiKey = askKey(keep ? "API key" : "API key (Enter for none)", previousConfig, "openai", url, true, changes).now;
   let offered: string[] = [];
   try {
     const response = await fetch(`${url}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} });
@@ -286,7 +327,8 @@ function askHumor(previous: Humor | undefined): Humor {
   return choice in HUMOR_LABELS ? (choice as Humor) : start;
 }
 
-async function askRcon(previous: Config["rcon"] | undefined, keys: Keys): Promise<Config["rcon"]> {
+async function askRcon(previousConfig: Config | null, changes: Changes): Promise<Config["rcon"]> {
+  const previous = previousConfig?.rcon;
   explain(
     !previous,
     "\nThe app talks to Factorio over RCON, which Factorio opens when you host a multiplayer game",
@@ -297,6 +339,7 @@ async function askRcon(previous: Config["rcon"] | undefined, keys: Keys): Promis
   const existing = ini ? readRcon(ini) : null;
   if (existing) {
     console.log(`Found RCON settings in ${path} (${existing.host}:${existing.port}).`);
+    changes.rcon = { value: existing.password };
     return existing;
   }
   if (path && ini && ask("Turn on RCON in Factorio's settings for you? [Y/n] ", "y").toLowerCase().startsWith("y")) {
@@ -305,6 +348,7 @@ async function askRcon(previous: Config["rcon"] | undefined, keys: Keys): Promis
     copyFileSync(path, path + ".ai-engineer-backup");
     writeFileSync(path, writeRcon(ini, `${rcon.host}:${rcon.port}`, rcon.password));
     console.log(`Done (backup saved as ${path}.ai-engineer-backup).`);
+    changes.rcon = { value: rcon.password };
     return rcon;
   }
   const start = previous ?? { host: "127.0.0.1", port: 27015, password: "" };
@@ -313,12 +357,11 @@ async function askRcon(previous: Config["rcon"] | undefined, keys: Keys): Promis
   const port = Number(ask(`Port [${start.port}]: `, String(start.port)));
   const rcon = { host, port: Number.isInteger(port) ? port : start.port, password: "" };
   // The saved password is kept only for the same server.
-  const same = previous !== undefined && endpointOf({ rcon }, "rcon") === endpointOf({ rcon: previous }, "rcon") && Boolean(keys.rcon || previous.password);
-  if (!same) delete keys.rcon;
+  const endpoint = endpointOf({ rcon }, "rcon")!;
   while (true) {
-    const choice = askSecret("Password", same, false);
-    if ("keep" in choice) return { ...rcon, password: previous?.password ?? "" };
-    if ("value" in choice) return { ...rcon, password: choice.value };
+    const choice = askKey("Password", previousConfig, "rcon", endpoint, false, changes);
+    if (!("remove" in choice)) return { ...rcon, password: choice.now ?? "" };
+    delete changes.rcon;
   }
 }
 
@@ -326,32 +369,39 @@ async function askRcon(previous: Config["rcon"] | undefined, keys: Keys): Promis
  * Asks every setting, run at each start: the first time with explanations, after that with the
  * last answers as defaults, so Enter through them keeps everything.
  */
-export async function runSetup(previous: Config | null, options: SaveOptions = {}): Promise<Config> {
-  console.log(previous ? "=== AI Engineer settings (press Enter to keep each one) ===" : "=== AI Engineer setup ===");
+export async function runSetup(saved: Config | null, options: SaveOptions = {}): Promise<Config> {
+  console.log(saved ? "=== AI Engineer settings (press Enter to keep each one) ===" : "=== AI Engineer setup ===");
+  const previous = saved && structuredClone(saved);
   const provider = askProvider(previous);
   const claude = provider === "anthropic";
-  const keys: Keys = { ...previous?.keys };
+  // The chosen backend's key, read only now if it was inactive.
+  if (previous && !secretOf(previous, provider)) setSecret(previous, provider, (await resolveCredential(previous, provider, options)).value);
+  const changes: Changes = {};
   const config: Config = {
     provider,
     // Settings for the option not chosen are kept, so switching back doesn't ask again.
-    local: provider === "local" ? await askLocal(previous?.local, keys) : previous?.local,
-    openai: provider === "openai" ? await askOpenAI(previous?.openai, keys) : previous?.openai,
-    apiKey: claude ? await askApiKey(previous?.apiKey || undefined, keys) : (previous?.apiKey ?? ""),
+    local: provider === "local" ? await askLocal(previous, changes) : previous?.local,
+    openai: provider === "openai" ? await askOpenAI(previous, changes) : previous?.openai,
+    apiKey: claude ? await askApiKey(previous, changes) : (previous?.apiKey ?? ""),
     model: claude ? askModel(previous?.model) : (previous?.model ?? DEFAULT_MODEL),
     effort: claude ? askEffort(previous?.effort) : (previous?.effort ?? "medium"),
     humor: askHumor(previous?.humor),
-    rcon: await askRcon(previous?.rcon, keys),
+    rcon: await askRcon(previous, changes),
     appId: previous?.appId ?? crypto.randomUUID(),
-    keys,
+    credentials: previous?.credentials,
   };
-  // The new install id would get none of the old one's credentials.
-  if (previous && previous.appId !== config.appId) for (const slot of SLOTS) delete keys[slot];
+  const windows = process.platform === "win32";
   await saveConfig(config, {
     ...options,
     previous,
+    changes,
     // Plaintext only when the owner agrees to it.
     allowFallback: (slot) =>
-      yesNo(`The OS credential store isn't available. Save the ${LABELS[slot]} in a private file instead (owner-only, not encrypted)?`, false),
+      yesNo(
+        `The OS credential store isn't available. Save the ${LABELS[slot]} in a file instead? It isn't encrypted` +
+          (windows ? ", and on Windows it isn't limited to your user." : " (only your user can read it)."),
+        false,
+      ),
   });
   console.log(previous ? "\nSettings saved.\n" : "\nSettings saved. Start or host your game, then keep this app running while you play.\n");
   return config;

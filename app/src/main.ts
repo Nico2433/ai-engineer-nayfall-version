@@ -6,7 +6,7 @@ import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, MIN_ROOM, warmUp, type MessagesAPI, type WorldFacts } from "./agent";
 import { openAIMessages } from "./openai";
-import { configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, type Config } from "./config";
+import { ANTHROPIC_ENDPOINT, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, SaveError, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
 import { Rcon } from "./rcon";
@@ -27,21 +27,30 @@ if (!(await claimInstance())) {
 
 // config.json is the source of truth: the questions only come the first time (or with --setup). Its credentials are
 // in the OS credential store (or AI_ENGINEER_* variables); older versions' plaintext ones are moved there first.
+// Only error messages are printed here: they never carry settings or credentials.
+const setup = process.argv.includes("--setup");
 let saved: Config | null;
 try {
   saved = await loadConfig({ warn: log });
 } catch (error) {
   if (!(error instanceof CredentialError)) throw error;
   log(error.message);
-  if (!process.argv.includes("--setup") || !process.stdin.isTTY) process.exit(1);
-  saved = error.config;
+  if (!setup || !process.stdin.isTTY) process.exit(1);
+  saved = await loadConfig({ warn: log, lenient: true });
 }
 // Started in the background (a service, a launcher) there's nobody to answer the questions.
 if (!saved && !process.stdin.isTTY) {
   log(`No valid settings in ${configPath()}. Run the app once in a terminal to set it up.`);
   process.exit(1);
 }
-const config = saved && !process.argv.includes("--setup") ? saved : await runSetup(saved, { warn: log });
+let config: Config;
+try {
+  config = saved && !setup ? saved : await runSetup(saved, { warn: log });
+} catch (error) {
+  if (!(error instanceof SaveError)) throw error;
+  log(error.message);
+  process.exit(1);
+}
 const local = config.provider === "local" ? config.local : undefined;
 const openai = config.provider === "openai" ? config.openai : undefined;
 const label =
@@ -56,7 +65,8 @@ const api: MessagesAPI = openai
   ? openAIMessages(openai.url, openai.apiKey)
   : local
     ? new Anthropic({ apiKey: local.apiKey || "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 })
-    : new Anthropic({ apiKey: config.apiKey, maxRetries: 3 });
+    : // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
+      new Anthropic({ apiKey: config.apiKey, baseURL: ANTHROPIC_ENDPOINT, maxRetries: 3 });
 
 /** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
 function warm(catalog: Catalog, world: string, cheats: boolean) {

@@ -13,7 +13,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, type MessagesAPI, type WorldFacts } from "../app/src/agent";
-import { loadConfig } from "../app/src/config";
+import { CredentialError, loadConfig } from "../app/src/config";
 import { Game, type Poll } from "../app/src/game";
 import { Runner } from "../app/src/runner";
 import { fitTips } from "../app/src/tips";
@@ -103,8 +103,12 @@ const SCENARIOS: Scenario[] = [
 const IMPOSSIBLE =
   /nothing to mine|no .* (near|within)|not found on|no path|lava|isn't land|won't work here|can't place|can't be placed|cannot be placed|planting area|refus|surface condition|not makeable|no recipe/i;
 
-// Read only: never migrates or rewrites the owner's settings.
-const loaded = await loadConfig({ readOnly: true });
+// Read only: never migrates or rewrites the owner's settings, creates no folder, and reads only the local server's key.
+// Only the message of a failure is printed (it never carries settings or credentials).
+const loaded = await loadConfig({ readOnly: true, slots: ["local"] }).catch((error: unknown) => {
+  console.error(error instanceof CredentialError ? error.message : `Couldn't read the settings (${error instanceof Error ? error.name : "error"}).`);
+  process.exit(1);
+});
 if (loaded?.provider !== "local" || !loaded.local) {
   console.error("eval:planets needs ~/.config/ai-engineer/config.json with provider \"local\" (run the app's setup first).");
   process.exit(1);
