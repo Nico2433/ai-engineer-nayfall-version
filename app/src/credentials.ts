@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 export type Slot = "anthropic" | "openai" | "local" | "rcon";
 export const SLOTS: Slot[] = ["anthropic", "openai", "local", "rcon"];
 
-/** Environment variables. They only apply to the endpoint the settings bind them to (config.ts). */
+/** Environment variables. They only apply to the endpoint the settings authorize them for (config.ts). */
 export const ENV_VARS: Record<Slot, string> = {
   anthropic: "AI_ENGINEER_ANTHROPIC_API_KEY",
   openai: "AI_ENGINEER_OPENAI_API_KEY",
@@ -41,6 +41,7 @@ export const STORE_TIMEOUT_MS = 10_000;
 
 // Runs in a child process: Bun.secrets blocks its thread on Linux (libsecret) with no way to cancel, and a locked
 // collection can wait on an unlock prompt. The request (and any value) goes over stdin, never the command line.
+// "ping" touches no store: it answers with the names (never the values) of the variables the child got.
 const HELPER = `
 const r = JSON.parse(await Bun.stdin.text());
 const o = { service: r.service, name: r.name };
@@ -48,21 +49,44 @@ try {
   const v = r.op === "get" ? await Bun.secrets.get(o)
     : r.op === "set" ? await Bun.secrets.set({ ...o, value: r.value })
     : r.op === "delete" ? await Bun.secrets.delete(o)
-    : "pong";
+    : Object.keys(process.env).sort();
   process.stdout.write(JSON.stringify({ ok: true, v: v ?? null }));
 } catch (e) {
   process.stdout.write(JSON.stringify({ ok: false, e: String(e && e.message ? e.message : e) }));
 }`;
 
+/** What the OS credential service needs to be found (D-Bus, the user's profile, the display for an unlock prompt). */
+const HELPER_ENV = [
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "DBUS_SESSION_BUS_ADDRESS",
+  "XDG_RUNTIME_DIR",
+  "DISPLAY",
+  "WAYLAND_DISPLAY",
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "SystemRoot",
+  "TEMP",
+  "TMP",
+];
+
+/** The child's environment: only `HELPER_ENV`, never the app's keys or other settings. */
+export function helperEnv(env: Record<string, string | undefined> = process.env): Record<string, string> {
+  const out: Record<string, string> = { BUN_BE_BUN: "1" };
+  for (const key of HELPER_ENV) {
+    const value = env[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
 /** One operation in a child of this same executable (`BUN_BE_BUN` makes a compiled app run as bun). Killed on abort. */
 export async function storeHelper(request: { op: "get" | "set" | "delete" | "ping"; service: string; name: string; value?: string }, signal?: AbortSignal) {
   if (signal?.aborted) throw new Error("cancelled");
-  const proc = Bun.spawn([process.execPath, "-e", HELPER], {
-    env: { ...process.env, BUN_BE_BUN: "1" },
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "ignore",
-  });
+  const proc = Bun.spawn([process.execPath, "-e", HELPER], { env: helperEnv(), stdin: "pipe", stdout: "pipe", stderr: "ignore" });
   const kill = () => proc.kill(9);
   signal?.addEventListener("abort", kill, { once: true });
   try {
@@ -112,24 +136,57 @@ export const noStore: SecretStore = {
 };
 
 /**
- * A credential's name in the store: per install (`appId`), backend and endpoint, so two installs or two servers never
- * share a key, and a changed URL never gets the old URL's key.
+ * A credential's name in the store: per install (`appId`), backend, endpoint and generation (`id`). Every write uses
+ * a fresh generation, so a name only ever holds one value: a write that timed out (and may have landed) never
+ * overwrites a credential in use, and the settings switch to a new one only once it's verified.
  */
-export function credentialName(appId: string, slot: Slot, endpoint: string): string {
-  return `${appId}/${slot}/${endpoint}`;
+export function credentialName(appId: string, slot: Slot, endpoint: string, id?: string): string {
+  return `${appId}/${slot}/${endpoint}${id ? `#${id}` : ""}`;
 }
 
-export type WriteOptions = { rename?: (from: string, to: string) => void; platform?: NodeJS.Platform };
+/** A fresh generation id. */
+export const newGeneration = () => crypto.randomUUID().slice(0, 8);
+
+export type WriteOptions = {
+  /** For tests: replace the rename that puts the file in place, and the folder flush after it. */
+  rename?: (from: string, to: string) => void;
+  syncDir?: (dir: string) => void;
+  platform?: NodeJS.Platform;
+};
+
+function syncDir(dir: string) {
+  const fd = openSync(dir, "r");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** A private file write that failed. `renamed`: the new file is in place, only its durability is uncertain. */
+export class WriteError extends Error {
+  constructor(
+    message: string,
+    readonly renamed: boolean,
+  ) {
+    super(message);
+    this.name = "WriteError";
+  }
+}
 
 /**
  * Writes a file only its owner can read (on Linux and macOS): an exclusive 0600 temp file, flushed to disk, renamed
- * over the target, then the folder flushed. The temp file is removed when anything fails.
+ * over the target, then the folder flushed. Before the rename nothing changed (the temp file is removed); a failure
+ * after it (`renamed`) means the new file is there but may not survive a crash.
  */
 export function writePrivate(path: string, text: string, options: WriteOptions = {}) {
   const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  let fd: number | undefined = openSync(tmp, "wx", 0o600);
+  let fd: number | undefined;
   try {
-    writeSync(fd, text);
+    fd = openSync(tmp, "wx", 0o600);
+    const bytes = Buffer.from(text, "utf8");
+    let done = 0;
+    while (done < bytes.length) done += writeSync(fd, bytes, done, bytes.length - done);
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
@@ -142,15 +199,13 @@ export function writePrivate(path: string, text: string, options: WriteOptions =
     try {
       unlinkSync(tmp);
     } catch {}
-    throw error;
+    throw new WriteError(reason(error), false);
   }
-  if ((options.platform ?? process.platform) !== "win32") {
-    const dir = openSync(dirname(path), "r");
-    try {
-      fsyncSync(dir);
-    } finally {
-      closeSync(dir);
-    }
+  if ((options.platform ?? process.platform) === "win32") return;
+  try {
+    (options.syncDir ?? syncDir)(dirname(path));
+  } catch (error) {
+    throw new WriteError(`${reason(error)} (after the file was replaced)`, true);
   }
 }
 
@@ -167,13 +222,12 @@ export type Resolved = {
   conflict?: boolean;
 };
 export type PutResult =
-  /** `previous`: what the store held before (null: nothing), to undo the write. */
-  | { result: "stored"; previous: string | null }
+  | { result: "stored" }
   | { result: "unavailable"; error: string }
-  /** The store already holds another value under that name (only when not overwriting). */
+  /** Something else is already stored under that name. */
   | { result: "conflict" }
-  /** The store took the value but gave back something else. Its previous value, to undo. */
-  | { result: "mismatch"; previous: string | null };
+  /** The store took the value but gave back something else. */
+  | { result: "mismatch" };
 
 export type Env = Record<string, string | undefined>;
 
@@ -191,7 +245,7 @@ export class Credentials {
     this.file = join(options.dir, "credentials.json");
     this.env = options.env ?? process.env;
     this.timeoutMs = options.timeoutMs ?? STORE_TIMEOUT_MS;
-    this.write = { rename: options.rename, platform: options.platform };
+    this.write = { rename: options.rename, syncDir: options.syncDir, platform: options.platform };
   }
 
   /** One store call, bounded: past the timeout it's aborted and its late result discarded. */
@@ -227,20 +281,15 @@ export class Credentials {
     return this.down;
   }
 
-  async storeGet(name: string): Promise<string | null> {
-    return this.op((signal) => this.store.get(name, signal));
-  }
-
   /**
    * The OS store, then (when `env`) the slot's variable, then credentials.json. A store or file error is reported, not
    * taken as "none"; a store value that differs from the file's is a conflict.
    */
-  async resolve(appId: string, slot: Slot, endpoint: string, options: { env: boolean }): Promise<Resolved> {
-    const name = credentialName(appId, slot, endpoint);
+  async resolve(name: string, slot: Slot, options: { env: boolean }): Promise<Resolved> {
     let stored: string | null = null;
     let storeError: string | undefined;
     try {
-      stored = await this.storeGet(name);
+      stored = await this.op((signal) => this.store.get(name, signal));
     } catch (error) {
       storeError = reason(error);
     }
@@ -265,40 +314,29 @@ export class Credentials {
     return this.env[ENV_VARS[slot]] || undefined;
   }
 
-  /** Stores a value and reads it back. Without `overwrite`, a different value already there is a conflict. */
-  async put(appId: string, slot: Slot, endpoint: string, value: string, options: { overwrite: boolean }): Promise<PutResult> {
-    if (!value) throw new Error(`Refusing to store an empty ${LABELS[slot]}`);
-    const name = credentialName(appId, slot, endpoint);
-    let previous: string | null;
+  /** Stores a value under a name (a fresh generation, or the same value again) and reads it back. */
+  async put(name: string, value: string): Promise<PutResult> {
+    if (!value) throw new Error("Refusing to store an empty credential");
+    let existing: string | null;
     try {
-      previous = await this.storeGet(name);
+      existing = await this.op((signal) => this.store.get(name, signal));
     } catch (error) {
       return { result: "unavailable", error: reason(error) };
     }
-    if (previous === value) return { result: "stored", previous };
-    if (previous && !options.overwrite) return { result: "conflict" };
+    if (existing === value) return { result: "stored" };
+    if (existing) return { result: "conflict" };
     try {
       await this.op((signal) => this.store.set(name, value, signal));
-      return (await this.storeGet(name)) === value ? { result: "stored", previous } : { result: "mismatch", previous };
+      return (await this.op((signal) => this.store.get(name, signal))) === value ? { result: "stored" } : { result: "mismatch" };
     } catch (error) {
-      // A write that failed or timed out may or may not have landed: report it, never retry it.
+      // A write that failed or timed out may or may not have landed: reported, never retried. Its name is a fresh
+      // generation nothing refers to yet.
       return { result: "unavailable", error: reason(error) };
     }
   }
 
-  /** Puts back what the store held before a write (null: nothing). Returns the error, if it couldn't. */
-  async restore(name: string, previous: string | null): Promise<string | undefined> {
-    try {
-      if (previous) await this.op((signal) => this.store.set(name, previous, signal));
-      else await this.op((signal) => this.store.delete(name, signal));
-    } catch (error) {
-      return reason(error);
-    }
-  }
-
-  /** Removes a credential from the store and credentials.json. Returns what went wrong, if anything. */
-  async remove(appId: string, slot: Slot, endpoint: string): Promise<string | undefined> {
-    const name = credentialName(appId, slot, endpoint);
+  /** Removes a name from the store and credentials.json. Returns what went wrong, if anything. */
+  async remove(name: string): Promise<string | undefined> {
     const errors: string[] = [];
     try {
       this.dropFile(name);
@@ -314,25 +352,16 @@ export class Credentials {
   }
 
   /**
-   * The private fallback, credentials.json. Without `overwrite`, a different value already there is a conflict.
-   * Returns what was there before (to undo), flushed to disk before returning.
+   * The private fallback, credentials.json; a different value already under that name is a conflict. Flushed to
+   * disk before returning (a WriteError with `renamed` means it's there but maybe not durable).
    */
-  putFile(name: string, value: string, options: { overwrite: boolean }): { result: "stored"; previous: string | undefined } | { result: "conflict" } {
+  putFile(name: string, value: string): "stored" | "conflict" {
     const all = this.readFile();
-    const previous = all[name];
-    if (previous === value) return { result: "stored", previous };
-    if (previous !== undefined && !options.overwrite) return { result: "conflict" };
+    if (all[name] === value) return "stored";
+    if (all[name] !== undefined) return "conflict";
     all[name] = value;
     this.writeFile(all);
-    return { result: "stored", previous };
-  }
-
-  /** Puts back a credentials.json entry (undefined: none). */
-  restoreFile(name: string, previous: string | undefined) {
-    const all = this.readFile();
-    if (previous === undefined) delete all[name];
-    else all[name] = previous;
-    this.writeFile(all);
+    return "stored";
   }
 
   dropFile(name: string) {

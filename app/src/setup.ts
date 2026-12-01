@@ -7,8 +7,11 @@ import {
   ANTHROPIC_ENDPOINT,
   DEFAULT_HUMOR,
   DEFAULT_MODEL,
+  defaultEndpoint,
   endpointOf,
+  redactUrl,
   resolveCredential,
+  urlProblem,
   secretOf,
   setSecret,
   type Change,
@@ -105,8 +108,9 @@ export type KeyChoice = { keep: true } | { remove: true } | { value: string };
 
 /**
  * What Enter keeps for a slot's credential at `endpoint`, or null when there's nothing to keep. `change` is null when
- * the saved one stays as it is, `{ env }` when it's only the slot's variable (never copied into storage), `{ value }`
- * for a plaintext one still to be stored. A removed key stays removed; another address never gets the old key.
+ * the saved one stays as it is, `{ env }` when it's the slot's variable already authorized for this endpoint (never
+ * copied into storage), `{ value }` for a plaintext one still to be stored. A removed key stays removed, and Enter
+ * never carries a key (saved or from a variable) over to another address.
  */
 export function keepOption(
   previous: Config | null,
@@ -121,9 +125,39 @@ export function keepOption(
   if (same && binding?.endpoint === endpoint && binding.source === "none") return null;
   if (same && binding?.endpoint === endpoint && binding.source === "saved")
     return { change: null, value, label: value ? "the saved one" : "the saved one, which can't be read right now" };
-  if (fromEnv && (!same || !value || value === fromEnv)) return { change: { env: true }, value: fromEnv, label: `using ${ENV_VARS[slot]}` };
+  if (envAuthorized(previous, slot, endpoint) && fromEnv && (!value || value === fromEnv))
+    return { change: { env: true }, value: fromEnv, label: `using ${ENV_VARS[slot]}` };
   if (same && value) return { change: { value }, value, label: "the saved one" };
   return null;
+}
+
+/** The slot's variable may be used for `endpoint` without asking: bound to it in setup, or the default endpoint unbound. */
+function envAuthorized(previous: Config | null, slot: Slot, endpoint: string): boolean {
+  const binding = previous?.credentials?.[slot];
+  return binding ? binding.endpoint === endpoint && binding.source === "env" : endpoint === defaultEndpoint(slot);
+}
+
+/** Asks before a slot's variable is first used for an endpoint it isn't authorized for. */
+export function confirmEnv(
+  previous: Config | null,
+  slot: Slot,
+  endpoint: string,
+  env: Record<string, string | undefined> = process.env,
+  confirm: (question: string) => boolean = (q) => yesNo(q, false),
+): string | undefined {
+  const fromEnv = env[ENV_VARS[slot]] || undefined;
+  if (!fromEnv || envAuthorized(previous, slot, endpoint)) return undefined;
+  return confirm(`${ENV_VARS[slot]} is set. Send it as the key for ${redactUrl(endpoint)}?`) ? fromEnv : undefined;
+}
+
+/** Asks for a server address until it has no credentials or query in it. */
+function askUrl(question: string, fallback: string): string {
+  while (true) {
+    const url = ask(question, fallback).replace(/\/+$/, "");
+    const problem = urlProblem(url);
+    if (!problem) return url;
+    console.log(`That address can't be used: ${problem}.`);
+  }
 }
 
 /**
@@ -141,6 +175,13 @@ export function askSecret(question: string, keep: string | null, removable: bool
 /** Asks for a slot's credential and records the decision in `changes`; `now` is the value to use this run. */
 function askKey(question: string, previous: Config | null, slot: Slot, endpoint: string, removable: boolean, changes: Changes): KeyChoice & { now?: string } {
   const offer = keepOption(previous, slot, endpoint);
+  if (!offer) {
+    const confirmed = confirmEnv(previous, slot, endpoint);
+    if (confirmed) {
+      changes[slot] = { env: true };
+      return { keep: true, now: confirmed };
+    }
+  }
   const choice = askSecret(question, offer?.label ?? null, removable);
   if ("keep" in choice) {
     if (offer?.change) changes[slot] = offer.change;
@@ -223,11 +264,14 @@ async function askLocal(previousConfig: Config | null, changes: Changes): Promis
     "It plays far worse than Claude: expect more mistakes, and slow turns without a graphics card.",
   );
   console.log("");
-  const url = ask(`Model server address [${start.url}]: `, start.url).replace(/\/+$/, "");
-  // A key belongs to its server: a new address never gets the old one.
+  const url = askUrl(`Model server address [${start.url}]: `, start.url);
+  // A key belongs to its server: a new address never gets the old one, and nothing is sent there unconfirmed.
   let apiKey: string | undefined;
   if (keepOption(previousConfig, "local", url)) apiKey = askKey("The server's API key", previousConfig, "local", url, true, changes).now;
-  else changes.local = { remove: true };
+  else {
+    apiKey = confirmEnv(previousConfig, "local", url);
+    changes.local = apiKey ? { env: true } : { remove: true };
+  }
   let installed: string[];
   while (true) {
     try {
@@ -241,7 +285,7 @@ async function askLocal(previousConfig: Config | null, changes: Changes): Promis
         changes.local = apiKey ? { value: apiKey } : { remove: true };
         continue;
       }
-      ask(`Couldn't reach a model server at ${url}. Start Ollama or llama-server, then press Enter to try again.`);
+      ask(`Couldn't reach a model server at ${redactUrl(url)}. Start Ollama or llama-server, then press Enter to try again.`);
     }
   }
   if (installed.length) {
@@ -290,7 +334,7 @@ async function askOpenAI(previousConfig: Config | null, changes: Changes): Promi
     "With an API key, every response is billed to that key, and automatic turns are limited like with Claude.",
   );
   console.log("");
-  const url = ask(`API address [${start.url}]: `, start.url).replace(/\/+$/, "");
+  const url = askUrl(`API address [${start.url}]: `, start.url);
   // A key belongs to its server: a new address never gets the old one.
   const keep = keepOption(previousConfig, "openai", url);
   const apiKey = askKey(keep ? "API key" : "API key (Enter for none)", previousConfig, "openai", url, true, changes).now;
@@ -299,7 +343,7 @@ async function askOpenAI(previousConfig: Config | null, changes: Changes): Promi
     const response = await fetch(`${url}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} });
     offered = (((await response.json()) as { data?: { id: string }[] }).data ?? []).map((m) => m.id).sort();
   } catch {
-    console.log(`Couldn't list the models at ${url}; type the model's name.`);
+    console.log(`Couldn't list the models at ${redactUrl(url)}; type the model's name.`);
   }
   if (offered.length && offered.length <= 40) offered.forEach((name, i) => console.log(`  ${i + 1}. ${name}`));
   else if (offered.length) console.log(`${offered.length} models available; type the name of one.`);

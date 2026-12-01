@@ -4,6 +4,8 @@ import { join } from "node:path";
 import {
   credentialName,
   Credentials,
+  newGeneration,
+  WriteError,
   ENV_VARS,
   LABELS,
   NO_KEYRING,
@@ -114,11 +116,12 @@ export const HUMOR_LABELS: Record<Humor, string> = {
 export const DEFAULT_HUMOR: Humor = 2;
 
 /**
- * Which credential a slot uses, bound to the endpoint it's for: `saved` (the OS store, its variable, credentials.json),
- * `env` (only its variable, never stored), `none` (removed: no key, its variable ignored). A binding for another
- * endpoint (the address changed by hand) gives no key at all. No binding: only the variable, for any endpoint.
+ * Which credential a slot uses, bound to the endpoint it's for: `saved` (generation `id` in the OS store or
+ * credentials.json, then its variable), `env` (only its variable, never stored), `none` (removed: no key, its variable
+ * ignored). A binding for another endpoint (the address changed by hand) gives no key at all. No binding: the
+ * variable, and only for the slot's default endpoint (any other needs the owner to confirm it in setup).
  */
-export type Binding = { endpoint: string; source: "saved" | "env" | "none" };
+export type Binding = { endpoint: string; source: "saved" | "env" | "none"; id?: string };
 
 export type Config = {
   /** "local" uses `local` (Ollama, llama.cpp), "openai" uses `openai` (Chat Completions) instead of Claude; absent means Claude. */
@@ -127,7 +130,8 @@ export type Config = {
   openai?: OpenAIModel;
   /**
    * Empty when only a local model has been set up. This and the other credentials (`local.apiKey`, `openai.apiKey`,
-   * `rcon.password`) are only in memory: they're kept in the OS credential store (credentials.ts), never in config.json.
+   * `rcon.password`) are only in memory: they're kept in the OS credential store (credentials.ts), not in config.json
+   * (an older file's are moved out on start).
    */
   apiKey: string;
   /** Each credential's binding (never its value). */
@@ -164,6 +168,31 @@ const file = (create = true) => join(dataDir(create), "config.json");
 /** Claude's API: its key is only ever sent here (the SDK gets this as its baseURL, whatever ANTHROPIC_BASE_URL says). */
 export const ANTHROPIC_ENDPOINT = "https://api.anthropic.com";
 
+/** An address fit for messages: no user name, password, query or fragment. */
+export function redactUrl(url: string): string {
+  if (!/^[a-z][\w+.-]*:\/\//i.test(url)) return url;
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+  } catch {
+    return url.replace(/\/\/[^/]*@/, "//").replace(/[?#].*$/, "");
+  }
+}
+
+/** Why a server address can't be used (credentials or a query in it), or null. */
+export function urlProblem(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return "that isn't a valid address (it starts with http:// or https://)";
+  }
+  if (!/^https?:$/.test(u.protocol)) return "the address must start with http:// or https://";
+  if (u.username || u.password) return "the address has a user name or password in it; give the key on its own when asked";
+  if (u.search || u.hash) return "the address has a ? or # part in it; leave that out (keys are asked for separately)";
+  return null;
+}
+
 /** The credential each slot holds in memory (`""` or undefined: none). */
 export function secretOf(config: Partial<Config>, slot: Slot): string | undefined {
   const value =
@@ -197,18 +226,28 @@ export function endpointOf(config: Partial<Config>, slot: Slot): string | null {
   return typeof url === "string" && url ? url.replace(/\/+$/, "") : null;
 }
 
+/** The endpoint a slot's variable is used for without being confirmed in setup. */
+export function defaultEndpoint(slot: Slot): string {
+  return slot === "anthropic" ? ANTHROPIC_ENDPOINT
+    : slot === "local" ? LOCAL_DEFAULTS.url.replace(/\/+$/, "")
+    : slot === "openai" ? OPENAI_DEFAULTS.url.replace(/\/+$/, "")
+    : "127.0.0.1:27015";
+}
+
 /** The slot the active backend's key is in. */
 export const activeSlot = (config: Partial<Config>): Slot =>
   config.provider === "local" ? "local" : config.provider === "openai" ? "openai" : "anthropic";
 
-/** config.json's contents: everything but the credentials. */
-function sanitized(config: Config): unknown {
-  const copy = structuredClone(config) as Partial<Config>;
-  delete copy.apiKey;
-  delete copy.local?.apiKey;
-  delete copy.openai?.apiKey;
-  if (copy.rcon) delete (copy.rcon as Partial<Config["rcon"]>).password;
-  return copy;
+/** config.json's contents: everything but the credentials, except `plain` (ones not stored anywhere else yet). */
+function sanitized(config: Config, plain: Partial<Record<Slot, string>> = {}): unknown {
+  const copy = structuredClone(config) as Config;
+  for (const slot of SLOTS) setSecret(copy, slot, plain[slot]);
+  const out = copy as Partial<Config>;
+  if (!plain.anthropic) delete out.apiKey;
+  if (!plain.local) delete out.local?.apiKey;
+  if (!plain.openai) delete out.openai?.apiKey;
+  if (!plain.rcon && out.rcon) delete (out.rcon as Partial<Config["rcon"]>).password;
+  return out;
 }
 
 /** A credential the settings say exists couldn't be read: never treated as "no key". Carries no settings or values. */
@@ -225,7 +264,7 @@ export class CredentialError extends Error {
   }
 }
 
-/** Saving the settings failed; the old settings and credentials were left as they were (or `undo` says what wasn't). */
+/** Saving the settings failed; the old settings and credentials were left as they were. */
 export class SaveError extends Error {
   constructor(message: string) {
     super(message);
@@ -249,6 +288,7 @@ export type ConfigOptions = {
   timeoutMs?: number;
   /** For tests. */
   rename?: (from: string, to: string) => void;
+  syncDir?: (dir: string) => void;
   platform?: NodeJS.Platform;
 };
 
@@ -261,6 +301,7 @@ function credentials(options: ConfigOptions) {
     env,
     timeoutMs: options.timeoutMs,
     rename: options.rename,
+    syncDir: options.syncDir,
     platform: options.platform,
   });
 }
@@ -273,26 +314,29 @@ async function resolveSlot(creds: Credentials, config: Config, slot: Slot, optio
   const endpoint = endpointOf(config, slot);
   if (!endpoint) return {};
   const binding = config.credentials?.[slot];
-  if (!binding) return { value: creds.fromEnv(slot) };
+  if (!binding) {
+    const env = creds.fromEnv(slot);
+    if (!env || endpoint === defaultEndpoint(slot)) return { value: env };
+    warn(`${ENV_VARS[slot]} is set but isn't used for ${redactUrl(endpoint)} until you confirm it in --setup.`);
+    return {};
+  }
   if (binding.source === "none") return {};
   if (binding.endpoint !== endpoint)
-    return { missing: `it was saved for ${binding.endpoint}, and the address is now ${endpoint}; run --setup to give one for the new address` };
+    return {
+      missing: `it was set up for ${redactUrl(binding.endpoint)}, and the address is now ${redactUrl(endpoint)}; run --setup to give one for the new address`,
+    };
   if (binding.source === "env") return creds.fromEnv(slot) ? { value: creds.fromEnv(slot) } : { missing: `${ENV_VARS[slot]} isn't set` };
-  const found = await creds.resolve(config.appId, slot, endpoint, { env: true });
-  if (found.conflict)
-    return { missing: `the credential store and ${creds.file} hold different ones; run --setup to choose one` };
+  const name = credentialName(config.appId, slot, endpoint, binding.id);
+  const found = await creds.resolve(name, slot, { env: true });
+  if (found.conflict) return { missing: `the credential store and ${creds.file} hold different ones; run --setup to choose one` };
   if (!found.value) return { missing: found.storeError ?? found.fileError ?? `not in the credential store, ${ENV_VARS[slot]} or ${creds.file}` };
   if (found.from === "file") {
-    if (!options.readOnly && !found.storeError) {
-      const name = credentialName(config.appId, slot, endpoint);
-      const put = await creds.put(config.appId, slot, endpoint, found.value, { overwrite: false });
-      if (put.result === "stored") {
-        try {
-          creds.dropFile(name);
-        } catch {}
-        return { value: found.value };
-      }
-      if (put.result === "mismatch") await creds.restore(name, put.previous);
+    // Same name, same value: safe to write even if an earlier attempt half-landed.
+    if (!options.readOnly && !found.storeError && (await creds.put(name, found.value)).result === "stored") {
+      try {
+        creds.dropFile(name);
+      } catch {}
+      return { value: found.value };
     }
     warn(`The ${LABELS[slot]} is read from ${creds.file} (not encrypted): the OS credential store isn't available.`);
   }
@@ -305,15 +349,35 @@ export async function resolveCredential(config: Config, slot: Slot, options: Con
 }
 
 /**
+ * Makes sure the active backend's key and the RCON password are there before the app starts (after setup, which
+ * reads leniently). Throws CredentialError when one the settings expect can't be read, or a required one is missing.
+ */
+export async function ensureUsable(config: Config, options: ConfigOptions = {}) {
+  const creds = credentials(options);
+  const warn = options.warn ?? ((line: string) => console.warn(line));
+  for (const slot of [activeSlot(config), "rcon"] as Slot[]) {
+    if (secretOf(config, slot)) continue;
+    const found = await resolveSlot(creds, config, slot, options, warn);
+    if (found.missing) throw new CredentialError(slot, found.missing);
+    if (found.value) setSecret(config, slot, found.value);
+    else if (slot === "anthropic" || slot === "rcon") throw new CredentialError(slot, "none was given");
+  }
+}
+
+/**
  * Moves credentials an older config.json holds in plaintext: every one of them (inactive backends' too) put in the
- * OS store and read back, else (not on Windows, where the file isn't owner-only) the private credentials.json; then
- * config.json rewritten without them, last. Anything that can't be mapped, a conflict, a mismatch or a failed write
- * leaves config.json as it was; the next start tries again. Returns the bindings once config.json was rewritten.
+ * OS store under a fresh generation and read back, else (not on Windows, where the file isn't owner-only) the private
+ * credentials.json; then config.json rewritten without them, last. Anything that can't be mapped, a mismatch or a
+ * failed write removes what was written and leaves config.json as it was; the next start tries again.
  */
 async function migrate(creds: Credentials, config: Config, options: ConfigOptions, warn: (line: string) => void) {
   const legacy = SLOTS.filter((slot) => secretOf(config, slot));
   if (!legacy.length) return;
-  const keep = (why: string) => warn(`${why} config.json was left as it was (its credentials still in it); this is tried again at the next start.`);
+  const written: string[] = [];
+  const keep = async (why: string) => {
+    for (const name of written) await creds.remove(name);
+    warn(`${why} config.json was left as it was (its credentials still in it); this is tried again at the next start.`);
+  };
   const unmapped = legacy.filter((slot) => !endpointOf(config, slot));
   if (unmapped.length) return keep(`The address the ${unmapped.map((s) => LABELS[s]).join(" and ")} is for can't be read.`);
   const bindings = { ...config.credentials };
@@ -321,43 +385,31 @@ async function migrate(creds: Credentials, config: Config, options: ConfigOption
   for (const slot of legacy) {
     const endpoint = endpointOf(config, slot)!;
     const value = secretOf(config, slot)!;
-    const name = credentialName(config.appId, slot, endpoint);
-    const put = await creds.put(config.appId, slot, endpoint, value, { overwrite: false });
-    if (put.result === "conflict")
-      return keep(`config.json has a different ${LABELS[slot]} than the OS credential store: using config.json's for now. Run --setup to choose one.`);
-    if (put.result === "mismatch") {
-      await creds.restore(name, put.previous);
+    const id = newGeneration();
+    const name = credentialName(config.appId, slot, endpoint, id);
+    written.push(name);
+    const put = await creds.put(name, value);
+    if (put.result === "mismatch" || put.result === "conflict")
       return keep(`The OS credential store gave back a different ${LABELS[slot]} than it was given.`);
-    }
     if (put.result === "unavailable") {
       if (windows) return keep(`The OS credential store isn't available (${put.error}).`);
-      let file;
       try {
-        file = creds.putFile(name, value, { overwrite: false });
+        if (creds.putFile(name, value) === "conflict") return keep(`${creds.file} already has another value under the same name.`);
       } catch (error) {
         return keep(`Couldn't keep the ${LABELS[slot]} in ${creds.file} (${message(error)}).`);
       }
-      if (file.result === "conflict") return keep(`${creds.file} has a different ${LABELS[slot]} than config.json: using config.json's for now.`);
       warn(
         `The OS credential store isn't available (${put.error}): the ${LABELS[slot]} moves from config.json to ` +
           `${creds.file} (only your user can read it; not encrypted). It moves to the store at a later start once that works.`,
       );
-    } else {
-      // Already in the store; a stale copy in the fallback file would conflict with it later.
-      try {
-        const old = creds.readFile()[name];
-        if (old !== undefined && old !== value)
-          return keep(`${creds.file} has a different ${LABELS[slot]} than config.json: using config.json's for now.`);
-      } catch (error) {
-        return keep(`${message(error)}.`);
-      }
     }
-    bindings[slot] = { endpoint, source: "saved" };
+    bindings[slot] = { endpoint, source: "saved", id };
   }
   try {
     writePrivate(file(), JSON.stringify(sanitized({ ...config, credentials: bindings }), null, 2), options);
   } catch (error) {
-    return keep(`Couldn't rewrite config.json without its credentials (${message(error)}).`);
+    if (!(error instanceof WriteError && error.renamed)) return keep(`Couldn't rewrite config.json without its credentials (${message(error)}).`);
+    warn(`config.json was rewritten without its credentials, but it couldn't be confirmed on disk (${message(error)}).`);
   }
   config.credentials = bindings;
 }
@@ -429,7 +481,7 @@ export type Change = { value: string } | { env: true } | { remove: true };
 export type SaveOptions = ConfigOptions & {
   /** The settings before this save: their credentials are removed only after the new ones are committed. */
   previous?: Config | null;
-  /** Per slot; a slot not listed keeps its binding (and the endpoint it was saved for). */
+  /** Per slot; a slot not listed keeps its binding (and a plaintext credential not moved yet stays as it is). */
   changes?: Partial<Record<Slot, Change>>;
   /**
    * Asked when the OS store can't take a credential: keep it in the private credentials.json instead? Declining
@@ -439,40 +491,49 @@ export type SaveOptions = ConfigOptions & {
 };
 
 /**
- * Saves the settings as one change: new credentials are written and read back first (the OS store, else the
- * fallback file by consent), then config.json; only after that are the replaced credentials removed. Any failure
- * undoes the writes already made and throws SaveError, leaving the old settings and credentials as they were.
+ * Saves the settings as one change: each new credential is written under a fresh generation and read back (the OS
+ * store, else the fallback file by consent), then config.json switches to them, and only after that are the
+ * replaced generations removed. Any failure before config.json is in place removes the new generations and throws
+ * SaveError: the old settings and credentials are untouched. A slot without a change keeps its binding, and a
+ * plaintext credential still in config.json (not moved yet) stays there as it is.
  */
 export async function saveConfig(config: Config, options: SaveOptions = {}) {
   const warn = options.warn ?? ((line: string) => console.warn(line));
   const creds = credentials(options);
   const previous = options.previous;
   const bindings: Partial<Record<Slot, Binding>> = { ...config.credentials };
-  const undo: Array<() => Promise<string | undefined>> = [];
-  const after: Array<{ slot: Slot; endpoint: string }> = [];
+  const staged: string[] = [];
+  const replaced: string[] = [];
   const fail = async (why: string): Promise<never> => {
     const problems: string[] = [];
-    for (const step of undo.reverse()) {
-      const problem = await step();
+    for (const name of staged) {
+      const problem = await creds.remove(name);
       if (problem) problems.push(problem);
     }
     throw new SaveError(
-      `Settings not saved: ${why}. ` +
-        (problems.length
-          ? `Some credentials couldn't be put back as they were (${problems.join("; ")}); run --setup again.`
-          : "The old settings and credentials are unchanged."),
+      `Settings not saved: ${why}. The old settings and credentials are unchanged.` +
+        (problems.length ? ` An unused copy of a new credential may be left in the credential store (${problems.join("; ")}).` : ""),
     );
   };
+
+  // Plaintext credentials still in config.json and not changed now: not stored anywhere else, so they stay.
+  const plain: Partial<Record<Slot, string>> = {};
+  let onDisk: Partial<Config> | null = null;
+  try {
+    onDisk = JSON.parse(readFileSync(file(false), "utf8"));
+  } catch {}
+  if (onDisk && typeof onDisk === "object")
+    for (const slot of SLOTS) {
+      const value = secretOf(onDisk, slot);
+      if (value && !options.changes?.[slot] && endpointOf(onDisk, slot) === endpointOf(config, slot)) plain[slot] = value;
+    }
 
   for (const slot of SLOTS) {
     const change = options.changes?.[slot];
     if (!change) continue;
     const endpoint = endpointOf(config, slot);
     const old = previous?.credentials?.[slot];
-    if (old?.source === "saved" && previous?.appId) {
-      const replaced = old.endpoint !== endpoint || !("value" in change);
-      if (replaced) after.push({ slot, endpoint: old.endpoint });
-    }
+    if (old?.source === "saved" && previous?.appId) replaced.push(credentialName(previous.appId, slot, old.endpoint, old.id));
     if (!endpoint) {
       if ("value" in change) await fail(`the address the ${LABELS[slot]} is for can't be read`);
       delete bindings[slot];
@@ -486,59 +547,46 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
       bindings[slot] = { endpoint, source: "env" };
       continue;
     }
-    const name = credentialName(config.appId, slot, endpoint);
-    const put = await creds.put(config.appId, slot, endpoint, change.value, { overwrite: true });
-    if (put.result === "stored") {
-      undo.push(() => creds.restore(name, put.previous));
-      // A copy in the fallback file would now disagree with the store.
-      after.push({ slot, endpoint: "file:" + endpoint });
-    } else if (put.result === "mismatch") {
-      undo.push(() => creds.restore(name, put.previous));
+    const id = newGeneration();
+    const name = credentialName(config.appId, slot, endpoint, id);
+    // Removed again on failure (a write that timed out may have landed).
+    staged.push(name);
+    const put = await creds.put(name, change.value);
+    if (put.result === "mismatch" || put.result === "conflict")
       await fail(`the OS credential store gave back a different ${LABELS[slot]} than it was given`);
-    } else if (put.result === "unavailable") {
+    if (put.result === "unavailable") {
       if (!options.allowFallback?.(slot))
         await fail(`the OS credential store couldn't take the ${LABELS[slot]} (${put.error}); set ${ENV_VARS[slot]} instead, or allow the private file`);
       try {
-        const saved = creds.putFile(name, change.value, { overwrite: true });
-        if (saved.result === "stored")
-          undo.push(async () => {
-            try {
-              creds.restoreFile(name, saved.previous);
-            } catch (error) {
-              return message(error);
-            }
-          });
+        if (creds.putFile(name, change.value) === "conflict") await fail(`${creds.file} already has another value under the same name`);
       } catch (error) {
+        if (error instanceof SaveError) throw error;
         await fail(`the ${LABELS[slot]} couldn't be written to ${creds.file} (${message(error)})`);
       }
       warn(
         `The OS credential store couldn't take the ${LABELS[slot]} (${put.error}): saved in ${creds.file} ` +
           ((options.platform ?? process.platform) === "win32" ? "(not encrypted, and not limited to your user on Windows)." : "(only your user can read it; not encrypted)."),
       );
-    } else await fail(`unexpected answer from the credential store`);
-    bindings[slot] = { endpoint, source: "saved" };
+    }
+    bindings[slot] = { endpoint, source: "saved", id };
   }
 
   const next = { ...config, credentials: Object.keys(bindings).length ? bindings : undefined };
   try {
-    writePrivate(file(), JSON.stringify(sanitized(next), null, 2), options);
+    writePrivate(file(), JSON.stringify(sanitized(next, plain), null, 2), options);
   } catch (error) {
-    await fail(`config.json couldn't be written (${message(error)})`);
+    if (!(error instanceof WriteError && error.renamed)) await fail(`config.json couldn't be written (${message(error)})`);
+    // In place but maybe not durable: keep the old generations too, so either file finds its credentials.
+    config.credentials = next.credentials;
+    warn(`Settings saved, but config.json couldn't be confirmed on disk (${message(error)}); the previous credentials are kept too.`);
+    return;
   }
   config.credentials = next.credentials;
 
-  // Committed: now the replaced credentials can go.
-  for (const { slot, endpoint } of after) {
-    if (endpoint.startsWith("file:")) {
-      try {
-        creds.dropFile(credentialName(config.appId, slot, endpoint.slice(5)));
-      } catch (error) {
-        warn(`Couldn't tidy ${creds.file} (${message(error)}).`);
-      }
-      continue;
-    }
-    const problem = await creds.remove(previous!.appId, slot, endpoint);
-    if (problem) warn(`Couldn't remove the old ${LABELS[slot]} (${problem}).`);
+  // Committed: now the replaced generations can go.
+  for (const name of replaced) {
+    const problem = await creds.remove(name);
+    if (problem) warn(`Couldn't remove an old credential (${problem}).`);
   }
 }
 

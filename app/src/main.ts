@@ -6,7 +6,7 @@ import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, MIN_ROOM, warmUp, type MessagesAPI, type WorldFacts } from "./agent";
 import { openAIMessages } from "./openai";
-import { ANTHROPIC_ENDPOINT, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, SaveError, type Config } from "./config";
+import { ANTHROPIC_ENDPOINT, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
 import { Rcon } from "./rcon";
@@ -45,9 +45,14 @@ if (!saved && !process.stdin.isTTY) {
 }
 let config: Config;
 try {
-  config = saved && !setup ? saved : await runSetup(saved, { warn: log });
+  if (saved && !setup) config = saved;
+  else {
+    config = await runSetup(saved, { warn: log });
+    // Setup reads leniently: the active backend's key and the RCON password must really be there before starting.
+    await ensureUsable(config, { warn: log });
+  }
 } catch (error) {
-  if (!(error instanceof SaveError)) throw error;
+  if (!(error instanceof SaveError || error instanceof CredentialError)) throw error;
   log(error.message);
   process.exit(1);
 }
@@ -55,7 +60,7 @@ const local = config.provider === "local" ? config.local : undefined;
 const openai = config.provider === "openai" ? config.openai : undefined;
 const label =
   (local ? `local model ${local.model} (${local.context} tokens of context)`
-  : openai ? `${openai.model} at ${openai.url} (${openai.context} tokens of context)`
+  : openai ? `${openai.model} at ${redactUrl(openai.url)} (${openai.context} tokens of context)`
   : MODELS[config.model].label) + ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
 log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit it, or start with --setup)`);
 

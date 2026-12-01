@@ -2,6 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 import { byPriority, isGreeting, worldKey, type Agent, type WorldFacts } from "./agent";
 import type { Game, PollItem } from "./game";
+import { redactUrl } from "./config";
 import { fitTips } from "./tips";
 
 /** Turns the AI may take on its own (reacting to finished jobs) per owner message. */
@@ -529,7 +530,7 @@ export class Runner {
       .catch(async (error) => {
         if (abort.signal.aborted) return;
         this.note(`error: ${error instanceof Error ? error.message : String(error)}`);
-        await this.game.say(friendly(error, this.agent.local?.url), false).catch(() => {});
+        await this.game.say(friendly(error, this.agent.local?.url && redactUrl(this.agent.local.url)), false).catch(() => {});
       })
       .finally(async () => {
         this.turn = null;
