@@ -4926,7 +4926,8 @@ end
 M.ORDER_KINDS = {give = true, insert = true}
 function M.fuel_order(rec, s)
   local job = rec.job
-  if not M.ORDER_KINDS[job.kind] or rec.crafting or game.tick < (s.order_check or 0) then return end
+  -- (Not while it's taking from the base, jobs' stock stage: short trips, around where it stands.)
+  if not M.ORDER_KINDS[job.kind] or job.stock or rec.crafting or game.tick < (s.order_check or 0) then return end
   s.order_check = game.tick + 300
   local action = maintenance(rec, survey(rec), true)
   if not action then return end

@@ -883,7 +883,11 @@ local function supply_done(rec, job, ph)
     if status == "scanning" then
       -- (Each look gets SUPPLY_SCAN_TICKS from when its scan started.)
       ph.scan_from = ph.scan_from or game.tick
-      return game.tick - ph.scan_from > SUPPLY_SCAN_TICKS
+      if game.tick - ph.scan_from > SUPPLY_SCAN_TICKS then
+        ph.changed = "the base was still being looked through"
+        return true
+      end
+      return false
     end
     ph.scan_from = nil
     if not src then return true end
@@ -1008,8 +1012,7 @@ end
 -- order's decisions wait for it (at most SUPPLY_SCAN_TICKS from `since`).
 local function base_ready(rec, since)
   if not base_supply.on() then return true end
-  local e = rec.entity
-  return base_supply.request(e.surface, e.force, e.position) or game.tick - since > SUPPLY_SCAN_TICKS
+  return base_supply.ready(rec) or game.tick - since > SUPPLY_SCAN_TICKS
 end
 
 -- Advances collecting from job.collect until the engineer holds `target` (default job.count); true once
@@ -2224,7 +2227,7 @@ kinds.ghosts = {
     if not args.drills_ready then
       -- (With base_supply's setting on, the force's production is looked through before drills are
       -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
-      if base_supply.on() and not base_supply.request(e.surface, e.force, e.position) then
+      if base_supply.on() and not base_supply.ready(rec) then
         job.preflight = {x = center.x, y = center.y, radius = radius, name = args.name}
       else
         M.ghost_preflight(rec, list, center, radius, args.name)
@@ -2236,7 +2239,7 @@ kinds.ghosts = {
     local e = rec.entity
     if job.preflight then
       local p = job.preflight
-      if base_supply.on() and not base_supply.request(e.surface, e.force, e.position) and game.tick - job.started < SUPPLY_SCAN_TICKS then return nil end
+      if base_supply.on() and not base_supply.ready(rec) and game.tick - job.started < SUPPLY_SCAN_TICKS then return nil end
       job.preflight = nil
       M.ghost_preflight(rec, job.todo, {x = p.x, y = p.y}, p.radius, p.name)
     end
@@ -2545,6 +2548,9 @@ function M.resume(rec, job)
     if seen[t] then return end
     seen[t] = true
     t.walk = nil
+    -- (Waits on the base being looked through start again too: the trip took the engineer elsewhere.)
+    t.scan_from = nil
+    if t.item and t.target and t.since then t.since = nil end
     if t.progress_at then t.progress_at = game.tick end
     if t.watched_since then t.watched_since = game.tick end
     for _, v in pairs(t) do
