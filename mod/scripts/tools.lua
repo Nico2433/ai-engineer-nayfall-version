@@ -15,6 +15,7 @@ local pollution = require("scripts.pollution")
 local sources = require("scripts.sources")
 local reach = require("scripts.reach")
 local site = require("scripts.site")
+local marks = require("scripts.marks")
 local M = {}
 local tools = {}
 
@@ -370,6 +371,9 @@ end
 
 -- The category of a recipe's machine (plan.recipe_machine's pick among its categories), for messages.
 -- `ctx` is a plan context made on first use (it indexes every recipe).
+-- Pings from players it listens to and the force's map tags near the engineer (marks.lua).
+tools.marks = function(rec) return marks.list(rec) end
+
 local function machine_category(ctx, force, recipe, surface)
   ctx.plan = ctx.plan or plan.context(force, surface)
   local _, category = plan.recipe_machine(ctx.plan, recipe)
@@ -881,6 +885,9 @@ tools.goal = function(rec, args)
     local rate = args.per_minute and math.max(1, math.floor(tonumber(args.per_minute) or 0)) or nil
     local goal, existing
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
+    elseif args.x ~= nil or args.y ~= nil then
+      -- An agricultural tower standing at x,y farms it (goals.add_farm_at checks it's usable).
+      goal, existing = goals.add_farm_at(rec, args.item, {x = number_arg(args, "x"), y = number_arg(args, "y")}, rate, "PLAYER")
     else goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
     goals.evaluate(rec, goal)
     -- The next step and why it's blocked, not the whole plan (goal status has that): a small local model's
@@ -892,6 +899,10 @@ tools.goal = function(rec, args)
     d.already_planned = existing or nil
     d.note = goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
       or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."
+    if goal.farm and goal.farm.at and goal.status ~= "BLOCKED" then
+      d.automated = "planting, the tower's fuel and seeds, and the harvest into a chest beside it"
+      d.not_automated = "moving the harvest on to furnaces or anywhere else"
+    end
     return d
   end
   if not args.id then

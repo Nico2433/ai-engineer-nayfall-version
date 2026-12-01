@@ -15,6 +15,7 @@ local fluid_line = require("scripts.fluid_line")
 local reach = require("scripts.reach")
 local imports = require("scripts.imports")
 local frame = require("scripts.frame")
+local site = require("scripts.site")
 local M = {}
 
 local DEFAULT_RATE = 15 -- per minute
@@ -1220,6 +1221,112 @@ local function add_farm(rec, book, key, rate, origin, farm)
   end
   book.list[#book.list + 1] = goal
   return goal, false
+end
+
+-- A farm goal on the agricultural tower standing at `at` (the owner's or an allowed player's, on the engineer's
+-- force): `item` a seed it takes or a product of a plant grown from one. Its soil is checked for that seed and
+-- its fuel; farm.lua then adds the harvest inserter and chest (or uses ones already taking from it) and keeps it
+-- fuelled and seeded, as for a tower it built. Fails saying why it can't.
+function M.add_farm_at(rec, item, at, rate, origin)
+  local e = rec.entity
+  local surface = e.surface
+  local tower = surface.find_entities_filtered{type = "agricultural-tower", position = at, radius = 2}[1]
+  local where = serpent.line(util.pos(at))
+  if not tower then util.fail("No agricultural tower at " .. where .. " (observe or marks give positions)") end
+  local user = tower.last_user
+  if tower.force ~= e.force or (user and not util.may_talk(rec.owner, user)) then
+    util.fail("The " .. tower.name .. " at " .. where .. " isn't one you may use (another force's, or placed by a player who can't use you)")
+  end
+  local proto = tower.prototype
+  -- The seed and plant: the item itself as a seed, else the first seed (by name) the tower takes whose plant gives it.
+  local it = prototypes.item[item]
+  local seed, plant
+  if it and it.plant_result then
+    seed, plant = item, site.seed_plant(tower.name, item)
+    if not plant then util.fail("The " .. tower.name .. " doesn't take " .. item) end
+  else
+    local names = {}
+    for name, si in pairs(prototypes.item) do
+      if si.plant_result then
+        for _, p in ipairs(plant_products(si.plant_result.name)) do if p == item then names[#names + 1] = name; break end end
+      end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      if not seed then
+        plant = site.seed_plant(tower.name, name)
+        if plant then seed = name end
+      end
+    end
+    if not seed then util.fail("No seed the " .. tower.name .. " takes grows into " .. item) end
+  end
+  -- (Cells growing the crop already count: the tower harvests them and plants again. None free and none
+  -- growing it: the ground or what stands on it.)
+  local n, total = site.plantable(surface, tower.name, tower.position, {plant = plant, free = true})
+  local growing = 0
+  if n == 0 then
+    growing = site.plantable(surface, tower.name, tower.position, {plant = plant})
+    if growing == 0 then
+      local needs = site.needs(plant)
+      util.fail("None of the " .. total .. " cells around the " .. tower.name .. " at " .. where .. " can grow " .. seed ..
+        (needs and (": " .. needs .. ", or water or buildings in them") or " (water or buildings in them)"))
+    end
+  end
+  -- Claimed already: any owner's goal (not cancelled) farming this tower, by its unit number or its position
+  -- (farm.at, or a farm's own site). The same owner's for the same seed is that goal; anything else is refused.
+  local book = ledger(rec.owner)
+  local tp = util.pos(tower.position)
+  local function same(p) return p and math.abs(p.x - tp.x) < 0.6 and math.abs(p.y - tp.y) < 0.6 end
+  local owners = {}
+  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+  table.sort(owners)
+  for _, o in ipairs(owners) do
+    for _, goal in ipairs(storage.goals[o].list) do
+      local F = goal.farm
+      -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
+      -- cancelled, as a blocked goal asked for again is.)
+      local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
+      if stale and o == rec.owner then goal.status = "CANCELLED" end
+      if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
+          and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
+        if o ~= rec.owner then
+          util.fail("The " .. tower.name .. " at " .. where .. " is already farmed by another player's engineer")
+        end
+        if F.seed ~= seed then
+          util.fail("The " .. tower.name .. " at " .. where .. " already farms " .. F.seed .. " (goal " .. goal.id .. "); cancel that goal first")
+        end
+        if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
+        return goal, true
+      end
+    end
+  end
+  local home = (rec.auto and rec.auto.home) or e.position
+  local electric = proto.electric_energy_source_prototype ~= nil
+  local fuel
+  if not electric then
+    fuel = M.burner_fuel(proto, surface, e.force, home)
+    local inv = not fuel and tower.get_fuel_inventory()
+    local held = inv and inv.get_contents()[1]
+    fuel = fuel or (held and held.name)
+    if not fuel then util.fail("Nothing here fuels the " .. tower.name .. " at " .. where) end
+  end
+  local products = plant_products(plant)
+  local self_seeding = false
+  for _, x in ipairs(products) do if x == seed then self_seeding = true end end
+  local product = item
+  if it and it.plant_result then
+    product = products[1] or item
+    for _, x in ipairs(products) do if x ~= seed then product = x; break end end
+  end
+  local kit = M.cell_kit(e.force, false, reach.context(e.force, surface, home))
+  local supplies = M.farm_supplies(e, home)
+  local farm = {plant = plant, seed = seed, product = product, products = products, self_seeding = self_seeding,
+    seed_from = (supplies.held[seed] and "held") or (supplies.chest[seed] and "a starter chest") or "none at hand yet",
+    tower = proto.items_to_place_this[1].name, entity = tower.name, electric = electric, fuel = fuel,
+    inserter = kit.inserter, chest = kit.chest, pole = electric and VANILLA_KIT.pole or nil,
+    inserter_fuel = M.burner_fuel(prototypes.entity[kit.inserter], surface, e.force, home), harvested = 0, seen = 0,
+    home = {x = home.x, y = home.y}, at = tp, unit = tower.unit_number}
+  return add_farm(rec, book, "farm:" .. product .. ":" .. surface.name .. ":" .. tp.x .. "," .. tp.y, rate or DEFAULT_RATE, origin, farm)
 end
 
 -- A new goal to automate `item` at `rate` per minute, or the same one if it's already there.

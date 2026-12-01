@@ -69,6 +69,47 @@ try {
   const modTools = await game.tools();
   assert.deepEqual(modTools, TOOL_DEFS, "app/test/tool-catalog.ts matches mod/scripts/catalog.lua");
   assert.deepEqual(new Catalog(modTools).claudeTools(), CATALOG.claudeTools(), "the tools sent to Claude are byte-stable");
+  // Map pings: a [gps] in the owner's plain chat is kept, told with their next message (whose own [gps] reads as
+  // plain coordinates) and listed by marks with the force's map tags; one from a player who may not talk to the
+  // engineer, or from another force, isn't kept.
+  const chat = async (payload: Record<string, unknown>) => {
+    const r = JSON.parse(await server.rcon.command("/aie " + JSON.stringify({ op: "test_chat", app: "test-app", ...payload })));
+    assert.ok(r.ok, JSON.stringify(r));
+  };
+  await chat({ text: "here [gps=-65.5,-17.5,nauvis]" });
+  await chat({ text: "[gps=30,30,nauvis]", index: 99, name: "Stranger" });
+  await chat({ text: "[gps=40,40,nauvis]", force: "enemy" });
+  await chat({ text: "[gps=50,50,no-such-surface]" });
+  await lua('game.forces.player.add_chart_tag(game.surfaces[1], {position = {10, 10}, text = "iron", icon = {type = "item", name = "iron-plate"}})');
+  await game.testMessage("build the ghost [gps=1,2] here");
+  const pinged = await waitFor(["message"]);
+  console.log("pinged message:", JSON.stringify(pinged.data));
+  assert.match(String((pinged.data as any).text), /^build the ghost \(1,2\) here \[Owner pinged \(-65\.5,-17\.5\) \d+s ago\]$/);
+  const marked = await tool("marks");
+  console.log("marks:", JSON.stringify(marked));
+  assert.deepEqual(marked.pings.map((p: any) => [p.by, p.position.x, p.position.y]), [["Owner", -65.5, -17.5]], "only the owner's ping is kept");
+  assert.deepEqual([marked.tags[0].text, marked.tags[0].icon, marked.tags[0].position.x], ["iron", "iron-plate", 10], "the force's map tag");
+  // Strict links: malformed ones stay as typed, another surface's keeps its name.
+  await game.testMessage("a [gps=.,2] b [gps=1,2,gleba] c [gps=3,4] d [gps=5,6,]");
+  const strict = String(((await waitFor(["message"])).data as any).text);
+  assert.match(strict, /^a \[gps=\.,2\] b \(1,2 on gleba\) c \(3,4\) d \[gps=5,6,\] \[Owner pinged/, strict);
+  // With everyone allowed and a second engineer (made by script, gone in the same tick): a link sent to engineer 0
+  // stays its own; public chat reaches both. A force change drops the kept pings from marks.
+  const leak = JSON.parse(await lua(
+    `__ai-engineer__ local K for k, v in pairs(package.loaded) do if k:find("scripts.marks") then K = v end end ` +
+      `local s = game.surfaces[1] settings.global["ai-engineer-access"] = {value = "everyone"} ` +
+      `local c = s.create_entity{name = "character", position = {5, 5}, force = "player"} storage.engineers[7] = {entity = c, owner = 7} ` +
+      `local who = {index = 0, name = "Owner", force = game.forces.player, surface = s} ` +
+      `K.record(who, "[gps=7,7]", 0) local private = #((storage.pings or {})[7] or {}) ` +
+      `K.record(who, "[gps=8,8]") local public = #((storage.pings or {})[7] or {}) ` +
+      `storage.engineers[7] = nil storage.pings[7] = nil c.destroy() settings.global["ai-engineer-access"] = {value = "owner"} ` +
+      `rcon.print(helpers.table_to_json({private = private, public = public}))`,
+  ));
+  assert.deepEqual(leak, { private: 0, public: 1 }, "a link sent to one engineer isn't kept for another; public chat is");
+  await lua(`local f = game.forces["aie-other"] or game.create_force("aie-other") game.surfaces[1].find_entities_filtered{type="character"}[1].force = f`);
+  const otherForce = await tool("marks");
+  await lua(`game.surfaces[1].find_entities_filtered{type="character"}[1].force = "player"`);
+  assert.ok(!otherForce.pings, `no pings after a force change (${JSON.stringify(otherForce)})`);
   // Cheats are refused unless the map setting allows them and the app's poll turns them on.
   const cheatOff = await game.tool("cheat_items", { item: "iron-plate" });
   assert.ok(!cheatOff.ok && /Cheats are off/.test(cheatOff.error), "cheats are off by default");

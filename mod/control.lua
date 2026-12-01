@@ -12,6 +12,7 @@ local tasks = require("scripts.tasks")
 local tools = require("scripts.tools")
 local world = require("scripts.world")
 local compat = require("scripts.compat.loader")
+local marks = require("scripts.marks")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -163,6 +164,12 @@ script.on_event(defines.events.on_gui_click, function(event)
   end
 end)
 
+-- Map pings ([gps=...] in plain chat): kept for the engineers whose owner or allowed players sent them (marks.lua).
+script.on_event(defines.events.on_console_chat, function(event)
+  local player = event.player_index and game.get_player(event.player_index)
+  if player and event.message then marks.record(player, event.message) end
+end)
+
 script.on_event(defines.events.on_gui_hover, function(event)
   if event.element.valid then gui.hover(game.get_player(event.player_index), event.element, true) end
 end)
@@ -193,6 +200,7 @@ script.on_event({defines.events.on_player_display_resolution_changed, defines.ev
   function(event) gui.refit(game.get_player(event.player_index)) end)
 script.on_event(defines.events.on_player_removed, function(event)
   gui.player_removed(event.player_index)
+  marks.player_removed(event.player_index)
   -- (Keep-busy's cached milestone off Nauvis, kept per owner.)
   autopilot.milestones.forget(event.player_index)
 end)

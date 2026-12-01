@@ -1340,6 +1340,101 @@ async function checkLavaHeat(world: Awaited<ReturnType<typeof startPlanet>>) {
     `not in observe; heater removed on pickup`;
 }
 
+// Lignumis: a burner tower placed while holding only gold-stromatolite-seed counts only the cells on
+// natural-gold-soil (made by script), and refuses ground without any, naming the tile; a farm goal on a tower
+// standing there (placed by script with an inserter taking from it into a chest) uses that tower, inserter and
+// chest; one of another force, or on ground the seed can't grow on, is refused.
+async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const T = "burner-agricultural-tower";
+  const SEED = "gold-stromatolite-seed";
+  const ai = `__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface `;
+  // Three spots 40 tiles apart, each a cleared 21x21 of grass; the first two with natural-gold-soil under 2 cells.
+  const spots = JSON.parse(await world.lua(ai +
+    `local out = {} for i = 1, 5 do local c = {x = math.floor(e.position.x) + 0.5 + 40 * i, y = math.floor(e.position.y) + 0.5} ` +
+    `local area = {{c.x - 12, c.y - 12}, {c.x + 12, c.y + 12}} ` +
+    `for _, x in pairs(s.find_entities_filtered{area = area}) do if x.type ~= "character" then x.destroy() end end ` +
+    `local t = {} for x = c.x - 12, c.x + 12 do for y = c.y - 12, c.y + 12 do t[#t + 1] = {name = "grass-1", position = {x, y}} end end ` +
+    `if i ~= 3 then for _, k in ipairs({3, 6}) do for dx = -1, 1 do for dy = -1, 1 do t[#t + 1] = {name = "natural-gold-soil", position = {c.x + k + dx, c.y + dy}} end end end end ` +
+    `s.set_tiles(t) out[i] = c end ` +
+    `local inv = e.get_main_inventory() for _, st in ipairs(inv.get_contents()) do if prototypes.item[st.name].plant_result then inv.remove{name = st.name, count = st.count} end end ` +
+    `e.insert{name = "${T}", count = 1} e.insert{name = "${SEED}", count = 10} rcon.print(helpers.table_to_json(out))`));
+  const tool = async (n: string, args: Record<string, unknown> = {}) => (await world.game.tool(n, args)) as any;
+  const text = (r: any) => (r.ok ? JSON.stringify(r.result) : String(r.error));
+  // Placing: only the gold soil's cells count for the held seed; none at all is refused with the tile named.
+  const placed = await tool("place", { item: T, x: spots[0].x, y: spots[0].y });
+  await tool("stop");
+  assert.ok(placed.ok && /\(2 of \d+ cells plantable for gold-stromatolite-seed\)/.test(placed.result.started), `cells for the held seed only (${text(placed)})`);
+  const bare = await tool("place", { item: T, x: spots[2].x, y: spots[2].y });
+  await tool("stop");
+  assert.ok(!bare.ok && /can be planted with gold-stromatolite-seed \(gold-stromatolite-plant needs natural-gold-soil/.test(bare.error),
+    `no gold soil: refused naming the tile (${text(bare)})`);
+  // A tower standing (by script), its inserter and chest; a farm goal on it uses them.
+  const built = JSON.parse(await world.lua(ai +
+    `local c = {x = ${spots[1].x}, y = ${spots[1].y}} local t = s.create_entity{name = "${T}", position = c, force = e.force} ` +
+    `local ch = s.create_entity{name = "wooden-chest", position = {c.x, c.y - 3}, force = e.force} ` +
+    // (Its targets are only set once it runs: checked by where it picks up and drops.)
+    `local ins = s.create_entity{name = "burner-inserter", position = {c.x, c.y - 2}, direction = defines.direction.south, force = e.force} ` +
+    `local ok = s.find_entities_filtered{position = ins.pickup_position}[1] == t and s.find_entities_filtered{position = ins.drop_position}[1] == ch ` +
+    `s.create_entity{name = "${T}", position = {${spots[3].x}, ${spots[3].y}}, force = "enemy"} ` +
+    `s.create_entity{name = "${T}", position = {${spots[4].x}, ${spots[4].y}}, force = e.force} ` +
+    // (Product already in the chest and the tower's output: stock, not harvest.)
+    `ch.insert{name = "moist-stromatolite-remnant", count = 20} t.get_inventory(defines.inventory.agricultural_tower_output).insert{name = "moist-stromatolite-remnant", count = 5} ` +
+    `rcon.print(helpers.table_to_json({tower = t.position, linked = ok}))`));
+  assert.ok(built.linked, `a script-placed inserter takes from the tower into the chest (${JSON.stringify(built)})`);
+  const enemy = await tool("goal", { item: SEED, x: spots[3].x, y: spots[3].y });
+  assert.ok(!enemy.ok && /isn't one you may use/.test(enemy.error), `another force's tower is refused (${text(enemy)})`);
+  // Another owner's goal on a tower (a ledger entry by script) holds it.
+  await world.lua(ai + `storage.goals[7] = {next = 2, list = {{id = "g1", surface = s.name, status = "ACTIVE", farm = {seed = "${SEED}", at = {x = ${spots[4].x}, y = ${spots[4].y}}}}}} rcon.print(1)`);
+  const claimed = await tool("goal", { item: SEED, x: spots[4].x, y: spots[4].y });
+  await world.lua(ai + `storage.goals[7] = nil rcon.print(1)`);
+  assert.ok(!claimed.ok && /already farmed by another player's engineer/.test(claimed.error), `another owner's claim holds (${text(claimed)})`);
+  const goal = await tool("goal", { item: SEED, x: built.tower.x, y: built.tower.y });
+  assert.ok(goal.ok && goal.result.status === "ACTIVE" && /harvest into a chest/.test(goal.result.automated ?? "") && /furnaces/.test(goal.result.not_automated ?? ""),
+    `a farm goal on the existing tower (${text(goal)})`);
+  let site: any = null;
+  for (let i = 0; i < 40 && !site?.existing; i++) {
+    await Bun.sleep(250);
+    site = JSON.parse(await world.lua(ai + `local g for _, x in ipairs(storage.goals[0].list) do if x.id == "${goal.result.id}" then g = x end end ` +
+      `rcon.print(helpers.table_to_json(g.farm.site or {}))`));
+  }
+  assert.ok(site?.existing && site.reused && site.cells === 2 && site.tower.x === built.tower.x && site.chest.y === built.tower.y - 3,
+    `the goal uses the standing tower, its inserter and chest, 2 cells for the seed (${JSON.stringify(site)})`);
+  // The same tower for another seed is refused; the same seed again is the same goal.
+  const other = await tool("goal", { item: "tree-seed", x: built.tower.x, y: built.tower.y });
+  assert.ok(!other.ok && /already farms gold-stromatolite-seed/.test(other.error), `a second seed on a claimed tower is refused (${text(other)})`);
+  const again = await tool("goal", { item: SEED, x: built.tower.x, y: built.tower.y });
+  assert.ok(again.ok && again.result.id === goal.result.id && again.result.already_planned, `the same goal again (${text(again)})`);
+  // The stock found there isn't harvest: after a few evaluations nothing is counted and the goal isn't complete.
+  await Bun.sleep(3000);
+  const farm = JSON.parse(await world.lua(ai + `local g for _, x in ipairs(storage.goals[0].list) do if x.id == "${goal.result.id}" then g = x end end ` +
+    `rcon.print(helpers.table_to_json({status = g.status, harvested = g.farm.harvested, seen = g.farm.seen}))`));
+  assert.ok(farm.status !== "COMPLETE" && farm.harvested === 0 && farm.seen >= 20, `stock isn't harvest (${JSON.stringify(farm)})`);
+  // Replaced (destroyed and rebuilt by script): the goal is blocked, not carried over to the new tower.
+  await world.lua(ai + `local t = s.find_entities_filtered{name = "${T}", position = {${built.tower.x}, ${built.tower.y}}, radius = 0.6}[1] t.destroy() ` +
+    `s.create_entity{name = "${T}", position = {${built.tower.x}, ${built.tower.y}}, force = "neutral"} rcon.print(1)`);
+  let replaced: any = null;
+  for (let i = 0; i < 40 && replaced?.status !== "BLOCKED"; i++) {
+    await Bun.sleep(250);
+    replaced = ((await tool("goal", { action: "status", id: goal.result.id })) as any).result;
+  }
+  assert.ok(replaced?.status === "BLOCKED" && /replaced/.test(JSON.stringify(replaced)), `a replaced tower blocks the goal (${JSON.stringify(replaced)})`);
+  await tool("goal", { action: "cancel", id: goal.result.id });
+  // A bare tower (no inserter or chest): a new inserter and the farm chest 2 tiles out are laid out beside it.
+  const bareGoal = await tool("goal", { item: SEED, x: spots[4].x, y: spots[4].y });
+  assert.ok(bareGoal.ok && bareGoal.result.status === "ACTIVE", `a farm goal on a bare tower (${text(bareGoal)})`);
+  let bareSite: any = null;
+  for (let i = 0; i < 40 && !bareSite?.existing; i++) {
+    await Bun.sleep(250);
+    bareSite = JSON.parse(await world.lua(ai + `local g for _, x in ipairs(storage.goals[0].list) do if x.id == "${bareGoal.result.id}" then g = x end end ` +
+      `rcon.print(helpers.table_to_json({site = g.farm.site or false, status = g.status, reason = g.reason or false}))`)).site || null;
+  }
+  assert.ok(bareSite?.existing && !bareSite.reused && bareSite.chest && bareSite.inserter, `a bare tower gets an inserter and chest laid out (${JSON.stringify(bareSite)})`);
+  await tool("goal", { action: "cancel", id: bareGoal.result.id });
+  await tool("stop");
+  return `tower soil: place counts 2 gold-soil cells for ${SEED}, bare ground refused naming natural-gold-soil; ` +
+    `farm goal ${goal.result.id} on the tower at (${built.tower.x},${built.tower.y}) reuses its inserter and chest; another force's refused`;
+}
+
 // Gleba (Nauvis has no tower without Space Age): a vanilla agricultural tower by home (placed by script): the planners' spot checks keep production
 // buildings and storage chests out of its planting area (stash's chest spot, the hand furnace's spot, util.can_build).
 async function checkTowerPlanners(world: Awaited<ReturnType<typeof startPlanet>>) {
@@ -1743,6 +1838,7 @@ for (const name of names) {
     if (name === "obsidiax") console.log(`  ${await checkObsidiaxSite(world)}`);
     if (name === "obsidiax") console.log(`  ${await checkLavaHeat(world)}`);
     if (name === "gleba") console.log(`  ${await checkTowerPlanners(world)}`);
+    if (name === "lignumis") console.log(`  ${await checkTowerSoil(world)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);
     if (name === "obsidiax") console.log(`  ${await checkSeedGoal(world)}`);

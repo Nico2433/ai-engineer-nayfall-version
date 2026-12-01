@@ -27,7 +27,7 @@ test("Anthropic messages become Chat Completions messages, tool results right af
         role: "user",
         content: [
           { type: "tool_result", tool_use_id: "c1", content: "blocked", is_error: true },
-          { type: "text", text: "[New message] hurry" },
+          { type: "text", text: "[New message: the current request] hurry" },
         ],
       },
     ],
@@ -37,7 +37,7 @@ test("Anthropic messages become Chat Completions messages, tool results right af
     { role: "user", content: "go" },
     { role: "assistant", content: "Walking.", tool_calls: [{ id: "c1", type: "function", function: { name: "walk_to", arguments: '{"x":1,"y":2}' } }] },
     { role: "tool", tool_call_id: "c1", content: "Error: blocked" },
-    { role: "user", content: "[New message] hurry" },
+    { role: "user", content: "[New message: the current request] hurry" },
   ]);
   expect(chat.tools).toEqual([{ type: "function", function: { name: "walk_to", description: "Walk", parameters: { type: "object" } } }]);
 });

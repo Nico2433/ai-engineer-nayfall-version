@@ -6,7 +6,7 @@ import { Agent, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, MIN_ROOM } from "../s
 import type { LocalModel } from "../src/config";
 import type { Tip } from "../src/tips";
 import { readFileSync } from "node:fs";
-import { AUTO_TURNS, IDLE_NUDGE_MAX_TICKS, IDLE_NUDGE_TICKS, RESUME_TICKS, Runner, type RunnerState } from "../src/runner";
+import { AUTO_TURNS, IDLE_NUDGE_MAX_TICKS, IDLE_NUDGE_TICKS, RESUME_TICKS, Runner, currentRequest, type RunnerState } from "../src/runner";
 import { FakeAPI, FakeGame, call, text } from "./fakes";
 import { CATALOG } from "./tool-catalog";
 
@@ -798,7 +798,7 @@ test("research keeps the world notes; a new status is a [World] line once per ch
     await say("hi");
     expect(system(0)).toContain("This world:\n- Planet gleba, not the standard start.");
     expect(system(0)).toContain("Tips for this planet:\n- Gleba: A swampy planet where everything spoils.\n- Spoilage: Spoiled items become spoilage.");
-    expect(input(0)).toContain("\n\n[World] Makeable now: furnace stone-furnace.");
+    expect(input(0)).toMatch(/(^|\n\n)\[World\] Makeable now: furnace stone-furnace\./);
     const print = fingerprint();
     // Research: world_rev moves, the brief and status stay. Nothing is told, the prompt and its thinking are kept.
     t.game.worldRev = 2;
@@ -1040,4 +1040,17 @@ test("seeded from the connect-time world op, the first poll doesn't ask again", 
   } finally {
     t.cleanup();
   }
+});
+
+test("a turn's player messages come last, the owner's latest (else the latest) marked as the current request", () => {
+  // The owner's latest is the current request; other players' messages come before it.
+  expect(currentRequest(["[Your owner says] a", "[Player Bob says] b"], true)).toEqual([
+    "[Player Bob says] b",
+    "[Current request: act on this]\n[Your owner says] a",
+  ]);
+  expect(currentRequest(["[Player Ann says] a", "[Player Bob says] b"], true)).toEqual([
+    "[Player Ann says] a",
+    "[Current request: act on this]\n[Player Bob says] b",
+  ]);
+  expect(currentRequest(["[Your owner says] a"], false)).toEqual(["[Your owner says] a"]);
 });

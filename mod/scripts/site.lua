@@ -112,15 +112,16 @@ function M.blocking(surface, proto, p, dir, adjacent)
   return nil, taken
 end
 
--- For util.can_build (planners): false where the place job would refuse it.
-function util.tower_ok(surface, name, p, dir)
+-- For util.can_build (planners): false where the place job would refuse it. `adjacent` as for blocking (a
+-- farm's output chest: FARM_ADJACENT).
+function util.tower_ok(surface, name, p, dir, adjacent)
   local proto = prototypes.entity[name]
   if not proto or LOGISTICS[proto.type] or proto.type == "plant" then return true end
   local h = math.max(proto.tile_width or 1, proto.tile_height or 1) / 2 + REACH
   if surface.count_entities_filtered{type = "agricultural-tower", area = {{p.x - h, p.y - h}, {p.x + h, p.y + h}}, limit = 1} == 0 then
     return true
   end
-  return M.blocking(surface, proto, p, dir) == nil
+  return M.blocking(surface, proto, p, dir, adjacent) == nil
 end
 
 -- Whether `name` at p facing dir may stand where it is with towers around: nil, or a message saying whose area
@@ -166,14 +167,18 @@ function M.tower_refusal(surface, force, name, p, dir, adjacent)
   return what .. (spot and ("Place it outside, e.g. at " .. serpent.line(util.pos(spot))) or "Place it outside that area"), 0
 end
 
+-- The seeds a tower takes (accepted_seeds) as a set by name; nil: any seed.
+local function accepted_seeds(proto)
+  local ok, accepted = pcall(function() return proto.accepted_seeds end)
+  if not (ok and accepted) then return nil end
+  local only = {}
+  for _, s in pairs(accepted) do only[type(s) == "table" and s.name or s] = true end
+  return only
+end
+
 -- Plants a tower's seeds grow into (accepted_seeds; nil takes any seed), by name.
 local function tower_plants(proto)
-  local ok, accepted = pcall(function() return proto.accepted_seeds end)
-  local only
-  if ok and accepted then
-    only = {}
-    for _, s in pairs(accepted) do only[type(s) == "table" and s.name or s] = true end
-  end
+  local only = accepted_seeds(proto)
   local names, plants = {}, {}
   for name, item in pairs(prototypes.item) do
     if item.plant_result and (not only or only[name]) then names[#names + 1] = item.plant_result.name end
@@ -231,6 +236,39 @@ function M.plantable(surface, name, p, opts)
     end
   end
   return count, total, centers
+end
+
+-- The plant `seed` grows into when tower `name` takes it, else nil.
+function M.seed_plant(name, seed)
+  local it = type(seed) == "string" and prototypes.item[seed]
+  local plant = it and it.plant_result
+  local tower = prototypes.entity[name]
+  if not (plant and tower) then return nil end
+  local only = accepted_seeds(tower)
+  if only and not only[seed] then return nil end
+  return plant.name
+end
+
+-- The seed a tower `name` placed by character `e` will plant: `seed` (the farm's) when the tower takes it, else
+-- the one kind of seed it takes that `e` holds; nil when unknown (none held, or several kinds).
+function M.known_seed(e, name, seed)
+  if seed then return M.seed_plant(name, seed) and seed or nil end
+  local inv = e.get_main_inventory()
+  local found
+  for _, s in ipairs(inv and inv.get_contents() or {}) do
+    if M.seed_plant(name, s.name) then
+      if found and found ~= s.name then return nil end
+      found = s.name
+    end
+  end
+  return found
+end
+
+-- What plant `plant` needs to grow, for a refusal: "gold-stromatolite-plant needs natural-gold-soil", or nil
+-- when it grows on any tile.
+function M.needs(plant)
+  local tiles = M.plant_tiles(plant)
+  return tiles and (plant .. " needs " .. table.concat(tiles, " or ")) or nil
 end
 
 -- The tiles plant `name` grows on (sorted names), or nil when any tile will do.

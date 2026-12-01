@@ -10,7 +10,7 @@
 | `instance.ts` | TCP claim on `127.0.0.1:47613`; only the `ai-engineer` greeting identifies another copy. |
 | `rcon.ts` | Source RCON transport with binary packets, authentication, and a sequential queue. |
 | `game.ts` | `/aie` JSON adapter, `Poll`, `PollItem`, `ToolResult` types, and mod operations. |
-| `runner.ts` | Message/event orchestration, states, cancellation, turn budget, and logs. |
+| `runner.ts` | Message/event orchestration, states, cancellation, turn budget, and logs. A turn's player messages go last, the latest marked `[Current request: act on this]` (`currentRequest`), other players' before the owner's (`byPriority`). |
 | `agent.ts` | Prompts, persistent history, model requests, and tool rounds. `local` is any model sent plain requests (Ollama, llama.cpp, OpenAI-compatible); `paid` limits automatic turns. |
 | `openai.ts` | `openAIMessages`: the agent's `MessagesAPI` over an OpenAI-compatible `/chat/completions`, translating Anthropic-format requests (`toChat`) and replies (`fromChat`; reasoning kept as hidden thinking, bad tool JSON retried, HTTP errors as `APIError`). |
 | `tools.ts` | `Catalog` built from the mod's `tools` op: model-ready tool lists (keys sorted for a byte-stable prompt), job/cheat names, and input validation. The schemas themselves live in `mod/scripts/catalog.lua`. |

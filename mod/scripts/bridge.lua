@@ -13,6 +13,7 @@ local autopilot = require("scripts.autopilot")
 local goals = require("scripts.goals")
 local tips = require("scripts.tips")
 local compat = require("scripts.compat.loader")
+local marks = require("scripts.marks")
 local M = {}
 
 -- The AI is (about to be) in a turn: keep-busy's build order holds off meanwhile (see autopilot.lua).
@@ -35,8 +36,12 @@ local function owner_of(app)
 end
 
 -- Owner messages for the app, kept in the same sequence as events.
-function M.push_message(owner, text)
-  util.emit(owner, "message", {text = text})
+-- (Its [gps] links as plain (x,y) and the speaker's recent map pings appended, marks.lua; then its own links
+-- are kept as pings, for this engineer only: the message was sent to it, not to the game.)
+function M.push_message(owner, text, speaker)
+  util.emit(owner, "message", {text = marks.annotate(owner, speaker and speaker.index or owner, text,
+    speaker and speaker.surface and speaker.surface.name)})
+  if speaker then marks.record(speaker, text, owner) end
 end
 
 local STOP_FOLLOWING = {"stop follow", "don't follow", "dont follow", "quit follow", "no more follow", "stay here",
@@ -118,7 +123,8 @@ function M.player_says(player, text)
     gui.retarget(player, owner)
     gui.said(owner, player, text)
     if not gui.guest_open(player) then player.print({"", "[" .. name .. "] ", "Got it: " .. text}) end
-    util.emit(owner, "message", {text = text, from = player.name})
+    util.emit(owner, "message", {text = marks.annotate(owner, player.index, text, player.surface.name), from = player.name})
+    marks.record(player, text, owner)
     return nil
   end
   local lower = text:lower()
@@ -147,7 +153,7 @@ function M.player_says(player, text)
   if rec and rec.job and rec.job.kind == "follow" and stops_following(text:lower()) then jobs.cancel(rec) end
   ai_turn(player.index)
   gui.log(player, "You", text)
-  M.push_message(player.index, text)
+  M.push_message(player.index, text, player)
   return nil
 end
 
@@ -433,6 +439,20 @@ ops.test_message = function(req)
   if owner ~= 0 then util.fail("Not a test pairing") end
   ai_turn(0)
   M.push_message(0, tostring(req.text or ""))
+  return {}
+end
+
+-- Test-only stand-in for a player's plain chat (a map ping): `index`, `name` and `force` (default the test
+-- owner 0 on the player force), on the test engineer's surface; `to`: a message sent to that owner's engineer
+-- only (/ai, its window) instead of public chat.
+ops.test_chat = function(req)
+  test_world("test_chat")
+  if owner_of(req.app) ~= 0 then util.fail("Not a test pairing") end
+  local rec = engineer.get(0)
+  local force = game.forces[req.force or "player"]
+  if not force then util.fail("No force " .. tostring(req.force)) end
+  marks.record({index = tonumber(req.index) or 0, name = tostring(req.name or "Owner"), force = force,
+    surface = rec and rec.entity.surface or game.surfaces[1]}, tostring(req.text or ""), req.to and tonumber(req.to) or nil)
   return {}
 end
 

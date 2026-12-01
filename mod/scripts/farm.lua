@@ -37,6 +37,14 @@ local function find(surface, item, p)
   return e and surface.find_entities_filtered{name = e.name, position = p, radius = 0.6}[1] or nil
 end
 
+-- The farm's tower at p: for a farm on a tower that already stood (F.unit), only that very tower; a different
+-- one there since (rebuilt, maybe by someone the engineer may not work for) gives nil, true.
+local function tower_of(surface, F, p)
+  local t = find(surface, F.tower, p)
+  if t and F.unit and t.unit_number ~= F.unit then return nil, true end
+  return t
+end
+
 -- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
 local function inserter_dir(name, vx, vy)
   local drop = prototypes.entity[name].inserter_drop_position
@@ -74,7 +82,8 @@ local function layout(e, F, t, half)
       local ip = {x = t.x + v[1] * out + u[1] * k, y = t.y + v[2] * out + u[2] * k}
       local cp = {x = ip.x + v[1], y = ip.y + v[2]}
       local dir = inserter_dir(ins, v[1], v[2])
-      if util.can_build(surface, force, ins, ip, dir) and util.can_build(surface, force, chest, cp, 0)
+      -- (The chest past the inserter is a farm's output chest: allowed FARM_ADJACENT out, as placing it is.)
+      if util.can_build(surface, force, ins, ip, dir) and util.can_build(surface, force, chest, cp, 0, nil, site.FARM_ADJACENT)
           and warm(surface, ins, ip, dir) and warm(surface, chest, cp, 0) then
         local pp
         for _, q in ipairs(pole and {k + 1, k - 1} or {}) do
@@ -222,6 +231,59 @@ function M.find_site(rec, goal, h, C)
     (blocked > 0 and ", or no room beside it for an inserter and a chest" or "")
 end
 
+-- What a standing tower (and a reused chest) already hold of the product when the farm takes them over: counted
+-- as seen, so only what comes after counts as harvest (stock there doesn't complete the goal).
+local function baseline(F, tower, chest, item)
+  local out = tower.get_inventory(defines.inventory.agricultural_tower_output)
+  F.chest_base = chest and chest.get_item_count(item) or 0
+  F.seen = F.chest_base + (out and out.get_item_count(item) or 0)
+end
+
+-- The site of a farm on a tower already standing (goal.farm.at, goals.add_farm_at): an inserter of the force
+-- already taking from it into a chest, else a new inserter and chest on a free side, as layout places them.
+function M.existing_site(rec, goal)
+  local F, e = goal.farm, rec.entity
+  local surface = e.surface
+  local tower, replaced = tower_of(surface, F, F.at)
+  if not tower then
+    return nil, "the " .. F.tower .. " at " .. serpent.line(F.at) .. (replaced and " was replaced by another one; add the goal again to use it" or " is gone")
+  end
+  local proto = tower.prototype
+  local t = tower.position
+  local n, total = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
+  local b = tower.bounding_box
+  local around = {{b.left_top.x - 1.5, b.left_top.y - 1.5}, {b.right_bottom.x + 1.5, b.right_bottom.y + 1.5}}
+  local inserters = surface.find_entities_filtered{type = "inserter", force = e.force, area = around}
+  table.sort(inserters, function(a, c)
+    if a.position.x ~= c.position.x then return a.position.x < c.position.x end
+    return a.position.y < c.position.y
+  end)
+  -- (By where it picks up and drops: an inserter's targets are only set once it has run.)
+  local function on(p, box)
+    return p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y
+  end
+  for _, ins in ipairs(inserters) do
+    local drop = ins.drop_target or surface.find_entities_filtered{position = ins.drop_position, force = e.force,
+      type = {"container", "logistic-container"}}[1]
+    local ii = ins.prototype.items_to_place_this
+    local ci = drop and drop.prototype.items_to_place_this
+    if (ins.pickup_target == tower or on(ins.pickup_position, b)) and drop and (drop.type == "container" or drop.type == "logistic-container")
+        and drop.force == e.force and ii and ii[1] and ci and ci[1] then
+      F.inserter, F.chest = ii[1].name, ci[1].name
+      -- (Its own fuel, not the kit inserter's; and what the chest held already isn't harvest.)
+      F.inserter_fuel = ins.prototype.burner_prototype and goals.burner_fuel(ins.prototype, surface, e.force, F.home or e.position) or nil
+      baseline(F, tower, drop, goal.item)
+      return {tower = t, inserter = ins.position, dir = util.direction_index(ins.direction) or 0, chest = drop.position,
+        cells = n, total = total, bonus = 0, existing = true, reused = true}
+    end
+  end
+  baseline(F, tower, nil, goal.item)
+  local parts = layout(e, F, t, (proto.tile_width or 3) / 2)
+  if not parts then return nil, "no room beside the " .. F.tower .. " at " .. serpent.line(util.pos(t)) .. " for an inserter and a chest" end
+  return {tower = t, inserter = parts.inserter, dir = parts.dir, chest = parts.chest, pole = parts.pole, cells = n, total = total,
+    bonus = 0, existing = true}
+end
+
 -- Take steps from starter chests near home for `wants` ({item, count} list): {steps, got = {item = n}}.
 local function starter_takes(F, e, wants)
   local steps, got = {}, {}
@@ -340,7 +402,7 @@ local function places(F)
   local S = F.site
   local out = {}
   for _, p in ipairs(S.line or {}) do out[#out + 1] = {F.pole, {position = p}} end
-  out[#out + 1] = {F.tower, {position = S.tower}}
+  out[#out + 1] = {F.tower, {position = S.tower, seed = F.seed}}
   out[#out + 1] = {F.chest, {position = S.chest, farm_chest = true}}
   out[#out + 1] = {F.inserter, {position = S.inserter, direction = S.dir}}
   if S.pole then out[#out + 1] = {F.pole, {position = S.pole}} end
@@ -353,16 +415,25 @@ function M.decide(rec, w, goal, h, C)
   if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
   local F, e = goal.farm, rec.entity
   if not F.site then
-    local s, why = M.find_site(rec, goal, h, C)
+    local s, why
+    if F.at then s, why = M.existing_site(rec, goal) else s, why = M.find_site(rec, goal, h, C) end
     if not s then
       goals.block(rec, goal, "NO_PLACEMENT", why)
       return nil, why
     end
     F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
-    h.tell(rec, "Farming " .. goal.item .. ": a " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ", " .. s.cells ..
-      " of " .. s.total .. " cells plantable" .. (s.bonus > 0 and (" (planet preference +" .. s.bonus .. ")") or "") ..
-      ", the harvest into a chest; seeds: " .. (F.self_seeding and "self-seeding" or "finite") ..
-      (s.wild and ("; it also harvests the wild " .. table.concat(s.wild, ", ") .. " in its area") or "") .. ".")
+    if s.existing then
+      -- What runs by itself and what doesn't, said plainly.
+      h.tell(rec, "Farming " .. goal.item .. " with the " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ": " .. s.cells ..
+        " of " .. s.total .. " cells can grow " .. F.seed .. ". Automated: planting, " .. (F.fuel and ("its " .. F.fuel .. ", ") or "") ..
+        "seeds while there are any, and the harvest into the chest at " .. serpent.line(util.pos(s.chest)) ..
+        (s.reused and " (its inserter and chest already there)" or "") .. ". Not automated yet: moving the harvest on to furnaces.")
+    else
+      h.tell(rec, "Farming " .. goal.item .. ": a " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ", " .. s.cells ..
+        " of " .. s.total .. " cells plantable" .. (s.bonus > 0 and (" (planet preference +" .. s.bonus .. ")") or "") ..
+        ", the harvest into a chest; seeds: " .. (F.self_seeding and "self-seeding" or "finite") ..
+        (s.wild and ("; it also harvests the wild " .. table.concat(s.wild, ", ") .. " in its area") or "") .. ".")
+    end
   end
   local surface = e.surface
   local t = F.site.tower
@@ -376,7 +447,12 @@ function M.decide(rec, w, goal, h, C)
     end
     return steps
   end
-  local tower = find(surface, F.tower, t)
+  local tower, replaced = tower_of(surface, F, t)
+  if replaced or (F.at and not tower) then
+    local why = "the " .. F.tower .. " at " .. serpent.line(util.pos(t)) .. (replaced and " was replaced by another one; add the goal again to use it" or " is gone")
+    goals.block(rec, goal, "NO_PLACEMENT", why)
+    return nil, why
+  end
   -- A standing tower is kept fuelled and seeded first: it plants while the rest is still being made.
   if tower then
     local action, why = supply(rec, w, goal, h, tower)
@@ -403,13 +479,13 @@ function M.decide(rec, w, goal, h, C)
     if #takes > 0 then return job(goal, takes, "taking the " .. goal.item .. " farm's parts from the starter chest") end
     -- The tower at hand goes up at once (with its seeds and fuel), before the parts still to be made.
     if not tower and e.get_item_count(F.tower) > 0 then
-      return job(goal, primed({{action = "place", item = F.tower, x = t.x, y = t.y}}), "placing the " .. F.tower .. " for " .. goal.item)
+      return job(goal, primed({{action = "place", item = F.tower, x = t.x, y = t.y, seed = F.seed}}), "placing the " .. F.tower .. " for " .. goal.item)
     end
     local action, waiting, steps = h.place_all(rec, w, list, nil, goal.item .. " farm")
     if not steps then return action, waiting end
     if #steps > 0 then return job(goal, primed(steps), "building the " .. goal.item .. " farm") end
   end
-  tower = tower or find(surface, F.tower, t)
+  tower = tower or tower_of(surface, F, t)
   if not tower then return nil, "waiting for the " .. F.tower end
   if F.electric and not tower.is_connected_to_electric_network() then
     return nil, "the " .. F.tower .. " has no power"
@@ -427,7 +503,7 @@ function M.evaluate(rec, goal)
   local F, e = goal.farm, rec.entity
   local surface = e.surface
   local S = F.site
-  local tower = S and find(surface, F.tower, S.tower)
+  local tower = S and tower_of(surface, F, S.tower)
   local chest = S and find(surface, F.chest, S.chest)
   local ins = S and find(surface, F.inserter, S.inserter)
   local built = tower ~= nil and chest ~= nil and ins ~= nil and (not F.electric or tower.is_connected_to_electric_network())
@@ -437,7 +513,7 @@ function M.evaluate(rec, goal)
   if now > F.seen then F.harvested = F.harvested + now - F.seen end
   F.seen = now
   -- (The most of it the chest itself has held: what the inserter really brought.)
-  F.chest_max = math.max(F.chest_max or 0, chest and chest.get_item_count(goal.item) or 0)
+  F.chest_max = math.max(F.chest_max or 0, (chest and chest.get_item_count(goal.item) or 0) - (F.chest_base or 0))
   local supplies = goals.farm_supplies(e, F.home or e.position)
   local input = tower and tower.get_inventory(defines.inventory.agricultural_tower_input)
   F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +

@@ -54,7 +54,7 @@ test("a turn runs tools, speaks progress and final text, and keeps history appen
     expect(second!.messages.slice(0, first!.messages.length)).toEqual(first!.messages);
     const results = second!.messages.at(-1).content;
     expect(results[0]).toMatchObject({ type: "tool_result", tool_use_id: "t1" });
-    expect(results[1]).toEqual({ type: "text", text: "[New message] [Your owner says] also grab wood" });
+    expect(results[1]).toEqual({ type: "text", text: "[New message: the current request] [Your owner says] also grab wood" });
     expect(t.saved()).toHaveLength(4);
   } finally {
     t.cleanup();
@@ -159,6 +159,32 @@ test("a research that failed isn't run again in the same turn, and repeating it 
     const repeated = t.saved()[4].content[0];
     expect(repeated).toMatchObject({ is_error: true });
     expect(repeated.content).toContain("You already tried exactly this");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("after a stop, a call that failed earlier in the turn is asked of the game again", async () => {
+  const research = call("r", "research", { technology: "automation" });
+  const t = setup([
+    { stop_reason: "tool_use", content: [research] },
+    { stop_reason: "tool_use", content: [call("s", "stop", {})] },
+    { stop_reason: "tool_use", content: [{ ...research, id: "r2" }] },
+    { stop_reason: "end_turn", content: [text("Researching.")] },
+  ]);
+  try {
+    let busy = true;
+    t.hooks.tool = async (name, input) => {
+      t.tools.push([name, input]);
+      if (name === "stop") {
+        busy = false;
+        return { ok: true, result: { stopped: "mining" } };
+      }
+      return busy ? { ok: false, error: "Busy." } : { ok: true, result: { researching: "automation" } };
+    };
+    await t.agent.run("[Your owner says] research automation", t.hooks, new AbortController().signal);
+    expect(t.tools.map(([name]) => name)).toEqual(["research", "stop", "research"]);
+    expect(t.saved().at(-2).content[0]).toMatchObject({ tool_use_id: "r2", content: JSON.stringify({ researching: "automation" }) });
   } finally {
     t.cleanup();
   }

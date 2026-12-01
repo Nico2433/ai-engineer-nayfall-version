@@ -142,8 +142,8 @@ M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "
 -- agricultural tower's planting area unless it's logistics (util.tower_ok, site.lua).
 -- (site.lua sets tower_ok: production buildings stay out of agricultural towers' planting areas.)
 function M.tower_ok() return true end
-function M.can_build(surface, force, name, p, dir, removable)
-  if not M.tower_ok(surface, name, p, dir) then return false end
+function M.can_build(surface, force, name, p, dir, removable, adjacent)
+  if not M.tower_ok(surface, name, p, dir, adjacent) then return false end
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} then return true end
   local box = prototypes.entity[name].collision_box

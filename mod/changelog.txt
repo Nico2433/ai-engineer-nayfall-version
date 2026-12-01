@@ -1,4 +1,17 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.4
+Date: 30. 11. 2026
+  Features:
+    - The engineer sees map pings and map tags: a ping (or a location link in chat) from its owner or a player allowed to use it, on its force and surface, is added to that player's next message to it ("[Name pinged (x,y) 20s ago]"), and location links in messages read as plain coordinates. Other players' pings are never kept, a location sent to one engineer stays with it, and a force or permission change drops old pings. Malformed links stay as typed; one on another surface keeps its name.
+    - New tool marks: recent pings and the force's map tags near the engineer (text, icon, position), nearest first.
+    - A farm goal can use an agricultural tower that already stands (goal with x, y): its soil is checked for the seed, it is kept fuelled and seeded and its harvest goes into a chest (an inserter and chest already taking from it are used; what they already hold isn't counted as harvest). A tower another engineer farms, or this one for another seed, is refused, and a replaced tower stops the goal. Moving the harvest on to furnaces isn't automated yet, and the engineer says so.
+  Changes:
+    - Placing an agricultural tower with a known seed (the farm's, or the one kind of seed held) counts only the cells that seed grows on, and with none names the tile it needs (e.g. gold-stromatolite-plant needs natural-gold-soil).
+    - A new message is put last in the AI's input and marked as the current request; the instructions say "started" isn't done, a job_done confirms only its own job, a place the player names (a ping, a tag) is where to work, and limits the player sets are kept. After stop, earlier refused calls can be tried again.
+  Bugfixes:
+    - Mining stromatolites for gold no longer suggests smelting their remnants into peat; give and insert mine an item found near home instead of smelting it from something else.
+    - take says when the output of a machine making the item is blocked (take that out first) instead of "still making the first one", and doesn't wait on it.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.3
 Date: 30. 11. 2026
   Features:

@@ -30,6 +30,11 @@ M.list = {
     input_schema = object({name = item_name(), limit = int(1, 10)}, {"name"}),
   },
   {
+    name = "marks",
+    description = "Map pings and map tags: recent pings from players you listen to (who, where, how long ago) and your force's map tags near you (text, icon, position), nearest first. Use it when a player says \"here\" or \"there\", pinged a spot, or names a map tag.",
+    input_schema = object(),
+  },
+  {
     name = "recipes",
     description = "Recipes that make an item: ingredients, whether it's researched, whether it can be crafted by hand, and how many can be crafted now.",
     input_schema = object({item = item_name()}, {"item"}),
@@ -57,13 +62,15 @@ M.list = {
   },
   {
     name = "goal",
-    description = "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_minute (default 15), recipe (only one listed in other_recipes). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id.",
+    description = "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_minute (default 15), recipe (only one listed in other_recipes). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y: use the agricultural tower standing there instead of building one. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id.",
     input_schema = object({
       action = {type = "string", enum = {"add", "status", "pause", "resume", "cancel"}},
       item = item_name(),
       per_minute = int(1, 600),
       recipe = item_name(),
       id = {type = "string", minLength = 1, maxLength = 20},
+      x = coordinate(),
+      y = coordinate(),
     }),
   },
   {

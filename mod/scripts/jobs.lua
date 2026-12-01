@@ -304,6 +304,9 @@ local ROAMING = {"unit", "spider-unit", "segmented-unit"}
 kinds.mine = {
   start = function(rec, args)
     local names, item = M.resolve(args.name)
+    -- (Asked for by item name: only then does the result suggest smelting it. Gold stromatolites' first drop is a
+    -- remnant smelted into peat, and a model after gold was told to make peat.)
+    local named = item ~= nil
     -- An entity name (big-rock) counts what it drops, like an item: "mine big-rock 20" for 20 stone once
     -- walked off to mine 20 rocks (400 stone), each further away.
     local props = not item and prototypes.entity[names[1]].mineable_properties
@@ -317,7 +320,7 @@ kinds.mine = {
     if util.distance(home, here) > 1 then
       for _, b in ipairs(util.enemy_bases(surface, home, sources.REACH + util.NEST_CLEARANCE)) do bases[#bases + 1] = b end
     end
-    local job = {names = names, item = item, wanted = args.count or 10, mined = 0, skip = {},
+    local job = {names = names, item = item, named = named, wanted = args.count or 10, mined = 0, skip = {},
       bases = bases, home = home, describe = "mining " .. args.name, arg = args.name}
     -- `targets`: done after mining that many entities, whatever they drop (a mine trigger: drops vary, and
     -- some, like Fulgora's vault, drop many things).
@@ -336,7 +339,7 @@ kinds.mine = {
     if progress >= job.wanted then
       engineer.halt(rec)
       -- A small model mined 250 ore and waited for a furnace to smelt it from its inventory.
-      local plate = job.item and smelts_into(e.force, job.item)
+      local plate = job.named and job.item and smelts_into(e.force, job.item)
       return {mined = progress, item = job.item, next = plate and ("It's in your inventory, which no furnace takes from. To get " ..
         plate .. ", insert the " .. job.item .. " into a fueled furnace, then take the " .. plate ..
         " out; or call give or insert with " .. plate .. " and a count, which does all of that") or nil}
@@ -724,6 +727,39 @@ local function making(machine, item)
   end
 end
 
+-- What fills a machine's output so the recipe making `item` can't finish ("12 peat"), or nil. Only when the
+-- machine really makes `item`: an assembler's recipe, a furnace's current or previous recipe, or the smelting its
+-- input is for (`making`); blocked when the output has no room for one of that recipe's products (a full
+-- coproduct blocks too). A furnace that made peat from stromatolite remnants, then got gold ore, was reported
+-- "still making the first one".
+local function output_blocked(machine, item)
+  if not (machine.valid and (machine.type == "furnace" or machine.type == "assembling-machine")) then return nil end
+  local output = machine.get_output_inventory()
+  if not output or output.is_empty() then return nil end
+  local function makes(recipe)
+    for _, p in ipairs(recipe and recipe.products or {}) do
+      if p.name == item then return recipe end
+    end
+  end
+  local recipe = makes(machine.get_recipe())
+  if not recipe and machine.type == "furnace" then
+    local ok, prev = pcall(function() return machine.previous_recipe end)
+    local name = ok and prev and prev.name
+    if type(name) ~= "string" then name = name and name.name end
+    recipe = name and makes(machine.force.recipes[name])
+  end
+  recipe = recipe or making(machine, item)
+  if not recipe then return nil end
+  local full = false
+  for _, p in ipairs(recipe.products) do
+    if p.type == "item" and not output.can_insert({name = p.name}) then full = true end
+  end
+  if not full then return nil end
+  local parts = {}
+  for _, stack in ipairs(output.get_contents()) do parts[#parts + 1] = stack.count .. " " .. stack.name end
+  return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
 -- What a machine or chest holds of `item` that can be taken: a machine's output, a chest's contents.
 local function takeable(m, item)
   if m.type == "container" or m.type == "logistic-container" then return m.get_item_count(item) end
@@ -759,6 +795,7 @@ local WAIT_TICKS = 30 * 60 * 60 -- a burner drill makes a plate every 4 s: 400 t
 local function keep_waiting(job, machine, item, wanted)
   local ready = takeable(machine, item)
   if ready >= wanted then return false end
+  if output_blocked(machine, item) then return false end
   local recipe = making(machine, item)
   if not recipe and not fed_by_drill(machine, item) then return false end
   -- Progress: crafts finishing, or more ready (a chest a drill fills).
@@ -920,12 +957,19 @@ kinds.place = {
     -- (Logistics may stand in a planting area: said what it costs.)
     if taken > 0 then note = "this takes " .. taken .. " planting cell" .. (taken > 1 and "s" or "") .. " of an agricultural tower" end
     if item.place_result.type == "agricultural-tower" then
-      local n, total = site.plantable(e.surface, item.place_result.name, at)
+      -- With a known seed (the farm's, or the one kind held that it takes) only that seed's ground counts.
+      local tower = item.place_result.name
+      local seed = site.known_seed(e, tower, args.seed)
+      local plant = seed and site.seed_plant(tower, seed)
+      local n, total = site.plantable(e.surface, tower, at, plant and {plant = plant} or nil)
       if n == 0 then
-        util.fail("None of the " .. total .. " cells around " .. serpent.line(util.pos(at)) .. " can be planted (wrong ground, " ..
-          "water or buildings in them); place the tower where the ground around it is open")
+        local needs = plant and site.needs(plant)
+        util.fail("None of the " .. total .. " cells around " .. serpent.line(util.pos(at)) .. " can be planted" ..
+          (seed and (" with " .. seed) or "") .. (needs and (" (" .. needs .. ", or the cells hold water or buildings)")
+            or " (wrong ground, water or buildings in them)") .. "; place the tower where the ground around it is open" ..
+          (needs and " and of that kind" or ""))
       end
-      note = n .. " of " .. total .. " cells plantable"
+      note = n .. " of " .. total .. " cells plantable" .. (seed and (" for " .. seed) or "")
     end
     if item.place_result.type == "mining-drill" then
       local problem
@@ -1298,13 +1342,15 @@ local function make_steps(rec, item, count, player, drills_ready)
   local raw, times = raw_for(e, item, count)
   local steps, smelts, missing, starter = {}, {}, {}, {}
   for name, n in pairs(raw) do
-    local recipe = smelted_from(rec, name)
+    -- (Mined by hand only from what's near home: iron ore has sources on Nauvis, none on Obsidiax.)
+    local minable = sources.hand_near(e.surface, name, home_of(rec))
+    -- Something mined near home is mined, not smelted from something else (Lignumis's peat lies about; smelting
+    -- it from stromatolite remnants took ten remnants a peat).
+    local recipe = not minable and smelted_from(rec, name) or nil
     local runs = recipe and math.ceil(n / (recipe.prototype.main_product.amount or 1))
     -- What would be mined by hand for it: the ore for plates, else the item itself.
     local ore, ore_n = name, n
     if recipe then ore, ore_n = recipe.ingredients[1].name, runs * recipe.ingredients[1].amount end
-    -- (Mined by hand only from what's near home: iron ore has sources on Nauvis, none on Obsidiax.)
-    local minable = sources.hand_near(e.surface, name, home_of(rec))
     -- A big order with fewer than a few drills making it: more drills first, even if the base has some.
     local drills = n > BIG_ORDER and not by_build_order(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
     local short_of_drills = drills > 1 and not drills_ready and drill_fed(e, name) < drills
@@ -1633,12 +1679,17 @@ kinds.take = {
       if kept > 0 then taken[#taken + 1] = {name = stack.name, count = kept} end
     end
     if #taken == 0 then
+      local blocked = job.item and output_blocked(job.target, job.item)
       util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name ..
-        (job.item and making(job.target, job.item) and " yet: it's still making the first one" or
-        ". take moves items out of a building; to put items in, use insert"))
+        (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
+          "(take with no item), then it goes on")
+        or (job.item and making(job.target, job.item) and " yet: it's still making the first one")
+        or ". take moves items out of a building; to put items in, use insert"))
     end
     local you_have = job.item and e.get_item_count(job.item) or nil
+    local blocked = job.item and output_blocked(job.target, job.item)
     local note = job.item and short_note(taken[1].count, job.count, job.item,
+      blocked and ("its output is blocked by " .. blocked .. ": take that out too and it goes on") or
       making(job.target, job.item) and "the rest are still being made there, but too slowly to wait for (check its fuel); take them later" or "that's all it had")
     -- How many it holds now: a model that took 5 bricks twice told its owner it only had 5.
     return {taken = taken, from = job.target.name, you_now_have = you_have, note = note}

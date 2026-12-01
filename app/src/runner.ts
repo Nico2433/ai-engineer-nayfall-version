@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { isGreeting, worldKey, type Agent, type WorldFacts } from "./agent";
+import { byPriority, isGreeting, worldKey, type Agent, type WorldFacts } from "./agent";
 import type { Game, PollItem } from "./game";
 import { fitTips } from "./tips";
 
@@ -42,6 +42,16 @@ const IDLE =
   "idle: autopilot mode is on, but the game's own build order, research and goals (engineer.goals) have nothing left they can do, and nothing is running. Never redo what they built (observe shows it). Call plan now and start what its next says, instead of waiting. If you asked your owner something, answer it yourself and act on it.";
 const BUSY_OFF = "Autopilot mode is now OFF: finish your current task, then stop and wait for your owner.";
 /** Small local models start working on a mere "hello"; they get this reminder with every message while keep-busy is off. */
+/**
+ * A turn's player messages, put after everything else in its input, other players' before the owner's
+ * (`byPriority`): with anything before them, the last is marked as the current request.
+ */
+export function currentRequest(messages: string[], others: boolean): string[] {
+  const ordered = byPriority(messages);
+  if (!others) return ordered;
+  return ordered.map((m, i) => (i === ordered.length - 1 ? `[Current request: act on this]\n${m}` : m));
+}
+
 const REQUESTS_ONLY =
   "Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.";
 
@@ -433,7 +443,6 @@ export class Runner {
     const run = async () => {
       await this.setStatus("Thinking...");
       const parts: string[] = [];
-      if (messages.length) parts.push(...messages);
       if (name) parts.push(`[Setting] Your name is ${name}: your owner chose it. Answer to it.`);
       if (world) parts.push(`[World] ${world}`);
 
@@ -451,6 +460,9 @@ export class Runner {
         const seen = await this.game.tool("observe", { radius: 16 }).catch(() => null);
         if (seen?.ok) parts.push(`[What you see now]\n${JSON.stringify(seen.result)}`);
       }
+      // The players' messages last, the latest marked as the request to act on now: a small local model given a new
+      // request above earlier job results answered the job results and lost the request.
+      if (messages.length) parts.push(...currentRequest(messages, parts.length > 0));
       if (messages.length) this.log(messages.join(" / "));
       else if (busyNotice) this.log(busyNotice);
       else this.note(`woken by ${events.map((e) => e.text.split(/[:\s]/)[0]).join(", ")}`);
