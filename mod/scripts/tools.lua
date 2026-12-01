@@ -16,6 +16,7 @@ local sources = require("scripts.sources")
 local reach = require("scripts.reach")
 local site = require("scripts.site")
 local marks = require("scripts.marks")
+local base_supply = require("scripts.base_supply")
 local M = {}
 local tools = {}
 
@@ -280,6 +281,12 @@ tools.observe = function(rec, args)
   for item, f in pairs(waiting_output(e, FURTHER_RADIUS)) do ready[#ready + 1] = {item = item, count = f.count, take_from = f.at} end
   table.sort(ready, function(a, b) return a.count > b.count end)
   result.ready_to_take = #ready > 0 and ready or nil
+  -- What the force's production holds past its floors within 64 tiles, apart from what's carried (with
+  -- base_supply's map setting on; left out while the base is still being looked through).
+  if base_supply.on() then
+    local surplus = base_supply.surplus(rec, 8)
+    result.base_surplus = surplus and #surplus > 0 and surplus or nil
+  end
   -- Machines out of sight, so the AI remembers what's already built instead of building it again: every
   -- kind, counted, with the nearest one (a list of the nearest few left a far power plant out).
   local kinds = {}
@@ -600,8 +607,10 @@ end
 tools.inventory = function(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
+  local surplus = base_supply.on() and base_supply.surplus(rec, 8) or nil
   return {inventory = util.contents(main), free_slots = main.count_empty_stacks(), total_slots = #main,
-    weapons = weapons(e), crafting_queue = e.crafting_queue_size}
+    weapons = weapons(e), crafting_queue = e.crafting_queue_size,
+    base_surplus = surplus and #surplus > 0 and surplus or nil}
 end
 
 ---------------------------------------------------------------------------
