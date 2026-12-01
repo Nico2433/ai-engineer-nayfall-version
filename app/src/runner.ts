@@ -6,6 +6,7 @@ import type { Game, ModelsPayload, Poll, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
 import type { Backend, PublicProfile } from "./profiles";
+import { CHAT_FAILURE, CliError } from "./cli/driver";
 
 /**
  * How the runner switches models (main.ts wraps profiles.ts): `prepare` reads the key and builds the backend without
@@ -559,6 +560,7 @@ export class Runner {
     this.note(`model: now ${backend.label}${outcome === "summarized" ? " (the earlier conversation was handed over as a summary)" : ""}`);
     const warning = roomWarning(this.agent, this.profiles.settingsPath ?? "config.json");
     if (warning) this.note(warning);
+    if (backend.notice) this.log(`warning: ${backend.notice}`);
     this.profiles.switched?.(backend, this.agent);
     // The status shows the spend only for paid models.
     this.lastStatus = null;
@@ -798,6 +800,13 @@ export class Runner {
     this.turn = run()
       .catch(async (error) => {
         if (abort.signal.aborted) return;
+        // A coding CLI's failure text (its stderr, its error messages) stays in the app's log: the game's chat, which other
+        // players read, gets a fixed message.
+        if (error instanceof CliError) {
+          this.log(`error: ${error.message}`);
+          await this.game.say(CHAT_FAILURE, false).catch(() => {});
+          return;
+        }
         this.note(`error: ${error instanceof Error ? error.message : String(error)}`);
         await this.game.say(friendly(error, this.agent.local?.url && redactUrl(this.agent.local.url)), false).catch(() => {});
       })

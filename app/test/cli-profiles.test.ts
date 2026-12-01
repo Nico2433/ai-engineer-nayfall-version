@@ -179,3 +179,32 @@ test("a coding CLI's automatic turns are limited per owner message, with no cost
     rmSync(dir, { recursive: true });
   }
 });
+
+test("a CLI's failure text never reaches the game's chat: a fixed message there, the redacted excerpt in the app's log", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-clifail-"));
+  const game = new FakeGame();
+  const { CliError, CHAT_FAILURE } = await import("../src/cli/driver");
+  const cli = { kind: "codex", model: undefined, run: async () => { throw new CliError("Codex failed: INTERNAL-STDERR-DETAIL"); } } as never;
+  const agent = new Agent({} as never, { provider: "cli", model: "opus", effort: "medium" }, dir, "s", CATALOG, undefined, cli);
+  const logs: string[] = [];
+  const runner = new Runner(game.asGame(), agent, (line) => logs.push(line));
+  try {
+    await runner.tick();
+    game.push("message", { text: "hi" });
+    await runner.tick();
+    await runner.idle();
+    expect(game.said.map((s) => s.text)).toEqual([CHAT_FAILURE]);
+    expect(game.logged.join("\n")).not.toContain("INTERNAL-STDERR-DETAIL");
+    expect(logs.join("\n")).toContain("INTERNAL-STDERR-DETAIL");
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("machine-wide settings of a CLI (its administrator's policy) are reported at activation", () => {
+  const root = mkdtempSync(join(tmpdir(), "aie-managed-"));
+  const { managedSettings } = require("../src/cli/backends");
+  // (The real directories only exist on some machines: this checks the shape of the answer.)
+  expect(Array.isArray(managedSettings("claude-code"))).toBe(true);
+  rmSync(root, { recursive: true });
+});

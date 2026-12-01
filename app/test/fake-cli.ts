@@ -48,12 +48,19 @@ if (mode === "crash") {
   process.exit(3);
 }
 
-out({ type: "system", subtype: "init", session_id: session });
+out({
+  type: "system",
+  subtype: "init",
+  session_id: session,
+  tools: mode === "strange-tools" ? ["mcp__factorio__observe", "Bash", "Read"] : ["mcp__factorio__observe"],
+  mcp_servers: [{ name: "factorio", status: "connected" }],
+});
+if (mode === "strange-tools") await Bun.sleep(300_000);
 
 if (mode === "hang") {
   // A helper of its own that would outlive it: the whole group has to go.
   const helper = spawn("sleep", ["300"], { stdio: "ignore" });
-  appendFileSync(process.env.FAKE_PIDS!, `${process.pid} ${helper.pid}\n`);
+  appendFileSync(process.env.FAKE_PIDS!, `${process.pid} ${helper.pid} ${process.cwd()}\n`);
   await Bun.sleep(300_000);
 }
 if (mode === "shell") {

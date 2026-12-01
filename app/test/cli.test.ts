@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { Agent, type AgentHooks } from "../src/agent";
-import { cleanEnv, launch, parser, TOKEN_ENV, type CliKind } from "../src/cli/backends";
-import { CliDriver, CliError } from "../src/cli/driver";
+import { childEnv, launch, parser, TOKEN_ENV, type CliKind } from "../src/cli/backends";
+import { CliDriver, CliError, redact } from "../src/cli/driver";
 import { McpServer } from "../src/cli/mcp";
-import { killAll, running } from "../src/cli/proc";
+import { killAll, privateDir, removeStale, running } from "../src/cli/proc";
 import { FakeGame } from "./fakes";
 import { CATALOG } from "./tool-catalog";
 
@@ -137,7 +137,11 @@ test("Codex is started with the user's config ignored, a read-only sandbox, no a
       'web_search="disabled"',
       "features.shell_tool=false",
       "features.unified_exec=false",
-      "include_apply_patch_tool=false",
+      "features.view_image=false",
+      "agents.enabled=false",
+      "skills.include_instructions=false",
+      "skills.bundled.enabled=false",
+      "tools.experimental_request_user_input.enabled=false",
       'model_instructions_file="/tmp/private/system.md"',
     ]),
   );
@@ -145,14 +149,18 @@ test("Codex is started with the user's config ignored, a read-only sandbox, no a
   // No other MCP server is named anywhere.
   expect(config.filter((c) => c.startsWith("mcp_servers.") && !c.startsWith("mcp_servers.factorio."))).toEqual([]);
   expect(plan.files["system.md"]).toBe("SYSTEM PROMPT");
+  expect(plan.env.CODEX_HOME).toBe("/tmp/private/home/codex");
   expect(JSON.stringify(plan)).not.toMatch(/Bearer|[0-9a-f]{40}/);
 });
 
-test("OpenCode gets a private config home, no project config, and an agent that denies everything but the game server", () => {
-  const plan = launch(spec("opencode", { model: "anthropic/claude-haiku-5-5" }));
-  expect(plan.env.XDG_CONFIG_HOME).toBe("/tmp/private/xdg");
+test("OpenCode gets a static config (nothing from the game), an agent file read as text, the prompt on stdin, a private home", () => {
+  const plan = launch(spec("opencode", { model: "anthropic/claude-haiku-5-5", system: "WORLD {file:/etc/passwd} {env:HOME}", prompt: "PROMPT {file:/etc/hostname}" }));
   expect(plan.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
+  expect(plan.env.OPENCODE_CONFIG_DIR).toBe("/tmp/private/oc");
   const config = JSON.parse(plan.env.OPENCODE_CONFIG_CONTENT!);
+  // The config is expanded for {file:} and {env:} before it's read: none of the system prompt or the turn may be in it.
+  expect(plan.env.OPENCODE_CONFIG_CONTENT).not.toContain("WORLD");
+  expect(plan.env.OPENCODE_CONFIG_CONTENT).not.toContain("PROMPT");
   expect(Object.keys(config.mcp.servers)).toEqual(["factorio"]);
   expect(config.mcp.servers.factorio.headers.Authorization).toBe("Bearer {env:FACTORIO_MCP_TOKEN}");
   expect(config.permissions).toEqual([
@@ -160,14 +168,99 @@ test("OpenCode gets a private config home, no project config, and an agent that 
     { action: "factorio_*", resource: "*", effect: "allow" },
   ]);
   expect(config.agents.engineer.permissions).toEqual(config.permissions);
-  expect(config.agents.engineer.system).toBe("SYSTEM PROMPT");
+  expect(plan.files["oc/agents/engineer.md"]).toContain("WORLD {file:/etc/passwd} {env:HOME}");
   expect(plan.args).toEqual(expect.arrayContaining(["--standalone", "--agent", "engineer", "--archived", "--format", "json", "--model", "anthropic/claude-haiku-5-5"]));
-  expect(plan.args.at(-1)).toBe("PROMPT");
+  // The turn goes on stdin, never in the arguments.
+  expect(plan.stdin).toBe("PROMPT {file:/etc/hostname}");
+  expect(JSON.stringify(plan.args)).not.toContain("PROMPT");
 });
 
-test("the CLI's environment loses the app's private variables and OpenCode's session ones", () => {
-  const env = cleanEnv({ PATH: "/bin", HOME: "/h", AI_ENGINEER_RCON_PASSWORD: "x", AI_ENGINEER_ANTHROPIC_API_KEY: "y", OPENCODE_SERVER_PASSWORD: "z", OPENCODE: "1", [TOKEN_ENV]: "old", GONE: undefined });
-  expect(env).toEqual({ PATH: "/bin", HOME: "/h" });
+test("the CLI's environment is an allowlist plus a private home: nothing else of the owner's gets through", () => {
+  const base = { PATH: "/bin", LANG: "C", LC_ALL: "C", TERM: "xterm", HOME: "/real", XDG_CONFIG_HOME: "/real/.config", AI_ENGINEER_RCON_PASSWORD: "x", ANTHROPIC_API_KEY: "y", OPENAI_API_KEY: "z", OPENCODE: "1", GITHUB_TOKEN: "t", SSH_AUTH_SOCK: "/s", DBUS_SESSION_BUS_ADDRESS: "unix:x", XDG_RUNTIME_DIR: "/run/u", HTTPS_PROXY: "http://p", [TOKEN_ENV]: "old" };
+  const env = childEnv(base, "/tmp/run", false, { [TOKEN_ENV]: "new", CODEX_HOME: "/tmp/run/home/codex" });
+  expect(Object.keys(env).sort()).toEqual(
+    ["APPDATA", "CODEX_HOME", "FACTORIO_MCP_TOKEN", "HOME", "HTTPS_PROXY", "LANG", "LC_ALL", "LOCALAPPDATA", "PATH", "TEMP", "TERM", "TMP", "TMPDIR", "USERPROFILE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"].sort(),
+  );
+  expect(env.HOME).toBe("/tmp/run/home");
+  expect(env.XDG_CONFIG_HOME).toBe("/tmp/run/home/.config");
+  expect(env[TOKEN_ENV]).toBe("new");
+  // The desktop session's keyring only when the login needs it.
+  expect(childEnv(base, "/tmp/run", true, {}).DBUS_SESSION_BUS_ADDRESS).toBe("unix:x");
+});
+
+test("only the CLI's login is linked into its private home, and a refreshed token goes back to the real file", async () => {
+  const real = scratch();
+  writeFileSync(join(real, "auth.json"), "LOGIN-1");
+  const dirs: string[] = [];
+  const live = new CliDriver("codex", { command: FAKE, mcp: () => mcp });
+  void live;
+  const run = privateDir();
+  mkdirSync(join(run.path, "home/codex"), { recursive: true });
+  symlinkSync(join(real, "auth.json"), join(run.path, "home/codex/auth.json"));
+  // A write through the link lands in the real file; removing the run removes the link, not the file.
+  writeFileSync(join(run.path, "home/codex/auth.json"), "LOGIN-2");
+  expect(readFileSync(join(real, "auth.json"), "utf8")).toBe("LOGIN-2");
+  expect(lstatSync(join(run.path, "home/codex/auth.json")).isSymbolicLink()).toBe(true);
+  run.remove();
+  expect(existsSync(run.path)).toBe(false);
+  expect(readFileSync(join(real, "auth.json"), "utf8")).toBe("LOGIN-2");
+  void dirs;
+  rmSync(real, { recursive: true });
+});
+
+test("a run's home is private: the CLI's HOME and XDG variables point into it, with nothing but the login linked", async () => {
+  const dir = scratch();
+  const report = join(dir, "r.json");
+  let seen: any;
+  await driver({ FAKE_REPORT: report }).run(
+    base({
+      call: async () => {
+        seen = JSON.parse(readFileSync(report, "utf8"));
+        const root = seen.cwd.replace(/\/work$/, "");
+        seen.home = readdirSync(join(root, "home")).sort();
+        return { text: "{}" };
+      },
+    }),
+  );
+  expect(seen.env).toEqual(expect.arrayContaining(["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "FACTORIO_MCP_TOKEN"]));
+  expect(seen.home).toEqual([".cache", ".config", ".local", ".tmp"].concat(seen.home.includes(".claude") ? [".claude"] : []).sort());
+  // The owner's other variables never reached it (the test process has these).
+  expect(seen.env).not.toContain("SSH_AUTH_SOCK");
+  expect(seen.env.filter((k: string) => /KEY|TOKEN|SECRET|PASSWORD/.test(k))).toEqual(["FACTORIO_MCP_TOKEN"]);
+  rmSync(dir, { recursive: true });
+});
+
+test("redact: tokens, bearer values and the owner's home are removed and the text is bounded", () => {
+  const home = require("node:os").homedir();
+  const out = redact(`failed at ${home}/.codex/auth.json Bearer abcdef123456 key ${"a1b2c3d4".repeat(8)} sk-ant-abcdefghijk ${"x".repeat(900)}`);
+  expect(out).not.toContain(home);
+  expect(out).toContain("~/.codex/auth.json");
+  expect(out).not.toMatch(/abcdef123456|a1b2c3d4a1b2|sk-ant/);
+  expect(out.length).toBeLessThanOrEqual(400);
+});
+
+test("stale run directories of dead apps are removed (links not followed); live apps' and unmarked ones stay", () => {
+  const root = mkdtempSync(join(tmpdir(), "aie-stale-"));
+  const target = join(root, "login.json");
+  writeFileSync(target, "LOGIN");
+  const make = (name: string, marker?: string) => {
+    const dir = join(root, `ai-engineer-cli-${name}`);
+    mkdirSync(join(dir, "home"), { recursive: true });
+    symlinkSync(target, join(dir, "home/auth.json"));
+    if (marker !== undefined) writeFileSync(join(dir, ".owner"), marker);
+    return dir;
+  };
+  const dead = make("dead", "999999999");
+  const mine = make("mine", String(process.pid));
+  const other = make("none");
+  const live = spawn("sleep", ["30"], { stdio: "ignore" });
+  const alive = make("alive", String(live.pid));
+  expect(removeStale(root)).toBe(1);
+  expect(existsSync(dead)).toBe(false);
+  expect([mine, other, alive].map(existsSync)).toEqual([true, true, true]);
+  expect(readFileSync(target, "utf8")).toBe("LOGIN");
+  live.kill();
+  rmSync(root, { recursive: true });
 });
 
 // --- reading each CLI's output ----------------------------------------------------------------------------------
@@ -213,7 +306,7 @@ test("stream parsing: OpenCode", () => {
 // --- the driver, against a fake CLI -----------------------------------------------------------------------------
 
 function driver(env: Record<string, string> = {}, options = {}) {
-  return new CliDriver("claude-code", { command: FAKE, mcp: () => mcp, env: { ...process.env, ...env }, ...options });
+  return new CliDriver("claude-code", { command: FAKE, mcp: () => mcp, extraEnv: env, ...options });
 }
 const base = (over: object = {}) => ({
   system: "SYS",
@@ -285,7 +378,7 @@ test("a run: the private directory is 0700 and holds only the CLI's own per-run 
     }),
   );
   expect(mode).toBe(0o700);
-  expect(entries).toEqual(["mcp.json", "work"]);
+  expect(entries).toEqual([".owner", "home", "mcp.json", "work"]);
   rmSync(dir, { recursive: true });
 });
 
@@ -296,7 +389,7 @@ test("Stop kills the CLI and the helper it started, and a revoked lease serves n
   const abort = new AbortController();
   const run = driver({ FAKE_MODE: "hang", FAKE_PIDS: pids }).run(base({ signal: abort.signal }));
   expect(await until(() => readFileSync(pids, "utf8").trim().split("\n").length === 1 && readFileSync(pids, "utf8").includes(" "))).toBe(true);
-  const [cli, helper] = readFileSync(pids, "utf8").trim().split(" ").map(Number) as [number, number];
+  const [cli, helper] = readFileSync(pids, "utf8").trim().split(" ").slice(0, 2).map(Number) as [number, number];
   expect(alive(cli) && alive(helper)).toBe(true);
   abort.abort();
   const outcome = await run;
@@ -313,7 +406,7 @@ test("the app exiting kills the CLI's whole group (killAll, as the exit hooks do
   writeFileSync(pids, "");
   const run = driver({ FAKE_MODE: "hang", FAKE_PIDS: pids }).run(base()).catch((e) => e);
   expect(await until(() => readFileSync(pids, "utf8").includes(" "))).toBe(true);
-  const [cli, helper] = readFileSync(pids, "utf8").trim().split(" ").map(Number) as [number, number];
+  const [cli, helper] = readFileSync(pids, "utf8").trim().split(" ").slice(0, 2).map(Number) as [number, number];
   killAll();
   expect(await until(() => !alive(cli) && !alive(helper))).toBe(true);
   expect(await run).toBeInstanceOf(CliError);
@@ -331,15 +424,19 @@ test("the app being killed outright (no handler can run) still ends the CLI: the
     `import { McpServer } from ${JSON.stringify(join(import.meta.dir, "../src/cli/mcp"))};
 import { CliDriver } from ${JSON.stringify(join(import.meta.dir, "../src/cli/driver"))};
 const mcp = McpServer.start();
-new CliDriver("claude-code", { command: ${JSON.stringify(FAKE)}, mcp: () => mcp, env: { ...process.env, FAKE_MODE: "hang", FAKE_PIDS: ${JSON.stringify(pids)} } })
+new CliDriver("claude-code", { command: ${JSON.stringify(FAKE)}, mcp: () => mcp, extraEnv: { FAKE_MODE: "hang", FAKE_PIDS: ${JSON.stringify(pids)} } })
   .run({ system: "s", prompt: "p", signal: new AbortController().signal, tools: [], call: async () => ({ text: "" }), say: () => {} }).catch(() => {});
 await Bun.sleep(300000);`,
   );
   const app = spawn("bun", [script], { stdio: "ignore" });
   expect(await until(() => readFileSync(pids, "utf8").includes(" "))).toBe(true);
-  const [cli, helper] = readFileSync(pids, "utf8").trim().split(" ").map(Number) as [number, number];
+  const [cli, helper] = readFileSync(pids, "utf8").trim().split(" ").slice(0, 2).map(Number) as [number, number];
+  const runDir = readFileSync(pids, "utf8").trim().split(" ")[2]!.replace(/\/work$/, "");
+  expect(existsSync(runDir)).toBe(true);
   app.kill("SIGKILL");
   expect(await until(() => !alive(cli) && !alive(helper), 10000)).toBe(true);
+  // The watchdog also removes the run's directory.
+  expect(await until(() => !existsSync(runDir), 10000)).toBe(true);
   rmSync(dir, { recursive: true });
   for (const n of leftovers()) rmSync(join(tmpdir(), n), { recursive: true, force: true });
 });
@@ -353,6 +450,14 @@ test("a CLI that uses a tool of its own is stopped and the run fails", async () 
   expect(running()).toBe(0);
   rmSync(dir, { recursive: true });
   void pids;
+});
+
+test("a CLI whose own account of its tools has anything but the game's is an alarm: stopped, the run fails", async () => {
+  const error = await driver({ FAKE_MODE: "strange-tools" }).run(base()).catch((e) => e);
+  expect(error).toBeInstanceOf(CliError);
+  expect(error.message).toContain("offers tools of its own");
+  expect(error.message).toContain("Bash");
+  expect(running()).toBe(0);
 });
 
 test("a CLI that fails says why, with a pointer to its login when that's the problem", async () => {
@@ -430,7 +535,7 @@ test("the agent: a CLI turn's tool call goes through the game hook, the session 
 test("the agent: a CLI starting its first session after a switch is told the earlier conversation as a summary", async () => {
   const { dir, cli, cleanup } = agentSetup();
   const report = join(dir, "r.json");
-  const live = new CliDriver("claude-code", { command: FAKE, mcp: () => mcp, env: { ...process.env, FAKE_REPORT: report } });
+  const live = new CliDriver("claude-code", { command: FAKE, mcp: () => mcp, extraEnv: { FAKE_REPORT: report } });
   const agent = new Agent({} as never, { provider: "local", model: "opus", effort: "medium", local: { url: "http://x", model: "m", context: 32768, think: false } }, dir, "s", CATALOG);
   // (Earlier turns written by another backend: a request and a reply.)
   const history = (agent as any).messages as unknown[];
@@ -451,7 +556,7 @@ test("the agent: tools are checked like a model's calls (bad input refused, one 
   const { dir, cli, cleanup } = agentSetup({ FAKE_MODE: "two-jobs", FAKE_REPORT: "" });
   const game = new FakeGame();
   const report = join(dir, "r.json");
-  const live = new CliDriver("claude-code", { command: FAKE, mcp: () => mcp, env: { ...process.env, FAKE_MODE: "two-jobs", FAKE_REPORT: report } });
+  const live = new CliDriver("claude-code", { command: FAKE, mcp: () => mcp, extraEnv: { FAKE_MODE: "two-jobs", FAKE_REPORT: report } });
   const agent = new Agent({} as never, { provider: "cli", model: "opus", effort: "medium" }, dir, "s", CATALOG, undefined, live);
   await agent.run("[Your owner says] go", hooks(game), new AbortController().signal);
   // Only the first walk_to reached the game; the second was refused.
@@ -472,7 +577,7 @@ test("the agent: tools are checked like a model's calls (bad input refused, one 
 test("the agent: messages that arrive during a CLI turn ride along with the next tool result", async () => {
   const { dir, cleanup } = agentSetup();
   const report = join(dir, "r.json");
-  const live = new CliDriver("claude-code", { command: FAKE, mcp: () => mcp, env: { ...process.env, FAKE_REPORT: report } });
+  const live = new CliDriver("claude-code", { command: FAKE, mcp: () => mcp, extraEnv: { FAKE_REPORT: report } });
   const agent = new Agent({} as never, { provider: "cli", model: "opus", effort: "medium" }, dir, "s", CATALOG, undefined, live);
   let taken = false;
   await agent.run("[Your owner says] go", hooks(new FakeGame(), [], { takeMessages: () => (taken ? [] : ((taken = true), ["[Your owner says] and stop at the lake"])) }), new AbortController().signal);

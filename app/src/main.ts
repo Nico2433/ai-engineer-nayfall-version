@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Agent, roomWarning, type WorldFacts } from "./agent";
 import { CLI_LABELS } from "./cli/backends";
+import { removeStale } from "./cli/proc";
 import { cliActive, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
@@ -71,6 +72,10 @@ if (process.stdin.isTTY) log(`Type "model" here to list the models you can switc
 // The active profile's client (profiles.ts createBackend): Claude, a local server's Messages API, or an
 // OpenAI-compatible server through the Chat Completions translation.
 const profiles = new Profiles(config, { warn: log });
+// Private run folders an earlier run of the app left (it was killed) are removed.
+try {
+  removeStale();
+} catch {}
 let backend: Backend;
 try {
   backend = await profiles.current();
@@ -78,6 +83,7 @@ try {
   log(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
+if (backend.notice) log(`warning: ${backend.notice}`);
 
 /** Gets a local model loaded and its prompt and tools cached once paired (or switched to), not on the owner's first message. */
 function warm(agent: Agent) {

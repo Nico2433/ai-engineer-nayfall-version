@@ -2,17 +2,36 @@
 // over the app's own local MCP server for the length of the run, the CLI is started headless in an empty private
 // directory with per-run flags that leave it only those tools (backends.ts), and its streamed output becomes the
 // engineer's words. Stopping the turn, a timeout, the app exiting or crashing all kill the CLI's whole process group.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { CLI_COMMANDS, CLI_LABELS, TOKEN_ENV, cleanEnv, launch, parser, type CliEvent, type CliKind } from "./backends";
+import { CLI_COMMANDS, CLI_LABELS, HOME_DIRS, SERVER, TOKEN_ENV, childEnv, gameTool, launch, parser, type CliEvent, type CliKind } from "./backends";
 import { McpServer, type Lease } from "./mcp";
 import { killAll, privateDir, spawnGroup } from "./proc";
 
 /** A turn gives up after this long (a stuck CLI never holds the engineer for good). */
 export const TURN_MS = 10 * 60 * 1000;
 
-/** What went wrong with a CLI run, said so the owner can act on it. */
+/**
+ * What went wrong with a CLI run. Its message is for the app's log only (redacted and bounded: `redact`); the game's chat
+ * gets `CHAT_FAILURE`, never what the CLI printed.
+ */
 export class CliError extends Error {}
+
+/** What the engineer says in the game when its CLI failed. */
+export const CHAT_FAILURE = "The engineer's CLI backend failed (see the app log).";
+
+/** Text safe for the log: no long token-like strings or bearer values, the owner's home as ~, bounded. */
+export function redact(text: string, max = 400): string {
+  return text
+    .replaceAll(homedir(), "~")
+    .replace(/Bearer\s+\S+/gi, "Bearer …")
+    .replace(/\b(sk|ghp|gho|xox[a-z])[-_][\w-]{8,}/g, "…")
+    .replace(/[A-Za-z0-9+/_=-]{32,}/g, "…")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
 
 export type CliRun = {
   system: string;
@@ -39,7 +58,14 @@ export type CliOptions = {
   command?: string;
   /** The MCP server to serve from (default: the app's shared one, started on first use). */
   mcp?: () => McpServer;
+  /** The environment the CLI's own is taken from (default: the app's); only an allowlist of it is passed on. */
   env?: Record<string, string | undefined>;
+  /** Added to the CLI's environment as it is (tests). */
+  extraEnv?: Record<string, string>;
+  /** Every line the CLI prints, and no stop on a tool of its own (the tests that probe the lock-down). */
+  inspect?: (line: string) => void;
+  /** The tools and servers a CLI says it has (Claude Code's init line). */
+  onInventory?: (names: string[], servers: string[]) => void;
   turnMs?: number;
 };
 
@@ -51,6 +77,36 @@ export function sharedMcp(): McpServer {
     process.on("exit", () => shared?.stop());
   }
   return shared;
+}
+
+let catalogCache: string | undefined;
+/**
+ * Codex's model catalog with the tools that come with a model (its file-patch tool, experimental tools, search) removed:
+ * they aren't switches in its config, so the run is given this copy instead (`model_catalog_json`). Read once from
+ * `codex debug models` (run in the run's own private home) and kept for the app's lifetime.
+ */
+export async function codexCatalog(env: Record<string, string>, cwd: string): Promise<string> {
+  if (catalogCache) return catalogCache;
+  const run = spawnGroup("codex", ["debug", "models"], { cwd, env });
+  let out = "";
+  run.child.stdout!.setEncoding("utf8").on("data", (c: string) => (out += c));
+  run.child.stderr!.resume();
+  const timer = setTimeout(() => run.stop(0), 30_000);
+  const code = await run.exited;
+  clearTimeout(timer);
+  let catalog: { models?: Array<Record<string, unknown>> };
+  try {
+    catalog = JSON.parse(out.slice(out.indexOf("{")));
+  } catch {
+    throw new CliError(`Codex's model list couldn't be read (exit code ${code}).`);
+  }
+  if (!Array.isArray(catalog.models) || !catalog.models.length) throw new CliError("Codex's model list was empty.");
+  for (const model of catalog.models) {
+    model.apply_patch_tool_type = null;
+    model.experimental_supported_tools = [];
+    model.supports_search_tool = false;
+  }
+  return (catalogCache = JSON.stringify(catalog));
 }
 
 /** Whether `text` reads like a login problem, for a pointer to the CLI's own login. */
@@ -85,10 +141,12 @@ export class CliDriver {
 
   private async once(run: CliRun, session: string | undefined): Promise<CliOutcome> {
     if (run.signal.aborted) return { session, texts: [], calls: 0 };
-    const mcp = (this.options.mcp ?? sharedMcp)();
-    const lease = mcp.lease({ tools: run.tools, call: run.call });
-    const dir = privateDir();
+    let lease: ReturnType<McpServer["lease"]> | undefined;
+    let dir: ReturnType<typeof privateDir> | undefined;
     try {
+      const mcp = (this.options.mcp ?? sharedMcp)();
+      lease = mcp.lease({ tools: run.tools, call: run.call });
+      dir = privateDir();
       const plan = launch({
         kind: this.kind,
         model: this.options.model,
@@ -99,18 +157,23 @@ export class CliDriver {
         dir: dir.path,
         url: mcp.url,
       });
-      mkdirSync(join(dir.path, "work"));
+      for (const sub of HOME_DIRS) mkdirSync(join(dir.path, sub), { recursive: true });
       for (const [name, content] of Object.entries(plan.files)) {
         mkdirSync(dirname(join(dir.path, name)), { recursive: true });
         writeFileSync(join(dir.path, name), content, { mode: 0o600 });
       }
-      const env = { ...cleanEnv(this.options.env ?? process.env), ...plan.env, [TOKEN_ENV]: lease.token };
+      for (const [name, target] of Object.entries(plan.links)) {
+        mkdirSync(dirname(join(dir.path, name)), { recursive: true });
+        symlinkSync(target, join(dir.path, name));
+      }
+      const env = childEnv(this.options.env ?? process["env"], dir.path, plan.keyring, { ...plan.env, ...this.options.extraEnv, [TOKEN_ENV]: lease.token });
+      if (plan.catalog) writeFileSync(join(dir.path, "models.json"), await codexCatalog(env, join(dir.path, "work")), { mode: 0o600 });
       const started = performance.now();
-      const group = spawnGroup(this.options.command ?? CLI_COMMANDS[this.kind], plan.args, { cwd: join(dir.path, "work"), env, stdin: plan.stdin });
+      const group = spawnGroup(this.options.command ?? CLI_COMMANDS[this.kind], plan.args, { cwd: join(dir.path, "work"), env, stdin: plan.stdin, directory: dir.path });
       return await this.watch(run, group, started, session);
     } finally {
-      lease.revoke();
-      dir.remove();
+      lease?.revoke();
+      dir?.remove();
     }
   }
 
@@ -146,9 +209,19 @@ export class CliDriver {
           texts.push(held);
           held = null;
         }
+      } else if (event.type === "inventory") {
+        // The CLI's own account of its tools: a tool or server that isn't the game's is an alarm.
+        this.options.onInventory?.(event.names, event.servers);
+        const strange = [...event.names.filter((n) => gameTool(this.kind, n) === null), ...event.servers.filter((n) => n !== SERVER)];
+        if (strange.length && !this.options.inspect) {
+          violation ??= `${this.label} offers tools of its own (${strange.slice(0, 5).join(", ")})`;
+          group.stop(0);
+        }
       } else if (event.type === "violation") {
-        violation ??= event.what;
-        group.stop(0);
+        if (!this.options.inspect) {
+          violation ??= event.what;
+          group.stop(0);
+        }
       } else if (event.type === "done") finished ??= { error: event.error };
       if (event.type === "text" || event.type === "tool") {
         if (!any) run.started?.((performance.now() - started) / 1000);
@@ -162,7 +235,10 @@ export class CliDriver {
       while ((at = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, at).trim();
         buffer = buffer.slice(at + 1);
-        if (line) for (const event of read(line)) handle(event);
+        if (line) {
+          this.options.inspect?.(line);
+          for (const event of read(line)) handle(event);
+        }
       }
     };
     group.child.stdout!.setEncoding("utf8").on("data", feed);
@@ -195,15 +271,15 @@ export class CliDriver {
     const outcome = { session: sessionId, texts, calls };
     if (stopped) return outcome;
     const fail = (message: string, fresh = false): never => {
-      throw Object.assign(new CliError(message), { fresh, session: any ? sessionId : undefined });
+      throw Object.assign(new CliError(redact(message, 500)), { fresh, session: any ? sessionId : undefined });
     };
     if (missing) fail(`${this.label} isn't installed, or ${CLI_COMMANDS[this.kind]} isn't on the PATH.`);
-    if (violation) fail(`${violation}: stopped. Only the game's tools are allowed.`);
+    if (violation) fail(`${violation}: stopped. Only the game's tools are allowed. (Treat this as an alarm: the CLI's lock-down didn't hold.)`);
     if (timedOut) fail(`${this.label} took longer than ${Math.round((this.options.turnMs ?? TURN_MS) / 60000)} minutes and was stopped.`);
     const failure = finished?.error ?? (finished === null && code !== 0 ? stderr.trim().split("\n").slice(-3).join(" ").slice(0, 400) || `exit code ${code}` : undefined);
     if (failure !== undefined) {
       const hint = LOGIN.test(failure) ? ` Log in with \`${LOGIN_HINT[this.kind]}\` first.` : "";
-      fail(`${this.label} failed: ${failure.slice(0, 400)}${hint}`, !any);
+      fail(`${this.label} failed: ${redact(failure)}${hint}`, !any);
     }
     return outcome;
   }

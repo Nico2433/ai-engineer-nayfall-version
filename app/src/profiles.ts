@@ -25,7 +25,7 @@ import {
   type ModelKey,
   type StoredProfile,
 } from "./config";
-import { CLI_LABELS, CLI_COMMANDS } from "./cli/backends";
+import { CLI_LABELS, CLI_COMMANDS, managedSettings } from "./cli/backends";
 import { CliDriver } from "./cli/driver";
 import { ENV_VARS } from "./credentials";
 import { openAIMessages } from "./openai";
@@ -207,6 +207,8 @@ export type Backend = {
   settings: AgentSettings;
   /** A coding CLI's driver: turns run through it, not through `api`. */
   cli?: CliDriver;
+  /** Something the owner should be told when this backend is activated (a coding CLI's machine-wide settings). */
+  notice?: string;
 };
 
 /** For a coding CLI there's no Messages API: the agent never calls it. */
@@ -225,12 +227,18 @@ export function createBackend(p: Profile, key: string | undefined, base: Pick<Co
     if (!Bun.which(CLI_COMMANDS[p.backend], { PATH: process["env"].PATH })) throw new Error(`${CLI_LABELS[p.backend]} isn't installed, or ${CLI_COMMANDS[p.backend]} isn't on the PATH.`);
     if (p.backend === "opencode" && !p.model)
       throw new Error(`OpenCode needs a model, as provider/model (opencode models lists them): add "model" to its profile in config.json.`);
+    const managed = managedSettings(p.backend);
     return {
       ...shared,
       family: "plain",
       api: noApi,
       settings: { provider: "cli", model: base.model, effort: base.effort, humor: base.humor },
       cli: new CliDriver(p.backend, { model: p.model }),
+      ...(managed.length
+        ? {
+            notice: `${CLI_LABELS[p.backend]} reads machine-wide settings the app can't turn off (${managed.join(", ")}). They are your administrator's policy and may add tools, hooks or instructions to the engineer.`,
+          }
+        : {}),
     };
   }
   if (p.backend === "anthropic") {
