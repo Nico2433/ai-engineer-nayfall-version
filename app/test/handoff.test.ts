@@ -14,7 +14,7 @@ const OPENAI = { ...CLAUDE, provider: "openai" as const, openai: { url: "http://
 const FP = promptFingerprint(undefined, CATALOG, "");
 const hooks: AgentHooks = { say: () => {}, tool: async () => ({ ok: true, result: { ok: true } }), takeMessages: () => [] };
 /** A turn whose whole input is one player's message, passed as the runner does (trusted for the summary). */
-const run = (agent: Agent, input: string) => agent.run(input, hooks, new AbortController().signal, [input]);
+const run = (agent: Agent, input: string) => agent.run(input, hooks, new AbortController().signal, { spoken: [input] });
 
 /** A Claude conversation: an owner request, signed thinking, a tool pair, a guest's request, a finished job. */
 const claudeHistory = () => [
@@ -71,8 +71,10 @@ test("Claude to local to Claude: each switch hands over a bounded summary, never
     await run(t.agent, "[Your owner says] is the lab done?");
     const first = local.requests[0]!.messages[0].content[0].text as string;
     expect(first.startsWith("[Prior conversation]")).toBe(true);
-    for (const kept of ["Your owner: make 10 gears", "Player Bob: come here please", "job_done: walk_to", "goal_done: g1 (iron-gear-wheel)", "Your owner: now build a lab", "Making gears."])
+    for (const kept of ["Your owner: make 10 gears", "Player Bob: come here please", "Your owner: now build a lab", "Making gears."])
       expect(first).toContain(kept);
+    // An old file's finished work is only text in its inputs: left out (the runner records it from now on).
+    expect(first).not.toContain("job_done");
     for (const gone of ["PRIVATE REASONING", "PAYLOAD", "secret_payload", "toolu_1", "craft"]) expect(JSON.stringify(local.requests[0]!.messages)).not.toContain(gone);
     // The lab was asked after the last finished job: listed as possibly still open.
     expect(first.slice(first.indexOf("may still be open"))).toContain("now build a lab");

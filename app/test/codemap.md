@@ -49,6 +49,7 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 - Review regressions: reconnect draining (no late reply, a taken clear kept, a turn busy until its status write ends), a handoff write or profile save failing with everything rolled back, a newer request or a Stop during a switch handled before any work.
 - Untagged histories checked block by block, exact tool pairing (orphans, duplicates, foreign ids), requests only from trusted boundaries, bounded finished jobs, warm-up only for local servers.
 - A plaintext key not moved yet never dropped by switching or setup, profile validation and field allowlist, model aliases without hosts.
+- `runner-state.test.ts`: no state saved before the first poll, a switch tick's message surviving a disconnect, finished jobs only from event data, one conversation write per switch. Profiles: warnings instead of silent drops, bindings checked against their address, names within 64 characters.
 
 ### `switch.test.ts`
 

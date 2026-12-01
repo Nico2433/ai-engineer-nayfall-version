@@ -282,9 +282,10 @@ function sanitized(config: Config, plain: Partial<Record<Slot, string>> = {}): u
   if (!plain.rcon && out.rcon) delete (out.rcon as Partial<Config["rcon"]>).password;
   // Only the known fields of each profile (never a key or anything else put there in memory).
   if (out.profiles) {
-    const profiles = out.profiles.flatMap((p) => cleanProfile(p) ?? []);
-    if (profiles.length) out.profiles = profiles;
-    else delete out.profiles;
+    const problems = profileProblems(out.profiles);
+    if (problems.length) throw new Error(problems.join("; "));
+    out.profiles = out.profiles.map((p) => cleanProfile(p)!);
+    if (!out.profiles.length) delete out.profiles;
   }
   return out;
 }
@@ -417,6 +418,8 @@ async function migrate(creds: Credentials, config: Config, options: ConfigOption
     for (const name of written) await creds.remove(name);
     warn(`${why} config.json was left as it was (its credentials still in it); this is tried again at the next start.`);
   };
+  const problems = profileProblems(config.profiles);
+  if (problems.length) return keep(`config.json has ${problems.join("; ")}.`);
   const unmapped = legacy.filter((slot) => !endpointOf(config, slot));
   if (unmapped.length) return keep(`The address the ${unmapped.map((s) => LABELS[s]).join(" and ")} is for can't be read.`);
   const bindings = { ...config.credentials };
@@ -491,7 +494,7 @@ export async function loadConfig(options: ConfigOptions = {}): Promise<Config | 
     if (found.missing) missing[slot] = found.missing;
   }
   for (const slot of SLOTS) setSecret(config, slot, values[slot]);
-  normalize(config);
+  normalize(config, warn);
 
   if (options.lenient) {
     for (const slot of SLOTS) if (missing[slot]) warn(`Couldn't get the ${LABELS[slot]} (${missing[slot]}).`);
@@ -509,51 +512,90 @@ export async function loadConfig(options: ConfigOptions = {}): Promise<Config | 
   return config;
 }
 
-function cleanBinding(value: unknown): Binding | undefined {
-  if (!value || typeof value !== "object") return undefined;
+/** Longest profile name (profiles.ts generates names within it). */
+export const PROFILE_NAME_MAX = 64;
+const PROFILE_NAME = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** A profile's key binding with only its fields, or why it can't be used: it must be well formed and for `url` itself. */
+function checkBinding(value: unknown, url: string): { binding: Binding } | { problem: string } {
+  if (!value || typeof value !== "object") return { problem: "its key binding isn't valid" };
   const b = value as Record<string, unknown>;
-  if (typeof b.endpoint !== "string" || !b.endpoint || (b.source !== "saved" && b.source !== "env" && b.source !== "none")) return undefined;
-  const out: Binding = { endpoint: b.endpoint, source: b.source };
-  if (typeof b.id === "string" && b.id) out.id = b.id;
-  if (b.envAllowed === true) out.envAllowed = true;
-  return out;
+  if (b.source !== "saved" && b.source !== "env" && b.source !== "none") return { problem: "its key binding isn't valid" };
+  if (typeof b.endpoint !== "string" || urlProblem(b.endpoint)) return { problem: "its key binding's address can't be used" };
+  if (b.endpoint.replace(/\/+$/, "") !== url) return { problem: "its key binding is for another address" };
+  if (b.id !== undefined && (typeof b.id !== "string" || !b.id)) return { problem: "its key binding isn't valid" };
+  if (b.envAllowed !== undefined && b.envAllowed !== true) return { problem: "its key binding isn't valid" };
+  const binding: Binding = { endpoint: url, source: b.source };
+  if (typeof b.id === "string") binding.id = b.id;
+  if (b.envAllowed === true) binding.envAllowed = true;
+  return { binding };
 }
 
 /**
- * A stored profile with only its known fields, or null when it can't be used: a name that isn't a plain lowercase id
- * (or is a Claude model's), another backend, an address urlProblem rejects (user info, a query, not http), no model.
- * Used when loading and when writing config.json, so nothing else is kept or sent.
+ * A stored profile with only its known fields, or why it can't be used: a name that isn't a plain lowercase id of at
+ * most 64 characters (or is a Claude model's), another backend, an address urlProblem rejects (user info, a query,
+ * not http), no model, or a declared key binding that isn't valid or isn't for its address (never read as keyless).
  */
-export function cleanProfile(value: unknown): StoredProfile | null {
-  if (!value || typeof value !== "object") return null;
+export function checkProfile(value: unknown): { profile: StoredProfile } | { problem: string } {
+  if (!value || typeof value !== "object") return { problem: "it isn't a profile" };
   const p = value as Record<string, unknown>;
-  if (typeof p.name !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(p.name) || p.name.startsWith("claude-")) return null;
-  if (p.backend !== "local" && p.backend !== "openai") return null;
-  if (typeof p.url !== "string" || urlProblem(p.url)) return null;
-  if (typeof p.model !== "string" || !p.model.trim() || p.model.length > 200) return null;
+  if (typeof p.name !== "string" || p.name.length > PROFILE_NAME_MAX || !PROFILE_NAME.test(p.name) || p.name.startsWith("claude-"))
+    return { problem: `its name isn't a lowercase name of at most ${PROFILE_NAME_MAX} letters, digits, ".", "_" or "-" (and not claude-…)` };
+  if (p.backend !== "local" && p.backend !== "openai") return { problem: 'its backend isn\'t "local" or "openai"' };
+  if (typeof p.url !== "string" || urlProblem(p.url)) return { problem: "its address can't be used" };
+  if (typeof p.model !== "string" || !p.model.trim() || p.model.length > 200) return { problem: "it has no model name" };
   const defaults = p.backend === "local" ? LOCAL_DEFAULTS : OPENAI_DEFAULTS;
-  const out: StoredProfile = {
+  const url = p.url.replace(/\/+$/, "");
+  const profile: StoredProfile = {
     name: p.name,
     backend: p.backend,
-    url: p.url.replace(/\/+$/, ""),
+    url,
     model: p.model,
     context: Number.isInteger(p.context) && (p.context as number) > 0 ? (p.context as number) : defaults.context,
     think: typeof p.think === "boolean" ? p.think : defaults.think,
   };
-  if (typeof p.cheats === "boolean") out.cheats = p.cheats;
-  const credential = cleanBinding(p.credential);
-  if (credential) out.credential = credential;
-  return out;
+  if (typeof p.cheats === "boolean") profile.cheats = p.cheats;
+  if (p.credential !== undefined) {
+    const checked = checkBinding(p.credential, url);
+    if ("problem" in checked) return checked;
+    profile.credential = checked.binding;
+  }
+  return { profile };
 }
 
-function normalize(config: Config) {
+/** A stored profile with only its known fields, or null (checkProfile says why). */
+export function cleanProfile(value: unknown): StoredProfile | null {
+  const checked = checkProfile(value);
+  return "profile" in checked ? checked.profile : null;
+}
+
+/** What's wrong with a settings file's profiles, one line each (no addresses or values), duplicates included. */
+export function profileProblems(list: unknown): string[] {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return ['"profiles" isn\'t a list'];
+  const names = new Set<string>();
+  return list.flatMap((p, i) => {
+    const checked = checkProfile(p);
+    const raw = (p as { name?: unknown } | null)?.name;
+    const label = typeof raw === "string" && raw.length <= PROFILE_NAME_MAX && PROFILE_NAME.test(raw) ? `"${raw}"` : `number ${i + 1}`;
+    if ("problem" in checked) return [`model profile ${label}: ${checked.problem}`];
+    if (names.has(checked.profile.name)) return [`model profile ${label}: another one has the same name`];
+    names.add(checked.profile.name);
+    return [];
+  });
+}
+
+function normalize(config: Config, warn: (line: string) => void) {
   if (config.local) config.local = { ...LOCAL_DEFAULTS, ...config.local };
   if (config.openai) config.openai = { ...OPENAI_DEFAULTS, ...config.openai };
   if (!(config.model in MODELS)) config.model = DEFAULT_MODEL;
   config.effort ??= "medium";
   if (!(config.humor !== undefined && config.humor in HUMOR_LABELS)) config.humor = DEFAULT_HUMOR;
   config.apiKey ??= "";
-  // Hand-edited profiles: only well-formed ones (a usable address, known fields), first of each name.
+  // Hand-edited profiles: only well-formed ones (a usable address, known fields), first of each name. The rest are
+  // left out of this run with a warning; config.json keeps them (saveConfig refuses to drop them).
+  for (const problem of profileProblems(config.profiles))
+    warn(`${problem}. It's left out until config.json is fixed; settings can't be saved until then.`);
   const names = new Set<string>();
   const profiles = (Array.isArray(config.profiles) ? config.profiles : []).flatMap((p) => {
     const clean = cleanProfile(p);
@@ -619,6 +661,12 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
       await fail(`the current config.json can't be read (${error instanceof SyntaxError ? "it isn't valid JSON" : ((error as NodeJS.ErrnoException).code ?? "error")})`);
   }
   if (onDisk !== null && (typeof onDisk !== "object" || Array.isArray(onDisk))) await fail("the current config.json isn't a settings file");
+  // Never drop a profile silently: one config.json has that can't be used stays until it's fixed by hand, and the
+  // new settings' own must all be valid.
+  const kept = profileProblems(onDisk?.profiles);
+  if (kept.length) await fail(`config.json has ${kept.join("; ")}; fix or remove it by hand first, so it isn't lost`);
+  const own = profileProblems(config.profiles);
+  if (own.length) await fail(own.join("; "));
   // A key still only in config.json (its move to the credential store failed) is lost if its block moves to another
   // address: refused until it has been moved, so switching models or setup never drops it.
   for (const slot of ["local", "openai"] as const) {

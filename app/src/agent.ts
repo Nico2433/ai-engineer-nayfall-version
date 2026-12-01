@@ -439,8 +439,13 @@ type SavedConversation = {
   messages: MessageParam[];
   handoff?: HandoffEntry[];
   spoken?: Spoken[];
+  /** Finished jobs and goals as the runner read them from the game's events ("job_done: mine"), like `spoken`. */
+  done?: Spoken[];
   spokenFrom?: number;
 };
+
+/** What the runner knows a turn's input holds, from the game's own data: the players' messages and finished work. */
+export type TurnRecord = { spoken?: readonly string[]; done?: readonly string[] };
 
 export const formatOf = (config: Pick<Config, "provider">): HistoryFormat =>
   config.provider === "local" || config.provider === "openai" ? "plain" : "claude";
@@ -506,7 +511,18 @@ function supported(to: HistoryFormat, from: HistoryFormat | undefined, block: { 
  * it's handed over as a summary.
  */
 export function accepts(to: HistoryFormat, from: HistoryFormat | undefined, messages: readonly MessageParam[]): boolean {
-  return pairsExact(messages) && messages.every((m) => blocksOf(m).every((b) => supported(to, from, b as never)));
+  return (
+    pairsExact(messages) &&
+    messages.every((m) => blocksOf(m).every((b) => supported(to, from, b as never))) &&
+    // Claude wants a message's tool results before anything else in it.
+    (to !== "claude" || messages.every((m) => resultsLead(blocksOf(m))))
+  );
+}
+
+/** No tool result after another kind of block. */
+function resultsLead(blocks: ReadonlyArray<{ type: string }>): boolean {
+  const firstOther = blocks.findIndex((b) => b.type !== "tool_result");
+  return firstOther < 0 || blocks.slice(firstOther).every((b) => b.type !== "tool_result");
 }
 
 /** Longest line kept of any one request, reply or finished job. */
@@ -531,25 +547,26 @@ function requestEntry(labelled: string): HandoffEntry | null {
   return { kind: "request", text: clip(`${said[2] ? `Player ${said[2]}` : "Your owner"}: ${said[3]}`) };
 }
 
-/** Finished jobs and goals, only from a turn input's own [Game events] part, by name (bounded, no payloads). */
-function doneEntries(text: string): HandoffEntry[] {
-  const out: HandoffEntry[] = [];
-  for (const part of text.split("\n\n")) {
-    if (!part.startsWith("[Game events]\n")) continue;
-    for (const line of part.split("\n").slice(1)) {
-      const job = /^job_done: ([\w-]{1,40})(?: ->|$)/.exec(line);
-      if (job) out.push({ kind: "done", text: `job_done: ${job[1]}` });
-      const goal = /^goal_done: ([\w-]{1,40}) \(([\w.-]{1,80})\):/.exec(line);
-      if (goal) out.push({ kind: "done", text: `goal_done: ${goal[1]} (${goal[2]})` });
-    }
+/** A finished job or goal as the runner records it from the game's event data: its name only, bounded. */
+export function completion(kind: string, data: Record<string, unknown>): string | undefined {
+  const name = (value: unknown, max: number) => (typeof value === "string" && new RegExp(`^[\\w.-]{1,${max}}$`).test(value) ? value : undefined);
+  if (kind === "job_done") {
+    const job = name(data.job, 40);
+    return job && `job_done: ${job}`;
   }
-  return out;
+  if (kind === "goal_done") {
+    const goal = name(data.goal, 40);
+    const item = name(data.item, 80);
+    return goal && `goal_done: ${goal}${item ? ` (${item})` : ""}`;
+  }
+  return undefined;
 }
 
 /**
- * Requests in a history saved before `spoken` was kept, read only at the boundaries the app itself writes: a mid-turn
- * "[New message…] " block, and a turn input's message parts (the last ones, after its other parts, the last of them
- * marked as the current request; or the whole input when it's only messages).
+ * Requests in a history saved before `spoken` was kept, read only where the app's own boundaries make the speaker
+ * certain: a mid-turn "[New message…] " block (one message), or a turn input whose message part holds exactly one
+ * labelled message. Anything ambiguous (two labels, which a multi-line message could also contain) is left out rather
+ * than attributed. Finished work isn't read from old inputs at all (only `done` records count).
  */
 function legacyRequests(text: string): HandoffEntry[] {
   const mid = /^\[New message(?:: the current request)?\] (\[[\s\S]*)$/.exec(text);
@@ -562,26 +579,30 @@ function legacyRequests(text: string): HandoffEntry[] {
     while (start > 0 && SPEAKER.test(parts[start - 1]!)) start--;
   } else if (SPEAKER.test(parts[0]!)) start = 0;
   else return [];
-  // A message's own blank lines: a part not starting with a label belongs to the one before.
-  const messages: string[] = [];
-  for (const part of parts.slice(start)) {
-    const p = part.startsWith(CURRENT) ? part.slice(CURRENT.length) : part;
-    if (SPEAKER.test(p) || !messages.length) messages.push(p);
-    else messages[messages.length - 1] += `\n\n${p}`;
-  }
-  return messages.map(requestEntry).filter((e): e is HandoffEntry => e !== null);
+  const region = parts.slice(start).map((p) => (p.startsWith(CURRENT) ? p.slice(CURRENT.length) : p));
+  if (region.filter((p) => SPEAKER.test(p)).length !== 1) return [];
+  return [requestEntry(region.join("\n\n"))].filter((e): e is HandoffEntry => e !== null);
 }
 
 /**
  * A history as handoff lines, oldest first: the players' requests with who made them (`spoken`, from `spokenFrom` on;
- * before it, or without `spoken`, the app's own message boundaries), the engineer's replies, and the jobs and goals that finished. Never
+ * before it, or without `spoken`, the app's own message boundaries where they're certain), the engineer's replies, and
+ * the jobs and goals that finished (`done`, recorded from the game's events). Never
  * reasoning, observations, tool calls or results (a call left unanswered is never mentioned), and no raw payloads: a
  * finished job is its name.
  */
-export function handoffEntries(messages: readonly MessageParam[], spoken?: readonly Spoken[], spokenFrom = spoken ? 0 : messages.length): HandoffEntry[] {
+export function handoffEntries(
+  messages: readonly MessageParam[],
+  spoken?: readonly Spoken[],
+  spokenFrom = spoken ? 0 : messages.length,
+  done: readonly Spoken[] = [],
+): HandoffEntry[] {
   const out: HandoffEntry[] = [];
   messages.forEach((message, i) => {
-    if (i >= spokenFrom) for (const s of spoken ?? []) if (s.at === i) out.push(...[requestEntry(s.text)].filter((e): e is HandoffEntry => e !== null));
+    if (i >= spokenFrom) {
+      for (const s of spoken ?? []) if (s.at === i) out.push(...[requestEntry(s.text)].filter((e): e is HandoffEntry => e !== null));
+      for (const d of done) if (d.at === i) out.push({ kind: "done", text: clip(d.text) });
+    }
     for (const block of blocksOf(message)) {
       if (block.type !== "text") continue;
       if (message.role === "assistant") {
@@ -590,7 +611,6 @@ export function handoffEntries(messages: readonly MessageParam[], spoken?: reado
       }
       if (block.text.startsWith("[App]") || block.text.startsWith("[Prior conversation]")) continue;
       if (i < spokenFrom) out.push(...legacyRequests(block.text));
-      out.push(...doneEntries(block.text));
     }
   });
   return out;
@@ -638,6 +658,7 @@ export type AgentSnapshot = {
   world: string;
   handoff: HandoffEntry[];
   spoken: Spoken[];
+  done: Spoken[];
   spokenFrom: number;
   messages: MessageParam[];
 };
@@ -650,6 +671,7 @@ export class Agent {
   private handoff: HandoffEntry[] = [];
   /** The players' messages, by the history message carrying them, from `spokenFrom` on (older files didn't keep them). */
   private spoken: Spoken[] = [];
+  private done: Spoken[] = [];
   private spokenFrom = 0;
   private readonly file: string;
   /** The owner asked to be handed items, and no give job has run for it yet. */
@@ -683,6 +705,7 @@ export class Agent {
         if (!Array.isArray(saved) && Array.isArray(saved.spoken)) {
           this.spoken = saved.spoken.filter((x) => Number.isInteger(x?.at) && typeof x.text === "string");
           this.spokenFrom = Number.isInteger(saved.spokenFrom) ? saved.spokenFrom! : 0;
+          if (Array.isArray(saved.done)) this.done = saved.done.filter((x) => Number.isInteger(x?.at) && typeof x.text === "string");
         } else this.spokenFrom = this.messages.length;
         if (fingerprint !== promptFingerprint(config.humor, catalog, this.world) && this.messages.length > 0) {
           this.forgetThinking();
@@ -694,7 +717,11 @@ export class Agent {
     }
     this.interrupted = this.repair();
     // Settings changed since it was saved (setup, a hand edit) to a backend that can't take this history.
-    if (this.messages.length && !accepts(formatOf(config), this.format, this.messages)) this.handOff(formatOf(config));
+    if (this.messages.length && !accepts(formatOf(config), this.format, this.messages)) {
+      const old = this.messages;
+      this.handOff(formatOf(config));
+      this.writeHandOff(old);
+    }
     else if (!this.messages.length) this.format = formatOf(config);
   }
 
@@ -767,6 +794,7 @@ export class Agent {
     this.messages = [];
     this.handoff = [];
     this.spoken = [];
+    this.done = [];
     this.spokenFrom = 0;
     this.handOver = false;
     this.format = formatOf(this.config);
@@ -783,8 +811,10 @@ export class Agent {
     this.repair();
     const before = this.snapshot();
     try {
+      // Everything is prepared in memory first; the conversation is written once, at the end.
       const to = formatOf(config);
       let outcome: "reused" | "summarized" = "reused";
+      const old = this.messages;
       if (this.messages.length && !accepts(to, this.format, this.messages)) {
         this.handOff(to);
         outcome = "summarized";
@@ -797,7 +827,8 @@ export class Agent {
         this.world = notes;
         if (this.messages.length) this.forgetThinking();
       }
-      this.save();
+      if (outcome === "summarized") this.writeHandOff(old);
+      else this.save();
       return outcome;
     } catch (error) {
       // The history couldn't be written: everything stays as it was, on the old backend.
@@ -815,6 +846,7 @@ export class Agent {
       world: this.world,
       handoff: [...this.handoff],
       spoken: [...this.spoken],
+      done: [...this.done],
       spokenFrom: this.spokenFrom,
       // forgetThinking replaces a message's content array, never edits one: a shallow copy of each keeps it.
       messages: this.messages.map((m) => ({ ...m })),
@@ -826,19 +858,23 @@ export class Agent {
    * when `write` (the history file had already been switched).
    */
   restore(state: AgentSnapshot, write = true) {
-    Object.assign(this, { ...state, handoff: [...state.handoff], spoken: [...state.spoken], messages: state.messages.map((m) => ({ ...m })) });
+    Object.assign(this, { ...state, handoff: [...state.handoff], spoken: [...state.spoken], done: [...state.done], messages: state.messages.map((m) => ({ ...m })) });
     if (write) this.save();
   }
 
-  /** Replaces the history with handoff lines for a backend that can't take it. */
+  /** Replaces the history with handoff lines for a backend that can't take it (in memory: writeHandOff saves it). */
   private handOff(to: HistoryFormat) {
-    this.handoff = [...this.handoff, ...handoffEntries(this.messages, this.spoken, this.spokenFrom)].slice(-HANDOFF_ENTRIES);
-    // The full history stays readable next to the conversation (the last one handed over).
-    writeFileSync(this.file.replace(/\.json$/, ".prev.json"), JSON.stringify(this.messages));
+    this.handoff = [...this.handoff, ...handoffEntries(this.messages, this.spoken, this.spokenFrom, this.done)].slice(-HANDOFF_ENTRIES);
     this.messages = [];
     this.spoken = [];
+    this.done = [];
     this.spokenFrom = 0;
     this.format = to;
+  }
+
+  /** Writes a handoff: the old history next to the conversation (the last one handed over), then the conversation, once. */
+  private writeHandOff(old: readonly MessageParam[]) {
+    writeFileSync(this.file.replace(/\.json$/, ".prev.json"), JSON.stringify(old));
     this.save();
   }
 
@@ -866,10 +902,14 @@ export class Agent {
     return [{ role: "user", content: [block] }, ...messages];
   }
 
-  /** Run one turn: the input, then as many tool rounds as Claude needs. `labelled`: the players' messages in `input`, as labelled. */
-  async run(input: string, hooks: AgentHooks, signal: AbortSignal, labelled: readonly string[] = []): Promise<void> {
+  /**
+   * Run one turn: the input, then as many tool rounds as Claude needs. `record`: what the runner knows the input holds
+   * from the game's own data (the players' messages as labelled, finished jobs and goals), kept for a later handoff.
+   */
+  async run(input: string, hooks: AgentHooks, signal: AbortSignal, record: TurnRecord = {}): Promise<void> {
     const turnStart = this.messages.length;
-    for (const text of labelled) this.spoken.push({ at: turnStart, text });
+    for (const text of record.spoken ?? []) this.spoken.push({ at: turnStart, text });
+    for (const text of record.done ?? []) this.done.push({ at: turnStart, text });
     this.append({ role: "user", content: [{ type: "text", text: input }] });
     let jsonRetries = 0;
     let nudged = false;
@@ -1176,6 +1216,7 @@ export class Agent {
       messages: this.messages,
       ...(this.handoff.length ? { handoff: this.handoff } : {}),
       spoken: this.spoken,
+      ...(this.done.length ? { done: this.done } : {}),
       ...(this.spokenFrom ? { spokenFrom: this.spokenFrom } : {}),
     };
     writeFileSync(this.file + ".tmp", JSON.stringify(saved));

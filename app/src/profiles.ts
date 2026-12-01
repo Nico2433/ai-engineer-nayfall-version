@@ -12,6 +12,7 @@ import {
   LOCAL_DEFAULTS,
   MODELS,
   OPENAI_DEFAULTS,
+  PROFILE_NAME_MAX,
   resolveCredential,
   saveConfig,
   secretOf,
@@ -78,9 +79,13 @@ function legacyBlock(config: Config, backend: "local" | "openai"): Omit<StoredPr
   return entry;
 }
 
+/** `base`, or `base-2`, `base-3`…, cut so that every candidate fits PROFILE_NAME_MAX (checkProfile would refuse it). */
 function uniqueName(base: string, taken: Set<string>): string {
-  let name = base;
-  for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+  let name = base.slice(0, PROFILE_NAME_MAX);
+  for (let i = 2; taken.has(name); i++) {
+    const suffix = `-${i}`;
+    name = `${base.slice(0, PROFILE_NAME_MAX - suffix.length)}${suffix}`;
+  }
   taken.add(name);
   return name;
 }

@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { byPriority, isGreeting, roomWarning, worldKey, type Agent, type WorldFacts } from "./agent";
+import { byPriority, completion, isGreeting, roomWarning, worldKey, type Agent, type WorldFacts } from "./agent";
 import type { Game, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
@@ -43,7 +43,15 @@ export type RunnerState = {
   name?: string;
   /** The world's status (world.lua) the AI was last told in a [World] line. */
   world?: string;
+  /**
+   * Work the cursor has moved past but no turn has taken into the conversation yet (a model switch's tick, a
+   * running turn), saved with the cursor so a restart or reconnect doesn't lose it, and the game tick it was saved at.
+   */
+  queued?: { messages: string[]; events: QueuedEvent[]; tick: number };
 };
+
+/** A game event waiting for a turn. `wake`: whether it starts one on its own; `done`: a finished job or goal, by name. */
+type QueuedEvent = { text: string; wake: boolean; routine: boolean; done?: string };
 
 /** Hours of play between the AI being told how long its owner has been playing (so it can suggest a break). */
 export const PLAY_HOURS = 2;
@@ -160,7 +168,11 @@ export class Runner {
   private started = false;
   private messages: string[] = [];
   /** `wake`: whether the event starts a turn on its own (others wait for the next turn). */
-  private events: Array<{ text: string; wake: boolean; routine: boolean }> = [];
+  private events: QueuedEvent[] = [];
+  /** A turn's messages and events until its input is in the conversation (still saved as queued until then). */
+  private inFlight: { messages: string[]; events: QueuedEvent[] } | null = null;
+  /** The game tick of the last poll. */
+  private lastTick = 0;
   private spent = 0;
   /** Cheats only serve the owner: they're refused while the latest request is another player's. */
   private ownerAskedLast = true;
@@ -253,6 +265,8 @@ export class Runner {
     this.closed = true;
     this.abort?.abort();
     await this.idle();
+    // The first poll never answered: nothing was loaded, so nothing is saved over what's there.
+    if (!this.started) return;
     if (this.resetPending) {
       this.resetPending = false;
       this.agent.reset();
@@ -273,6 +287,7 @@ export class Runner {
       buildAfter: this.buildSeen ?? 0,
     });
     if (!poll.paired) throw new Error("This game isn't paired with the app anymore");
+    this.lastTick = poll.tick ?? this.lastTick;
     // Cheat tools are offered only while the map allows them too (admins change it in game).
     this.agent.setMapCheats(poll.cheats_allowed === true);
     // The mod's build order works without AI turns: show what it does in the terminal too.
@@ -300,6 +315,15 @@ export class Runner {
       this.name = saved.name;
       this.worldTold = saved.world;
       const recent = (poll.tick ?? 0) - RESUME_TICKS;
+      // Work taken past the cursor but not into the conversation before the stop, unless it's gone stale.
+      if (saved.queued && saved.queued.tick >= recent) {
+        this.messages = [...saved.queued.messages];
+        this.events = [...saved.queued.events];
+        if (this.messages.length) {
+          this.ownerAskedLast = this.messages.at(-1)!.startsWith("[Your owner says]");
+          this.autoTurns = AUTO_TURNS;
+        }
+      }
       items = items.filter((item) => item.id > saved.after && item.tick >= recent);
       if (this.agent.interrupted && this.autoTurns > 0)
         this.events.push({
@@ -327,7 +351,7 @@ export class Runner {
         // Crafting finishing while a job still runs can wait for that job's event; finished research
         // (many of them in keep-busy) and the mod's own corpse trips (it tells the owner itself) ride along with the next turn.
         const wake = !(item.kind === "crafting_done" && poll.busy) && !RIDE_ALONG.has(item.kind);
-        this.events.push({ text: describeEvent(item), wake, routine: ROUTINE.has(item.kind) });
+        this.events.push({ text: describeEvent(item), wake, routine: ROUTINE.has(item.kind), done: completion(item.kind, item.data ?? {}) });
         // Hours of keep-busy research between owner messages: only the latest few are news.
         const research = this.events.filter((e) => e.text.startsWith("research_finished"));
         if (research.length > 3) this.events.splice(this.events.indexOf(research[0]!), 1);
@@ -481,6 +505,8 @@ export class Runner {
   }
 
   private saveState() {
+    const messages = [...(this.inFlight?.messages ?? []), ...this.messages];
+    const events = [...(this.inFlight?.events ?? []), ...this.events];
     const state = JSON.stringify({
       after: this.after,
       autoTurns: this.autoTurns,
@@ -488,6 +514,7 @@ export class Runner {
       keepBusy: this.keepBusy,
       name: this.name,
       world: this.worldTold,
+      ...(messages.length || events.length ? { queued: { messages, events, tick: this.lastTick } } : {}),
     } satisfies RunnerState);
     if (state === this.savedState) return;
     this.savedState = state;
@@ -538,6 +565,8 @@ export class Runner {
   private startTurn() {
     const messages = this.messages.splice(0);
     const events = this.events.splice(0);
+    // Saved as queued until the turn's input is in the conversation.
+    this.inFlight = { messages, events };
     const busyNotice = this.busyNotice;
     this.busyNotice = null;
     const name = this.nameNotice ? this.name : undefined;
@@ -627,8 +656,11 @@ export class Runner {
           },
         },
         abort.signal,
-        messages,
+        { spoken: messages, done: events.flatMap((e) => (e.done ? [e.done] : [])) },
       );
+      // run() appends the input before its first await: from here the conversation has it.
+      this.inFlight = null;
+      this.saveState();
       // run() appends the input before its first await.
       if (worldNew !== undefined && this.agent.history.length > before) this.worldTold = worldNew;
       await turn.finally(() => {
@@ -645,6 +677,12 @@ export class Runner {
       })
       .finally(async () => {
         this.abort = null;
+        // A turn that ended before its input reached the conversation: kept as queued only when the runner is shutting
+        // down (the next session takes it); a stop or an error drops it, as before.
+        if (this.inFlight && !this.closed) {
+          this.inFlight = null;
+          this.saveState();
+        }
         // Still the running turn until its last status write is done: nothing else starts (or shuts down) before.
         await this.setStatus("").catch(() => {});
         this.turn = null;
