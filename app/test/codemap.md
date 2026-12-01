@@ -17,6 +17,13 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 
 ## Files and coverage
 
+### `cli.test.ts`, `cli-profiles.test.ts`, `fake-cli.ts`
+
+- The MCP server (missing/wrong/revoked token, foreign Origin, tools listed = leased tools, a call reaching its handler), each CLI's flags (nothing from the user's config, token only as a variable name) and stream parsing.
+- `CliDriver` against `fake-cli.ts` (a stand-in `claude` that talks MCP and prints stream-json): progress vs reply, 0700 private dir with only per-run files and an empty cwd, Stop and the app exiting killing the process group (and a helper it spawned), the watchdog after SIGKILL of the app, a CLI using its own tool stopped, failures with a login hint, timeout, resume retry.
+- Through `Agent`: tool calls checked like a model's (one job per turn, validation), session ids persisted and resumed per conversation (cleared on a new chat), a handoff summary on a CLI's first session, mid-turn messages riding along.
+- Profiles: listing, labels, no key needed (config loads without an API key while a CLI is active), `cliProfiles` validation and never silently dropped, cheats never offered, automatic-turn limit without a cost status.
+
 ### `agent.test.ts`
 
 - Tool flow, progress notes, final response, and cumulative history.

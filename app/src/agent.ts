@@ -6,6 +6,8 @@ import { costOf, MODELS, type Config, type Humor, type LocalModel } from "./conf
 import type { Catalog } from "./tools";
 import type { ToolResult } from "./game";
 import type { Tip } from "./tips";
+import type { CliDriver, CliOutcome } from "./cli/driver";
+import type { McpResult } from "./cli/mcp";
 import coreFile from "./prompts/core.md" with { type: "text" };
 import nauvisFile from "./prompts/nauvis.md" with { type: "text" };
 
@@ -16,6 +18,14 @@ type ToolResultBlock = Anthropic.Beta.Messages.BetaToolResultBlockParam;
 
 /** The slice of the Anthropic client the agent uses; tests substitute a fake. */
 export type MessagesAPI = { beta: { messages: Pick<Anthropic["beta"]["messages"], "stream"> } };
+
+/** What the agent reads of the settings: `provider` is "cli" for a coding CLI (profiles.ts; never in config.json). */
+export type AgentConfig = Pick<Config, "model" | "effort" | "local" | "openai" | "humor"> & { provider?: Config["provider"] | "cli" };
+
+/** Added to the system prompt when a coding CLI plays the engineer: what its own program is and isn't for. */
+export const CLI_NOTES = `
+
+You are running inside a coding assistant program, but you are not a coding assistant here: your only tools are the game's (the factorio server's tools in your tool list), and there is no shell, no files and no web. Never mention the program, its tools or its setup to your owner. A tool that starts a job ends your turn: after it, tell your owner what you started in one short sentence and stop.`;
 
 /** A built-in Markdown file without its editor comments. */
 const embedded = (file: string) => file.replace(/<!--[\s\S]*?-->/g, "").trim();
@@ -442,13 +452,15 @@ type SavedConversation = {
   /** Finished jobs and goals as the runner read them from the game's events ("job_done: mine"), like `spoken`. */
   done?: Spoken[];
   spokenFrom?: number;
+  /** Each coding CLI's own session for this conversation, by CLI (cliTurn). */
+  cliSessions?: Record<string, string>;
 };
 
 /** What the runner knows a turn's input holds, from the game's own data: the players' messages and finished work. */
 export type TurnRecord = { spoken?: readonly string[]; done?: readonly string[] };
 
-export const formatOf = (config: Pick<Config, "provider">): HistoryFormat =>
-  config.provider === "local" || config.provider === "openai" ? "plain" : "claude";
+export const formatOf = (config: { provider?: AgentConfig["provider"] }): HistoryFormat =>
+  config.provider === "local" || config.provider === "openai" || config.provider === "cli" ? "plain" : "claude";
 
 /**
  * Tool calls and results pair exactly: every call id is unique and answered once, in the very next message, which
@@ -656,7 +668,7 @@ const MIN_HANDOFF_CHARS = 600;
 /** What Agent.snapshot keeps. */
 export type AgentSnapshot = {
   api: MessagesAPI;
-  config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">;
+  config: AgentConfig;
   format: HistoryFormat | undefined;
   world: string;
   handoff: HandoffEntry[];
@@ -664,6 +676,8 @@ export type AgentSnapshot = {
   done: Spoken[];
   spokenFrom: number;
   messages: MessageParam[];
+  cli: CliDriver | undefined;
+  cliSessions: Record<string, string>;
 };
 
 export class Agent {
@@ -681,16 +695,20 @@ export class Agent {
   private handOver = false;
   /** The app stopped in the middle of a turn last time (tool calls were left unanswered). */
   readonly interrupted: boolean;
+  /** Each coding CLI's session for this conversation, kept so its context carries from turn to turn (and across restarts). */
+  private cliSessions: Record<string, string> = {};
 
   constructor(
     private api: MessagesAPI,
-    private config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">,
+    private config: AgentConfig,
     directory: string,
     session: string,
     /** The mod's tools, as it described them when the app connected. */
     readonly catalog: Catalog,
     /** The engineer's world for the system prompt (worldNotes), known when the app connects. */
     world?: WorldFacts,
+    /** A coding CLI that plays the engineer instead of `api`. */
+    private cli?: CliDriver,
   ) {
     this.facts = world;
     this.format = formatOf(config);
@@ -705,6 +723,8 @@ export class Agent {
         // Files from before the tag: unknown, so every block is checked against the backend in use.
         this.format = !Array.isArray(saved) && (saved.format === "claude" || saved.format === "plain") ? saved.format : undefined;
         if (!Array.isArray(saved) && Array.isArray(saved.handoff)) this.handoff = saved.handoff;
+        if (!Array.isArray(saved) && saved.cliSessions && typeof saved.cliSessions === "object")
+          this.cliSessions = Object.fromEntries(Object.entries(saved.cliSessions).filter(([, v]) => typeof v === "string" && v));
         if (!Array.isArray(saved) && Array.isArray(saved.spoken)) {
           this.spoken = saved.spoken.filter((x) => Number.isInteger(x?.at) && typeof x.text === "string");
           this.spokenFrom = Number.isInteger(saved.spokenFrom) ? saved.spokenFrom! : 0;
@@ -800,6 +820,7 @@ export class Agent {
     this.done = [];
     this.spokenFrom = 0;
     this.handOver = false;
+    this.cliSessions = {};
     this.format = formatOf(this.config);
     this.save();
   }
@@ -809,7 +830,7 @@ export class Agent {
    * takes its blocks and tool pairs, else a summary of it (handoffText) and a fresh history. The world notes are fitted
    * to the new backend's context. One conversation per session, whichever model speaks.
    */
-  switchBackend(api: MessagesAPI, config: Pick<Config, "model" | "effort" | "provider" | "local" | "openai" | "humor">): "reused" | "summarized" {
+  switchBackend(api: MessagesAPI, config: AgentConfig, cli?: CliDriver): "reused" | "summarized" {
     // A call left unanswered gets its result first (appended, as on load; valid for either backend).
     this.repair();
     const before = this.snapshot();
@@ -825,6 +846,7 @@ export class Agent {
       if (!this.messages.length) this.format = to;
       this.api = api;
       this.config = config;
+      this.cli = cli;
       const notes = this.fitNotes(this.facts);
       if (notes !== this.world) {
         this.world = notes;
@@ -845,6 +867,8 @@ export class Agent {
     return {
       api: this.api,
       config: this.config,
+      cli: this.cli,
+      cliSessions: { ...this.cliSessions },
       format: this.format,
       world: this.world,
       handoff: [...this.handoff],
@@ -861,7 +885,7 @@ export class Agent {
    * when `write` (the history file had already been switched).
    */
   restore(state: AgentSnapshot, write = true) {
-    Object.assign(this, { ...state, handoff: [...state.handoff], spoken: [...state.spoken], done: [...state.done], messages: state.messages.map((m) => ({ ...m })) });
+    Object.assign(this, { ...state, cliSessions: { ...state.cliSessions }, handoff: [...state.handoff], spoken: [...state.spoken], done: [...state.done], messages: state.messages.map((m) => ({ ...m })) });
     if (write) this.save();
   }
 
@@ -936,6 +960,7 @@ export class Agent {
     for (const text of record.spoken ?? []) this.spoken.push({ at: turnStart, text });
     for (const text of record.done ?? []) this.done.push({ at: turnStart, text });
     if (!appended) this.append({ role: "user", content: [{ type: "text", text: input }] });
+    if (this.cli) return this.cliTurn(this.cli, input, turnStart, hooks, signal);
     let jsonRetries = 0;
     let nudged = false;
     let nudges = 0;
@@ -1121,6 +1146,101 @@ export class Agent {
     }
   }
 
+  /**
+   * What a coding CLI starting a session of its own is told of the conversation so far: the app's handoff summary
+   * (requests, replies, finished work) of everything before this turn, or "" when there's nothing.
+   */
+  private cliSummary(turnStart: number): string {
+    const entries = [...this.handoff, ...handoffEntries(this.messages.slice(0, turnStart), this.spoken, this.spokenFrom, this.done)];
+    return handoffText(entries.slice(-HANDOFF_ENTRIES), HANDOFF_CHARS);
+  }
+
+  /**
+   * One turn through a coding CLI (cli/driver.ts): the CLI has its own session (kept per CLI and conversation, so its
+   * context carries), the game's tools reach it over MCP and come back here to be checked and run like a model's tool
+   * calls, one at a time. A started job ends the turn, as with the API models (the CLI is told to stop). Its words go
+   * to the owner as they come; the conversation file keeps the input and the final words.
+   */
+  private async cliTurn(cli: CliDriver, input: string, turnStart: number, hooks: AgentHooks, signal: AbortSignal): Promise<void> {
+    const summary = this.cliSummary(turnStart);
+    const withSummary = summary ? `${summary}\n\n${input}` : input;
+    const session = this.cliSessions[cli.kind];
+    const failed = new Map<string, string>();
+    const succeeded = new Map<string, number>();
+    let jobStarted = false;
+    let afterJob = 0;
+    let queue: Promise<unknown> = Promise.resolve();
+    const run = async (name: string, args: Record<string, unknown>): Promise<McpResult> => {
+      const error = (text: string): McpResult => ({ text, isError: true });
+      if (signal.aborted) return error("Stopped by your owner before this ran.");
+      const isJob = this.catalog.jobNames.has(name);
+      if (jobStarted && isJob) return error("Not started: you already started a job in this turn, and only one runs at a time. Start this one after its job_done.");
+      if (jobStarted && afterJob++ >= 2) return error("Your turn is over: a job is running. Tell your owner what you started, in a sentence, and stop.");
+      const invalid = this.catalog.validate(name, args);
+      if (invalid) return error(`Invalid input: ${invalid}`);
+      const key = `${name} ${JSON.stringify(args)}`;
+      if (!isJob && (succeeded.get(key) ?? 0) >= MAX_SAME_CALLS)
+        return error(`You already called ${name} with these arguments ${MAX_SAME_CALLS} times this turn, and nothing has changed since: its result is above. Act on it (start a job, queue work) or reply to your owner.`);
+      const before = failed.get(key);
+      if (before !== undefined) return error(`You already tried exactly this and it failed: ${before} Don't repeat it: try something different, or tell your owner what's blocking you.`);
+      let text: string;
+      try {
+        const result = await hooks.tool(name, args);
+        if (!result.ok) {
+          failed.set(key, result.error);
+          return error(result.error);
+        }
+        text = JSON.stringify(result.result ?? {});
+      } catch (caught) {
+        return error(`The game didn't respond: ${caught instanceof Error ? caught.message : String(caught)}`);
+      }
+      if (name === "stop") failed.clear();
+      succeeded.set(key, (succeeded.get(key) ?? 0) + 1);
+      if (isJob) {
+        jobStarted = true;
+        text += "\n[Job started: it runs in the game and you'll be woken with job_done or job_failed. Tell your owner what you started in one short sentence and stop.]";
+      }
+      // Messages that arrived meanwhile ride along with the result, the owner's latest as the current request.
+      const news = hooks.takeMessages();
+      for (const said of news) this.spoken.push({ at: this.messages.length, text: said });
+      const ordered = byPriority(news);
+      ordered.forEach((said, i) => (text += `\n${i === ordered.length - 1 ? "[New message: the current request]" : "[New message]"} ${said}`));
+      return { text };
+    };
+    // Calls are run one at a time (a model may send several at once; only one job may start).
+    const call = (name: string, args: Record<string, unknown>) => {
+      const next = queue.then(() => run(name, args));
+      queue = next.catch(() => {});
+      return next;
+    };
+    let outcome: CliOutcome;
+    try {
+      outcome = await cli.run({
+        system: SYSTEM_PROMPT + this.world + personality(this.config.humor) + CLI_NOTES,
+        prompt: session ? input : withSummary,
+        freshPrompt: withSummary,
+        session,
+        effort: this.config.effort,
+        signal,
+        tools: this.catalog.tools,
+        call,
+        say: (text, progress) => hooks.say(text, progress),
+        started: (seconds) => hooks.timing?.(seconds, 0),
+      });
+    } catch (error) {
+      // The session it started before failing is still the conversation's.
+      const lost = (error as { session?: string }).session;
+      if (lost) {
+        this.cliSessions[cli.kind] = lost;
+        this.save();
+      }
+      throw error;
+    }
+    if (outcome.session) this.cliSessions[cli.kind] = outcome.session;
+    if (outcome.texts.length) this.append({ role: "assistant", content: [{ type: "text", text: outcome.texts.join("\n\n") }] });
+    else this.save();
+  }
+
   private async runTool(block: ToolUse, message: Message, hooks: AgentHooks, signal: AbortSignal): Promise<ToolResultBlock> {
     const error = (content: string): ToolResultBlock => ({ type: "tool_result", tool_use_id: block.id, is_error: true, content });
     if (signal.aborted) return error("Stopped by your owner before this ran.");
@@ -1164,7 +1284,17 @@ export class Agent {
 
   /** Every response costs the owner money: Claude, or an OpenAI-compatible API with a key. */
   get paid(): boolean {
-    return this.config.provider === "openai" ? Boolean(this.config.openai?.apiKey) : this.config.provider !== "local";
+    return this.config.provider === "openai" ? Boolean(this.config.openai?.apiKey) : this.config.provider !== "local" && !this.cli;
+  }
+
+  /** A coding CLI plays the engineer (on the owner's own login: no cost estimate, but a subscription's quota). */
+  get usesCli(): boolean {
+    return this.cli !== undefined;
+  }
+
+  /** Automatic turns are limited per owner message: paid models and coding CLIs (their quota is limited too). */
+  get metered(): boolean {
+    return this.paid || this.usesCli;
   }
 
   private request() {
@@ -1243,6 +1373,7 @@ export class Agent {
       spoken: this.spoken,
       ...(this.done.length ? { done: this.done } : {}),
       ...(this.spokenFrom ? { spokenFrom: this.spokenFrom } : {}),
+      ...(Object.keys(this.cliSessions).length ? { cliSessions: this.cliSessions } : {}),
     };
     writeFileSync(this.file + ".tmp", JSON.stringify(saved));
     renameSync(this.file + ".tmp", this.file);

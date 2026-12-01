@@ -489,7 +489,7 @@ export class Runner {
       // key), except in keep-busy mode, which the owner chose. A model without a key is free, and the owner wants it to keep at a task until it's done
       // or they say stop (12 turns cut "make 100 ammo" off again and again). It's still only woken by its own
       // jobs and reminders, never by idle nudges, so it stops once it stops starting things.
-      const unlimited = this.keepBusy || !this.agent.paid;
+      const unlimited = this.keepBusy || !this.agent.metered;
       if (asked || (waking && (unlimited || this.autoTurns > 0))) {
         if (!asked && !unlimited) this.autoTurns--;
         this.startTurn();
@@ -501,7 +501,9 @@ export class Runner {
           await this.game.say(
             this.agent.paid
               ? "I've paused to keep API costs in check. Send me a message to keep going."
-              : "I've stopped here. Send me a message to keep going.",
+              : this.agent.usesCli
+                ? "I've paused to keep my use of the coding CLI's quota in check. Send me a message to keep going."
+                : "I've stopped here. Send me a message to keep going.",
             false,
           );
         }
@@ -538,7 +540,7 @@ export class Runner {
     const before = this.agent.snapshot();
     let outcome: "reused" | "summarized";
     try {
-      outcome = this.agent.switchBackend(backend.api, backend.settings);
+      outcome = this.agent.switchBackend(backend.api, backend.settings, backend.cli);
     } catch (error) {
       failed(error);
       return;
@@ -760,7 +762,7 @@ export class Runner {
             // The first response is in: nothing to resume any more.
             this.awaiting = null;
             turnSeconds += seconds;
-            this.note(`  reply took ${seconds.toFixed(1)}s (${tokens} tokens, ${(tokens / Math.max(seconds, 0.1)).toFixed(1)}/s)`);
+            this.note(tokens > 0 ? `  reply took ${seconds.toFixed(1)}s (${tokens} tokens, ${(tokens / Math.max(seconds, 0.1)).toFixed(1)}/s)` : `  first words after ${seconds.toFixed(1)}s`);
           },
         };
       const input = parts.join("\n\n");
@@ -827,7 +829,7 @@ export class Runner {
 
   /** The chat window's status, with the estimated spend for this save (local models are free: no spend shown). */
   private async setStatus(base: string) {
-    const text = this.agent.local ? base : base ? `${base} · ${dollars(this.spent)}` : `${dollars(this.spent)} spent`;
+    const text = this.agent.local || this.agent.usesCli ? base : base ? `${base} · ${dollars(this.spent)}` : `${dollars(this.spent)} spent`;
     if (text === this.lastStatus) return;
     this.lastStatus = text;
     await this.game.status(text);
