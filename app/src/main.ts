@@ -3,13 +3,14 @@
 // config.json (its keys in the OS credential store); the setup questions only run the first time or with --setup. Who may talk to the
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
-import { Agent, MIN_ROOM, warmUp, type MessagesAPI, type WorldFacts } from "./agent";
+import { createInterface } from "node:readline";
+import { Agent, roomWarning, type WorldFacts } from "./agent";
 import { configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
 import { Profiles, type Backend } from "./profiles";
 import { Rcon } from "./rcon";
-import { fileStore, Runner } from "./runner";
+import { fileStore, Runner, type ProfileSwitcher } from "./runner";
 import { runSetup } from "./setup";
 import { fitTips } from "./tips";
 import { Catalog } from "./tools";
@@ -62,6 +63,7 @@ const label =
   : openai ? `${openai.model} at ${redactUrl(openai.url)} (${openai.context} tokens of context)`
   : MODELS[config.model].label) + ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
 log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit it, or start with --setup)`);
+if (process.stdin.isTTY) log(`Type "model" here to list the models you can switch to, "model <name>" to switch.`);
 
 // The active profile's client (profiles.ts createBackend): Claude, a local server's Messages API, or an
 // OpenAI-compatible server through the Chat Completions translation.
@@ -73,17 +75,55 @@ try {
   log(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
-const api: MessagesAPI = backend.api;
 
-/** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
-function warm(catalog: Catalog, world: string, cheats: boolean) {
-  if (!local) return;
+/** Gets a local model loaded and its prompt and tools cached once paired (or switched to), not on the owner's first message. */
+function warm(agent: Agent) {
   const started = performance.now();
-  warmUp(api, local, config!.humor, catalog, world, cheats).then(
+  agent.warmUp()?.then(
     () => log(`Local model ready (${((performance.now() - started) / 1000).toFixed(1)}s)`),
     () => {}, // Ollama not running yet: the first request says so.
   );
 }
+
+/** Switching models (`model <name>` here; the runner applies it between turns and saves it). */
+const switcher: ProfileSwitcher = {
+  prepare: (name) => profiles.prepare(name),
+  commit: async (next) => {
+    await profiles.commit(next);
+    backend = next; // a reconnect keeps it
+  },
+  switched: (_, agent) => warm(agent),
+  settingsPath: configPath(),
+};
+/** The paired game's runner, and a switch asked for while there was none. */
+let runner: Runner | null = null;
+let queuedModel: string | null = null;
+
+/** Terminal commands while the app runs: `model` lists the models, `model <name>` switches. */
+function command(line: string) {
+  const [word, ...rest] = line.trim().split(/\s+/);
+  if (!word) return;
+  if (word !== "model") {
+    console.log("Commands: model (list the models you can switch to), model <name> (switch to one).");
+    return;
+  }
+  const name = rest.join(" ");
+  const pending = runner?.pendingModel ?? queuedModel;
+  if (!name) {
+    for (const p of profiles.list())
+      console.log(`  ${p.name === profiles.active ? "*" : " "} ${p.name.padEnd(24)} ${p.label}${p.name === pending ? "  (switching to it)" : ""}`);
+    console.log("Switch with: model <name>");
+    return;
+  }
+  if (!profiles.find(name)) {
+    log(`There's no model called "${name}". Type model to list them.`);
+    return;
+  }
+  if (runner) runner.requestProfile(name);
+  else queuedModel = name;
+  log(`Switching to ${name}${runner?.busy ? " once the engineer's current turn ends" : ""}.`);
+}
+if (process.stdin.isTTY) createInterface({ input: process.stdin }).on("line", command);
 
 async function connect(): Promise<Rcon> {
   let warned = false;
@@ -142,26 +182,30 @@ async function session(rcon: Rcon) {
     ? { planet: here.world.planet ?? here.world.surface, brief: here.brief, tips: fitTips(await game.tips().catch(() => [])) }
     : undefined;
   const conversations = join(dataDir(), "conversations");
-  const agent = new Agent(api, backend.settings, conversations, hello.session, catalog, world);
+  const agent = new Agent(backend.api, backend.settings, conversations, hello.session, catalog, world);
   agent.setMapCheats(hello.cheats_allowed === true);
-  warm(catalog, agent.worldText, agent.cheats);
+  warm(agent);
   // A small context with thinking on leaves no room for the conversation once the instructions and tools are in.
-  const room = agent.localRoom();
-  if (agent.local && room < MIN_ROOM) {
-    const warning =
-      `Only about ${Math.max(0, room)} tokens of the model's ${agent.local.context} are left for the conversation ` +
-      `(its reply${agent.local.think ? " and thinking" : ""}, my instructions and tools take the rest). The engineer will forget ` +
-      `things and stop early. Run the model with more context (llama-server -c 32768, or Ollama's context length) and set ` +
-      `"context" in ${configPath()} to match${agent.local.think ? ', or set "think": false' : ""}.`;
+  const warning = roomWarning(agent, configPath());
+  if (warning) {
     log(warning);
     await game.log(warning).catch(() => {});
   }
   const store = fileStore(join(conversations, `${hello.session.replace(/[^\w-]/g, "")}.state`));
-  const runner = new Runner(game, agent, log, store);
-  if (here) runner.seedWorld(here.world.surface, here.world_rev, here.status);
-  while (true) {
-    await runner.tick();
-    await Bun.sleep(500);
+  const current = new Runner(game, agent, log, store, switcher);
+  if (here) current.seedWorld(here.world.surface, here.world_rev, here.status);
+  // A switch asked for while disconnected, or not applied before the connection dropped.
+  if (queuedModel) current.requestProfile(queuedModel);
+  queuedModel = null;
+  runner = current;
+  try {
+    while (true) {
+      await current.tick();
+      await Bun.sleep(500);
+    }
+  } finally {
+    runner = null;
+    queuedModel = current.pendingModel;
   }
 }
 

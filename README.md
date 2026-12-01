@@ -54,7 +54,7 @@ The engineer can use a free model running on your own computer, with no account 
    Optional: setting `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` the same way roughly halves the memory that context takes.
 4. **In the helper app**, choose the local model option. Press Enter to keep Ollama's usual address, pick your model from the list, enter the context length you set, and choose whether it may think before acting (`qwen3:4b` always thinks; `qwen3:4b-instruct` never does).
 
-Older parts of the conversation are left out once it no longer fits in the context length. You can switch to Claude, or back, by starting the app with `--setup`; the settings for both are kept.
+Older parts of the conversation are left out once it no longer fits in the context length. You can switch to Claude, or back, while the app runs (see [Switching models](#switching-models)), or by starting it with `--setup`; the settings for every model you set up are kept.
 
 **llama.cpp works too:** start `llama-server` with `--jinja` (for tool calls) and `-c 16384` or more, and give the app its address (e.g. `http://127.0.0.1:8080`) instead of Ollama's.
 
@@ -127,6 +127,12 @@ Map settings (Settings → Mod settings → Map; admins can change them during t
 - **Keep pollution away from nests** (on): with autopilot on, pause drills and hold back new buildings so the pollution cloud doesn't reach enemy nests.
 
 The app asks its questions only the first time. To change your model, key, connection or your engineer's sense of humor, start it with `--setup`, or edit its `config.json` (the app prints where it is; it holds no keys or passwords). Humor goes from 0 (all business) to 3 (jokes, puns and banter); the default, 2, is a good-humored companion for being stranded on an alien planet together. It never jokes instead of working.
+
+### Switching models
+
+Every model you've set up stays available: the Claude models (once you've given a Claude key) and each local or OpenAI-compatible model you chose in setup (running `--setup` again and choosing another one adds it, without forgetting the earlier ones or their keys). In the app's window, type `model` to list them (the active one marked `*`) and `model <name>` to switch, for example `model claude-sonnet` or `model local-qwen3-4b`. The switch happens once your engineer's current turn ends; your messages, Stop and the chat keep working meanwhile. The choice is saved in `config.json` (still without keys), so the app starts with it next time. If the new model's key can't be read, the switch is refused and the old model stays.
+
+Your engineer keeps one conversation. When the new model can't read the old conversation as it is (Claude and local models store it differently), it gets a short summary instead: who asked for what, what was said and what got finished. It's kept small so a local model with a 32K context still has room to work.
 
 ### Keys and passwords
 

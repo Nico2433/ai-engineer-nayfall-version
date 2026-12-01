@@ -4,7 +4,7 @@
 
 | File | Responsibility |
 | --- | --- |
-| `main.ts` | Bun entry point, setup only without a valid `config.json` or with `--setup`, provider, local warm-up, connection, pairing, and polling loop. |
+| `main.ts` | Bun entry point, setup only without a valid `config.json` or with `--setup`, the active profile's backend, the terminal's `model` / `model <name>` commands (switching through the runner), local warm-up, connection, pairing, and polling loop. |
 | `config.ts` | `Config`/`LocalModel`/`OpenAIModel` types, paths, defaults, loading/saving, and `costOf` estimation. |
 | `profiles.ts` | Profile catalog (stable unique names, Claude models when keyed, stored local/OpenAI models), lazy endpoint-bound key resolution, activation saved in `config.json` (`activeProfile`), `createBackend` (client + agent settings per backend), and the public projection (name and label only). |
 | `credentials.ts` | Injectable credential store (`Bun.secrets`), per-install/endpoint names, `AI_ENGINEER_*` variables, private `credentials.json` fallback. |
@@ -48,6 +48,8 @@ The world section (`worldNotes(WorldFacts)`, after `core.md`): the planet's pack
 Messages labeled `[Your owner says]` or `[Player … says]` open a turn and replenish `AUTO_TURNS = 12`. Completed research waits for the next turn; completed crafting waits if another job is still active. Routine `job_done`/`crafting_done` events do not force another observation; requests, mode changes, and surprises obtain `observe` with radius 16.
 
 Normal Claude uses up to twelve automatic continuations per message. Claude with keep-busy and local models do not have that limit. Enabling autopilot does not itself start a turn: the mod executes its build order. If Claude becomes idle afterward, it wakes after at least three seconds of game time, with exponential backoff up to two minutes; the local model does not receive these wake-ups to avoid improvisation.
+
+`Runner.requestProfile` queues a model switch; `tick` applies it between turns (after a pending clear, before `startTurn`) through the injected `ProfileSwitcher` (prepare and save first, then `Agent.switchBackend`; failures keep the old model), re-sends the cheats offer with an extra poll when it changed, and runs the context warning and warm-up.
 
 `startTurn` connects `AgentHooks`: responses to chat, tools to `Game`, incoming messages to results, and cost and timings to logs. For local models, greetings/thanks without autopilot block jobs, crafting, and cheats. Cheats are only accepted when the latest request comes from the owner. Every two hours of runtime, it may add a brief break suggestion to the next message.
 

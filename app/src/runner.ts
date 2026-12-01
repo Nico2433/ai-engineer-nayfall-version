@@ -1,9 +1,23 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { byPriority, isGreeting, worldKey, type Agent, type WorldFacts } from "./agent";
+import { byPriority, isGreeting, roomWarning, worldKey, type Agent, type WorldFacts } from "./agent";
 import type { Game, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
+import type { Backend } from "./profiles";
+
+/**
+ * How the runner switches models (main.ts wraps profiles.ts): `prepare` reads the key and builds the backend without
+ * changing anything, `commit` saves it as the active one, `switched` runs once the agent uses it (a local model's
+ * warm-up). Either of the first two throwing leaves the old model in place.
+ */
+export type ProfileSwitcher = {
+  prepare(name: string): Promise<Backend>;
+  commit(backend: Backend): Promise<void>;
+  switched?(backend: Backend, agent: Agent): void;
+  /** Where config.json is, for the context warning. */
+  settingsPath?: string;
+};
 
 /** Turns the AI may take on its own (reacting to finished jobs) per owner message. */
 export const AUTO_TURNS = 12;
@@ -169,6 +183,10 @@ export class Runner {
   private pendingWorld: WorldFacts | null = null;
   /** The owner cleared the chat: start a new conversation once the current turn has stopped. */
   private resetPending = false;
+  /** A model the owner asked for, switched to once the current turn has ended (the latest request wins). */
+  private pendingProfile: string | null = null;
+  /** The cheats setting the mod was last told in a poll. */
+  private cheatsSent: boolean | undefined;
   private autoTurns = 0;
   private turn: Promise<void> | null = null;
   private abort: AbortController | null = null;
@@ -191,7 +209,21 @@ export class Runner {
     private readonly agent: Agent,
     private readonly log: (line: string) => void = () => {},
     private readonly store?: StateStore,
+    private readonly profiles?: ProfileSwitcher,
   ) {}
+
+  /**
+   * Switch to another model (profile name) at the next turn boundary: after the running turn and its finalizer have
+   * ended, before the next turn starts. Stop and chat keep working meanwhile; a later request replaces this one.
+   */
+  requestProfile(name: string) {
+    this.pendingProfile = name.trim();
+  }
+
+  /** The model asked for and not switched to yet. */
+  get pendingModel(): string | null {
+    return this.pendingProfile;
+  }
 
   /**
    * A terminal line that's also shown in the owner's chat window (small and grey), so a recording shows what
@@ -215,6 +247,7 @@ export class Runner {
     const saved = this.started ? null : this.store?.load();
     if (saved) this.after = saved.after;
     const local = this.agent.local;
+    this.cheatsSent = local?.cheats === true;
     const poll = await this.game.poll(this.after, {
       cheats: local?.cheats,
       thinking: this.turn !== null,
@@ -318,6 +351,8 @@ export class Runner {
       if (this.name) this.nameNotice = true;
       this.worldTold = undefined;
     }
+    // A new model between turns: after a clear (so nothing is handed over), before the next turn starts.
+    if (this.pendingProfile && !this.turn && !this.resetPending) await this.switchProfile(this.pendingProfile);
     // Keep-busy: the game keeps progressing. While the mod's build order has work, it picks the jobs. After
     // that, nothing running for a while wakes the AI to pick the next job; the wait grows while those
     // wake-ups start nothing, so an AI with nothing to do doesn't loop.
@@ -368,6 +403,38 @@ export class Runner {
       }
     }
     this.saveState();
+  }
+
+  /**
+   * Switches the agent to profile `name`: the backend is built and checked (its key read) and saved as the active one
+   * before the agent takes it; any failure keeps the old one and says why. The cursor, pending messages, spend and turn
+   * budget stay; the paid limits follow the new model on the next tick.
+   */
+  private async switchProfile(name: string) {
+    this.pendingProfile = null;
+    if (!this.profiles) return;
+    let backend: Backend;
+    try {
+      backend = await this.profiles.prepare(name);
+      await this.profiles.commit(backend);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      this.note(`model: couldn't switch to ${name}, still on the previous one: ${why}`);
+      return;
+    }
+    const outcome = this.agent.switchBackend(backend.api, backend.settings);
+    this.note(`model: now ${backend.label}${outcome === "summarized" ? " (the earlier conversation was handed over as a summary)" : ""}`);
+    // The mod refuses cheat tools the app didn't offer in its last poll: tell it now, before any tool call.
+    if ((this.agent.local?.cheats === true) !== this.cheatsSent) {
+      this.cheatsSent = this.agent.local?.cheats === true;
+      const poll = await this.game.poll(this.after, { cheats: this.agent.local?.cheats, thinking: false, buildAfter: this.buildSeen ?? 0 }).catch(() => null);
+      if (poll?.paired) this.agent.setMapCheats(poll.cheats_allowed === true);
+    }
+    const warning = roomWarning(this.agent, this.profiles.settingsPath ?? "config.json");
+    if (warning) this.note(warning);
+    this.profiles.switched?.(backend, this.agent);
+    // The status shows the spend only for paid models.
+    this.lastStatus = null;
   }
 
   private saveState() {

@@ -10,6 +10,7 @@
 
 - `FakeAPI`: replaces the minimal `MessagesAPI` contract from `agent.ts`. Each `stream()` records a copy of the request and consumes a scripted response; `finalMessage()` waits briefly, checks for abortion, and fails if responses are missing. It does not simulate the network or all SDK events.
 - `text` and `call`: constructors for text and `tool_use` blocks.
+- `FakeGame` also records each poll's cheats offer (`cheatsSent`).
 - `FakeGame`: in-memory `PollItem` queue, sequence/ticks, busy/keep-busy/autopilot, build order log, and message/state/tool capture. Per-tool handlers allow delaying a call or customizing results; it responds with success by default. It records `thinking` to verify coordination with the mod.
 
 Agent tests inject responses and hooks and check requests, effects, and history. Runner tests connect the real `Runner` and `Agent` with both doubles, advance through `tick()`, and await `idle()`. Several use temporary directories with cleanup in `finally`; persistence is tested without touching user configuration.
@@ -42,6 +43,12 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 - Unique, stable names for the same model on two backends and two servers; the exact public payload (name and label, no address or binding).
 - The adapter per backend (Claude pinned, local with a dummy key when keyless, OpenAI translation) and its settings.
 - Lazy key reads for inactive profiles, a missing keyed credential as an error, switching saved without secrets with bindings moving between profiles, and setup adding a model without dropping the old one's key.
+
+### `switch.test.ts`
+
+- Two switch requests during a held turn plus a guest's message: the turn ends on the old model, only the latest switch applies, the new model gets the handoff.
+- An idle switch makes no model call (warm-up hook, context warning); a failed prepare, a failed save or an unknown name keeps the old model.
+- Clear before the switch (nothing handed over), stop during a pending switch, a reconnect carrying on with the switched model, cheats re-sent before the next tool call, and paid limits following the model.
 
 ### `runner.test.ts`
 

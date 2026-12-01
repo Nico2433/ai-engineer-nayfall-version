@@ -91,8 +91,11 @@ export class FakeGame {
   async hello() {
     return { protocol: this.protocol, mod_version: "test", session: "test", tick: this.tick, paired: true, cheats_allowed: this.cheatsAllowed };
   }
-  async poll(after: number, options: { thinking?: boolean; buildAfter?: number } = {}): Promise<Poll & { ok: true }> {
+  /** The cheats setting each poll sent (the mod refuses cheat tools the app didn't offer). */
+  cheatsSent: boolean[] = [];
+  async poll(after: number, options: { thinking?: boolean; buildAfter?: number; cheats?: boolean } = {}): Promise<Poll & { ok: true }> {
     this.thinking.push(options.thinking === true);
+    this.cheatsSent.push(options.cheats === true);
     const lines = this.buildLog.filter((l) => l.n > (options.buildAfter ?? 0));
     return {
       build_log: lines.length ? lines : undefined,

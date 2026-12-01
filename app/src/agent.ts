@@ -127,6 +127,23 @@ export function localOptions(cheats: boolean): string {
 /** Tokens of conversation a local model needs at least; with less estimated room the app warns at start. */
 export const MIN_ROOM = 4000;
 
+/**
+ * What to tell the owner when a local model's context leaves too little room for the conversation (at start and after
+ * switching to it), or null. `settings`: where config.json is.
+ */
+export function roomWarning(agent: Pick<Agent, "local" | "localRoom">, settings: string): string | null {
+  const local = agent.local;
+  if (!local) return null;
+  const room = agent.localRoom();
+  if (room >= MIN_ROOM) return null;
+  return (
+    `Only about ${Math.max(0, room)} tokens of the model's ${local.context} are left for the conversation ` +
+    `(its reply${local.think ? " and thinking" : ""}, my instructions and tools take the rest). The engineer will forget ` +
+    `things and stop early. Run the model with more context (llama-server -c 32768, or Ollama's context length) and set ` +
+    `"context" in ${settings} to match${local.think ? ', or set "think": false' : ""}.`
+  );
+}
+
 /** Conversation size (input tokens) at which the API summarizes it. */
 export const COMPACT_AT = 80_000;
 
@@ -560,6 +577,9 @@ export class Agent {
       }
     }
     this.interrupted = this.repair();
+    // Settings changed since it was saved (setup, a hand edit) to a backend that can't take this history.
+    if (this.messages.length && !accepts(formatOf(config), this.format, this.messages)) this.handOff(formatOf(config));
+    else if (!this.messages.length) this.format = formatOf(config);
   }
 
   /**
@@ -646,10 +666,7 @@ export class Agent {
     const to = formatOf(config);
     let outcome: "reused" | "summarized" = "reused";
     if (this.messages.length && !accepts(to, this.format, this.messages)) {
-      this.handoff = [...this.handoff, ...handoffEntries(this.messages)].slice(-HANDOFF_ENTRIES);
-      // The full history stays readable next to the conversation (the last one handed over).
-      writeFileSync(this.file.replace(/\.json$/, ".prev.json"), JSON.stringify(this.messages));
-      this.messages = [];
+      this.handOff(to);
       outcome = "summarized";
     }
     if (!this.messages.length) this.format = to;
@@ -662,6 +679,22 @@ export class Agent {
     }
     this.save();
     return outcome;
+  }
+
+  /** Replaces the history with handoff lines for a backend that can't take it. */
+  private handOff(to: HistoryFormat) {
+    this.handoff = [...this.handoff, ...handoffEntries(this.messages)].slice(-HANDOFF_ENTRIES);
+    // The full history stays readable next to the conversation (the last one handed over).
+    writeFileSync(this.file.replace(/\.json$/, ".prev.json"), JSON.stringify(this.messages));
+    this.messages = [];
+    this.format = to;
+    this.save();
+  }
+
+  /** Loads a local model and caches its prompt and tools (warmUp); null for Claude. */
+  warmUp(): Promise<void> | null {
+    const local = this.local;
+    return local ? warmUp(this.api, local, this.config.humor, this.catalog, this.world, this.cheats) : null;
   }
 
   /** The summary of what came before the last handoff, fitted to the backend in use ("" when there's none). */
