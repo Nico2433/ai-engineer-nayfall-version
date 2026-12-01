@@ -117,6 +117,11 @@ script.on_event(defines.events.on_tick, function(event)
   compat.tick()
   base_supply.tick()
 end)
+-- Using the base switched off: its cache and scans go at once. (Switched on, an order still collecting the
+-- old way keeps only the engineer's own buildings from then on: jobs' `collected`.)
+script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+  if event.setting == base_supply.SETTING and not base_supply.on() then base_supply.drop() end
+end)
 script.on_event(defines.events.on_pre_player_left_game, function(event)
   director.player_left(game.get_player(event.player_index))
 end)
