@@ -31,7 +31,7 @@ During pairing, `bridge.pair` consumes a pending code, removes the owner's previ
 
 | Registration | Delegation or effect |
 | --- | --- |
-| `on_tick` | Runs `jobs.tick(event)`, `gui.tick()`, and `director.tick(event)`, in that order. |
+| `on_tick` | Runs `jobs.tick(event)`, `gui.tick()`, `director.tick(event)`, `compat.tick()` and `base_supply.tick()` (the force-production scans asked for, within their per-tick budget), in that order. |
 | `on_nth_tick(30)` | `autopilot.tick`: chooses autonomous work when appropriate. |
 | `on_nth_tick(120)` | Checks for engineers without a valid entity, respawns them, and emits `engineer_respawned`. |
 | `on_script_path_request_finished` | `jobs.path_finished`. |
@@ -60,13 +60,14 @@ The `on_entity_died` subscription filters for characters, mining drills, furnace
 
 Chat and command input share `bridge.player_says`: it trims whitespace, ignores empty input, and limits messages to 2,000 bytes (Lua's string length). `stop` cancels the current work, pauses goals, and disables autopilot; `clear` cancels the current work, clears the panel, and emits `reset` for a new conversation, without deleting structures. `autopilot`, `busy`, and `keep busy` toggle autonomous mode. Normal messages are displayed in the GUI and queued as events through `util.emit`.
 
-The association is per owner. Map settings in `settings.lua` (admins change them in game) decide who else may send messages to the nearest engineer on their surface (`util.may_talk`: owner only, whitelist or everyone, plus a blacklist); those requests include the sender's name. The rules are the same for every model. Cheats need the `ai-engineer-allow-cheats` map setting and the app's `cheats` option; `ai-engineer-respect-pollution` turns the pollution watch off.
+The association is per owner. Map settings in `settings.lua` (admins change them in game) decide who else may send messages to the nearest engineer on their surface (`util.may_talk`: owner only, whitelist or everyone, plus a blacklist); those requests include the sender's name. The rules are the same for every model. Cheats need the `ai-engineer-allow-cheats` map setting and the app's `cheats` option; `ai-engineer-respect-pollution` turns the pollution watch off; `ai-engineer-use-force-production` (default off) lets engineers take from the force's automated production (`scripts/base_supply.lua`).
 
 ## Settings and defaults
 
 | Name | Type / scope | Default | Usage |
 | --- | --- | --- | --- |
 | `ai-engineer-teleport-when-stuck` | `bool-setting`, `runtime-global`, order `a` | `true` | `scripts/jobs.lua` checks `settings.global[...] .value` to allow teleportation when it cannot resolve movement. |
+| `ai-engineer-use-force-production` | `bool-setting`, `runtime-global`, order `g` | `false` | `scripts/base_supply.lua` (`on`): engineers take from the force's automated production within 64 tiles; off, only from their own storage and machines as before. |
 
 Autopilot is considered disabled if `storage.keep_busy[owner]` is not exactly `true`; its checkbox and commands modify per-owner state, not this global setting.
 

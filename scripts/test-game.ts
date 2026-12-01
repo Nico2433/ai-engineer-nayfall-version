@@ -33,6 +33,169 @@ function waitFor(kinds: string[], timeoutMs = 60000) {
   }, 250);
 }
 
+// Using the base (docs/plans/use-the-base.md): with ai-engineer-use-force-production on, the engineer takes
+// from its force's automated production, never from decoys, leaving floors, rechecking on arrival; off, as before.
+async function useTheBase() {
+  const BS = `/sc __ai-engineer__ local B, J, A for k,v in pairs(package.loaded) do if k:find("scripts.base_supply") then B=v end ` +
+    `if k:find("scripts.jobs") then J=v end if k:find("scripts.autopilot") then A=v end end ` +
+    `local rec for _,r in pairs(storage.engineers) do rec=r end local s=game.surfaces[1] local e=rec.entity local T=storage.test_bs `;
+  const run = (code: string) => server.rcon.command(BS + code);
+  const json = async (code: string) => {
+    const out = await run(code);
+    try { return JSON.parse(out); } catch { throw new Error(`not JSON: ${out}`); }
+  };
+  // Asks until the finder's cache is warm (the code prints "scanning" while it's cold).
+  const warm = async (code: string) => {
+    for (let i = 0; i < 50; i++) {
+      const out = await run(code);
+      if (out.trim() !== "scanning") return JSON.parse(out);
+      await Bun.sleep(100);
+    }
+    throw new Error("the base was never scanned");
+  };
+  const setOn = (on: boolean) => run(`settings.global["ai-engineer-use-force-production"] = {value = ${on}} rcon.print(1)`);
+  const counts = () => json(
+    `local o = {} for k, c in pairs(T) do if c.valid and c.type == "container" then o[k] = c.get_item_count("iron-plate") end end ` +
+      `local n = 0 for i = 1, 2 do n = n + T.belt.get_transport_line(i).get_item_count("iron-plate") end o.belt = n rcon.print(helpers.table_to_json(o))`,
+  );
+  assert.equal((await run(`rcon.print(tostring(settings.global["ai-engineer-use-force-production"].value))`)).trim(), "false", "off by default");
+  // A base east of the test area, outside rec.built: a player's smelting column into a chest, decoys around it.
+  const setup = await run(
+    `T = {} storage.test_bs = T T.home = {x = e.position.x, y = e.position.y} ` +
+      `s.request_to_generate_chunks({256, 0}, 6) s.force_generate_chunk_requests() ` +
+      `for _, x in pairs(s.find_entities_filtered{area = {{60, -200}, {460, 200}}, force = "enemy"}) do x.destroy() end ` +
+      `for _, x in pairs(s.find_entities_filtered{area = {{180, -70}, {330, 70}}}) do if x.type ~= "character" then x.destroy() end end ` +
+      `local t = {} for x = 180, 330 do for y = -70, 70 do t[#t + 1] = {name = "grass-1", position = {x, y}} end end s.set_tiles(t) ` +
+      `local function ins(name, at, to, force) for _, d in ipairs({0, 4, 8, 12}) do ` +
+      `local i = s.create_entity{name = name, position = at, direction = d, force = force or "player"} ` +
+      `if i and math.floor(i.drop_position.x) == math.floor(to[1]) and math.floor(i.drop_position.y) == math.floor(to[2]) then return i end ` +
+      `if i then i.destroy() end end error("no direction for " .. name) end ` +
+      `local function chest(at, n, force) local c = s.create_entity{name = "wooden-chest", position = at, force = force or "player"} ` +
+      `if n > 0 then c.insert{name = "iron-plate", count = n} end return c end ` +
+      `local function furnace(at, force) return s.create_entity{name = "stone-furnace", position = at, force = force or "player"} end ` +
+      // The column (furnace -> inserter -> chest) and a nearer one holding little.
+      `furnace({250, -10}) ins("inserter", {249.5, -8.5}, {249.5, -7.5}) T.CA = chest({249.5, -7.5}, 40) ` +
+      `furnace({236, 4}) ins("inserter", {235.5, 5.5}, {235.5, 6.5}) T.CB = chest({235.5, 6.5}, 8) ` +
+      // Decoys: a chest fed by a furnace but feeding an assembler (gears in its output), an unconnected chest,
+      // another force's column, a chest an idle long inserter takes from across a chunk edge.
+      `furnace({244, -1}) ins("inserter", {244.5, -2.5}, {244.5, -3.5}) T.D1 = chest({244.5, -3.5}, 100) ` +
+      `local a = s.create_entity{name = "assembling-machine-1", position = {244.5, -6.5}, force = "player"} a.set_recipe("iron-gear-wheel") ` +
+      `a.get_output_inventory().insert{name = "iron-gear-wheel", count = 10} ins("inserter", {244.5, -4.5}, {244.5, -5.5}) ` +
+      `T.D2 = chest({230.5, -10.5}, 100) ` +
+      `local rival = game.forces.rival or game.create_force("rival") ` +
+      `furnace({232, 10}, "rival") ins("inserter", {231.5, 11.5}, {231.5, 12.5}, "rival") T.R = chest({231.5, 12.5}, 100, "rival") ` +
+      `furnace({255, 17}) ins("inserter", {254.5, 18.5}, {254.5, 19.5}) T.CL = chest({254.5, 19.5}, 100) ` +
+      `ins("long-handed-inserter", {256.5, 19.5}, {258.5, 19.5}) ` +
+      // A terminal belt unloaded into a chest, and a bus belt with a tap in its middle.
+      `for x = 236, 239 do s.create_entity{name = "transport-belt", position = {x + 0.5, -20.5}, direction = 4, force = "player"} end ` +
+      `ins("inserter", {240.5, -20.5}, {241.5, -20.5}) T.CT = chest({241.5, -20.5}, 0) ` +
+      `T.belt = s.find_entity("transport-belt", {239.5, -20.5}) ` +
+      `for _, i in ipairs({1, 2}) do for _, p in ipairs({0.25, 0.75}) do T.belt.get_transport_line(i).insert_at(p, {name = "iron-plate", count = 1}) end end ` +
+      `for x = 236, 244 do s.create_entity{name = "transport-belt", position = {x + 0.5, -23.5}, direction = 4, force = "player"} end ` +
+      `ins("inserter", {240.5, -22.5}, {240.5, -21.5}) T.CB2 = chest({240.5, -21.5}, 0) ` +
+      `local bus = s.find_entity("transport-belt", {240.5, -23.5}) for _, p in ipairs({0.25, 0.75}) do bus.get_transport_line(1).insert_at(p, {name = "iron-plate", count = 1}) end ` +
+      // A column inside another engineer's goal area (reserved later).
+      `furnace({226, 0}) ins("inserter", {225.5, 1.5}, {225.5, 2.5}) T.CG = chest({225.5, 2.5}, 100) ` +
+      `e.teleport({240.5, 0.5}) e.remove_item{name = "iron-plate", count = 100000} e.remove_item{name = "iron-gear-wheel", count = 100000} ` +
+      `e.remove_item{name = "inserter", count = 100000} rcon.print("ok")`,
+  );
+  assert.equal(setup.trim(), "ok", setup);
+  // Off: nothing of it is used or shown.
+  assert.equal((await tool("observe", { radius: 16 })).base_surplus, undefined, "off: no base_surplus");
+  await setOn(true);
+  // What counts: the columns' chests, the terminal belt tile, machines; not the decoys or the bus's tiles.
+  const sources = await warm(`local l = B.sources(rec) rcon.print(l and helpers.table_to_json(l) or "scanning")`);
+  const at = (x: number, y: number) => sources.filter((s: any) => s.x === x && s.y === y).map((s: any) => s.kind);
+  console.log("base sources:", JSON.stringify(sources));
+  for (const [x, y] of [[249.5, -7.5], [235.5, 6.5], [241.5, -20.5], [240.5, -21.5], [225.5, 2.5]] as [number, number][]) assert.deepEqual(at(x, y), ["chest"], `chest at ${x},${y}`);
+  for (const [x, y] of [[244.5, -3.5], [230.5, -10.5], [254.5, 19.5], [231.5, 12.5]] as [number, number][]) assert.deepEqual(at(x, y), [], `decoy at ${x},${y}`);
+  assert.deepEqual(at(244.5, -6.5), ["machine"], "the assembler's output counts");
+  assert.deepEqual(sources.filter((s: any) => s.kind === "belt").map((s: any) => [s.x, s.y]), [[239.5, -20.5]], "only the terminal belt tile");
+  // The nearest source covering the need, else the fullest; a goal's area is reserved.
+  const find = (n: number) => warm(`local f, why = B.find(rec, "iron-plate", "normal", ${n}) ` +
+    `rcon.print(why or helpers.table_to_json(f and {x = f.x, y = f.y, avail = f.avail} or {none = true}))`);
+  assert.deepEqual(await find(10), { x: 249.5, y: -7.5, avail: 35 }, "nearest covering 10, past the nearer partial");
+  assert.deepEqual(await find(2), { x: 235.5, y: 6.5, avail: 3 }, "the nearer one covers 2");
+  assert.deepEqual(await find(200), { x: 225.5, y: 2.5, avail: 95 }, "none covers 200: the fullest");
+  await run(`storage.goals = storage.goals or {} storage.goals[42] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-plate", ` +
+    `block = {area = {left_top = {x = 222, y = -2}, right_bottom = {x = 228, y = 4}}}}}} rcon.print(1)`);
+  assert.deepEqual(await find(200), { x: 249.5, y: -7.5, avail: 35 }, "another engineer's goal area is reserved");
+  // One trip: a receipt, the floor kept.
+  await run(`J.start(rec, "supply", {item = "iron-plate", count = 10}) rcon.print(1)`);
+  const trip = await waitFor(["job_done", "job_failed"], 60000);
+  console.log("supply:", JSON.stringify(trip.data));
+  assert.equal(trip.kind, "job_done", JSON.stringify(trip.data));
+  assert.equal((trip.data as any).result.taken, 10);
+  assert.match((trip.data as any).result.receipts[0], /^Took 10 iron-plate from the output chest at \(249\.5,-7\.5\); 30 remain$/);
+  // Repeated withdrawals (give's and insert's collect step): the fullest first, each down to its floor, the belt
+  // tile last; decoys and the reserved chest untouched.
+  await run(`J.start(rec, "steps", {steps = {{action = "collect", item = "iron-plate", count = 60}}}) rcon.print(1)`);
+  const many = await waitFor(["job_done", "job_failed"], 90000);
+  console.log("collect from the base:", JSON.stringify(many.data));
+  assert.equal(many.kind, "job_done", JSON.stringify(many.data));
+  const got = (many.data as any).result.results[0];
+  assert.equal(got.collected, 31, JSON.stringify(got));
+  assert.match(String(got.note), /Only 31 of the 60/);
+  assert.equal(got.receipts.length, 3);
+  assert.deepEqual(await counts(), { CA: 5, CB: 5, D1: 100, D2: 100, R: 100, CL: 100, CG: 100, CT: 0, CB2: 0, belt: 1 }, "floors kept, decoys untouched");
+  // Checked again on arrival: a chest rewired since it was chosen, the setting turned off.
+  await run(`T.CA.insert{name = "iron-plate", count = 50} rcon.print(1)`);
+  const rewired = await warm(`local f, why = B.find(rec, "iron-plate", "normal", 10) if why then rcon.print(why) return end ` +
+    `local v = s.create_entity{name = "inserter", position = {250.5, -7.5}, direction = 12, force = "player"} ` +
+    `if math.floor(v.pickup_position.x) ~= 249 then v.destroy() v = s.create_entity{name = "inserter", position = {250.5, -7.5}, direction = 4, force = "player"} end ` +
+    `e.teleport({248.5, -6.5}) local r, w = B.withdraw(rec, f, "iron-plate", "normal", 10) v.destroy() ` +
+    `rcon.print(helpers.table_to_json({x = f.x, taken = r and r.taken or 0, why = w, left = T.CA.get_item_count("iron-plate")}))`);
+  assert.deepEqual(rewired, { x: 249.5, taken: 0, why: "the wooden-chest at {x = 249.5, y = -7.5} isn't production output any more", left: 55 }, JSON.stringify(rewired));
+  const switched = await warm(`local f, why = B.find(rec, "iron-plate", "normal", 10) if why then rcon.print(why) return end ` +
+    `settings.global["ai-engineer-use-force-production"] = {value = false} local r, w = B.withdraw(rec, f, "iron-plate", "normal", 10) ` +
+    `settings.global["ai-engineer-use-force-production"] = {value = true} rcon.print(helpers.table_to_json({taken = r and r.taken or 0, why = w}))`);
+  assert.equal(switched.taken, 0);
+  assert.match(switched.why, /turned off/);
+  // Switched off during the walk: nothing taken.
+  await run(`e.teleport({240.5, 0.5}) J.start(rec, "supply", {item = "iron-plate", count = 10}) rcon.print(1)`);
+  await Bun.sleep(300);
+  await setOn(false);
+  const walkOff = await waitFor(["job_done", "job_failed"], 60000);
+  assert.equal((walkOff.data as any).result?.taken, 0, JSON.stringify(walkOff.data));
+  assert.equal((await counts()).CA, 55, "nothing taken once switched off");
+  // Off: the old permissive search (any chest of the force nearby), no base_surplus.
+  const offPlan = await json(`local st = J.make_steps(rec, "iron-plate", e.get_item_count("iron-plate") + 13) rcon.print(helpers.table_to_json(st and st[1] or {}))`);
+  assert.equal(offPlan.action, "collect", "off: make_steps collects as before");
+  const offGet = await json(`local ok, a = pcall(A.H.get_items, rec, A.survey(rec), {{"inserter", 1}}, "test", {no_harvest = true}) ` +
+    `rcon.print(helpers.table_to_json({kind = ok and (a and a.kind or "none") or tostring(a)}))`);
+  assert.notEqual(offGet.kind, "supply", "off: get_items never takes from the base");
+  await setOn(true);
+  // get_items (keep-busy, build_ghosts): the item itself, then its intermediates: an inserter's gears from the assembler.
+  const getItems = await warm(`e.teleport({240.5, 0.5}) local ok, a, w = pcall(A.H.get_items, rec, A.survey(rec), {{"inserter", 1}}, "test", {no_harvest = true}) ` +
+    `if not ok then rcon.print(helpers.table_to_json({error = tostring(a)})) return end ` +
+    `if not a and w and w:find("looking through") then rcon.print("scanning") return end ` +
+    `rcon.print(helpers.table_to_json({kind = a and a.kind or "none", item = a and a.args and a.args.item, why = w}))`);
+  assert.deepEqual([getItems.kind, getItems.item], ["supply", "iron-gear-wheel"], JSON.stringify(getItems));
+  // observe shows the surplus apart from what's carried.
+  let surplus: any;
+  for (let i = 0; i < 20 && !surplus; i++) {
+    surplus = (await tool("observe", { radius: 16 })).base_surplus;
+    if (!surplus) await Bun.sleep(100);
+  }
+  console.log("base_surplus:", JSON.stringify(surplus));
+  assert.equal(surplus?.find((s: any) => s.item === "iron-plate")?.count, 50, JSON.stringify(surplus));
+  assert.equal(surplus?.find((s: any) => s.item === "iron-gear-wheel")?.count, 9, JSON.stringify(surplus));
+  // The cost: a cold discovery of this base, each tick of base_supply.tick timed (budget: under 1 ms a tick).
+  await run(`B.orig = B.orig or B.tick B.prof = {} B.tick = function() local p = helpers.create_profiler() B.orig() p.stop() B.prof[#B.prof + 1] = p end ` +
+    `storage.base_supply = nil B.request(e.surface, e.force, e.position) rcon.print(1)`);
+  await Bun.sleep(1500);
+  const prof = await run(`B.tick = B.orig local o = {} for _, p in ipairs(B.prof) do rcon.print({"", p}) end B.prof = nil`);
+  const ticks = [...prof.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
+  const longest = Math.max(...ticks);
+  const sorted = [...ticks].sort((a, b) => b - a);
+  console.log(`base_supply.tick: ${ticks.length} ticks, the longest ${sorted.slice(0, 5).map((t) => t.toFixed(3)).join(", ")} ms, ` +
+    `median ${sorted[Math.floor(sorted.length / 2)]!.toFixed(3)} ms`);
+  assert.ok(ticks.length > 10 && longest < 1, `base_supply.tick under 1 ms a tick (longest ${longest})`);
+  // Clean up: off, the reservation gone, the engineer back.
+  await setOn(false);
+  await run(`storage.goals[42] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)`);
+}
+
 try {
   // Console commands need confirming once per save.
   await lua('rcon.print("ok")');
@@ -1084,6 +1247,7 @@ try {
   console.log("fled:", JSON.stringify(fled.data));
   assert.match(JSON.stringify(fled.data), /biters came within/, "mining stops for a biter nearby");
   await lua("if storage.test_biter.valid then storage.test_biter.destroy() end");
+  await useTheBase();
   // End to end: an owner message runs a (scripted) Claude turn through the real runner,
   // the job runs in the game, and its job_done event wakes the AI again.
   const api = new FakeAPI([

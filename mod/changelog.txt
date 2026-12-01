@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.7
+Date: 01. 12. 2026
+  Features:
+    - New map setting "Take from the force's production" (off by default): engineers take what they need from their force's automated production within 64 tiles (furnace and assembler outputs, chests an inserter fills from a machine or belt, the last tile of a belt), anyone's builds, after their own storage and before crafting or gathering. They leave a few behind (5 in a chest, 1 in a machine or on a belt), never take from chests something takes from, other forces, goals or farms, check everything again on arrival and never wait at shared machines. Each trip says what was taken and what remains; observe and inventory list the nearby surplus.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.6
 Date: 01. 12. 2026
   Features:
