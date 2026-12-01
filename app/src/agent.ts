@@ -910,10 +910,32 @@ export class Agent {
    * from the game's own data (the players' messages as labelled, finished jobs and goals), kept for a later handoff.
    */
   async run(input: string, hooks: AgentHooks, signal: AbortSignal, record: TurnRecord = {}): Promise<void> {
-    const turnStart = this.messages.length;
+    return this.turn(input, hooks, signal, record, false);
+  }
+
+  /**
+   * The input of a turn cut off before its first response: the history ends with it, alone (one text block), or
+   * null. The runner resumes it once after a reconnect (`resume`).
+   */
+  get unanswered(): string | null {
+    const last = this.messages.at(-1);
+    if (last?.role !== "user" || !Array.isArray(last.content) || last.content.length !== 1) return null;
+    const block = last.content[0]!;
+    return block.type === "text" && !block.text.startsWith("[App]") ? block.text : null;
+  }
+
+  /** Runs the turn whose input is already the history's last message (`unanswered`), without appending it again. */
+  async resume(hooks: AgentHooks, signal: AbortSignal): Promise<void> {
+    const input = this.unanswered;
+    if (input === null) throw new Error("There's no unanswered input to resume.");
+    return this.turn(input, hooks, signal, {}, true);
+  }
+
+  private async turn(input: string, hooks: AgentHooks, signal: AbortSignal, record: TurnRecord, appended: boolean): Promise<void> {
+    const turnStart = appended ? this.messages.length - 1 : this.messages.length;
     for (const text of record.spoken ?? []) this.spoken.push({ at: turnStart, text });
     for (const text of record.done ?? []) this.done.push({ at: turnStart, text });
-    this.append({ role: "user", content: [{ type: "text", text: input }] });
+    if (!appended) this.append({ role: "user", content: [{ type: "text", text: input }] });
     let jsonRetries = 0;
     let nudged = false;
     let nudges = 0;

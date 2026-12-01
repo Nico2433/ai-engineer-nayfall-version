@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { byPriority, completion, isGreeting, roomWarning, worldKey, type Agent, type WorldFacts } from "./agent";
+import { byPriority, completion, isGreeting, roomWarning, worldKey, type Agent, type AgentHooks, type WorldFacts } from "./agent";
 import type { Game, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
@@ -50,7 +51,16 @@ export type RunnerState = {
   queued?: { messages: string[]; events: QueuedEvent[]; tick: number };
   /** Whether the latest request was the owner's (cheats serve only the owner); missing means unknown: denied. */
   ownerAsked?: boolean;
+  /**
+   * A turn's input is in the conversation and its first response hasn't come: where it is, a hash of it and the game
+   * tick. A reconnect resumes it once (`resumed` is saved before that call, so it's never retried twice).
+   */
+  awaiting?: Awaiting;
 };
+
+type Awaiting = { at: number; hash: string; tick: number; resumed?: boolean };
+
+const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 /** A game event waiting for a turn. `wake`: whether it starts one on its own; `done`: a finished job or goal, by name. */
 type QueuedEvent = { text: string; wake: boolean; routine: boolean; done?: string };
@@ -175,6 +185,10 @@ export class Runner {
   private inFlight: { messages: string[]; events: QueuedEvent[] } | null = null;
   /** The game tick of the last poll. */
   private lastTick = 0;
+  /** The running (or cut-off) turn's input still waits for its first response. */
+  private awaiting: Awaiting | null = null;
+  /** Restarted with such an input: resume it (once) before anything else. */
+  private resumePending = false;
   private spent = 0;
   /** Cheats only serve the owner: they're refused while the latest request is another player's. */
   private ownerAskedLast = false;
@@ -328,6 +342,17 @@ export class Runner {
         }
       }
       items = items.filter((item) => item.id > saved.after && item.tick >= recent);
+      // A turn cut off before its first response (the connection dropped while the model was answering): resumed once,
+      // only if the conversation still ends with exactly that input and it isn't stale. Already resumed once: dropped.
+      const marker = saved.awaiting;
+      const input = this.agent.unanswered;
+      if (
+        marker && !marker.resumed && marker.tick >= recent && input !== null &&
+        this.agent.history.length - 1 === marker.at && digest(input) === marker.hash
+      ) {
+        this.awaiting = marker;
+        this.resumePending = true;
+      }
       if (this.agent.interrupted && this.autoTurns > 0)
         this.events.push({
           text: "app_restarted: the AI Engineer app restarted in the middle of your turn. Check where things stand and carry on.",
@@ -349,6 +374,8 @@ export class Runner {
         this.messages = [];
         this.events = [];
         this.inFlight = null;
+        this.awaiting = null;
+        this.resumePending = false;
         this.autoTurns = 0;
         this.resetPending = true;
       } else if (item.kind !== "paired") {
@@ -430,7 +457,10 @@ export class Runner {
       }
     }
     const waking = this.events.some((e) => e.wake);
-    if (!this.turn && !this.resetPending) {
+    if (!this.turn && !this.resetPending && this.resumePending) {
+      this.resumePending = false;
+      this.startTurn(true);
+    } else if (!this.turn && !this.resetPending) {
       const asked = this.messages.length > 0;
       // Automatic turns are limited per owner message to bound API costs (Claude, or an OpenAI-compatible API with a
       // key), except in keep-busy mode, which the owner chose. A model without a key is free, and the owner wants it to keep at a task until it's done
@@ -519,6 +549,7 @@ export class Runner {
       name: this.name,
       world: this.worldTold,
       ...(this.ownerAskedLast ? { ownerAsked: true } : {}),
+      ...(this.awaiting ? { awaiting: this.awaiting } : {}),
       ...(messages.length || events.length ? { queued: { messages, events, tick: this.lastTick } } : {}),
     } satisfies RunnerState);
     if (state === this.savedState) return;
@@ -563,24 +594,27 @@ export class Runner {
     this.messages = [];
     this.events = [];
     this.inFlight = null;
+    this.awaiting = null;
+    this.resumePending = false;
     this.autoTurns = 0;
     this.saveState();
     void this.game.say("Stopped.", false).catch(() => {});
   }
 
-  private startTurn() {
-    const messages = this.messages.splice(0);
-    const events = this.events.splice(0);
+  /** `resume`: run the cut-off turn whose input ends the conversation (once), instead of a new one. */
+  private startTurn(resume = false) {
+    const messages = resume ? [] : this.messages.splice(0);
+    const events = resume ? [] : this.events.splice(0);
     // Saved as queued until the turn's input is in the conversation.
-    this.inFlight = { messages, events };
-    const busyNotice = this.busyNotice;
-    this.busyNotice = null;
-    const name = this.nameNotice ? this.name : undefined;
-    this.nameNotice = false;
+    if (!resume) this.inFlight = { messages, events };
+    const busyNotice = resume ? null : this.busyNotice;
+    if (!resume) this.busyNotice = null;
+    const name = this.nameNotice && !resume ? this.name : undefined;
+    if (!resume) this.nameNotice = false;
     // The world's status once per change, and on a conversation's first turn (a new chat, or a new save). It counts
     // as told once the turn's input is in the conversation; an emptied status is only noted.
     const worldNew =
-      this.worldStatus !== undefined && (this.worldStatus !== this.worldTold || this.agent.history.length === 0) ? this.worldStatus : undefined;
+      !resume && this.worldStatus !== undefined && (this.worldStatus !== this.worldTold || this.agent.history.length === 0) ? this.worldStatus : undefined;
     const world = worldNew || undefined;
 
     this.idleSince = null;
@@ -609,7 +643,8 @@ export class Runner {
       // The players' messages last, the latest marked as the request to act on now: a small local model given a new
       // request above earlier job results answered the job results and lost the request.
       if (messages.length) parts.push(...currentRequest(messages, parts.length > 0));
-      if (messages.length) this.log(messages.join(" / "));
+      if (resume) this.note("resuming the turn the dropped connection cut off");
+      else if (messages.length) this.log(messages.join(" / "));
       else if (busyNotice) this.log(busyNotice);
       else this.note(`woken by ${events.map((e) => e.text.split(/[:\s]/)[0]).join(", ")}`);
       // Why a job failed, so a log the owner sends shows it (the model's reply often doesn't).
@@ -625,9 +660,7 @@ export class Runner {
         this.agent.local !== undefined && !this.keepBusy && !busyNotice && messages.length > 0 && messages.every(isGreeting);
       let continuing = false;
       const before = this.agent.history.length;
-      const turn = this.agent.run(
-        parts.join("\n\n"),
-        {
+      const hooks: AgentHooks = {
           say: (text, progress) => {
             const quiet = progress || (!ownerSpoke && continuing);
             this.log(`${quiet ? "  ..." : "engineer:"} ${text}`);
@@ -657,16 +690,26 @@ export class Runner {
             this.spent += amount;
           },
           timing: (seconds, tokens) => {
+            // The first response is in: nothing to resume any more.
+            this.awaiting = null;
             turnSeconds += seconds;
             this.note(`  reply took ${seconds.toFixed(1)}s (${tokens} tokens, ${(tokens / Math.max(seconds, 0.1)).toFixed(1)}/s)`);
           },
-        },
-        abort.signal,
-        { spoken: messages, done: events.flatMap((e) => (e.done ? [e.done] : [])) },
-      );
+        };
+      const input = parts.join("\n\n");
+      if (resume) {
+        // Spent before the call: a resumed turn is never resumed again, whatever happens to it.
+        this.awaiting = this.awaiting && { ...this.awaiting, resumed: true };
+        this.saveState();
+      }
+      const turn = resume
+        ? this.agent.resume(hooks, abort.signal)
+        : this.agent.run(input, hooks, abort.signal, { spoken: messages, done: events.flatMap((e) => (e.done ? [e.done] : [])) });
       try {
-        // run() appends the input before its first await: from here the conversation has it.
+        // run() appends the input before its first await: from here the conversation has it, waiting for its first
+        // response (resumed once after a reconnect if that never comes).
         this.inFlight = null;
+        if (!resume) this.awaiting = { at: before, hash: digest(input), tick: this.lastTick };
         // run() appends the input before its first await.
         if (worldNew !== undefined && this.agent.history.length > before) this.worldTold = worldNew;
         this.saveState();
@@ -691,6 +734,13 @@ export class Runner {
       })
       .finally(async () => {
         this.abort = null;
+        // Answered, failed or stopped: nothing to resume. Only a shutdown (a dropped connection) keeps the marker.
+        if (!this.closed && this.awaiting) {
+          this.awaiting = null;
+          try {
+            this.saveState();
+          } catch {}
+        }
         // A turn that ended before its input reached the conversation (a failed status write or observe, a
         // disconnect): its work goes back to the front of the queue, still saved with the cursor. Only a Stop or a
         // clear drops it (they empty inFlight themselves).
