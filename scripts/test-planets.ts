@@ -1439,6 +1439,15 @@ async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
   const farm = JSON.parse(await world.lua(ai + `local g for _, x in ipairs(storage.goals[0].list) do if x.id == "${goal.result.id}" then g = x end end ` +
     `rcon.print(helpers.table_to_json({status = g.status, harvested = g.farm.harvested, seen = g.farm.seen}))`));
   assert.ok(farm.status !== "COMPLETE" && farm.harvested === 0 && farm.seen >= 20, `stock isn't harvest (${JSON.stringify(farm)})`);
+  // Items put into the farm's chest afterwards (by anyone) aren't harvest either: only what its tower mines
+  // (on_tower_mined_plant) counts; the chest's stock is the delivery check alone.
+  await world.lua(ai + `local ch = s.find_entities_filtered{name = "wooden-chest", position = {${built.tower.x}, ${built.tower.y - 3}}, radius = 0.6}[1] ` +
+    `ch.insert{name = "${SEED}", count = 15} rcon.print(1)`);
+  await Bun.sleep(3000);
+  const deposited = JSON.parse(await world.lua(ai + `local g for _, x in ipairs(storage.goals[0].list) do if x.id == "${goal.result.id}" then g = x end end ` +
+    `rcon.print(helpers.table_to_json({status = g.status, harvested = g.farm.harvested, delivered = g.farm.chest_max or 0}))`));
+  assert.ok(deposited.status !== "COMPLETE" && deposited.harvested === 0,
+    `a deposit into the farm chest isn't harvest (${JSON.stringify(deposited)})`);
   // Replaced (destroyed and rebuilt by script): the goal is blocked, not carried over to the new tower.
   await world.lua(ai + `local t = s.find_entities_filtered{name = "${T}", position = {${built.tower.x}, ${built.tower.y}}, radius = 0.6}[1] t.destroy() ` +
     `s.create_entity{name = "${T}", position = {${built.tower.x}, ${built.tower.y}}, force = "neutral"} rcon.print(1)`);

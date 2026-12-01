@@ -493,10 +493,35 @@ function M.decide(rec, w, goal, h, C)
   return nil, F.out_of_seeds
 end
 
--- The farm's status from the world: built (tower, chest, inserter, power for an electric tower), what was
--- harvested into the chest or is waiting in the tower (counted as it rises, so taking some out doesn't go back),
--- the seeds left (held, starter chests, the tower, the chest), plants growing in its area. Complete once the
--- first harvest is there.
+-- Harvest is counted from the game's own event (control.lua's on_tower_mined_plant, docs/plans/api-audit.md
+-- item 3): what a farm goal's tower mined of the goal's item, into F.harvested (in storage, with the goal).
+-- The event's buffer is only valid during the event. Items put into the chest or tower by anyone else never
+-- count. Every owner's farm goals on the tower's surface, by owner and goal order; a farm on a standing tower
+-- only for that very tower (F.unit).
+function M.tower_mined(event)
+  local tower, buffer = event.tower, event.buffer
+  if not (tower and tower.valid and buffer and buffer.valid) then return end
+  local p, name = tower.position, tower.surface.name
+  local owners = {}
+  for owner in pairs(storage.goals or {}) do owners[#owners + 1] = owner end
+  table.sort(owners)
+  for _, owner in ipairs(owners) do
+    for _, goal in ipairs(storage.goals[owner].list or {}) do
+      local F = goal.farm
+      local at = F and F.site and F.site.tower
+      if at and goal.status ~= "CANCELLED" and goal.surface == name and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6
+        and (not F.unit or F.unit == tower.unit_number) then
+        local n = buffer.get_item_count(goal.item)
+        if n > 0 then F.harvested = (F.harvested or 0) + n end
+      end
+    end
+  end
+end
+
+-- The farm's status from the world: built (tower, chest, inserter, power for an electric tower), what its
+-- tower harvested (M.tower_mined) and, apart, what reached the chest (delivered: the most it has held past
+-- what was there at the start), the seeds left (held, starter chests, the tower, the chest), plants growing
+-- in its area. Complete once a harvest has come and some of it reached the chest.
 function M.evaluate(rec, goal)
   if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
   goal.evaluated = game.tick
@@ -507,13 +532,11 @@ function M.evaluate(rec, goal)
   local chest = S and find(surface, F.chest, S.chest)
   local ins = S and find(surface, F.inserter, S.inserter)
   local built = tower ~= nil and chest ~= nil and ins ~= nil and (not F.electric or tower.is_connected_to_electric_network())
-  local now = chest and chest.get_item_count(goal.item) or 0
   local out = tower and tower.get_inventory(defines.inventory.agricultural_tower_output)
-  if out then now = now + out.get_item_count(goal.item) end
-  if now > F.seen then F.harvested = F.harvested + now - F.seen end
-  F.seen = now
-  -- (The most of it the chest itself has held: what the inserter really brought.)
+  -- (Stock is only the delivery check: the most of it the chest itself has held past its start.)
+  F.seen = (chest and chest.get_item_count(goal.item) or 0) + (out and out.get_item_count(goal.item) or 0)
   F.chest_max = math.max(F.chest_max or 0, (chest and chest.get_item_count(goal.item) or 0) - (F.chest_base or 0))
+  F.harvested = F.harvested or 0
   local supplies = goals.farm_supplies(e, F.home or e.position)
   local input = tower and tower.get_inventory(defines.inventory.agricultural_tower_input)
   F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +
@@ -526,13 +549,13 @@ function M.evaluate(rec, goal)
       t.status = built and "COMPLETE" or "AVAILABLE"
     elseif t.kind == "VERIFY" then
       t.measured = F.harvested
-      t.status = (built and F.harvested > 0) and "COMPLETE" or (built and "VERIFYING" or "BLOCKED")
+      t.status = (built and F.harvested > 0 and F.chest_max > 0) and "COMPLETE" or (built and "VERIFYING" or "BLOCKED")
     end
     if t.status ~= before then t.changed = game.tick end
   end
   if goal.status == "ACTIVE" and goal.tasks[#goal.tasks].status == "COMPLETE" then
     goals.finish(rec, goal, "COMPLETE", goal.item .. " is farmed: a " .. F.tower .. " at " .. serpent.line(util.pos(S.tower)) ..
-      " plants " .. F.seed .. " and its harvest reaches the chest (" .. F.harvested .. " so far); seeds: " ..
+      " plants " .. F.seed .. " and its harvest reaches the chest (" .. F.harvested .. " harvested so far); seeds: " ..
       (F.self_seeding and "self-seeding" or ("finite (" .. F.seeds_left .. " left)")))
   end
 end
