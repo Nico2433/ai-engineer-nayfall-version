@@ -95,7 +95,8 @@ function M.help(player)
   local s = settings.global
   local help = {"ai-engineer.help", {"string-mod-setting.ai-engineer-access-" .. s["ai-engineer-access"].value},
     s["ai-engineer-allow-cheats"].value and {"ai-engineer.on"} or {"ai-engineer.off"},
-    s["ai-engineer-respect-pollution"].value and {"ai-engineer.on"} or {"ai-engineer.off"}}
+    s["ai-engineer-respect-pollution"].value and {"ai-engineer.on"} or {"ai-engineer.off"},
+    s["ai-engineer-use-force-production"].value and {"ai-engineer.on"} or {"ai-engineer.off"}}
   -- In the chat window when it's open (it stays readable there), else in the game's chat.
   if engineer.get(player.index) or M.owns_app(player.index) then gui.log(player, "AI Engineer", help)
   elseif not gui.show_here(player, "AI Engineer", help) then player.print(help) end
