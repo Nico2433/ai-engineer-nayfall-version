@@ -45,8 +45,8 @@ async function useTheBase() {
     try { return JSON.parse(out); } catch { throw new Error(`not JSON: ${out}`); }
   };
   // Asks until the finder's cache is warm (the code prints "scanning" while it's cold).
-  const warm = async (code: string) => {
-    for (let i = 0; i < 50; i++) {
+  const warm = async (code: string, tries = 50) => {
+    for (let i = 0; i < tries; i++) {
       const out = await run(code);
       if (out.trim() !== "scanning") return JSON.parse(out);
       await Bun.sleep(100);
@@ -180,20 +180,126 @@ async function useTheBase() {
   console.log("base_surplus:", JSON.stringify(surplus));
   assert.equal(surplus?.find((s: any) => s.item === "iron-plate")?.count, 50, JSON.stringify(surplus));
   assert.equal(surplus?.find((s: any) => s.item === "iron-gear-wheel")?.count, 9, JSON.stringify(surplus));
-  // The cost: a cold discovery of this base, each tick of base_supply.tick timed (budget: under 1 ms a tick).
+  const steps = (code: string) => warm(`local f, why = B.find(rec, "iron-plate", "normal", 1) if why then rcon.print(why) return end ${code}`);
+  const home = `e.teleport({240.5, 0.5}) `;
+  // An insert never takes from its own destination: 7 held, 10 into the column's chest, 3 from the other one.
+  await run(home + `e.remove_item{name = "iron-plate", count = 100000} e.insert{name = "iron-plate", count = 7} T.CB.insert{name = "iron-plate", count = 3} rcon.print(1)`);
+  await tool("insert", { x: 249.5, y: -7.5, item: "iron-plate", count: 10 });
+  // (An insert is an order: autopilot may set it aside for a refuelling trip to the engineer's furnaces at home.)
+  const intoCA = await waitFor(["job_done", "job_failed"], 240000);
+  console.log("insert into a source:", JSON.stringify(intoCA.data));
+  assert.equal((intoCA.data as any).result?.inserted, 10, JSON.stringify(intoCA.data));
+  assert.deepEqual((intoCA.data as any).result.from_base.receipts, ["Took 3 iron-plate from the output chest at (235.5,6.5); 5 remain"]);
+  assert.equal((await counts()).CA, 65, "the destination only gained");
+  // Partial surplus counts and only the rest is planned, in an owned furnace (never another's): 13 in the chest
+  // (8 past its floor) for 12 plates: collect 8, smelt 4 in a new furnace.
+  await run(home + `T.CA.remove_item{name = "iron-plate", count = 52} e.remove_item{name = "iron-plate", count = 100000} rcon.print(1)`);
+  const partial = await steps(`local st, w = J.make_steps(rec, "iron-plate", 12) rcon.print(helpers.table_to_json(st or {why = w}))`);
+  console.log("partial plan:", JSON.stringify(partial));
+  assert.deepEqual(partial[0], { action: "collect", item: "iron-plate", count: 8 }, "the base's 8 first");
+  assert.ok(partial.some((st: any) => st.action === "insert" && st.item === "iron-ore" && st.count === 4), "only 4 smelted");
+  assert.equal(partial.find((st: any) => st.action !== "collect")?.action, "place", "a furnace of its own");
+  const others = [[250, -10], [236, 4], [244, -1], [226, 0], [255, 17]];
+  assert.ok(!partial.some((st: any) => others.some(([x, y]) => st.x === x && st.y === y)), "never a furnace it doesn't own");
+  // Intermediates: a burner inserter's gear comes from the assembler's output, then it's crafted.
+  const burner = await steps(`local st, w = J.make_steps(rec, "burner-inserter", e.get_item_count("burner-inserter") + 1) rcon.print(helpers.table_to_json(st or {why = w}))`);
+  console.log("burner inserter plan:", JSON.stringify(burner));
+  assert.ok(burner.some((st: any) => st.action === "collect" && st.item === "iron-gear-wheel" && st.count === 1), "the gear from the base");
+  assert.ok(burner.some((st: any) => st.action === "craft" && st.recipe === "burner-inserter"));
+  // Ghosts: finished items in stock need no drills (5 furnaces past the chest's floor); none: drills first.
+  const ghostList = `local l = {} for i = 1, 5 do l[i] = {item = "stone-furnace", quality = "normal", per = 1} end `;
+  await run(`e.remove_item{name = "stone", count = 100000} e.remove_item{name = "stone-furnace", count = 100000} T.CA.insert{name = "stone-furnace", count = 10} rcon.print(1)`);
+  const stocked = await steps(ghostList + `local ok, err = pcall(J.ghost_preflight, rec, l, {x = 240, y = 0}, 10, nil) rec.starter = nil ` +
+    `rcon.print(helpers.table_to_json({ok = ok, err = not ok and tostring(err.message or err) or nil}))`);
+  assert.deepEqual(stocked, { ok: true }, "no drills for stocked furnaces");
+  await run(`T.CA.remove_item{name = "stone-furnace", count = 10} rcon.print(1)`);
+  const unstocked = await steps(ghostList + `local ok, err = pcall(J.ghost_preflight, rec, l, {x = 240, y = 0}, 10, nil) rec.starter = nil ` +
+    `rcon.print(helpers.table_to_json({ok = ok, pending = not ok and err.pending or nil}))`);
+  assert.deepEqual(unstocked, { ok: false, pending: true }, "with none, drills first");
+  // An order's own drill-fed chest (the starter's) is collected from and waited on; with its drills built and
+  // gone, a resumed order ends instead of asking for the same drills again.
+  const starterOut = await steps(
+    `for x = 209, 213 do for y = 29, 33 do s.create_entity{name = "stone", position = {x + 0.5, y + 0.5}, amount = 500} end end ` +
+      `local d = s.create_entity{name = "burner-mining-drill", position = {211, 31}, direction = 8, force = "player"} ` +
+      `local c = s.create_entity{name = "wooden-chest", position = d.drop_position, force = "player"} ` +
+      `rec.built[d.unit_number] = d rec.built[c.unit_number] = c T.drill = d ` +
+      `local a = J.make_steps(rec, "stone", 60, nil, true) local b1, w1, o1 = J.make_steps(rec, "stone", 60) ` +
+      `d.destroy() local b2, w2, o2 = J.make_steps(rec, "stone", 60, nil, true) ` +
+      `rcon.print(helpers.table_to_json({own = a and a[1], ores = o1 and #o1 or 0, after = b2 and "plan" or w2, again = o2 and #o2 or 0}))`);
+  console.log("starter output:", JSON.stringify(starterOut));
+  assert.deepEqual(starterOut.own, { action: "collect", item: "stone", count: 60, wait: true }, "collects (waiting) from its own drill's chest");
+  assert.equal(starterOut.ores, 1, "not ready: drills first");
+  assert.match(String(starterOut.after), /drills built for it/);
+  assert.equal(starterOut.again, 0, "never the same drills again");
+  // Handing over to drills from a running order is reported as pending, not failed.
+  await tool("insert", { x: 230.5, y: -10.5, item: "stone", count: 60 });
+  const handoff = await waitFor(["job_done", "job_failed"], 240000);
+  await run(`rec.starter = nil J.cancel(rec) rcon.print(1)`);
+  console.log("handoff:", JSON.stringify(handoff.data));
+  assert.equal(handoff.kind, "job_done", JSON.stringify(handoff.data));
+  assert.match(String((handoff.data as any).result?.pending), /^Not started yet/);
+  // A belt tile whose chest is reserved isn't a source either.
+  await run(`storage.goals[43] = {next = 2, list = {{id = 1, status = "ACTIVE", surface = "nauvis", item = "iron-plate", ` +
+    `block = {area = {left_top = {x = 241, y = -21}, right_bottom = {x = 242, y = -20}}}}}} rcon.print(1)`);
+  const reservedBelt = await warm(`local l = B.sources(rec) if not l then rcon.print("scanning") return end local n = 0 ` +
+    `for _, x in ipairs(l) do if x.kind == "belt" then n = n + 1 end end rcon.print(n)`);
+  assert.equal(reservedBelt, 0, "the belt feeding a reserved chest");
+  await run(`storage.goals[43] = nil rcon.print(1)`);
+  // Checked again on arrival: plates saved up for a goal, the ghost an errand was for gone.
+  await run(home + `rec.auto = rec.auto or {} rec.auto.saving_plates = {goal = 999, till = game.tick + 100000} ` +
+    `J.start(rec, "supply", {item = "iron-plate", count = 2, plates = {["iron-plate"] = true}}) rcon.print(1)`);
+  const saving = await waitFor(["job_done", "job_failed"], 60000);
+  await run(`rec.auto.saving_plates = nil rcon.print(1)`);
+  assert.equal((saving.data as any).result?.taken, 0, JSON.stringify(saving.data));
+  assert.match(String((saving.data as any).result?.changed), /saved/);
+  await run(home + `T.ghost = s.create_entity{name = "entity-ghost", inner_name = "wooden-chest", position = {238.5, 8.5}, force = "player"} ` +
+    `J.start(rec, "supply", {item = "iron-plate", count = 2, ghost = T.ghost}) rcon.print(1)`);
+  await Bun.sleep(200);
+  await run(`if T.ghost.valid then T.ghost.destroy() end rcon.print(1)`);
+  const ghostGone = await waitFor(["job_done", "job_failed"], 60000);
+  assert.equal((ghostGone.data as any).result?.taken, 0, JSON.stringify(ghostGone.data));
+  assert.match(String((ghostGone.data as any).result?.changed), /ghost/);
+  // Switched off: the cache goes. Switched on during an old-style collection: only own buildings from then on.
+  await setOn(false);
+  assert.equal((await run(`rcon.print(tostring(storage.base_supply == nil))`)).trim(), "true", "off drops the cache");
+  await run(`e.teleport({180.5, 0.5}) J.start(rec, "steps", {steps = {{action = "collect", item = "iron-plate", count = 5}}}) rcon.print(1)`);
+  await Bun.sleep(300);
+  await setOn(true);
+  const legacy = await waitFor(["job_done", "job_failed"], 60000);
+  console.log("legacy collect:", JSON.stringify(legacy.data));
+  assert.equal((legacy.data as any).result?.results?.[0]?.collected, 0, JSON.stringify(legacy.data));
+  const after = await counts();
+  assert.deepEqual([after.D1, after.D2], [100, 100], "nothing taken from others' chests once on");
+  // The cost: a cold discovery with a dense chunk (rows of belt, inserter, chest: 320 chests fed from belts),
+  // each tick of base_supply.tick timed (budget: under 1 ms a tick), then warm around/find/surplus.
+  await run(
+    `local dir for _, d in ipairs({0, 4, 8, 12}) do local i = s.create_entity{name = "inserter", position = {256.5, 33.5}, direction = d, force = "player"} ` +
+      `local ok = math.floor(i.drop_position.y) == 34 i.destroy() if ok then dir = d break end end ` +
+      `for r = 0, 9 do local y = 32 + 3 * r for x = 256, 287 do ` +
+      `s.create_entity{name = "transport-belt", position = {x + 0.5, y + 0.5}, direction = 4, force = "player"} ` +
+      `s.create_entity{name = "inserter", position = {x + 0.5, y + 1.5}, direction = dir, force = "player"} ` +
+      `local c = s.create_entity{name = "wooden-chest", position = {x + 0.5, y + 2.5}, force = "player"} c.insert{name = "copper-plate", count = 10} end end ` +
+      home + `rcon.print(1)`,
+  );
   await run(`B.orig = B.orig or B.tick B.prof = {} B.tick = function() local p = helpers.create_profiler() B.orig() p.stop() B.prof[#B.prof + 1] = p end ` +
     `storage.base_supply = nil B.request(e.surface, e.force, e.position) rcon.print(1)`);
-  await Bun.sleep(1500);
-  const prof = await run(`B.tick = B.orig local o = {} for _, p in ipairs(B.prof) do rcon.print({"", p}) end B.prof = nil`);
+  const denseSources = await warm(`local l = B.sources(rec) if not l then rcon.print("scanning") return end local n = 0 ` +
+    `for _, x in ipairs(l) do if x.y > 32 and x.kind == "chest" then n = n + 1 end end rcon.print(n)`, 600);
+  const prof = await run(`B.tick = B.orig for _, p in ipairs(B.prof) do rcon.print({"", p}) end B.prof = nil`);
   const ticks = [...prof.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
-  const longest = Math.max(...ticks);
   const sorted = [...ticks].sort((a, b) => b - a);
-  console.log(`base_supply.tick: ${ticks.length} ticks, the longest ${sorted.slice(0, 5).map((t) => t.toFixed(3)).join(", ")} ms, ` +
-    `median ${sorted[Math.floor(sorted.length / 2)]!.toFixed(3)} ms`);
-  assert.ok(ticks.length > 10 && longest < 1, `base_supply.tick under 1 ms a tick (longest ${longest})`);
+  console.log(`base_supply.tick, dense chunk (${denseSources} of its chests in range): ${ticks.length} ticks, the longest ` +
+    `${sorted.slice(0, 5).map((t) => t.toFixed(3)).join(", ")} ms, median ${sorted[Math.floor(sorted.length / 2)]!.toFixed(3)} ms`);
+  assert.ok(denseSources > 100, `the dense chunk's chests count (${denseSources})`);
+  assert.ok(ticks.length > 10 && sorted[0]! < 1, `base_supply.tick under 1 ms a tick (longest ${sorted[0]})`);
+  const warmCalls = await run(`local t = {} for _, f in ipairs({function() return B.around(rec) end, function() return B.find(rec, "copper-plate", "normal", 10) end, ` +
+    `function() return B.surplus(rec, 8) end}) do local p = helpers.create_profiler() f() p.stop() t[#t + 1] = p end ` +
+    `for _, p in ipairs(t) do rcon.print({"", p}) end`);
+  const [aroundMs, findMs, surplusMs] = [...warmCalls.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
+  console.log(`warm calls with the dense chunk: around ${aroundMs!.toFixed(3)} ms, find ${findMs!.toFixed(3)} ms, surplus ${surplusMs!.toFixed(3)} ms`);
   // Clean up: off, the reservation gone, the engineer back.
   await setOn(false);
-  await run(`storage.goals[42] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)`);
+  await run(`storage.goals[42] = nil rec.built[T.drill and T.drill.valid and T.drill.unit_number or 0] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)`);
 }
 
 try {

@@ -1,6 +1,6 @@
 // Real-game test of keep-busy's build order: on a normal generated map, the engineer works through the
 // starting base by itself (no AI): the burner base, its growth, steam power, a lab and red science research.
-// Runs the game sped up. Usage: bun run test:autopilot
+// Runs the game sped up. Usage: bun run test:autopilot (USE_BASE=1: with ai-engineer-use-force-production on)
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
 import { Game } from "../app/src/game";
@@ -135,6 +135,11 @@ try {
       'game.forces.player.chart(s,{{-200,-200},{200,200}}) rcon.print("ready")',
   );
   await game.testSpawn({ x: 0, y: 0 });
+  // USE_BASE=1: the same run with ai-engineer-use-force-production on (the engineer's own base is all the force has).
+  if (process.env.USE_BASE === "1") {
+    await lua('__ai-engineer__ settings.global["ai-engineer-use-force-production"] = {value = true} rcon.print("on")');
+    console.log("using the base: on");
+  }
   let after = (await game.poll(0)).seq ?? 0;
   await lua(`game.speed=${SPEED}`);
   await game.testKeepBusy(true);
