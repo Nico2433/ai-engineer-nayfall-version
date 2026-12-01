@@ -154,7 +154,13 @@ export type StoredProfile = {
  * A coding CLI the owner can have play the engineer (cli/): Claude Code, Codex or OpenCode, on their own login, so no key.
  * `model` is passed to the CLI when given (OpenCode needs one, as provider/model).
  */
-export type CliProfile = { name: string; backend: CliKind; model?: string };
+export type CliProfile = {
+  name: string;
+  backend: CliKind;
+  model?: string;
+  /** Use the CLI although the machine has administrator policy files for it (they can't be turned off: README "Option D"). */
+  allowManagedPolicy?: true;
+};
 
 export type Config = {
   /**
@@ -596,8 +602,10 @@ export function checkCliProfile(value: unknown): { profile: CliProfile } | { pro
     return { problem: `its name isn't a lowercase name of at most ${PROFILE_NAME_MAX} letters, digits, ".", "_" or "-" (and not a Claude model's)` };
   if (!CLI_KINDS.includes(p.backend as CliKind)) return { problem: `its backend isn't one of ${CLI_KINDS.join(", ")}` };
   if (p.model !== undefined && (typeof p.model !== "string" || !p.model.trim() || p.model.length > 200 || /[\s]/.test(p.model.trim()) )) return { problem: "its model isn't a model name" };
+  if (p.allowManagedPolicy !== undefined && p.allowManagedPolicy !== true) return { problem: "its allowManagedPolicy isn't true" };
   const profile: CliProfile = { name: p.name, backend: p.backend as CliKind };
   if (typeof p.model === "string") profile.model = p.model.trim();
+  if (p.allowManagedPolicy === true) profile.allowManagedPolicy = true;
   return { profile };
 }
 

@@ -34,8 +34,12 @@ export type RunSpec = {
   prompt: string;
   /** The CLI's own session to continue, when this conversation has one. */
   session?: string;
-  /** The private directory: the CLI runs in `<dir>/work`; its per-run files are in `dir`. */
+  /** The run's private directory (deleted after the run): its per-run files (MCP config, prompt) are in it. */
   dir: string;
+  /** The conversation's private home for this CLI (kept between turns so its own session can be resumed). */
+  home: string;
+  /** OpenCode: the app-owned database holding its own login and sessions (never the owner's). */
+  opencodeDb?: string;
   url: string;
 };
 
@@ -82,7 +86,7 @@ export function launch(spec: RunSpec): Launch {
   switch (spec.kind) {
     case "claude-code": {
       const session = spec.session ?? randomUUID();
-      const login = loginOf("claude-code", spec.dir);
+      const login = loginOf("claude-code", spec);
       const mcp = JSON.stringify({ mcpServers: { [SERVER]: { type: "http", url: spec.url, headers: { Authorization: `Bearer \${${TOKEN_ENV}}` } } } });
       return {
         args: [
@@ -98,7 +102,7 @@ export function launch(spec: RunSpec): Launch {
           ...(spec.model ? ["--model", spec.model] : []),
           ...(spec.effort ? ["--effort", spec.effort] : []),
         ],
-        env: { CLAUDE_CONFIG_DIR: `${spec.dir}/home/.claude`, ...login.env },
+        env: { CLAUDE_CONFIG_DIR: `${spec.home}/.claude`, ...login.env },
         files: { "mcp.json": mcp },
         links: login.links,
         keyring: login.keyring,
@@ -107,7 +111,7 @@ export function launch(spec: RunSpec): Launch {
       };
     }
     case "codex": {
-      const login = loginOf("codex", spec.dir);
+      const login = loginOf("codex", spec);
       const config = [
         `approval_policy=${toml("never")}`,
         `sandbox_mode=${toml("read-only")}`,
@@ -148,7 +152,7 @@ export function launch(spec: RunSpec): Launch {
           ...(spec.session ? [spec.session] : []),
           "-",
         ],
-        env: { CODEX_HOME: `${spec.dir}/home/codex`, ...login.env },
+        env: { CODEX_HOME: `${spec.home}/codex`, ...login.env },
         files: { "system.md": spec.system },
         catalog: true,
         links: login.links,
@@ -175,7 +179,7 @@ export function launch(spec: RunSpec): Launch {
           },
         },
       };
-      const login = loginOf("opencode", spec.dir);
+      const login = loginOf("opencode", spec);
       return {
         args: [
           "run", "--standalone", "--agent", "engineer", "--format", "json", "--archived",
@@ -203,23 +207,24 @@ export function launch(spec: RunSpec): Launch {
  * Machine-wide settings a CLI reads whatever its home is (the machine administrator's policy: they can't be removed
  * from here). Returns the ones that exist, to warn about at activation.
  */
-export function managedSettings(kind: CliKind): string[] {
+export function managedSettings(kind: CliKind, exists: (path: string) => boolean = existsSync): string[] {
   const programData = process["env"].ProgramData || "C:\\ProgramData";
   const candidates: Record<CliKind, string[]> = {
-    "claude-code": ["/etc/claude-code", "/Library/Application Support/ClaudeCode", join(programData, "ClaudeCode"), "C:\\Program Files\\ClaudeCode"],
+    "claude-code": ["/etc/claude-code/managed-settings.json", "/etc/claude-code/managed-settings.d", "/etc/claude-code/managed-mcp.json", "/etc/claude-code", "/Library/Application Support/ClaudeCode", join(programData, "ClaudeCode"), "C:\\Program Files\\ClaudeCode"],
     codex: ["/etc/codex", join(programData, "codex")],
     opencode: ["/etc/opencode", "/Library/Application Support/opencode", join(programData, "opencode")],
   };
-  return candidates[kind].filter((path) => existsSync(path));
+  return candidates[kind].filter((path) => exists(path));
 }
 
-const dataHome = () => process["env"].XDG_DATA_HOME || join(homedir(), ".local", "share");
-
 /**
- * The only thing of the owner's a CLI gets into its private home: its login. A file is linked (not copied, so a refreshed
- * token goes back to the real file); where the login isn't in a file (the desktop's keyring), the CLI is let reach it.
+ * The only thing of the owner's a CLI gets into its private home: its login, for Claude Code and Codex. A file is linked
+ * (not copied, so a refreshed token goes back to the real file); where the login isn't in a file (the desktop's keyring),
+ * the CLI is let reach it. OpenCode never gets the owner's: it uses an app-owned database with a login of its own
+ * (`opencodeDb`, made once in setup), since its database also holds the owner's integrations and remote config.
+ * Link paths are relative to the home.
  */
-function loginOf(kind: CliKind, dir: string): { links: Record<string, string>; keyring: boolean; env: Record<string, string> } {
+function loginOf(kind: CliKind, spec: Pick<RunSpec, "opencodeDb">): { links: Record<string, string>; keyring: boolean; env: Record<string, string> } {
   const links: Record<string, string> = {};
   const env: Record<string, string> = {};
   let found = false;
@@ -229,16 +234,11 @@ function loginOf(kind: CliKind, dir: string): { links: Record<string, string>; k
       found = true;
     }
   };
-  if (kind === "claude-code") link("home/.claude/.credentials.json", join(process["env"].CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), ".credentials.json"));
-  else if (kind === "codex") link("home/codex/auth.json", join(process["env"].CODEX_HOME || join(homedir(), ".codex"), "auth.json"));
+  if (kind === "claude-code") link(".claude/.credentials.json", join(process["env"].CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), ".credentials.json"));
+  else if (kind === "codex") link("codex/auth.json", join(process["env"].CODEX_HOME || join(homedir(), ".codex"), "auth.json"));
   else {
-    // OpenCode keeps its login in its database (older versions in auth.json); the database is used where it is.
-    const data = join(dataHome(), "opencode");
-    link("home/.local/share/opencode/auth.json", join(data, "auth.json"));
-    if (existsSync(join(data, "opencode.db"))) {
-      env.OPENCODE_DB = join(data, "opencode.db");
-      found = true;
-    }
+    if (spec.opencodeDb) env.OPENCODE_DB = spec.opencodeDb;
+    found = true;
   }
   return { links, keyring: !found, env };
 }
@@ -253,10 +253,9 @@ const KEYRING = /^(DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR)$/;
  * certificates; the desktop session's keyring variables only when its login needs them), then a private home for
  * everything it would read or write (HOME and the XDG directories, in the run's private directory), then `extra`.
  */
-export function childEnv(base: Record<string, string | undefined>, dir: string, keyring: boolean, extra: Record<string, string>): Record<string, string> {
+export function childEnv(base: Record<string, string | undefined>, home: string, keyring: boolean, extra: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(base)) if (value !== undefined && (ALLOWED.test(key) || (keyring && KEYRING.test(key)))) out[key] = value;
-  const home = `${dir}/home`;
   Object.assign(out, {
     HOME: home,
     USERPROFILE: home,
@@ -273,8 +272,8 @@ export function childEnv(base: Record<string, string | undefined>, dir: string, 
   return { ...out, ...extra };
 }
 
-/** Directories to make in the private directory (the home, and what the CLIs expect in it). */
-export const HOME_DIRS = ["home/.config", "home/.local/share", "home/.local/state", "home/.cache", "home/.tmp", "work"];
+/** Directories to make in a private home (what the CLIs expect in it). */
+export const HOME_DIRS = [".config", ".local/share", ".local/state", ".cache", ".tmp"];
 
 /** One thing a CLI's output told us. */
 export type CliEvent =

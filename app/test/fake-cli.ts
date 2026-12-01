@@ -4,6 +4,8 @@
 // Code's stream-json. FAKE_MODE picks what it does; FAKE_REPORT is a file it writes what it saw to.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -39,6 +41,16 @@ async function rpc(method: string, params: object = {}, notification = false) {
   return ((await response.json()) as { result: any }).result;
 }
 
+// Sessions live in the CLI's config home (kept between turns only when the app keeps the conversation's home).
+const store = join(process.env.CLAUDE_CONFIG_DIR ?? "/nonexistent", "sessions");
+if (flag("--resume") && !existsSync(join(store, session))) {
+  out({ type: "result", subtype: "error_during_execution", is_error: true, result: `No conversation found with session ID: ${session}`, session_id: session });
+  process.exit(1);
+}
+if (flag("--session-id") && process.env.CLAUDE_CONFIG_DIR) {
+  mkdirSync(store, { recursive: true });
+  writeFileSync(join(store, session), "x");
+}
 if (mode === "resume-missing" && flag("--resume")) {
   out({ type: "result", subtype: "error_during_execution", is_error: true, result: `No conversation found with session ID: ${session}`, session_id: session });
   process.exit(1);
@@ -60,7 +72,7 @@ if (mode === "strange-tools") await Bun.sleep(300_000);
 if (mode === "hang") {
   // A helper of its own that would outlive it: the whole group has to go.
   const helper = spawn("sleep", ["300"], { stdio: "ignore" });
-  appendFileSync(process.env.FAKE_PIDS!, `${process.pid} ${helper.pid} ${process.cwd()}\n`);
+  appendFileSync(process.env.FAKE_PIDS!, `${process.pid} ${helper.pid} ${dirname(configFile ?? "")}\n`);
   await Bun.sleep(300_000);
 }
 if (mode === "shell") {

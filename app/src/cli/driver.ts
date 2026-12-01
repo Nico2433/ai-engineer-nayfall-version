@@ -2,11 +2,13 @@
 // over the app's own local MCP server for the length of the run, the CLI is started headless in an empty private
 // directory with per-run flags that leave it only those tools (backends.ts), and its streamed output becomes the
 // engineer's words. Stopping the turn, a timeout, the app exiting or crashing all kill the CLI's whole process group.
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CLI_COMMANDS, CLI_LABELS, HOME_DIRS, SERVER, TOKEN_ENV, childEnv, gameTool, launch, parser, type CliEvent, type CliKind } from "./backends";
 import { McpServer, type Lease } from "./mcp";
+import { dataDir } from "../config";
+import { projectConfigAbove } from "./resolve";
 import { killAll, privateDir, spawnGroup } from "./proc";
 
 /** A turn gives up after this long (a stuck CLI never holds the engineer for good). */
@@ -38,6 +40,8 @@ export type CliRun = {
   prompt: string;
   /** The prompt when the CLI's session has to start over (with a summary of the conversation in front). */
   freshPrompt?: string;
+  /** The conversation's key (the saved conversation's name): its private home and folder are kept under it between turns. */
+  conversation: string;
   /** The CLI's session for this conversation, if it has one. */
   session?: string;
   effort?: "low" | "medium" | "high";
@@ -54,8 +58,10 @@ export type CliOutcome = { session?: string; texts: string[]; calls: number };
 
 export type CliOptions = {
   model?: string;
-  /** The program to run instead of the CLI's usual name (tests). */
+  /** The program to run: its absolute path (resolveCli), or in tests a stand-in. Default: the CLI's usual name. */
   command?: string;
+  /** Where conversation homes and the OpenCode login are kept (default: `cli/` in the app's data folder). */
+  root?: string;
   /** The MCP server to serve from (default: the app's shared one, started on first use). */
   mcp?: () => McpServer;
   /** The environment the CLI's own is taken from (default: the app's); only an allowlist of it is passed on. */
@@ -85,15 +91,18 @@ let catalogCache: string | undefined;
  * they aren't switches in its config, so the run is given this copy instead (`model_catalog_json`). Read once from
  * `codex debug models` (run in the run's own private home) and kept for the app's lifetime.
  */
-export async function codexCatalog(env: Record<string, string>, cwd: string): Promise<string> {
+export async function codexCatalog(env: Record<string, string>, cwd: string, command = "codex"): Promise<string> {
   if (catalogCache) return catalogCache;
-  const run = spawnGroup("codex", ["debug", "models"], { cwd, env });
+  const run = spawnGroup(command, ["debug", "models"], { cwd, env });
   let out = "";
   run.child.stdout!.setEncoding("utf8").on("data", (c: string) => (out += c));
   run.child.stderr!.resume();
+  let missing = false;
+  run.child.once("error", (error) => (missing = (error as NodeJS.ErrnoException).code === "ENOENT"));
   const timer = setTimeout(() => run.stop(0), 30_000);
   const code = await run.exited;
   clearTimeout(timer);
+  if (missing) throw new CliError("Codex isn't installed, or codex isn't on the PATH.");
   let catalog: { models?: Array<Record<string, unknown>> };
   try {
     catalog = JSON.parse(out.slice(out.indexOf("{")));
@@ -113,7 +122,31 @@ export async function codexCatalog(env: Record<string, string>, cwd: string): Pr
 const LOGIN = /log ?in|logged in|auth|credential|unauthori[sz]ed|\b401\b|api key/i;
 const LOGIN_HINT: Record<CliKind, string> = { "claude-code": "claude", codex: "codex login", opencode: "opencode auth login" };
 
+/** The app's folder for the coding CLIs: conversation homes (`conv/<key>/<cli>/`) and OpenCode's own login (`login/opencode/`). */
+export const cliRoot = () => join(dataDir(), "cli");
+const keyOf = (conversation: string) => conversation.replace(/[^\w-]/g, "") || "chat";
+
+/** Makes a folder private (0700), with the folders above it up to `root`. */
+function privateTree(root: string, path: string) {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  for (let at = path; at.startsWith(root) && at !== root; at = dirname(at)) chmodSync(at, 0o700);
+}
+
+/** OpenCode's own home and database: the app-owned login, made once in setup, shared by every conversation. */
+export function opencodeLogin(root = cliRoot()): { home: string; db: string } {
+  const home = join(root, "login", "opencode", "home");
+  return { home, db: join(root, "login", "opencode", "opencode.db") };
+}
+
+/** Removes a conversation's homes (every CLI's): the owner cleared the chat. */
+export function forgetConversation(conversation: string, root = cliRoot()) {
+  rmSync(join(root, "conv", keyOf(conversation)), { recursive: true, force: true });
+}
+
 export class CliDriver {
+  /** Times a lost session was started over with a summary (a healthy resume never counts). */
+  restarts = 0;
+
   constructor(
     readonly kind: CliKind,
     readonly options: CliOptions = {},
@@ -134,7 +167,7 @@ export class CliDriver {
     } catch (error) {
       // A session the CLI no longer has (cleaned up, another machine): start over once, with the summary.
       if (run.session && error instanceof CliError && (error as Retry).fresh && !run.signal.aborted)
-        return await this.once({ ...run, prompt: run.freshPrompt ?? run.prompt }, undefined);
+        return (this.restarts++, await this.once({ ...run, prompt: run.freshPrompt ?? run.prompt }, undefined));
       throw error;
     }
   }
@@ -147,6 +180,16 @@ export class CliDriver {
       const mcp = (this.options.mcp ?? sharedMcp)();
       lease = mcp.lease({ tools: run.tools, call: run.call });
       dir = privateDir();
+      const root = this.options.root ?? cliRoot();
+      // The conversation's home and folder stay between turns (so the CLI's own session resumes); only its login is linked in.
+      const base = join(root, "conv", keyOf(run.conversation), this.kind);
+      const home = join(base, "home");
+      const work = join(base, "work");
+      privateTree(root, home);
+      privateTree(root, work);
+      const stray = projectConfigAbove(work);
+      if (stray) throw new CliError(`${this.label} wasn't started: ${stray} (project configuration or instructions it would load) is in the folder it runs in or above it.`);
+      const login = opencodeLogin(root);
       const plan = launch({
         kind: this.kind,
         model: this.options.model,
@@ -155,21 +198,28 @@ export class CliDriver {
         prompt: run.prompt,
         session,
         dir: dir.path,
+        home,
+        opencodeDb: this.kind === "opencode" ? login.db : undefined,
         url: mcp.url,
       });
-      for (const sub of HOME_DIRS) mkdirSync(join(dir.path, sub), { recursive: true });
+      for (const sub of HOME_DIRS) privateTree(root, join(home, sub));
       for (const [name, content] of Object.entries(plan.files)) {
         mkdirSync(dirname(join(dir.path, name)), { recursive: true });
         writeFileSync(join(dir.path, name), content, { mode: 0o600 });
       }
       for (const [name, target] of Object.entries(plan.links)) {
-        mkdirSync(dirname(join(dir.path, name)), { recursive: true });
-        symlinkSync(target, join(dir.path, name));
+        const at = join(home, name);
+        privateTree(root, dirname(at));
+        try {
+          lstatSync(at);
+          unlinkSync(at);
+        } catch {}
+        symlinkSync(target, at);
       }
-      const env = childEnv(this.options.env ?? process["env"], dir.path, plan.keyring, { ...plan.env, ...this.options.extraEnv, [TOKEN_ENV]: lease.token });
-      if (plan.catalog) writeFileSync(join(dir.path, "models.json"), await codexCatalog(env, join(dir.path, "work")), { mode: 0o600 });
+      const env = childEnv(this.options.env ?? process["env"], home, plan.keyring, { ...plan.env, ...this.options.extraEnv, [TOKEN_ENV]: lease.token });
+      if (plan.catalog) writeFileSync(join(dir.path, "models.json"), await codexCatalog(env, work, this.options.command), { mode: 0o600 });
       const started = performance.now();
-      const group = spawnGroup(this.options.command ?? CLI_COMMANDS[this.kind], plan.args, { cwd: join(dir.path, "work"), env, stdin: plan.stdin, directory: dir.path });
+      const group = spawnGroup(this.options.command ?? CLI_COMMANDS[this.kind], plan.args, { cwd: work, env, stdin: plan.stdin, directory: dir.path });
       return await this.watch(run, group, started, session);
     } finally {
       lease?.revoke();

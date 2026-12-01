@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent } from "../src/agent";
@@ -19,8 +19,10 @@ beforeEach(() => {
   bin = mkdtempSync(join(tmpdir(), "aie-clibin-"));
   process.env.AI_ENGINEER_HOME = home;
   // A PATH with stand-ins for the three programs (never run here: only looked for).
-  for (const name of ["claude", "codex", "opencode"]) {
-    writeFileSync(join(bin, name), "#!/bin/sh\n");
+  // (Their version, and for OpenCode whether its own login exists: what the app asks them.)
+  const versions = { claude: "2.1.332 (Claude Code)", codex: "codex-cli 0.172.0", opencode: "opencode v2.4.2" };
+  for (const [name, version] of Object.entries(versions)) {
+    writeFileSync(join(bin, name), `#!/bin/sh\ncase "$1" in --version) echo "${version}";; auth) echo "Anthropic  Anthropic  stored";; esac\n`);
     chmodSync(join(bin, name), 0o755);
   }
   process.env.PATH = `${bin}:${process.env.PATH}`;
@@ -68,6 +70,14 @@ test("a CLI profile's backend has a driver, no key and plain settings; the progr
   expect(codex.settings.provider).toBe("cli");
   expect(codex.family).toBe("plain");
   expect(() => createBackend({ name: "oc", label: "x", backend: "opencode" }, undefined, only())).toThrow("needs a model");
+  // OpenCode uses a login of its own for the app (a database in the app's folder), never the owner's.
+  expect(() => createBackend(list[2]!, undefined, only())).toThrow("one-time login");
+  mkdirSync(join(home, "cli", "login", "opencode"), { recursive: true });
+  writeFileSync(join(home, "cli", "login", "opencode", "opencode.db"), "");
+  const oc = createBackend(list[2]!, undefined, only());
+  expect(oc.cli?.kind).toBe("opencode");
+  // The program is run by its absolute path, from then on.
+  expect(codex.cli?.options.command).toBe(join(bin, "codex"));
   process.env.PATH = "/nonexistent";
   expect(() => createBackend(list[0]!, undefined, only())).toThrow("isn't installed");
 });
@@ -207,4 +217,15 @@ test("machine-wide settings of a CLI (its administrator's policy) are reported a
   // (The real directories only exist on some machines: this checks the shape of the answer.)
   expect(Array.isArray(managedSettings("claude-code"))).toBe(true);
   rmSync(root, { recursive: true });
+});
+
+test("a CLI profile is refused when its version is too old or the machine has policy files, unless allowed", () => {
+  const list = listProfiles({ ...only(), cliProfiles: [{ name: "claude-code", backend: "claude-code" }, { name: "claude-ok", backend: "claude-code", allowManagedPolicy: true }] }, {});
+  writeFileSync(join(bin, "claude"), '#!/bin/sh\necho "1.0.3 (Claude Code)"\n');
+  const one = list.find((p) => p.name === "claude-code")!;
+  expect(() => createBackend(one, undefined, only())).toThrow("older");
+  writeFileSync(join(bin, "claude"), '#!/bin/sh\necho "not a version"\n');
+  expect(() => createBackend(one, undefined, only())).toThrow("couldn't be read");
+  expect(cliProblems([{ name: "a", backend: "codex", allowManagedPolicy: true }])).toEqual([]);
+  expect(cliProblems([{ name: "a", backend: "codex", allowManagedPolicy: false }])[0]).toContain("allowManagedPolicy");
 });

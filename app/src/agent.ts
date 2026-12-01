@@ -6,7 +6,7 @@ import { costOf, MODELS, type Config, type Humor, type LocalModel } from "./conf
 import type { Catalog } from "./tools";
 import type { ToolResult } from "./game";
 import type { Tip } from "./tips";
-import type { CliDriver, CliOutcome } from "./cli/driver";
+import { forgetConversation, type CliDriver, type CliOutcome } from "./cli/driver";
 import type { McpResult } from "./cli/mcp";
 import coreFile from "./prompts/core.md" with { type: "text" };
 import nauvisFile from "./prompts/nauvis.md" with { type: "text" };
@@ -691,6 +691,8 @@ export class Agent {
   private done: Spoken[] = [];
   private spokenFrom = 0;
   private readonly file: string;
+  /** The conversation's name for the coding CLIs' private homes (its saved file's name). */
+  private readonly key: string;
   /** The owner asked to be handed items, and no give job has run for it yet. */
   private handOver = false;
   /** The app stopped in the middle of a turn last time (tool calls were left unanswered). */
@@ -714,7 +716,8 @@ export class Agent {
     this.format = formatOf(config);
     this.world = this.fitNotes(world);
     mkdirSync(directory, { recursive: true });
-    this.file = join(directory, `${session.replace(/[^\w-]/g, "")}.json`);
+    this.key = session.replace(/[^\w-]/g, "");
+    this.file = join(directory, `${this.key}.json`);
     if (existsSync(this.file)) {
       try {
         const saved: SavedConversation | MessageParam[] = JSON.parse(readFileSync(this.file, "utf8"));
@@ -820,6 +823,8 @@ export class Agent {
     this.done = [];
     this.spokenFrom = 0;
     this.handOver = false;
+    // The CLIs' own sessions, with their private homes, go with the conversation.
+    if (this.cli || Object.keys(this.cliSessions).length) forgetConversation(this.key, this.cli?.options.root);
     this.cliSessions = {};
     this.format = formatOf(this.config);
     this.save();
@@ -1216,6 +1221,7 @@ export class Agent {
     let outcome: CliOutcome;
     try {
       outcome = await cli.run({
+        conversation: this.key,
         system: SYSTEM_PROMPT + this.world + personality(this.config.humor) + CLI_NOTES,
         prompt: session ? input : withSummary,
         freshPrompt: withSummary,

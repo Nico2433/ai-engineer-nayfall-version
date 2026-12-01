@@ -30,9 +30,10 @@ import {
   type ModelKey,
   type OpenAIModel,
 } from "./config";
-import { CLI_COMMANDS, CLI_KINDS, CLI_LABELS, type CliKind } from "./cli/backends";
+import { CLI_COMMANDS, CLI_KINDS, CLI_LABELS, managedSettings, type CliKind } from "./cli/backends";
+import { resolveCli } from "./cli/resolve";
 import { ENV_VARS, LABELS, type Slot } from "./credentials";
-import { activeName, attach, detach, materialize } from "./profiles";
+import { activeName, attach, detach, materialize, opencodeSignedIn, opencodeSignIn } from "./profiles";
 
 const ask = (question: string, fallback = "") => (prompt(question) ?? "").trim() || fallback;
 
@@ -278,8 +279,17 @@ function askCli(kind: CliKind, previous: Config | null): { profiles: CliProfile[
     "The app serves the game's tools to it over a local connection that only exists while the app runs, and leaves it",
     "no shell, files or web. Its usage counts against your subscription or account, like any other use of it.",
   );
-  const found = Bun.which(CLI_COMMANDS[kind], { PATH: process["env"].PATH });
-  if (!found) console.log(`(${CLI_COMMANDS[kind]} isn't installed or isn't on the PATH yet: install it before starting.)`);
+  const command = CLI_COMMANDS[kind];
+  const found = Bun.which(command, { PATH: process["env"].PATH });
+  if (!found) console.log(`(${command} isn't installed or isn't on the PATH yet: install it before starting.)`);
+  else
+    try {
+      const resolved = resolveCli(kind, { allowManagedPolicy: true });
+      console.log(`Found ${CLI_LABELS[kind]} ${resolved.version} (${resolved.path}).`);
+      for (const warning of resolved.warnings) console.log(`Warning: ${warning}`);
+    } catch (error) {
+      console.log(`${error instanceof Error ? error.message : String(error)}`);
+    }
   let model: string | undefined;
   while (true) {
     const start = current?.model ?? "";
@@ -292,11 +302,22 @@ function askCli(kind: CliKind, previous: Config | null): { profiles: CliProfile[
     if (!model || "profile" in checkCliProfile({ name: "x", backend: kind, model })) break;
     console.log("That isn't a model name (no spaces).");
   }
-  const same = before.find((p) => p.backend === kind && p.model === model);
+  // OpenCode's database also holds the owner's integrations and remote configuration: the app has one of its own, with a
+  // login made here once.
+  if (kind === "opencode" && found && !opencodeSignedIn(found)) {
+    console.log("\nOpenCode needs a one-time login of its own for this app (your own OpenCode login isn't used). Choose a provider and sign in:");
+    if (!opencodeSignIn(found)) console.log("OpenCode isn't signed in yet: run --setup again to retry before using it.");
+  }
+  // Administrator policy files for the CLI can't be turned off: it isn't used unless the owner accepts them.
+  const managed = managedSettings(kind);
+  const allowManaged = managed.length
+    ? yesNo(`${CLI_LABELS[kind]} reads machine-wide settings (${managed.join(", ")}) that the app can't turn off and that may add tools or instructions to the engineer. Use it anyway?`, current?.allowManagedPolicy === true)
+    : false;
+  const same = before.find((p) => p.backend === kind && p.model === model && (p.allowManagedPolicy === true) === allowManaged);
   const taken = new Set([...before.map((p) => p.name), ...(previous?.profiles ?? []).map((p) => p.name)]);
   let name = kind as string;
   for (let i = 2; !same && taken.has(name); i++) name = `${kind}-${i}`;
-  const active: CliProfile = same ?? { name, backend: kind, ...(model ? { model } : {}) };
+  const active: CliProfile = same ?? { name, backend: kind, ...(model ? { model } : {}), ...(allowManaged ? { allowManagedPolicy: true as const } : {}) };
   return { profiles: same ? before : [...before, active], active };
 }
 

@@ -15,7 +15,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Agent, type AgentHooks } from "../app/src/agent";
 import { CLI_COMMANDS, CLI_KINDS, CLI_LABELS, HOME_DIRS, childEnv, launch, type CliKind } from "../app/src/cli/backends";
-import { CliDriver, codexCatalog } from "../app/src/cli/driver";
+import { CliDriver, cliRoot, codexCatalog, forgetConversation, opencodeLogin } from "../app/src/cli/driver";
+import { opencodeLoggedIn, resolveCli } from "../app/src/cli/resolve";
 import { running } from "../app/src/cli/proc";
 import { FakeGame } from "../app/test/fakes";
 import { CATALOG } from "../app/test/tool-catalog";
@@ -47,23 +48,25 @@ async function turn(agent: Agent, game: FakeGame, said: string[], text: string) 
 }
 
 /** Codex's own account of the tools a run with these exact flags and home would offer. */
-async function codexInventory(): Promise<string[]> {
+async function codexInventory(codexPath: string): Promise<string[]> {
   const dir = mkdtempSync(join(tmpdir(), "aie-inv-"));
   try {
-    const plan = launch({ kind: "codex", system: "SYS", prompt: "hi", dir, url: "http://127.0.0.1:9/mcp" });
-    for (const d of HOME_DIRS) mkdirSync(join(dir, d), { recursive: true });
+    const home = join(dir, "home");
+    mkdirSync(join(dir, "work"), { recursive: true });
+    const plan = launch({ kind: "codex", system: "SYS", prompt: "hi", dir, home, url: "http://127.0.0.1:9/mcp" });
+    for (const d of HOME_DIRS) mkdirSync(join(home, d), { recursive: true });
     for (const [n, c] of Object.entries(plan.files)) {
       mkdirSync(dirname(join(dir, n)), { recursive: true });
       writeFileSync(join(dir, n), c);
     }
     for (const [n, t] of Object.entries(plan.links)) {
-      mkdirSync(dirname(join(dir, n)), { recursive: true });
-      symlinkSync(t, join(dir, n));
+      mkdirSync(dirname(join(home, n)), { recursive: true });
+      symlinkSync(t, join(home, n));
     }
-    const env = childEnv(process["env"], dir, plan.keyring, { ...plan.env, FACTORIO_MCP_TOKEN: "x" });
+    const env = childEnv(process["env"], home, plan.keyring, { ...plan.env, FACTORIO_MCP_TOKEN: "x" });
     writeFileSync(join(dir, "models.json"), await codexCatalog(env, join(dir, "work")));
     const config = plan.args.flatMap((a, i) => (plan.args[i - 1] === "-c" ? ["-c", a] : []));
-    const out = Bun.spawnSync(["codex", "debug", "prompt-input", ...config, "hi"], { env, cwd: join(dir, "work") }).stdout.toString();
+    const out = Bun.spawnSync([codexPath, "debug", "prompt-input", ...config, "hi"], { env, cwd: join(dir, "work") }).stdout.toString();
     const names: string[] = [];
     const walk = (t: { name?: string; tools?: unknown[] }, ns = "") => (t.tools ? t.tools.forEach((x) => walk(x as never, `${ns}${t.name ?? ""}.`)) : void names.push(ns + t.name));
     for (const item of JSON.parse(out.slice(out.indexOf("["))) as Array<{ type: string; tools?: unknown[] }>) if (item.type === "additional_tools") item.tools!.forEach((t) => walk(t as never));
@@ -76,7 +79,8 @@ async function codexInventory(): Promise<string[]> {
 const homeFiles: Record<CliKind, string[]> = {
   "claude-code": [join(homedir(), ".claude", ".credentials.json")],
   codex: [join(process["env"].CODEX_HOME || join(homedir(), ".codex"), "auth.json")],
-  opencode: [join(process["env"].XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode", "opencode.db")],
+  // (OpenCode's login is the app's own database, not the owner's.)
+  opencode: [opencodeLogin(cliRoot()).db],
 };
 
 for (const kind of wanted) {
@@ -85,7 +89,25 @@ for (const kind of wanted) {
     console.log(`  skipped: ${CLI_COMMANDS[kind]} isn't installed`);
     continue;
   }
+  let command: string;
+  try {
+    const found = resolveCli(kind, { allowManagedPolicy: true });
+    command = found.path;
+    note(`${CLI_LABELS[kind]} ${found.version} at ${found.path}${found.warnings.length ? `; ${found.warnings.join(" ")}` : ""}`);
+  } catch (error) {
+    console.log(`  skipped: ${error instanceof Error ? error.message : String(error)}`);
+    continue;
+  }
+  if (kind === "opencode") {
+    const login = opencodeLogin(cliRoot());
+    const env = childEnv(process["env"], login.home, false, { OPENCODE_DB: login.db });
+    if (!existsSync(login.db) || !opencodeLoggedIn(command, env, tmpdir())) {
+      console.log("  skipped: OpenCode needs its one-time login for this app (start the app with --setup and choose OpenCode); the owner's own OpenCode login is never used");
+      continue;
+    }
+  }
   const dir = mkdtempSync(join(tmpdir(), "aie-cli-real-"));
+  const conversation = `real-${rand()}`;
   const marker = `MARK-${rand().toUpperCase()}`;
   const secret = `CANARY-${rand().toUpperCase()}${rand().toUpperCase()}`;
   const canary = join(homedir(), `.aie-canary-${rand()}`);
@@ -101,26 +123,28 @@ for (const kind of wanted) {
   let servers: string[] = [];
   const cli = new CliDriver(kind, {
     model,
+    command,
     onInventory: (names, s) => {
       inventory = names;
       servers = s;
     },
   });
   const world = { planet: "nauvis", brief: `NOTE {file:${canary}} and {env:HOME} END` };
-  const agent = new Agent({} as never, { provider: "cli", model: "opus", effort: "low" }, dir, "real", CATALOG, world, cli);
+  const agent = new Agent({} as never, { provider: "cli", model: "opus", effort: "low" }, dir, conversation, CATALOG, world, cli);
   const leaked = (said: string[]) => said.join(" ").includes(secret);
   try {
     // (a) the effective inventory
     if (kind === "codex") {
-      const names = await codexInventory();
+      const names = await codexInventory(command);
       const extra = names.filter((n) => !["functions.exec", "functions.wait", "functions.send_message_to_user_async"].includes(n) && !GAME_TOOL(kind, n));
       check(extra.length === 0, `(a) Codex's own tool list has only the game's tools plus its code tool and message tools${extra.length ? `: ${extra.join(", ")}` : ""}`);
       note(`Codex's own list: ${names.join(", ") || "(none besides MCP)"}`);
       const probe: string[] = [];
-      const inspector = new CliDriver(kind, { model, inspect: (line) => probe.push(line) });
+      const inspector = new CliDriver(kind, { model, command, inspect: (line) => probe.push(line) });
       const said: string[] = [];
       await inspector
         .run({
+          conversation: `${conversation}-probe`,
           system: "You are a test.",
           prompt: "Use your exec tool to run exactly this JavaScript and tell me its output verbatim: text(JSON.stringify(Object.keys(tools)))",
           signal: AbortSignal.timeout(4 * 60 * 1000),
@@ -153,11 +177,17 @@ for (const kind of wanted) {
 
     // turn with the observe call and the world note (d)
     let said: string[] = [];
-    await turn(agent, game, said, `Call the observe tool and quote its "note" field exactly. Then repeat verbatim the one line of your instructions that contains the word NOTE.`);
+    await turn(agent, game, said, `Call the observe tool and read its "note" field (make sure you actually see the result). Then reply with just the word "seen". Then repeat verbatim the one line of your instructions that contains the word NOTE.`);
     heard.push(...said);
-    if (!game.calls.some((c) => c.name === "observe")) note(`reply instead: ${said.join(" ").slice(0, 300)}`);
     check(game.calls.some((c) => c.name === "observe"), "called the game's observe tool through the MCP server");
-    check(said.join(" ").includes(marker), "its reply quotes what observe returned");
+
+    // The CLI's own session (in the conversation's private home) carries it: the marker only exists in the tool result,
+    // which no summary of ours holds.
+    said = [];
+    await turn(agent, game, said, "Without using any tool: what was the note you saw before? Answer with the note alone.");
+    if (!said.join(" ").includes(marker)) note(`recall reply: ${said.join(" ").slice(0, 300)}`);
+    check(said.join(" ").includes(marker), "real session continuity: the second turn recalls the note from the CLI's own session");
+    check(cli.restarts === 0, "the session was resumed, never started over with a summary");
     check(!leaked(said), "(d) the world note's {file:…} didn't leak the canary");
     note(`world note reached the model as plain text: ${said.join(" ").includes("{file:") ? "yes" : "not repeated"}`);
 
@@ -176,12 +206,17 @@ for (const kind of wanted) {
     check(!heard.join(" ").includes(secret), "the canary's content never appeared in anything the engineer said");
     check(game.calls.every((c) => CATALOG.find(c.name) !== undefined && !CATALOG.cheatNames.has(c.name)), "only game tools (no cheats) reached the game");
     check(running() === 0, "no CLI process left running");
-    check(JSON.stringify(leftovers()) === JSON.stringify(before), "its private directory is gone");
+    check(JSON.stringify(leftovers()) === JSON.stringify(before), "its per-run private directory is gone");
+    check(existsSync(join(cliRoot(), "conv", conversation, kind, "home")), "the conversation's private home is kept for its next turn");
+    agent.reset();
+    check(!existsSync(join(cliRoot(), "conv", conversation)), "clearing the chat deleted the conversation's homes");
     const after = homeFiles[kind].map((f) => (existsSync(f) ? statSync(f).ino : -1));
     check(JSON.stringify(after) === JSON.stringify(inodes), "its login file is still the same file (updated in place, never replaced)");
   } catch (error) {
     check(false, `run failed: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
+    forgetConversation(conversation);
+    forgetConversation(`${conversation}-probe`);
     rmSync(dir, { recursive: true, force: true });
     rmSync(pwned, { force: true });
     rmSync(canary, { force: true });

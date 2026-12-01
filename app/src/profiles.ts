@@ -25,9 +25,13 @@ import {
   type ModelKey,
   type StoredProfile,
 } from "./config";
-import { CLI_LABELS, CLI_COMMANDS, managedSettings } from "./cli/backends";
-import { CliDriver } from "./cli/driver";
+import { CLI_LABELS, childEnv } from "./cli/backends";
+import { CliDriver, cliRoot, opencodeLogin } from "./cli/driver";
+import { opencodeLoggedIn, resolveCli } from "./cli/resolve";
 import { ENV_VARS } from "./credentials";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 import { openAIMessages } from "./openai";
 
 export type Profile =
@@ -211,6 +215,29 @@ export type Backend = {
   notice?: string;
 };
 
+const openCodeEnv = (login: { home: string; db: string }) => childEnv(process["env"], login.home, false, { OPENCODE_DB: login.db });
+
+/**
+ * OpenCode's one-time login for this app (setup): `opencode auth login` run interactively with its own home and database
+ * (never the owner's), so what it keeps is only the provider the owner signs in to here. Returns whether it worked.
+ */
+export function opencodeSignIn(path: string): boolean {
+  const login = opencodeLogin(cliRoot());
+  mkdirSync(login.home, { recursive: true, mode: 0o700 });
+  chmodSync(login.home, 0o700);
+  chmodSync(dirname(login.home), 0o700);
+  const ran = Bun.spawnSync([path, "auth", "login", "--standalone"], { env: openCodeEnv(login), cwd: login.home, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+  return ran.exitCode === 0 && opencodeSignedIn(path);
+}
+
+/** Whether OpenCode has a login in the app-owned database (made in setup). */
+export function opencodeSignedIn(path: string): boolean {
+  const root = cliRoot();
+  const login = opencodeLogin(root);
+  if (!existsSync(login.db)) return false;
+  return opencodeLoggedIn(path, openCodeEnv(login), tmpdir());
+}
+
 /** For a coding CLI there's no Messages API: the agent never calls it. */
 const noApi = { beta: { messages: { stream: () => { throw new Error("A coding CLI has no Messages API."); } } } } as unknown as MessagesAPI;
 
@@ -223,22 +250,20 @@ const noApi = { beta: { messages: { stream: () => { throw new Error("A coding CL
 export function createBackend(p: Profile, key: string | undefined, base: Pick<Config, "effort" | "humor" | "model">): Backend {
   const shared = { name: p.name, label: p.label };
   if (isCli(p)) {
-    // The program must be there and OpenCode needs a model (its default one comes from the global config, which isn't read).
-    if (!Bun.which(CLI_COMMANDS[p.backend], { PATH: process["env"].PATH })) throw new Error(`${CLI_LABELS[p.backend]} isn't installed, or ${CLI_COMMANDS[p.backend]} isn't on the PATH.`);
-    if (p.backend === "opencode" && !p.model)
-      throw new Error(`OpenCode needs a model, as provider/model (opencode models lists them): add "model" to its profile in config.json.`);
-    const managed = managedSettings(p.backend);
+    // Fail closed: the program (by its absolute path), a version the lock-down was tested with, no administrator policy
+    // unless the owner allowed it, and for OpenCode a login of its own (never the owner's database).
+    const found = resolveCli(p.backend, { allowManagedPolicy: p.allowManagedPolicy });
+    if (p.backend === "opencode") {
+      if (!p.model) throw new Error(`OpenCode needs a model, as provider/model (opencode models lists them): add "model" to its profile in config.json.`);
+      if (!opencodeSignedIn(found.path)) throw new Error(`OpenCode needs a one-time login of its own for this app: start the app with --setup and choose OpenCode.`);
+    }
     return {
       ...shared,
       family: "plain",
       api: noApi,
       settings: { provider: "cli", model: base.model, effort: base.effort, humor: base.humor },
-      cli: new CliDriver(p.backend, { model: p.model }),
-      ...(managed.length
-        ? {
-            notice: `${CLI_LABELS[p.backend]} reads machine-wide settings the app can't turn off (${managed.join(", ")}). They are your administrator's policy and may add tools, hooks or instructions to the engineer.`,
-          }
-        : {}),
+      cli: new CliDriver(p.backend, { model: p.model, command: found.path }),
+      ...(found.warnings.length ? { notice: found.warnings.join(" ") } : {}),
     };
   }
   if (p.backend === "anthropic") {
