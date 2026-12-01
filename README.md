@@ -18,7 +18,7 @@ All of its code is in this repository ([`app/src`](app/src)), under the MIT lice
 What it does on your computer:
 
 - **Connects to** Factorio over RCON (`127.0.0.1:27015` unless you change it), and to the model you chose: Ollama on your own computer (`localhost:11434`) or Anthropic's API. Nothing else: no analytics, tracking or auto-updates.
-- **Writes** its settings and saved conversations to its own folder (`%APPDATA%\ai-engineer` on Windows, `~/Library/Application Support/ai-engineer` on a Mac). Your Anthropic key, if you use one, is stored there and only sent to Anthropic.
+- **Writes** its settings and saved conversations to its own folder (`%APPDATA%\ai-engineer` on Windows, `~/Library/Application Support/ai-engineer` on a Mac). Your API keys and RCON password are kept in your system's credential store, not in that folder (see [Keys and passwords](#keys-and-passwords)); a key is only sent to the service it's for.
 - **Changes Factorio's `config.ini`** only if you say yes, to turn on RCON with a random password. It saves a backup next to it first (`config.ini.ai-engineer-backup`).
 - Holds local port `47613` (on `127.0.0.1`, unreachable from other computers) so a second copy of the app knows one is already running.
 
@@ -126,7 +126,15 @@ Map settings (Settings → Mod settings → Map; admins can change them during t
 - **Allow cheats** (off): cheats also need the app to offer them (a local model with cheats on in setup), and only work on the owner's requests.
 - **Keep pollution away from nests** (on): with autopilot on, pause drills and hold back new buildings so the pollution cloud doesn't reach enemy nests.
 
-The app asks its questions only the first time. To change your model, key, connection or your engineer's sense of humor, start it with `--setup`, or edit its `config.json` (the app prints where it is). Humor goes from 0 (all business) to 3 (jokes, puns and banter); the default, 2, is a good-humored companion for being stranded on an alien planet together. It never jokes instead of working.
+The app asks its questions only the first time. To change your model, key, connection or your engineer's sense of humor, start it with `--setup`, or edit its `config.json` (the app prints where it is; it holds no keys or passwords). Humor goes from 0 (all business) to 3 (jokes, puns and banter); the default, 2, is a good-humored companion for being stranded on an alien planet together. It never jokes instead of working.
+
+### Keys and passwords
+
+Your API keys (Anthropic, an OpenAI-compatible API, a local server that wants one) and the RCON password are kept in your system's credential store: the Windows Credential Manager, the macOS Keychain, or on Linux the Secret Service (GNOME Keyring, KWallet). `config.json` only notes which ones are saved, never their values. A key belongs to its server: change a server's address and you're asked for its key again.
+
+- **Changing or removing a key:** start the app with `--setup`. At each key question, Enter keeps the saved one (it's never shown), `-` removes it (where a backend can do without), and typing a new one replaces it.
+- **Updating from an older version:** keys and the password still in `config.json` are moved into the credential store on the first start, then removed from the file. If something goes wrong (the store gives back something else, or `config.json` can't be rewritten), the file is left as it was and the app says why; it tries again at the next start.
+- **No credential store** (a server without a desktop session, a locked keyring): the app says so. You can give a key in an environment variable instead (`AI_ENGINEER_ANTHROPIC_API_KEY`, `AI_ENGINEER_OPENAI_API_KEY`, `AI_ENGINEER_LOCAL_API_KEY`, `AI_ENGINEER_RCON_PASSWORD`; the credential store is read first), or let setup save it in `credentials.json` next to `config.json`, a file only your user can read but **not encrypted** (setup asks before doing that; keys moved from an older `config.json` go there by themselves and move into the store once it works). A key the settings say is saved but that can't be read stops the app with a message, rather than running without it.
 
 ## License
 

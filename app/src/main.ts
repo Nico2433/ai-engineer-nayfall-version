@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 // AI Engineer helper app: connects your Factorio game to Claude or a local model. Its settings are in
-// config.json; the setup questions only run the first time or with --setup. Who may talk to the
+// config.json (its keys in the OS credential store); the setup questions only run the first time or with --setup. Who may talk to the
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, MIN_ROOM, warmUp, type MessagesAPI, type WorldFacts } from "./agent";
 import { openAIMessages } from "./openai";
-import { configPath, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS } from "./config";
+import { configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
 import { Rcon } from "./rcon";
@@ -25,14 +25,23 @@ if (!(await claimInstance())) {
   process.exit(1);
 }
 
-// config.json is the source of truth: the questions only come the first time (or with --setup).
-const saved = loadConfig();
+// config.json is the source of truth: the questions only come the first time (or with --setup). Its credentials are
+// in the OS credential store (or AI_ENGINEER_* variables); older versions' plaintext ones are moved there first.
+let saved: Config | null;
+try {
+  saved = await loadConfig({ warn: log });
+} catch (error) {
+  if (!(error instanceof CredentialError)) throw error;
+  log(error.message);
+  if (!process.argv.includes("--setup") || !process.stdin.isTTY) process.exit(1);
+  saved = error.config;
+}
 // Started in the background (a service, a launcher) there's nobody to answer the questions.
 if (!saved && !process.stdin.isTTY) {
   log(`No valid settings in ${configPath()}. Run the app once in a terminal to set it up.`);
   process.exit(1);
 }
-const config = saved && !process.argv.includes("--setup") ? saved : await runSetup(saved);
+const config = saved && !process.argv.includes("--setup") ? saved : await runSetup(saved, { warn: log });
 const local = config.provider === "local" ? config.local : undefined;
 const openai = config.provider === "openai" ? config.openai : undefined;
 const label =
@@ -70,7 +79,7 @@ async function connect(): Promise<Rcon> {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (/password/i.test(message)) {
-        log("Factorio rejected the RCON password. Restart the app and enter the right one.");
+        log("Factorio rejected the RCON password. Restart the app with --setup and enter the right one.");
         process.exit(1);
       }
       if (!warned) log("Waiting for Factorio... host a multiplayer game (it can be private) so RCON is open.");

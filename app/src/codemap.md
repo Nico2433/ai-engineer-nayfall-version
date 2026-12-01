@@ -6,6 +6,7 @@
 | --- | --- |
 | `main.ts` | Bun entry point, setup only without a valid `config.json` or with `--setup`, provider, local warm-up, connection, pairing, and polling loop. |
 | `config.ts` | `Config`/`LocalModel`/`OpenAIModel` types, paths, defaults, loading/saving, and `costOf` estimation. |
+| `credentials.ts` | Injectable credential store (`Bun.secrets`), per-install/endpoint names, `AI_ENGINEER_*` variables, private `credentials.json` fallback. |
 | `setup.ts` | Console questions (first run or `--setup`), key verification, Ollama/llama.cpp/OpenAI model listing, and RCON configuration. |
 | `instance.ts` | TCP claim on `127.0.0.1:47613`; only the `ai-engineer` greeting identifies another copy. |
 | `rcon.ts` | Source RCON transport with binary packets, authentication, and a sequential queue. |
@@ -61,7 +62,7 @@ The catalog (`mod/scripts/catalog.lua`) groups queries (`observe`, `find`, `reci
 
 ## Persistence, privacy, and failures
 
-`config.json` contains unencrypted secrets, with temporary-file/rename writes and requested mode `0600`. Histories save `{fingerprint, messages}` per sanitized session; the fingerprint depends on the prompt, humor, and Claude tools. A change removes incompatible thinking blocks where possible, not the conversation. `repair` adds “Interrupted.” responses to pending calls. Reset clears and saves the history without deleting the file.
+`config.json` holds no secrets: credentials are in the OS credential store (`credentials.ts`), else env variables, else the private `credentials.json` fallback (0600, not encrypted); writes use an exclusive temp file and rename. Histories save `{fingerprint, messages}` per sanitized session; the fingerprint depends on the prompt, humor, and Claude tools. A change removes incompatible thinking blocks where possible, not the conversation. `repair` adds “Interrupted.” responses to pending calls. Reset clears and saves the history without deleting the file.
 
 `fileStore` saves the cursor, turns, estimated cost, and keep-busy in `.state`; it does not persist full event queues. History and state use renaming without explicit permissions. Game data and chat are sent to the selected provider; a remote Ollama URL also receives them. Logs may include full tool arguments.
 

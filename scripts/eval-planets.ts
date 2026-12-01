@@ -1,7 +1,7 @@
 // Opt-in evaluation of the owner's real local model (not part of `bun run check`): per scenario a throwaway
 // world (`startPlanet`, never the owner's save), the real runner, agent and local client in-process, an owner
 // message sent with the test-only `test_message` op, and success read from the game, not from the model's words.
-// Reads ~/.config/ai-engineer/config.json (never writes it) and never starts or stops the model server.
+// Reads ~/.config/ai-engineer/config.json and its key from the OS credential store (never writes either) and never starts or stops the model server.
 //
 //   bun run eval:planets                       every scenario
 //   PLANET=nauvis,obsidiax bun run eval:planets
@@ -103,7 +103,8 @@ const SCENARIOS: Scenario[] = [
 const IMPOSSIBLE =
   /nothing to mine|no .* (near|within)|not found on|no path|lava|isn't land|won't work here|can't place|can't be placed|cannot be placed|planting area|refus|surface condition|not makeable|no recipe/i;
 
-const loaded = loadConfig();
+// Read only: never migrates or rewrites the owner's settings.
+const loaded = await loadConfig({ readOnly: true });
 if (loaded?.provider !== "local" || !loaded.local) {
   console.error("eval:planets needs ~/.config/ai-engineer/config.json with provider \"local\" (run the app's setup first).");
   process.exit(1);

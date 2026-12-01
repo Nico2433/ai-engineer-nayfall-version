@@ -16,7 +16,7 @@ The application displays `/ai-pair <code>` to link the owner and advertises `/ai
 
 ## Configuration, provider, and privacy
 
-`config.ts` saves `config.json` in the platform's user directory; `AI_ENGINEER_HOME` overrides it, and Linux also supports `XDG_CONFIG_HOME`. It retains the API key, RCON password, installation identifier, and options for both providers. It is written through a temporary file and rename, with requested mode `0600`; it is not encrypted.
+`config.ts` saves `config.json` in the platform's user directory; `AI_ENGINEER_HOME` overrides it, and Linux also supports `XDG_CONFIG_HOME`. It retains the installation identifier, options for every provider and RCON's address, plus `keys` (which credentials are saved). The API keys and the RCON password are in the OS credential store (`credentials.ts`, Bun.secrets), else `AI_ENGINEER_*` variables, else a private `credentials.json`; older files' plaintext credentials are moved on start. Both files are written through an exclusive temporary file and rename, with mode `0600`.
 
 Claude receives the prompt, tools, and history, including messages and game data incorporated into the context. Ollama defaults to `http://localhost:11434`, but its URL is configurable: “local” does not guarantee that the destination is on this machine. The context setting records what the user configured in Ollama; it does not automatically change that server.
 

@@ -45,6 +45,10 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 - Incremental build order logging and selective copying of diagnostics to the game window.
 - Routine events without redundant observation, the `thinking` flag during turns, and cost summation/display; local does not show spending.
 
+### `credentials.test.ts`, `config.test.ts`
+
+With `MemoryStore` (in `fakes.ts`, never the real keyring) and a temporary `AI_ENGINEER_HOME`: store/env/file order, per-install and per-endpoint names, a throwing store reported (not "no key"), conflicts and read-back mismatches, 0600 files, a failed rename leaving the target. `loadConfig`'s migration of every slot (inactive backends and `rcon.password` included), an unavailable store (0600 `credentials.json`, a value-free warning, moved to the store later), a mismatch or conflict keeping the original file, a failed rewrite then a retry, read-only loading, a locked store throwing `CredentialError` for the active backend and only warning for an inactive one, setup's `askSecret` (keep/remove/replace, the key never in the question), and `saveConfig` keep/replace/remove/new address with config.json secret-free after every save and the plaintext fallback only by opt-in.
+
 ### `setup.test.ts`
 
 Checks `writeRcon`/`readRcon`: key insertion, preservation of other lines and CRLF, reading active values, and rejection of a commented-out key. Checks `Catalog.validate`: required argument, integer, maximum radius, unknown argument, and nonexistent tool.
@@ -69,6 +73,6 @@ Opens loopback sockets on random ports: a second claim detects the application's
 
 ## Limits and integration
 
-There are no dedicated test files for TCP framing/authentication in `rcon.ts`, the `/aie` response parser in `game.ts`, startup/reconnection in `main.ts`, or all configuration loading/saving. The doubles check controller behavior, not Lua execution, actual system permissions, model quality, or compatibility with external endpoints.
+There are no dedicated test files for TCP framing/authentication in `rcon.ts`, the `/aie` response parser in `game.ts`, startup/reconnection in `main.ts`, or the whole interactive setup (its key questions and `saveConfig` are tested). The doubles check controller behavior, not Lua execution, actual system permissions, model quality, or compatibility with external endpoints.
 
 Tests with Factorio are in `../../scripts/` and have their own `test:*` commands in `../../package.json`; they are not part of this suite. To navigate the implementation, see [`../src/codemap.md`](../src/codemap.md).

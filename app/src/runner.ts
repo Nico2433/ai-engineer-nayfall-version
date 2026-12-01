@@ -123,7 +123,7 @@ const RIDE_ALONG = new Set<PollItem["kind"]>([
 export function friendly(error: unknown, server?: string): string {
   if (error instanceof Anthropic.AuthenticationError)
     return server
-      ? `The model server at ${server} rejected my API key. Fix it in the app's config.json (or start it with --setup).`
+      ? `The model server at ${server} rejected my API key. Restart the AI Engineer app with --setup and enter the right one.`
       : "My Anthropic API key was rejected. Restart the AI Engineer app with --setup and enter a new one.";
   if (error instanceof Anthropic.PermissionDeniedError) return "My API key isn't allowed to use this model.";
   if (error instanceof Anthropic.RateLimitError) return "I'm being rate limited by my model's API. Try again in a minute.";
