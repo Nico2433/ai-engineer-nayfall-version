@@ -48,6 +48,8 @@ export type RunnerState = {
    * running turn), saved with the cursor so a restart or reconnect doesn't lose it, and the game tick it was saved at.
    */
   queued?: { messages: string[]; events: QueuedEvent[]; tick: number };
+  /** Whether the latest request was the owner's (cheats serve only the owner); missing means unknown: denied. */
+  ownerAsked?: boolean;
 };
 
 /** A game event waiting for a turn. `wake`: whether it starts one on its own; `done`: a finished job or goal, by name. */
@@ -175,7 +177,7 @@ export class Runner {
   private lastTick = 0;
   private spent = 0;
   /** Cheats only serve the owner: they're refused while the latest request is another player's. */
-  private ownerAskedLast = true;
+  private ownerAskedLast = false;
   private keepBusy = false;
   /** Told on the next turn: turning keep-busy on starts the mod's build order, not a turn. */
   private busyNotice: string | null = null;
@@ -314,6 +316,7 @@ export class Runner {
       this.keepBusy = saved.keepBusy ?? false;
       this.name = saved.name;
       this.worldTold = saved.world;
+      this.ownerAskedLast = saved.ownerAsked === true;
       const recent = (poll.tick ?? 0) - RESUME_TICKS;
       // Work taken past the cursor but not into the conversation before the stop, unless it's gone stale.
       if (saved.queued && saved.queued.tick >= recent) {
@@ -345,6 +348,7 @@ export class Runner {
         this.abort?.abort();
         this.messages = [];
         this.events = [];
+        this.inFlight = null;
         this.autoTurns = 0;
         this.resetPending = true;
       } else if (item.kind !== "paired") {
@@ -514,6 +518,7 @@ export class Runner {
       keepBusy: this.keepBusy,
       name: this.name,
       world: this.worldTold,
+      ...(this.ownerAskedLast ? { ownerAsked: true } : {}),
       ...(messages.length || events.length ? { queued: { messages, events, tick: this.lastTick } } : {}),
     } satisfies RunnerState);
     if (state === this.savedState) return;
@@ -557,6 +562,7 @@ export class Runner {
     this.abort?.abort();
     this.messages = [];
     this.events = [];
+    this.inFlight = null;
     this.autoTurns = 0;
     this.saveState();
     void this.game.say("Stopped.", false).catch(() => {});
@@ -658,11 +664,19 @@ export class Runner {
         abort.signal,
         { spoken: messages, done: events.flatMap((e) => (e.done ? [e.done] : [])) },
       );
-      // run() appends the input before its first await: from here the conversation has it.
-      this.inFlight = null;
-      this.saveState();
-      // run() appends the input before its first await.
-      if (worldNew !== undefined && this.agent.history.length > before) this.worldTold = worldNew;
+      try {
+        // run() appends the input before its first await: from here the conversation has it.
+        this.inFlight = null;
+        // run() appends the input before its first await.
+        if (worldNew !== undefined && this.agent.history.length > before) this.worldTold = worldNew;
+        this.saveState();
+      } catch (error) {
+        // The turn has started: never leave it running unwatched. Stop it and wait for it before reporting.
+        this.note(`error: ${error instanceof Error ? error.message : String(error)}`);
+        abort.abort();
+        await turn.catch(() => {});
+        throw error;
+      }
       await turn.finally(() => {
         this.note(`  turn took ${((performance.now() - turnStarted) / 1000).toFixed(1)}s, ${turnSeconds.toFixed(1)}s of it waiting for the model`);
         if (turnCost > 0) this.note(`  cost about ${dollars(turnCost)} (${dollars(this.spent)} so far on this save)`);
@@ -677,11 +691,16 @@ export class Runner {
       })
       .finally(async () => {
         this.abort = null;
-        // A turn that ended before its input reached the conversation: kept as queued only when the runner is shutting
-        // down (the next session takes it); a stop or an error drops it, as before.
-        if (this.inFlight && !this.closed) {
+        // A turn that ended before its input reached the conversation (a failed status write or observe, a
+        // disconnect): its work goes back to the front of the queue, still saved with the cursor. Only a Stop or a
+        // clear drops it (they empty inFlight themselves).
+        if (this.inFlight) {
+          this.messages.unshift(...this.inFlight.messages);
+          this.events.unshift(...this.inFlight.events);
           this.inFlight = null;
-          this.saveState();
+          try {
+            this.saveState();
+          } catch {}
         }
         // Still the running turn until its last status write is done: nothing else starts (or shuts down) before.
         await this.setStatus("").catch(() => {});

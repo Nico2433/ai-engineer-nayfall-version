@@ -569,6 +569,9 @@ export function completion(kind: string, data: Record<string, unknown>): string 
  * than attributed. Finished work isn't read from old inputs at all (only `done` records count).
  */
 function legacyRequests(text: string): HandoffEntry[] {
+  // More than one speaker label or current-request marker anywhere (a multi-line message can hold either): ambiguous.
+  const labels = text.match(/\[(?:Your owner says|Player [^\]\n]{1,60} says)\]/g)?.length ?? 0;
+  if (labels > 1 || text.split(CURRENT.trim()).length > 2) return [];
   const mid = /^\[New message(?:: the current request)?\] (\[[\s\S]*)$/.exec(text);
   if (mid) return [requestEntry(mid[1]!)].filter((e): e is HandoffEntry => e !== null);
   const parts = text.split("\n\n");
