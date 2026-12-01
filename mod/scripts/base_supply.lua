@@ -346,12 +346,14 @@ local function around(rec)
   end)
   return out
 end
+M.around = around
 
 -- The source to take `item` from: the nearest whose stock past its floor covers `need`, else the one with
 -- the most (machines and chests before belt tiles). Returns {entity, unit, kind, avail, x, y} or nil, and
--- "scanning" while the cache is cold. `skip`: unit numbers already tried in this errand.
-function M.find(rec, item, quality, need, skip)
-  local list = around(rec)
+-- "scanning" while the cache is cold. `skip`: unit numbers already tried in this errand. `list`: around()'s
+-- answer when asking for several items at once.
+function M.find(rec, item, quality, need, skip, list)
+  list = list or around(rec)
   if not list then return nil, "scanning" end
   local best = {}
   for _, c in ipairs(list) do

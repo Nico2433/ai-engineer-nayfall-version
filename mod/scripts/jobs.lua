@@ -12,6 +12,7 @@ local reach = require("scripts.reach")
 local site = require("scripts.site")
 local compat = require("scripts.compat.loader")
 local imports = require("scripts.imports") -- (imports doesn't require jobs)
+local base_supply = require("scripts.base_supply")
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -844,10 +845,81 @@ end
 -- stand at the ore, maybe some way off).
 local SUPPLY_RADIUS = 100
 
+-- Using the base (base_supply.lua, with its map setting on): an errand taking `want` more of `item` from the
+-- force's production, one source a trip (the nearest that covers what's still short, else the fullest),
+-- looking again after each, never waiting at a machine. `trips`: at most that many (keep-busy: one, then it
+-- decides again).
+local SUPPLY_TRIPS, SUPPLY_SCAN_TICKS = 10, 600
+local function supply_errand(rec, item, want, trips)
+  return {item = item, quality = "normal", target = rec.entity.get_item_count(item) + want, trips = 0,
+    max = trips or SUPPLY_TRIPS, skip = {}, receipts = {}, taken = 0, since = game.tick}
+end
+
+-- Advances the errand `ph` of `job` (which walks); true once it's over: enough held, nothing more to be had
+-- here, the trips used up, or the setting turned off. What changed at a source is kept in `ph.changed`.
+local function supply_done(rec, job, ph)
+  local e = rec.entity
+  if not base_supply.on() then
+    if ph.trip then ph.changed = "using the force's production was turned off in the map settings" end
+    return true
+  end
+  local need = ph.target - e.get_item_count(ph.item)
+  if need <= 0 or ph.trips >= ph.max then return true end
+  if not ph.trip then
+    local src, status = base_supply.find(rec, ph.item, ph.quality, need, ph.skip)
+    if status == "scanning" then return game.tick - ph.since > SUPPLY_SCAN_TICKS end
+    if not src then return true end
+    ph.trip, job.walk = src, nil
+  end
+  local src = ph.trip
+  if not (src.entity and src.entity.valid) then
+    ph.trip, ph.skip[src.unit], ph.changed = nil, true, "a source was removed"
+    return false
+  end
+  if not approach(rec, job, src.entity.position, e.reach_distance - 0.5) then return false end
+  local got, why = base_supply.withdraw(rec, src, ph.item, ph.quality, need)
+  -- (One visit a source per errand: it's at its floor now, or what changed there is looked at afresh.)
+  ph.trip, job.walk, ph.skip[src.unit], ph.trips = nil, nil, true, ph.trips + 1
+  engineer.halt(rec)
+  if got then
+    ph.taken = ph.taken + got.taken
+    ph.receipts[#ph.receipts + 1] = got.receipt
+    local player = rec.owner > 0 and game.get_player(rec.owner)
+    if player and player.connected then gui.note(player, got.receipt) end
+  else
+    ph.changed = why
+  end
+  return false
+end
+M.supply_done = supply_done
+
+-- What an errand reports: what it took and from where, and what changed on the way.
+local function supply_report(ph)
+  return {taken = ph.taken, receipts = #ph.receipts > 0 and ph.receipts or nil, changed = ph.changed}
+end
+
+-- A job of its own (keep-busy's get_items, with base_supply's choice; build_ghosts too).
+kinds.supply = {
+  start = function(rec, args)
+    if not base_supply.on() then util.fail("Taking from the force's production is off in the map settings") end
+    if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item)) end
+    return {supply = supply_errand(rec, args.item, args.count, args.trips),
+      describe = "taking " .. args.count .. " " .. args.item .. " from the base"}
+  end,
+  tick = function(rec, job)
+    if not supply_done(rec, job, job.supply) then return nil end
+    local out = supply_report(job.supply)
+    out.item = job.supply.item
+    return out
+  end,
+}
+
 -- The engineer's force's furnaces and assemblers nearby with `item` ready or being made, chests holding
 -- it (the crash site's wreck had 8 magazines), and furnaces and chests a drill feeds it to, nearest first,
 -- so "give me 10 plates" collects them like a player would instead of handing over what's in hand.
+-- (With base_supply's setting on, none: the base is taken from by supply errands instead, never waiting.)
 local function machines_with(e, item, radius)
+  if base_supply.on() then return {} end
   local found = {}
   for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius or SUPPLY_RADIUS, force = e.force,
       type = {"furnace", "assembling-machine", "container", "logistic-container"}}) do
@@ -895,12 +967,23 @@ end
 kinds.collect = {
   start = function(rec, args)
     local e = rec.entity
+    if base_supply.on() then
+      return {item = args.item, wanted = args.count, supply = supply_errand(rec, args.item, args.count),
+        describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
+    end
     local list = machines_with(e, args.item)
     if #list == 0 then util.fail("Nothing nearby has or makes " .. args.item) end
     return {item = args.item, count = e.get_item_count(args.item) + args.count, wanted = args.count, collect = list,
       describe = "collecting " .. args.count .. " " .. args.item .. " from the base"}
   end,
   tick = function(rec, job)
+    if job.supply then
+      if not supply_done(rec, job, job.supply) then return nil end
+      local out = supply_report(job.supply)
+      out.collected, out.item, out.taken = out.taken, job.item, nil
+      out.note = short_note(out.collected, job.wanted, job.item, "that's all the base had")
+      return out
+    end
     if not collected(rec, job) then return nil end
     local got = job.collected or 0
     return {collected = got, item = job.item, note = short_note(got, job.wanted, job.item, "that's all the base had")}
@@ -1201,6 +1284,39 @@ kinds.insert = {
     end
     local job = {target = target, item = args.item, count = args.count, describe = "putting " .. args.item .. " into " .. target.name}
     local have = rec.entity.get_item_count(args.item)
+    -- With base_supply's setting on, the force's surplus first; the rest is planned once that's taken.
+    if args.count and have < math.min(args.count, INSERT_BATCH) and base_supply.on() then
+      job.supply = supply_errand(rec, args.item, math.min(args.count, INSERT_BATCH) - have)
+      job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
+      job.describe = "taking " .. args.item .. " from the base for the " .. target.name
+      return job
+    end
+    M.insert_plan(rec, job, args)
+    return job
+  end,
+  tick = function(rec, job)
+    local e = rec.entity
+    if not job.target.valid then util.fail("The building is gone") end
+    if job.supply then
+      if not supply_done(rec, job, job.supply) then return nil end
+      job.from_base = supply_report(job.supply)
+      job.supply, job.walk = nil, nil
+      M.insert_plan(rec, job, job.plan_args)
+      return nil
+    end
+    if job.making then
+      if not kinds.steps.tick(rec, job.making) then return nil end
+      job.making, job.walk = nil, nil
+    end
+    return M.insert_tick(rec, job)
+  end,
+}
+
+-- The rest of insert's start: what isn't held is mined, made, or waits for drills.
+function M.insert_plan(rec, job, args)
+  local target = job.target
+  local have = rec.entity.get_item_count(args.item)
+  do
     if args.count and start_gathering(rec, job, args.item, math.min(args.count, INSERT_BATCH), target.position) then
       job.describe = "getting " .. args.item .. " for the " .. target.name
     elseif args.count and have < args.count then
@@ -1219,15 +1335,13 @@ kinds.insert = {
     elseif have == 0 then
       util.fail("No " .. args.item .. " in inventory")
     end
-    return job
-  end,
-  tick = function(rec, job)
-    local e = rec.entity
-    if not job.target.valid then util.fail("The building is gone") end
-    if job.making then
-      if not kinds.steps.tick(rec, job.making) then return nil end
-      job.making, job.walk = nil, nil
-    end
+  end
+end
+
+-- Insert's delivery, once what's taken from the base and what's made are in hand.
+function M.insert_tick(rec, job)
+  local e = rec.entity
+  do
     if not gathered(rec, job) then return nil end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
     local done = job.done or 0
@@ -1276,9 +1390,9 @@ kinds.insert = {
       end
     end
     return {inserted = job.done, item = job.item, into = job.target.name, mined_first = job.mined,
-      now_holds = job.target.get_item_count(job.item), full = full or nil, note = note}
-  end,
-}
+      now_holds = job.target.get_item_count(job.item), full = full or nil, note = note, from_base = job.from_base}
+  end
+end
 
 -- Hand items to the owner, or to another player by name when the map settings let them talk to the
 -- engineer: walk up to them (they may be moving) and put the items in their inventory.
@@ -1344,7 +1458,11 @@ local SMELT_BATCH = 50 -- ore per insert: a stone furnace's input slot holds one
 
 -- Whether the base can supply `n` of `item`: machines and storage have that many ready, or a furnace or
 -- assembler is making it, or a drill feeds a furnace or chest with it.
-local function supplied(e, item, n)
+-- (With base_supply's setting on: what the force's production holds past its floors now, read from the
+-- warm cache only; nothing while it's cold, and nothing being made counts.)
+local function supplied(rec, item, n)
+  if base_supply.on() then return base_supply.available(rec, item) >= n end
+  local e = rec.entity
   local ready, busy = 0, false
   for _, m in ipairs(machines_with(e, item)) do
     ready = ready + takeable(m, item)
@@ -1386,7 +1504,7 @@ local function make_steps(rec, item, count, player, drills_ready)
     -- A big order with fewer than a few drills making it: more drills first, even if the base has some.
     local drills = n > BIG_ORDER and not by_build_order(rec) and from_patch(ore, rec) and BIG_DRILLS or 1
     local short_of_drills = drills > 1 and not drills_ready and drill_fed(e, name) < drills
-    if supplied(e, name, n) and not short_of_drills then
+    if supplied(rec, name, n) and not short_of_drills then
       steps[#steps + 1] = {action = "collect", item = name, count = n}
     elseif (recipe or minable) and (short_of_drills or too_much_by_hand(rec, ore, ore_n)) then
       -- Plates come from a drill feeding a furnace, raw ore (or coal, stone) from a drill filling a chest.
@@ -1563,6 +1681,37 @@ kinds.give = {
       describe = "giving " .. args.item .. " to " .. (player or "you")}
     -- In order: what machines and chests nearby have, mining what's mined by hand, else making it.
     job.made, job.drills_ready = args.made, args.drills_ready
+    -- With base_supply's setting on, the force's surplus first (never waiting at its machines); the rest is
+    -- planned once that's taken.
+    if args.count and have < args.count and not args.made and base_supply.on() then
+      job.supply = supply_errand(rec, args.item, args.count - have)
+      job.plan_args = {item = args.item, count = args.count, drills_ready = args.drills_ready}
+      job.describe = "taking " .. args.item .. " from the base for " .. (player or "you")
+      return job
+    end
+    M.give_plan(rec, job, args)
+    return job
+  end,
+  tick = function(rec, job)
+    if job.supply then
+      if not supply_done(rec, job, job.supply) then return nil end
+      job.from_base = supply_report(job.supply)
+      job.supply, job.walk = nil, nil
+      job.describe = "giving " .. job.item .. " to " .. (job.player or "you")
+      if rec.entity.get_item_count(job.item) < job.count then
+        M.give_plan(rec, job, job.plan_args)
+        return nil
+      end
+    end
+    return M.give_tick(rec, job)
+  end,
+}
+
+-- The rest of give's start: collected, mined, made, or drills first.
+function M.give_plan(rec, job, args)
+  local player = job.player
+  local have = rec.entity.get_item_count(args.item)
+  do
     local short = args.count and have < args.count
     -- A big order of plates or ore that too few drills make: planned (drills first), not collected now.
     local e = rec.entity
@@ -1574,10 +1723,12 @@ kinds.give = {
       big = from_patch(r and r.ingredients[1].name or args.item, rec)
     end
     local collect = short and not big and machines_with(e, args.item) or {}
+    local to = receiver(rec, player)
+    if not to then util.fail((player or "Your owner") .. " isn't here to take it (not in the game, or on another surface)") end
     if #collect > 0 then
       job.collect = collect
       job.describe = "collecting " .. args.item .. " for " .. (player or "you")
-    elseif start_gathering(rec, job, args.item, args.count or (have > 0 and have or 10), receiver(rec, player).position) then
+    elseif start_gathering(rec, job, args.item, args.count or (have > 0 and have or 10), to.position) then
       job.count = job.count or 10
       job.describe = "getting " .. args.item .. " for " .. (player or "you")
     elseif short and not job.made and start_making(rec, job) then
@@ -1591,15 +1742,19 @@ kinds.give = {
       util.fail("No " .. args.item .. " in inventory or nearby, and you can't make it here: " ..
         (job.why or "there's no recipe you can hand-craft"))
     end
-    return job
-  end,
-  tick = function(rec, job)
-    local e = rec.entity
+  end
+end
+
+-- Give's delivery: collecting and making first, then handing it over.
+function M.give_tick(rec, job)
+  local e = rec.entity
+  do
     if job.making then
       local done = kinds.steps.tick(rec, job.making)
       if not done then return nil end
       local result = done.results[#done.results]
       result.made_first = true
+      result.from_base = job.from_base
       return result
     end
     if not gathered(rec, job) then return nil end
@@ -1628,10 +1783,10 @@ kinds.give = {
     local given = character.insert({name = job.item, count = count})
     if given > 0 then e.remove_item({name = job.item, count = given}) end
     if given == 0 then util.fail((job.player and (job.player .. "'s") or "Your owner's") .. " inventory is full") end
-    return {given = given, item = job.item, mined_first = job.mined, collected_first = job.collected,
+    return {given = given, item = job.item, mined_first = job.mined, collected_first = job.collected, from_base = job.from_base,
       note = short_note(given, job.count, job.item, given < have and "their inventory is full" or "that's all you had and all that was ready nearby")}
-  end,
-}
+  end
+end
 
 -- Walk over to the owner (or a named player) and stop there, unlike follow, which never ends.
 kinds.come = {
@@ -1844,6 +1999,36 @@ local function ghost_result(job, left)
     nothing_built = #built == 0 or nil}
 end
 
+-- The owner's HAND_MAX rule for a ghost job: more than that of ore, coal or stone isn't hand-mined. When the
+-- items missing for all these ghosts take more and nothing in the base makes it, the drills for it come first
+-- (wait_for_drills, as give and insert do), then the job starts again by itself.
+function M.ghost_preflight(rec, list, center, radius, name)
+  local e = rec.entity
+  local need = {}
+  for _, g in ipairs(list) do
+    if g.item and g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
+  end
+  for item, n in pairs(need) do
+    need[item] = n - e.get_item_count(item)
+    if need[item] <= 0 then need[item] = nil end
+  end
+  local starter = {}
+  for ore, o in pairs(patch_raw(rec, need)) do
+    local made = o.plate or ore
+    if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made, o.count) and drill_fed(e, made) == 0 then
+      starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count}
+    end
+  end
+  table.sort(starter, function(a, b) return a.ore < b.ore end)
+  if #starter > 0 then
+    local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = #list}
+    local names = {}
+    for _, s in ipairs(starter) do names[#names + 1] = s.ore end
+    wait_for_drills(rec, "the ghosts take more " .. table.concat(names, " and ") .. " than is mined by hand (over " ..
+      HAND_MAX .. ")", starter, {kind = "ghosts", args = order})
+  end
+end
+
 kinds.ghosts = {
   start = function(rec, args)
     local e = rec.entity
@@ -1870,40 +2055,29 @@ kinds.ghosts = {
       return a.y < b.y
     end)
     for _, g in ipairs(list) do g.d, g.x, g.y = nil, nil, nil end
-    -- The owner's rule (HAND_MAX): more than that of ore, coal or stone isn't hand-mined. When the items
-    -- missing for all these ghosts take more and nothing in the base makes it, the drills for it come first
-    -- (wait_for_drills, as give and insert do), then the job starts again by itself.
-    if not args.drills_ready then
-      local need = {}
-      for _, g in ipairs(list) do
-        if g.item and g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
-      end
-      for item, n in pairs(need) do
-        need[item] = n - e.get_item_count(item)
-        if need[item] <= 0 then need[item] = nil end
-      end
-      local starter = {}
-      for ore, o in pairs(patch_raw(rec, need)) do
-        local made = o.plate or ore
-        if too_much_by_hand(rec, ore, o.count) and not supplied(e, made, o.count) and drill_fed(e, made) == 0 then
-          starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count}
-        end
-      end
-      table.sort(starter, function(a, b) return a.ore < b.ore end)
-      if #starter > 0 then
-        local order = {x = center.x, y = center.y, radius = radius, name = args.name, item = "ghost buildings", count = #list}
-        local names = {}
-        for _, s in ipairs(starter) do names[#names + 1] = s.ore end
-        wait_for_drills(rec, "the ghosts take more " .. table.concat(names, " and ") .. " than is mined by hand (over " ..
-          HAND_MAX .. ")", starter, {kind = "ghosts", args = order})
-      end
-    end
-    return {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
+    -- The owner's HAND_MAX rule first (M.ghost_preflight).
+    local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
       areas = goals.areas(rec.owner), safe = {}, started = game.tick,
       describe = "building " .. #list .. " ghost" .. (#list == 1 and "" or "s")}
+    if not args.drills_ready then
+      -- (With base_supply's setting on, the force's production is looked through before drills are
+      -- ordered: while that's still being scanned, the check waits for it in the job's first ticks.)
+      if base_supply.on() and not base_supply.request(e.surface, e.force, e.position) then
+        job.preflight = {x = center.x, y = center.y, radius = radius, name = args.name}
+      else
+        M.ghost_preflight(rec, list, center, radius, args.name)
+      end
+    end
+    return job
   end,
   tick = function(rec, job)
     local e = rec.entity
+    if job.preflight then
+      local p = job.preflight
+      if base_supply.on() and not base_supply.request(e.surface, e.force, e.position) and game.tick - job.started < SUPPLY_SCAN_TICKS then return nil end
+      job.preflight = nil
+      M.ghost_preflight(rec, job.todo, {x = p.x, y = p.y}, p.radius, p.name)
+    end
     if game.tick - job.started > GHOST_JOB_TICKS then
       job.making = nil
       engineer.halt(rec)

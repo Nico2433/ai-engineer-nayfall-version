@@ -26,6 +26,7 @@ M.reach = require("scripts.reach")
 M.site = require("scripts.site")
 M.milestones = require("scripts.milestones")
 M.unlock = require("scripts.unlock")
+M.base = require("scripts.base_supply")
 
 -- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
 local DRILL, FURNACE, CHEST = jobs.STARTER_DRILL, "stone-furnace", "wooden-chest"
@@ -926,6 +927,15 @@ local function get_items(rec, w, list, label, opts)
     return job, nil, true
   end
   local raw, crafts = plan_crafts(rec.entity, list)
+  -- Then the force's production (base_supply, its map setting on): the items themselves, then what they're
+  -- crafted from, before crafting and gathering.
+  if M.base.on() then
+    local action, why = M.from_base(rec, list, raw)
+    if action or why then
+      if action then action.describe = label .. ": " .. action.describe end
+      return action, why and (label .. ": " .. why) or nil, true
+    end
+  end
   if next(raw) then
     local action, why = acquire(rec, w, raw)
     if action then action.describe = label .. ": " .. action.describe end
@@ -936,6 +946,56 @@ local function get_items(rec, w, list, label, opts)
     queue(rec, crafts)
   end
   return nil, nil, false
+end
+
+-- get_items' turn at the force's production (base_supply.lua, its map setting on): what's short of `list`
+-- itself, then the hand-crafted intermediates it's made of, then its raw materials (`raw`, by name), the
+-- first the base has past its floors becomes one trip (a `supply` job), then the build order decides again.
+-- Nil, why while the base is still being looked through; nil, nil when it has none of them.
+function M.from_base(rec, list, raw)
+  local e = rec.entity
+  local main = e.get_main_inventory()
+  local order, seen = {}, {}
+  local function add(name, n)
+    if n > 0 and not seen[name] and prototypes.item[name] then
+      seen[name] = true
+      order[#order + 1] = {name, n}
+    end
+  end
+  for _, item in ipairs(list) do add(item[1], item[2] - e.get_item_count(item[1])) end
+  -- (Intermediates counted as plan_crafts does: what's held is used first.)
+  local avail, handcraft = {}, e.prototype.crafting_categories or {}
+  local function need(name, n, depth)
+    if avail[name] == nil then avail[name] = e.get_item_count(name) end
+    local use = math.min(avail[name], n)
+    avail[name], n = avail[name] - use, n - use
+    if n <= 0 or depth > 8 then return end
+    local recipe = e.force.recipes[name]
+    if recipe and recipe.enabled and util.crafted_by(recipe, handcraft) then
+      if depth > 0 then add(name, n) end
+      local makes = recipe.products[1].amount or 1
+      local times = math.ceil(n / makes)
+      for _, i in ipairs(recipe.ingredients) do need(i.name, i.amount * times, depth + 1) end
+      avail[name] = avail[name] + times * makes - n
+    end
+  end
+  for _, item in ipairs(list) do need(item[1], item[2], 0) end
+  local names = {}
+  for name in pairs(raw) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do add(name, raw[name]) end
+  if #order == 0 then return nil end
+  local around = M.base.around(rec)
+  if not around then return nil, "looking through the base for " .. (order[1] and order[1][1] or "what's needed") end
+  for _, want in ipairs(order) do
+    if not main or main.get_insertable_count({name = want[1], quality = "normal"}) > 0 then
+      local src = M.base.find(rec, want[1], "normal", want[2], nil, around)
+      if src then
+        return {kind = "supply", args = {item = want[1], count = math.min(want[2], src.avail), trips = 1},
+          describe = "taking " .. want[1] .. " from the base"}
+      end
+    end
+  end
 end
 
 ---------------------------------------------------------------------------
