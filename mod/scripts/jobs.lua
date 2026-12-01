@@ -11,6 +11,7 @@ local goals = require("scripts.goals") -- (for the world's fuel; goals doesn't r
 local reach = require("scripts.reach")
 local site = require("scripts.site")
 local compat = require("scripts.compat.loader")
+local imports = require("scripts.imports") -- (imports doesn't require jobs)
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -288,13 +289,33 @@ kinds.follow = {
   end,
 }
 
+-- Single-ingredient smelting recipes by ingredient ({{recipe, product}, ...} by recipe name), built once per
+-- load from prototypes only, in sorted order (the same on every client; enabled is read from the force per call).
+local smelting_by_input
+local function smelting_recipes(item)
+  if not smelting_by_input then
+    smelting_by_input = {}
+    local names = {}
+    for name in pairs(prototypes.recipe) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local r = prototypes.recipe[name]
+      local p = r.main_product
+      if p and util.crafted_by(r, SMELTING) and #r.ingredients == 1 then
+        local input = r.ingredients[1].name
+        smelting_by_input[input] = smelting_by_input[input] or {}
+        table.insert(smelting_by_input[input], {name, p.name})
+      end
+    end
+  end
+  return smelting_by_input[item]
+end
+
 -- What `item` smelts into, when a furnace takes it (iron-ore -> iron-plate).
 local function smelts_into(force, item)
-  for _, r in pairs(force.recipes) do
-    local p = r.prototype.main_product
-    if r.enabled and p and util.crafted_by(r, SMELTING) and #r.ingredients == 1 and r.ingredients[1].name == item then
-      return p.name
-    end
+  for _, r in ipairs(smelting_recipes(item) or {}) do
+    local recipe = force.recipes[r[1]]
+    if recipe and recipe.enabled then return r[2] end
   end
 end
 
@@ -392,6 +413,9 @@ kinds.mine = {
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then util.fail(plant .. " near home still growing, ready in " .. math.ceil(soon / 60) .. " s") end
+        -- An item this planet never gives (Lignumis's iron ore): who can bring it.
+        local away = job.item and imports.away_text(e.force, e.surface, job.home, job.item)
+        if away then util.fail(away) end
         util.fail("None found within " .. sources.REACH .. " tiles" ..
           (#job.bases > 0 and (" that isn't within " .. util.NEST_CLEARANCE .. " tiles of an enemy nest") or ""))
       end
@@ -1098,7 +1122,8 @@ kinds.place = {
     if site.needs_heat(e.surface, placed.prototype) and
         not site.warm(e.surface, placed.name, placed.position, util.direction_index(placed.direction) or 0) then
       note = (note and (note .. ". ") or "") .. "It needs heat here and no heat source reaches it, so it will freeze" ..
-        site.heat_help(e.surface, placed.position)
+        site.heat_help(e.surface, placed.position) .. ". An ordinary furnace or boiler doesn't heat nearby buildings" ..
+        (#site.heaters() == 0 and "; build a heat source such as a heating tower" or "")
     end
     return {placed = placed.name, position = util.pos(placed.position), recipe = recipe_set and job.recipe or nil, note = note}
   end,
@@ -1242,6 +1267,13 @@ kinds.insert = {
     local fuel = job.target.get_fuel_inventory()
     if fuel and fuel.is_empty() then
       note = (note and (note .. ". ") or "") .. "It has no fuel, so it won't run: " .. M.fuel_note(rec, job.target, "too")
+    else
+      -- Small models set a timer to come back for the plates; take with a count already waits.
+      local made = job.target.type == "furnace" and smelts_into(e.force, job.item)
+      if made then
+        note = (note and (note .. ". ") or "") .. "It smelts it into " .. made .. ": call take(" .. made ..
+          ", count) now; it waits for the machine"
+      end
     end
     return {inserted = job.done, item = job.item, into = job.target.name, mined_first = job.mined,
       now_holds = job.target.get_item_count(job.item), full = full or nil, note = note}

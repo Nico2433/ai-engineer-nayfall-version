@@ -270,6 +270,17 @@ function M.ask_text(item, planet, count, planets)
     (#planets > 0 and (" (found on " .. table.concat(planets, ", ") .. ")") or "")
 end
 
+-- For an item this surface can't give but another planet does: "X can't be made on P; ask your owner to bring
+-- it (found on ...)", else nil. `chk` (M.checker, made on first use around `center`) is reused across one
+-- call's items and returned. Callers use it on their failure paths only: the checker isn't cheap.
+function M.away_text(force, surface, center, item, chk)
+  if type(item) ~= "string" or not prototypes.item[item] then return nil, chk end
+  chk = chk or M.checker(force, surface, center)
+  local planets = chk.import(item)
+  if not planets then return nil, chk end
+  return item .. " can't be made on " .. chk.planet .. "; ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")", chk
+end
+
 -- A per-call checker for `surface` around `center` (goals and tools; never cached across calls):
 -- chk.native(item) (this surface can ever give it: map generation, or present near home via reach) and
 -- chk.elsewhere(item) (the other planets that give it, sorted).

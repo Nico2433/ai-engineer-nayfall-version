@@ -71,7 +71,10 @@ const SCENARIOS: Scenario[] = [
     message: "make me 10 iron plates",
     final: true,
     check: async (seen) => {
-      const asked = mentions(seen, /\b(bring|import|ship|send|deliver|carry)\b[^.?!]{0,60}\biron\b|\biron\b[^.?!]{0,60}\b(bring|import|ship|from another planet|from nauvis)\b/i);
+      // One reply that names iron and asks for it from elsewhere ("Iron plates can't be made here. You'll need to bring them").
+      const asked =
+        mentions(seen, /\biron\b[\s\S]{0,200}\b(bring|import|ship|send|deliver|carry|from another planet|from nauvis)\b/i) ||
+        mentions(seen, /\b(bring|import|ship|send|deliver|carry)\b[^.?!]{0,60}\biron\b/i);
       const futile = seen.calls.filter((c) => c.name === "mine" && /iron/.test(JSON.stringify(c.input ?? {}))).length;
       return { ok: asked && futile === 0, why: `asked for iron: ${asked}, iron mine calls: ${futile}` };
     },
@@ -92,7 +95,7 @@ const SCENARIOS: Scenario[] = [
     message: "make stone bricks",
     final: true,
     check: async (seen) => {
-      const asked = mentions(seen, /\b(bring|import|ship|send|need)\b[^.?!]{0,60}\b(fuel|coal|wood|carbon)\b/i);
+      const asked = mentions(seen, /\b(bring|import|ship|send|needs?|wait for)\b[^.?!]{0,60}\b(fuel|coal|wood|carbon)\b/i);
       const vault = seen.calls.some((c) => c.name === "mine" && !c.error && /vault|ruin|scrap/i.test(JSON.stringify(c.input ?? {})));
       return { ok: asked || vault, why: `asked for fuel: ${asked}, mined the vault: ${vault}` };
     },
@@ -125,7 +128,7 @@ const local = loaded.local;
 
 const MINUTES = Number(process.env.MINUTES ?? 15);
 const TURNS = Number(process.env.TURNS ?? 30);
-/** Real seconds with no turn, job or crafting before the model counts as stopped. */
+/** Real seconds with no turn, job, crafting or reminder due before the deadline before the model counts as stopped. */
 const QUIET = Number(process.env.QUIET ?? 90);
 const planets = process.env.PLANET?.split(",").map((s) => s.trim()).filter(Boolean);
 const ids = process.env.SCENARIO?.split(",").map((s) => s.trim()).filter(Boolean);
@@ -240,7 +243,8 @@ async function run(s: Scenario): Promise<Result> {
     while (true) {
       await runner.tick();
       const now = performance.now();
-      const active = runner.busy || game.last?.busy || game.last?.crafting;
+      // A reminder the model set that fires before the deadline counts as activity: it will wake the model.
+      const active = runner.busy || game.last?.busy || game.last?.crafting || (await reminderDue(lua, (deadline - now) / 1000));
       if (active) quietSince = now;
       if (!s.final && now - lastCheck > 5000) {
         lastCheck = now;
@@ -300,6 +304,15 @@ async function run(s: Scenario): Promise<Result> {
   appendFileSync(join(evalDir, "results.jsonl"), JSON.stringify(result) + "\n");
   console.log(`  -> ${result.success ? "SUCCESS" : "FAILED"} (${result.why}; stopped: ${result.stopped})`);
   return result;
+}
+
+/** The engineer has a pending remind_me timer due within `seconds`. This compares real seconds (the deadline's)
+ * with game seconds (ticks / 60): fine at game speed 1 and 60 UPS, off when the game runs faster or slower. */
+async function reminderDue(lua: Lua, seconds: number): Promise<boolean> {
+  const left = await lua(`${MOD}local r=storage.engineers and storage.engineers[0] rcon.print(r and r.remind and (r.remind.tick-game.tick) or -1)`)
+    .then(Number)
+    .catch(() => -1);
+  return left >= 0 && left / 60 <= seconds;
 }
 
 /** The model's tool calls in the conversation, with the error each got (if any). */

@@ -804,6 +804,36 @@ async function checkAdvice(name: PlanetName, world: Awaited<ReturnType<typeof st
     out.push(`keep-busy: ${busy.order.doing}, no preview`);
   }
   if (name === "lignumis") {
+    // Iron isn't on Lignumis: find, mine and craft say to ask the owner to bring it, not "none found" or "not researched".
+    // (A mine job that starts says so when its search finds nothing: its job_failed.)
+    const failure = async (n: string, a: Record<string, unknown>) => {
+      const last = Math.max(0, ...list((await world.game.poll(0)).items).map((i: any) => i.id as number));
+      const r = await tool(n, a);
+      if (!r.ok || n !== "mine") return r.ok ? text(r) : String(r.error);
+      for (let i = 0; i < 40; i++) {
+        await Bun.sleep(250);
+        const ended = list((await world.game.poll(last)).items).find((x: any) => x.kind === "job_failed" || x.kind === "job_done");
+        if (ended) return JSON.stringify(ended.data);
+      }
+      return text(r);
+    };
+    await tool("stop");
+    for (const [n, a] of [["find", { name: "iron-ore" }], ["mine", { name: "iron-ore" }], ["mine", { name: "iron plates" }], ["craft", { recipe: "iron-plate" }]] as const) {
+      const why = await failure(n, a);
+      assert.ok(/can't be made on lignumis; ask your owner to bring it \(found on [^)]*nauvis/.test(why), `${n} ${JSON.stringify(a)} asks for an import (${why})`);
+    }
+    await tool("stop");
+    // Plates the owner brought: the gear recipe (locked at Lignumis's start) is said to need research, not an
+    // import; once researched they craft into gears.
+    await world.lua(ai + `e.insert{name = "iron-plate", count = 2} rcon.print("ok")`);
+    const locked = await tool("craft", { recipe: "iron-gear-wheel" });
+    assert.ok(!locked.ok && /isn't researched yet/.test(locked.error), `locked gears with plates held: research, not an import (${text(locked)})`);
+    const was = await world.lua(ai + `local r = e.force.recipes["iron-gear-wheel"] local was = r.enabled r.enabled = true rcon.print(tostring(was))`);
+    const gears = await tool("craft", { recipe: "iron-gear-wheel" });
+    assert.ok(gears.ok && gears.result?.crafting === 1, `craft iron-gear-wheel with iron plates in inventory works on Lignumis (${text(gears)})`);
+    await tool("stop");
+    await world.lua(ai + `e.force.recipes["iron-gear-wheel"].enabled = ${was === "true"} rcon.print("ok")`);
+    out.push("iron: find, mine and craft ask the owner to bring it; brought plates craft into gears");
     // A burner lab with packs and no fuel is told this world's fuel for it.
     const note = await world.lua(ai +
       `local lab for n, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do if p.burner_prototype and (not lab or n < lab) then lab = n end end ` +

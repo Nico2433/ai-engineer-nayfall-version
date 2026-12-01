@@ -323,6 +323,13 @@ tools.observe = function(rec, args)
   return result
 end
 
+-- For an item this surface can't give but another planet does: "X can't be made on P; ask your owner to bring
+-- it (found on ...)", else nil (imports.away_text around home). Only on failure paths: the checker isn't cheap.
+local function off_world(rec, item, chk)
+  local e = rec.entity
+  return imports.away_text(e.force, e.surface, (rec.auto and rec.auto.home) or e.position, item, chk)
+end
+
 tools.find = function(rec, args)
   local e = rec.entity
   -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
@@ -338,7 +345,13 @@ tools.find = function(rec, args)
   end
   -- Each kind of source is searched separately, so a stone patch isn't hidden behind nearer rocks.
   local kinds = {}
-  local all = jobs.resolve(args.name)
+  local resolved, all = pcall(jobs.resolve, args.name)
+  if not resolved then
+    -- (Nothing drops it by hand: an import says who can bring it.)
+    local away = off_world(rec, args.name)
+    if away then util.fail(away) end
+    error(all, 0)
+  end
   for _, name in ipairs(all) do
     local t = prototypes.entity[name].type
     kinds[t] = kinds[t] or {}
@@ -363,6 +376,9 @@ tools.find = function(rec, args)
     if soon then
       util.fail(plant .. " near home, ready in " .. math.ceil(soon / 60) .. " s; use remind_me and come back")
     end
+    -- An item this planet never gives (Lignumis's iron ore): who can bring it, not "none found".
+    local away = off_world(rec, args.name)
+    if away then util.fail(away) end
     util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
@@ -378,17 +394,6 @@ local function machine_category(ctx, force, recipe, surface)
   ctx.plan = ctx.plan or plan.context(force, surface)
   local _, category = plan.recipe_machine(ctx.plan, recipe)
   return category
-end
-
--- For an item this surface can't give but another planet does: "X can't be made on P; ask your owner to bring
--- it (found on ...)", else nil. `chk` (imports.checker) is reused across one call's items.
-local function off_world(rec, item, chk)
-  if not prototypes.item[item] then return nil, chk end
-  local e = rec.entity
-  chk = chk or imports.checker(e.force, e.surface, (rec.auto and rec.auto.home) or e.position)
-  local planets = chk.import(item)
-  if not planets then return nil, chk end
-  return item .. " can't be made on " .. chk.planet .. "; ask your owner to bring it (found on " .. table.concat(planets, ", ") .. ")", chk
 end
 
 tools.recipes = function(rec, args)
@@ -682,14 +687,29 @@ tools.craft = function(rec, args)
   local e = rec.entity
   local recipe = e.force.recipes[args.recipe]
   if not recipe then util.fail("Unknown recipe " .. tostring(args.recipe) .. "." .. util.did_you_mean(args.recipe)) end
-  if not recipe.enabled then util.fail(args.recipe .. " isn't researched yet") end
+  -- The product as an import (Lignumis's iron plates): said only on a failure where the inventory can't cover
+  -- the recipe either, so plates the owner brought are told research or craft into gears.
+  local function away()
+    for _, i in ipairs(recipe.ingredients) do
+      if i.type == "item" and e.get_item_count(i.name) < i.amount then
+        local product = recipe.prototype.main_product
+        return product and product.type == "item" and off_world(rec, product.name) or nil
+      end
+    end
+    return nil
+  end
+  if not recipe.enabled then util.fail(away() or (args.recipe .. " isn't researched yet")) end
   if not util.crafted_by(recipe, e.prototype.crafting_categories) then
+    local import = away()
+    if import then util.fail(import) end
     util.fail(args.recipe .. " needs a machine (" .. table.concat(util.categories(recipe), " or ") .. "), it can't be crafted by hand" ..
       (util.crafted_by(recipe, {smelting = true}) and ". To get some for your owner, call give with the item and count: it smelts them in a furnace first" or ""))
   end
   local wanted = args.count or 1
   local can = e.get_craftable_count(args.recipe)
   if can == 0 then
+    local import = away()
+    if import then util.fail(import) end
     local missing = {}
     local waiting = waiting_output(e, FURTHER_RADIUS)
     local chk, ctx = nil, {}
@@ -995,7 +1015,13 @@ end
 
 tools.mine = function(rec, args)
   hand_mining_check(rec, args.name, args.count)
-  local result = jobs.start(rec, "mine", args)
+  -- (Nothing drops it by hand: an import says who can bring it. The job says so too when none is in reach.)
+  local started, result = pcall(jobs.start, rec, "mine", args)
+  if not started then
+    local away = off_world(rec, args.name)
+    if away then util.fail(away) end
+    error(result, 0)
+  end
   local proto = prototypes.entity[tostring(args.name)]
   local ore = (proto and proto.type == "resource" and args.name) or (prototypes.item[tostring(args.name)] and args.name)
   local note = ore and type(result) == "table" and plates_waiting(rec.entity, ore)
@@ -1123,6 +1149,15 @@ end
 local BUSY_WITH_ORDER = {craft = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
   pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true}
 
+-- The arguments each tool (or steps action) documents as an item, entity or recipe name, with the prototype
+-- kinds each takes: only these are read as natural names (never goal ids, player names, notes or search text),
+-- and only as one of those kinds (craft's "iron gear wheels" a recipe, give's an item).
+local ITEM, RECIPE, SOURCE = {"item"}, {"recipe"}, {"item", "entity", "fluid", "tile"}
+local NAME_ARGS = {find = {name = SOURCE}, recipes = {item = {"item", "fluid"}}, craft = {recipe = RECIPE},
+  goal = {item = {"item", "fluid"}, recipe = RECIPE}, mine = {name = {"item", "entity"}}, place = {item = ITEM, recipe = RECIPE},
+  insert = {item = ITEM}, take = {item = ITEM}, give = {item = ITEM}, build_ghosts = {name = {"entity", "item", "tile"}},
+  cheat_items = {item = ITEM}}
+
 function M.run(owner, name, args)
   local handler = tools[name]
   if not handler then util.fail("Unknown tool " .. tostring(name)) end
@@ -1138,7 +1173,58 @@ function M.run(owner, name, args)
       "), then it carries on by itself; you'll get its job_done. Don't help by hand: wait. " ..
       "Only if your owner asks for something else now, call stop first (that drops the order)")
   end
-  return handler(rec, type(args) == "table" and args or {})
+  args = type(args) == "table" and args or {}
+  -- Natural names ("stone bricks") read as the prototype they mean, and said so in the result or the failure.
+  -- (The caller's tables are copied when changed, never changed.)
+  local read = {}
+  local function copy_of(t)
+    local c = {}
+    for k, v in pairs(t) do c[k] = v end
+    return c
+  end
+  local function natural(t, tool)
+    local keys, copy = NAME_ARGS[tool], nil
+    if not keys then return t end
+    -- (Sorted keys: the note reads the same every time.)
+    local sorted = {}
+    for key in pairs(keys) do sorted[#sorted + 1] = key end
+    table.sort(sorted)
+    for _, key in ipairs(sorted) do
+      local n = util.natural_name(t[key], keys[key])
+      if n then
+        read[#read + 1] = "read '" .. t[key] .. "' as " .. n
+        copy = copy or copy_of(t)
+        copy[key] = n
+      end
+    end
+    return copy or t
+  end
+  args = natural(args, name)
+  if name == "steps" and type(args.steps) == "table" then
+    local steps
+    for i, step in ipairs(args.steps) do
+      local read_step = type(step) == "table" and natural(step, step.action) or step
+      if read_step ~= step then
+        steps = steps or {table.unpack(args.steps)}
+        steps[i] = read_step
+      end
+    end
+    if steps then
+      args = copy_of(args)
+      args.steps = steps
+    end
+  end
+  if #read == 0 then return handler(rec, args) end
+  local note = "(" .. table.concat(read, "; ") .. ")"
+  local ok, result = pcall(handler, rec, args)
+  if not ok then
+    if type(result) == "table" and type(result.message) == "string" then result.message = result.message .. " " .. note end
+    error(result, 0)
+  end
+  if type(result) == "table" then
+    if result[1] == nil then result.read_as = note end -- (a list stays a list)
+  elseif type(result) == "string" then result = result .. " " .. note end
+  return result
 end
 
 return M

@@ -220,6 +220,13 @@ const announcesAction = (text: string, catalog: Catalog) =>
   /^\W*(coming|following|heading|walking|on my way|omw)\b/i.test(text.trim()) ||
   catalog.tools.some((t) => text.trim().replace(/[`.!]/g, "") === t.name);
 
+/** A reply that asks the owner a real choice ("would you like X or Y", "do you want…", "which one…", "…, shall I?",
+ * "X or Y?", "let me know what you'd prefer"). Waiting for the answer is right, so it isn't nudged to act. Stock
+ * closers ("Let me know if you need anything else.", "Anything else?") after an announced action are no question. */
+export const asksOwner = (text: string) =>
+  /\b(would you (like|prefer|rather)|do you want|which (one|would you|do you|should)|let me know (what|which)|or would you|shall I|should I)\b/i.test(text) ||
+  /\bor\b[^.!?]*\?/i.test(text);
+
 /** A goal call that adds or resumes a goal (the game's default action is add with an item, status without). */
 const startsGoal = (input: unknown) => {
   const { action, item } = (input ?? {}) as { action?: unknown; item?: unknown };
@@ -579,8 +586,8 @@ export class Agent {
           : claimsGiven(said) && !gave ? GIVE_NUDGE
           : this.handOver && !gave && !said.includes("?") ? HAND_OVER_NUDGE
           : claimsInserted(said) && !inserted ? INSERT_NUDGE
-          : announcesAction(said, this.catalog) && !waking ? NUDGE
-          : unanswered && !said.includes("?") ? REQUEST_NUDGE
+          : announcesAction(said, this.catalog) && !waking && !asksOwner(said) ? NUDGE
+          : unanswered && !said.includes("?") && !asksOwner(said) ? REQUEST_NUDGE
           : null;
         // One nudge per reply streak without a tool call, a few per turn: a nudged model that only observed
         // and then said "I will now give you the plates" stopped there.

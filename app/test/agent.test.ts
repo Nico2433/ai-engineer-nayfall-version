@@ -362,6 +362,34 @@ test("a local model that only announces an action is reminded once to call the t
   }
 });
 
+test("a local model that asks its owner something isn't nudged to act; one that only announces is", async () => {
+  const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
+  const hooks: AgentHooks = { say: () => {}, tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] };
+  for (const [reply, nudged] of [
+    ["Iron can't be made here. Would you like gold plates or lumber instead? Let me know and I'll get started.", false],
+    ["Iron can't be made here. Let me know what you'd prefer and I'll get started.", false],
+    ["I'll mine some iron now, shall I?", false],
+    ["I'll mine some iron now.", true],
+    // Stock closers after an announced action are no question: still nudged.
+    ["I'll mine some iron now. Let me know if you need anything else.", true],
+    ["Heading to the furnace. Anything else?", true],
+  ] as const) {
+    const dir = mkdtempSync(join(tmpdir(), "aie-agent-"));
+    const api = new FakeAPI([
+      { stop_reason: "end_turn", content: [text(reply)] },
+      { stop_reason: "end_turn", content: [text("Done.")] },
+    ]);
+    const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
+    try {
+      await agent.run("[Your owner says] make me 10 iron plates", hooks, new AbortController().signal);
+      expect([reply, api.requests.length]).toEqual([reply, nudged ? 2 : 1]);
+      if (nudged) expect(agent.history[2]!.content).toEqual([{ type: "text", text: NUDGE }]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  }
+});
+
 test("a local model that says it handed items over without calling give is reminded to give them", async () => {
   const dir = mkdtempSync(join(tmpdir(), "aie-agent-"));
   const api = new FakeAPI([

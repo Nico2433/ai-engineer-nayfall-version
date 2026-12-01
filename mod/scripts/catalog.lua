@@ -125,7 +125,7 @@ M.list = {
   },
   job {
     name = "take",
-    description = "Collect stored items or available output from the building at a position: a given item, or everything from its output/chest if item is omitted. With item and count, it waits while a machine is still making the rest.",
+    description = "Collect stored items or available output from the building at a position: a given item, or everything from its output/chest if item is omitted. With item and count, it waits while a machine is still making the rest: call it right after starting the machine, not a timer.",
     input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000)}, {"x", "y"}),
   },
   job {
@@ -151,7 +151,7 @@ M.list = {
   },
   job {
     name = "steps",
-    description = "Do several jobs in a row as one job. Chain jobs, e.g. take then give. Each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus that tool's arguments. You're woken once: job_done when all steps are done (with each step's result), or job_failed at the first step that fails (earlier steps stay done). A place or insert step waits for hand-crafting if its item is still being crafted, so you can craft and then build in one go. Prefer this over single jobs whenever you know the next few actions.",
+    description = "Do several jobs in a row as one job. Chain jobs, e.g. take then give. Each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus exactly that tool's arguments (e.g. mine takes only name and count, no x/y). You're woken once: job_done when all steps are done (with each step's result), or job_failed at the first step that fails (earlier steps stay done). A place or insert step waits for hand-crafting if its item is still being crafted, so you can craft and then build in one go. Prefer this over single jobs whenever you know the next few actions.",
     input_schema = object({
       steps = {
         type = "array",

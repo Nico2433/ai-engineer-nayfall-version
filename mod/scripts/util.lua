@@ -217,6 +217,30 @@ function M.suggest(name)
   return best
 end
 
+local ALL_KINDS = {"item", "fluid", "entity", "recipe", "tile", "technology"}
+
+-- `name` is a prototype of one of `kinds` (prototypes.<kind> table names).
+local function known(name, kinds)
+  for _, kind in ipairs(kinds) do
+    if prototypes[kind][name] then return true end
+  end
+  return false
+end
+
+-- A natural name that is no prototype ("Stone bricks", "iron_plate") read as the one it means: lowercase,
+-- spaces/underscores to hyphens, then a trailing plural "s" dropped. `kinds` (default all) are the prototype
+-- kinds the argument takes ({"recipe"} for craft's recipe), so it's read only as one of those. Nil when it
+-- names one of any kind already, or none of `kinds`.
+function M.natural_name(name, kinds)
+  if type(name) ~= "string" or name == "" or known(name, ALL_KINDS) then return nil end
+  kinds = kinds or ALL_KINDS
+  local n = name:lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("[%s_]+", "-")
+  if known(n, kinds) then return n end
+  local single = n:match("^(.+)s$")
+  if single and known(single, kinds) then return single end
+  return nil
+end
+
 -- " Did you mean wooden-chest?" or "".
 function M.did_you_mean(name)
   local guess = M.suggest(name)

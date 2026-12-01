@@ -603,6 +603,10 @@ try {
   // A wrong name gets a suggestion; place crafts the building when there's none but the ingredients are there.
   const misnamed = await game.tool("craft", { recipe: "wooden-box" });
   assert.ok(!misnamed.ok && /Did you mean wooden-chest\?/.test(misnamed.error), `suggests a name: ${!misnamed.ok && misnamed.error}`);
+  // A natural name ("stone bricks") is read as the prototype it means, and the result says so.
+  const natural = await tool("recipes", { item: "stone bricks" });
+  assert.equal(natural.recipes?.[0]?.recipe, "stone-brick", `natural name: ${JSON.stringify(natural)}`);
+  assert.match(natural.read_as ?? "", /read 'stone bricks' as stone-brick/);
   await lua('game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="wood",count=2}');
   await tool("place", { item: "wooden-chest", x: 3, y: 12 });
   const crafted1 = await waitFor(["job_done", "job_failed"], 30000);

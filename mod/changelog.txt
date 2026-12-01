@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.5
+Date: 01. 12. 2026
+  Changes:
+    - Natural names: an item, entity or recipe name that matches nothing ("stone bricks", "Iron_Plate") (only in arguments that take one) is read lowercase with hyphens, then without a trailing plural "s"; when that names one, it is used and the result says so ("read 'stone bricks' as stone-brick").
+    - steps says each step takes exactly its tool's arguments (mine: only name and count).
+    - Inserting ore into a fuelled furnace says to call take with the plate and a count right away (it waits for the furnace) instead of setting a timer.
+    - Placing a building that will freeze adds that an ordinary furnace or boiler doesn't heat nearby buildings.
+    - find, mine and craft for an item this planet never gives (Lignumis's iron) say to ask the owner to bring it, like recipes, instead of "none found" or "isn't researched yet".
+    - The app no longer tells a local model to act when its reply asks the owner something (a question or a choice).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.4
 Date: 30. 11. 2026
   Features:
