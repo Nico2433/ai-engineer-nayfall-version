@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { MessagesAPI } from "../src/agent";
+import type { SecretStore } from "../src/credentials";
 import { PROTOCOL, type Game, type Poll, type PollItem, type ToolResult } from "../src/game";
 import type { Tip } from "../src/tips";
 
@@ -134,5 +135,29 @@ export class FakeGame {
   }
   asGame() {
     return this as unknown as Game;
+  }
+}
+
+/** A store held in memory, for tests. `fail` makes every call throw (a missing or locked keyring). */
+export class MemoryStore implements SecretStore {
+  readonly values = new Map<string, string>();
+  fail: string | null = null;
+  /** Makes `set` keep something else, as a store that mangles values would (all values, or just this one). */
+  mangle: boolean | string = false;
+  /** Every name asked for or written, in order. */
+  readonly touched: string[] = [];
+  async get(name: string) {
+    this.touched.push(name);
+    if (this.fail) throw new Error(this.fail);
+    return this.values.get(name) ?? null;
+  }
+  async set(name: string, value: string) {
+    this.touched.push(name);
+    if (this.fail) throw new Error(this.fail);
+    this.values.set(name, this.mangle === true || this.mangle === value ? value + "?" : value);
+  }
+  async delete(name: string) {
+    if (this.fail) throw new Error(this.fail);
+    return this.values.delete(name);
   }
 }

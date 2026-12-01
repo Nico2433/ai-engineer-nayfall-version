@@ -2,6 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 import { byPriority, isGreeting, worldKey, type Agent, type WorldFacts } from "./agent";
 import type { Game, PollItem } from "./game";
+import { redactUrl } from "./config";
 import { fitTips } from "./tips";
 
 /** Turns the AI may take on its own (reacting to finished jobs) per owner message. */
@@ -123,7 +124,7 @@ const RIDE_ALONG = new Set<PollItem["kind"]>([
 export function friendly(error: unknown, server?: string): string {
   if (error instanceof Anthropic.AuthenticationError)
     return server
-      ? `The model server at ${server} rejected my API key. Fix it in the app's config.json (or start it with --setup).`
+      ? `The model server at ${server} rejected my API key. Restart the AI Engineer app with --setup and enter the right one.`
       : "My Anthropic API key was rejected. Restart the AI Engineer app with --setup and enter a new one.";
   if (error instanceof Anthropic.PermissionDeniedError) return "My API key isn't allowed to use this model.";
   if (error instanceof Anthropic.RateLimitError) return "I'm being rate limited by my model's API. Try again in a minute.";
@@ -529,7 +530,7 @@ export class Runner {
       .catch(async (error) => {
         if (abort.signal.aborted) return;
         this.note(`error: ${error instanceof Error ? error.message : String(error)}`);
-        await this.game.say(friendly(error, this.agent.local?.url), false).catch(() => {});
+        await this.game.say(friendly(error, this.agent.local?.url && redactUrl(this.agent.local.url)), false).catch(() => {});
       })
       .finally(async () => {
         this.turn = null;

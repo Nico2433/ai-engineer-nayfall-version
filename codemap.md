@@ -36,7 +36,7 @@ Events include `message`, `job_done`, `job_failed`, `crafting_done`, `stop`, `re
 | Where | What it holds | What it is for |
 |---|---|---|
 | Factorio save: `storage` | `apps` maps the helper's ID to a player index; `engineers` holds the engineer's entity, job, and progress; `events` and `seq` keep events in order. The save also holds the panel log, options, goals, autopilot, and camera state. | Saving and loading the map preserves the world and pairing. The save is the source of truth for inventories, machines, and production. |
-| Helper data directory: `config.json` | Provider, model, options, app ID, RCON settings, and an API key if applicable. | Per-installation settings. On Linux, the default is `~/.config/ai-engineer/`; `XDG_CONFIG_HOME` or `AI_ENGINEER_HOME` can change it. |
+| Helper data directory: `config.json` | Provider, model, options, app ID, RCON address, and which credentials are saved (API keys and the RCON password are in the OS credential store, or the private `credentials.json` fallback). | Per-installation settings. On Linux, the default is `~/.config/ai-engineer/`; `XDG_CONFIG_HOME` or `AI_ENGINEER_HOME` can change it. |
 | Helper data directory: `conversations/` | History and a `.state` file per mod session ID: event cursor, resume state, estimated cost, and more. | Allows the helper to reconnect and resume. `storage.session` is initialized from the map seed and game tick; a copy of an initialized save inherits that value. |
 | Selected provider | Receives conversation requests, instructions, tools, and tool results included in context. | The Ollama URL is configurable and defaults to the local machine. Claude runs inference externally. RCON connects the helper to Factorio either way. |
 

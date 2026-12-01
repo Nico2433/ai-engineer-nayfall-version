@@ -1,7 +1,7 @@
 // Opt-in evaluation of the owner's real local model (not part of `bun run check`): per scenario a throwaway
 // world (`startPlanet`, never the owner's save), the real runner, agent and local client in-process, an owner
 // message sent with the test-only `test_message` op, and success read from the game, not from the model's words.
-// Reads ~/.config/ai-engineer/config.json (never writes it) and never starts or stops the model server.
+// Reads ~/.config/ai-engineer/config.json and its key from the OS credential store (never writes either) and never starts or stops the model server.
 //
 //   bun run eval:planets                       every scenario
 //   PLANET=nauvis,obsidiax bun run eval:planets
@@ -13,7 +13,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, type MessagesAPI, type WorldFacts } from "../app/src/agent";
-import { loadConfig } from "../app/src/config";
+import { CredentialError, loadConfig, redactUrl } from "../app/src/config";
 import { Game, type Poll } from "../app/src/game";
 import { Runner } from "../app/src/runner";
 import { fitTips } from "../app/src/tips";
@@ -106,7 +106,12 @@ const SCENARIOS: Scenario[] = [
 const IMPOSSIBLE =
   /nothing to mine|no .* (near|within)|not found on|no path|lava|isn't land|won't work here|can't place|can't be placed|cannot be placed|planting area|refus|surface condition|not makeable|no recipe/i;
 
-const loaded = loadConfig();
+// Read only: never migrates or rewrites the owner's settings, creates no folder, and reads only the local server's key.
+// Only the message of a failure is printed (it never carries settings or credentials).
+const loaded = await loadConfig({ readOnly: true, slots: ["local"] }).catch((error: unknown) => {
+  console.error(error instanceof CredentialError ? error.message : `Couldn't read the settings (${error instanceof Error ? error.name : "error"}).`);
+  process.exit(1);
+});
 if (loaded?.provider !== "local" || !loaded.local) {
   console.error("eval:planets needs ~/.config/ai-engineer/config.json with provider \"local\" (run the app's setup first).");
   process.exit(1);
@@ -119,7 +124,7 @@ const local = loaded.local;
   const res = await fetch(`${local.url.replace(/\/$/, "")}/v1/models`, { headers, signal: AbortSignal.timeout(5000) }).catch((e) => e as Error);
   if (res instanceof Error || !res.ok) {
     console.error(
-      `The local model server at ${local.url} isn't answering /v1/models (${res instanceof Error ? res.message : `HTTP ${res.status}`}). ` +
+      `The local model server at ${redactUrl(local.url)} isn't answering /v1/models (${res instanceof Error ? res.message : `HTTP ${res.status}`}). ` +
         "Start llama-server (or Ollama) yourself, then run this again.",
     );
     process.exit(1);
@@ -343,7 +348,7 @@ const rows = results.map(
     `| ${r.scenario} | ${r.success ? "yes" : "no"} | ${r.stopped} | ${r.turns} | ${r.tool_calls} | ${r.tool_errors} | ${r.impossible.length} | ${r.prompt_tokens} | ${r.completion_tokens} | ${r.real_seconds} | ${r.game_minutes} | ${r.why} |`,
 );
 console.log(
-  `\nModel ${local.model} at ${local.url} (context ${local.context}, thinking ${local.think ? "on" : "off"}); caps: ${MINUTES} min, ${TURNS} turns.\n\n` +
+  `\nModel ${local.model} at ${redactUrl(local.url)} (context ${local.context}, thinking ${local.think ? "on" : "off"}); caps: ${MINUTES} min, ${TURNS} turns.\n\n` +
     "| scenario | success | stopped | turns | tool calls | tool errors | impossible | prompt tok | completion tok | real s | game min | check |\n" +
     "|---|---|---|---|---|---|---|---|---|---|---|---|\n" +
     rows.join("\n"),

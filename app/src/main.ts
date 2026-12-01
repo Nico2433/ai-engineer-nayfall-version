@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 // AI Engineer helper app: connects your Factorio game to Claude or a local model. Its settings are in
-// config.json; the setup questions only run the first time or with --setup. Who may talk to the
+// config.json (its keys in the OS credential store); the setup questions only run the first time or with --setup. Who may talk to the
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, MIN_ROOM, warmUp, type MessagesAPI, type WorldFacts } from "./agent";
 import { openAIMessages } from "./openai";
-import { configPath, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS } from "./config";
+import { ANTHROPIC_ENDPOINT, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
 import { Rcon } from "./rcon";
@@ -25,19 +25,42 @@ if (!(await claimInstance())) {
   process.exit(1);
 }
 
-// config.json is the source of truth: the questions only come the first time (or with --setup).
-const saved = loadConfig();
+// config.json is the source of truth: the questions only come the first time (or with --setup). Its credentials are
+// in the OS credential store (or AI_ENGINEER_* variables); older versions' plaintext ones are moved there first.
+// Only error messages are printed here: they never carry settings or credentials.
+const setup = process.argv.includes("--setup");
+let saved: Config | null;
+try {
+  saved = await loadConfig({ warn: log });
+} catch (error) {
+  if (!(error instanceof CredentialError)) throw error;
+  log(error.message);
+  if (!setup || !process.stdin.isTTY) process.exit(1);
+  saved = await loadConfig({ warn: log, lenient: true });
+}
 // Started in the background (a service, a launcher) there's nobody to answer the questions.
 if (!saved && !process.stdin.isTTY) {
   log(`No valid settings in ${configPath()}. Run the app once in a terminal to set it up.`);
   process.exit(1);
 }
-const config = saved && !process.argv.includes("--setup") ? saved : await runSetup(saved);
+let config: Config;
+try {
+  if (saved && !setup) config = saved;
+  else {
+    config = await runSetup(saved, { warn: log });
+    // Setup reads leniently: the active backend's key and the RCON password must really be there before starting.
+    await ensureUsable(config, { warn: log });
+  }
+} catch (error) {
+  if (!(error instanceof SaveError || error instanceof CredentialError)) throw error;
+  log(error.message);
+  process.exit(1);
+}
 const local = config.provider === "local" ? config.local : undefined;
 const openai = config.provider === "openai" ? config.openai : undefined;
 const label =
   (local ? `local model ${local.model} (${local.context} tokens of context)`
-  : openai ? `${openai.model} at ${openai.url} (${openai.context} tokens of context)`
+  : openai ? `${openai.model} at ${redactUrl(openai.url)} (${openai.context} tokens of context)`
   : MODELS[config.model].label) + ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
 log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit it, or start with --setup)`);
 
@@ -47,7 +70,8 @@ const api: MessagesAPI = openai
   ? openAIMessages(openai.url, openai.apiKey)
   : local
     ? new Anthropic({ apiKey: local.apiKey || "ollama", baseURL: local.url, maxRetries: 1, timeout: 10 * 60 * 1000 })
-    : new Anthropic({ apiKey: config.apiKey, maxRetries: 3 });
+    : // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
+      new Anthropic({ apiKey: config.apiKey, baseURL: ANTHROPIC_ENDPOINT, maxRetries: 3 });
 
 /** Gets the local model loaded and its prompt and tools cached once paired, not on the owner's first message. */
 function warm(catalog: Catalog, world: string, cheats: boolean) {
@@ -70,7 +94,7 @@ async function connect(): Promise<Rcon> {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (/password/i.test(message)) {
-        log("Factorio rejected the RCON password. Restart the app and enter the right one.");
+        log("Factorio rejected the RCON password. Restart the app with --setup and enter the right one.");
         process.exit(1);
       }
       if (!warned) log("Waiting for Factorio... host a multiplayer game (it can be private) so RCON is open.");
