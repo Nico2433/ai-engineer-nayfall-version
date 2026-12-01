@@ -216,6 +216,8 @@ export class Runner {
   private resetPending = false;
   /** A model the owner asked for, switched to once the current turn has ended (the latest request wins). */
   private pendingProfile: string | null = null;
+  /** The pairing generation an in-game request was made under (null: the terminal's, kept across pairings). */
+  private pendingPairing: number | null = null;
   /** The models last published to the game (their JSON), and the last model request taken from it, by id. */
   private publishedModels = "";
   private takenRequest: number | null = null;
@@ -251,13 +253,20 @@ export class Runner {
    * Switch to another model (profile name) at the next turn boundary: after the running turn and its finalizer have
    * ended, before the next turn starts. Stop and chat keep working meanwhile; a later request replaces this one.
    */
-  requestProfile(name: string) {
+  requestProfile(name: string, pairing?: number) {
     this.pendingProfile = name.trim();
+    this.pendingPairing = pairing ?? null;
   }
 
   /** The model asked for and not switched to yet. */
   get pendingModel(): string | null {
     return this.pendingProfile;
+  }
+
+  /** The pending switch with the pairing an in-game choice was made under (none for the terminal's), for the next runner. */
+  get pendingRequest(): { name: string; pairing?: number } | null {
+    if (this.pendingProfile === null) return null;
+    return this.pendingPairing === null ? { name: this.pendingProfile } : { name: this.pendingProfile, pairing: this.pendingPairing };
   }
 
   /**
@@ -310,6 +319,12 @@ export class Runner {
       buildAfter: this.buildSeen ?? 0,
     });
     if (!poll.paired) throw new Error("This game isn't paired with the app anymore");
+    // A model chosen in game under another pairing (the app was paired again, maybe by another player) is dropped.
+    if (this.pendingProfile !== null && this.pendingPairing !== null && poll.pairing !== this.pendingPairing) {
+      this.log(`model: dropped ${this.pendingProfile}, chosen in game before the app was paired again`);
+      this.pendingProfile = null;
+      this.pendingPairing = null;
+    }
     this.lastTick = poll.tick ?? this.lastTick;
     // Cheat tools are offered only while the map allows them too (admins change it in game).
     this.agent.setMapCheats(poll.cheats_allowed === true);
@@ -505,6 +520,7 @@ export class Runner {
    */
   private async switchProfile(name: string) {
     this.pendingProfile = null;
+    this.pendingPairing = null;
     if (!this.profiles) return;
     const failed = (error: unknown) =>
       this.note(`model: couldn't switch to ${name}, still on the previous one: ${error instanceof Error ? error.message : String(error)}`);
@@ -562,15 +578,16 @@ export class Runner {
       ack = request.id;
       if (request.id !== this.takenRequest) {
         this.takenRequest = request.id;
-        if (catalog.some((p) => p.name === request.name)) {
-          this.requestProfile(request.name);
+        // (Bound to this pairing: a re-pair before it's applied drops it.)
+        if (catalog.some((p) => p.name === request.name) && typeof poll.pairing === "number") {
+          this.requestProfile(request.name, poll.pairing);
           this.log(`model: ${request.name} chosen in game${this.turn ? "; switching once the current turn ends" : ""}`);
         }
       }
     }
     const payload: ModelsPayload = {
-      catalog: catalog.map((p) => ({ name: p.name, label: p.label })),
-      active,
+      catalog: catalog.map((p) => ({ name: p.name, label: p.label.slice(0, 120) })),
+      ...(catalog.some((p) => p.name === active) ? { active } : {}),
       ...(this.pendingProfile ? { pending: this.pendingProfile } : {}),
     };
     const key = JSON.stringify(payload);

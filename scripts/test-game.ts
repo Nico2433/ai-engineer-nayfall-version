@@ -107,6 +107,23 @@ try {
     assert.match(await choose(7, "openai-b"), /Already using/);
     await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "A" }], active: "claude-sonnet", ack: first.id + 1000 });
     assert.deepEqual((await game.poll(0)).model_request, first, "a wrong id doesn't acknowledge it");
+    // A malformed payload is refused whole: nothing published changes and the request stays.
+    const good = [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "A" }];
+    for (const bad of [
+      { catalog: good, active: "nope", ack: first.id },
+      { catalog: good, active: "claude-sonnet", pending: 5, ack: first.id },
+      { catalog: good, active: "claude-sonnet", ack: String(first.id) },
+      { catalog: [...good, { name: "x", label: "y".repeat(121) }], active: "claude-sonnet", ack: first.id },
+      { catalog: [...good, { name: "x" }], active: "claude-sonnet", ack: first.id },
+      { catalog: [...good, { name: "claude-sonnet", label: "again" }], active: "claude-sonnet", ack: first.id },
+      { catalog: [...good, "x"], active: "claude-sonnet", ack: first.id },
+      { catalog: { a: good[0] }, active: "claude-sonnet", ack: first.id },
+    ]) {
+      const r = await raw("test-app", "models", bad);
+      assert.equal(r.ok, false, `refused: ${JSON.stringify(bad).slice(0, 120)}`);
+    }
+    assert.deepEqual((await game.poll(0)).model_request, first, "the request outlives malformed payloads");
+    assert.match(await choose(0), /claude-sonnet: Claude Sonnet \(active\)/, "the published models didn't change");
     await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "A" }], active: "claude-sonnet", pending: "local-a", ack: first.id });
     assert.equal((await game.poll(0)).model_request, undefined, "acknowledged");
     assert.match(await choose(0), /local-a: A \(switching to it\)/);
@@ -116,15 +133,19 @@ try {
     assert.equal((await game.poll(0)).model_request, undefined);
     // Re-pairing B's owner with another app drops B's pairing and data; the new app starts with nothing published.
     assert.match(await choose(7, "openai-b"), /Already using/);
+    const pairingB = (await gameB.poll(0)).pairing;
+    assert.equal(typeof pairingB, "number", "poll names the pairing");
     assert.ok((await raw("app-c", "test_pair", { owner: 7 })).ok);
     assert.equal((await gameB.poll(0)).paired, false);
+    assert.notEqual((await new Game(server.rcon, "app-c").hello()).pairing, pairingB, "a new pairing, a new generation");
     const pollC = await new Game(server.rcon, "app-c").poll(0);
     assert.deepEqual([pollC.models_known, pollC.model_request], [undefined, undefined], "re-pair drops the old data");
     assert.match(await choose(7), /hasn't sent its list of models/);
-    // A removed player's app data goes too.
+    // A removed player's app is unpaired, its data gone.
     await new Game(server.rcon, "app-c").models({ catalog: [{ name: "openai-c", label: "C" }], active: "openai-c" });
     assert.ok((await raw("app-c", "test_player_removed", { index: 7 })).ok);
-    assert.equal((await new Game(server.rcon, "app-c").poll(0)).models_known, undefined, "player removal drops it");
+    assert.equal((await new Game(server.rcon, "app-c").poll(0)).paired, false, "player removal unpairs the app");
+    assert.equal(await lua(`__ai-engineer__ rcon.print(tostring(storage.models["app-c"] == nil and storage.apps["app-c"] == nil))`).then((s) => s.trim()), "true");
     // Test owner A's models stay (they're per pairing).
     assert.equal((await game.poll(0)).models_known, true);
     assert.equal(await lua(`__ai-engineer__ storage.apps["app-c"] = nil storage.models["app-c"] = nil rcon.print("ok")`).then((s) => s.trim()), "ok");

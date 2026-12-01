@@ -59,6 +59,8 @@ export type Poll = {
   cheats_allowed?: boolean;
   /** The build order's log lines after `buildAfter` (numbered), for the terminal. */
   build_log?: Array<{ n: number; text: string }>;
+  /** Protocol 5: this pairing's generation (new every time the app is paired). */
+  pairing?: number;
   /** Protocol 5: whether the mod holds this pairing's published models (missing: publish them, after a new pairing or a reload). */
   models_known?: boolean;
   /** Protocol 5: the owner's model choice (`/ai model <name>`, the window's list), returned until acknowledged by `id` with `models`. */
@@ -67,8 +69,8 @@ export type Poll = {
 /** What the app publishes about its models (protocol 5): public names and labels only, never addresses or keys. */
 export type ModelsPayload = {
   catalog: Array<{ name: string; label: string }>;
-  /** The confirmed active profile's name. */
-  active: string;
+  /** The confirmed active profile's name (left out when it isn't one of `catalog`). */
+  active?: string;
   /** A switch the app has taken and not finished yet. */
   pending?: string;
   /** Acknowledges poll's `model_request` with this id. */
@@ -126,6 +128,8 @@ export class Game {
       paired: boolean;
       owner?: string;
       owner_online?: boolean;
+      /** Protocol 5: the pairing's generation, while paired. */
+      pairing?: number;
       /** The map setting "Allow cheats" (missing from older protocol-4 mods: treated as off). */
       cheats_allowed?: boolean;
     }>;

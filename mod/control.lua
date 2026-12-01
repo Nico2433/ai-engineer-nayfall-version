@@ -26,6 +26,7 @@ local function init_storage()
   storage.keep_busy = storage.keep_busy or {} -- owner index -> true
   storage.options = storage.options or {}     -- owner index -> {cheats}, from the app's poll
   storage.models = storage.models or {}       -- app id -> {catalog, active, pending, request} (bridge.lua, protocol 5)
+  storage.app_pairing = storage.app_pairing or {} -- app id -> pairing generation (bridge.lua), new on every pairing
   storage.ai_turn = storage.ai_turn or {}     -- owner index -> tick the AI was last seen in a turn
   storage.cams = storage.cams or {}           -- player index -> {body, ...} while /ai-cam follows the engineer
   storage.timelapses = storage.timelapses or {} -- player index -> {folder, interval, ...} while /ai-timelapse runs

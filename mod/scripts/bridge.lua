@@ -250,15 +250,37 @@ local function app_of(owner)
   return nil
 end
 
+-- Each pairing's generation (storage.app_pairing[app]), new every time an app is paired: hello and poll return it,
+-- so the app can drop a model choice made under an earlier pairing (another owner may hold the app now).
+local function new_pairing(app)
+  storage.pairing_seq = (storage.pairing_seq or 0) + 1
+  storage.app_pairing = storage.app_pairing or {}
+  storage.app_pairing[app] = storage.pairing_seq
+end
+
+-- (Saves paired before protocol 5 get theirs on first use.)
+local function pairing_of(app)
+  storage.app_pairing = storage.app_pairing or {}
+  if not storage.app_pairing[app] then new_pairing(app) end
+  return storage.app_pairing[app]
+end
+
+-- Drops an app's pairing and everything kept for it: its owner, generation and models (with any request).
+local function unbind(app)
+  storage.apps[app] = nil
+  if storage.models then storage.models[app] = nil end
+  if storage.app_pairing then storage.app_pairing[app] = nil end
+end
+
 -- Pairs `app` with player `index`: one app per owner, so an older pairing of this player goes, and with it
 -- (and with any earlier data of this app) the published models and any model request not yet taken.
 local function bind(app, index)
-  storage.models = storage.models or {}
   for other, owner in pairs(storage.apps) do
-    if owner == index then storage.apps[other] = nil; storage.models[other] = nil end
+    if owner == index then unbind(other) end
   end
-  storage.models[app] = nil
+  unbind(app)
   storage.apps[app] = index
+  new_pairing(app)
 end
 
 -- What the owner's chat window shows of the app's models (gui.lua): names and labels as published, the
@@ -323,10 +345,10 @@ function M.model_said(player, name)
   gui.show_models(player.index)
 end
 
--- A removed player's app data goes (the pairing itself stays, as before: the app finds out on its next poll).
+-- A removed player's app is unpaired, with its model data (the app finds out on its next poll).
 function M.player_removed(index)
   for app, owner in pairs(storage.apps) do
-    if owner == index and storage.models then storage.models[app] = nil end
+    if owner == index then unbind(app) end
   end
 end
 
@@ -372,6 +394,7 @@ ops.hello = function(req)
   local owner, player = owner_of(req.app)
   return {protocol = PROTOCOL, mod_version = script.active_mods["ai-engineer"], session = storage.session, tick = game.tick,
     paired = owner ~= nil, owner = player and player.name or nil, owner_online = player and player.connected or nil,
+    pairing = owner ~= nil and pairing_of(req.app) or nil,
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
 
@@ -416,7 +439,7 @@ ops.poll = function(req)
   -- a new pairing, a reloaded save), and the owner's request until the app acknowledges its id.
   local m = (storage.models or {})[req.app]
   local request = m and m.request
-  return {models_known = (m and m.catalog) and true or nil,
+  return {models_known = (m and m.catalog) and true or nil, pairing = pairing_of(req.app),
     model_request = request and {id = request.id, name = request.name} or nil,
     paired = true, world_rev = world_rev, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
@@ -433,23 +456,36 @@ end
 ops.models = function(req)
   local owner = owner_of(req.app)
   if not owner then util.fail("Not paired") end
-  if type(req.catalog) ~= "table" or #req.catalog > MAX_MODELS then util.fail("Bad model list") end
+  -- The whole payload is checked before anything is kept: a malformed one changes nothing (the request stays).
+  local list = req.catalog
+  if type(list) ~= "table" or #list > MAX_MODELS then util.fail("Bad model list") end
+  local count = 0
+  for _ in pairs(list) do count = count + 1 end
+  if count ~= #list then util.fail("Bad model list") end -- an array, nothing else
   local catalog, known = {}, {}
-  for i, entry in ipairs(req.catalog) do
-    local name = type(entry) == "table" and type(entry.name) == "string" and entry.name or ""
-    if not name:match("^[%w%._%-]+$") or #name > MAX_MODEL_NAME or known[name] then util.fail("Bad model name") end
+  for i, entry in ipairs(list) do
+    if type(entry) ~= "table" then util.fail("Bad model entry") end
+    local name, label = entry.name, entry.label
+    if type(name) ~= "string" or #name > MAX_MODEL_NAME or not name:match("^[%w%._%-]+$") or known[name] then
+      util.fail("Bad model name")
+    end
+    if type(label) ~= "string" or label == "" or #label > MAX_MODEL_LABEL then util.fail("Bad model label") end
     known[name] = true
-    local label = plain(type(entry.label) == "string" and entry.label or name, MAX_MODEL_LABEL)
+    label = plain(label, MAX_MODEL_LABEL)
     catalog[i] = {name = name, label = label ~= "" and label or name}
   end
-  local active = type(req.active) == "string" and known[req.active] and req.active or nil
-  local pending = type(req.pending) == "string" and known[req.pending] and req.pending or nil
+  -- `active` and `pending`: a listed name, or left out.
+  for _, key in ipairs({"active", "pending"}) do
+    if req[key] ~= nil and not (type(req[key]) == "string" and known[req[key]]) then util.fail("Bad " .. key .. " model") end
+  end
+  if req.ack ~= nil and type(req.ack) ~= "number" then util.fail("Bad acknowledgement") end
+  local active, pending = req.active, req.pending
   storage.models = storage.models or {}
   local m = storage.models[req.app] or {}
   storage.models[req.app] = m
   m.catalog, m.active, m.pending = catalog, active, pending
   -- Taken (the app's own pending shows it from now on), or no longer a model the app offers.
-  if m.request and (m.request.id == tonumber(req.ack) or not known[m.request.name]) then m.request = nil end
+  if m.request and (m.request.id == req.ack or not known[m.request.name]) then m.request = nil end
   gui.show_models(owner)
   return {}
 end
@@ -521,6 +557,7 @@ ops.test_spawn = function(req)
   local near = req.position or game.forces.player.get_spawn_position(surface)
   storage.apps[req.app] = 0
   if storage.models then storage.models[req.app] = nil end
+  new_pairing(req.app)
   local e = engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer").entity
   return {surface = e.surface.name, planet = e.surface.planet and e.surface.planet.name or nil, position = e.position}
 end

@@ -132,3 +132,56 @@ test("a request taken during a turn waits for it, shown as pending", async () =>
     t.cleanup();
   }
 });
+
+/** Holds the turn on a `mine` call until `release()`. */
+async function heldTurn(t: ReturnType<typeof setup>) {
+  let release = () => {};
+  t.game.handlers.mine = () => new Promise((resolve) => (release = () => resolve({ ok: true, result: {} })));
+  t.api.responses.push(
+    { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "mine", input: { name: "coal" } }] },
+    { stop_reason: "end_turn", content: [text("ok")] },
+  );
+  await t.runner.tick();
+  t.game.push("message", { text: "mine coal" });
+  await t.runner.tick();
+  await Bun.sleep(20);
+  return () => release();
+}
+
+test("an in-game choice is dropped when the app is paired again; the terminal's survives", async () => {
+  const t = setup();
+  try {
+    const release = await heldTurn(t);
+    t.game.modelRequest = { id: 4, name: "claude-sonnet" };
+    await t.runner.tick();
+    expect(t.runner.pendingRequest).toEqual({ name: "claude-sonnet", pairing: 1 });
+    // Paired again (maybe by another player) before the turn ended: the choice goes.
+    t.game.pairing = 2;
+    await t.runner.tick();
+    expect(t.runner.pendingRequest).toBeNull();
+    // The terminal's request isn't bound to a pairing.
+    t.runner.requestProfile("claude-sonnet");
+    t.game.pairing = 3;
+    await t.runner.tick();
+    expect(t.runner.pendingRequest).toEqual({ name: "claude-sonnet" });
+    release();
+    await t.runner.idle();
+    await t.runner.tick();
+    expect(t.prepared).toEqual(["claude-sonnet"]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("an active name that isn't listed is left out of what's published", async () => {
+  const t = setup();
+  try {
+    (t.runner as any).profiles.active = () => "";
+    await t.runner.tick();
+    await t.runner.tick();
+    expect(t.game.published.at(-1)!.active).toBeUndefined();
+    expect("active" in t.game.published.at(-1)!).toBe(false);
+  } finally {
+    t.cleanup();
+  }
+});

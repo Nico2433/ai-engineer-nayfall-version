@@ -100,7 +100,8 @@ const switcher: ProfileSwitcher = {
 };
 /** The paired game's runner, and a switch asked for while there was none. */
 let runner: Runner | null = null;
-let queuedModel: string | null = null;
+/** `pairing`: chosen in game under that pairing (dropped if the app is paired again); none for the terminal's. */
+let queuedModel: { name: string; pairing?: number } | null = null;
 
 /** Terminal commands while the app runs: `model` lists the models, `model <name>` switches. */
 function command(line: string) {
@@ -111,7 +112,7 @@ function command(line: string) {
     return;
   }
   const name = rest.join(" ");
-  const pending = runner?.pendingModel ?? queuedModel;
+  const pending = runner?.pendingModel ?? queuedModel?.name;
   if (!name) {
     for (const p of profiles.list())
       console.log(`  ${p.name === profiles.active ? "*" : " "} ${p.name.padEnd(24)} ${p.label}${p.name === pending ? "  (switching to it)" : ""}`);
@@ -123,7 +124,7 @@ function command(line: string) {
     return;
   }
   if (runner) runner.requestProfile(name);
-  else queuedModel = name;
+  else queuedModel = { name };
   log(`Switching to ${name}${runner?.busy ? " once the engineer's current turn ends" : ""}.`);
 }
 if (process.stdin.isTTY) createInterface({ input: process.stdin }).on("line", command);
@@ -198,7 +199,10 @@ async function session(rcon: Rcon) {
   const current = new Runner(game, agent, log, store, switcher);
   if (here) current.seedWorld(here.world.surface, here.world_rev, here.status);
   // A switch asked for while disconnected, or not applied before the connection dropped.
-  if (queuedModel) current.requestProfile(queuedModel);
+  // An in-game choice only under the pairing it was made in; the terminal's always.
+  if (queuedModel && queuedModel.pairing !== undefined && queuedModel.pairing !== hello.pairing) {
+    log(`model: dropped ${queuedModel.name}, chosen in game before the app was paired again`);
+  } else if (queuedModel) current.requestProfile(queuedModel.name, queuedModel.pairing);
   queuedModel = null;
   runner = current;
   try {
@@ -212,7 +216,7 @@ async function session(rcon: Rcon) {
     rcon.close();
     await current.shutdown();
     // A newer request typed meanwhile wins over the one the old runner held.
-    queuedModel = current.pendingModel ?? queuedModel;
+    queuedModel = current.pendingRequest ?? queuedModel;
     runner = null;
   }
 }

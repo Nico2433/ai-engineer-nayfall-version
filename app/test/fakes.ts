@@ -94,6 +94,8 @@ export class FakeGame {
   /** Protocol 5: what `models` published (each call), whether the mod holds them, and the owner's pending request. */
   published: ModelsPayload[] = [];
   modelsKnown = false;
+  /** Poll's pairing generation (a re-pair changes it). */
+  pairing = 1;
   modelRequest: { id: number; name: string } | undefined;
   modelsFail = 0;
   async models(payload: ModelsPayload) {
@@ -128,6 +130,7 @@ export class FakeGame {
       keep_busy_state: this.keepBusyState,
       cheats_allowed: this.cheatsAllowed,
       models_known: this.modelsKnown || undefined,
+      pairing: this.pairing,
       model_request: this.modelRequest,
     };
   }
