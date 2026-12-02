@@ -1447,14 +1447,7 @@ local function next_research(goal, force)
 end
 
 -- Whether lab prototype `proto` takes every pack technology `tech` needs.
-local function lab_takes(proto, tech)
-  local inputs = {}
-  for _, name in ipairs(proto.lab_inputs or {}) do inputs[name] = true end
-  for _, i in ipairs(tech and tech.research_unit_ingredients or {}) do
-    if not inputs[i.name] then return false end
-  end
-  return true
-end
+local lab_takes = util.lab_takes
 
 -- A lab of the engineer's that takes `tech`'s packs (any, without `tech`): a powered one first, then a
 -- burner one (Lignumis's wood lab).

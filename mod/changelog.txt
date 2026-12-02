@@ -1,4 +1,22 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.19
+Date: 02. 12. 2026
+  Changes:
+    - take: a furnace holding less of an ingredient than one craft needs (1 stone for a 2-stone brick) is no longer taken as "still making the first one"; it says "1 stone left; insert 1 more for the next stone-brick".
+    - The prompt says: before calling an ingredient unavailable, call recipes on it; an unavailable alternative doesn't invalidate the first recipe; prefer the specific goal call a tool result suggests. A farm goal says plainly it ends at its harvest chest (not connected to furnaces), and a line with no patch points to the plant route.
+    - plan: a route the surface gives at home (a patch, trees, grown plants) wins over a recipe that makes the item from something else, and is named by its real source; a resource this planet doesn't have is no longer named. "The labs are researching" needs a lab that takes the research's packs; the compatible lab the force can make is named, in plan, research and (lines) a drill reason now says "no available burner drill can mine this patch" apart from "none can be made yet".
+    - A local model keeps the last reply its owner saw when the owner corrects it, and isn't nudged to act when a job is running and it says it will let it finish.
+    - A finished goal says "output verified: 0.137/s measured over a minute; target 0.167/s; fed by hand (the engineer carries the inputs)" in its event, the observe goals and the tasks panel (items a second); goal doesn't say "Started" for a goal that already exists.
+    - Wood: peat's chance of wood no longer makes wood a "patch" item subject to the 10-by-hand cap (the better source, trees, decides); an identical mine job asked again while it runs is not restarted.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.18
+Date: 02. 12. 2026
+  Changes:
+    - The model picker offers what is on the machine without --setup: the installed coding CLIs (Claude Code, Codex, OpenCode, found and version-gated as before), the Claude API when a Claude key is there, and the configured OpenAI-compatible and local servers (OpenAI-compatible ones with their key). Each lists its models: OpenCode's from `opencode models` in the app's own home plus the local server's, Codex's from `codex debug models`, Claude Code's aliases, Claude's known models, a server's from GET /v1/models. They are looked up in the background and cached (refreshed every 10 minutes or with `model refresh` in the app's terminal), never in the runner's tick.
+    - The chat window has two drop-downs, provider then model, wide enough for the text (long captions cut, the full label in the tooltip); the model being switched to shows its label, not its internal name. `/ai model` lists the providers with their models, `/ai model <provider>` lists one provider's (or chooses its only model), `/ai model <provider> <model>` chooses; a model's own name still works. The app's terminal takes the same words.
+    - Choosing a detected model saves its profile (a coding CLI's, or a server's on that server's settings and key binding); no key is ever asked in game: a missing one says to set it with --setup.
+    - Protocol 6: the model catalog entries carry provider, provider_label, model and model_label (names and labels only: no addresses or keys). The mod accepts up to 200 entries.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.17
 Date: 02. 12. 2026
   Changes:

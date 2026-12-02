@@ -597,8 +597,8 @@ try {
     assert.match(list, /local-a: A \(local\)/, "labels lose rich text");
     assert.doesNotMatch(list, /openai-b/, "only the asking owner's app's models");
     // Unknown names, and a name only another owner's app has.
-    assert.match(await choose(0, "openai-b"), /no model called "openai-b"/);
-    assert.match(await choose(7, "local-a"), /no model called "local-a"/);
+    assert.match(await choose(0, "openai-b"), /no (provider or )?model called "openai-b"/);
+    assert.match(await choose(7, "local-a"), /no (provider or )?model called "local-a"/);
     assert.match(await choose(99, "local-a"), /Only the owner of a paired AI Engineer app/);
     assert.match(await choose(0, "claude-sonnet"), /Already using/);
     assert.equal((await game.poll(0)).model_request, undefined);
@@ -637,6 +637,33 @@ try {
     // A request for a model the app no longer offers is dropped.
     assert.match(await choose(0, "claude-sonnet"), /Switching to/);
     await game.models({ catalog: [{ name: "local-a", label: "A" }], active: "local-a" });
+    assert.equal((await game.poll(0)).model_request, undefined);
+    // Grouped models (protocol 6): the list is grouped by provider; `<provider>` alone lists its models, `<provider> <model>` chooses,
+    // a provider's id wins over a model of the same name; a bad provider id is refused whole.
+    const entry = (name: string, provider: string, provider_label: string, model: string) => ({ name, label: `${provider_label} ${model}`, provider, provider_label, model, model_label: model });
+    const grouped = [entry("claude-sonnet", "claude", "Claude API", "sonnet"), entry("codex", "codex", "Codex", "default"), entry("codex-gpt-5", "codex", "Codex", "gpt-5")];
+    await game.models({ catalog: grouped, active: "claude-sonnet" });
+    const groupedList = await choose(0);
+    assert.match(groupedList, /Claude API \(claude\)\n {2}sonnet: sonnet \(active\)/, `grouped by provider: ${groupedList}`);
+    assert.match(groupedList, /Codex \(codex\)\n {2}default: default\n {2}gpt-5: gpt-5/);
+    assert.match(await choose(0, "codex"), /Codex models \(choose with \/ai model codex <model>\):\n {2}default: default\n {2}gpt-5: gpt-5/, "a provider alone lists its models");
+    assert.equal((await game.poll(0)).model_request, undefined, "listing chooses nothing");
+    assert.match(await choose(0, "claude"), /Switching to Claude API sonnet|Already using/, "a provider with one model chooses it");
+    assert.match(await choose(0, "nope"), /no provider or model called "nope". Choose a provider: claude, codex/);
+    assert.match(await choose(0, "codex nope"), /Its models: default, gpt-5/);
+    // A window's pick is by exact name: the default model named like its provider ("codex") is chosen, not listed; a name the
+    // app doesn't offer, or another owner's pick, is refused.
+    const picked = async (as: number, name: string) => String((await raw("test-app", "test_model", { as, name, exact: true })).answer);
+    assert.match(await picked(0, "codex"), /Switching to Codex default/, "the provider-named default is switched to");
+    const pickedRequest = (await game.poll(0)).model_request!;
+    assert.equal(pickedRequest.name, "codex");
+    assert.match(await picked(0, "nope"), /no model called "nope"/);
+    assert.match(await picked(99, "codex"), /Only the owner of a paired AI Engineer app/);
+    assert.match(await choose(0, "CODEX GPT-5"), /Switching to Codex gpt-5/);
+    const grp = (await game.poll(0)).model_request!;
+    assert.equal(grp.name, "codex-gpt-5");
+    assert.equal((await raw("test-app", "models", { catalog: [{ ...grouped[0], provider: "Bad Provider!" }], active: "claude-sonnet" })).ok, false, "a bad provider id is refused");
+    await game.models({ catalog: [{ name: "local-a", label: "A" }], active: "local-a", ack: grp.id });
     assert.equal((await game.poll(0)).model_request, undefined);
     // Re-pairing B's owner with another app drops B's pairing and data; the new app starts with nothing published.
     assert.match(await choose(7, "openai-b"), /Already using/);
@@ -1192,6 +1219,22 @@ try {
   await tool("take", { x: 6, y: -6, item: "iron-plate", count: 8 });
   const smelted = await waitFor(["job_done", "job_failed"], 60000);
   assert.equal((smelted.data as any).result?.taken?.[0]?.count, 8, `take waits for the rest: ${JSON.stringify(smelted.data)}`);
+
+  // One stone left over can't start a two-stone brick: insert 17, take what comes (8 bricks, then it's done), take again; neither
+  // waits for a craft that isn't running, and both say what's left and what to insert.
+  await lua('game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="stone",count=17}');
+  await tool("insert", { x: 6, y: -6, item: "stone", count: 17 });
+  assert.equal((await waitFor(["job_done", "job_failed"])).kind, "job_done");
+  await tool("take", { x: 6, y: -6, item: "stone-brick", count: 17 });
+  const leftover = await waitFor(["job_done", "job_failed"], 120000);
+  assert.equal(leftover.kind, "job_done", JSON.stringify(leftover.data));
+  assert.equal((leftover.data as any).result?.taken?.[0]?.count, 8, `8 bricks from 17 stone: ${JSON.stringify(leftover.data)}`);
+  assert.match(String((leftover.data as any).result?.note), /1 stone left; insert 1 more for the next stone-brick/, "says what's left");
+  await tool("take", { x: 6, y: -6, item: "stone-brick", count: 17 });
+  const none = await waitFor(["job_done", "job_failed"], 60000);
+  assert.equal(none.kind, "job_failed", JSON.stringify(none.data));
+  assert.match(JSON.stringify(none.data), /1 stone left; insert 1 more for the next stone-brick/);
+  assert.doesNotMatch(JSON.stringify(none.data), /still making the first one/);
 
   // insert mines what it's short of first (for things mined by hand), and says so.
   const woodHave = (await tool("inventory")).inventory.find((i: any) => i.name === "wood")?.count ?? 0;

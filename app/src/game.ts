@@ -66,9 +66,10 @@ export type Poll = {
   /** Protocol 5: the owner's model choice (`/ai model <name>`, the window's list), returned until acknowledged by `id` with `models`. */
   model_request?: { id: number; name: string };
 };
-/** What the app publishes about its models (protocol 5): public names and labels only, never addresses or keys. */
+/** What the app publishes about its models (protocol 6): public names, labels and their grouping only, never addresses or keys. */
 export type ModelsPayload = {
-  catalog: Array<{ name: string; label: string }>;
+  /** `provider`... group a model under its provider (protocol 6); the mod shows `label` where one line is needed. */
+  catalog: Array<{ name: string; label: string; provider?: string; provider_label?: string; model?: string; model_label?: string }>;
   /** The confirmed active profile's name (left out when it isn't one of `catalog`). */
   active?: string;
   /** A switch the app has taken and not finished yet. */
@@ -79,7 +80,7 @@ export type ModelsPayload = {
 export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
 
 /** The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua. */
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 
 /** Why this app can't talk to the mod that answered `hello`, naming the side to update; undefined when they match. */
 export function protocolMismatch(hello: { protocol?: unknown }): string | undefined {

@@ -364,7 +364,9 @@ end
 
 -- Adds what it takes to make `rate` per minute of item to ctx.made (recipes) and ctx.raw.
 local function expand(ctx, item, rate, depth, stack)
-  local recipe = not stack[item] and depth < MAX_DEPTH and recipe_for(ctx, item)
+  -- A route this surface gives at home (a patch, trees, grown plants: `ctx.here.local_route`) wins over a recipe that makes
+  -- the item from something else, and is named by its own source (raw_line); the recipe only when nothing here gives it.
+  local recipe = not stack[item] and depth < MAX_DEPTH and not (ctx.here and ctx.here.local_route and ctx.here.local_route(item)) and recipe_for(ctx, item)
   if not recipe then
     if not ctx.raw[item] then ctx.raw[item] = 0; ctx.raw_order[#ctx.raw_order + 1] = item end
     ctx.raw[item] = ctx.raw[item] + rate
@@ -404,7 +406,8 @@ local function build_lines(ctx)
   for _, item in ipairs(ctx.raw_order) do
     local rate = ctx.raw[item]
     local text = round(rate) .. "/min " .. item .. ": "
-    local resource = resource_for(item)
+    -- (The resource this planet really has near home first: not the first one by name, which may be on another planet.)
+    local resource = resource_for(item, ctx.here and ctx.here.present)
     -- (`ctx.here.raw`: what this surface says instead: an import, rock plants, nothing near home.)
     local here = ctx.here and ctx.here.raw(item)
     if here then
@@ -623,7 +626,7 @@ function M.run(rec, args, here)
     next_text = "Nothing to research: build the machines below to make " .. tostring(item or goal)
   elseif first.prototype.research_trigger then
     next_text = "Unlock " .. first.name .. ": " .. M.trigger_text(first.prototype.research_trigger)
-  elseif current and current.name == first.name then
+  elseif current and current.name == first.name and util.labs_for(force, e.surface, first) > 0 then
     next_text = "The labs are researching " .. first.name .. " (" .. math.floor(force.research_progress * 100) ..
       "%): keep them stocked with science packs, and build the machines below meanwhile"
   else
@@ -633,8 +636,12 @@ function M.run(rec, args, here)
     end
     if #missing > 0 then
       next_text = "Unlock the recipe for " .. table.concat(missing, ", ") .. " first"
-    elseif lab_count(e) == 0 then
-      next_text = "Build a lab, power or fuel it, put science packs in it, then research " .. first.name
+    elseif util.labs_for(force, e.surface, first) == 0 then
+      -- (No lab at all, or none that takes this research's packs: the one the force can make that does is named.)
+      local lab, why = util.lab_to_make(force, e.surface, first)
+      next_text = (lab_count(e) > 0 and "No lab here takes the packs " .. first.name .. " needs. " or "") ..
+        (lab and ("Build a " .. lab .. ", power or fuel it, put science packs in it, then research " .. first.name)
+          or ("Research " .. first.name .. " can't be run yet: " .. why))
     else
       next_text = "Research " .. first.name .. " (research tool with technology " .. first.name .. "), and keep the labs stocked" ..
         (current and (" (the labs are on " .. current.name .. ", which isn't on the way)") or "")
