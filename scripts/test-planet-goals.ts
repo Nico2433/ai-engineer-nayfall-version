@@ -155,7 +155,7 @@ const FLUID_PROBE =
   `if m then local ok, fr = pcall(function() return m.frozen end) o.frozen = ok and fr or false o.lava = m.get_fluid_count("lava") o.made = m.products_finished end ` +
   `for _, x in pairs(s.find_entities_filtered{area = goal.block.area, force = "player"}) do if x.type ~= "character" and not x.prototype.hidden and not M.FL.warm(s, x.name, x.position, 0) then o.cold_parts = o.cold_parts + 1 end end ` +
   `local t = goal.tasks[#goal.tasks - 1] o.built = t and t.status o.build_reason = t and t.reason ` +
-  `local ok, why = M.FL.built(rec, goal) o.connected = ok o.why = why end rcon.print(helpers.table_to_json(o))`;
+  `local code, why, st = M.FL.diagnose(rec, goal, true) local ok = not (code and st) o.connected = ok o.why = why end rcon.print(helpers.table_to_json(o))`;
 const FED_FARM = /^planted by a tower \([\w-]+(, not placed yet| at \{.*\})\); seeds: (finite \(\d+ [\w-]+ left\)|self-seeding)$/;
 /** A farm run's expectation: an ACTIVE farm goal at creation (fed honest), a tower placed outside other machines' way,
  * warm, seeded, its harvest counted; then `more` (planet specifics). */

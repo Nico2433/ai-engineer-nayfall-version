@@ -265,7 +265,7 @@ const CASES: Case[] = [
     await planWith(w, "", "storage.test_goals[1]", "layout");
     const out = JSON.parse(lastLine(await lua(w, FL + BUILD_LINE +
       `b.boxes, F.units, F.verdict, F.sweep = nil, nil, nil, nil g.surface = s.name storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} table.insert(storage.goals[0].list, g) ` +
-      `local code, why = FL.diagnose(rec, g) local areas = G.areas_on(s.name) local n = 0 for _, a in ipairs(areas) do if a == b.area then n = n + 1 end end ` +
+      `local code, why = FL.diagnose(rec, g, true) local areas = G.areas_on(s.name) local n = 0 for _, a in ipairs(areas) do if a == b.area then n = n + 1 end end ` +
       `table.remove(storage.goals[0].list) rcon.print(helpers.table_to_json({code = code or "none", why = why or "", state = FL.port_state(F, pump, m), area = n}))`)));
     console.log("  legacy block:", JSON.stringify(out));
     assert.equal(out.state, "ok", "the live port is fine");
@@ -488,7 +488,16 @@ const CASES: Case[] = [
     assert.ok(!String(r.after).startsWith("ERROR"), `no crash when the pump is gone at the sweep's end: ${r.after}`);
     assert.equal(r.after, r.first, "the last verdict stands");
     assert.ok(!r.later.includes("ERROR") && r.later.includes("MISSING_PART"), `the next sweep says what is missing: ${JSON.stringify(r.later)}`);
-    return "a pump mined after its slice: no crash, the last verdict kept, the next sweep says MISSING_PART";
+    // The sweeps build completion and a rebuild ask for are budgeted too: with the tick's budget gone `built` waits (nil), and
+    // with a little each tick it answers once a sweep of its own is through.
+    const waits = JSON.parse(lastLine(await lua(w, FL + `local U for k, v in pairs(package.loaded) do if k:match("scripts[./]util$") or k:match("scripts[./]util%.lua$") then U = v end end ` +
+      `local g = storage.test_goals[1] local F = g.block.fluid FL.clock = 5000 U.take(24, 5000) local starved = FL.built(rec, g) local code, why, st, pending = FL.diagnose(rec, g, "fresh") ` +
+      `local ticks, ans, why2 = 0 for t = 1, 12 do FL.clock = 5000 + t ticks = t ans, why2 = FL.built(rec, g) if ans ~= nil then break end end ` +
+      `rcon.print(helpers.table_to_json({starved = starved == nil, pending = pending == true, ticks = ticks, answer = ans == nil and "nil" or tostring(ans), why = why2 or ""}))`)));
+    console.log("  budgeted build check:", JSON.stringify(waits));
+    assert.ok(waits.starved && waits.pending, "with no budget left a build check waits");
+    assert.ok(waits.ticks > 1 && waits.answer === "false", `a fresh sweep takes some ticks and finds the pump missing (${JSON.stringify(waits)})`);
+    return "a pump mined after its slice: no crash, the last verdict kept, the next sweep says MISSING_PART; build checks wait for a budgeted sweep";
   } },
   // Fluid boxes by a recipe's own ordinals: the n-th input (or output) box among interleaved ones, against real machines
   // taking fluid by their recipe; a mirrored machine doesn't have the planned port.
@@ -689,7 +698,38 @@ const CASES: Case[] = [
       const after = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({back = pipe_at(F.pipes[4]) ~= nil}))`)));
       assert.ok(after.back, "put back once the foreign pipe is gone");
     }
-    return "a stale MISSING_PART after a player's removal rebuilds nothing; a missing pipe is repaired while the pair's end with a foreign endpoint in its lane isn't; a pipe isn't put back beside another network's pipe";
+    // (d) The check made right before the entity is created: the engineer's own decisions held off, a place job for the pair's
+    // missing end queued (it passed the check then), a foreign endpoint added in the lane before the job runs: not built.
+    await lua(w, GOAL + `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.pause_until = game.tick + 10000000 rcon.print(1)`);
+    const queue = async () => lastLine(await lua(w, GOAL + `local J for k, v in pairs(package.loaded) do if k:find("scripts.jobs") then J = v end end local gr = F.grounds[1] ` +
+      `local step for _, pl in ipairs(FL.places(goal.block, s, f, goal, rec)) do local sp = pl[2] if sp.guard and sp.guard.kind == "ground" and sp.position.x == gr.b.x and sp.position.y == gr.b.y then ` +
+      `step = {action = "place", item = pl[1], x = sp.position.x, y = sp.position.y, direction = sp.direction, guard = sp.guard} end end ` +
+      `if not step then rcon.print("no step") return end J.start(rec, "steps", {steps = {step}}) rcon.print("queued")`));
+    const idle = () => w.server.until("the place job ends", 120, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      return lastLine(await lua(w, `__ai-engineer__ rcon.print(storage.engineers[0].job == nil and "idle" or "busy")`)) === "idle" ? true : null;
+    }, 400);
+    const endAt = async (ground = "F.grounds[1].b") => Number(lastLine(await lua(w, GOAL + `rcon.print(s.count_entities_filtered{name = F.ground.entity, position = ${ground}, radius = 0.4})`)));
+    await lua(w, GOAL + `s.find_entities_filtered{name = F.ground.entity, position = F.grounds[1].b, radius = 0.4}[1].destroy() rcon.print(1)`);
+    assert.equal(await queue(), "queued", "the end's place step passes the check when queued");
+    await lua(w, GOAL + `local gr = F.grounds[1] local mid = {x = math.floor((gr.a.x + gr.b.x) / 2) + 0.5, y = math.floor((gr.a.y + gr.b.y) / 2) + 0.5} local LAND = s.get_tile(rec.entity.position).name ` +
+      `s.set_tiles({{name = LAND, position = {math.floor(mid.x), math.floor(mid.y)}}}) ` +
+      `storage.test_foreign = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f}.unit_number rcon.print(1)`);
+    await idle();
+    assert.equal(await endAt(), 0, "a foreign endpoint added before the job runs: the end is not built");
+    await lua(w, GOAL + `for _, e in pairs(s.find_entities_filtered{name = "pipe-to-ground", force = f}) do if e.unit_number == storage.test_foreign then e.destroy() end end rcon.print(1)`);
+    assert.equal(await queue(), "queued");
+    await idle();
+    assert.equal(await endAt(), 1, "and built once the lane is clear");
+    // (e) Another entity of a pipe's name standing at a planned spot beside a missing pipe is not ours: no pipe put there.
+    const adj = JSON.parse(lastLine(await lua(w, GOAL + `local a, b = F.pipes[4], F.pipes[5] local ea, eb = pipe_at(a), pipe_at(b) ea.destroy() eb.destroy() ` +
+      `local foreign = s.create_entity{name = F.pipe, position = b, force = f} local okb, why = FL.safe_part(s, f, goal.block, "pipe", F.pipe, a) ` +
+      `local own = FL.is_ours(F, goal.block.kit, foreign) rcon.print(helpers.table_to_json({safe = okb, why = why or "", ours = own}))`)));
+    console.log("  foreign pipe at a planned spot:", JSON.stringify(adj));
+    assert.ok(adj.safe === false && adj.ours === false, `an unbound same-name pipe is not ours and keeps the next pipe from going up: ${JSON.stringify(adj)}`);
+    await lua(w, "game.speed = 1 rcon.print(1)");
+    return "a stale MISSING_PART after a player's removal rebuilds nothing; a missing pipe is repaired while the pair's end with a foreign endpoint in its lane isn't; a pipe isn't put back beside another network's pipe; a foreign endpoint added while the end was queued stops it being built; a same-name pipe at a planned spot isn't ours";
   } },
   // Fulgora, end to end: the goal tool with per_second (items a second), the fluid said in units/s, the line built from
   // its parts bound to the goal's own entities, the live port fed, a box per part reserved, the output measured.

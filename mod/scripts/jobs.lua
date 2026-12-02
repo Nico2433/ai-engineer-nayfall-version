@@ -1282,7 +1282,7 @@ kinds.place = {
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
     return {item = args.item, entity = item.place_result.name, position = snapped(item.place_result, args, direction), recipe = args.recipe,
-      direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather,
+      direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
   end,
@@ -1342,6 +1342,12 @@ kinds.place = {
         end
       end
       util.fail("Can't place " .. job.item .. " there" .. (#blockers > 0 and (": blocked by " .. table.concat(blockers, ", ", 1, math.min(#blockers, 5))) or " (terrain or water)"))
+    end
+    -- A part of a goal's fluid line (`guard`): safe to put there now? (A player may have added a foreign endpoint, or removed
+    -- the part, during the walk: goals.place_guard, set as M.place_guard by control.lua.)
+    if job.guard and M.place_guard then
+      local safe, why = M.place_guard(rec, job.guard)
+      if not safe then util.fail("Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. tostring(why)) end
     end
     local placed = e.surface.create_entity{name = job.entity, position = job.position, direction = job.direction,
       force = e.force, type = job.belt_type, raise_built = true, create_build_effect_smoke = false}

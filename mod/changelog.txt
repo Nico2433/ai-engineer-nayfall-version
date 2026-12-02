@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.14
+Date: 02. 12. 2026
+  Changes:
+    - A part of a fluid line is checked again right before the engineer creates it, after the walk (the place step carries a guard naming the goal and the part): not removed by the owner, nothing foreign at the spot, no foreign endpoint in a pair's lane, no other network's pipe beside a pipe, the goal still running. Something put there while the engineer walked stops the build.
+    - A part counts as the line's own only if it is the entity the engineer built there (unit number), also when a pipe's neighbours are looked at: a same-name pipe standing at a planned spot is another network's.
+    - Every sweep, the first, the one before a rebuild and the one build completion asks for, draws on the tick's shared budget; those callers wait (pending) while it goes on, and nothing builds the parts list when no work can run.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.13
 Date: 02. 12. 2026
   Changes:

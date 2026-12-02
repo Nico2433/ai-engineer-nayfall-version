@@ -1404,48 +1404,38 @@ end
 -- What the line is made of, in the order it goes up ({item, {position, direction, recipe}}): the pump, the
 -- machine with its recipe (its fluid boxes only connect once the recipe is set), the pipes, the chest, the
 -- inserter (after what it takes from and drops into), the pole line and pole.
-function M.places(b, surface, force)
+function M.places(b, surface, force, goal, rec)
   local F = b.fluid
   local out = {}
-  -- With a surface, each part that is missing is looked at on its own as the places are made (a rebuild, not the first
-  -- build): not what a player removed (F.removed), nothing where another entity of its name stands, an underground end
-  -- not while a compatible endpoint of someone else is on its line or its mate is a player's removal, and a surface pipe
-  -- not beside a fluid entity that isn't this line's (it would join another network). The entities are listed and each asked
-  -- whether it is one of the line's parts: another network's pipe has the same name as ours, so no name filter, limit or invert
-  -- can say "foreign" by itself.
-  local function safe(name, p, kind, g)
-    if not surface then return true end
-    local k = M.part_key(name, p)
-    local present, foreign = M.find(surface, name, p, force, F)
-    if present then return true end
-    if foreign or (F.removed and F.removed[k]) then return false end
-    if kind == "ground" then
-      if F.removed and (F.removed[M.part_key(F.ground.entity, g.a)] or F.removed[M.part_key(F.ground.entity, g.b)]) then return false end
-      if M.lane_foreign(surface, F, g) then return false end
-    elseif kind == "pipe" then
-      for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = FLUID_TYPES}) do
-        if not M.part_spot(F, b.kit, ent) then return false end
-      end
-    end
-    return true
+  -- With a surface, each part that is missing is looked at on its own as the places are made (M.safe_part), and each place
+  -- carries a guard naming the goal and the part: jobs' place checks it again right before the entity is created, after
+  -- the walk. Without, every place as planned (tests).
+  local function spec(name, p, kind, gi, extra)
+    local sp = extra or {}
+    sp.position = p
+    if surface and goal and rec then sp.guard = {owner = rec.owner, goal = goal.id, kind = kind, name = name, x = p.x, y = p.y, gi = gi} end
+    return sp
+  end
+  local function ok(name, p, kind, gi)
+    return not surface or M.safe_part(surface, force, b, kind, name, p, gi)
   end
   local pipe = surface and prototypes.item[F.pipe].place_result.name
-  out[#out + 1] = {F.pump.item, {position = F.pump.position, direction = F.pump.direction}}
-  out[#out + 1] = {F.machine.item, {position = F.machine.position, direction = F.machine.direction, recipe = F.recipe}}
+  out[#out + 1] = {F.pump.item, spec(F.pump.entity, F.pump.position, "part", nil, {direction = F.pump.direction})}
+  out[#out + 1] = {F.machine.item, spec(F.machine.entity, F.machine.position, "part", nil, {direction = F.machine.direction, recipe = F.recipe})}
   for _, p in ipairs(F.pipes) do
-    if safe(pipe, p, "pipe") then out[#out + 1] = {F.pipe, {position = p}} end
+    if ok(pipe, p, "pipe") then out[#out + 1] = {F.pipe, spec(pipe, p, "pipe")} end
   end
   -- (Each underground pair, entrance then exit, once the pipes they join are there.)
-  for _, g in ipairs(F.grounds or {}) do
-    if safe(F.ground.entity, g.a, "ground", g) and safe(F.ground.entity, g.b, "ground", g) then
-      out[#out + 1] = {F.ground.item, {position = g.a, direction = g.dir_a}}
-      out[#out + 1] = {F.ground.item, {position = g.b, direction = g.dir_b}}
+  for gi, g in ipairs(F.grounds or {}) do
+    if ok(F.ground.entity, g.a, "ground", gi) and ok(F.ground.entity, g.b, "ground", gi) then
+      out[#out + 1] = {F.ground.item, spec(F.ground.entity, g.a, "ground", gi, {direction = g.dir_a})}
+      out[#out + 1] = {F.ground.item, spec(F.ground.entity, g.b, "ground", gi, {direction = g.dir_b})}
     end
   end
-  out[#out + 1] = {b.kit.chest, {position = F.chest}}
-  out[#out + 1] = {F.inserter.item, {position = F.inserter.position, direction = F.inserter.direction}}
-  for _, p in ipairs(F.line or {}) do out[#out + 1] = {b.kit.pole, {position = p}} end
-  if F.pole then out[#out + 1] = {b.kit.pole, {position = F.pole}} end
+  out[#out + 1] = {b.kit.chest, spec(entity_of(b.kit.chest), F.chest, "part")}
+  out[#out + 1] = {F.inserter.item, spec(entity_of(F.inserter.item), F.inserter.position, "part", nil, {direction = F.inserter.direction})}
+  for _, p in ipairs(F.line or {}) do out[#out + 1] = {b.kit.pole, spec(entity_of(b.kit.pole), p, "part")} end
+  if F.pole then out[#out + 1] = {b.kit.pole, spec(entity_of(b.kit.pole), F.pole, "part")} end
   return out
 end
 
@@ -1497,6 +1487,18 @@ end
 M.find = find
 
 M.part_spot = part_spot
+
+-- Whether `ent` is the engineer's own part of the line: at a part's spot by name and, when the block binds its parts
+-- (`F.units`), the very entity it built there (an old block has no units and trusts the spot). Another entity of the
+-- part's name standing at a planned spot is not ours, whatever stands beside it.
+local function is_ours(F, kit, ent)
+  local q = part_spot(F, kit, ent)
+  if not q then return false end
+  if not F.units then return true end
+  local bound = F.units[M.part_key(ent.name, q)]
+  return bound ~= nil and (bound == 0 or bound == ent.unit_number)
+end
+M.is_ours = is_ours
 -- A part the engineer built at its spot (jobs' place, through control.lua's on_placed): bound to it by unit number,
 -- so another entity of the same name there later isn't taken for it. Old blocks (no units) stay as they were.
 function M.bound(F, kit, entity)
@@ -1636,6 +1638,36 @@ end
 
 M.lane_foreign = lane_foreign
 
+-- Whether the part `name` at `p` (kind "pipe", "ground" (with `gi`, the pair's index) or any other) may be put there now:
+-- nothing the owner removed (F.removed, either end of a pair), no other entity of its name standing there, an
+-- underground end not while a compatible endpoint of someone else is on its line, a surface pipe not beside a fluid
+-- entity that isn't the line's own bound part (it would join another network). Said again right before the engineer
+-- creates the entity (jobs' place guard), as well as when the places are made. Second result: why not. The entities
+-- beside a pipe are listed and each asked whether it is ours: another network's pipe has our pipe's name, so no name filter,
+-- limit or invert can say "foreign" by itself.
+function M.safe_part(surface, force, b, kind, name, p, gi)
+  local F = b.fluid
+  local k = M.part_key(name, p)
+  local present, foreign = find(surface, name, p, force, F)
+  if present then return true end
+  if F.removed and F.removed[k] then return false, "the owner removed it" end
+  if foreign then return false, "another " .. name .. " that isn't the line's stands there" end
+  if kind == "ground" then
+    local g = F.grounds and F.grounds[gi]
+    if not g then return false, "its pair is gone from the plan" end
+    if F.removed and (F.removed[M.part_key(F.ground.entity, g.a)] or F.removed[M.part_key(F.ground.entity, g.b)]) then
+      return false, "the owner removed its mate"
+    end
+    local other = lane_foreign(surface, F, g)
+    if other then return false, "a " .. other.name .. " of someone else stands in its lane at " .. serpent.line(util.pos(other.position)) end
+  elseif kind == "pipe" then
+    for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = FLUID_TYPES}) do
+      if not is_ours(F, b.kit, ent) then return false, "a " .. ent.name .. " of another network stands beside it at " .. serpent.line(util.pos(ent.position)) end
+    end
+  end
+  return true
+end
+
 -- The entity at the far end of an endpoint's underground connection, or nil.
 local function mate_of(ent, index)
   -- (The underground neighbour of a pipe-to-ground, from the entity's own neighbours API: our ends' surface side is
@@ -1757,31 +1789,39 @@ end
 -- Work units a call may spend of the tick's shared budget (util.take): a part looked at, the verdict's live checks.
 M.PART_COST, M.VERDICT_COST = 0.5, 6
 
--- `full`: every part at once and no budget (what built, a rebuild and the tests ask); "fresh": the same, from a new sweep.
--- A call in play takes what the tick's budget leaves and goes on from the cursor; when the sweep has been looked at in full
--- the verdict is made once the budget affords it. A part that is gone (or not ours) when the verdict looks it up again
--- changes the line since its slice was read: that sweep is dropped and the last verdict stands.
-function M.diagnose(rec, goal, full, depth)
+-- Every call draws on the tick's shared budget (util.take / afford): a slice of parts, then, once the sweep has looked at all
+-- of them, the verdict. `mode` nil: the last verdict is returned while a sweep goes on (before the first one, pending); "fresh":
+-- a sweep of its own, begun at the first call and carried on by the following ones (`F.fresh`), pending until it is done: what
+-- build completion and a rebuild ask, so they wait instead of looking at everything at once; `true` (tests only): everything
+-- at once, no budget. Pending is the fourth result (true, with no code). A part that is gone (or not ours) when the verdict
+-- looks it up again changed since its slice was read: that sweep is dropped (the last verdict stands, or a fresh call stays
+-- pending and starts over). The parts list is made only when the budget lets some work run.
+function M.diagnose(rec, goal, mode, depth)
   local b = goal.block
   local F = b and b.fluid
   if not F then return "NOT_PLACED", "not laid out yet", true end
   local e = rec.entity
   local surface = e.surface
-  if full == "fresh" then F.sweep, full = nil, true end
-  local parts = parts_of(b, F)
-  local D = F.sweep
-  if not D or D.n ~= #parts then D = {i = 1, n = #parts, pipes_gone = 0}; F.sweep = D end
-  local function last()
+  local unbudgeted = mode == true
+  if mode == "fresh" and not F.fresh then F.sweep, F.fresh = nil, true end
+  local function wait()
     local v = F.verdict
-    if v then return v.code, v.why, v.structural end
-    return nil
+    if v and not F.fresh then return v.code, v.why, v.structural end
+    return nil, nil, nil, true
   end
-  local limit = #parts
-  if not (full or not F.verdict) then
-    -- (Part of the tick's budget; none left, the last verdict stands.)
-    limit = math.floor(util.take(M.PART_COST * M.PART_SLICE, M.clock) / M.PART_COST)
-    if limit < 1 and D.i <= #parts then return last() end
+  local D = F.sweep
+  local limit = math.huge
+  if not unbudgeted then
+    if D and D.i > D.n then
+      if not util.afford(M.VERDICT_COST, M.clock) then return wait() end
+      limit = 0
+    else
+      limit = math.floor(util.take(M.PART_COST * M.PART_SLICE, M.clock) / M.PART_COST)
+      if limit < 1 then return wait() end
+    end
   end
+  local parts = parts_of(b, F)
+  if not D or D.n ~= #parts then D = {i = 1, n = #parts, pipes_gone = 0}; F.sweep = D end
   local did = 0
   while D.i <= #parts and did < limit do
     local part = parts[D.i]
@@ -1798,25 +1838,27 @@ function M.diagnose(rec, goal, full, depth)
     end
   end
   F.sweeps_checked = (F.sweeps_checked or 0) + did
-  if D.i <= #parts then return last() end
-  if not (full or not F.verdict) and not util.afford(M.VERDICT_COST, M.clock) then return last() end
+  if D.i <= #parts then return wait() end
+  if not unbudgeted and limit > 0 and not util.afford(M.VERDICT_COST, M.clock) then return wait() end
   F.sweep = nil
   local code, why, structural = verdict(rec, goal, F, b, D)
   if code == false then
-    if full and (depth or 0) < 2 then return M.diagnose(rec, goal, true, (depth or 0) + 1) end
+    if unbudgeted and (depth or 0) < 2 then return M.diagnose(rec, goal, true, (depth or 0) + 1) end
     local v = F.verdict
-    if v then return v.code, v.why, v.structural end
-    return "MISSING_PART", "a part of the line is gone", true
+    if v and not F.fresh then return v.code, v.why, v.structural end
+    return nil, nil, nil, true
   end
+  F.fresh = nil
   F.verdict = {code = code, why = why, structural = structural}
   return code, why, structural
 end
 
 -- Whether the line is built and the pump feeds this machine's planned input (2.1: get_fluid_source_fluid, then
 -- port_state), with its recipe set, its output inserter and chest there and power for an electric machine:
--- diagnose has no structural code. True, or false and why.
+-- diagnose has no structural code. True, or false and why; nil while the sweep it asks for (a fresh one, budgeted) goes on.
 function M.built(rec, goal)
-  local code, why, structural = M.diagnose(rec, goal, true)
+  local code, why, structural, pending = M.diagnose(rec, goal, "fresh")
+  if pending then return nil end
   if code and structural then return false, why, code end
   return true
 end

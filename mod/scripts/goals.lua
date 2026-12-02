@@ -912,6 +912,19 @@ function M.part_placed(rec, entity)
   end
 end
 
+-- Right before the engineer creates a part of a fluid line (jobs' place, `guard` carried by the place step): the goal is
+-- still its owner's and running, and the part is still safe to put there (fluid_line.safe_part: not removed by the owner,
+-- nothing foreign at the spot, no foreign endpoint in a pair's lane, no other network's pipe beside a pipe). True, or false
+-- and why.
+function M.place_guard(rec, guard)
+  local goal = M.get(guard.owner, guard.goal)
+  local b = goal and goal.block
+  if not (b and b.fluid) or goal.status == "CANCELLED" then return false, "its goal is gone" end
+  if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return false, "its goal is " .. goal.status:lower() end
+  local e = rec.entity
+  return fluid_line.safe_part(e.surface, e.force, b, guard.kind, guard.name, {x = guard.x, y = guard.y}, guard.gi)
+end
+
 function M.part_removed(entity)
   if not (entity and entity.valid) then return end
   for _, book in pairs(storage.goals or {}) do
@@ -1789,18 +1802,23 @@ function M.evaluate(rec, goal)
       for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
       -- What's wrong with the line (fluid_line.diagnose), once per evaluation: kept on the goal (`fluid_diag`,
       -- which cells.keep_fluid acts on), its structural half deciding BUILD, the rest said while it's placed.
-      local code, why, structural = fluid_line.diagnose(rec, goal)
-      local ok = not (code and structural)
-      -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
-      goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, tick = game.tick} or nil
-      local placed = goal.block and goal.block.placed
-      goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
-      t.built = ok and 1 or 0
-      t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
-      -- (A code, and what's wrong in words beside it.)
-      local broken = not waiting and not ok and goal.block and goal.block.placed
-      t.reason = waiting and "MISSING_RESEARCH" or (broken and "NOT_BUILT") or nil
-      t.detail = broken and why or nil
+      local code, why, structural, pending = fluid_line.diagnose(rec, goal)
+      -- (Pending: no sweep has been made yet and the tick's budget had none to give: nothing is said, nothing changes.)
+      if not pending then
+        local ok = not (code and structural)
+        -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
+        goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, tick = game.tick} or nil
+        local placed = goal.block and goal.block.placed
+        goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
+        t.built = ok and 1 or 0
+        t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
+        -- (A code, and what's wrong in words beside it.)
+        local broken = not waiting and not ok and goal.block and goal.block.placed
+        t.reason = waiting and "MISSING_RESEARCH" or (broken and "NOT_BUILT") or nil
+        t.detail = broken and why or nil
+      else
+        goal.evaluated = nil -- (asked again next time)
+      end
     elseif t.kind == "BUILD" then
       local waiting = false
       for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end

@@ -1197,7 +1197,7 @@ local function place_all(rec, w, places, extra, label)
       if not counts[item] then counts[item] = 0; order[#order + 1] = item end
       counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,
-        belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed}
+        belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard}
     end
   end
   local list = {}

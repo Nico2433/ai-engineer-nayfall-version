@@ -846,7 +846,7 @@ local function build_fluid(rec, w, goal, h)
       end
     end
   end
-  local action, waiting, steps = h.place_all(rec, w, fluid_line.places(b, e.surface, e.force), extra, goal.item .. " fluid line")
+  local action, waiting, steps = h.place_all(rec, w, fluid_line.places(b, e.surface, e.force, goal, rec), extra, goal.item .. " fluid line")
   if not steps then return action, waiting end
   -- (Right after the machine goes up, so a batch cut short still fuels it.)
   for i, st in ipairs(fuel and e.get_item_count(fuel) > 0 and steps or {}) do
@@ -858,6 +858,8 @@ local function build_fluid(rec, w, goal, h)
   end
   if #steps == 0 then
     local ok, why = fluid_line.built(rec, goal)
+    -- (nil: the sweep it asks for goes on a slice a tick; the line is checked once it's done.)
+    if ok == nil then return nil, "checking the " .. goal.item .. " fluid line" end
     if not ok then return nil, "the " .. goal.item .. " fluid line: " .. why end
     b.placed = true
     return nil
@@ -907,7 +909,8 @@ local function keep_fluid(rec, w, goal, h)
     goal.fluid_retry = nil
     -- (The verdict may be a stale one: a part a player removed since is OWNER_REMOVED, one put back since is nothing. The
     -- line is looked at in full now, and each missing part is checked on its own as the places are made.)
-    local c2, t2, st2 = fluid_line.diagnose(rec, goal, "fresh")
+    local c2, t2, st2, pending = fluid_line.diagnose(rec, goal, "fresh")
+    if pending then return nil, "checking the " .. goal.item .. " fluid line before putting a part back" end
     goal.fluid_diag = {code = c2, text = t2, structural = st2, tick = game.tick}
     code, text = c2, t2
     if c2 ~= "MISSING_PART" then
