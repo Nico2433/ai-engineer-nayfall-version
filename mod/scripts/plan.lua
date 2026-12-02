@@ -123,44 +123,86 @@ local function pick(ctx, machines, speed, bootstrap)
 end
 
 -- The fluids a recipe takes in and gives out (distinct, sorted): {inputs, outputs}, or nil when it has none.
+-- Also `in_list` / `out_list`: {name, index (the recipe's explicit fluidbox_index, or nil)} in the recipe's own
+-- order, which is the order the game gives its fluids to the machine's boxes.
 -- Works on prototypes and on goals' fixture recipes alike (both list `type` per ingredient and product).
 local function recipe_fluids(recipe)
   local ins, outs, seen = {}, {}, {}
+  local in_list, out_list = {}, {}
   for _, i in ipairs(recipe.ingredients or {}) do
-    if i.type == "fluid" and not seen["<" .. i.name] then seen["<" .. i.name] = true; ins[#ins + 1] = i.name end
+    if i.type == "fluid" and not seen["<" .. i.name] then
+      seen["<" .. i.name] = true; ins[#ins + 1] = i.name
+      local ok, idx = pcall(function() return i.fluidbox_index end)
+      in_list[#in_list + 1] = {name = i.name, index = ok and idx or nil}
+    end
   end
   for _, p in ipairs(recipe.products or {}) do
-    if p.type == "fluid" and not seen[">" .. p.name] then seen[">" .. p.name] = true; outs[#outs + 1] = p.name end
+    if p.type == "fluid" and not seen[">" .. p.name] then
+      seen[">" .. p.name] = true; outs[#outs + 1] = p.name
+      local ok, idx = pcall(function() return p.fluidbox_index end)
+      out_list[#out_list + 1] = {name = p.name, index = ok and idx or nil}
+    end
   end
   if #ins == 0 and #outs == 0 then return nil end
   table.sort(ins)
   table.sort(outs)
-  return {inputs = ins, outputs = outs}
+  return {inputs = ins, outputs = outs, in_list = in_list, out_list = out_list}
 end
 
--- Whether fluid boxes `boxes` ({kind = production_type, filter = fluid name or nil}) have one box per fluid of
--- `fl` (recipe_fluids): an input (or input-output) box for each ingredient, an output box for each product,
--- a filtered box only for its own fluid. Filtered boxes are given out first, so the greedy match is exact.
+-- Which fluid box (its `index`, else its place in the list) takes each fluid of `fl` (recipe_fluids): {inputs =
+-- {fluid = box}, outputs = {fluid = box}}, or nil when the machine's boxes (`{kind = production_type, filter =
+-- fluid name or nil, index}`) can't take them all. A fluid the recipe gives an explicit fluidbox_index goes to that
+-- box (which must take it); the rest in the recipe's order: a box filtered to the fluid first, else the first
+-- unfiltered box of the right kind not yet used. Filtered boxes are given out first, so the greedy match is exact.
 local INPUT_BOXES, OUTPUT_BOXES = {input = true, ["input-output"] = true}, {output = true}
-local function boxes_fit(boxes, fl)
-  local function fits(names, kinds)
-    local used, done = {}, {}
+local function bind_boxes(boxes, fl)
+  local function box_index(i) return boxes[i].index or i end
+  local function binds(list, names, kinds)
+    local used, got = {}, {}
+    local function ordered()
+      if list then return list end
+      local l = {}
+      for _, n in ipairs(names) do l[#l + 1] = {name = n} end
+      return l
+    end
+    local todo = ordered()
+    -- Explicit indices first.
+    for _, f in ipairs(todo) do
+      if f.index then
+        for i, b in ipairs(boxes) do
+          if box_index(i) == f.index then
+            if used[i] or not kinds[b.kind] or (b.filter ~= nil and b.filter ~= f.name) then return nil end
+            used[i], got[f.name] = true, box_index(i)
+          end
+        end
+        if not got[f.name] then return nil end
+      end
+    end
     for pass = 1, 2 do
-      for _, n in ipairs(names) do
-        if not done[n] then
+      for _, f in ipairs(todo) do
+        if not got[f.name] then
           for i, b in ipairs(boxes) do
-            if not used[i] and kinds[b.kind] and ((pass == 1 and b.filter == n) or (pass == 2 and b.filter == nil)) then
-              used[i], done[n] = true, true
+            if not used[i] and kinds[b.kind] and ((pass == 1 and b.filter == f.name) or (pass == 2 and b.filter == nil)) then
+              used[i], got[f.name] = true, box_index(i)
               break
             end
           end
         end
       end
     end
-    for _, n in ipairs(names) do if not done[n] then return false end end
-    return true
+    for _, f in ipairs(todo) do if not got[f.name] then return nil end end
+    return got
   end
-  return fits(fl.inputs, INPUT_BOXES) and fits(fl.outputs, OUTPUT_BOXES)
+  local ins = binds(fl.in_list, fl.inputs, INPUT_BOXES)
+  if not ins then return nil end
+  local outs = binds(fl.out_list, fl.outputs, OUTPUT_BOXES)
+  if not outs then return nil end
+  return {inputs = ins, outputs = outs}
+end
+
+-- Whether fluid boxes `boxes` have one box per fluid of `fl` (bind_boxes).
+local function boxes_fit(boxes, fl)
+  return bind_boxes(boxes, fl) ~= nil
 end
 
 -- A machine prototype's fluid boxes in boxes_fit's terms. A filter is a LuaFluidPrototype (userdata), not a
@@ -182,7 +224,7 @@ local function proto_boxes(p)
   for _, b in ipairs(ok and list or {}) do
     if not energy[b.index] then
       local f = b.filter
-      out[#out + 1] = {kind = b.production_type, filter = f and (type(f) == "string" and f or f.name) or nil}
+      out[#out + 1] = {kind = b.production_type, filter = f and (type(f) == "string" and f or f.name) or nil, index = b.index}
     end
   end
   return out
@@ -490,7 +532,7 @@ end
 -- For goals.lua, which plans from the same recipes.
 M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
 M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
-M.recipe_fluids, M.boxes_fit, M.proto_boxes = recipe_fluids, boxes_fit, proto_boxes
+M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes = recipe_fluids, boxes_fit, proto_boxes, bind_boxes
 -- `M.fuel_ok_for(force, surface)`: set by reach.lua when it loads (it requires plan, so plan can't require it):
 -- a check that something obtainable on the surface fuels a burner machine.
 -- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, and machines whose

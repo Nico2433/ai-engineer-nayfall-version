@@ -365,4 +365,26 @@ function M.did_you_mean(name)
   return guess and guess ~= name and (" Did you mean " .. guess .. "?") or ""
 end
 
+-- Who may plan this tick: one search slice a tick across every goal and owner (outposts, fluid lines), the goals
+-- asking taking turns (a queue in storage kept by who asked last; a goal that stops asking drops out after 300
+-- ticks). `clock` (tests) stands in for game.tick. In storage: a peer joining, or a save loaded, must see the same
+-- queue and the same last-served tick.
+function M.turn(id, clock)
+  storage.outpost_turn = storage.outpost_turn or {tick = -1, q = {}}
+  local turn = storage.outpost_turn
+  local now = clock or game.tick
+  local q = turn.q
+  for i = #q, 1, -1 do
+    if now - q[i][2] > 300 or now < q[i][2] then table.remove(q, i) end
+  end
+  local mine
+  for _, x in ipairs(q) do if x[1] == id then mine = x end end
+  if not mine then mine = {id, now}; q[#q + 1] = mine end
+  mine[2] = now
+  if turn.tick == now or q[1] ~= mine then return false end
+  turn.tick = now
+  table.remove(q, 1)
+  return true
+end
+
 return M

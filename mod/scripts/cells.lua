@@ -753,8 +753,11 @@ local function build_fluid(rec, w, goal, h)
   local s, e = h.state(rec), rec.entity
   local home = s.home or e.position
   if not goal.block then
-    local b, code, why = fluid_line.place(rec, goal, home, keep_out(rec, s, h), M)
-    if not b then return nil, why, true, code end
+    -- (Stepped: a share of the search a tick, one goal at a time across owners; the claims are read when it starts and
+    -- again as the layout is published, and the block is kept in the same tick.)
+    local b, code, why = fluid_line.step(rec, goal, home, function() return keep_out(rec, s, h) end, M)
+    if code then return nil, why, true, code end
+    if not b then return nil, "planning the " .. goal.item .. " fluid line" end
     goal.block = b
     local F = b.fluid
     h.tell(rec, "Building the " .. goal.item .. " fluid line: " .. (F.pump.entity:find("^[aeiou]") and "an " or "a ") .. F.pump.entity .. " on the " .. F.fluid .. " at " ..

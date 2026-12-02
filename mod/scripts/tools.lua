@@ -936,7 +936,10 @@ tools.goal = function(rec, args)
     if args.item ~= "mall" and not (prototypes.item[args.item] or prototypes.fluid[args.item]) then
       util.fail("No item called " .. args.item .. "." .. util.did_you_mean(args.item))
     end
+    if args.per_second and args.per_minute then util.fail("Give per_second or per_minute, not both") end
     local rate = args.per_minute and math.max(1, math.floor(tonumber(args.per_minute) or 0)) or nil
+    -- (Items a second as the outposts say it: asked per second, kept per minute, at least one.)
+    if args.per_second then rate = math.max(1, math.floor((tonumber(args.per_second) or 0) * 60 + 0.5)) end
     local goal, existing
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     elseif args.x ~= nil or args.y ~= nil then

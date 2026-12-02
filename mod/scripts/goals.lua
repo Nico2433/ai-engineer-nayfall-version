@@ -815,7 +815,10 @@ end
 local function add_areas(out, list, cancelled, surface)
   for _, goal in ipairs(list) do
     if (cancelled or goal.status ~= "CANCELLED") and (not surface or goal.surface == surface) then
-      if goal.block and goal.block.area then out[#out + 1] = goal.block.area end
+      -- (A fluid line's block has a box per part and run of pipe, and its pairing lanes' ends; older ones, one box.)
+      if goal.block and goal.block.boxes then
+        for _, box in ipairs(goal.block.boxes) do out[#out + 1] = box end
+      elseif goal.block and goal.block.area then out[#out + 1] = goal.block.area end
       if goal.farm and goal.farm.area then out[#out + 1] = goal.farm.area end
       -- (An outpost: its parts' box, and each pole of its connecting line on its own.)
       for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do out[#out + 1] = box end
@@ -862,6 +865,16 @@ function M.fuel_chest(entity)
     end
   end
   return false
+end
+
+-- A part the engineer built (jobs' place, control.lua's on_placed): when it's a part of one of the owner's fluid
+-- lines, bound to it by unit number (fluid_line.bound).
+function M.part_placed(rec, entity)
+  if not (entity and entity.valid) then return end
+  for _, goal in ipairs(ledger(rec.owner).list) do
+    local F = goal.block and goal.block.fluid
+    if F and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then fluid_line.bound(F, goal.block.kit, entity) end
+  end
 end
 
 function M.part_removed(entity)
@@ -1735,7 +1748,8 @@ function M.evaluate(rec, goal)
       -- which cells.keep_fluid acts on), its structural half deciding BUILD, the rest said while it's placed.
       local code, why, structural = fluid_line.diagnose(rec, goal)
       local ok = not (code and structural)
-      goal.fluid_diag = {code = code, text = why, structural = structural, tick = game.tick}
+      -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
+      goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, tick = game.tick} or nil
       local placed = goal.block and goal.block.placed
       goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
       t.built = ok and 1 or 0
@@ -1969,6 +1983,24 @@ function M.describe(goal, full)
   d.why_by_hand = not goal.line and goal.no_line or nil
   -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
   d.problem = goal.fluid and goal.fluid_problem or goal.belt_problem or nil
+  -- A fluid line: the fluid's rate in units a second, as the goal asks for it and as its machine at full speed could
+  -- take it (what the line could carry is the pump's; the measured output stays in the VERIFY task, items a minute).
+  if goal.fluid then
+    local r = prototypes.recipe[goal.fluid.recipe]
+    local proto = prototypes.entity[goal.fluid.machine]
+    local per_craft = r and plan.makes(r, goal.item) or 1
+    local amount
+    for _, i in ipairs(r and r.ingredients or {}) do
+      if i.type == "fluid" and i.name == goal.fluid.fluid then amount = i.amount end
+    end
+    if amount and per_craft > 0 and r then
+      local function units(items_per_s) return math.floor(items_per_s / per_craft * amount * 100 + 0.5) / 100 end
+      local okc, speed = pcall(function() return proto.get_crafting_speed() end)
+      local max_crafts = (okc and speed or 1) / r.energy
+      d.fluid = {name = goal.fluid.fluid, requested_per_second = units(goal.rate / 60),
+        machine_max_per_second = math.floor(max_crafts * amount * 100 + 0.5) / 100, unit = "units/s"}
+    end
+  end
   -- An outpost: its rate is items a second (the panel shows it so), how it's fed said by outpost.lua.
   if goal.outpost then
     d.per_second = math.floor(goal.rate / 60 * 100 + 0.5) / 100
