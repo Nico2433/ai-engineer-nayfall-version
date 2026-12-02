@@ -202,7 +202,9 @@ local function ground_dir(u, toward) return (toward - u.base) % 4 end
 
 -- Entities with fluid boxes in `area`: the tiles they stand on and the tiles beside them (4 ways), as a set, and
 -- the tiles they stand on alone (`occupied`).
--- (Only entity types that can carry a fluid box are looked at: walls, belts and trees are not read one by one.)
+-- (Only entity types that can carry a fluid box are looked at: walls, belts and trees are not read one by one. The API has
+-- no filter for "has a fluid box", so the types are listed; entities of them are checked once per name against the
+-- prototype: 2.1 has no LuaEntity.fluidbox.)
 local FLUID_TYPES = {"assembling-machine", "boiler", "fluid-turret", "fluid-wagon", "furnace", "fusion-generator", "fusion-reactor",
   "generator", "infinity-pipe", "mining-drill", "offshore-pump", "pipe", "pipe-to-ground", "pump", "reactor", "rocket-silo",
   "storage-tank", "thruster", "valve"}
@@ -505,7 +507,8 @@ local function memo(S)
   return m
 end
 
--- The tile names holding `fluid` (sorted; from the prototypes only).
+-- The tile names holding `fluid` (sorted; from the prototypes only: the API has no tile filter by fluid, so the tile
+-- prototypes are read once per fluid).
 local TILES = {}
 local function tile_names(fluid)
   if not TILES[fluid] then
@@ -1238,15 +1241,23 @@ function M.search(surface, force, o)
 end
 
 -- The pipe entity to build with: vanilla's "pipe", else the first by item name the force has a recipe for.
+-- The items placing an entity of `type` (the game's own filter, not a walk over every item), by name.
+local function items_placing(type)
+  local out = {}
+  for name in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = type}}}}) do
+    out[#out + 1] = name
+  end
+  table.sort(out)
+  return out
+end
+
 local function pipe_item(force)
   if prototypes.item.pipe and prototypes.item.pipe.place_result then return "pipe" end
-  local best
-  for name, it in pairs(prototypes.item) do
-    local e = it.place_result
+  for _, name in ipairs(items_placing("pipe")) do
     local r = force.recipes[name]
-    if e and e.type == "pipe" and not it.hidden and r and r.enabled and (not best or name < best) then best = name end
+    if not prototypes.item[name].hidden and r and r.enabled then return name end
   end
-  return best or "pipe"
+  return "pipe"
 end
 
 -- The tiles a block's fluid line takes up for anything that would join it (each pipe, each end of a pair, the tile outside
@@ -1269,13 +1280,11 @@ end
 local function ground_item(force)
   local v, r = prototypes.item["pipe-to-ground"], force.recipes["pipe-to-ground"]
   if v and v.place_result and v.place_result.type == "pipe-to-ground" and r and r.enabled then return "pipe-to-ground" end
-  local best
-  for name, it in pairs(prototypes.item) do
-    local e = it.place_result
+  for _, name in ipairs(items_placing("pipe-to-ground")) do
     local rec = force.recipes[name]
-    if e and e.type == "pipe-to-ground" and not it.hidden and rec and rec.enabled and (not best or name < best) then best = name end
+    if not prototypes.item[name].hidden and rec and rec.enabled then return name end
   end
-  return best
+  return nil
 end
 
 -- The search options for a goal with `goal.fluid` (goals.lua) near `home` out of `avoid`: its entities and, for an
@@ -1395,7 +1404,9 @@ function M.places(b, surface, force)
   -- With a surface, each part that is missing is looked at on its own as the places are made (a rebuild, not the first
   -- build): not what a player removed (F.removed), nothing where another entity of its name stands, an underground end
   -- not while a compatible endpoint of someone else is on its line or its mate is a player's removal, and a surface pipe
-  -- not beside a fluid entity that isn't this line's (it would join another network).
+  -- not beside a fluid entity that isn't this line's (it would join another network). The entities are listed and each asked
+  -- whether it is one of the line's parts: another network's pipe has the same name as ours, so no name filter, limit or invert
+  -- can say "foreign" by itself.
   local function safe(name, p, kind, g)
     if not surface then return true end
     local k = M.part_key(name, p)
@@ -1448,32 +1459,6 @@ function M.machine(rec, goal)
   if not F then return nil end
   local e = rec.entity
   return (find(e.surface, F.machine.entity, F.machine.position, e.force, F))
-end
-
--- Whether `from`'s fluid boxes connect to `to`, following their neighbours (2.1 get_fluid_box_neighbours) through
--- pipes, at most `steps` hops.
-function M.reaches(from, to, steps)
-  local seen, todo = {[from.unit_number] = true}, {from}
-  for _ = 1, steps do
-    if #todo == 0 then return false end
-    local next_list = {}
-    for _, ent in ipairs(todo) do
-      local okn, fb = pcall(function() return ent.prototype.fluidbox_prototypes end)
-      for i = 1, math.max(1, okn and fb and #fb or 1) do
-        local ok, list = pcall(ent.get_fluid_box_neighbours, i)
-        for _, r in ipairs(ok and list or {}) do
-          local other = r.entity
-          if other == to then return true end
-          if other.valid and other.unit_number and not seen[other.unit_number] and (other.type == "pipe" or other.type == "pipe-to-ground") then
-            seen[other.unit_number] = true
-            next_list[#next_list + 1] = other
-          end
-        end
-      end
-    end
-    todo = next_list
-  end
-  return false
 end
 
 -- A part's key in `F.removed` and `F.units`: entity name and tile.
@@ -1535,6 +1520,35 @@ for _, n in ipairs({"fluid_ingredient_shortage", "no_input_fluid", "low_input_fl
   if defines.entity_status[n] then STARVED[defines.entity_status[n]] = true end
 end
 
+-- The fluid segment id of a pipe's fluid box (the game's own: get_fluid_segment_id), nil when it has none.
+local function seg_of(ent, index)
+  local ok, id = pcall(ent.get_fluid_segment_id, index or 1)
+  return ok and id or nil
+end
+
+-- Whether `from` and `to` (a pump and a machine, say) are fed from one fluid network: the pipes each one's connections
+-- touch (get_fluid_box_pipe_connections) are in a common fluid segment. Machines and pumps have no segment of their own,
+-- so their pipes' are compared; nothing is walked by hand.
+function M.reaches(from, to)
+  local function segments(ent)
+    local out = {}
+    for i = 1, 16 do
+      local ok, conns = pcall(ent.get_fluid_box_pipe_connections, i)
+      if not ok then break end
+      for _, c in ipairs(conns or {}) do
+        if c.target and c.target.valid then
+          local id = seg_of(c.target, c.target_fluidbox_index)
+          if id then out[id] = true end
+        end
+      end
+    end
+    return out
+  end
+  local a, b = segments(from), segments(to)
+  for id in pairs(a) do if b[id] then return true end end
+  return false
+end
+
 -- How the machine's planned input stands (2.1: get_fluid_box_pipe_connections, then the pipes' get_fluid_segment_id),
 -- whatever the boxes hold: "ok" (its box F.box has a connection at the planned port, a pipe stands there and is in the
 -- same fluid segment as the pipe the pump feeds), "wrong" (the pump's segment reaches another box of the machine: the
@@ -1544,11 +1558,6 @@ end
 -- (A fluid segment is the pipes' own: machines and pumps have none, so the pipes at both ends are compared; a segment
 -- the game hasn't made yet, a tick after building, is walked through the pipes' neighbours instead, up to the pipe at
 -- that connection: never to the machine by another box.)
-local function seg_of(ent, index)
-  local ok, id = pcall(ent.get_fluid_segment_id, index or 1)
-  return ok and id or nil
-end
-
 function M.port_state(F, pump, m)
   local live = F.live or F.box
   local ok, conns = pcall(m.get_fluid_box_pipe_connections, live)
@@ -1559,7 +1568,6 @@ function M.port_state(F, pump, m)
     if tp and math.abs(tp.x - F.port.x) < 0.75 and math.abs(tp.y - F.port.y) < 0.75 then here = c end
   end
   if not here then return "port" end
-  local hops = #F.pipes + #(F.grounds or {}) * 2 + 4
   local okp, pconns = pcall(pump.get_fluid_box_pipe_connections, 1)
   local feed
   for _, c in ipairs(okp and pconns or {}) do
@@ -1567,11 +1575,9 @@ function M.port_state(F, pump, m)
   end
   local function fed(c)
     if not (c.target and c.target.valid) then return false end
-    if feed then
-      local a, b = seg_of(c.target, c.target_fluidbox_index), seg_of(feed.target, feed.target_fluidbox_index)
-      if a and b then return a == b end
-    end
-    return M.reaches(pump, c.target, hops)
+    if not feed then return false end
+    local a, b = seg_of(c.target, c.target_fluidbox_index), seg_of(feed.target, feed.target_fluidbox_index)
+    return a ~= nil and a == b
   end
   if fed(here) then return "ok" end
   -- (Another box of the machine fed from the pump: the pipe went to the wrong port.)
@@ -1626,9 +1632,11 @@ M.lane_foreign = lane_foreign
 
 -- The entity at the far end of an endpoint's underground connection, or nil.
 local function mate_of(ent, index)
-  local ok, conns = pcall(ent.get_fluid_box_pipe_connections, index)
-  for _, c in ipairs(ok and conns or {}) do
-    if c.connection_type == "underground" then return c.target end
+  -- (The underground neighbour of a pipe-to-ground, from the entity's own neighbours API: our ends' surface side is
+  -- always a pipe, so the neighbour that is itself a pipe-to-ground is what it is paired with.)
+  local ok, list = pcall(ent.get_fluid_box_neighbours, index)
+  for _, r in ipairs(ok and list or {}) do
+    if r.entity.valid and r.entity.type == "pipe-to-ground" then return r.entity end
   end
   return nil
 end
@@ -1696,7 +1704,7 @@ local function verdict(rec, goal, F, b, D)
   elseif state and state ~= "ok" then
     return "DISCONNECTED", "the pipes from the " .. F.pump.entity .. " don't reach the " .. F.machine.entity .. "'s " .. F.fluid ..
       " input (box " .. F.box .. ", at " .. at(F.port) .. ")" .. (state == "port" and ": the machine has no connection there" or ""), true
-  elseif not state and not M.reaches(pump, m, #F.pipes + 4) then
+  elseif not state and not M.reaches(pump, m) then
     return "DISCONNECTED", "the pipes from the " .. F.pump.entity .. " don't reach the " .. F.machine.entity .. "'s input at " .. at(F.port), true
   end
   if F.pole and not m.is_connected_to_electric_network() then
