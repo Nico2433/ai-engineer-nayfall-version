@@ -286,7 +286,8 @@ tools.observe = function(rec, args)
   -- base_supply's map setting on; left out while the base is still being looked through).
   if base_supply.on() then
     local surplus = base_supply.surplus(rec, 8)
-    result.base_surplus = surplus and #surplus > 0 and surplus or nil
+    -- (nil: the view is being made after a move: said, not left out as if there were none.)
+    result.base_surplus = surplus == nil and "still being looked through: ask again in a moment" or (#surplus > 0 and surplus or nil)
   end
   -- Machines out of sight, so the AI remembers what's already built instead of building it again: every
   -- kind, counted, with the nearest one (a list of the nearest few left a far power plant out).
@@ -618,10 +619,11 @@ end
 tools.inventory = function(rec)
   local e = rec.entity
   local main = e.get_main_inventory()
-  local surplus = base_supply.on() and base_supply.surplus(rec, 8) or nil
+  local on = base_supply.on()
+  local surplus = on and base_supply.surplus(rec, 8) or nil
   return {inventory = util.contents(main), free_slots = main.count_empty_stacks(), total_slots = #main,
     weapons = weapons(e), crafting_queue = e.crafting_queue_size,
-    base_surplus = surplus and #surplus > 0 and surplus or nil}
+    base_surplus = (on and surplus == nil) and "still being looked through: ask again in a moment" or (surplus and #surplus > 0 and surplus or nil)}
 end
 
 ---------------------------------------------------------------------------

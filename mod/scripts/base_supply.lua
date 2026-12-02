@@ -192,7 +192,14 @@ local function entry_of(kind, entity, inv, chest)
 end
 local function classify(entity)
   local t = entity.type
-  if t == "furnace" or t == "assembling-machine" then return entry_of("machine", entity, entity.get_output_inventory()), 1 end
+  if t == "furnace" or t == "assembling-machine" then
+    local inv = entity.get_output_inventory()
+    -- A machine with no recipe (an assembler's get_recipe() is nil; a furnace has none current and no previous one) and
+    -- nothing in its output makes and holds nothing to take: the owner's heat-sink dummies were most of a base's candidates.
+    -- One whose output still holds items (a recipe taken off it) stays.
+    if inv.is_empty() and entity.get_recipe() == nil and (t ~= "furnace" or entity.previous_recipe == nil) then return nil, 1 end
+    return entry_of("machine", entity, inv), 1
+  end
   if t == "container" then
     local ok, cost = chest_ok(entity)
     return ok and entry_of("chest", entity, entity.get_inventory(defines.inventory.chest)) or nil, cost

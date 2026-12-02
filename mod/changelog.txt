@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.15
+Date: 02. 12. 2026
+  Changes:
+    - Taking from the force's production skips machines with no recipe set (assemblers with get_recipe() nil, furnaces with no current or previous recipe) whose output is empty: on a real base most of the candidates were heat-sink dummies. A machine with items left in its output still counts.
+    - While the view of the force's production is being made again (after the engineer moves), a ghost job waits for it instead of judging a building "can't be made" from an empty answer, and observe and inventory say the base surplus is still being looked through rather than leaving it out.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.14
 Date: 02. 12. 2026
   Changes:

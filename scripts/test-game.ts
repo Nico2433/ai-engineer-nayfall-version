@@ -134,6 +134,25 @@ async function useTheBase() {
   for (const [x, y] of [[244.5, -3.5], [230.5, -10.5], [254.5, 19.5], [231.5, 12.5]] as [number, number][]) assert.deepEqual(at(x, y), [], `decoy at ${x},${y}`);
   assert.deepEqual(at(244.5, -6.5), ["machine"], "the assembler's output counts");
   assert.deepEqual(sources.filter((s: any) => s.kind === "belt").map((s: any) => [s.x, s.y]), [[239.5, -20.5]], "only the terminal belt tile");
+  // Machines with no recipe set (the owner's heat-sink dummies) hold nothing to take and aren't candidates; a furnace with items left in
+  // its output still is (an assembler's output has no slot without a recipe).
+  const classes = await json(`local function k(x) local en = B.classify(x) return en and en.kind or "none" end local o, made = {}, {} ` +
+    `local function mk(name, at) local m = s.create_entity{name = name, position = at, force = "player"} made[#made + 1] = m return m end ` +
+    `o.dummy = k(mk("assembling-machine-1", {270.5, 30.5})) ` +
+    `local a3 = mk("assembling-machine-1", {282.5, 30.5}) a3.set_recipe("iron-gear-wheel") o.with_recipe = k(a3) ` +
+    `o.furnace_empty = k(mk("stone-furnace", {288, 30})) ` +
+    `local f2 = mk("stone-furnace", {292, 30}) f2.get_output_inventory().insert{name = "iron-plate", count = 2} o.furnace_with_output = k(f2) ` +
+    `for _, m in ipairs(made) do m.destroy() end rcon.print(helpers.table_to_json(o))`);
+  assert.deepEqual(classes, { dummy: "none", with_recipe: "machine", furnace_empty: "none", furnace_with_output: "machine" },
+    "machines with no recipe and an empty output are skipped");
+  // After a move the view is made again: until it is, what the model is told says so, not "none".
+  await run(`e.teleport({241.5, 1.5}) rcon.print(1)`);
+  const cold = (await tool("inventory", {})).base_surplus;
+  assert.match(String(cold), /still being looked through/, `a cold view is said: ${JSON.stringify(cold)}`);
+  await warm(`local x = B.surplus(rec, 8) rcon.print(x and "[]" or "scanning")`);
+  const warmed = (await tool("inventory", {})).base_surplus;
+  assert.notEqual(typeof warmed, "string", "once scanned, the real values");
+  await run(`e.teleport({240.5, 0.5}) rcon.print(1)`);
   // The nearest source covering the need, else the fullest; a goal's area is reserved.
   const find = (n: number) => warm(`local f, why = B.find(rec, "iron-plate", "normal", ${n}) ` +
     `rcon.print(why or helpers.table_to_json(f and {x = f.x, y = f.y, avail = f.avail} or {none = true}))`);

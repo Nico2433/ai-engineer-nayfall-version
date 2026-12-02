@@ -2455,6 +2455,13 @@ kinds.ghosts = {
       job.ctx = job.ctx or {}
       -- (With base_supply on, a building stocked in the engineer's own buildings or the force's production
       -- is taken from there even when it can't be made here: an imported one in an output chest.)
+      -- (The engineer moved since the job began: the view of the force's production is made again, and until it's done "none
+      -- in the base" would be a guess, said to the model as "can't be made". The tick waits for it, as the preflight does.)
+      if base_supply.on() and not base_supply.ready(rec) then
+        job.scan_since = job.scan_since or game.tick
+        if game.tick - job.scan_since <= SUPPLY_SCAN_TICKS then return nil end
+      end
+      job.scan_since = nil
       local stock = stocked(rec)
       local why = not (stock and stock(g.item) >= per - have) and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
       if why then
