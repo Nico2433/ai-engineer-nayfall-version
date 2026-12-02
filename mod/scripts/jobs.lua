@@ -1465,6 +1465,10 @@ kinds.insert = {
   start = function(rec, args)
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
     local target = container_at(rec, args)
+    -- (A goal's own chest by unit number: one put there since by someone else isn't written to.)
+    if args.expect_unit and target.unit_number ~= args.expect_unit then
+      util.fail("The " .. target.name .. " at " .. serpent.line({args.x, args.y}) .. " isn't the one the goal built, so nothing is put into it")
+    end
     -- A coal drill fueled with anything else can't take the coal its partner mines (the loop jams), and wood
     -- is for poles: drills burn coal or the world's own fuel (goals.fuel_item; Lignumis: peat). Only a drill
     -- that fuel doesn't burn in (a modded burner) takes another: what reach.fuel_for finds for it, or any
@@ -2346,7 +2350,7 @@ kinds.ghosts = {
     for _, g in ipairs(list) do g.d, g.x, g.y = nil, nil, nil end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
     local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
-      areas = goals.areas(rec.owner, nil, rec.entity.surface.name), safe = {}, started = game.tick,
+      areas = goals.areas_on(rec.entity.surface.name), safe = {}, started = game.tick,
       describe = "building " .. #list .. " ghost" .. (#list == 1 and "" or "s")}
     if not args.drills_ready then
       -- (With base_supply's setting on, the force's production is looked through before drills are

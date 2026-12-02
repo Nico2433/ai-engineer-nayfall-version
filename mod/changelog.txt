@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.10
+Date: 02. 12. 2026
+  Changes:
+    - Outposts: when a player (or a robot on a player's order) mines one of an outpost's parts, the goal is PAUSED_BY_OWNER naming the part, its pending work stops and nothing is rebuilt until the goal is resumed; destroyed parts are still repaired.
+    - An outpost fills only the fuel chests it built (a replaced chest gets nothing, checked again when the insert starts) and refuses a site where a drill built beside it would drop into its chests; the site is checked again before building.
+    - The order in which goals plan outposts survives a save and load. Layouts keep out of every owner's planned areas on the surface, and ore-line planning keeps out of outposts'.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.9
 Date: 02. 12. 2026
   Changes:

@@ -36,3 +36,11 @@ An outpost need not cover the whole patch: the owner (or the model) can ask for 
 - Power: line tried from several network poles; burner drills when no line can be laid (test `fallback`: a 10-thick wall ring); outlet inserter makeable; RATE_LIMIT when one drill exceeds both inserters. Fluid or mixed-product resources are UNSUPPORTED. The electric fixture has copper just outside the block's edge (within an edge drill's mining area): no drill reaches it.
 - Budget: seed search a radius a call; flood 500 tiles, bucketed ordering, boxes of 16, 60 candidates and 1 full check a call; pole choice counts precomputed coverage; one search slice a tick across all goals. Test `budget` (two goals, dense walled patch, through the real decision path) and the planner samples are asserted to exist.
 
+## Re-check fixes (2026-12-02, mod 0.2.10)
+
+- The planner's turn queue is in storage (test `turnqueue`: two searches queued, saved, loaded, the same queue, both planned afterwards).
+- Chests: fuel chests filled only if they're the engineer's own by unit number, checked when scheduling and again when the insert step starts (`expect_unit`); the delivery count reads the bound outlet chest (test `foreignchest`).
+- Leaks: foreign drills into the output or a fuel chest and loaders by a chest are refused, and the layout is checked again when materials are in hand, before steps go up (test `conflict`: LAYOUT_CONFLICT).
+- Reservations both ways: `cells.keep_out` includes other owners' same-surface power plant room and planned areas; the ore-line planners, `find_spot` and the ghost job use `goals.areas_on` (test `reserve`).
+- Owner intent: a player mining a bound part makes the goal PAUSED_BY_OWNER (the part named, pending work cancelled, nothing rebuilt) until an explicit resume; destroyed parts are still repaired (test `owner`; the game can't raise the mined event from a script, so the test calls `outpost.part_mined`, which control.lua's handler calls).
+

@@ -22,6 +22,7 @@ local sources = require("scripts.sources")
 local plan = require("scripts.plan")
 local fluid_line = require("scripts.fluid_line")
 local imports = require("scripts.imports")
+local jobs = require("scripts.jobs")
 local M = {}
 
 -- The patch is read in a window this far (tiles) round its seed, in boxes of BOX tiles a call.
@@ -858,9 +859,11 @@ local function find_leak(surface, parts, core)
         for tx = math.floor(bb.left_top.x + 0.01), math.ceil(bb.right_bottom.x - 0.01) - 1 do
           for ty = math.floor(bb.left_top.y + 0.01), math.ceil(bb.right_bottom.y - 0.01) - 1 do
             for _, v in ipairs(DIRV) do
-              if belts[key(tx + v[1], ty + v[2])] then return "a " .. where(f) .. " touches it" end
+              local nk = key(tx + v[1], ty + v[2])
+              if belts[nk] or chests[nk] then return "a " .. where(f) .. " touches it" end
             end
-            if belts[key(tx, ty - 1)] then return "a " .. where(f) .. " touches it" end
+            local nk = key(tx, ty - 1)
+            if belts[nk] or chests[nk] then return "a " .. where(f) .. " touches it" end
           end
         end
       elseif t == "inserter" then
@@ -868,7 +871,8 @@ local function find_leak(surface, parts, core)
         if belts[a] or chests[a] then return "an inserter at (" .. f.position.x .. "," .. f.position.y .. ") would take from it" end
         if belts[b] or chests[b] then return "an inserter at (" .. f.position.x .. "," .. f.position.y .. ") would drop onto it" end
       elseif t == "mining-drill" then
-        if belts[tile(f.drop_position)] then return "a " .. where(f) .. " would drop onto it" end
+        local dk = tile(f.drop_position)
+        if belts[dk] or chests[dk] then return "a " .. where(f) .. " would drop " .. (chests[dk] and "into its chest" or "onto it") end
       end
     end
   end
@@ -965,6 +969,17 @@ local function finish_layout(O, L, cand)
   for _, list in ipairs({L.poles, L.line}) do
     for _, p in ipairs(list) do O.boxes[#O.boxes + 1] = box_of(p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5) end
   end
+  -- Which of the places are the outlet chest and the fuel chests (their bound units are what keep and evaluate trust).
+  local cname = entity_of(O.kit.chest)
+  O.fuel_idx = {}
+  for i, pl in ipairs(O.places) do
+    if entity_of(pl[1]) == cname then
+      if math.abs(pl[2].position.x - L.chest.x) < 0.1 and math.abs(pl[2].position.y - L.chest.y) < 0.1 then O.chest_idx = i end
+      for j, fc in ipairs(O.fuel_chests) do
+        if math.abs(pl[2].position.x - fc.x) < 0.1 and math.abs(pl[2].position.y - fc.y) < 0.1 then O.fuel_idx[j] = i end
+      end
+    end
+  end
   O.tiles_used = cand.n * O.w * O.w
   -- The patch's tiles the drills' areas reach (the rest is free).
   O.patch_tiles = O.search and O.search.size or 0
@@ -972,9 +987,11 @@ local function finish_layout(O, L, cand)
 end
 
 -- Who may plan this tick: one search slice a tick across every goal and owner, the goals asking taking turns (a queue
--- kept by who asked last; a goal that stops asking drops out after 300 ticks). `M.clock` (tests) stands in for game.tick.
-local turn = {tick = -1, q = {}}
+-- in storage kept by who asked last; a goal that stops asking drops out after 300 ticks). `M.clock` (tests) stands in for game.tick.
 local function my_turn(id)
+  -- (In storage: a peer joining, or a save loaded, must see the same queue and the same last-served tick.)
+  storage.outpost_turn = storage.outpost_turn or {tick = -1, q = {}}
+  local turn = storage.outpost_turn
   local now = M.clock or game.tick
   local q = turn.q
   for i = #q, 1, -1 do
@@ -1130,8 +1147,19 @@ end
 ---------------------------------------------------------------------------
 -- Building, keeping and measuring
 
+-- The entity at place i if it is the one the engineer built there (bound by unit number), else nil and whether some other
+-- entity of that name stands there.
+local function own_at(surface, O, i)
+  local pl = O.places[i]
+  local ent = i and present(surface, entity_of(pl[1]), pl[2].position)
+  if not ent then return nil, false end
+  local bound = O.units[i]
+  if bound ~= nil and (bound == 0 or ent.unit_number == bound) then return ent, false end
+  return nil, true
+end
+
 local function chest_of(surface, O)
-  return O.chest and present(surface, entity_of(O.kit.chest), O.chest)
+  return O.chest_idx and (own_at(surface, O, O.chest_idx))
 end
 
 -- Said once while it lasts: a goal_blocked event to the owner (a goal of theirs), with `code` and `text`; the same code
@@ -1310,9 +1338,12 @@ local function keep_fuel(rec, w, goal, h)
   local high = math.min(FUEL_HIGH, prototypes.item[fuel].stack_size)
   local want, chests = 0, {}
   local problem
-  for _, p in ipairs(O.fuel_chests) do
-    local c = present(surface, entity_of(O.kit.chest), p)
-    if not c then
+  for j in ipairs(O.fuel_chests) do
+    -- (Only the chest the engineer built: one put in its place by someone else is never filled.)
+    local c, foreign = own_at(surface, O, O.fuel_idx and O.fuel_idx[j])
+    if foreign then
+      problem = "PART_REPLACED: a fuel chest of the " .. goal.item .. " outpost was replaced by someone else's; it isn't filled"
+    elseif not c then
       problem = "NO_FUEL_CHEST: a fuel chest of the " .. goal.item .. " outpost is gone; it's put back with the outpost's missing parts"
     else
       local have = c.get_item_count(fuel)
@@ -1337,7 +1368,7 @@ local function keep_fuel(rec, w, goal, h)
   for _, x in ipairs(chests) do
     local n = math.min(x[2], held)
     if n > 0 then
-      steps[#steps + 1] = {action = "insert", item = fuel, count = n, x = x[1].position.x, y = x[1].position.y}
+      steps[#steps + 1] = {action = "insert", item = fuel, count = n, x = x[1].position.x, y = x[1].position.y, expect_unit = x[1].unit_number}
       held = held - n
     end
   end
@@ -1385,6 +1416,22 @@ function M.decide(rec, w, goal, h, C)
     if #steps == 0 then
       O.placed = true
     else
+      -- Materials in hand: a build beside the site meanwhile that would feed or drain it stops the work (before anything more
+      -- goes up), where site selection saw none.
+      local parts = {}
+      for _, pl in ipairs(O.places) do parts[#parts + 1] = {entity_of(pl[1]), pl[2].position, pl[2].direction or 0} end
+      local leak = M.leaks(surface, parts, O.area)
+      if leak then
+        local text = "something built beside the outpost's site since it was planned " .. leak .. ": nothing more is built there"
+        if goal.status == "ACTIVE" then
+          goals.block(rec, goal, "LAYOUT_CONFLICT", text)
+        else
+          O.problem, O.operating = "LAYOUT_CONFLICT: " .. text, "LAYOUT_CONFLICT"
+          set_problem(goal)
+          tell_once(rec, goal, "LAYOUT_CONFLICT", text)
+        end
+        return nil, text
+      end
       local partial = #steps > MAX_STEPS
       while #steps > MAX_STEPS do table.remove(steps) end
       return {kind = "steps", describe = "building the " .. goal.item .. " outpost", args = {steps = steps},
@@ -1408,6 +1455,39 @@ function M.describe(goal)
     (O.mode == "electric" and ("powered: " .. (O.field_poles + O.line_poles) .. " poles") or ("burner drills fed " .. O.fuel .. " off a lane, the lane's chest filled by the engineer")) ..
     (O.rows == 2 and "; two shifted rows" or "") ..
     (O.operating and O.operating ~= "RUNNING" and ("; operating now: " .. O.operating) or "")
+end
+
+-- A player (or a robot on a player's order) mined one of an outpost's own parts: the owner's choice, so every outpost it
+-- belonged to is PAUSED_BY_OWNER naming the part, its pending work stopped, and nothing is rebuilt until a goal resume.
+-- (The engineer's own pickups aren't these events, and a part destroyed or gone otherwise is repaired as usual.)
+function M.part_mined(entity)
+  if not (entity and entity.valid) then return end
+  local p, surface = entity.position, entity.surface.name
+  local owners = {}
+  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+  table.sort(owners)
+  for _, owner in ipairs(owners) do
+    for _, goal in ipairs(storage.goals[owner].list) do
+      local O = goal.outpost
+      if O and O.places and goal.surface == surface and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+        for i, pl in ipairs(O.places) do
+          local bound = O.units[i]
+          if bound ~= nil and entity_of(pl[1]) == entity.name and math.abs(pl[2].position.x - p.x) < 0.6 and math.abs(pl[2].position.y - p.y) < 0.6
+              and (bound == 0 or bound == entity.unit_number) then
+            local text = "the " .. entity.name .. " at (" .. p.x .. "," .. p.y .. ") was mined by a player"
+            goal.paused_from, goal.status = goal.status, "PAUSED_BY_OWNER"
+            goal.reason = "PAUSED_BY_OWNER: " .. text .. "; nothing of the outpost is rebuilt or fed until the goal is resumed"
+            goal.evaluated = nil
+            O.units[i] = nil
+            local rec = storage.engineers[owner]
+            if rec and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
+            if goal.origin == "PLAYER" then util.emit(owner, "goal_blocked", {goal = goal.id, item = goal.item, result = goal.reason}) end
+            break
+          end
+        end
+      end
+    end
+  end
 end
 
 goals.evaluate_outpost = M.evaluate

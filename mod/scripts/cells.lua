@@ -294,6 +294,17 @@ local function keep_out(rec, s, h, without_bus)
   for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do out[#out + 1] = box end
   -- (Keep-busy's planned science units and smelting area.)
   for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
+  -- (And every other owner's on this surface: their power plant's room and planned areas are in the way as much as ours.)
+  local owners = {}
+  for o, other in pairs(storage.engineers or {}) do
+    if other ~= rec and other.entity and other.entity.valid and other.entity.surface == rec.entity.surface and other.auto then owners[#owners + 1] = o end
+  end
+  table.sort(owners)
+  for _, o in ipairs(owners) do
+    local os = storage.engineers[o].auto
+    if os.plant and os.plant.room then out[#out + 1] = power.growth_area(os.plant) end
+    for _, box in ipairs(h and h.planned_areas and h.planned_areas(os, without_bus) or {}) do out[#out + 1] = box end
+  end
   -- (Agricultural towers' planting areas, any force's: a building there stops the tower planting.)
   local e = rec.entity
   for _, box in ipairs(site.tower_areas(e.surface, s.home or e.position, TOWER_REACH)) do out[#out + 1] = box end

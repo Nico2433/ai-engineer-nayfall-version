@@ -257,6 +257,7 @@ end, died_filters)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   compat.removed(event.entity.unit_number)
   goals.part_removed(event.entity)
+  outpost.part_mined(event.entity)
 end)
 script.on_event(defines.events.on_post_entity_died, corpse.post_died, {{filter = "type", type = "character"}})
 

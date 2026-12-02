@@ -4,7 +4,11 @@
 // what was built and what the chest received over a game minute. Also times the planner call by call (stepped, the
 // longest under 15 ms). Items for the parts are given to the engineer (crafting them is test:planet-goals' business).
 import { strict as assert } from "node:assert";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { startPlanet, type PlanetName } from "./planets";
+import { startServer } from "./factorio";
 
 const SPEED = Number(Bun.env.SPEED ?? 20);
 const MINUTES = Number(Bun.env.MINUTES ?? 30);
@@ -499,6 +503,147 @@ const CASES: Case[] = [
     await world.game.tool("goal", { action: "cancel", id: a.result.id });
     await world.game.tool("goal", { action: "cancel", id: b.result.id });
     return `two goals on a dense 80x80 patch: ${times.length} passes, worst ${worst.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, boxes apart`;
+  } },
+  // The planner's turn queue is in storage: two searches queued survive a save and a load, and go on from there.
+  { name: "turnqueue", planet: "nauvis", run: async (world) => {
+    const { lua } = world;
+    console.log("  " + await fixture(lua, "a 30x24 block", BLOCK));
+    await give(lua, kits2);
+    const [x, y] = await homeAt(lua, 44, -28);
+    const a = await tool(world, { resource: "iron-ore", drills: 2, x, y });
+    const b = await tool(world, { resource: "iron-ore", drills: 3, x, y });
+    assert.ok(a.ok && b.ok, `${a.error} ${b.error}`);
+    // (The engineer's own decisions held off, so the queue only changes by what this test does.)
+    await lua(MOD("") + `storage.engineers[0].auto = storage.engineers[0].auto or {fails = {}, skip = {}, skipped = {}} storage.engineers[0].auto.pause_until = game.tick + 10000000 rcon.print(1)`);
+    // (One tick: A is served, B asks and waits, A asks again and waits behind it.)
+    const queued = await lua(MOD(`if k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.cells") then M.C = v elseif k:find("scripts.goals") then M.G = v end`) +
+      `storage.outpost_turn = nil local rec = storage.engineers[0] local w = M.A.survey(rec) local list = M.G.runnable(rec, false) ` +
+      `M.C.decide(rec, w, list[1], M.A.H) M.C.decide(rec, w, list[2], M.A.H) M.C.decide(rec, w, list[1], M.A.H) ` +
+      `local q = {} for _, x in ipairs(storage.outpost_turn.q) do q[#q + 1] = x[1] end rcon.print(#q .. " " .. table.concat(q, ","))`);
+    console.log(`  queue before the save: ${queued}`);
+    assert.match(queued, /^2 0:g2,0:g1$/, "two searches queued, the one that waited longer first");
+    const dir = mkdtempSync(join(tmpdir(), "aie-outposts-"));
+    const saved = join(dir, "save.zip");
+    await world.server.keep(saved);
+    await world.server.stop();
+    const server2 = await startServer({ save: saved, port: 34620 });
+    try {
+      const lua2 = async (code: string) => (await server2.rcon.command("/sc " + code)).trim();
+      await lua2("rcon.print(1)");
+      const after = await lua2(`__ai-engineer__ local q = {} for _, x in ipairs(storage.outpost_turn.q) do q[#q + 1] = x[1] end rcon.print(#q .. " " .. table.concat(q, ","))`);
+      console.log(`  queue after the load: ${after}`);
+      assert.equal(after, "2 0:g2,0:g1", "the queue survived the save and load");
+      await lua2("__ai-engineer__ storage.engineers[0].auto.pause_until = nil game.speed = 20 rcon.print(1)");
+      await server2.until("both searches planned after the load", 240, async () =>
+        (await lua2(`__ai-engineer__ local n = 0 for _, g in ipairs(storage.goals[0].list) do if g.outpost and g.outpost.places then n = n + 1 end end rcon.print(n)`)) === "2" ? true : null, 500);
+    } finally {
+      await server2.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return `two searches queued (${queued}), the same queue after save and load, both planned afterwards`;
+  } },
+  // A COMPLETE burner outpost whose fuel chest someone replaced: nothing is put into the stranger's chest, at scheduling
+  // or at execution.
+  { name: "foreignchest", planet: "nauvis", run: async (world) => {
+    const { lua } = world;
+    console.log("  " + await fixture(lua, "a 30x24 block", BLOCK));
+    await give(lua, kits2);
+    const [x, y] = await homeAt(lua, 44, -28);
+    const r = await tool(world, { resource: "iron-ore", per_second: 0.5, x, y });
+    assert.ok(r.ok, `${r.error}`);
+    const id = r.result.id as string;
+    const g = await until(world, id);
+    assert.equal(g.status, "COMPLETE", `${g.status} ${g.reason}`);
+    // The fuel chest swapped for a same-name one of the player force that the engineer didn't build; the old one's unit
+    // is kept for a step scheduled before the swap.
+    const swapped = JSON.parse(await lua(GOAL(id) + `local at = O.fuel_chests[1] local old = s.find_entities_filtered{name = O.kit.chest, position = at, radius = 0.6}[1] local unit = old.unit_number ` +
+      `old.destroy() local c = s.create_entity{name = O.kit.chest, position = at, force = "player"} rcon.print(helpers.table_to_json({unit = unit, x = at.x, y = at.y, ok = c ~= nil}))`)) as any;
+    assert.ok(swapped.ok, "the stranger's chest was put in");
+    const started = await lua(GOAL(id) + `local J for k, v in pairs(package.loaded) do if k:find("scripts.jobs") then J = v end end ` +
+      `local e = rec.entity e.insert{name = "coal", count = 20} J.start(rec, "steps", {steps = {{action = "insert", item = "coal", count = 10, x = ${swapped.x}, y = ${swapped.y}, expect_unit = ${swapped.unit}}}}) rcon.print("started")`);
+    assert.equal(started, "started");
+    await world.lua("game.speed=20");
+    await Bun.sleep(8000);
+    await world.lua("game.speed=1");
+    const chest = await lua(GOAL(id) + `local c = s.find_entities_filtered{name = O.kit.chest, position = O.fuel_chests[1], radius = 0.6}[1] rcon.print(c.get_item_count("coal"))`);
+    assert.equal(Number(chest), 0, "nothing was put into the stranger's chest, by the goal or by the step bound to the old unit");
+    const after = await status(world, id);
+    console.log(`  problem: ${after.problem}`);
+    assert.match(after.problem ?? "", /PART_REPLACED/, "the replacement is reported");
+    assert.equal(after.status, "COMPLETE", "a COMPLETE goal only reports it");
+    return `a replaced fuel chest got no coal (${after.problem?.slice(0, 80)})`;
+  } },
+  // A drill built beside the site while the engineer gathers: it would drop into the output chest, which no site selection saw.
+  { name: "conflict", planet: "nauvis", run: async (world) => {
+    const { lua } = world;
+    console.log("  " + await fixture(lua, "a 30x24 block", BLOCK));
+    await give(lua, kits2);
+    const [x, y] = await homeAt(lua, 44, -28);
+    const r = await tool(world, { resource: "iron-ore", drills: 2, x, y });
+    assert.ok(r.ok, `${r.error}`);
+    const id = r.result.id as string;
+    await world.lua("game.speed=1");
+    await world.server.until("planned", 120, async () => ((await placesOf(world, id)).parts.length > 0 ? true : null), 100);
+    await world.game.tool("goal", { action: "pause", id });
+    const made = await lua(GOAL(id) + `local c = O.chest local ok for dx = -4, 4 do for dy = -4, 4 do for _, d in ipairs({0, 4, 8, 12}) do if not ok then ` +
+      `local pos = {x = math.floor(c.x + dx), y = math.floor(c.y + dy)} if s.can_place_entity{name = "burner-mining-drill", position = pos, direction = d, force = "player"} then ` +
+      `local drill = s.create_entity{name = "burner-mining-drill", position = pos, direction = d, force = "player"} local dp = drill.drop_position ` +
+      `if math.floor(dp.x) == math.floor(c.x) and math.floor(dp.y) == math.floor(c.y) then ok = pos else drill.destroy() end end end end end end rcon.print(ok and serpent.line(ok) or "none")`);
+    console.log(`  foreign drill: ${made}`);
+    assert.notEqual(made, "none", "a foreign drill dropping into the output chest was put up");
+    await world.game.tool("goal", { action: "resume", id });
+    const g = await until(world, id);
+    console.log(`  goal: ${g.status} ${g.reason}`);
+    assert.ok(g.status === "BLOCKED" && /^LAYOUT_CONFLICT: .*would drop into its chest/.test(g.reason), `LAYOUT_CONFLICT, got ${g.status} ${g.reason}`);
+    return `a foreign drill into the output chest stopped the build: ${g.reason.slice(0, 120)}`;
+  } },
+  // Reservations in both directions: another owner's power plant room, planned areas and outpost boxes are kept out of by
+  // this engineer's layouts (cells.keep_out, goals.areas_on, which the ore-line planners read too).
+  { name: "reserve", planet: "nauvis", run: async (world) => {
+    const out = await world.lua(MOD(`if k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.cells") then M.C = v elseif k:find("scripts.goals") then M.G = v end`) +
+      `local rec = storage.engineers[0] storage.goals = storage.goals or {} local function box(x) return {left_top = {x = x, y = 500}, right_bottom = {x = x + 3, y = 503}} end ` +
+      `storage.engineers[7] = {entity = rec.entity, owner = 7, auto = {ore_plan = {box = box(900), places = {}, done = true}, plant = {room = {left_top = {x = 910, y = 500}, right_bottom = {x = 913, y = 503}}}}} ` +
+      `storage.goals[7] = {next = 2, list = {{id = "g1", status = "ACTIVE", surface = rec.entity.surface.name, outpost = {boxes = {box(920)}}}, ` +
+      `{id = "g2", status = "ACTIVE", surface = "elsewhere", outpost = {boxes = {box(930)}}}}} ` +
+      `local keep = M.C.keep_out(rec, M.A.H.state(rec), M.A.H) local have = {} for _, b in ipairs(keep) do have[math.floor(b.left_top.x)] = true end ` +
+      `local on = M.G.areas_on(rec.entity.surface.name) local on_x = {} for _, b in ipairs(on) do on_x[math.floor(b.left_top.x)] = true end ` +
+      `local mine = M.G.areas(0, nil, rec.entity.surface.name) storage.engineers[7] = nil storage.goals[7] = nil ` +
+      `rcon.print(helpers.table_to_json({ore = have[900] or false, plant = have[910] or false, outpost = have[920] or false, other_surface = have[930] or false, on = on_x[920] or false, on_other = on_x[930] or false}))`);
+    console.log(`  ${out}`);
+    assert.ok(out.startsWith("{"), `the check ran: ${out}`);
+    const r = JSON.parse(out);
+    assert.deepEqual(r, { ore: true, plant: true, outpost: true, other_surface: false, on: true, on_other: false }, "another owner's reservations on this surface are kept out of, other surfaces' aren't");
+    return "another owner's planned ore plan, plant room and outpost boxes are kept out of; another surface's aren't; goals.areas_on is what the ore-line planners read";
+  } },
+  // The owner takes a part of a running outpost away: PAUSED_BY_OWNER naming it, nothing rebuilt, until a goal resume.
+  { name: "owner", planet: "nauvis", run: async (world) => {
+    const { lua } = world;
+    console.log("  " + await fixture(lua, "a 30x24 block", BLOCK));
+    await give(lua, kits2);
+    const [x, y] = await homeAt(lua, 44, -28);
+    const r = await tool(world, { resource: "iron-ore", per_second: 0.5, x, y });
+    assert.ok(r.ok, `${r.error}`);
+    const id = r.result.id as string;
+    const g = await until(world, id);
+    assert.equal(g.status, "COMPLETE", `${g.status} ${g.reason}`);
+    // A drill mined "by a player" (control.lua's mined handler calls outpost.part_mined; the game can't raise that event from a script), then taken out of the world as the mining does.
+    const mined = await lua(GOAL(id) + `local d = s.find_entities_filtered{name = O.drill.entity, position = O.drills[1], radius = 0.6}[1] local at = serpent.line({d.position.x, d.position.y}) ` +
+      `local M = {} for k, v in pairs(package.loaded) do if k:find("scripts.outpost") then M.O = v end end M.O.part_mined(d) d.destroy() rcon.print(at)`);
+    console.log(`  mined drill at ${mined}`);
+    const paused = await status(world, id);
+    assert.equal(paused.status, "PAUSED_BY_OWNER", `${paused.status} ${paused.reason}`);
+    assert.match(paused.reason ?? "", /the burner-mining-drill at \(.*\) was mined by a player/, "the part is named");
+    await world.lua("game.speed=20");
+    await Bun.sleep(8000);
+    await world.lua("game.speed=1");
+    const n = Number(await lua(GOAL(id) + `rcon.print(s.count_entities_filtered{name = O.drill.entity, force = "player"})`));
+    assert.equal(n, 1, `nothing rebuilt while paused by the owner (${n} drills)`);
+    assert.equal((await status(world, id)).status, "PAUSED_BY_OWNER", "still paused");
+    await world.game.tool("goal", { action: "resume", id });
+    await waitFor(world, "the drill put back after the explicit resume", 240, async () =>
+      Number(await lua(GOAL(id) + `rcon.print(s.count_entities_filtered{name = O.drill.entity, force = "player"})`)) === 2 ? true : null);
+    const back = await status(world, id);
+    return `an owner-mined drill paused the goal (${paused.reason?.slice(0, 80)}), nothing rebuilt, rebuilt after the explicit resume (${back.status})`;
   } },
   { name: "scrap", planet: "fulgora", run: async (world) => {
     const { lua } = world;
