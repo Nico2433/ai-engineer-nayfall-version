@@ -369,7 +369,7 @@ end
 -- asking taking turns (a queue in storage kept by who asked last; a goal that stops asking drops out after 300
 -- ticks). `clock` (tests) stands in for game.tick. In storage: a peer joining, or a save loaded, must see the same
 -- queue and the same last-served tick.
-function M.turn(id, clock)
+function M.turn(id, clock, ready)
   storage.outpost_turn = storage.outpost_turn or {tick = -1, q = {}}
   local turn = storage.outpost_turn
   local now = clock or game.tick
@@ -381,7 +381,8 @@ function M.turn(id, clock)
   for _, x in ipairs(q) do if x[1] == id then mine = x end end
   if not mine then mine = {id, now}; q[#q + 1] = mine end
   mine[2] = now
-  if turn.tick == now or q[1] ~= mine then return false end
+  -- (`ready` false: it asks and keeps its place but isn't served, say for want of the tick's budget.)
+  if ready == false or turn.tick == now or q[1] ~= mine then return false end
   turn.tick = now
   table.remove(q, 1)
   return true

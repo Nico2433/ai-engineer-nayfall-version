@@ -485,7 +485,7 @@ M.pump_spots = pump_spots
 -- 3 ms); the costs are counted per operation, never by what the derived tables happened to hold, so every peer's
 -- cursors move the same.
 local WORK = 16 -- work units one step may spend (what M.step uses)
-local COST = {box = 3, skip = 0.06, tile = 0.12, spot = 1, cand = 1.5, parts = 6, pump = 20, node = 1.5, jump = 6}
+local COST = {box = 3, skip = 0.06, tile = 0.12, spot = 1, cand = 1.5, parts = 6, pump = 20, node = 1.5, jump = 6, power = 12}
 local BOX = 8 -- side of a shore scan box (tiles)
 local CHEAP_MAX = 400 -- shore spots kept per ring to check for a pump
 M.WORK = WORK
@@ -811,7 +811,10 @@ local function find_parts(S, ctx, data, B)
   local m, w, h = data.m, data.w, data.h
   local function power_to(pp)
     local k = key(pp.x, pp.y)
-    if R.power[k] == nil then R.power[k] = ctx.power and ctx.power(pp) or false end
+    if R.power[k] == nil then
+      R.power[k] = ctx.power and ctx.power(pp) or false
+      if ctx.power then S.extra = (S.extra or 0) + COST.power end -- (a power line is asked once a tile: charged as it is)
+    end
     return R.power[k] or nil
   end
   local free = B.free
@@ -1152,7 +1155,7 @@ local function sites_step(S, ctx, W)
         S.pi, S.ci, S.tried = S.pi + 1, 0, 0
         R.cur = nil
       else
-        W = W - COST.cand
+        W = W - COST.cand * (1 + #o.avoid / 24)
         local data = prep(S, ctx, P, nc)
         R.cur = {ci = S.ci, pi = S.pi, data = data}
         if data then S.tried = S.tried + 1 end
@@ -1165,8 +1168,10 @@ local function sites_step(S, ctx, W)
         if B.reserved[B.tk] or B.tk == P.pk then
           S.ai = S.ai + 1
         else
-          W = W - COST.parts
+          -- (Each placeability test looks through the reserved boxes: the cost grows with how many there are.)
+          W = W - COST.parts * (1 + #o.avoid / 12)
           local parts, unpowered = find_parts(S, ctx, data, B)
+          W, S.extra = W - (S.extra or 0), nil
           if unpowered then S.unpowered = true end
           if parts then
             S.machine_fits = true
@@ -1339,8 +1344,7 @@ end
 function M.step(rec, goal, home, avoid, C)
   local e = rec.entity
   -- (The tick's budget is shared with sweeps and verdicts: with too little left this goal keeps its place and waits.)
-  if util.budget_left(M.clock) < 4 then return nil end
-  if goal.id and not util.turn(rec.owner .. ":" .. goal.id, M.clock) then return nil end
+  if goal.id and not util.turn(rec.owner .. ":" .. goal.id, M.clock, util.budget_left(M.clock) >= 4) then return nil end
   local work = util.take(M.WORK, M.clock)
   if work < 1 then return nil end
   local S = goal.fluid_search

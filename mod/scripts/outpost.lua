@@ -307,6 +307,7 @@ local function to_burner(goal, why)
   O.no_net, O.route_why = true, why
   goal.trace[#goal.trace + 1] = "electric drills can't be powered (" .. why .. "): trying burner drills fed fuel off a lane"
   O.mode, O.pre, O.search, O.fuel, O.kit, O.poles_from, O.anchors = nil, nil, nil, nil, nil, nil, nil
+  O.kit_b, O.kit_tmp, O.kit_ins, O.kit_names, O.kit_i, O.kit_ins_best, O.kit_rate = nil, nil, nil, nil, nil, nil, nil
   return true
 end
 
@@ -321,7 +322,12 @@ local function kit_stage(rec, goal, C)
   local dp = prototypes.entity[drill.entity]
   -- The kit: electric drills take an electric inserter (the best here) and poles; burner ones the world's burner
   -- inserter and no poles.
-  local kitb = goals.cell_kit(force, false, ctx)
+  -- (The world's kit, a call to itself: cold it takes 2 ms.)
+  local kitb = O.kit_b
+  if not kitb then
+    O.kit_b = goals.cell_kit(force, false, ctx)
+    return "more"
+  end
   local kit = O.kit_tmp -- (the kit chosen on an earlier call: the belt and the sizes are the next)
   if not kit then
   if mode == "electric" and not O.kit_ins then
@@ -417,7 +423,7 @@ local function kit_stage(rec, goal, C)
   O.min_ore = math.ceil(drill.speed / (props.mining_time or 1) * LIFE)
   O.poles_from = mode == "electric" and O.pre.from or nil
   O.anchors = mode == "electric" and O.pre.anchors or nil
-  O.pre = nil
+  O.pre, O.kit_b = nil, nil
   return true
 end
 
@@ -1049,7 +1055,7 @@ end
 
 -- Who may plan this tick: one search slice a tick across every goal and owner, the goals asking taking turns (a queue
 -- in storage kept by who asked last; a goal that stops asking drops out after 300 ticks). `M.clock` (tests) stands in for game.tick.
-local function my_turn(id) return util.turn(id, M.clock) end
+local function my_turn(id, ready) return util.turn(id, M.clock, ready) end
 
 -- One share of the search for a goal's site (a call a tick in play): true once the layout is chosen (kept in
 -- goal.outpost: places, drills, chest, boxes), or nil, a code and why when it can't be built. `avoid`: the areas
@@ -1060,8 +1066,7 @@ function M.step(rec, goal, avoid, C)
   -- The tick's budget is shared with fluid-line searches, sweeps and verdicts (util.take): a step takes OUTPOST_UNITS of it, and
   -- with too little left the goal keeps its place in the queue and waits.
   if goal.id then
-    if util.budget_left(M.clock) < OUTPOST_UNITS then return nil end
-    if not my_turn(rec.owner .. ":" .. goal.id) then return nil end
+    if not my_turn(rec.owner .. ":" .. goal.id, util.budget_left(M.clock) >= OUTPOST_UNITS) then return nil end
     if not util.afford(OUTPOST_UNITS, M.clock) then return nil end
   end
   if not O.seed then

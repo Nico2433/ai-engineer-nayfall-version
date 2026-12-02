@@ -58,7 +58,7 @@ async function timePlanner(world: World, id: string) {
   for (let batch = 0; batch < 20 && !result; batch++) {
     const out = await world.lua(MOD(`if k:find("scripts.outpost") then M.O = v elseif k:find("scripts.cells") then M.C = v end`) +
       `local rec = storage.engineers[0] local copy = storage.test_copy local done, code, why, n = false, nil, nil, 0 ` +
-      `while not done and not code and n < 40 and storage.test_calls < 600 do n = n + 1 storage.test_calls = storage.test_calls + 1 local Oc = copy.outpost local st = Oc.search and (Oc.search.stage .. tostring(Oc.search.phase or "")) or (Oc.mode and "mode" or (Oc.pre and "drill/kit" or (Oc.seed and "pick" or "seed"))) ` +
+      `while not done and not code and n < 40 and storage.test_calls < 600 do n = n + 1 storage.test_calls = storage.test_calls + 1 local Oc = copy.outpost local st = Oc.search and (Oc.search.stage .. tostring(Oc.search.phase or "")) or (Oc.mode and "mode" or (Oc.pre and (Oc.pre.mode and "kit" or "drill") or (Oc.seed and "pick" or "seed"))) ` +
         `local p = helpers.create_profiler() done, code, why = M.O.step(rec, copy, {}, M.C) p.stop() rcon.print({"", "call ", storage.test_calls, " ", st, ": ", p}) end ` +
       `if done or code or storage.test_calls >= 600 then rcon.print("END done " .. tostring(done) .. " code " .. tostring(code) .. " calls " .. storage.test_calls .. " " .. tostring(why)) end`);
     for (const m of out.matchAll(/call (\d+) (\S+): .*?Duration: ([\d.]+)ms/g)) {
