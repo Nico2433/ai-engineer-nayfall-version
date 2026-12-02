@@ -1499,15 +1499,19 @@ async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
   // Plant-sourced items (gold-ore: gold-bacteria spoil from gold-stromatolite-plant): the real path, never drills.
   const goldGoal = await tool("goal", { item: "gold-ore" });
   const goldText = text(goldGoal);
-  assert.ok(/gold-stromatolite-plant/.test(goldText) && /gold-stromatolite-seed/.test(goldText) && /agricultural-tower/.test(goldText) && !/builds drills/.test(goldText),
+  assert.ok(/gold-stromatolite/.test(goldText) && /gold-stromatolite-seed/.test(goldText) && /agricultural-tower/.test(goldText) && !/builds drills/.test(goldText),
     `goal for a plant-sourced ore names the plant, seed and tower, no drills (${goldText})`);
   const goldFind = await tool("find", { name: "gold-ore" });
-  assert.ok(/gold-stromatolite-plant/.test(text(goldFind)) && /plant \(harvest by mine/.test(text(goldFind)) && /Never drills/.test(text(goldFind)),
+  assert.ok(/gold-stromatolite/.test(text(goldFind)) && /tree \(harvest by mine/.test(text(goldFind)) && /Never drills/.test(text(goldFind)),
     `find says its results are plants and the path (${text(goldFind)})`);
+  const goldRecipes = await tool("recipes", { item: "gold-ore" });
+  assert.ok(/gold-stromatolite-seed/.test(text(goldRecipes)) && /Never drills/.test(text(goldRecipes)), `recipes gives the same path (${text(goldRecipes)})`);
+  assert.ok(/gold-stromatolite-seed/.test(text(goldFind)) && /plant_path/.test(JSON.stringify(goldGoal.result ?? {})) || !goldGoal.ok,
+    `goal carries the path (${goldText})`);
   const onPlant = JSON.parse(await world.lua(ai + `local c = {x = ${spots[2].x} + 6, y = ${spots[2].y} + 6} ` +
-    `s.create_entity{name = "gold-stromatolite-plant", position = c} e.insert{name = "burner-mining-drill", count = 1} rcon.print(helpers.table_to_json(c))`));
+    `s.create_entity{name = "gold-stromatolite", position = c} e.insert{name = "burner-mining-drill", count = 1} rcon.print(helpers.table_to_json(c))`));
   const drill = await tool("place", { item: "burner-mining-drill", x: onPlant.x, y: onPlant.y });
-  assert.ok(!drill.ok && /That's a gold-stromatolite-plant, not an ore patch/.test(drill.error) && /mine/.test(drill.error),
+  assert.ok(!drill.ok && /That's a gold-stromatolite, not an ore patch/.test(drill.error) && /mine/.test(drill.error),
     `a drill on a plant says it's a plant (${text(drill)})`);
   return `plants: gold-ore's path named, find flags plants, a drill on a plant refused; tower soil: place counts 2 gold-soil cells for ${SEED}, bare ground refused naming natural-gold-soil; ` +
     `farm goal ${goal.result.id} on the tower at (${built.tower.x},${built.tower.y}) reuses its inserter and chest; another force's refused`;

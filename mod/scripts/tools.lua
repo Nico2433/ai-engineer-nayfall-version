@@ -337,6 +337,8 @@ local function off_world(rec, item, chk)
   return imports.away_text(e.force, e.surface, (rec.auto and rec.auto.home) or e.position, item, chk)
 end
 
+local plant_note -- (below, with unlocked_by)
+
 tools.find = function(rec, args)
   local e = rec.entity
   -- Water, or another fluid that some tile holds (lava): only tiles holding that fluid. Anything else
@@ -376,7 +378,8 @@ tools.find = function(rec, args)
         threat = entity.force.name == "enemy" and util.threat(d) or nil,
         harvestable = entity.type == "plant" or nil,
         -- (A plant isn't an ore patch: harvested by mine, or farmed; never drilled.)
-        kind = entity.type == "plant" and "plant (harvest by mine, or farm it; not an ore: no drills)" or nil}
+        kind = (entity.type == "plant" or (entity.type == "tree" and sources.plant_path(args.name)))
+          and (entity.type .. " (harvest by mine, or farm it; not an ore: no drills)") or nil}
     end
   end
   if #found == 0 then
@@ -391,8 +394,7 @@ tools.find = function(rec, args)
     util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
-  local path = sources.plant_path(args.name)
-  return {found = found, note = path and sources.plant_text(args.name, path) or nil}
+  return {found = found, note = plant_note(rec, args.name)}
 end
 
 -- The category of a recipe's machine (plan.recipe_machine's pick among its categories), for messages.
@@ -483,6 +485,9 @@ tools.recipes = function(rec, args)
   end)
   local out = {}
   for i = 1, math.min(#ranked, 5) do out[i] = ranked[i].o end
+  -- Plant-sourced (gold-ore): the real path, whatever recipes there are.
+  local plant = type(args.item) == "string" and plant_note(rec, args.item)
+  if #out == 0 and plant then return {recipes = {}, note = plant} end
   if #out == 0 and elsewhere > 0 then
     util.fail("No recipe for " .. tostring(args.item) .. " works on " .. imports.planet_name(e.surface) ..
       " (its " .. elsewhere .. " need another planet's conditions)")
@@ -501,7 +506,7 @@ tools.recipes = function(rec, args)
     end
     util.fail("No recipe makes " .. tostring(args.item) .. "." .. util.did_you_mean(args.item))
   end
-  return {recipes = out, more = #ranked > 5 and (#ranked - 5) or nil}
+  return {recipes = out, more = #ranked > 5 and (#ranked - 5) or nil, note = plant}
 end
 
 -- What players call kinds of items, for search ("weapon" -> guns, ammo, grenades, armor).
@@ -630,6 +635,21 @@ local function unlocked_by(force, recipe)
     end
   end
   return found
+end
+
+-- The real path for an item that only comes from a plant here (sources.plant_path), with the research that
+-- unlocks the agricultural tower when it isn't unlocked yet; nil for anything else.
+plant_note = function(rec, item)
+  local path = type(item) == "string" and sources.plant_path(item)
+  if not path then return nil end
+  local text = sources.plant_text(item, path)
+  local tower = path.tower and prototypes.item[path.tower]
+  local recipe = tower and rec.entity.force.recipes[path.tower]
+  if recipe and not recipe.enabled then
+    local tech = unlocked_by(rec.entity.force, path.tower)
+    if tech then text = text .. " (research " .. tech .. " first: it unlocks the " .. path.tower .. ")" end
+  end
+  return text
 end
 
 -- How to get a missing ingredient, so the AI doesn't guess (small models think furnaces need bricks), from
@@ -929,6 +949,7 @@ tools.goal = function(rec, args)
     for _, t in ipairs(goal.tasks or {}) do if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then research = research + 1 end end
     d.research_needed = research > 0 and research or nil
     d.already_planned = existing or nil
+    d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
     d.note = goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
       or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."
     if goal.farm and goal.farm.at and goal.status ~= "BLOCKED" then

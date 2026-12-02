@@ -542,20 +542,17 @@ local function check_drill_spot(e, proto, center, direction)
   table.sort(names)
   local size = math.floor(proto.mining_drill_radius * 2 + 0.5)
   if #names == 0 then
-    -- A plant under it (or in its footprint) is no ore patch: say what it is and what to do instead.
+    -- A plant or tree under it (or in its footprint) is no ore patch: say what it is and what to do instead.
     local r = proto.mining_drill_radius
-    for _, plant in ipairs(e.surface.find_entities_filtered{type = "plant", area = {{center.x - r, center.y - r}, {center.x + r, center.y + r}}}) do
-      local path
-      for _, product in ipairs(plant.prototype.mineable_properties.products or {}) do
-        path = path or (product.type == "item" and sources.plant_path(product.name) and {item = product.name})
-      end
+    local living = e.surface.find_entities_filtered{type = {"plant", "tree"}, position = center, radius = r + 1, limit = 1}[1]
+    if living then
       local seed
-      for name, it in pairs(prototypes.item) do
-        if it.plant_result and it.plant_result.name == plant.name and (not seed or name < seed) then seed = name end
+      for _, product in ipairs(living.prototype.mineable_properties.products or {}) do
+        local it = product.type == "item" and prototypes.item[product.name]
+        if it and it.plant_result and (not seed or product.name < seed) then seed = product.name end
       end
-      util.fail("That's a " .. plant.name .. ", not an ore patch: a mining drill can't use it. Harvest it with mine (name " ..
-        plant.name .. "), or farm it" .. (seed and (": plant " .. seed .. " with an agricultural tower (goal " .. seed .. ")") or "") ..
-        (path and (" to get " .. path.item) or ""))
+      util.fail("That's a " .. living.name .. ", not an ore patch: a mining drill can't use it. Harvest it with mine (name " ..
+        living.name .. ")" .. (seed and (", or farm it: plant " .. seed .. " with an agricultural tower (goal " .. seed .. ")") or ""))
     end
     -- Say where the nearest ore this drill can mine is, so the next try lands on it.
     local nearest, nearest_d
@@ -807,21 +804,22 @@ end
 
 -- Whether a drill feeds `machine` something that ends up as `item` there: a chest filled with that ore
 -- (or coal, stone), or a furnace smelting it. Counts before the first ore has arrived.
+-- Whether drill `d`, which feeds `machine`, gives it something that ends up as `item` there.
+local function drill_gives(machine, d, item)
+  local ore = d.mining_target
+  if not (ore and ore.valid) then
+    ore = machine.surface.find_entities_filtered{type = "resource", position = d.position, radius = 1}[1]
+  end
+  local drop = ore and ore.prototype.mineable_properties.products
+  local product = drop and drop[1] and drop[1].name
+  return product == item or (product and machine.type == "furnace" and smelts_into(machine.force, product) == item)
+end
+
 local function fed_by_drill(machine, item)
   if machine.type ~= "furnace" and machine.type ~= "container" then return false end
   for _, d in ipairs(machine.surface.find_entities_filtered{type = "mining-drill", force = machine.force,
       position = machine.position, radius = 5}) do
-    if util.drill_target(d) == machine then
-      local ore = d.mining_target
-      if not (ore and ore.valid) then
-        ore = machine.surface.find_entities_filtered{type = "resource", position = d.position, radius = 1}[1]
-      end
-      local drop = ore and ore.prototype.mineable_properties.products
-      local product = drop and drop[1] and drop[1].name
-      if product == item or (product and machine.type == "furnace" and smelts_into(machine.force, product) == item) then
-        return true
-      end
-    end
+    if util.drill_target(d) == machine and drill_gives(machine, d, item) then return true end
   end
   return false
 end
@@ -1709,11 +1707,27 @@ local BIG_ORDER, BIG_DRILLS = 50, 3
 
 -- Furnaces and chests within SUPPLY_RADIUS that a drill feeds `item` to (one per drill pair).
 local function drill_fed(e, item)
-  local n = 0
-  for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = SUPPLY_RADIUS, force = e.force,
-      type = {"furnace", "container"}}) do
-    if fed_by_drill(m, item) then n = n + 1 end
+  -- (Asked several times in one decision; each asks every furnace and chest nearby whether a drill feeds it.
+  -- The answer is kept 60 ticks where the engineer stands, so a big base costs one scan a second.)
+  storage.drill_fed = storage.drill_fed or {} -- (per engineer unit number: {tick, x, y, items})
+  local memo = storage.drill_fed[e.unit_number]
+  local pos = e.position
+  if not memo or game.tick - memo.tick >= 60 or memo.x ~= pos.x or memo.y ~= pos.y then
+    memo = {tick = game.tick, x = pos.x, y = pos.y, items = {}}
+    storage.drill_fed[e.unit_number] = memo
   end
+  if memo.items[item] then return memo.items[item] end
+  -- (From the drills: one search, each asked where it drops; a furnace or chest fed by several counts once.)
+  local n, seen = 0, {}
+  for _, d in ipairs(e.surface.find_entities_filtered{position = e.position, radius = SUPPLY_RADIUS, force = e.force, type = "mining-drill"}) do
+    local m = util.drill_target(d)
+    if m and m.valid and (m.type == "furnace" or m.type == "container") and not seen[m.unit_number]
+      and util.distance(m.position, e.position) <= SUPPLY_RADIUS and drill_gives(m, d, item) then
+      seen[m.unit_number] = true
+      n = n + 1
+    end
+  end
+  memo.items[item] = n
   return n
 end
 

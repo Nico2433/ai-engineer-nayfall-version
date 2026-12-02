@@ -90,58 +90,68 @@ function M.smelted_by(item)
   return smelted_by[item] or NONE
 end
 
--- When `item` only comes from a plant on this planet's prototypes (mined off a plant directly, or spoiled from
--- an item mined off one, up to three steps): {plant, via = items between (first is what the plant gives),
--- seed = item planting it (first by name), tower = agricultural tower item (first by name)}; else nil. Prototypes
--- only, sorted. Never when anything non-plant gives the item by hand or a resource entity mines it.
+-- When `item` comes from living things that aren't ore patches on this planet's prototypes, and can be farmed
+-- (Lignumis's gold ore: a tree, gold-stromatolite, that also gives gold-bacteria and its own seed, and a plant
+-- of the same kind; or an item that spoils from one's product): {harvest = entity names the engineer mines by
+-- hand (trees, plants), via = items between when it spoils from something, seed = the seed item among what
+-- they give (first by name), plant = what the seed grows, tower = first agricultural tower item}; else nil.
+-- Prototypes only, sorted. Wood from ordinary trees (no seed among their products) is not one; nor is
+-- anything with a hand-minable ore or rock source.
 function M.plant_path(item)
-  local function plant_of(name)
-    local plants = {}
+  local function living(name, any)
+    local out, other = {}, false
     for _, s in ipairs(M.of(name)) do
-      local proto = prototypes.entity[s.name]
-      if not (proto and proto.type == "plant") then return nil end
-      plants[#plants + 1] = s.name
+      if s.hand then
+        local proto = prototypes.entity[s.name]
+        if proto and (proto.type == "plant" or proto.type == "tree") then out[#out + 1] = s.name else other = true end
+      end
     end
-    table.sort(plants)
-    return plants[1]
+    if other and not any then return nil end
+    table.sort(out)
+    return #out > 0 and out or nil
+  end
+  local function seed_of(names)
+    local seeds = {}
+    for _, n in ipairs(names) do
+      for _, product in ipairs(prototypes.entity[n].mineable_properties.products or {}) do
+        local it = product.type == "item" and prototypes.item[product.name]
+        if it and it.plant_result then seeds[#seeds + 1] = {seed = product.name, plant = it.plant_result.name} end
+      end
+    end
+    table.sort(seeds, function(a, b) return a.seed < b.seed end)
+    return seeds[1]
   end
   local function walk(name, depth, via)
-    local plant = plant_of(name)
-    if plant then return plant, via end
-    if depth >= 3 or #M.of(name) > 0 then return nil end
+    local names = living(name, depth > 0)
+    if names then return names, via end
+    if depth >= 3 or #M.hand(name) > 0 then return nil end
     for _, from in ipairs(M.spoils_into(name)) do
-      local p, v = walk(from, depth + 1, {from, table.unpack(via)})
-      if p then return p, v end
+      local n, v = walk(from, depth + 1, {from, table.unpack(via)})
+      if n then return n, v end
     end
   end
-  local plant, via = walk(item, 0, {})
-  if not plant then return nil end
-  local seed, tower
-  local seeds = {}
-  for name, it in pairs(prototypes.item) do
-    if it.plant_result and it.plant_result.name == plant then seeds[#seeds + 1] = name end
-  end
-  table.sort(seeds)
-  seed = seeds[1]
+  local names, via = walk(item, 0, {})
+  if not names then return nil end
+  local found = seed_of(names)
+  if not found then return nil end
   local towers = {}
-  for name, proto in pairs(prototypes.entity) do
+  for _, proto in pairs(prototypes.entity) do
     if proto.type == "agricultural-tower" and proto.items_to_place_this and proto.items_to_place_this[1] then
       towers[#towers + 1] = proto.items_to_place_this[1].name
     end
   end
   table.sort(towers)
-  tower = towers[1]
-  return {plant = plant, via = via, seed = seed, tower = tower}
+  return {harvest = names, via = via, seed = found.seed, plant = found.plant, tower = towers[1]}
 end
 
--- The sentence for a plant-sourced item: where it really comes from and what to do instead of drills.
+-- The sentence for such an item: where it really comes from and what to do instead of drills.
 function M.plant_text(item, path)
-  local chain = #path.via > 0 and (item .. " comes from " .. table.concat(path.via, " <- ") .. ", harvested from " .. path.plant)
-    or (item .. " is harvested from " .. path.plant)
-  return chain .. ": " .. (path.seed and ("plant " .. path.seed) or "grow it") ..
-    (path.tower and (" with a " .. path.tower) or "") ..
-    ". Never drills: they only mine ore patches. Use `goal` for " .. (path.seed or "the harvested item") ..
-    " (a farm) or `mine` the plants by hand"
+  local from = table.concat(path.harvest, ", ")
+  local chain = #path.via > 0 and (item .. " comes from " .. table.concat(path.via, " <- ") .. ", got from " .. from)
+    or (item .. " is got from " .. from)
+  return chain .. " (living things, not an ore patch: mine them by hand; a mining drill can't). To farm it: plant " ..
+    path.seed .. " (grows " .. path.plant .. ") with a " .. (path.tower or "agricultural tower") ..
+    ": `goal` for " .. path.seed .. ". Never drills"
 end
 
 -- Whether any entity in `names` is within REACH of `center` on `surface`. A wide search, so the answer is
