@@ -215,6 +215,23 @@ export function textToolCall(content: Message["content"], catalog: Catalog): Mes
 
 /** Identical calls to a tool that isn't a job, per turn, before the rest are refused. */
 const MAX_SAME_CALLS = 2;
+/** The same tool failing the same way this many times in a turn, whatever its arguments, ends that line. */
+export const MAX_SAME_FAILURES = 3;
+
+/** An error text with numbers, coordinates and quoted names dropped: "No ore under {x = 12, y = 2}" however it's aimed. */
+export function errorClass(text: string): string {
+  return text.replace(/\{[^}]*\}/g, "{}").replace(/-?\d+(\.\d+)?/g, "#").replace(/\s+/g, " ").slice(0, 120);
+}
+
+/** Counts a failure of `name`; the guidance to add to its result once it has failed MAX_SAME_FAILURES times the same way. */
+export function failureGuard(counts: Map<string, number>, name: string, error: string): string | null {
+  const key = `${name} ${errorClass(error)}`;
+  const n = (counts.get(key) ?? 0) + 1;
+  counts.set(key, n);
+  return n >= MAX_SAME_FAILURES
+    ? ` [${name} has failed this same way ${n} times this turn, whatever you aimed it at. Stop doing this: try something different (another tool, another approach), or tell your owner what is blocking you.]`
+    : null;
+}
 
 /** Nudges a local model gets per turn at most. */
 const MAX_NUDGES = 3;
@@ -975,6 +992,7 @@ export class Agent {
     let nudges = 0;
     // This turn's failed calls (tool and input) with their errors, and how often one was repeated anyway.
     const failed = new Map<string, string>();
+    const failureCounts = new Map<string, number>();
     // Calls that worked, by tool and input: a small model asked observe the same thing a dozen times in one turn
     // until its context ran out. A job can't repeat this way (one per response, and starting one ends the turn).
     const succeeded = new Map<string, number>();
@@ -1110,7 +1128,11 @@ export class Agent {
         }
         // A stop changes what can work (a refusal for being busy): earlier failures are asked again.
         if (block.name === "stop" && !result.is_error) failed.clear();
-        if (result.is_error && typeof result.content === "string") failed.set(key, result.content);
+        if (result.is_error && typeof result.content === "string") {
+          failed.set(key, result.content);
+          const more = failureGuard(failureCounts, block.name, result.content);
+          if (more) result = { ...result, content: result.content + more };
+        }
         else if (!result.is_error) succeeded.set(key, (succeeded.get(key) ?? 0) + 1);
         if (this.catalog.jobNames.has(block.name) && !result.is_error) jobStarted = true;
         const gives = block.name === "give" || (block.name === "steps" && JSON.stringify(block.input).includes('"action":"give"'));
@@ -1176,6 +1198,7 @@ export class Agent {
     const withSummary = summary ? `${summary}\n\n${input}` : input;
     const session = this.cliSessions[cli.kind];
     const failed = new Map<string, string>();
+    const failureCounts = new Map<string, number>();
     const succeeded = new Map<string, number>();
     let jobStarted = false;
     let afterJob = 0;
@@ -1199,7 +1222,7 @@ export class Agent {
         const result = await hooks.tool(name, args);
         if (!result.ok) {
           failed.set(key, result.error);
-          return error(result.error);
+          return error(result.error + (failureGuard(failureCounts, name, result.error) ?? ""));
         }
         text = JSON.stringify(result.result ?? {});
       } catch (caught) {

@@ -90,6 +90,60 @@ function M.smelted_by(item)
   return smelted_by[item] or NONE
 end
 
+-- When `item` only comes from a plant on this planet's prototypes (mined off a plant directly, or spoiled from
+-- an item mined off one, up to three steps): {plant, via = items between (first is what the plant gives),
+-- seed = item planting it (first by name), tower = agricultural tower item (first by name)}; else nil. Prototypes
+-- only, sorted. Never when anything non-plant gives the item by hand or a resource entity mines it.
+function M.plant_path(item)
+  local function plant_of(name)
+    local plants = {}
+    for _, s in ipairs(M.of(name)) do
+      local proto = prototypes.entity[s.name]
+      if not (proto and proto.type == "plant") then return nil end
+      plants[#plants + 1] = s.name
+    end
+    table.sort(plants)
+    return plants[1]
+  end
+  local function walk(name, depth, via)
+    local plant = plant_of(name)
+    if plant then return plant, via end
+    if depth >= 3 or #M.of(name) > 0 then return nil end
+    for _, from in ipairs(M.spoils_into(name)) do
+      local p, v = walk(from, depth + 1, {from, table.unpack(via)})
+      if p then return p, v end
+    end
+  end
+  local plant, via = walk(item, 0, {})
+  if not plant then return nil end
+  local seed, tower
+  local seeds = {}
+  for name, it in pairs(prototypes.item) do
+    if it.plant_result and it.plant_result.name == plant then seeds[#seeds + 1] = name end
+  end
+  table.sort(seeds)
+  seed = seeds[1]
+  local towers = {}
+  for name, proto in pairs(prototypes.entity) do
+    if proto.type == "agricultural-tower" and proto.items_to_place_this and proto.items_to_place_this[1] then
+      towers[#towers + 1] = proto.items_to_place_this[1].name
+    end
+  end
+  table.sort(towers)
+  tower = towers[1]
+  return {plant = plant, via = via, seed = seed, tower = tower}
+end
+
+-- The sentence for a plant-sourced item: where it really comes from and what to do instead of drills.
+function M.plant_text(item, path)
+  local chain = #path.via > 0 and (item .. " comes from " .. table.concat(path.via, " <- ") .. ", harvested from " .. path.plant)
+    or (item .. " is harvested from " .. path.plant)
+  return chain .. ": " .. (path.seed and ("plant " .. path.seed) or "grow it") ..
+    (path.tower and (" with a " .. path.tower) or "") ..
+    ". Never drills: they only mine ore patches. Use `goal` for " .. (path.seed or "the harvested item") ..
+    " (a farm) or `mine` the plants by hand"
+end
+
 -- Whether any entity in `names` is within REACH of `center` on `surface`. A wide search, so the answer is
 -- kept in storage (deterministic) per surface, center tile and `key` for PRESENT_TICKS: decisions made
 -- while waiting don't scan 256 tiles again every time, least of all for something that isn't there.

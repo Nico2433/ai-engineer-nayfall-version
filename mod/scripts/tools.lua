@@ -374,7 +374,9 @@ tools.find = function(rec, args)
       -- (jobs.nearest skips growing plants: a plant found is grown, said outright.)
       found[#found + 1] = {name = entity.name, position = util.pos(entity.position), distance = math.floor(d),
         threat = entity.force.name == "enemy" and util.threat(d) or nil,
-        harvestable = entity.type == "plant" or nil}
+        harvestable = entity.type == "plant" or nil,
+        -- (A plant isn't an ore patch: harvested by mine, or farmed; never drilled.)
+        kind = entity.type == "plant" and "plant (harvest by mine, or farm it; not an ore: no drills)" or nil}
     end
   end
   if #found == 0 then
@@ -389,7 +391,8 @@ tools.find = function(rec, args)
     util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
-  return {found = found}
+  local path = sources.plant_path(args.name)
+  return {found = found, note = path and sources.plant_text(args.name, path) or nil}
 end
 
 -- The category of a recipe's machine (plan.recipe_machine's pick among its categories), for messages.

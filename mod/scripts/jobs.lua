@@ -542,6 +542,21 @@ local function check_drill_spot(e, proto, center, direction)
   table.sort(names)
   local size = math.floor(proto.mining_drill_radius * 2 + 0.5)
   if #names == 0 then
+    -- A plant under it (or in its footprint) is no ore patch: say what it is and what to do instead.
+    local r = proto.mining_drill_radius
+    for _, plant in ipairs(e.surface.find_entities_filtered{type = "plant", area = {{center.x - r, center.y - r}, {center.x + r, center.y + r}}}) do
+      local path
+      for _, product in ipairs(plant.prototype.mineable_properties.products or {}) do
+        path = path or (product.type == "item" and sources.plant_path(product.name) and {item = product.name})
+      end
+      local seed
+      for name, it in pairs(prototypes.item) do
+        if it.plant_result and it.plant_result.name == plant.name and (not seed or name < seed) then seed = name end
+      end
+      util.fail("That's a " .. plant.name .. ", not an ore patch: a mining drill can't use it. Harvest it with mine (name " ..
+        plant.name .. "), or farm it" .. (seed and (": plant " .. seed .. " with an agricultural tower (goal " .. seed .. ")") or "") ..
+        (path and (" to get " .. path.item) or ""))
+    end
     -- Say where the nearest ore this drill can mine is, so the next try lands on it.
     local nearest, nearest_d
     for _, ore in ipairs(e.surface.find_entities_filtered{type = "resource", position = center, radius = 32}) do
@@ -1005,7 +1020,20 @@ local function machines_with(rec, item, radius, exclude)
   radius = radius or SUPPLY_RADIUS
   if base_supply.on() then
     local pos = e.position
-    for _, m in ipairs(own_sources(rec)) do
+    own_sources(rec)
+    -- (The answer per item is kept with the own view, for its 30 ticks: `making` and `fed_by_drill` look at
+    -- recipes and drills, which a few hundred own buildings make costly to ask every decision. Each source is
+    -- checked again when it's reached.)
+    local view = rec.own_view
+    view.items = view.items or {}
+    local key = item .. "|" .. tostring(exclude) .. "|" .. radius
+    local kept = view.items[key]
+    if kept then
+      local list = {}
+      for _, m in ipairs(kept) do if m.valid then list[#list + 1] = m end end
+      return list
+    end
+    for _, m in ipairs(view.list) do
       if m.valid and m.unit_number ~= exclude and util.distance(m.position, pos) <= radius
         and (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) then
         found[#found + 1] = m
@@ -1016,7 +1044,9 @@ local function machines_with(rec, item, radius, exclude)
       if da ~= db then return da < db end
       return a.unit_number < b.unit_number
     end)
-    return {table.unpack(found, 1, math.min(#found, 5))}
+    local out = {table.unpack(found, 1, math.min(#found, 5))}
+    view.items[key] = out
+    return out
   end
   for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, force = e.force,
       type = {"furnace", "assembling-machine", "container", "logistic-container"}}) do
@@ -1032,10 +1062,17 @@ end
 
 -- (base_supply on) What the engineer's own buildings hold of `item` ready to take now, within SUPPLY_RADIUS.
 local function own_ready(rec, item, exclude)
-  local n = 0
-  for _, m in ipairs(own_sources(rec)) do
+  local list = own_sources(rec)
+  local view = rec.own_view
+  view.ready = view.ready or {}
+  local key = item .. "|" .. tostring(exclude)
+  local n = view.ready[key]
+  if n then return n end
+  n = 0
+  for _, m in ipairs(list) do
     if m.valid and m.unit_number ~= exclude then n = n + takeable(m, item) end
   end
+  view.ready[key] = n
   return n
 end
 

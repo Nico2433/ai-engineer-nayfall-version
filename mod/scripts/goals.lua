@@ -362,6 +362,9 @@ function M.resolve(g, item, rate, opts)
     blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. " is " .. how ..
       ", so it can't be a goal yet; to automate it: " .. (hint or "nothing here makes it by machine yet") ..
       ". For some now, call give (or insert) with it and its count"}
+  elseif not top.blockers[1] and sources.plant_path(item) then
+    -- (Plant-sourced: farmed or harvested, never drilled.)
+    blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = sources.plant_text(item, sources.plant_path(item))}
   elseif not top.blockers[1] then
     blockers[#blockers + 1] = {code = "NOT_MADE", what = item, text = item .. (top.supplied
       and " comes from drills and furnaces (keep-busy's build order grows those), not assemblers" or

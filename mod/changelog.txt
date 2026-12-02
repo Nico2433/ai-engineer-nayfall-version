@@ -4,7 +4,11 @@ Date: 01. 12. 2026
   Features:
     - New map setting "Take from the force's production" (off by default): engineers take what they need from their force's automated production within 64 tiles (furnace and assembler outputs, chests an inserter fills from a machine or belt, the last tile of a belt), anyone's builds, after their own storage and before crafting or gathering. They leave a few behind (5 in a chest, 1 in a machine or on a belt), never take from chests something takes from, other forces, goals or farms, check everything again on arrival and never wait at shared machines. Each trip says what was taken and what remains; observe and inventory list the nearby surplus.
     - With it on, every order gets things in one order: what the engineer holds, its own buildings, the force's production, then crafting or gathering only the rest (part of what's needed counts too). An order whose drills were just built collects from them or ends, never builds the same drills again; handing an order over to drills is reported as pending. Putting items into a chest never takes them from that chest.
+    - Items that only come from plants (Lignumis's gold ore, from gold bacteria off gold stromatolites): goal, find and a drill placed on a plant now say the real path (plant the seed with an agricultural tower, or harvest with mine) and never suggest drills. find marks plants as plants.
   Changes:
+    - Items are moved with their own state (spoilage, durability, ammo rounds) and what does not fit stays where it was (a ground stack keeps its remainder).
+    - Farm goals count harvest from the tower's own mining event, only for the tower bound to the farm; deposits into its chest never count.
+    - The app ends a line of the same tool failing the same way three times in a turn, whatever its arguments, and tells the model to try something else or ask the owner.
     - Hand-smelting for an order uses only the engineer's own furnaces, never another engineer's goal furnace.
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.6

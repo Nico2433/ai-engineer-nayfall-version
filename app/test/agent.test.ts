@@ -763,3 +763,23 @@ test("the same successful call over and over (observe, observe...) is refused af
     rmSync(dir, { recursive: true });
   }
 });
+
+test("the same tool failing the same way three times ends that line, whatever its arguments", async () => {
+  const aim = (id: string, x: number) => ({ stop_reason: "tool_use" as const, content: [call(id, "place", { item: "burner-mining-drill", x, y: 2 })] });
+  const t = setup([aim("a", 1), aim("b", 2), aim("c", 3), { stop_reason: "end_turn", content: [text("done")] }]);
+  try {
+    t.hooks.tool = async (name, input) => {
+      t.tools.push([name, input]);
+      return { ok: false, error: `No ore under {x = ${(input as any).x}, y = 2} for burner-mining-drill.` };
+    };
+    await t.agent.run("put a drill on the gold", t.hooks, new AbortController().signal);
+    expect(t.tools).toHaveLength(3);
+    const results = [1, 2, 3].map((i) => (t.saved()[i * 2].content[0] as any).content as string);
+    expect(results[0]).not.toContain("Stop doing this");
+    expect(results[1]).not.toContain("Stop doing this");
+    expect(results[2]).toContain("failed this same way 3 times");
+    expect(results[2]).toContain("tell your owner");
+  } finally {
+    t.cleanup();
+  }
+});
