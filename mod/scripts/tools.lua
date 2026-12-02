@@ -10,6 +10,7 @@ local autopilot = require("scripts.autopilot")
 local power = require("scripts.power")
 local plan = require("scripts.plan")
 local goals = require("scripts.goals")
+local outpost = require("scripts.outpost")
 local imports = require("scripts.imports")
 local pollution = require("scripts.pollution")
 local sources = require("scripts.sources")
@@ -976,6 +977,28 @@ tools.goal = function(rec, args)
   end
   if action ~= "status" and rec.job and rec.job.auto and rec.job.auto.goal_id == goal.id then jobs.cancel(rec) end
   return goals.describe(goal, action == "status")
+end
+
+-- A mining outpost (outpost.lua), a goal in the owner's ledger: the engineer plans, builds and measures it between
+-- jobs. NO_PATCH is answered at once; NO_POWER_OR_FUEL, NO_ROOM and RATE_LIMIT come before anything is built.
+tools.mine_patch = function(rec, args)
+  if type(args.resource) ~= "string" then util.fail("Say which resource to mine (resource), e.g. iron-ore") end
+  local given = (args.per_second and 1 or 0) + (args.per_minute and 1 or 0) + (args.drills and 1 or 0) + (args.whole and 1 or 0)
+  if given > 1 then util.fail("Give one of per_second, per_minute, drills or whole") end
+  if (args.x == nil) ~= (args.y == nil) then util.fail("Give both x and y, or neither") end
+  local rate_s
+  if args.per_second then rate_s = tonumber(args.per_second)
+  elseif args.per_minute then rate_s = tonumber(args.per_minute) / 60
+  elseif not (args.drills or args.whole) then rate_s = 1 end
+  if rate_s and not (rate_s > 0) then util.fail("The rate must be more than 0") end
+  local goal, existing = outpost.add(rec, {resource = args.resource, rate_s = rate_s, drills = args.drills and math.floor(args.drills) or nil,
+    whole = args.whole == true or nil, x = args.x and number_arg(args, "x") or nil, y = args.y and number_arg(args, "y") or nil})
+  goals.evaluate(rec, goal)
+  local d = goals.describe(goal)
+  d.already_planned = existing or nil
+  d.note = goal.status == "BLOCKED" and "It can't be done: tell your owner why, in a sentence."
+    or "Started: the engineer plans the field (patch, drills, power or fuel), builds it between your jobs and measures the ore a second delivered; a goal_done event comes with what was built, or goal_blocked with the reason before anything is built. Don't build it yourself."
+  return d
 end
 
 tools.stop = function(rec, args)

@@ -74,6 +74,19 @@ M.list = {
     }),
   },
   {
+    name = "mine_patch",
+    description = "Mine ore from a patch into a new chest with drills the game sizes, powers and fuels by itself, then measure what arrives. resource: the ore (iron-ore, copper-ore, coal, stone...). Ask for less than the patch: per_second (items a second; default 1) or per_minute, or drills (a number of them), or whole (as many as one belt and its outlet take); x, y: the patch at that spot (default the nearest one to home). It builds electric drills when a powered network can be reached, else burner drills fed fuel off a lane, one row or two shifted rows onto a belt into one chest, and leaves the rest of the patch free. You get a goal_done event naming what was built and the ore a second measured over a game minute, or goal_blocked with the reason before anything is built: NO_PATCH, NO_POWER_OR_FUEL, NO_ROOM or RATE_LIMIT (with the most it can do). It is a goal: goal status, pause and cancel work on it. Only where a patch of the resource exists on this planet.",
+    input_schema = object({
+      resource = item_name(),
+      per_second = {type = "number", minimum = 0.01, maximum = 50},
+      per_minute = int(1, 3000),
+      drills = int(1, 16),
+      whole = {type = "boolean"},
+      x = coordinate(),
+      y = coordinate(),
+    }, {"resource"}),
+  },
+  {
     name = "stop",
     description = "Stop the current job (and the crafting queue if crafting is true).",
     input_schema = object({crafting = {type = "boolean"}}),

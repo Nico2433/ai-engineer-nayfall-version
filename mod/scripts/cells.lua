@@ -17,6 +17,7 @@ local belt_line = require("scripts.belt_line")
 local reach = require("scripts.reach")
 local site = require("scripts.site")
 local farm = require("scripts.farm")
+local outpost = require("scripts.outpost")
 local fluid_line = require("scripts.fluid_line")
 local unlock = require("scripts.unlock")
 local M = {}
@@ -1592,6 +1593,8 @@ end
 function M.decide(rec, w, goal, h)
   -- (A farm: farm.lua.)
   if goal.farm then return farm.decide(rec, w, goal, h, M) end
+  -- (A mining outpost: outpost.lua.)
+  if goal.outpost then return outpost.decide(rec, w, goal, h, M) end
   goals.evaluate(rec, goal)
   if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
   local building_why

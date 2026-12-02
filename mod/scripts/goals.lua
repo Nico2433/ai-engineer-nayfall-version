@@ -795,6 +795,19 @@ end
 
 function M.list(owner) return ledger(owner).list end
 
+-- A goal another module made (outposts: goal.outpost): given its id here, its tasks' ids, and put in the ledger.
+function M.add_custom(rec, goal)
+  local book = ledger(rec.owner)
+  goal.id = "g" .. book.next
+  book.next = book.next + 1
+  for _, t in ipairs(goal.tasks) do
+    t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
+    t.parent, t.status = goal.id, "AVAILABLE"
+  end
+  book.list[#book.list + 1] = goal
+  return goal
+end
+
 -- The areas goals take on the map, for anything else looking for room: each goal's block (column or line) and
 -- each farm's planting area (from when its site is chosen: its tower may not stand yet). Cancelled ones aside
 -- unless `cancelled` (their buildings stay: stash keeps out of them too).
@@ -804,6 +817,7 @@ function M.areas(owner, cancelled)
     if cancelled or goal.status ~= "CANCELLED" then
       if goal.block and goal.block.area then out[#out + 1] = goal.block.area end
       if goal.farm and goal.farm.area then out[#out + 1] = goal.farm.area end
+      if goal.outpost and goal.outpost.area then out[#out + 1] = goal.outpost.area end
     end
   end
   return out
@@ -821,6 +835,13 @@ function M.fuel_chest(entity)
       local L = goal.status ~= "CANCELLED" and goal.block and goal.block.belt
       local at = L and L.fuel_chest
       if at and goal.surface == entity.surface.name and math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return true end
+      -- (A mining outpost's burner lanes' chests.)
+      local chests = goal.outpost and goal.outpost.fuel_chests
+      if chests and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
+        for _, c in ipairs(chests) do
+          if math.abs(c.x - p.x) < 0.1 and math.abs(c.y - p.y) < 0.1 then return true end
+        end
+      end
     end
   end
   return false
@@ -1664,6 +1685,10 @@ function M.evaluate(rec, goal)
     if M.evaluate_farm then M.evaluate_farm(rec, goal) end
     return
   end
+  if goal.outpost then
+    if M.evaluate_outpost then M.evaluate_outpost(rec, goal) end
+    return
+  end
   if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
   goal.evaluated = game.tick
   local e = rec.entity
@@ -1887,6 +1912,10 @@ local function task_line(t)
   if t.kind == "RESEARCH" then what = "research " .. t.target
   elseif t.kind == "POWER" then what = "power: an electric network"
   elseif t.kind == "SUPPLY" then what = "supply " .. t.rate .. "/min " .. t.target .. " (" .. tostring(t.text) .. ")"
+  elseif t.kind == "BUILD" and t.executor == "outpost" then
+    what = "build the " .. t.target .. " outpost: drills, a belt and a chest" .. (t.built and t.built > 0 and (", " .. t.built .. " drills built") or "")
+  elseif t.kind == "VERIFY" and t.outpost then
+    what = "measure " .. t.target .. " delivered into the outpost's chest over a game minute" .. (t.measured and (", now " .. t.measured .. "/s") or "")
   elseif t.kind == "BUILD" and t.executor == "farm" then
     what = "place a " .. tostring(t.machine) .. " planting " .. t.item .. ", an inserter and a chest for the harvest" ..
       (t.built and t.built > 0 and ", placed" or "")
@@ -1923,6 +1952,12 @@ function M.describe(goal, full)
   d.why_by_hand = not goal.line and goal.no_line or nil
   -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
   d.problem = goal.fluid and goal.fluid_problem or goal.belt_problem or nil
+  -- An outpost: its rate is items a second (the panel shows it so), how it's fed said by outpost.lua.
+  if goal.outpost then
+    d.per_second = math.floor(goal.rate / 60 * 100 + 0.5) / 100
+    d.fed = M.describe_outpost and M.describe_outpost(goal) or nil
+    d.measured_per_second = goal.outpost.measured and math.floor(goal.outpost.measured * 100 + 0.5) / 100 or nil
+  end
   -- A farm: planted by its tower; its seeds either come back from the plant or run out.
   local F = goal.farm
   if F then
@@ -1960,7 +1995,7 @@ function M.summary(owner)
       local reason = goal.reason and goal.status ~= "COMPLETE" and goal.reason or nil
       if reason and #reason > 150 then reason = reason:sub(1, 150) .. "..." end
       local problem = d.problem and #d.problem > 150 and (d.problem:sub(1, 150) .. "...") or d.problem
-      out[#out + 1] = goal.id .. " " .. goal.item .. " " .. goal.rate .. "/min: " .. goal.status:lower() ..
+      out[#out + 1] = goal.id .. " " .. goal.item .. " " .. (d.per_second and (d.per_second .. "/s") or (goal.rate .. "/min")) .. ": " .. goal.status:lower() ..
         (d.next and (", next " .. d.next) or "") .. (reason and (" (" .. reason .. ")") or "") ..
         (problem and (" [" .. problem .. "]") or "")
     end

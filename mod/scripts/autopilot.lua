@@ -359,7 +359,7 @@ local function survey(rec)
       local from, drop = inserter.pickup_target, inserter.drop_target
       if (from and from.type == "transport-belt") or (drop and drop.type == "transport-belt") then
         belt_fed[inserter.unit_number] = true
-        if from and from.type == "transport-belt" and drop and drop.type == "furnace" and drop.unit_number then belt_fed[drop.unit_number] = true end
+        if from and from.type == "transport-belt" and drop and (drop.type == "furnace" or drop.type == "mining-drill") and drop.unit_number then belt_fed[drop.unit_number] = true end
       end
     end
   end

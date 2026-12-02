@@ -698,7 +698,7 @@ test("the world's notes are in the system prompt, and follow the engineer to ano
 // tools, keep-busy notice, local nudges) tells it to build drills, coal loops, chop trees for wood or lay out
 // steam power; on Nauvis its pack still does.
 test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has it", async () => {
-  const run = async (surface: string, brief: string) => {
+  const run = async (surface: string, brief: string, patches: boolean) => {
     const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
     const api = new FakeAPI([
       { stop_reason: "end_turn", content: [text("I've put the stone into the chest.")] },
@@ -714,6 +714,7 @@ test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has 
     try {
       game.surface = surface;
       game.brief = brief;
+      game.patches = patches;
       game.keepBusy = true;
       await runner.tick();
       for (const words of ["put 10 stone in the chest at 1,1", "give me 5 stone", "bring me 3 stone"]) {
@@ -727,7 +728,7 @@ test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has 
     }
   };
   // Claude with keep-busy on, woken idle (the idle notice).
-  const idle = async (surface: string, brief: string) => {
+  const idle = async (surface: string, brief: string, patches: boolean) => {
     const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
     const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("ok")] }]);
     const game = new FakeGame();
@@ -735,6 +736,7 @@ test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has 
     try {
       game.surface = surface;
       game.brief = brief;
+      game.patches = patches;
       await runner.tick();
       game.keepBusy = true;
       game.autopilot = false;
@@ -750,8 +752,9 @@ test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has 
     }
   };
   const brief = "No resource patches: harvest mature rock plants for materials and grow more from seeds.";
-  const obsidiax = await run("obsidiax", brief);
-  const obsidiaxIdle = await idle("obsidiax", brief);
+  // (No ore patches here: mine_patch isn't offered, so the request has no drills in it.)
+  const obsidiax = await run("obsidiax", brief, false);
+  const obsidiaxIdle = await idle("obsidiax", brief, false);
   for (const nudge of [INSERT_NUDGE, HAND_OVER_NUDGE, GIVE_NUDGE, "Autopilot is on.", "Your personality"]) expect(obsidiax).toContain(JSON.stringify(nudge).slice(1, -1));
   expect(obsidiaxIdle).toContain("idle: autopilot mode is on");
   expect(obsidiaxIdle).toContain("Your personality");
@@ -759,8 +762,10 @@ test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has 
     expect(request).not.toContain("On Nauvis:");
     expect(request).not.toMatch(/build (a |the )?drills?|drill|coal|steam|boiler|offshore|chop|trees? for wood|wood from trees|biter|furnace|\blab\b|\bore\b|-ore\b|iron|keep_clear|power plant/i);
   }
-  const nauvis = await run("nauvis", "Standard start: mine iron-ore, copper-ore, coal and stone from patches.");
+  const nauvis = await run("nauvis", "Standard start: mine iron-ore, copper-ore, coal and stone from patches.", true);
   expect(nauvis).toContain("On Nauvis:");
+  expect(nauvis).toContain("mine_patch");
+  expect(obsidiax).not.toContain("mine_patch");
   expect(nauvis).toContain("Free coal loop");
   expect(nauvis).toContain("offshore_pump, boiler and steam_engine");
 });

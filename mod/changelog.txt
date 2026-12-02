@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.8
+Date: 02. 12. 2026
+  Features:
+    - New tool mine_patch(resource, per_second | per_minute | drills | whole, x, y): the engineer mines the connected ore patch at a spot (default the nearest one to home) into a new chest, sized from the drills' prototypes for the rate asked (items a second), a number of drills, or as many as one belt and its outlet take, and leaves the rest of the patch free (no drill's mining area reaches another resource or another patch). One row of drills on one side of a belt, or two shifted rows sharing the belt when one row can't fit, the belt ending in an inserter (two when one can't carry it) into one chest. It is a goal in the owner's ledger (the tasks panel shows its rate in items a second); the completion names what was built and the ore a second measured into the chest over a game minute.
+    - Power and fuel are acceptance checks: electric drills when a powered network can be reached (poles chosen by the drills they cover and by wire reach, joined to the network with the existing pole lines; fewer poles than drills where they share), else burner drills each fed fuel off a lane by an inserter, the lane's chest kept filled by the engineer; the ore belt carries only ore, so the chest holds only ore.
+    - Blockers come before anything is built: NO_PATCH, NO_POWER_OR_FUEL, NO_ROOM (how many drills fit) and RATE_LIMIT (the most one outpost takes), never silently under the rate or on another patch.
+  Changes:
+    - mine_patch is offered only where the planet has ore patches drills can mine (the world op's static.patches): not on Obsidiax-like starts.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.7
 Date: 01. 12. 2026
   Features:

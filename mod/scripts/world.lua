@@ -267,8 +267,14 @@ local function static_facts(surface)
     end
     freezing = first
   end
+  -- `patches`: an ore patch a drill can mine without a fluid is placed here (what mine_patch needs: the app offers the
+  -- tool only where it is).
+  local patches = false
+  for _, r in ipairs(res) do
+    if not r.needs_fluid and #reach.drills(r.category) > 0 then patches = true end
+  end
   return {resources = res, nature = nature, fluids = fluids, spoils = spoils(items), planted = planted, scripted = not any,
-    cold = cold or nil, freezing = #freezing > 0 and freezing or nil}
+    cold = cold or nil, freezing = #freezing > 0 and freezing or nil, patches = patches}
 end
 
 -- ---------------------------------------------------------------------------------------------------

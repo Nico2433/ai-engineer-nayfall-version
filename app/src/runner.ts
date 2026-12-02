@@ -645,7 +645,7 @@ export class Runner {
   private async fetchWorld(): Promise<boolean> {
     const w = await this.game.world().catch(() => null);
     if (!w) return false;
-    const facts = { planet: w.world.planet ?? w.world.surface, brief: w.brief };
+    const facts = { planet: w.world.planet ?? w.world.surface, brief: w.brief, patches: typeof w.world.static?.patches === "boolean" ? w.world.static.patches : undefined };
     if (worldKey(facts) !== worldKey(this.pendingWorld ?? undefined) && worldKey(facts) !== this.agent.worldKey) {
       const tips = await this.game.tips().catch(() => []);
       const next = { ...facts, tips: fitTips(tips) };

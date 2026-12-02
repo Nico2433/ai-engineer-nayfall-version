@@ -49,6 +49,14 @@ export class Catalog {
     return (cheats ? [...this.tools, ...this.cheats] : this.tools).map(forModel);
   }
 
+  /** This catalog without the tools named (not offered to the model; the full one still validates a call). */
+  hiding(names: ReadonlySet<string>): Catalog {
+    if (names.size === 0) return this;
+    const view = Object.create(this) as Catalog;
+    (view as { tools: ToolDef[] }).tools = this.tools.filter((t) => !names.has(t.name));
+    return view;
+  }
+
   find(name: string): ToolDef | undefined {
     return this.tools.find((t) => t.name === name) ?? this.cheats.find((t) => t.name === name);
   }
