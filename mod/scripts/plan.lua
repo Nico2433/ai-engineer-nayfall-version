@@ -269,14 +269,34 @@ local function miner_for(ctx, category)
   return miner, built
 end
 
-local function resource_for(item)
-  for _, p in pairs(prototypes.entity) do
-    if p.type == "resource" and p.mineable_properties and p.mineable_properties.minable then
-      for _, product in ipairs(p.mineable_properties.products or {}) do
-        if product.name == item then return p end
+-- The resource giving `item`: by name, so every game picks alike; with `prefer` (a function of a resource's name), the
+-- first one it likes (one this planet places) before the others.
+-- (From prototypes only, so the sorted names are kept per item for the load: the lookup runs in decisions.)
+local resources_of
+local function resource_for(item, prefer)
+  if not resources_of then
+    resources_of = {}
+    local names = {}
+    for name, p in pairs(prototypes.entity) do
+      if p.type == "resource" and p.mineable_properties and p.mineable_properties.minable then names[#names + 1] = name end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      for _, product in ipairs(prototypes.entity[name].mineable_properties.products or {}) do
+        local list = resources_of[product.name] or {}
+        if list[#list] ~= name then list[#list + 1] = name end
+        resources_of[product.name] = list
       end
     end
   end
+  local names = resources_of[item]
+  if not names then return nil end
+  if prefer then
+    for _, name in ipairs(names) do
+      if prefer(name) then return prototypes.entity[name] end
+    end
+  end
+  return prototypes.entity[names[1]]
 end
 
 -- Adds what it takes to make `rate` per minute of item to ctx.made (recipes) and ctx.raw.

@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.9
+Date: 02. 12. 2026
+  Changes:
+    - Mining outposts keep clear of every owner's goals on the surface (and of their poles), checked again as the layout is published; a part is the engineer's own only by its unit number, so another player's entity of the same name put in its place is never taken for it (the goal says PART_REPLACED), and parts that go missing are put back before and after completion.
+    - An outpost's chest running out of room is reported once (OUTPUT_FULL, with the chest's coordinates) and the engineer skips fuel trips meanwhile; a completed goal says what it is doing now (operating) apart from having completed.
+    - Outposts refuse a layout that a neighbouring belt, inserter or drill would feed or drain, work at any map coordinate, try other network poles for the power line and fall back to burner drills when none can be laid, and refuse resources with a fluid or several products.
+    - Outpost planning does at most one slice a tick across all goals and owners, in smaller slices.
+    - Goals' reservations are per surface.
+    - Test timing checks use the median and skip the 95th-percentile checks while another Factorio runs.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.8
 Date: 02. 12. 2026
   Features:

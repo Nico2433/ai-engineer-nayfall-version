@@ -811,15 +811,32 @@ end
 -- The areas goals take on the map, for anything else looking for room: each goal's block (column or line) and
 -- each farm's planting area (from when its site is chosen: its tower may not stand yet). Cancelled ones aside
 -- unless `cancelled` (their buildings stay: stash keeps out of them too).
-function M.areas(owner, cancelled)
-  local out = {}
-  for _, goal in ipairs(ledger(owner).list) do
-    if cancelled or goal.status ~= "CANCELLED" then
+-- With `surface` (a name), only that surface's goals'.
+local function add_areas(out, list, cancelled, surface)
+  for _, goal in ipairs(list) do
+    if (cancelled or goal.status ~= "CANCELLED") and (not surface or goal.surface == surface) then
       if goal.block and goal.block.area then out[#out + 1] = goal.block.area end
       if goal.farm and goal.farm.area then out[#out + 1] = goal.farm.area end
-      if goal.outpost and goal.outpost.area then out[#out + 1] = goal.outpost.area end
+      -- (An outpost: its parts' box, and each pole of its connecting line on its own.)
+      for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do out[#out + 1] = box end
     end
   end
+end
+
+function M.areas(owner, cancelled, surface)
+  local out = {}
+  add_areas(out, ledger(owner).list, cancelled, surface)
+  return out
+end
+
+-- The areas of every owner's goals on `surface` (a name), in owner order: what a new layout must keep out of, whoever
+-- asked for the others.
+function M.areas_on(surface, cancelled)
+  local out = {}
+  local owners = {}
+  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+  table.sort(owners)
+  for _, o in ipairs(owners) do add_areas(out, storage.goals[o].list, cancelled, surface) end
   return out
 end
 
@@ -1957,6 +1974,7 @@ function M.describe(goal, full)
     d.per_second = math.floor(goal.rate / 60 * 100 + 0.5) / 100
     d.fed = M.describe_outpost and M.describe_outpost(goal) or nil
     d.measured_per_second = goal.outpost.measured and math.floor(goal.outpost.measured * 100 + 0.5) / 100 or nil
+    d.operating = goal.outpost.operating
   end
   -- A farm: planted by its tower; its seeds either come back from the plant or run out.
   local F = goal.farm

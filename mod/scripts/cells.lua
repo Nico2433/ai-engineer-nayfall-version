@@ -65,7 +65,13 @@ local function network_poles(e, near)
   for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, position = near, radius = 200}) do
     if pole.electric_network_id and nets[pole.electric_network_id] then out[#out + 1] = pole end
   end
-  table.sort(out, function(a, b) return util.distance(a.position, near) < util.distance(b.position, near) end)
+  table.sort(out, function(a, b)
+    local da, db = util.distance(a.position, near), util.distance(b.position, near)
+    if da ~= db then return da < db end
+    if a.position.x ~= b.position.x then return a.position.x < b.position.x end
+    if a.position.y ~= b.position.y then return a.position.y < b.position.y end
+    return (a.unit_number or 0) < (b.unit_number or 0)
+  end)
   return out
 end
 
@@ -284,7 +290,8 @@ local function keep_out(rec, s, h, without_bus)
   local out = {}
   if s.plant and s.plant.room then out[#out + 1] = power.growth_area(s.plant) end
   -- (Goals' columns and lines, and farms' planting areas.)
-  for _, box in ipairs(goals.areas(rec.owner)) do out[#out + 1] = box end
+  -- (Every owner's, on this surface: their goals' buildings are in the way whoever asked for them.)
+  for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do out[#out + 1] = box end
   -- (Keep-busy's planned science units and smelting area.)
   for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
   -- (Agricultural towers' planting areas, any force's: a building there stops the tower planting.)

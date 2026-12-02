@@ -1417,7 +1417,7 @@ export class Agent {
   private save() {
     const saved: SavedConversation = {
       format: this.format,
-      fingerprint: promptFingerprint(this.config.humor, this.catalog, this.world),
+      fingerprint: promptFingerprint(this.config.humor, this.offered, this.world),
       messages: this.messages,
       ...(this.handoff.length ? { handoff: this.handoff } : {}),
       spoken: this.spoken,

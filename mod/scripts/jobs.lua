@@ -2346,7 +2346,7 @@ kinds.ghosts = {
     for _, g in ipairs(list) do g.d, g.x, g.y = nil, nil, nil end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
     local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
-      areas = goals.areas(rec.owner), safe = {}, started = game.tick,
+      areas = goals.areas(rec.owner, nil, rec.entity.surface.name), safe = {}, started = game.tick,
       describe = "building " .. #list .. " ghost" .. (#list == 1 and "" or "s")}
     if not args.drills_ready then
       -- (With base_supply's setting on, the force's production is looked through before drills are

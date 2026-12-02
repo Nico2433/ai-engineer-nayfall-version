@@ -15,6 +15,7 @@ local compat = require("scripts.compat.loader")
 local marks = require("scripts.marks")
 local base_supply = require("scripts.base_supply")
 local farm = require("scripts.farm")
+local outpost = require("scripts.outpost")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -125,7 +126,7 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 end)
 -- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined); a tower the
 -- engineer builds for one is bound to it (farm.placed).
-jobs.on_placed = farm.placed
+jobs.on_placed = function(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) end
 script.on_event(defines.events.on_tower_mined_plant, farm.tower_mined)
 script.on_event(defines.events.on_pre_player_left_game, function(event)
   director.player_left(game.get_player(event.player_index))

@@ -1,6 +1,7 @@
 // Real-game integration test: drives the mod's tools in a disposable headless world.
 // Usage: bun run test:game   (TEST_SPACE_AGE=1 to include Space Age)
 import { strict as assert } from "node:assert";
+import { execSync } from "node:child_process";
 import { startServer } from "./factorio";
 import { Game, PROTOCOL } from "../app/src/game";
 import { Catalog } from "../app/src/tools";
@@ -35,6 +36,26 @@ function waitFor(kinds: string[], timeoutMs = 60000) {
 
 // Using the base (docs/plans/use-the-base.md): with ai-engineer-use-force-production on, the engineer takes
 // from its force's automated production, never from decoys, leaving floors, rechecking on arrival; off, as before.
+// Timing assertions that survive a loaded machine without going blind: the median (what a real slowdown moves) is asserted
+// against 0.8 of the limit always; the 95th percentile (which another process's load moves by itself) and the longest tick
+// against their limits only while no other Factorio process runs here, else just reported.
+function otherFactorioRunning() {
+  try {
+    return Number(execSync("pgrep -c -x factorio || true", { encoding: "utf8" }).trim()) > 1;
+  } catch {
+    return false;
+  }
+}
+function timed(what: string, p95: number, median: number, limit: number, longest?: number, longestLimit?: number) {
+  assert.ok(median < 0.8 * limit, `${what}: median ${median.toFixed(3)} ms is over 0.8 of the ${limit} ms limit`);
+  if (otherFactorioRunning()) {
+    console.log(`  (${what}: p95 ${p95.toFixed(3)} ms against ${limit}${longest !== undefined ? `, longest ${longest.toFixed(3)} against ${longestLimit}` : ""}: reported only, another Factorio is running)`);
+    return;
+  }
+  assert.ok(p95 < limit, `${what}: 95th percentile under ${limit} ms (${p95})`);
+  if (longest !== undefined) assert.ok(longest < longestLimit!, `${what}: none over ${longestLimit} ms (${longest})`);
+}
+
 async function useTheBase() {
   const BS = `/sc __ai-engineer__ local B, J, A for k,v in pairs(package.loaded) do if k:find("scripts.base_supply") then B=v end ` +
     `if k:find("scripts.jobs") then J=v end if k:find("scripts.autopilot") then A=v end end ` +
@@ -371,7 +392,8 @@ async function useTheBase() {
   console.log(`base_supply.tick, dense chunk (${denseSources} of its chests in range): ${ticks.length} ticks, the longest ` +
     `${sorted.slice(0, 5).map((t) => t.toFixed(3)).join(", ")} ms, 95th percentile ${p95.toFixed(3)} ms, median ${sorted[Math.floor(sorted.length / 2)]!.toFixed(3)} ms`);
   assert.ok(denseSources > 100, `the dense chunk's chests count (${denseSources})`);
-  assert.ok(ticks.length > 10 && p95 < 1 && sorted[0]! < 3, `base_supply.tick: 95th percentile under 1 ms (${p95}), none over 3 ms (${sorted[0]})`);
+  assert.ok(ticks.length > 10, `base_supply.tick was timed (${ticks.length} ticks)`);
+  timed("base_supply.tick", p95, sorted[Math.floor(sorted.length / 2)]!, 1, sorted[0]!, 3);
   // A decision on the warm cache, as keep-busy's get_items or an errand makes one, each in its own tick (no
   // per-tick view to reuse): the cache walked, a find with its live check, what's available of two items,
   // another find. Then surplus (observe/inventory only).
@@ -417,8 +439,9 @@ async function useTheBase() {
   console.log(`give/insert decisions on the dense chunk with ${await run(`local n = 0 for _ in pairs(rec.built) do n = n + 1 end rcon.print(n)`)} own buildings: ` +
     `stocked p95 ${stockedMs.p95.toFixed(3)} ms (max ${stockedMs.max.toFixed(3)}, median ${stockedMs.median.toFixed(3)}); ` +
     `planned with smelting p95 ${planned.p95.toFixed(3)} ms (max ${planned.max.toFixed(3)}, median ${planned.median.toFixed(3)})`);
-  assert.ok(stockedMs.n >= 55 && stockedMs.p95 < 1, `a stocked give/insert decision's 95th percentile under 1 ms (${stockedMs.p95})`);
-  assert.ok(planned.n >= 55 && planned.p95 < 3, `a planned give/insert decision's 95th percentile under 3 ms (${planned.p95})`);
+  assert.ok(stockedMs.n >= 55 && planned.n >= 55, `the give/insert decisions were timed (${stockedMs.n}, ${planned.n})`);
+  timed("a stocked give/insert decision", stockedMs.p95, stockedMs.median, 1);
+  timed("a planned give/insert decision", planned.p95, planned.median, 3);
   await run(`B.VIEW_TTL = 60 rcon.print(1)`);
   const ds = [...decisions].sort((a, b) => b - a);
   const dp95 = ds[Math.floor(ds.length * 0.05)]!;
@@ -432,7 +455,8 @@ async function useTheBase() {
     `local l = s.find_entities_filtered{area = w, force = e.force, type = {"container", "furnace", "assembling-machine"}, has_item_inside = {name = it, quality = "normal"}} ` +
     `p.stop() rcon.print({"", it, " ", #l, " ", p}) end`);
   console.log("has_item_inside on the dense chunk:", engine.replace(/\s+/g, " ").trim());
-  assert.ok(ds.length >= 55 && dp95 < 1, `a decision's 95th percentile under 1 ms (${dp95})`);
+  assert.ok(ds.length >= 55, `the decisions were timed (${ds.length})`);
+  timed("a decision on the dense chunk", dp95, ds[Math.floor(ds.length / 2)]!, 1);
   // Clean up: off, the reservation gone, the engineer back.
   await setOn(false);
   await run(`storage.goals[42] = nil rec.built[T.drill and T.drill.valid and T.drill.unit_number or 0] = nil rec.built[T.own and T.own.valid and T.own.unit_number or 0] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)`);
