@@ -272,6 +272,10 @@ const announcesAction = (text: string, catalog: Catalog) =>
   /^\W*(coming|following|heading|walking|on my way|omw)\b/i.test(text.trim()) ||
   catalog.tools.some((t) => text.trim().replace(/[`.!]/g, "") === t.name);
 
+/** A reply that says the running job will be left to finish ("let it finish", "I'll wait for it", "let it run"). */
+export const letsJobFinish = (text: string) =>
+  /\b(let (it|that|the (job|mining|crafting|build|goal)) (finish|run|complete|go on|continue)|(wait|waiting) (for|until) (it|that|the (job|mining|crafting|build|goal))|once (it|that|the job) (finishes|is done|completes)|(it|that)'s (already )?(running|in progress))\b/i.test(text);
+
 /** A reply that asks the owner a real choice ("would you like X or Y", "do you want…", "which one…", "…, shall I?",
  * "X or Y?", "let me know what you'd prefer"). Waiting for the answer is right, so it isn't nudged to act. Stock
  * closers ("Let me know if you need anything else.", "Anything else?") after an announced action are no question. */
@@ -384,11 +388,20 @@ export function localHistory(messages: readonly MessageParam[], budget: number):
   let current = recent.length - 1;
   while (current > 0 && !startsTurn(recent[current]!)) current--;
   const out: MessageParam[] = [];
+  // The last reply the owner saw stays for their next message: a correction ("no, I meant...") refers to it, and without it
+  // the model doesn't know what is being corrected. Only that one: older talk-only replies are what small models copy.
+  let keep = -1;
+  if (ownerTurn(recent[current] ?? { role: "assistant", content: "" })) {
+    for (let i = current - 1; i >= 0 && keep < 0; i--) {
+      const blocks = blocksOf(recent[i]!);
+      if (recent[i]!.role === "assistant" && !blocks.some((b) => b.type === "tool_use") && blocks.some((b) => b.type === "text" && b.text.trim())) keep = i;
+    }
+  }
   recent.forEach((message, i) => {
     if (i < (owners.at(-2) ?? 0)) return;
     const blocks = blocksOf(message);
     if (i < current) {
-      if (message.role === "assistant" && !blocks.some((b) => b.type === "tool_use")) return;
+      if (message.role === "assistant" && !blocks.some((b) => b.type === "tool_use") && i !== keep) return;
       if (message.role === "user" && blocks.every((b) => b.type === "text" && b.text.startsWith("[App]"))) return;
     }
     // Leaving out a reply puts two user messages next to each other: send them as one.
@@ -1073,7 +1086,7 @@ export class Agent {
           : claimsGiven(said) && !gave ? GIVE_NUDGE
           : this.handOver && !gave && !said.includes("?") ? HAND_OVER_NUDGE
           : claimsInserted(said) && !inserted ? INSERT_NUDGE
-          : announcesAction(said, this.catalog) && !waking && !asksOwner(said) ? NUDGE
+          : announcesAction(said, this.catalog) && !waking && !asksOwner(said) && !(this.jobRunning && letsJobFinish(said)) ? NUDGE
           : unanswered && !said.includes("?") && !asksOwner(said) ? REQUEST_NUDGE
           : null;
         // One nudge per reply streak without a tool call, a few per turn: a nudged model that only observed
@@ -1310,6 +1323,9 @@ export class Agent {
   get local(): LocalModel | undefined {
     return this.config.provider === "local" ? this.config.local : this.config.provider === "openai" ? this.config.openai : undefined;
   }
+
+  /** Whether the engineer had a job running at the last poll (set by the runner). */
+  jobRunning = false;
 
   /** Whether the map's "Allow cheats" setting is on (poll's and hello's `cheats_allowed`); off until the mod says so. */
   private mapCheats = false;

@@ -1818,6 +1818,19 @@ end
 
 local function done(task) return task.status == "COMPLETE" end
 
+-- A rate a minute as items a second (what the owner is shown), three significant digits: 8.2/min is 0.137/s.
+local function per_s(per_minute) return tonumber(string.format("%.3g", per_minute / 60)) end
+M.per_second = per_s
+
+-- "output verified: 0.137/s measured over a minute; target 0.167/s; fed by hand (the engineer carries the inputs)": what a
+-- finished goal says of its output, the way its machines get their inputs included (M.describe's `fed`).
+local function verified_text(goal, measured_per_minute)
+  local fed = M.describe(goal).fed
+  return "output verified: " .. per_s(measured_per_minute) .. "/s measured over a minute; target " ..
+    (goal.asked_per_second or per_s(goal.rate)) .. "/s" .. (fed and ("; fed " .. fed) or "")
+end
+M.verified_text = verified_text
+
 local function finish(rec, goal, status, text)
   goal.status, goal.reason = status, text
   goal.finished = game.tick
@@ -1936,7 +1949,7 @@ function M.evaluate(rec, goal)
   if goal.status == "ACTIVE" and verify.status == "COMPLETE" and goal.products then
     finish(rec, goal, "COMPLETE", "the mall is running: " .. #goal.products .. " kinds of buildings fill its chests, taken from there instead of hand-crafted")
   elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
-    finish(rec, goal, "COMPLETE", goal.item .. " is automated: " .. verify.measured .. "/min measured over a minute (goal " .. goal.rate .. "/min)")
+    finish(rec, goal, "COMPLETE", goal.item .. " is automated: " .. verified_text(goal, verify.measured))
   end
 end
 
@@ -2132,6 +2145,14 @@ function M.describe(goal, full)
     d.measured_per_second = goal.outpost.measured and math.floor(goal.outpost.measured * 100 + 0.5) / 100 or nil
     d.operating = goal.outpost.operating
   end
+  -- The target in items a second, and for a plain goal what was measured over a minute against it (a finished goal says both,
+  -- with how it is fed: `verified`). Outposts have their own measure (above); farms and the mall measure something else.
+  d.target_per_second = d.per_second or per_s(goal.rate)
+  local last = goal.tasks[#goal.tasks]
+  if last and last.kind == "VERIFY" and last.measured and not (goal.outpost or goal.farm or goal.products) then
+    d.measured_per_second = per_s(last.measured)
+    if goal.status == "COMPLETE" then d.verified = verified_text(goal, last.measured) end
+  end
   -- A farm: planted by its tower; its seeds either come back from the plant or run out.
   local F = goal.farm
   if F then
@@ -2169,8 +2190,9 @@ function M.summary(owner)
       local reason = goal.reason and goal.status ~= "COMPLETE" and goal.reason or nil
       if reason and #reason > 150 then reason = reason:sub(1, 150) .. "..." end
       local problem = d.problem and #d.problem > 150 and (d.problem:sub(1, 150) .. "...") or d.problem
-      out[#out + 1] = goal.id .. " " .. goal.item .. " " .. (d.per_second and (d.per_second .. "/s") or (goal.rate .. "/min")) .. ": " .. goal.status:lower() ..
+      out[#out + 1] = goal.id .. " " .. goal.item .. " " .. (d.per_second or per_s(goal.rate)) .. "/s: " .. goal.status:lower() ..
         (d.next and (", next " .. d.next) or "") .. (reason and (" (" .. reason .. ")") or "") ..
+        (d.verified and (" (" .. d.verified .. ")") or "") ..
         (problem and (" [" .. problem .. "]") or "")
     end
   end

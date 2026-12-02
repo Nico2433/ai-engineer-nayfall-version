@@ -217,7 +217,7 @@ try {
     // Done once keep-busy has nothing left, or once green science is automated and the lab has gone on to
     // research of its own choosing (beyond the build order's three and green science's own).
     const labTechs = Number(await lua(LAB_TECHS));
-    const greenDone = ((seen.ok && (seen.result as any).engineer.goals) || []).some((g: string) => /logistic-science-pack 10\/min: complete/.test(g));
+    const greenDone = ((seen.ok && (seen.result as any).engineer.goals) || []).some((g: string) => /logistic-science-pack 0\.167\/s: complete/.test(g));
     if (!poll.autopilot || (greenDone && labTechs > 4 && c.line_furnaces >= 9 && c.line_plates > 0 && c.pair_iron + c.pair_copper + c.epairs === 0 && (c.belt_labs ?? 0) >= 3 && c.science_units === 0 && c.engines >= 4 && c.turrets >= 2 && c.boilers >= 2 && c.belt_boilers === c.boilers && c.belt_drills >= c.boilers)) {
       const wall = (performance.now() - wallStart) / 60000;
       console.log(`BUILD ORDER DONE after ${orderDoneAt?.toFixed(1)} game minutes, green science and more research by ${minutes.toFixed(1)}`);
@@ -275,7 +275,7 @@ try {
   const status = await game.tool("goal", { action: "status" });
   console.log("goals:", JSON.stringify(status));
   const goals: string[] = (status.ok && (status.result as any).goals) || [];
-  assert.ok(goals.some((g) => /logistic-science-pack 10\/min: complete/.test(g)), "keep-busy automated green science");
+  assert.ok(goals.some((g) => /logistic-science-pack 0\.167\/s: complete/.test(g)), "keep-busy automated green science");
   assert.ok(await lua('rcon.print(game.forces.player.technologies["logistic-science-pack"].researched)').then((s) => s.trim() === "true"));
   // Then the lab works through the tech tree by itself with the science the base makes.
   const labTechs = Number(await lua(LAB_TECHS));

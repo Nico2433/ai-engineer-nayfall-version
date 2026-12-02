@@ -1212,6 +1212,22 @@ try {
   const smelted = await waitFor(["job_done", "job_failed"], 60000);
   assert.equal((smelted.data as any).result?.taken?.[0]?.count, 8, `take waits for the rest: ${JSON.stringify(smelted.data)}`);
 
+  // One stone left over can't start a two-stone brick: insert 17, take what comes (8 bricks, then it's done), take again; neither
+  // waits for a craft that isn't running, and both say what's left and what to insert.
+  await lua('game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="stone",count=17}');
+  await tool("insert", { x: 6, y: -6, item: "stone", count: 17 });
+  assert.equal((await waitFor(["job_done", "job_failed"])).kind, "job_done");
+  await tool("take", { x: 6, y: -6, item: "stone-brick", count: 17 });
+  const bricks = await waitFor(["job_done", "job_failed"], 120000);
+  assert.equal(bricks.kind, "job_done", JSON.stringify(bricks.data));
+  assert.equal((bricks.data as any).result?.taken?.[0]?.count, 8, `8 bricks from 17 stone: ${JSON.stringify(bricks.data)}`);
+  assert.match(String((bricks.data as any).result?.note), /1 stone left; insert 1 more for the next stone-brick/, "says what's left");
+  await tool("take", { x: 6, y: -6, item: "stone-brick", count: 17 });
+  const none = await waitFor(["job_done", "job_failed"], 60000);
+  assert.equal(none.kind, "job_failed", JSON.stringify(none.data));
+  assert.match(JSON.stringify(none.data), /1 stone left; insert 1 more for the next stone-brick/);
+  assert.doesNotMatch(JSON.stringify(none.data), /still making the first one/);
+
   // insert mines what it's short of first (for things mined by hand), and says so.
   const woodHave = (await tool("inventory")).inventory.find((i: any) => i.name === "wood")?.count ?? 0;
   await tool("insert", { x: 0, y: 10, item: "wood", count: woodHave + 2 });

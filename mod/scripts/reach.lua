@@ -362,8 +362,18 @@ function M.drilled_here(ctx, item, drill)
   local place = prototypes.item[drill] and prototypes.item[drill].place_result
   if not (place and place.type == "mining-drill") then return false end
   local patch = false
+  -- (Only good sources: a by-product by chance isn't a patch of the item, sources.by_yield.)
+  local weak = {}
+  local all = {}
+  for _, s in ipairs(sources.of(item)) do all[#all + 1] = s.name end
+  local first = sources.by_yield(item, all)
+  if first then
+    local good = {}
+    for _, name in ipairs(first) do good[name] = true end
+    for _, name in ipairs(all) do if not good[name] then weak[name] = true end end
+  end
   for _, s in ipairs(sources.of(item)) do
-    local proto = s.resource and s.hand and prototypes.entity[s.name]
+    local proto = not weak[s.name] and s.resource and s.hand and prototypes.entity[s.name]
     if proto and (place.resource_categories or NONE)[proto.resource_category] and M.present(ctx, s.name) then
       patch = true
       break

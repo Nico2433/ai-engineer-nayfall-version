@@ -688,7 +688,10 @@ end
 -- patch only an electric drill or an unfueled burner could mine (the starter couldn't build that).
 local function from_patch(item, rec)
   local hand_patch = false
-  for _, name in ipairs(sources_of(item)) do
+  -- (A by-product only by chance, on average under half what the best sure source gives, isn't a patch for this: Lignumis's
+  -- wood off peat, 10% of the time, while trees give 4; sources.by_yield names the good ones.)
+  local names = sources_of(item)
+  for _, name in ipairs(sources.by_yield(item, names) or names) do
     if prototypes.entity[name].type == "resource" then hand_patch = true; break end
   end
   if not hand_patch then return false end
@@ -757,7 +760,28 @@ local function making(machine, item)
   local input = machine.get_inventory(defines.inventory.crafter_input)
   for _, stack in ipairs(input and input.get_contents() or {}) do
     for _, r in pairs(machine.force.recipes) do
-      if r.enabled and util.crafted_by(r, SMELTING) and r.ingredients[1] and r.ingredients[1].name == stack.name and makes(r) then return r end
+      -- (The full amount of the ingredient, not just its name: one stone left over can't start a two-stone craft.)
+      if r.enabled and util.crafted_by(r, SMELTING) and r.ingredients[1] and r.ingredients[1].name == stack.name
+          and stack.count >= (r.ingredients[1].amount or 1) and makes(r) then return r end
+    end
+  end
+end
+
+-- A furnace holding some of what `item` is smelted from, less than one craft needs ("1 stone left; insert 1 more for the
+-- next brick"), or nil. The leftover isn't being worked on (`making` wants the full amount), and saying so tells what to do.
+local function short_input(machine, item)
+  if not (machine.valid and machine.type == "furnace" and not machine.is_crafting()) then return nil end
+  local input = machine.get_inventory(defines.inventory.crafter_input)
+  for _, stack in ipairs(input and input.get_contents() or {}) do
+    for _, r in pairs(machine.force.recipes) do
+      local ing = r.ingredients[1]
+      if r.enabled and util.crafted_by(r, SMELTING) and ing and ing.name == stack.name and stack.count < (ing.amount or 1) then
+        for _, p in ipairs(r.products or {}) do
+          if p.name == item then
+            return stack.count .. " " .. stack.name .. " left; insert " .. ((ing.amount or 1) - stack.count) .. " more for the next " .. item
+          end
+        end
+      end
     end
   end
 end
@@ -2173,13 +2197,15 @@ kinds.take = {
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
           "(take with no item), then it goes on")
         or (job.item and making(job.target, job.item) and " yet: it's still making the first one")
+        or (job.item and short_input(job.target, job.item) and ": " .. short_input(job.target, job.item) .. ", nothing is being made")
         or ". take moves items out of a building; to put items in, use insert"))
     end
     local you_have = job.item and e.get_item_count(job.item) or nil
     local blocked = job.item and output_blocked(job.target, job.item)
     local note = job.item and short_note(taken[1].count, job.count, job.item,
       blocked and ("its output is blocked by " .. blocked .. ": take that out too and it goes on") or
-      making(job.target, job.item) and "the rest are still being made there, but too slowly to wait for (check its fuel); take them later" or "that's all it had")
+      making(job.target, job.item) and "the rest are still being made there, but too slowly to wait for (check its fuel); take them later" or
+      job.item and short_input(job.target, job.item) or "that's all it had")
     -- How many it holds now: a model that took 5 bricks twice told its owner it only had 5.
     return {taken = taken, from = job.target.name, you_now_have = you_have, note = note}
   end,
