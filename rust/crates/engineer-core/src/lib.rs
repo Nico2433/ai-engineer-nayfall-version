@@ -1,5 +1,12 @@
-//! Shared core of the helper (milestone 1: only OS spikes live here).
+//! Shared core of the helper: settings, credentials, single instance, RCON.
+pub mod config;
+pub mod credentials;
+pub mod instance;
+pub mod profiles;
+pub mod rcon;
+pub mod setup;
 pub mod spikes;
+pub mod store;
 
 /// Crate version, shared by both front ends.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
