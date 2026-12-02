@@ -27,9 +27,9 @@ local M = {}
 
 -- The patch is read in a window this far (tiles) round its seed, in boxes of BOX tiles a call.
 local WINDOW, BOX = 48, 16
-local FLOOD = 500 -- patch tiles flooded a call
+local FLOOD = 200 -- patch tiles flooded a call
 local CORNERS = 600 -- patch tiles tried as a row's corner, nearest the seed first
-local CHEAP, KEEP, FITS = 60, 40, 1 -- candidates ranked a call, kept, and checked in full a call
+local CHEAP, KEEP, FITS = 25, 40, 1 -- candidates ranked a call, kept, and checked in full a call
 local SKIP, MAXLEN = 3, 14 -- drill slots skipped at most in a row, and a row's length in slots
 local MAXN = 16 -- drills in one outpost at most
 local LIFE = 2 * 3600 -- seconds the ore under a drill lasts at least, at its mining rate
@@ -38,8 +38,11 @@ local EVAL, VERIFY_TICKS, VERIFY_SHARE = 120, 3600, 0.8
 local FUEL_LOW, FUEL_HIGH = 10, 50
 local MAX_STEPS = 20
 local SEED_RADII = {12, 24, 36, 48, 64, 80, 96, 112, 128, 160, 200}
-local SEED_LIST = 800 -- tiles read at the radius a patch is first found (the nearest of those is the seed)
-local ORDER, PICK = 1000, 300 -- patch tiles bucketed a call, distance buckets read a call
+local SEED_LIST = 250 -- tiles read at the radius a patch is first found (the nearest of those is the seed)
+local SEED_READ = 150 -- of them looked at a call
+local KIT_READ = 3 -- inserter prototypes weighed a call
+local OUTPOST_UNITS = 16 -- of the tick's shared budget (util.take; a unit is about 50 microseconds) one step takes
+local ORDER, PICK = 400, 100 -- patch tiles bucketed a call, distance buckets read a call
 local POLE = "small-electric-pole"
 local ANCHORS = 6 -- network poles kept as places a power line may start from
 
@@ -121,14 +124,30 @@ local function seed_step(surface, O)
   local r = radii[O.sr]
   if not r then return nil end
   local at = O.seed_from
-  if any_within(surface, O.resource, at, r) then
-    local best, bd
-    for _, t in ipairs(surface.find_entities_filtered{name = O.resource, position = at, radius = r, limit = SEED_LIST}) do
-      local d = (t.position.x - at.x) ^ 2 + (t.position.y - at.y) ^ 2
-      local x, y = math.floor(t.position.x), math.floor(t.position.y)
+  -- (The tiles of the ring are listed in one call and looked at SEED_READ a call, nearest kept: O.sj the cursor.)
+  if O.sj then
+    local best, bd = O.sbest, O.sd
+    local list = O.slist
+    local stop = math.min(#list, O.sj + SEED_READ * 2 - 1)
+    for i = O.sj, stop, 2 do
+      local x, y = list[i], list[i + 1]
+      local d = (x + 0.5 - at.x) ^ 2 + (y + 0.5 - at.y) ^ 2
       if not bd or d < bd or (d == bd and (x < best.x or (x == best.x and y < best.y))) then best, bd = {x = x, y = y}, d end
     end
-    return best
+    O.sbest, O.sd, O.sj = best, bd, stop + 1
+    if O.sj > #list then
+      O.sj, O.slist, O.sbest, O.sd = nil, nil, nil, nil
+      return best
+    end
+    return false
+  end
+  if any_within(surface, O.resource, at, r) then
+    O.slist, O.sj = {}, 1
+    for _, t in ipairs(surface.find_entities_filtered{name = O.resource, position = at, radius = r, limit = SEED_LIST}) do
+      local pos = t.position
+      O.slist[#O.slist + 1], O.slist[#O.slist + 2] = math.floor(pos.x), math.floor(pos.y)
+    end
+    return false
   end
   O.sr = O.sr + 1
   return false
@@ -224,12 +243,20 @@ local function pick_stage(rec, goal, C)
   if #products ~= 1 or products[1].type ~= "item" then
     return no("UNSUPPORTED", O.resource .. " gives more than the one item an ore-only chest takes")
   end
-  local cands = candidates(e.surface, res)
   local seed = O.seed
-  -- (The powered network's poles nearest the patch, a few: the line to the field is tried from each.)
-  local net = (#cands.electric > 0 and not O.no_net) and C.network_poles(e, {x = seed.x + 0.5, y = seed.y + 0.5}) or {}
+  -- (The drills that could mine it, then, a call on, the powered network's poles nearest the patch: each is long alone.)
+  if not O.pre_state then
+    local cands = candidates(e.surface, res)
+    O.pre_net, O.pre_state = #cands.electric > 0 and not O.no_net, 1
+    return false
+  end
+  -- (A few poles: the line to the field is tried from each. cells.network_poles in slices, `anchors_step`.)
   local from = {}
-  for i = 1, math.min(#net, ANCHORS) do from[i] = {x = net[i].position.x, y = net[i].position.y} end
+  if O.pre_net then
+    from = C.anchors_step(rec, O, "net", {x = seed.x + 0.5, y = seed.y + 0.5}, ANCHORS)
+    if not from then return false end
+  end
+  O.pre_state, O.pre_net = nil, nil
   O.pre = {from = from[1], anchors = from}
   return true
 end
@@ -295,10 +322,23 @@ local function kit_stage(rec, goal, C)
   -- The kit: electric drills take an electric inserter (the best here) and poles; burner ones the world's burner
   -- inserter and no poles.
   local kitb = goals.cell_kit(force, false, ctx)
-  local kit
-  if mode == "electric" then
-    local ins, rate
-    for name, ip in pairs(prototypes.get_entity_filtered({{filter = "type", type = "inserter"}})) do
+  local kit = O.kit_tmp -- (the kit chosen on an earlier call: the belt and the sizes are the next)
+  if not kit then
+  if mode == "electric" and not O.kit_ins then
+    -- (The best electric inserter the engineer can have, KIT_READ inserter prototypes a call (sorted, the same on every
+    -- peer); the rest of the kit the call after.)
+    if not O.kit_names then
+      local names = {}
+      for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "inserter"}})) do names[#names + 1] = name end
+      table.sort(names)
+      O.kit_names, O.kit_i = names, 1
+    end
+    local ins, rate = O.kit_ins_best, O.kit_rate
+    for _ = 1, KIT_READ do
+      local name = O.kit_names[O.kit_i]
+      if not name then break end
+      O.kit_i = O.kit_i + 1
+      local ip = prototypes.entity[name]
       local item = ip.items_to_place_this and ip.items_to_place_this[1]
       local pick = ip.inserter_pickup_position
       local far = pick and math.max(math.abs(pick.x or pick[1] or 0), math.abs(pick.y or pick[2] or 0)) > 1.5
@@ -309,18 +349,28 @@ local function kit_stage(rec, goal, C)
         if not rate or v > rate or (v == rate and name < ins) then ins, rate = name, v end
       end
     end
+    O.kit_ins_best, O.kit_rate = ins, rate
+    if O.kit_names[O.kit_i] then return "more" end
+    O.kit_names, O.kit_i, O.kit_ins_best, O.kit_rate = nil, nil, nil, nil
     if not ins then
       -- (No electric inserter to be had: the same as no power.)
       if to_burner(goal, "no electric inserter can be made here") then return "again" end
       return no("NO_POWER_OR_FUEL", "no electric inserter can be made here for the outlet, and no burner drills work out either")
     end
-    kit = {inserter = ins, chest = kitb.chest, pole = goals.VANILLA_KIT.pole}
+    O.kit_ins = ins
+    return "more"
+  elseif mode == "electric" then
+    kit = {inserter = O.kit_ins, chest = kitb.chest, pole = goals.VANILLA_KIT.pole}
+    O.kit_ins = nil
   else
     if kitb.pole or not prototypes.entity[kitb.inserter].burner_prototype then
       return no("NO_POWER_OR_FUEL", "no burner inserter can be made here to feed the " .. drill.item .. "s their " .. fuel)
     end
     kit = kitb
   end
+  end
+  if not O.kit_tmp then O.kit_tmp = kit; return "more" end
+  O.kit_tmp = nil
   local per = drill.speed / (props.mining_time or 1) * (sources.yield(O.resource, O.product) > 0 and sources.yield(O.resource, O.product) or 1)
     * (1 + (force.mining_drill_productivity_bonus or 0))
   local one = inserter_rate(kit.inserter, force)
@@ -903,26 +953,37 @@ end
 local function check(rec, C, O, S, cand)
   local e = rec.entity
   local surface, force = e.surface, e.force
-  local L = assemble(O, cand)
-  L.f = cand.f
-  for _, a in ipairs(S.avoid) do
-    if overlaps(L.core, a) then return nil, "blocked" end
+  local L, chosen
+  if S.chk then
+    -- (The second call of an electric candidate: its poles are chosen, the line to the network is next.)
+    L, chosen, S.chk = S.chk.L, S.chk.chosen, nil
+  else
+    L = assemble(O, cand)
+    L.f = cand.f
+    for _, a in ipairs(S.avoid) do
+      if overlaps(L.core, a) then return nil, "blocked" end
+    end
+    local cold = false
+    for _, pt in ipairs(L.parts) do
+      if not util.can_build(surface, force, pt[1], pt[2], pt[3]) then return nil, "blocked" end
+      if not fluid_line.warm(surface, pt[1], pt[2], pt[3]) then cold = true end
+    end
+    if cold then return nil, "cold" end
+    local leak = M.leaks(surface, L.parts, L.core)
+    if leak then S.leak = leak; return nil, "leak" end
+    L.poles, L.line = {}, {}
+    if O.mode == "electric" then
+      local wire = C.wire_reach() - 0.5
+      local avoid = {L.core}
+      for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
+      local why
+      chosen, why = choose_poles(surface, force, O, L, wire, avoid)
+      if not chosen then S.line_why = why; return nil, "line" end
+      S.chk = {L = L, chosen = chosen}
+      return nil, "more"
+    end
   end
-  local cold = false
-  for _, pt in ipairs(L.parts) do
-    if not util.can_build(surface, force, pt[1], pt[2], pt[3]) then return nil, "blocked" end
-    if not fluid_line.warm(surface, pt[1], pt[2], pt[3]) then cold = true end
-  end
-  if cold then return nil, "cold" end
-  local leak = M.leaks(surface, L.parts, L.core)
-  if leak then S.leak = leak; return nil, "leak" end
-  L.poles, L.line = {}, {}
   if O.mode == "electric" then
-    local wire = C.wire_reach() - 0.5
-    local avoid = {L.core}
-    for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
-    local chosen, why = choose_poles(surface, force, O, L, wire, avoid)
-    if not chosen then S.line_why = why; return nil, "line" end
     local extra, lwhy = link_poles(e, C, O, L, chosen, S.avoid)
     if not extra then S.line_why = lwhy; return nil, "line" end
     for _, p in ipairs(chosen) do L.poles[#L.poles + 1] = p end
@@ -996,7 +1057,13 @@ local function my_turn(id) return util.turn(id, M.clock) end
 function M.step(rec, goal, avoid, C)
   local O = goal.outpost
   local e = rec.entity
-  if goal.id and not my_turn(rec.owner .. ":" .. goal.id) then return nil end
+  -- The tick's budget is shared with fluid-line searches, sweeps and verdicts (util.take): a step takes OUTPOST_UNITS of it, and
+  -- with too little left the goal keeps its place in the queue and waits.
+  if goal.id then
+    if util.budget_left(M.clock) < OUTPOST_UNITS then return nil end
+    if not my_turn(rec.owner .. ":" .. goal.id) then return nil end
+    if not util.afford(OUTPOST_UNITS, M.clock) then return nil end
+  end
   if not O.seed then
     local seed = seed_step(e.surface, O)
     if seed == nil then return no("NO_PATCH", "no " .. O.resource .. " patch near " .. serpent.line(util.pos(O.seed_from))) end
@@ -1017,7 +1084,7 @@ function M.step(rec, goal, avoid, C)
       return nil
     end
     ok, code, why = kit_stage(rec, goal, C)
-    if ok == "again" then return nil end
+    if ok == "again" or ok == "more" then return nil end
     if not ok then return nil, code, why end
     goal.rate = O.expect_s * 60
     for _, t in ipairs(goal.tasks) do t.rate = goal.rate end
@@ -1068,6 +1135,11 @@ function M.step(rec, goal, avoid, C)
     fitted = fitted + 1
     S.tries = S.tries + 1
     local L, why = check(rec, C, O, S, cand)
+    if why == "more" then
+      -- (The same candidate again next call.)
+      S.j, S.tries = S.j - 1, S.tries - 1
+      return nil
+    end
     if L then
       -- Claims read again now, as the layout is published: what other goals (any owner's) reserved while this one was
       -- searching, its poles and line included.

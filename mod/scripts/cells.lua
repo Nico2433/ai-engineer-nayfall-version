@@ -368,6 +368,63 @@ end
 
 M.network_poles, M.pole_line, M.wire_reach = network_poles, pole_line, wire_reach
 
+-- The powered network's poles nearest `near` (at most `keep`), as network_poles finds them but a slice a call, its state a
+-- plain table `holder[field]` (kept in the caller's goal, so a save goes on from it): the
+-- networks of the power sources first, then the 400x400 round `near` in 16 squares, one a call, the nearest kept (nearest
+-- first, ties by x, y, unit number). The positions, or false while it goes on. (No filter finds "poles of a powered network":
+-- each pole's network is asked, so the area is read in parts.)
+function M.anchors_step(rec, holder, field, near, keep)
+  local e = rec.entity
+  local N = holder[field]
+  if not N then
+    holder[field] = {nets = {}, si = 0, i = 0, best = {}}
+    return false
+  end
+  if N.si < 16 then
+    -- (The power sources, like goals.power_sources but in 16 squares of 128 round `near`, one a call.)
+    local cx, cy = N.si % 4, math.floor(N.si / 4)
+    N.si = N.si + 1
+    local x0, y0 = near.x - 256 + cx * 128, near.y - 256 + cy * 128
+    for _, source in ipairs(e.surface.find_entities_filtered{area = {{x0, y0}, {x0 + 128, y0 + 128}}, force = e.force,
+        type = {"generator", "solar-panel", "electric-energy-interface", "burner-generator"}}) do
+      local id = source.electric_network_id
+      if id then N.nets[id] = true end
+    end
+    return false
+  end
+  if N.i >= 16 then
+    local from = {}
+    for i, b in ipairs(N.best) do from[i] = {x = b.x, y = b.y} end
+    holder[field] = nil
+    return from
+  end
+  local cx, cy = N.i % 4, math.floor(N.i / 4)
+  N.i = N.i + 1
+  local x0, y0 = near.x - 200 + cx * 100, near.y - 200 + cy * 100
+  for _, pole in ipairs(e.surface.find_entities_filtered{type = "electric-pole", force = e.force, area = {{x0, y0}, {x0 + 100, y0 + 100}}}) do
+    local id = pole.electric_network_id
+    if id and N.nets[id] then
+      local p = pole.position
+      local d = util.distance(p, near)
+      local un = pole.unit_number or 0
+      local dup = false
+      for _, b in ipairs(N.best) do if b.un == un then dup = true end end
+      if d <= 200 and not dup then
+        local at = #N.best + 1
+        for i, b in ipairs(N.best) do
+          if d < b.d or (d == b.d and (p.x < b.x or (p.x == b.x and (p.y < b.y or (p.y == b.y and un < b.un))))) then at = i; break end
+        end
+        if at <= keep then
+          table.insert(N.best, at, {d = d, x = p.x, y = p.y, un = un})
+          if #N.best > keep then table.remove(N.best) end
+        end
+      end
+    end
+  end
+  return false
+end
+
+
 local function present(surface, name, p)
   return surface.find_entities_filtered{name = name, position = p, radius = 0.6}[1]
 end

@@ -50,7 +50,10 @@ local function uses(recipe, item)
 end
 
 -- item or fluid name -> recipe prototypes that make it (without using it, so no catalyst loops).
+-- (Prototypes only, so made once per load and shared: every context used to rebuild it, 2.5 ms a call. Read-only.)
+local INDEX
 local function product_index()
+  if INDEX then return INDEX end
   local index = {}
   for name, recipe in pairs(prototypes.recipe) do
     if usable(recipe) then
@@ -62,6 +65,7 @@ local function product_index()
       end
     end
   end
+  INDEX = index
   return index
 end
 

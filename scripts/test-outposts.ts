@@ -53,21 +53,30 @@ async function timePlanner(world: World, id: string) {
   await world.lua(MOD("") + `local goal for _, x in pairs(storage.goals[0].list) do if x.id == "${id}" then goal = x end end local O = goal.outpost local c = {} ` +
     `for _, k in ipairs({"resource", "product", "at", "rate_s", "drills_asked", "whole", "home", "seed_from", "seed"}) do c[k] = O[k] end storage.test_copy = {outpost = c, tasks = {{}}, trace = {}} storage.test_calls = 0 rcon.print(1)`);
   const times: number[] = [];
+  const slow: string[] = [];
   let result = "";
   for (let batch = 0; batch < 20 && !result; batch++) {
     const out = await world.lua(MOD(`if k:find("scripts.outpost") then M.O = v elseif k:find("scripts.cells") then M.C = v end`) +
       `local rec = storage.engineers[0] local copy = storage.test_copy local done, code, why, n = false, nil, nil, 0 ` +
-      `while not done and not code and n < 40 and storage.test_calls < 600 do n = n + 1 storage.test_calls = storage.test_calls + 1 local p = helpers.create_profiler() done, code, why = M.O.step(rec, copy, {}, M.C) p.stop() rcon.print({"", "call ", storage.test_calls, ": ", p}) end ` +
+      `while not done and not code and n < 40 and storage.test_calls < 600 do n = n + 1 storage.test_calls = storage.test_calls + 1 local Oc = copy.outpost local st = Oc.search and (Oc.search.stage .. tostring(Oc.search.phase or "")) or (Oc.mode and "mode" or (Oc.pre and "drill/kit" or (Oc.seed and "pick" or "seed"))) ` +
+        `local p = helpers.create_profiler() done, code, why = M.O.step(rec, copy, {}, M.C) p.stop() rcon.print({"", "call ", storage.test_calls, " ", st, ": ", p}) end ` +
       `if done or code or storage.test_calls >= 600 then rcon.print("END done " .. tostring(done) .. " code " .. tostring(code) .. " calls " .. storage.test_calls .. " " .. tostring(why)) end`);
-    times.push(...[...out.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
+    for (const m of out.matchAll(/call (\d+) (\S+): .*?Duration: ([\d.]+)ms/g)) {
+      times.push(Number(m[3]));
+      if (Number(m[3]) > 2.5) slow.push(`${m[2]}#${m[1]} ${m[3]}`);
+    }
     result = out.match(/END .*/)?.[0] ?? "";
   }
+  if (slow.length) console.log(`  slow calls: ${slow.join(", ")}`);
   assert.match(result, /^END done true/, `the planner copy reached a layout: ${result}`);
   assert.ok(times.length > 0, "the planner's calls were timed");
   const most = Math.max(...times);
   const sorted = [...times].sort((a, b) => a - b);
   console.log(`  planner: ${times.length} calls, the longest ${most.toFixed(1)} ms, p95 ${sorted[Math.floor(sorted.length * 0.95)]!.toFixed(1)} ms, all ${times.reduce((a, b) => a + b, 0).toFixed(1)} ms; ${result}`);
-  assert.ok(most <= 15, `no call of the planner takes more than 15 ms (the longest: ${most.toFixed(1)} ms)`);
+  // (Each call is one slice of the tick's shared budget, as fluid_line's: the second longest under 3 ms and the longest under 6, a
+  // single sample over 3 ms in some hundreds being the host's jitter.)
+  const second = sorted.length > 1 ? sorted[sorted.length - 2]! : most;
+  assert.ok(second <= 3 && most <= 6, `no call of the planner takes long: the longest ${most.toFixed(1)} ms, the second ${second.toFixed(1)} (limits 6 and 3)`);
   return { most, calls: times.length };
 }
 
@@ -470,6 +479,8 @@ const CASES: Case[] = [
     const a = await tool(world, { resource: "iron-ore", drills: 5, x, y });
     const b = await tool(world, { resource: "iron-ore", drills: 4, x: x + 6, y: y + 6 });
     assert.ok(a.ok && b.ok, `${a.error} ${b.error}`);
+    // (The planner's own calls on the dense patch, apart from the decision pass's survey.)
+    await timePlanner(world, a.result.id);
     await lua("game.tick_paused = true rcon.print(1)");
     const times: number[] = [];
     const stages: string[] = [];

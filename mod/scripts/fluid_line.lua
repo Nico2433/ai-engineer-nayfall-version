@@ -1358,8 +1358,10 @@ function M.step(rec, goal, home, avoid, C)
     S.prep = S.o.pole and S.stage ~= "fail" and 2 or nil
     return nil
   elseif S.prep == 2 then
-    S.poles = {}
-    for _, pole in ipairs(C.network_poles(e, home)) do S.poles[#S.poles + 1] = {x = pole.position.x, y = pole.position.y} end
+    -- (The network's poles nearest home, a few, in slices: the power line starts from the nearest of them to each pole tile.)
+    local from = C.anchors_step(rec, S, "net", home, 12)
+    if not from then return nil end
+    S.poles = from
     S.prep = nil
     return nil
   end

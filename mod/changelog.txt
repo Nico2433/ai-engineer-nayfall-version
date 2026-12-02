@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.13
+Date: 02. 12. 2026
+  Changes:
+    - Outpost planning draws on the tick's shared budget with fluid-line searches, sweeps and verdicts (a step takes 16 units, and waits with too little left). Its long calls are split: the seed's tiles are listed in one call and weighed 150 a call, the network's power sources and poles are read in 16 squares each (`cells.anchors_step`, also used for a fluid line's poles), the electric inserter is chosen 3 prototypes a call, the kit's belt and sizes come a call later, a candidate's pole line is linked a call after its poles are chosen; the flood, order, pick and rank slices are smaller. Planner calls are now under 3 ms (second longest) and 6 ms (longest) in test:outposts.
+    - The recipe product index (prototypes only) is built once per load instead of by every planning context (2.5 ms a call).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.12
 Date: 02. 12. 2026
   Changes:
