@@ -90,68 +90,15 @@ function M.smelted_by(item)
   return smelted_by[item] or NONE
 end
 
--- When `item` comes from living things that aren't ore patches on this planet's prototypes, and can be farmed
--- (Lignumis's gold ore: a tree, gold-stromatolite, that also gives gold-bacteria and its own seed, and a plant
--- of the same kind; or an item that spoils from one's product): {harvest = entity names the engineer mines by
--- hand (trees, plants), via = items between when it spoils from something, seed = the seed item among what
--- they give (first by name), plant = what the seed grows, tower = first agricultural tower item}; else nil.
--- Prototypes only, sorted. Wood from ordinary trees (no seed among their products) is not one; nor is
--- anything with a hand-minable ore or rock source.
-function M.plant_path(item)
-  local function living(name, any)
-    local out, other = {}, false
-    for _, s in ipairs(M.of(name)) do
-      if s.hand then
-        local proto = prototypes.entity[s.name]
-        if proto and (proto.type == "plant" or proto.type == "tree") then out[#out + 1] = s.name else other = true end
-      end
-    end
-    if other and not any then return nil end
-    table.sort(out)
-    return #out > 0 and out or nil
-  end
-  local function seed_of(names)
-    local seeds = {}
-    for _, n in ipairs(names) do
-      for _, product in ipairs(prototypes.entity[n].mineable_properties.products or {}) do
-        local it = product.type == "item" and prototypes.item[product.name]
-        if it and it.plant_result then seeds[#seeds + 1] = {seed = product.name, plant = it.plant_result.name} end
-      end
-    end
-    table.sort(seeds, function(a, b) return a.seed < b.seed end)
-    return seeds[1]
-  end
-  local function walk(name, depth, via)
-    local names = living(name, depth > 0)
-    if names then return names, via end
-    if depth >= 3 or #M.hand(name) > 0 then return nil end
-    for _, from in ipairs(M.spoils_into(name)) do
-      local n, v = walk(from, depth + 1, {from, table.unpack(via)})
-      if n then return n, v end
-    end
-  end
-  local names, via = walk(item, 0, {})
-  if not names then return nil end
-  local found = seed_of(names)
-  if not found then return nil end
-  local towers = {}
-  for _, proto in pairs(prototypes.entity) do
-    if proto.type == "agricultural-tower" and proto.items_to_place_this and proto.items_to_place_this[1] then
-      towers[#towers + 1] = proto.items_to_place_this[1].name
-    end
-  end
-  table.sort(towers)
-  return {harvest = names, via = via, seed = found.seed, plant = found.plant, tower = towers[1]}
-end
-
--- The sentence for such an item: where it really comes from and what to do instead of drills.
-function M.plant_text(item, path)
-  local from = table.concat(path.harvest, ", ")
-  local chain = #path.via > 0 and (item .. " comes from " .. table.concat(path.via, " <- ") .. ", got from " .. from)
-    or (item .. " is got from " .. from)
-  return chain .. " (living things, not an ore patch: mine them by hand; a mining drill can't). To farm it: plant " ..
-    path.seed .. " (grows " .. path.plant .. ") with a " .. (path.tower or "agricultural tower") ..
-    ": `goal` for " .. path.seed .. ". Never drills"
+-- The sentence for reach.plant_hint's answer: where the item really comes from and how to farm it. The living
+-- ENTITIES are what a drill can't mine (the item may have other ways).
+function M.plant_text(item, hint)
+  local chain = #hint.via > 0 and (item .. " comes from " .. table.concat(hint.via, " <- ") .. ", which the " .. hint.plant .. " gives")
+    or (item .. " is given by the " .. hint.plant)
+  local by_hand = #hint.harvest > 0 and ("; mine " .. table.concat(hint.harvest, ", ") .. " by hand to harvest (a mining drill can't mine living things)") or ""
+  return chain .. by_hand .. ". To farm it: plant " .. hint.seed ..
+    (hint.seed_from == "makeable" and " (made from other items here)" or "") .. " with a " .. hint.tower ..
+    ": `goal` for " .. hint.seed
 end
 
 -- Whether any entity in `names` is within REACH of `center` on `surface`. A wide search, so the answer is

@@ -848,6 +848,7 @@ end
 -- machine's output first, util.move_from); returns how many.
 local function take_out(e, target, item, count, quality)
   if count <= 0 then return 0 end
+  storage.own_rev = (storage.own_rev or 0) + 1 -- (what the own tier's kept answers say is out of date)
   return util.move_from(target, e.get_main_inventory(), item, quality, count)
 end
 
@@ -1025,8 +1026,11 @@ local function machines_with(rec, item, radius, exclude)
     local view = rec.own_view
     view.items = view.items or {}
     local key = item .. "|" .. tostring(exclude) .. "|" .. radius
+    -- (A withdrawal since drops what was kept: storage.own_rev.)
+    if view.rev ~= (storage.own_rev or 0) then view.rev, view.items, view.ready = storage.own_rev or 0, {}, {} end
     local kept = view.items[key]
     if kept then
+      -- (A copy: callers take entries off the list they get.)
       local list = {}
       for _, m in ipairs(kept) do if m.valid then list[#list + 1] = m end end
       return list
@@ -1043,7 +1047,7 @@ local function machines_with(rec, item, radius, exclude)
       return a.unit_number < b.unit_number
     end)
     local out = {table.unpack(found, 1, math.min(#found, 5))}
-    view.items[key] = out
+    view.items[key] = {table.unpack(out)}
     return out
   end
   for _, m in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, force = e.force,
@@ -1062,6 +1066,7 @@ end
 local function own_ready(rec, item, exclude)
   local list = own_sources(rec)
   local view = rec.own_view
+  if view.rev ~= (storage.own_rev or 0) then view.rev, view.items, view.ready = storage.own_rev or 0, {}, {} end
   view.ready = view.ready or {}
   local key = item .. "|" .. tostring(exclude)
   local n = view.ready[key]
@@ -1706,20 +1711,29 @@ end
 local BIG_ORDER, BIG_DRILLS = 50, 3
 
 -- Furnaces and chests within SUPPLY_RADIUS that a drill feeds `item` to (one per drill pair).
-local function drill_fed(e, item)
+local function drill_fed(e, item, fresh)
   -- (Asked several times in one decision; each asks every furnace and chest nearby whether a drill feeds it.
-  -- The answer is kept 60 ticks where the engineer stands, so a big base costs one scan a second.)
-  storage.drill_fed = storage.drill_fed or {} -- (per engineer unit number: {tick, x, y, items})
-  local memo = storage.drill_fed[e.unit_number]
+  -- The answer is kept 60 ticks for this engineer, surface, force and spot, so a big base costs one scan a
+  -- second; `fresh`: a one-shot decision (ghost preflight) asks the game.)
+  local memo
   local pos = e.position
-  if not memo or game.tick - memo.tick >= 60 or memo.x ~= pos.x or memo.y ~= pos.y then
-    memo = {tick = game.tick, x = pos.x, y = pos.y, items = {}}
-    storage.drill_fed[e.unit_number] = memo
+  if not fresh then
+    storage.drill_fed = storage.drill_fed or {} -- (per engineer unit number: {tick, x, y, surface, force, items})
+    memo = storage.drill_fed[e.unit_number]
+    if not memo or game.tick - memo.tick >= 60 or memo.x ~= pos.x or memo.y ~= pos.y
+      or memo.surface ~= e.surface.index or memo.force ~= e.force.index then
+      memo = {tick = game.tick, x = pos.x, y = pos.y, surface = e.surface.index, force = e.force.index, items = {}}
+      storage.drill_fed[e.unit_number] = memo
+      -- (Entries of engineers long gone go.)
+      for unit, m in pairs(storage.drill_fed) do
+        if game.tick - m.tick > 3600 then storage.drill_fed[unit] = nil end
+      end
+    end
+    if memo.items[item] then return memo.items[item] end
   end
-  if memo.items[item] then return memo.items[item] end
   -- (From the drills: one search, each asked where it drops; a furnace or chest fed by several counts once.)
   local n, seen = 0, {}
-  for _, d in ipairs(e.surface.find_entities_filtered{position = e.position, radius = SUPPLY_RADIUS, force = e.force, type = "mining-drill"}) do
+  for _, d in ipairs(e.surface.find_entities_filtered{position = e.position, radius = SUPPLY_RADIUS + 8, force = e.force, type = "mining-drill"}) do
     local m = util.drill_target(d)
     if m and m.valid and (m.type == "furnace" or m.type == "container") and not seen[m.unit_number]
       and util.distance(m.position, e.position) <= SUPPLY_RADIUS and drill_gives(m, d, item) then
@@ -1727,7 +1741,7 @@ local function drill_fed(e, item)
       n = n + 1
     end
   end
-  memo.items[item] = n
+  if memo then memo.items[item] = n end
   return n
 end
 
@@ -2290,7 +2304,7 @@ function M.ghost_preflight(rec, list, center, radius, name)
   -- items and their intermediates is counted first: no drills for what's stocked.)
   for ore, o in pairs(patch_raw(rec, need, stocked(rec))) do
     local made = o.plate or ore
-    if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made, o.count) and drill_fed(e, made) == 0 then
+    if too_much_by_hand(rec, ore, o.count) and not supplied(rec, made, o.count) and drill_fed(e, made, true) == 0 then
       starter[#starter + 1] = {ore = ore, kind = o.plate and "pair" or "chest", target = 1, count = o.count}
     end
   end

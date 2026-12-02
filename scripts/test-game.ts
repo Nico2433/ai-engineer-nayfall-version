@@ -290,6 +290,12 @@ async function useTheBase() {
     `rec.built[T.own.unit_number] = T.own rec.own_view = nil e.remove_item{name = "iron-gear-wheel", count = 100000} B.forget(T.own) rcon.print(1)`);
   const once = await steps(`local st, w = J.make_steps(rec, "iron-gear-wheel", 24) rcon.print(helpers.table_to_json(st or {why = w}))`);
   assert.deepEqual(once[0], { action: "collect", item: "iron-gear-wheel", count: 19 }, `own and shared counted once (${JSON.stringify(once)})`);
+  // The own tier hands out copies: a second order within the cache's 30 ticks still sees what the first one's
+  // collection took off its list.
+  const copies = JSON.parse(await run(`rec.own_view = nil local a, b, c = {}, {}, {} J.stock_stage(rec, a, "iron-gear-wheel", e.get_item_count("iron-gear-wheel") + 5) ` +
+    `local n1 = a.collect and #a.collect or 0 if a.collect then while #a.collect > 0 do table.remove(a.collect) end end ` +
+    `J.stock_stage(rec, b, "iron-gear-wheel", e.get_item_count("iron-gear-wheel") + 5) rcon.print(helpers.table_to_json({first = n1, second = b.collect and #b.collect or 0}))`));
+  assert.ok(copies.first > 0 && copies.second === copies.first, `a second order sees the same own sources (${JSON.stringify(copies)})`);
   // An own source is checked again when it's reached: given to another force meanwhile, it isn't taken from;
   // the base's assembler gives the 5 instead.
   await run(home + `J.start(rec, "steps", {steps = {{action = "collect", item = "iron-gear-wheel", count = 5}}}) T.own.force = "rival" rcon.print(1)`);

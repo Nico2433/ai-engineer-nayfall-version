@@ -1374,6 +1374,29 @@ async function checkLavaHeat(world: Awaited<ReturnType<typeof startPlanet>>) {
 // natural-gold-soil (made by script), and refuses ground without any, naming the tile; a farm goal on a tower
 // standing there (placed by script with an inserter taking from it into a chest) uses that tower, inserter and
 // chest; one of another force, or on ground the seed can't grow on, is refused.
+// The plant hint (reach.plant_hint, tools' plant_note) on this surface: Gleba's yumako names its own seed and a tower that
+// takes it (the seed comes from processing, not the fruit); on Nauvis wood, iron ore and coal (all drillable or plain
+// trees) never get a "can't mine living things" farming hint that would send the engineer away from drills.
+async function checkPlantHints(world: Awaited<ReturnType<typeof startPlanet>>, name: string) {
+  const ai = `__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity `;
+  const hint = async (item: string) => JSON.parse(await world.lua(ai +
+    `local R, S for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end if k:find("scripts.sources") then S = v end end ` +
+    `local ctx = R.context(e.force, e.surface, e.position) local h = R.plant_hint(ctx, "${item}") ` +
+    `rcon.print(helpers.table_to_json({text = h and S.plant_text("${item}", h) or false, seed = h and h.seed or false, tower = h and h.tower or false}))`));
+  if (name === "gleba") {
+    const y = await hint("yumako");
+    assert.ok(y.text && y.seed === "yumako-seed" && /agricultural-tower/.test(y.tower), `yumako: its seed and a tower (${JSON.stringify(y)})`);
+    assert.ok(/plant yumako-seed with a \S*agricultural-tower/.test(y.text) && !/never drills/i.test(y.text), `yumako's text (${y.text})`);
+    return `plant hint: yumako -> ${y.seed} with ${y.tower}`;
+  }
+  for (const item of ["wood", "iron-ore", "coal", "stone"]) {
+    const h = await hint(item);
+    assert.ok(!h.text || !/drill/i.test(h.text) || /can't mine living things/.test(h.text) && item === "wood", `${item}'s hint (${JSON.stringify(h)})`);
+  }
+  assert.equal((await hint("iron-ore")).text, false, "a drillable deposit gets no plant hint");
+  return "plant hint: nothing for drillable ore on Nauvis";
+}
+
 async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
   const T = "burner-agricultural-tower";
   const SEED = "gold-stromatolite-seed";
@@ -1502,10 +1525,10 @@ async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
   assert.ok(/gold-stromatolite/.test(goldText) && /gold-stromatolite-seed/.test(goldText) && /agricultural-tower/.test(goldText) && !/builds drills/.test(goldText),
     `goal for a plant-sourced ore names the plant, seed and tower, no drills (${goldText})`);
   const goldFind = await tool("find", { name: "gold-ore" });
-  assert.ok(/gold-stromatolite/.test(text(goldFind)) && /tree \(harvest by mine/.test(text(goldFind)) && /Never drills/.test(text(goldFind)),
+  assert.ok(/gold-stromatolite/.test(text(goldFind)) && /tree \(living: harvest by mine/.test(text(goldFind)) && /can.t mine living things/.test(text(goldFind)),
     `find says its results are plants and the path (${text(goldFind)})`);
   const goldRecipes = await tool("recipes", { item: "gold-ore" });
-  assert.ok(/gold-stromatolite-seed/.test(text(goldRecipes)) && /Never drills/.test(text(goldRecipes)), `recipes gives the same path (${text(goldRecipes)})`);
+  assert.ok(/gold-stromatolite-seed/.test(text(goldRecipes)) && /can.t mine living things/.test(text(goldRecipes)), `recipes gives the same path (${text(goldRecipes)})`);
   assert.ok(/gold-stromatolite-seed/.test(text(goldFind)) && /plant_path/.test(JSON.stringify(goldGoal.result ?? {})) || !goldGoal.ok,
     `goal carries the path (${goldText})`);
   const onPlant = JSON.parse(await world.lua(ai + `local c = {x = ${spots[2].x} + 6, y = ${spots[2].y} + 6} ` +
@@ -1921,6 +1944,7 @@ for (const name of names) {
     if (name === "obsidiax") console.log(`  ${await checkLavaHeat(world)}`);
     if (name === "gleba") console.log(`  ${await checkTowerPlanners(world)}`);
     if (name === "lignumis") console.log(`  ${await checkTowerSoil(world)}`);
+    if (name === "gleba" || name === "nauvis") console.log(`  ${await checkPlantHints(world, name)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);
     if (name === "obsidiax") console.log(`  ${await checkSeedGoal(world)}`);

@@ -367,6 +367,8 @@ tools.find = function(rec, args)
     table.insert(kinds[t], name)
   end
   local found = {}
+  -- (Once per call: the farming path for an item living things give, from reach's tables.)
+  local note = plant_note(rec, args.name)
   for _, names in pairs(kinds) do
     local skip = {}
     for _ = 1, math.min(args.limit or 3, 10) do
@@ -378,8 +380,8 @@ tools.find = function(rec, args)
         threat = entity.force.name == "enemy" and util.threat(d) or nil,
         harvestable = entity.type == "plant" or nil,
         -- (A plant isn't an ore patch: harvested by mine, or farmed; never drilled.)
-        kind = (entity.type == "plant" or (entity.type == "tree" and sources.plant_path(args.name)))
-          and (entity.type .. " (harvest by mine, or farm it; not an ore: no drills)") or nil}
+        kind = (entity.type == "plant" or entity.type == "tree")
+          and (entity.type .. " (living: harvest by mine" .. (note and ", or farm it" or "") .. "; a mining drill can't mine it)") or nil}
     end
   end
   if #found == 0 then
@@ -394,7 +396,7 @@ tools.find = function(rec, args)
     util.fail("No " .. args.name .. " found within 512 tiles of explored land; explore further to look again")
   end
   table.sort(found, function(a, b) return a.distance < b.distance end)
-  return {found = found, note = plant_note(rec, args.name)}
+  return {found = found, note = note}
 end
 
 -- The category of a recipe's machine (plan.recipe_machine's pick among its categories), for messages.
@@ -637,17 +639,16 @@ local function unlocked_by(force, recipe)
   return found
 end
 
--- The real path for an item that only comes from a plant here (sources.plant_path), with the research that
+-- The real path for an item that only comes from a plant here (reach.plant_hint), with the research that
 -- unlocks the agricultural tower when it isn't unlocked yet; nil for anything else.
-plant_note = function(rec, item)
-  local path = type(item) == "string" and sources.plant_path(item)
-  if not path then return nil end
-  local text = sources.plant_text(item, path)
-  local tower = path.tower and prototypes.item[path.tower]
-  local recipe = tower and rec.entity.force.recipes[path.tower]
-  if recipe and not recipe.enabled then
-    local tech = unlocked_by(rec.entity.force, path.tower)
-    if tech then text = text .. " (research " .. tech .. " first: it unlocks the " .. path.tower .. ")" end
+plant_note = function(rec, item, hint)
+  local e = rec.entity
+  hint = hint or (type(item) == "string" and reach.plant_hint(reach.context(e.force, e.surface, (rec.auto and rec.auto.home) or e.position), item))
+  if not hint then return nil end
+  local text = sources.plant_text(item, hint)
+  if not hint.tower_unlocked then
+    local tech = unlocked_by(e.force, hint.tower)
+    if tech then text = text .. " (research " .. tech .. " first: it unlocks the " .. hint.tower .. ")" end
   end
   return text
 end

@@ -438,6 +438,58 @@ end
 -- tiles (when it doesn't grow: its planting tiles), seed_from ("held", "starter chest", "harvested",
 -- "makeable" or nil), tower = {item, supplied, unlocked, makeable, burner, energy ("power", a fuel, or nil),
 -- fuel_from, usable} or nil (no tower takes the seed here)}.
+-- When `item` comes from living things (trees, plants) here and can be farmed, from the surface in `ctx` and the
+-- prototype tables built once (T), not from scans: {harvest = living entities it's got from that stand near
+-- home, via = items it spoils from (first is what the plant gives), plant, seed (from the seed item's
+-- plant_result), tower (planting's pick for that seed: item, unlocked)}; else nil. Nil whenever the item has a
+-- drillable deposit (a resource entity near home that a drill the force can make mines): then drills are a way. A plant
+-- qualifies when it gives the item or one it spoils into it, grows here and has a seed and a tower.
+function M.plant_hint(ctx, item)
+  tables()
+  local targets, via, depth = {[item] = true}, {}, 0
+  local frontier = {item}
+  local resources = {}
+  while #frontier > 0 and depth < 3 do
+    local nxt = {}
+    for _, name in ipairs(frontier) do
+      for _, s in ipairs(sources.of(name)) do
+        -- (A deposit near home that a drill the force can make mines: drills are a way, no plant hint.)
+        if s.resource and drilled(ctx, s.name, name, 0) then return nil end
+        resources[s.name] = true
+      end
+      for _, from in ipairs(sources.spoils_into(name)) do
+        if not targets[from] then
+          targets[from] = true
+          via[#via + 1] = from
+          nxt[#nxt + 1] = from
+        end
+      end
+    end
+    frontier, depth = nxt, depth + 1
+  end
+  for _, plant in ipairs(sorted_keys(T.seeds)) do
+    local proto = prototypes.entity[plant]
+    local gives = false
+    for _, p in ipairs(proto and proto.mineable_properties and proto.mineable_properties.products or NONE) do
+      if p.type == "item" and targets[p.name] then gives = true end
+    end
+    local planting = gives and M.planting(ctx, plant)
+    if planting and planting.grows and planting.tower then
+      -- Living things near home that give it by hand (what mine harvests).
+      local harvest = {}
+      for name in pairs(targets) do
+        for _, s in ipairs(sources.of(name)) do
+          local sp = prototypes.entity[s.name]
+          if s.hand and sp and (sp.type == "plant" or sp.type == "tree") and M.present(ctx, s.name) then harvest[s.name] = true end
+        end
+      end
+      return {harvest = sorted_keys(harvest), via = via, plant = plant, seed = planting.seed, tower = planting.tower.item,
+        tower_unlocked = planting.tower.unlocked, seed_from = planting.seed_from}
+    end
+  end
+  return nil
+end
+
 function M.planting(ctx, plant, supplies, power)
   tables()
   local proto = prototypes.entity[plant]
