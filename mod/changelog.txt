@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.17
+Date: 02. 12. 2026
+  Changes:
+    - Fluid lines' item suppliers are scoped to the goal's owner (goals.suppliers takes the owner; another owner's chests prove nothing), and each take and insert step carries the unit number of the chest it was planned for, checked again when it runs.
+    - Refilling an input chest checks what it can still take, delivers what the engineer holds first, and a chest full of another item is INPUT_BLOCKED (with its coordinates) instead of retried. A burner input inserter is fuelled like the output one, and diagnose names one out of fuel.
+    - The chosen supplier chests are kept on the goal (unit number and position, looked up again when one is gone or after 3600 ticks, an empty search retried every 600) and a search is paid from the shared tick budget.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.16
 Date: 02. 12. 2026
   Changes:

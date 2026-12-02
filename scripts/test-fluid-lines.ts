@@ -636,9 +636,17 @@ const CASES: Case[] = [
       `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
       `local function stock(x, y, item, n) local c = s.create_entity{name = "wooden-chest", position = {math.floor(o.x) + x + 0.5, math.floor(o.y) + y + 0.5}, force = "player"} c.insert{name = item, count = n} return c end ` +
       `storage.test_sup = {ore = stock(-12, 6, "iron-ore", 400), brick = stock(-12, 9, "stone-brick", 800)} storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
-      `for _, sp in ipairs({{"ore", "iron-ore", "s1"}, {"brick", "stone-brick", "s2"}}) do local c = storage.test_sup[sp[1]] ` +
-      `table.insert(storage.goals[0].list, {id = sp[3], item = sp[2], origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = c.position.x, y = c.position.y}}}}}) end ` +
+      `storage.goals[7] = {next = 1, list = {}} ` +
+      `local function register(owner, tag) for _, sp in ipairs({{"ore", "iron-ore", "s1"}, {"brick", "stone-brick", "s2"}}) do local c = storage.test_sup[sp[1]] ` +
+      `table.insert(storage.goals[owner].list, {id = sp[3] .. tag, item = sp[2], origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = c.position.x, y = c.position.y}}}}}) end end ` +
+      `register(7, "x") ` +
       `for k, v in pairs({["assembling-machine-2"] = 1, ["offshore-pump"] = 1, pipe = 40, inserter = 6, ["wooden-chest"] = 6, ["small-electric-pole"] = 30}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    // Another owner's chests prove nothing for this owner: with only theirs in the ledger the goal is blocked.
+    const other = (await w.game.tool("goal", { item: "concrete", per_minute: 6 })) as any;
+    assert.ok(other.ok && other.result.status === "BLOCKED" && /no proven supply|UNKNOWN_CAPABILITY/.test(other.result.reason ?? ""), `another owner's suppliers don't count: ${JSON.stringify(other.result).slice(0, 300)}`);
+    await w.game.tool("goal", { action: "cancel", id: other.result.id });
+    await lua(w, FL + `local c = storage.test_sup for _, sp in ipairs({{"ore", "iron-ore", "s1"}, {"brick", "stone-brick", "s2"}}) do local ch = c[sp[1]] ` +
+      `table.insert(storage.goals[0].list, {id = sp[3], item = sp[2], origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = ch.position.x, y = ch.position.y}}}}}) end rcon.print(1)`);
     const r = (await w.game.tool("goal", { item: "concrete", per_minute: 6 })) as any;
     assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
     console.log("  goal:", JSON.stringify(r.result).slice(0, 360));
@@ -650,7 +658,7 @@ const CASES: Case[] = [
     } catch (error) {
       console.log("  at the failure:", await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local F = goal.block and goal.block.fluid ` +
         `local code, why, st, pending = FL.diagnose(rec, goal, true) local parts = {} if F then for _, i in ipairs(F.inputs or {}) do parts[#parts + 1] = s.count_entities_filtered{type = "container", position = i.chest, radius = 0.4} end end ` +
-        `local m = FL.machine(rec, goal) local lv = {} for i = 1, 4 do local ok, cs = pcall(m.get_fluid_box_pipe_connections, i) if ok then local l = {} for _, c in ipairs(cs) do l[#l + 1] = {c.target_position, c.connection_type, c.flow_direction} end lv[i] = l end end rcon.print(serpent.line({box = F and F.box, live = F and F.live, port = F and F.port, mdir = F and F.machine.direction, mpos = F and F.machine.position, live_conns = lv, code = code, why = why, pending = pending, placed = goal.block and goal.block.placed, input_chests = parts, fresh = F and F.fresh, verdict = F and F.verdict and F.verdict.code}, {comment = false}))`));
+        `local chest_room = F and F.inputs and s.find_entities_filtered{type = \"container\", position = F.inputs[1].chest, radius = 0.4}[1].get_inventory(defines.inventory.chest).get_insertable_count(\"iron-ore\") local m = FL.machine(rec, goal) local lv = {} for i = 1, 4 do local ok, cs = pcall(m.get_fluid_box_pipe_connections, i) if ok then local l = {} for _, c in ipairs(cs) do l[#l + 1] = {c.target_position, c.connection_type, c.flow_direction} end lv[i] = l end end local dd = {} for _, u in ipairs({26, 27}) do local c = game.get_entity_by_unit_number(u) dd[#dd + 1] = c and (c.name .. \"/\" .. tostring(c.valid) .. \"/\" .. c.force.name .. \"/\" .. c.surface.index .. \"/\" .. rec.entity.surface.index) or \"nil\" end rcon.print(serpent.line({dd = dd, dbgsup = storage.dbgsup, supc = storage.test_sup.ore.get_item_count(\"iron-ore\") .. \"/\" .. storage.test_sup.brick.get_item_count(\"stone-brick\"), e_force = rec.entity.force.name, c_force = storage.test_sup.ore.force.name, dbg = storage.dbgfeed, job = rec.job and rec.job.kind, jobd = rec.job and rec.job.describe, held = rec.entity.get_item_count("iron-ore"), wait = rec.waiting, room = chest_room, supply = F and F.supply, sup = (function() local t = {} for k, v in pairs(G.suppliers(s.name, rec.owner)) do t[k] = #v end return t end)(), owner = rec.owner, box = F and F.box, live = F and F.live, port = F and F.port, mdir = F and F.machine.direction, mpos = F and F.machine.position, live_conns = lv, code = code, why = why, pending = pending, placed = goal.block and goal.block.placed, input_chests = parts, fresh = F and F.fresh, verdict = F and F.verdict and F.verdict.code}, {comment = false}))`));
       throw error;
     }
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
@@ -661,6 +669,7 @@ const CASES: Case[] = [
     console.log("  line:", JSON.stringify(st));
     assert.ok(st.inputs.length === 2 && st.made > 0 && st.concrete > 0, `concrete made from both items and water: ${JSON.stringify(st)}`);
     // The supply removed (the chests, the input chests and what the machine holds): said after the grace, then restored.
+    await lua(w, GOAL + `storage.sup_calls = 0 storage.sup_tick = game.tick local orig = G.suppliers G.suppliers = function(...) storage.sup_calls = storage.sup_calls + 1 return orig(...) end rcon.print(1)`);
     await lua(w, GOAL + `local function empty(c) c.get_inventory(defines.inventory.chest).clear() end empty(storage.test_sup.ore) empty(storage.test_sup.brick) for _, i in ipairs(F.inputs) do empty(chest_at(i.chest)) end ` +
       `local m = FL.machine(rec, goal) m.get_inventory(defines.inventory.crafter_input).clear() rcon.print(1)`);
     const starved = await w.server.until("the shortage is said", 240, async () => {
@@ -671,6 +680,10 @@ const CASES: Case[] = [
     }, 500);
     console.log("  short:", JSON.stringify(starved).slice(0, 300));
     assert.match(starved.problem, /iron-ore|stone-brick/, "the missing item is named");
+    // (Not a supplier search for each low-stock decision: the chosen chests are kept on the goal, an empty search retried every 600 ticks.)
+    const calls = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({calls = storage.sup_calls, ticks = game.tick - storage.sup_tick, kept = F.supply and F.supply["iron-ore"] ~= nil}))`)));
+    console.log("  supplier searches while short:", JSON.stringify(calls));
+    assert.ok(calls.kept && calls.calls <= Math.ceil(calls.ticks / 600) + 2, `supplier lookups are kept and paced (${JSON.stringify(calls)})`);
     const before = Number(lastLine(await lua(w, GOAL + `rcon.print(FL.machine(rec, goal).products_finished)`)));
     await lua(w, GOAL + `storage.test_sup.ore.insert{name = "iron-ore", count = 400} storage.test_sup.brick.insert{name = "stone-brick", count = 800} rcon.print(1)`);
     const after = await w.server.until("concrete again", 300, async () => {
@@ -678,6 +691,44 @@ const CASES: Case[] = [
       const n = Number(lastLine(await lua(w, GOAL + `rcon.print(FL.machine(rec, goal).products_finished)`)));
       return n > before ? n : null;
     }, 500);
+    // A transfer planned for one chest does nothing to another entity put there since (its unit number is checked when it runs).
+    const identity = JSON.parse(lastLine(await lua(w, GOAL + `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.pause_until = game.tick + 10000000 ` +
+      `local J for k, v in pairs(package.loaded) do if k:find("scripts.jobs") then J = v end end local sup = storage.test_sup.ore local n0 = sup.get_item_count("iron-ore") ` +
+      `J.start(rec, "steps", {steps = {{action = "take", item = "iron-ore", count = 10, x = sup.position.x, y = sup.position.y, expect_unit = sup.unit_number + 100000}}}) rcon.print(n0)`)));
+    await w.server.until("the wrong-unit take ends", 60, async () => (lastLine(await lua(w, `__ai-engineer__ rcon.print(storage.engineers[0].job == nil and "idle" or "busy")`)) === "idle" ? true : null), 400);
+    const after_take = Number(lastLine(await lua(w, GOAL + `rcon.print(storage.test_sup.ore.get_item_count("iron-ore"))`)));
+    assert.equal(after_take, Number(identity), "a take planned for another unit takes nothing");
+    // A burner input inserter: out of fuel it is named; given coal the engineer fuels it.
+    await lua(w, GOAL + `local i1 = F.inputs[1] local old = s.find_entities_filtered{name = i1.inserter.item and prototypes.item[i1.inserter.item].place_result.name, position = i1.inserter.position, radius = 0.4}[1] ` +
+      `local dir = old.direction old.destroy() local bi = s.create_entity{name = "burner-inserter", position = i1.inserter.position, direction = dir, force = f} i1.inserter.item = "burner-inserter" FL.bound(F, goal.block.kit, bi) ` +
+      `bi.get_fuel_inventory().clear() rec.entity.insert{name = "coal", count = 20} F.verdict, F.sweep, F.fresh = nil, nil, nil ` +
+      `local code, why = FL.diagnose(rec, goal, true) rcon.print(tostring(code) .. " " .. tostring(why))`);
+    const fuelCode = await w.server.until("the input inserter's fuel is named", 60, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      const c = lastLine(await lua(w, GOAL + `local code, why = FL.diagnose(rec, goal, true) rcon.print(tostring(code) .. " | " .. tostring(why))`));
+      return c.startsWith("NO_FUEL") ? c : null;
+    }, 300);
+    await lua(w, GOAL + `rec.auto.pause_until = nil rcon.print(1)`);
+    console.log("  burner input inserter:", fuelCode.slice(0, 200));
+    assert.match(fuelCode, /^NO_FUEL \| the input burner-inserter/, "an input inserter out of fuel is named");
+    await w.server.until("the input inserter is fuelled", 120, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      return Number(lastLine(await lua(w, GOAL + `local i1 = F.inputs[1] local bi = s.find_entities_filtered{name = "burner-inserter", position = i1.inserter.position, radius = 0.4}[1] rcon.print(bi and bi.get_fuel_inventory().get_item_count() or 0)`))) > 0 ? true : null;
+    }, 500);
+    // A chest full of something else can't take the item: INPUT_BLOCKED with its coordinates, and nothing is taken for it.
+    await lua(w, GOAL + `local i2 = F.inputs[2] local c = chest_at(i2.chest) local inv = c.get_inventory(defines.inventory.chest) inv.clear() inv.insert{name = "wood", count = 1600} ` +
+      `storage.sup_before = storage.test_sup.brick.get_item_count("stone-brick") rcon.print(1)`);
+    const blocked = await w.server.until("INPUT_BLOCKED is said", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({code = goal.fluid_diag and goal.fluid_diag.code or "none", problem = goal.fluid_problem or ""}))`)));
+      return d.code === "INPUT_BLOCKED" ? d : null;
+    }, 500);
+    console.log("  blocked:", JSON.stringify(blocked).slice(0, 240));
+    assert.match(blocked.problem, /input chest for stone-brick at \{x = [\d.-]+, y = [\d.-]+\}/, "the chest's coordinates are said");
+    const brickAfter = Number(lastLine(await lua(w, GOAL + `rcon.print(storage.test_sup.brick.get_item_count("stone-brick") .. "|" .. storage.sup_before)`).then((x) => x.split("|")[0]!)));
+    assert.ok(brickAfter >= Number(lastLine(await lua(w, GOAL + `rcon.print(storage.sup_before)`))), "nothing is taken for the blocked chest");
     await lua(w, "game.speed = 1 rcon.print(1)");
     return `concrete from water, iron ore and stone bricks carried from other goals' chests (${st.made} crafts, ${st.concrete} in the chest); ITEM_STARVED named the missing item with the supply removed; production went on once restored (${before} -> ${after})`;
   } },

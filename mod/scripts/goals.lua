@@ -322,13 +322,13 @@ local function expand(ctx, item, rate, stack, kind)
   entry.rate, entry.crafts = entry.rate + rate, entry.crafts + crafts
 end
 
--- The goals whose output chests give an item, on `surface` (a name), by item: {owner, goal (id), chests = {positions}}, in
+-- The goals whose output chests give an item, on `surface` (a name), of `owner` (nil: every owner's), by item: {owner, goal (id), chests = {positions}}, in
 -- owner and goal order. A cells goal's or a belt line's outputs (`block.outputs`, its own item), a fluid line's, an outpost's
 -- chest: the chests of goals that exist and aren't cancelled or blocked (a paused one's chest still holds its stock).
-function M.suppliers(surface)
+function M.suppliers(surface, owner)
   local out = {}
   local owners = {}
-  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+  for o in pairs(storage.goals or {}) do if owner == nil or o == owner then owners[#owners + 1] = o end end
   table.sort(owners)
   for _, o in ipairs(owners) do
     for _, goal in ipairs(storage.goals[o].list) do
@@ -1539,7 +1539,7 @@ function M.add(rec, item, rate, origin, recipe)
     end
   end
   if #wanted > 0 then
-    local by_goal = M.suppliers(e.surface.name)
+    local by_goal = M.suppliers(e.surface.name, rec.owner)
     local more = {}
     for k in pairs(supplied) do more[k] = true end
     local any = false

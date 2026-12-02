@@ -880,44 +880,93 @@ end
 -- A full chest, a crafting machine or a starved one never starts a rebuild: only a missing part does. An action, or
 -- nil and what's wrong.
 -- A fluid line whose recipe takes items besides its fluid (concrete: iron ore and stone bricks): each input chest is
--- stocked from what proves its supply, another goal's output chest (goals.suppliers: taken from, never the goal's own), else
--- what the base supplies (get_items), when it holds under FLUID_LOW crafts' worth, up to FLUID_FILL crafts' (or two stacks).
--- Adds the take and insert steps to `steps`; or an action/why when the engineer has to gather first.
+-- stocked from what proves its supply, an output chest of the owner's own other goals (goals.suppliers, scoped to the owner;
+-- never the goal's own), else what the base supplies (get_items), when it holds under FLUID_LOW crafts' worth, up to FLUID_FILL
+-- crafts' (or two stacks). What is held goes in first; what is taken never exceeds what the chest can still take (a chest full of
+-- another item is INPUT_BLOCKED, said by diagnose, and left alone). The chosen suppliers are kept on the goal (`F.supply`: a
+-- goal and the chests' unit numbers, found again only when one is gone or after SUPPLY_RECHECK ticks, and only when the
+-- tick's budget affords the search), and every take and insert step carries the unit number it was planned for: the transfer
+-- checks it again when it runs. Adds the steps to `steps`; or an action/why when the engineer has to gather first.
 local FLUID_LOW, FLUID_FILL = 10, 40
+local SUPPLY_RECHECK, SUPPLY_RETRY, SUPPLY_SEARCH = 3600, 600, 8
+-- The supplier chests for `item` kept on the goal: {{goal, units}}, searched (goals.suppliers over the owner's goals, then
+-- each chest by position on this force's side) only when none is kept or one has gone, within the tick's budget.
+local function supply_for(rec, goal, item)
+  local e, F = rec.entity, goal.block.fluid
+  F.supply = F.supply or {}
+  local kept = F.supply[item]
+  -- (A kept chest: by position, and only the one with the unit number it was chosen with.)
+  local function resolve(ref)
+    local c = e.surface.find_entities_filtered{type = "container", position = ref.pos, radius = 0.6, force = e.force}[1]
+    return c and c.unit_number == ref.unit and c or nil
+  end
+  local function chests_of(list)
+    local out, gone = {}, false
+    for _, sup in ipairs(list) do
+      for _, ref in ipairs(sup.refs) do
+        local c = resolve(ref)
+        if c then out[#out + 1] = c else gone = true end
+      end
+    end
+    return out, gone
+  end
+  if kept then
+    local out, gone = chests_of(kept.list)
+    if not gone and (#kept.list > 0 or game.tick < kept.retry) and game.tick - kept.at < SUPPLY_RECHECK then return out end
+    if #kept.list == 0 and game.tick < kept.retry then return out end
+  end
+  -- (A search: the owner's goals, a chest looked for each, paid from the budget; with none left, what is kept stands.)
+  if not util.afford(SUPPLY_SEARCH) then return kept and (chests_of(kept.list)) or {} end
+  local list = {}
+  for _, sup in ipairs(goals.suppliers(e.surface.name, rec.owner)[item] or {}) do
+    if not (sup.goal == goal.id and sup.owner == rec.owner) then
+      local refs = {}
+      for _, cp in ipairs(sup.chests) do
+        local c = e.surface.find_entities_filtered{type = "container", position = cp, radius = 0.6, force = e.force}[1]
+        if c and c.unit_number then refs[#refs + 1] = {unit = c.unit_number, pos = {x = c.position.x, y = c.position.y}} end
+      end
+      if #refs > 0 then list[#list + 1] = {goal = sup.goal, refs = refs} end
+    end
+  end
+  F.supply[item] = {at = game.tick, retry = game.tick + SUPPLY_RETRY, list = list}
+  return (chests_of(list))
+end
+
 local function feed_fluid_inputs(rec, w, goal, h, steps)
   local b, e = goal.block, rec.entity
   local F = b.fluid
   if not F.inputs then return nil end
-  local suppliers
   for _, inp in ipairs(F.inputs) do
     local chest = inp.item and own(e, prototypes.item[b.kit.chest].place_result.name, inp.chest)
     if chest then
       local amount = inp.amount or 1
+      local inv = chest.get_inventory(defines.inventory.chest)
       local have = chest.get_item_count(inp.item)
-      if have < amount * FLUID_LOW then
+      -- (A chest that can't take the item at all, full of something else: not fed; diagnose says INPUT_BLOCKED.)
+      local room = inv.get_insertable_count(inp.item)
+      if have < amount * FLUID_LOW and room > 0 then
         local want = math.min(amount * FLUID_FILL, prototypes.item[inp.item].stack_size * 2) - have
-        suppliers = suppliers or goals.suppliers(e.surface.name)
+        want = math.min(want, room)
+        local held = e.get_item_count(inp.item)
         local got = 0
-        for _, sup in ipairs(suppliers[inp.item] or {}) do
-          if got < want and not (sup.goal == goal.id and sup.owner == rec.owner) then
-            local chests = {}
-            for _, cp in ipairs(sup.chests) do
-              local c = e.surface.find_entities_filtered{type = "container", position = cp, radius = 0.6}[1]
-              if c then chests[#chests + 1] = c end
+        if held < want then
+          for _, c in ipairs(supply_for(rec, goal, inp.item)) do
+            if got + held < want then
+              local takes, n = chest_takes({c}, inp.item, want - held - got)
+              for _, st in ipairs(takes) do st.expect_unit = c.unit_number; steps[#steps + 1] = st end
+              got = got + n
             end
-            local takes, n = chest_takes(chests, inp.item, want - got)
-            for _, st in ipairs(takes) do steps[#steps + 1] = st end
-            got = got + n
+          end
+          if got == 0 and goals.SUPPLIED[inp.item] then
+            local action, waiting, busy = h.get_items(rec, w, {{inp.item, want}}, goal.item .. " fluid line")
+            if busy then return action, waiting end
+            held = e.get_item_count(inp.item)
           end
         end
-        local held = e.get_item_count(inp.item)
-        if got == 0 and goals.SUPPLIED[inp.item] and held < want then
-          local action, waiting, busy = h.get_items(rec, w, {{inp.item, want}}, goal.item .. " fluid line")
-          if busy then return action, waiting end
-          held = e.get_item_count(inp.item)
-        end
         local put = math.min(want, held + got)
-        if put > 0 then steps[#steps + 1] = {action = "insert", item = inp.item, count = put, x = chest.position.x, y = chest.position.y} end
+        if put > 0 then
+          steps[#steps + 1] = {action = "insert", item = inp.item, count = put, x = chest.position.x, y = chest.position.y, expect_unit = chest.unit_number}
+        end
       end
     end
   end
@@ -990,11 +1039,11 @@ local function keep_fluid(rec, w, goal, h)
       end
     end
   end
-  local ins = own(e, prototypes.item[F.inserter.item].place_result.name, F.inserter.position)
-  local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
-  local out_of_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
-  if ifuel and ifuel.is_empty() then
-    -- (The world's fuel first, else any fuel held that burns in it.)
+  -- A burner inserter with an empty fuel slot is given fuel: the world's first, else any fuel held that burns in it. The output
+  -- inserter, and each input inserter the same way.
+  local function refuel(ins)
+    local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
+    if not (ifuel and ifuel.is_empty()) then return false end
     local burner = ins.prototype.burner_prototype
     local pick
     local world = goals.fuel_item(e.surface, e.force)
@@ -1004,9 +1053,17 @@ local function keep_fluid(rec, w, goal, h)
     end
     if pick then
       steps[#steps + 1] = {action = "insert", item = pick, count = math.min(util.PRIME_FUEL, e.get_item_count(pick)),
-        x = ins.position.x, y = ins.position.y}
-      out_of_fuel = false
+        x = ins.position.x, y = ins.position.y, expect_unit = ins.unit_number}
+      return true
     end
+    return false
+  end
+  local ins = own(e, prototypes.item[F.inserter.item].place_result.name, F.inserter.position)
+  local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
+  local out_of_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
+  if refuel(ins) then out_of_fuel = false end
+  for _, inp in ipairs(F.inputs or {}) do
+    refuel(own(e, prototypes.item[inp.inserter.item].place_result.name, inp.inserter.position))
   end
   -- (The inserter out of fuel: what the machine made goes into the chest by hand, if the chest takes it.)
   local chest = own(e, prototypes.item[b.kit.chest].place_result.name, F.chest)

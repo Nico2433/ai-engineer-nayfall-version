@@ -1851,6 +1851,20 @@ local function verdict(rec, goal, F, b, D)
       ((inv and not inv.can_insert({name = goal.item, count = 1})) and (": the " .. chest.name .. " at " .. at(F.chest) .. " is full")
         or (ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel) and (": the " .. ins.name .. " has no fuel") or "")
   end
+  -- The input side: a chest that can't take its item (full of another: nothing is brought until it's cleared), a burner
+  -- input inserter out of fuel.
+  for _, inp in ipairs(F.inputs or {}) do
+    local c = find(surface, entity_of(b.kit.chest), inp.chest, e.force, F)
+    local inv = c and c.get_inventory(defines.inventory.chest)
+    if inv and inp.item and not inv.can_insert({name = inp.item, count = 1}) then
+      return "INPUT_BLOCKED", "the input chest for " .. inp.item .. " at " .. at(inp.chest) .. " can't take any: it is full of something else; the engineer brings nothing until it's cleared"
+    end
+    local iins = find(surface, entity_of(inp.inserter.item), inp.inserter.position, e.force, F)
+    local fuel = iins and iins.prototype.burner_prototype and iins.get_fuel_inventory()
+    if fuel and fuel.is_empty() and iins.status == defines.entity_status.no_fuel then
+      return "NO_FUEL", "the input " .. iins.name .. " at " .. at(inp.inserter.position) .. " has no fuel"
+    end
+  end
   -- An item ingredient short: said (once for STARVED_GRACE ticks) with what each input chest holds, and where it is
   -- meant to come from, so what feeds it is named.
   if ITEM_STARVED[st] and F.inputs then

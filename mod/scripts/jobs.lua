@@ -2132,6 +2132,10 @@ kinds.take = {
   start = function(rec, args)
     local belt = args.item and rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, type = "transport-belt"}[1]
     local target = belt or container_at(rec, args, true)
+    -- (A planned source by unit number: another entity put there since isn't taken from.)
+    if args.expect_unit and target.unit_number ~= args.expect_unit then
+      util.fail("The " .. target.name .. " at " .. serpent.line({args.x, args.y}) .. " isn't the one planned to take from")
+    end
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name}
   end,
   tick = function(rec, job)
