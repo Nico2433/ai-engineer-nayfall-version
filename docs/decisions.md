@@ -85,3 +85,7 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-12-02: Native API first
 
 **Decision (owner).** Use the Factorio runtime API whenever it does the job (engine filters, native transfers, events, fluid segments, electric networks, prototype filters) instead of hand-made workarounds that cost performance. A workaround is kept only where the API can't answer, with a comment saying why; when a native call and a cache compete, both are measured. Rule recorded in CLAUDE.md.
+
+## 2026-12-02: Rust app with a native desktop UI
+
+**Decision (owner).** The helper app moves completely to Rust, with a small native desktop UI (no webview, nothing web): start/stop the app, every setting in one place (configuration from the console stays), minimize to the tray on close, optional start with the OS, auto-update, Windows and Linux. The migration must never leave the owner without a working app; local builds use limited CPU (cargo -j). Until the Rust app reaches parity the Bun app stays the shipped one. Provider/model selection: providers are detected (installed CLIs, keyed APIs incl. OpenAI-compatible, local servers) and chosen in two dropdowns, provider then model.
