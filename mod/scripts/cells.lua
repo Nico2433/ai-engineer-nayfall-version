@@ -879,6 +879,51 @@ end
 --    from what's held; while the inserter is out, the machine's output carried into the chest by hand.
 -- A full chest, a crafting machine or a starved one never starts a rebuild: only a missing part does. An action, or
 -- nil and what's wrong.
+-- A fluid line whose recipe takes items besides its fluid (concrete: iron ore and stone bricks): each input chest is
+-- stocked from what proves its supply, another goal's output chest (goals.suppliers: taken from, never the goal's own), else
+-- what the base supplies (get_items), when it holds under FLUID_LOW crafts' worth, up to FLUID_FILL crafts' (or two stacks).
+-- Adds the take and insert steps to `steps`; or an action/why when the engineer has to gather first.
+local FLUID_LOW, FLUID_FILL = 10, 40
+local function feed_fluid_inputs(rec, w, goal, h, steps)
+  local b, e = goal.block, rec.entity
+  local F = b.fluid
+  if not F.inputs then return nil end
+  local suppliers
+  for _, inp in ipairs(F.inputs) do
+    local chest = inp.item and own(e, prototypes.item[b.kit.chest].place_result.name, inp.chest)
+    if chest then
+      local amount = inp.amount or 1
+      local have = chest.get_item_count(inp.item)
+      if have < amount * FLUID_LOW then
+        local want = math.min(amount * FLUID_FILL, prototypes.item[inp.item].stack_size * 2) - have
+        suppliers = suppliers or goals.suppliers(e.surface.name)
+        local got = 0
+        for _, sup in ipairs(suppliers[inp.item] or {}) do
+          if got < want and not (sup.goal == goal.id and sup.owner == rec.owner) then
+            local chests = {}
+            for _, cp in ipairs(sup.chests) do
+              local c = e.surface.find_entities_filtered{type = "container", position = cp, radius = 0.6}[1]
+              if c then chests[#chests + 1] = c end
+            end
+            local takes, n = chest_takes(chests, inp.item, want - got)
+            for _, st in ipairs(takes) do steps[#steps + 1] = st end
+            got = got + n
+          end
+        end
+        local held = e.get_item_count(inp.item)
+        if got == 0 and goals.SUPPLIED[inp.item] and held < want then
+          local action, waiting, busy = h.get_items(rec, w, {{inp.item, want}}, goal.item .. " fluid line")
+          if busy then return action, waiting end
+          held = e.get_item_count(inp.item)
+        end
+        local put = math.min(want, held + got)
+        if put > 0 then steps[#steps + 1] = {action = "insert", item = inp.item, count = put, x = chest.position.x, y = chest.position.y} end
+      end
+    end
+  end
+  return nil
+end
+
 local FLUID_COLLECT = 5
 local function keep_fluid(rec, w, goal, h)
   local b = goal.block
@@ -970,6 +1015,11 @@ local function keep_fluid(rec, w, goal, h)
   if out_of_fuel and chest and made_n >= FLUID_COLLECT and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then
     steps[#steps + 1] = {action = "take", item = goal.item, count = made_n, x = m.position.x, y = m.position.y}
     steps[#steps + 1] = {action = "insert", item = goal.item, count = made_n, x = chest.position.x, y = chest.position.y}
+  end
+  -- The input chests of a recipe taking items besides its fluid are kept stocked (feed_fluid_inputs).
+  if not out_of_fuel or #steps == 0 then
+    local action, waiting = feed_fluid_inputs(rec, w, goal, h, steps)
+    if action or waiting then return action, waiting end
   end
   if #steps > 0 then
     return {kind = "steps", describe = "keeping the " .. goal.item .. " fluid line going", args = {steps = steps},

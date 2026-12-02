@@ -308,18 +308,49 @@ local function expand(ctx, item, rate, stack, kind)
   local entry = ctx.made[o.recipe]
   if not entry then
     -- (Its fluids, for the executor: the fluid ingredients' names, how many item ingredients, any fluid product.)
-    local fluid_in, items_in, fluid_out = {}, 0, false
+    local fluid_in, items_in, fluid_out, items_list = {}, 0, false, {}
     for _, i in ipairs(r.ingredients) do
-      if i.type == "fluid" then fluid_in[#fluid_in + 1] = i.name else items_in = items_in + 1 end
+      if i.type == "fluid" then fluid_in[#fluid_in + 1] = i.name else items_in = items_in + 1; items_list[#items_list + 1] = {name = i.name, amount = i.amount} end
     end
     for _, p in ipairs(r.products) do if p.type == "fluid" then fluid_out = true end end
     entry = {recipe = o.recipe, item = item, kind = kind == "fluid" and "fluid" or nil, rate = 0, crafts = 0, category = r.category,
       energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients, alternatives = o.alternatives,
-      fluid_in = #fluid_in > 0 and fluid_in or nil, items_in = items_in, fluid_out = fluid_out or nil}
+      fluid_in = #fluid_in > 0 and fluid_in or nil, items_in = items_in, items_list = items_list, fluid_out = fluid_out or nil}
     ctx.made[o.recipe] = entry
     ctx.made_order[#ctx.made_order + 1] = o.recipe
   end
   entry.rate, entry.crafts = entry.rate + rate, entry.crafts + crafts
+end
+
+-- The goals whose output chests give an item, on `surface` (a name), by item: {owner, goal (id), chests = {positions}}, in
+-- owner and goal order. A cells goal's or a belt line's outputs (`block.outputs`, its own item), a fluid line's, an outpost's
+-- chest: the chests of goals that exist and aren't cancelled or blocked (a paused one's chest still holds its stock).
+function M.suppliers(surface)
+  local out = {}
+  local owners = {}
+  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+  table.sort(owners)
+  for _, o in ipairs(owners) do
+    for _, goal in ipairs(storage.goals[o].list) do
+      if goal.surface == surface and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
+        local chests = {}
+        local item = goal.item
+        if goal.outpost and goal.outpost.chest then
+          chests[1], item = goal.outpost.chest, goal.outpost.product or item
+        else
+          for _, op in ipairs(goal.block and goal.block.outputs or {}) do
+            if op.chest then chests[#chests + 1] = op.chest end
+          end
+        end
+        if #chests > 0 and item and goal.item ~= "mall" then
+          local list = out[item] or {}
+          list[#list + 1] = {owner = o, goal = goal.id, chests = chests}
+          out[item] = list
+        end
+      end
+    end
+  end
+  return out
 end
 
 local function round(x) return math.floor(x * 10 + 0.5) / 10 end
@@ -961,7 +992,19 @@ local function fluid_shape(entry, p)
   end
   if #p.recipes ~= 1 then return no("its fluids come from other recipes or it's one of several (" .. #p.recipes .. " recipes)") end
   local fin = entry.fluid_in or {}
-  if #fin ~= 1 or (entry.items_in or 0) > 0 then return no("only one fluid and no items going in is") end
+  if #fin ~= 1 then return no("only one fluid going in is") end
+  -- Items going in, with the fluid (concrete: water, iron ore, stone bricks): each only with a proven supply, a raw the plan
+  -- has as supplied (the base's, or another goal's output chest: M.suppliers, found before the plan is made). What the
+  -- engineer happens to hold proves a craft, not a supply, and an item another recipe would make is not a supply either.
+  local items = {}
+  for _, it in ipairs(entry.items_list or {}) do
+    local proven
+    for _, r in ipairs(p.raw) do
+      if not r.fluid and r.item == it.name and r.supplied then proven = true end
+    end
+    if not proven then return no("no proven supply of " .. it.name .. " (an output chest of another goal, or what the base supplies) to feed it") end
+    items[#items + 1] = {item = it.name, amount = it.amount}
+  end
   if entry.fluid_out then return no("fluids coming out aren't") end
   if entry.machine_type ~= "assembling-machine" then return no("only an assembling machine is") end
   local src
@@ -977,7 +1020,7 @@ local function fluid_shape(entry, p)
   local proto = entry.machine and prototypes and prototypes.entity[entry.machine]
   local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
   return "fluid_line", {fluid = fin[1], pump_item = src.pump_item, pump_entity = src.pump_entity, recipe = entry.recipe,
-    machine = entry.machine, machine_item = item and item.name or entry.machine}
+    machine = entry.machine, machine_item = item and item.name or entry.machine, items = #items > 0 and items or nil}
 end
 
 local function executor(entry, p)
@@ -1487,6 +1530,24 @@ function M.add(rec, item, rate, origin, recipe)
   local supplied = M.supplied_here(g, item)
   -- The machines first, then the cells' parts to match them (burner machines get this world's burner parts).
   local p = M.resolve(g, item, rate, {recipe = recipe, supplied = supplied})
+  -- A recipe taking a fluid and items (concrete): the items another goal's output chest gives count as supplied (a proven
+  -- supply: its chest is fed by that goal's machines), so the plan has no recipe for them here. Planned again with them.
+  local wanted = {}
+  for _, entry in ipairs(p.recipes) do
+    if entry.fluid and (entry.items_in or 0) > 0 then
+      for _, it in ipairs(entry.items_list or {}) do wanted[#wanted + 1] = it.name end
+    end
+  end
+  if #wanted > 0 then
+    local by_goal = M.suppliers(e.surface.name)
+    local more = {}
+    for k in pairs(supplied) do more[k] = true end
+    local any = false
+    for _, name in ipairs(wanted) do
+      if by_goal[name] and name ~= item then more[name], any = true, true end
+    end
+    if any then p = M.resolve(g, item, rate, {recipe = recipe, supplied = more}); supplied = more end
+  end
   local electric_machines = false
   for _, entry in ipairs(p.recipes) do if electric(entry.machine) then electric_machines = true end end
   local kit = M.cell_kit(e.force, electric_machines, g.rctx)

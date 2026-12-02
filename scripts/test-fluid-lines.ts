@@ -626,6 +626,61 @@ const CASES: Case[] = [
     assert.ok(second <= WORST_MS && worst <= 2 * WORST_MS, `the whole tick: worst ${worst.toFixed(2)} and second ${second.toFixed(2)} ms (limits ${2 * WORST_MS} and ${WORST_MS})`);
     return `${times.length} ticks of three planning lines, two diagnosed lines and an outpost together: worst ${worst.toFixed(2)} ms, second ${second.toFixed(2)}, p95 ${sorted[Math.floor(sorted.length * 0.95)]!.toFixed(2)} (outpost ${res.outpost}, ${res.planned} lines planned)`;
   } },
+  // A recipe with a fluid and items (concrete: water, iron ore and stone bricks): the items come from other goals' output
+  // chests (stand-ins in the ledger with stocked chests), the engineer stocks the machine's input chests from them, concrete
+  // comes out into the goal's own chest; with the supply removed the line says what it is short of, and goes on when restored.
+  { name: "concrete", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `for _, r in ipairs({"concrete", "assembling-machine-2"}) do f.recipes[r].enabled = true end ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 36, math.floor(o.y) + 12}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `local function stock(x, y, item, n) local c = s.create_entity{name = "wooden-chest", position = {math.floor(o.x) + x + 0.5, math.floor(o.y) + y + 0.5}, force = "player"} c.insert{name = item, count = n} return c end ` +
+      `storage.test_sup = {ore = stock(-12, 6, "iron-ore", 400), brick = stock(-12, 9, "stone-brick", 800)} storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
+      `for _, sp in ipairs({{"ore", "iron-ore", "s1"}, {"brick", "stone-brick", "s2"}}) do local c = storage.test_sup[sp[1]] ` +
+      `table.insert(storage.goals[0].list, {id = sp[3], item = sp[2], origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = c.position.x, y = c.position.y}}}}}) end ` +
+      `for k, v in pairs({["assembling-machine-2"] = 1, ["offshore-pump"] = 1, pipe = 40, inserter = 6, ["wooden-chest"] = 6, ["small-electric-pole"] = 30}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "concrete", per_minute: 6 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    console.log("  goal:", JSON.stringify(r.result).slice(0, 360));
+    assert.ok(/pump/.test(r.result.fed ?? ""), `fed by its own pump: ${r.result.fed}`);
+    const id = r.result.id as string;
+    let g: any;
+    try {
+      g = await until(w, id);
+    } catch (error) {
+      console.log("  at the failure:", await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local F = goal.block and goal.block.fluid ` +
+        `local code, why, st, pending = FL.diagnose(rec, goal, true) local parts = {} if F then for _, i in ipairs(F.inputs or {}) do parts[#parts + 1] = s.count_entities_filtered{type = "container", position = i.chest, radius = 0.4} end end ` +
+        `local m = FL.machine(rec, goal) local lv = {} for i = 1, 4 do local ok, cs = pcall(m.get_fluid_box_pipe_connections, i) if ok then local l = {} for _, c in ipairs(cs) do l[#l + 1] = {c.target_position, c.connection_type, c.flow_direction} end lv[i] = l end end rcon.print(serpent.line({box = F and F.box, live = F and F.live, port = F and F.port, mdir = F and F.machine.direction, mpos = F and F.machine.position, live_conns = lv, code = code, why = why, pending = pending, placed = goal.block and goal.block.placed, input_chests = parts, fresh = F and F.fresh, verdict = F and F.verdict and F.verdict.code}, {comment = false}))`));
+      throw error;
+    }
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const GOAL = FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local F = goal.block.fluid ` +
+      `local function chest_at(p) return s.find_entities_filtered{type = "container", position = p, radius = 0.4}[1] end `;
+    const st = JSON.parse(lastLine(await lua(w, GOAL + `local out = chest_at(F.chest) local m = FL.machine(rec, goal) local inp = {} for _, i in ipairs(F.inputs or {}) do inp[#inp + 1] = {item = i.item, in_chest = chest_at(i.chest).get_item_count(i.item)} end ` +
+      `rcon.print(helpers.table_to_json({inputs = inp, concrete = out.get_item_count("concrete"), made = m.products_finished, units = F.units and 1 or 0}))`)));
+    console.log("  line:", JSON.stringify(st));
+    assert.ok(st.inputs.length === 2 && st.made > 0 && st.concrete > 0, `concrete made from both items and water: ${JSON.stringify(st)}`);
+    // The supply removed (the chests, the input chests and what the machine holds): said after the grace, then restored.
+    await lua(w, GOAL + `local function empty(c) c.get_inventory(defines.inventory.chest).clear() end empty(storage.test_sup.ore) empty(storage.test_sup.brick) for _, i in ipairs(F.inputs) do empty(chest_at(i.chest)) end ` +
+      `local m = FL.machine(rec, goal) m.get_inventory(defines.inventory.crafter_input).clear() rcon.print(1)`);
+    const starved = await w.server.until("the shortage is said", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({code = goal.fluid_diag and goal.fluid_diag.code or "none", problem = goal.fluid_problem or ""}))`)));
+      return d.code === "ITEM_STARVED" ? d : null;
+    }, 500);
+    console.log("  short:", JSON.stringify(starved).slice(0, 300));
+    assert.match(starved.problem, /iron-ore|stone-brick/, "the missing item is named");
+    const before = Number(lastLine(await lua(w, GOAL + `rcon.print(FL.machine(rec, goal).products_finished)`)));
+    await lua(w, GOAL + `storage.test_sup.ore.insert{name = "iron-ore", count = 400} storage.test_sup.brick.insert{name = "stone-brick", count = 800} rcon.print(1)`);
+    const after = await w.server.until("concrete again", 300, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      const n = Number(lastLine(await lua(w, GOAL + `rcon.print(FL.machine(rec, goal).products_finished)`)));
+      return n > before ? n : null;
+    }, 500);
+    await lua(w, "game.speed = 1 rcon.print(1)");
+    return `concrete from water, iron ore and stone bricks carried from other goals' chests (${st.made} crafts, ${st.concrete} in the chest); ITEM_STARVED named the missing item with the supply removed; production went on once restored (${before} -> ${after})`;
+  } },
   // per_second keeps its fraction and is reported as asked: 0.02/s is 1.2/min, not 1.
   { name: "rate", planet: "nauvis", run: async (w) => {
     const r = (await w.game.tool("goal", { item: "iron-gear-wheel", per_second: 0.02 })) as any;

@@ -805,7 +805,7 @@ end
 -- The output inserter and chest on the first side that fits (south, east, west, north of the machine), with, for an
 -- electric machine, a pole beside the inserter and a line from the network whose poles keep off every planned part
 -- and stay warm. Nil, and whether a power line was what failed.
-local function find_parts(S, ctx, data, B)
+local function find_out_parts(S, ctx, data, B)
   local o = S.o
   local R = memo(S)
   local m, w, h = data.m, data.w, data.h
@@ -854,6 +854,56 @@ local function find_parts(S, ctx, data, B)
   return nil, unpowered
 end
 
+-- The input chests and inserters for the machine's item ingredients (`o.inputs` of them), each on a free tile beside the
+-- machine with its inserter dropping into it (the chest behind), clear of the output parts, the pole and its line and each
+-- other, warm, and for an electric machine with an inserter within the pole's supply area. A list of {inserter, dir, chest}
+-- or nil when they don't all fit.
+local function find_inputs(S, ctx, data, B, parts)
+  local o = S.o
+  if (o.inputs or 0) == 0 then return {} end
+  local m, w, h = data.m, data.w, data.h
+  local used = {[key(parts.inserter.x, parts.inserter.y)] = true, [key(parts.chest.x, parts.chest.y)] = true}
+  if parts.pole then used[key(parts.pole.x, parts.pole.y)] = true end
+  for _, p in ipairs(parts.line or {}) do used[key(p.x, p.y)] = true end
+  local out = {}
+  for _ = 1, o.inputs do
+    local got
+    for _, v4 in ipairs({0, 3, 1, 2}) do
+      local v = VEC[v4]
+      local half = (v[1] ~= 0) and w / 2 or h / 2
+      local span = (v[1] ~= 0) and h or w
+      local ks = {0}
+      for k = 1, math.floor((span - 1) / 2) do ks[#ks + 1] = -k; ks[#ks + 1] = k end
+      for _, k in ipairs(ks) do
+        if got then break end
+        local ip = center(m.x + v[1] * (half + 0.5) + (-v[2]) * k, m.y + v[2] * (half + 0.5) + v[1] * k)
+        local cp = {x = ip.x + v[1], y = ip.y + v[2]}
+        local ik, ck = key(ip.x, ip.y), key(cp.x, cp.y)
+        local powered = not o.pole or (parts.pole and math.abs(ip.x - parts.pole.x) <= (o.supply or 2) and math.abs(ip.y - parts.pole.y) <= (o.supply or 2))
+        -- (Its own tiles: the drop is toward the machine, the opposite way to the output's.)
+        local idir = inserter_toward(o.inserter, -v[1], -v[2])
+        if powered and B.free(ik) and B.free(ck) and not used[ik] and not used[ck] and can_build(S, ctx, o.inserter, ip, idir)
+            and can_build(S, ctx, o.chest, cp, 0) and warm_at(S, ctx, o.inserter, ip, idir) and warm_at(S, ctx, o.chest, cp, 0) then
+          got = {inserter = ip, dir = idir, chest = cp}
+          used[ik], used[ck] = true, true
+        end
+      end
+      if got then break end
+    end
+    if not got then return nil end
+    out[#out + 1] = got
+  end
+  return out
+end
+
+local function find_parts(S, ctx, data, B)
+  local parts, unpowered = find_out_parts(S, ctx, data, B)
+  if not parts then return nil, unpowered end
+  parts.inputs = find_inputs(S, ctx, data, B, parts)
+  if not parts.inputs then return nil, unpowered end
+  return parts, unpowered
+end
+
 -- Tiles a pipe may not take besides the machine spot's own: the parts' tiles and, via `fluidy`, other systems.
 -- Second result: the parts' tiles (a set).
 local function route_ok(S, ctx, P, B, parts)
@@ -862,6 +912,7 @@ local function route_ok(S, ctx, P, B, parts)
   local block = {[key(parts.inserter.x, parts.inserter.y)] = true, [key(parts.chest.x, parts.chest.y)] = true}
   if parts.pole then block[key(parts.pole.x, parts.pole.y)] = true end
   for _, p in ipairs(parts.line or {}) do block[key(p.x, p.y)] = true end
+  for _, inp in ipairs(parts.inputs or {}) do block[key(inp.inserter.x, inp.inserter.y)], block[key(inp.chest.x, inp.chest.y)] = true, true end
   return function(x, y)
     local k = x .. "," .. y
     if B.reserved[k] or block[k] or B.others[k] or P.fluidy[k] then return false end
@@ -977,6 +1028,7 @@ local function publish(S, ctx, P, data, att, path)
   for _, p in ipairs(path) do all[#all + 1] = p end
   for _, p in ipairs(parts.line or {}) do all[#all + 1] = p end
   if parts.pole then all[#all + 1] = parts.pole end
+  for _, inp in ipairs(parts.inputs or {}) do all[#all + 1] = inp.inserter; all[#all + 1] = inp.chest end
   local foot = data.foot
   local x0, y0, x1, y1 = foot.left_top.x, foot.left_top.y, foot.right_bottom.x, foot.right_bottom.y
   for _, p in ipairs(all) do
@@ -985,7 +1037,7 @@ local function publish(S, ctx, P, data, att, path)
   end
   return {pump = {position = q, direction = S.spots[S.pi].direction}, pipes = path, grounds = grounds, machine = {position = data.m, direction = data.dir},
     box = S.box, live = S.live, port = att.T, inserter = {position = parts.inserter, direction = parts.dir}, chest = parts.chest,
-    pole = parts.pole, line = parts.line, area = box(x0, y0, x1, y1)}
+    pole = parts.pole, line = parts.line, inputs = parts.inputs, area = box(x0, y0, x1, y1)}
 end
 
 local function tile_box(p) return box(p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5) end
@@ -1002,6 +1054,10 @@ function M.layout_boxes(L, o)
     tile_box(L.inserter.position), tile_box(L.chest)}
   if L.pole then out[#out + 1] = tile_box(L.pole) end
   for _, p in ipairs(L.line or {}) do out[#out + 1] = tile_box(p) end
+  for _, inp in ipairs(L.inputs or {}) do
+    out[#out + 1] = tile_box(inp.inserter)
+    out[#out + 1] = tile_box(inp.chest)
+  end
   -- (An underground pair's two tiles; the lane between them is not claimed: the surface above it stays free.)
   for _, g in ipairs(L.grounds or {}) do
     out[#out + 1] = tile_box(g.a)
@@ -1299,7 +1355,13 @@ local function options(rec, goal, home, avoid)
   local pipe = pipe_item(rec.entity.force)
   local o = {home = {x = home.x, y = home.y}, fluid = F.fluid, pump = F.pump_entity, machine = F.machine, recipe = F.recipe,
     inserter = entity_of(kit.inserter), chest = entity_of(kit.chest), pipe = entity_of(pipe), avoid = avoid}
-  if kit.pole and prototypes.entity[F.machine].electric_energy_source_prototype then o.pole = entity_of(kit.pole) end
+  if kit.pole and prototypes.entity[F.machine].electric_energy_source_prototype then
+    o.pole = entity_of(kit.pole)
+    -- (Tiles from the pole an inserter is still in its supply area.)
+    local okp, sup = pcall(function() return prototypes.entity[o.pole].get_supply_area_distance() end)
+    o.supply = math.floor(okp and sup or 2.5)
+  end
+  o.inputs = F.items and #F.items or 0
   -- Underground pipes only when the force can make some (an enabled recipe): its entity and reach.
   local ground = ground_item(rec.entity.force)
   local u = ground and ug_proto(entity_of(ground))
@@ -1330,6 +1392,15 @@ local function block_of(rec, goal, L, home, pipe, o)
       direction = L.machine.direction}, recipe = F.recipe, box = L.box, live = L.live, port = L.port,
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
       pole = L.pole, line = L.line, home = {x = home.x, y = home.y}, units = {},
+      inputs = (function()
+        local list = {}
+        for i, inp in ipairs(L.inputs or {}) do
+          local want = F.items and F.items[i]
+          list[#list + 1] = {item = want and want.item, amount = want and want.amount, chest = inp.chest,
+            inserter = {item = kit.inserter, position = inp.inserter, direction = inp.dir}}
+        end
+        return #list > 0 and list or nil
+      end)(),
       ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or nil, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {F.machine}, recipes = {F.recipe},
     outputs = {{inserter = L.inserter.position, chest = L.chest}}, area = L.area, boxes = M.layout_boxes(L, o), kit = kit}
@@ -1434,6 +1505,11 @@ function M.places(b, surface, force, goal, rec)
   end
   out[#out + 1] = {b.kit.chest, spec(entity_of(b.kit.chest), F.chest, "part")}
   out[#out + 1] = {F.inserter.item, spec(entity_of(F.inserter.item), F.inserter.position, "part", nil, {direction = F.inserter.direction})}
+  -- (The input chests and their inserters, after the machine they feed.)
+  for _, inp in ipairs(F.inputs or {}) do
+    out[#out + 1] = {b.kit.chest, spec(entity_of(b.kit.chest), inp.chest, "part")}
+    out[#out + 1] = {inp.inserter.item, spec(entity_of(inp.inserter.item), inp.inserter.position, "part", nil, {direction = inp.inserter.direction})}
+  end
   for _, p in ipairs(F.line or {}) do out[#out + 1] = {b.kit.pole, spec(entity_of(b.kit.pole), p, "part")} end
   if F.pole then out[#out + 1] = {b.kit.pole, spec(entity_of(b.kit.pole), F.pole, "part")} end
   return out
@@ -1468,6 +1544,10 @@ local function part_spot(F, kit, entity)
   if name == F.machine.entity and same(F.machine.position) then return F.machine.position end
   if name == entity_of(F.inserter.item) and same(F.inserter.position) then return F.inserter.position end
   if name == entity_of(kit.chest) and same(F.chest) then return F.chest end
+  for _, inp in ipairs(F.inputs or {}) do
+    if name == entity_of(kit.chest) and same(inp.chest) then return inp.chest end
+    if name == entity_of(inp.inserter.item) and same(inp.inserter.position) then return inp.inserter.position end
+  end
   if kit.pole and name == entity_of(kit.pole) then
     if same(F.pole) then return F.pole end
     for _, q in ipairs(F.line or {}) do if same(q) then return q end end
@@ -1526,6 +1606,10 @@ M.STARVED_GRACE = 600
 local STARVED = {}
 for _, n in ipairs({"fluid_ingredient_shortage", "no_input_fluid", "low_input_fluid"}) do
   if defines.entity_status[n] then STARVED[defines.entity_status[n]] = true end
+end
+local ITEM_STARVED = {}
+for _, n in ipairs({"item_ingredient_shortage", "no_ingredients"}) do
+  if defines.entity_status[n] then ITEM_STARVED[defines.entity_status[n]] = true end
 end
 
 -- The fluid segment id of a pipe's fluid box (the game's own: get_fluid_segment_id), nil when it has none.
@@ -1613,6 +1697,10 @@ local function parts_of(b, F)
   end
   parts[#parts + 1] = {entity_of(b.kit.chest), F.chest, false, "output "}
   parts[#parts + 1] = {entity_of(F.inserter.item), F.inserter.position, false, "output "}
+  for _, inp in ipairs(F.inputs or {}) do
+    parts[#parts + 1] = {entity_of(b.kit.chest), inp.chest, false, "input "}
+    parts[#parts + 1] = {entity_of(inp.inserter.item), inp.inserter.position, false, "input "}
+  end
   if F.pole then parts[#parts + 1] = {entity_of(b.kit.pole), F.pole} end
   for _, p in ipairs(F.line or {}) do parts[#parts + 1] = {entity_of(b.kit.pole), p} end
   return parts
@@ -1762,6 +1850,25 @@ local function verdict(rec, goal, F, b, D)
     return "OUTPUT_FULL", "the " .. F.machine.entity .. "'s output is full" ..
       ((inv and not inv.can_insert({name = goal.item, count = 1})) and (": the " .. chest.name .. " at " .. at(F.chest) .. " is full")
         or (ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel) and (": the " .. ins.name .. " has no fuel") or "")
+  end
+  -- An item ingredient short: said (once for STARVED_GRACE ticks) with what each input chest holds, and where it is
+  -- meant to come from, so what feeds it is named.
+  if ITEM_STARVED[st] and F.inputs then
+    F.item_starved_since = F.item_starved_since or game.tick
+    if game.tick - F.item_starved_since >= M.STARVED_GRACE then
+      local short = {}
+      for _, inp in ipairs(F.inputs) do
+        local c = find(surface, entity_of(b.kit.chest), inp.chest, e.force, F)
+        local n = c and c.get_item_count(inp.item) or 0
+        if n < (inp.amount or 1) then short[#short + 1] = inp.item .. " (" .. n .. " in the chest at " .. at(inp.chest) .. ")" end
+      end
+      if #short > 0 then
+        return "ITEM_STARVED", "the " .. F.machine.entity .. " is short of " .. table.concat(short, ", ") .. " (for " ..
+          math.floor((game.tick - F.item_starved_since) / 60) .. " s): the supplier's chest has none to carry, or the engineer hasn't brought it yet"
+      end
+    end
+  else
+    F.item_starved_since = nil
   end
   if STARVED[st] then
     F.starved_since = F.starved_since or game.tick

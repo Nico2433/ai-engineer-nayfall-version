@@ -1390,6 +1390,9 @@ kinds.place = {
     if job.recipe and not pcall(placed.set_recipe, job.recipe) then
       note, recipe_set = "Couldn't set recipe " .. job.recipe, false
     end
+    -- (An assembling machine takes its direction only once a recipe gives it fluid boxes: create_entity leaves it facing
+    -- north, so the planned direction is set now, which turns the boxes' connections as the layout planned.)
+    if recipe_set and job.direction and placed.direction ~= job.direction then pcall(function() placed.direction = job.direction end) end
     -- Drills and furnaces only connect when the furnace is right in front of the drill: say whether they do.
     local link = (placed.type == "mining-drill" and drill_output_note(placed))
       or (placed.type == "furnace" and furnace_input_note(placed)) or nil

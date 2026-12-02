@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.16
+Date: 02. 12. 2026
+  Changes:
+    - Fluid lines take recipes with items besides their fluid (concrete: water, iron ore, stone bricks), each item only with a proven supply: another goal's output chest (cells, belt lines, fluid lines, outposts: `goals.suppliers`), or what the base supplies. The goal is planned again with those items as supplied, so no recipe is planned for them here; what the engineer happens to hold proves a craft, not a supply. Without one the goal is blocked saying which item has no proven supply.
+    - Each item ingredient gets an input chest and an inserter beside the machine (in reach of its pole for an electric machine), reserved with the rest of the layout before the pipes are routed, bound, boxed, diagnosed and repaired like every part. The engineer stocks the chests from the supplier chests (or the base) when they hold under 10 crafts' worth, up to 40. ITEM_STARVED names the item and the chest when a machine has been short of one for 10 seconds.
+    - A machine placed from a recipe it has fluid boxes for gets its planned direction after the recipe is set (assembling machines are created facing north), so its ports are where the layout planned.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.15
 Date: 02. 12. 2026
   Changes:

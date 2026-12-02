@@ -873,6 +873,19 @@ try {
   const soakMany = list<any>((await game.testPlan({ fixture: wet(), item: "soak", rate: 120 })).plan.refused);
   assert.match(soakMany[0]?.text ?? "", /takes 2 wet-mixer and a fluid line has one: ask for at most 60\/min/, `more than one machine is refused (${JSON.stringify(soakMany)})`);
   assert.deepEqual(list<any>(steamed.refused).map((r) => r.recipe), ["boil", "steamed"], "a fluid made by another recipe isn't built yet");
+  // Items going in with the fluid: built only with a proven supply (a raw the plan has as supplied: the base's, or an output chest
+  // of another goal, which goals.add marks before it plans); an ore that is only minable, or another recipe's product, isn't one.
+  assert.match(list<any>(brew.refused)[0]?.text ?? "", /no proven supply of ore/, `an item with no proven supply is named (${JSON.stringify(brew.refused)})`);
+  const brewFed = (await game.testPlan({ fixture: wet(), item: "brew", supplied: ["ore"] })).plan;
+  assert.deepEqual([codes(brewFed), list(brewFed.refused)], [[], []], `water and a supplied item are built (${JSON.stringify(brewFed.refused)})`);
+  // Lava and calcite make molten metal, a fluid: nothing builds fluid outputs yet (a negative fixture until outputs land).
+  const forge = await game.testPlan({
+    fixture: wet({ recipes: [
+      { name: "forge", ingredients: [["lava", 10, "fluid"], ["calcite", 1]], products: [["molten", 10, "fluid"]], category: "mixing", enabled: true },
+    ], tiles: ["lava"], pumps: [{ name: "pump" }], fluids: ["lava", "molten"], sources: ["calcite"], imports: {}, machines: { mixing: { name: "wet-mixer", inputs: ["lava", "molten"], outputs: ["molten"] } } }),
+    item: "molten", supplied: ["calcite"],
+  });
+  assert.ok(list<any>(forge.plan.refused).some((r) => r.recipe === "forge" && /fluids coming out/.test(r.text)), `fluid outputs are refused (${JSON.stringify(forge.plan.refused)})`);
   const rinse = await wetPlan("rinse");
   assert.deepEqual(codes(rinse), ["NO_FLUID_INPUT"], `a box filtered to steam doesn't take water (${JSON.stringify(rinse.blockers)})`);
   const etch = await wetPlan("etch");
