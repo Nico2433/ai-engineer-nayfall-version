@@ -33,6 +33,7 @@ import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { openAIMessages } from "./openai";
+import { choices, publicChoice, NO_DETECTION, type Choice, type Detection, type PublicChoice } from "./detect";
 
 export type Profile =
   | { name: string; label: string; backend: "anthropic"; model: ModelKey; cheats?: boolean }
@@ -47,9 +48,9 @@ export type PublicProfile = { name: string; label: string };
 
 export const publicProfile = (p: Profile): PublicProfile => ({ name: p.name, label: p.label });
 
-const trimUrl = (url: string) => url.replace(/\/+$/, "");
+export const trimUrl = (url: string) => url.replace(/\/+$/, "");
 
-const slug = (text: string) =>
+export const slug = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
@@ -69,9 +70,9 @@ export function modelAlias(model: string): string {
   return !plain || addressLike ? "model" : plain;
 }
 
-const cliLabel = (p: CliProfile) => `${CLI_LABELS[p.backend]}${p.model ? ` (${modelAlias(p.model)})` : ""} (coding CLI)`;
+export const cliLabel = (p: CliProfile) => `${CLI_LABELS[p.backend]}${p.model ? ` (${modelAlias(p.model)})` : ""} (coding CLI)`;
 
-const labelOf = (p: Omit<StoredProfile, "name">) => `${modelAlias(p.model)} (${p.backend === "local" ? "local" : "OpenAI-compatible API"})`;
+export const labelOf = (p: Omit<StoredProfile, "name">) => `${modelAlias(p.model)} (${p.backend === "local" ? "local" : "OpenAI-compatible API"})`;
 
 /** Same backend, address and model: the same profile. */
 const sameModel = (a: Pick<StoredProfile, "backend" | "url" | "model">, b: Pick<StoredProfile, "backend" | "url" | "model">) =>
@@ -95,7 +96,7 @@ function legacyBlock(config: Config, backend: "local" | "openai"): Omit<StoredPr
 }
 
 /** `base`, or `base-2`, `base-3`…, cut so that every candidate fits PROFILE_NAME_MAX (checkProfile would refuse it). */
-function uniqueName(base: string, taken: Set<string>): string {
+export function uniqueName(base: string, taken: Set<string>): string {
   let name = base.slice(0, PROFILE_NAME_MAX);
   for (let i = 2; taken.has(name); i++) {
     const suffix = `-${i}`;
@@ -245,13 +246,19 @@ const openCodeEnv = (login: { home: string; db: string }) => childEnv(process["e
  * `opencodeSignIn`, the signed-in provider's too. Empty when it can't be asked.
  */
 export function opencodeModels(path: string): string[] {
+  const home = opencodeIsolated();
+  const ran = Bun.spawnSync([path, "models", "--standalone"], { env: home.vars, cwd: home.cwd, stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+  if (ran.exitCode !== 0) return [];
+  return String(ran.stdout).split("\n").map((l) => l.trim()).filter((l) => /^[\w.-]+\/\S+$/.test(l));
+}
+
+/** OpenCode's app-owned home (made private) and the variables and folder to run it with: never the owner's own. */
+export function opencodeIsolated(): { vars: Record<string, string>; cwd: string } {
   const login = opencodeLogin(cliRoot());
   mkdirSync(login.home, { recursive: true, mode: 0o700 });
   chmodSync(login.home, 0o700);
   chmodSync(dirname(login.home), 0o700);
-  const ran = Bun.spawnSync([path, "models", "--standalone"], { env: openCodeEnv(login), cwd: tmpdir(), stdout: "pipe", stderr: "pipe", timeout: 60_000 });
-  if (ran.exitCode !== 0) return [];
-  return String(ran.stdout).split("\n").map((l) => l.trim()).filter((l) => /^[\w.-]+\/\S+$/.test(l));
+  return { vars: openCodeEnv(login), cwd: tmpdir() };
 }
 
 /**
@@ -332,7 +339,15 @@ export function createBackend(p: Profile, key: string | undefined, base: Pick<Co
 export function activate(config: Config, p: Profile, key: string | undefined) {
   config.activeProfile = p.name;
   // A coding CLI is only named: the API settings stay as they were, for switching back.
-  if (isCli(p)) return;
+  if (isCli(p)) {
+    // A detected model chosen for the first time becomes a saved profile (no key: a coding CLI is on its own login).
+    const saved = (config.cliProfiles ??= []);
+    if (!saved.some((s) => s.name === p.name)) {
+      const { label: _label, ...rest } = p;
+      saved.push(rest);
+    }
+    return;
+  }
   if (p.backend === "anthropic") {
     config.provider = "anthropic";
     config.model = p.model;
@@ -373,13 +388,32 @@ export function detach(config: Config) {
  * (nothing is changed or saved), `commit` saves the choice in config.json (no secrets).
  */
 export class Profiles {
+  /**
+   * `found` is the cached detection (detect.ts ModelCatalog): the providers and models found on this machine appear
+   * beside the saved profiles, and choosing one saves it as a profile. Without it only the saved ones are listed.
+   */
   constructor(
     readonly config: Config,
     private readonly options: ConfigOptions = {},
+    private readonly found?: { snapshot(): Detection; maybeRefresh?(): void },
   ) {}
 
+  /** Every model grouped by provider: the saved profiles and the detected ones not saved yet. */
+  choices(): Choice[] {
+    this.found?.maybeRefresh?.();
+    return choices(this.config, this.options.env ?? process["env"], this.found?.snapshot() ?? NO_DETECTION);
+  }
+
+  /** What the game gets: names, labels and grouping, never an address or key. */
+  publicChoices(): PublicChoice[] {
+    return this.choices().map(publicChoice);
+  }
+
   list(): Profile[] {
-    return listProfiles(this.config, this.options.env);
+    const saved = listProfiles(this.config, this.options.env);
+    if (!this.found) return saved;
+    const names = new Set(saved.map((p) => p.name));
+    return [...saved, ...this.choices().filter((c) => !names.has(c.profile.name)).map((c) => c.profile)];
   }
 
   get active(): string {
@@ -399,7 +433,14 @@ export class Profiles {
   async prepare(name: string): Promise<Backend & { key?: string }> {
     const p = this.find(name);
     if (!p) throw new Error(`There's no model called "${name}". Choose one of: ${this.list().map((x) => x.name).join(", ")}.`);
-    const key = await profileKey(this.config, p, this.options);
+    let key: string | undefined;
+    try {
+      key = await profileKey(this.config, p, this.options);
+    } catch (error) {
+      // Nothing is asked in game or here: a key that's missing is set in setup.
+      if (error instanceof CredentialError) error.message = `${p.label} needs its key, and it isn't available. Set its key with --setup. (${error.message})`;
+      throw error;
+    }
     return { ...createBackend(p, key, this.config), key };
   }
 

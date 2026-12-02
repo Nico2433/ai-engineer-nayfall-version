@@ -10,7 +10,8 @@ import { removeStale } from "./cli/proc";
 import { cliActive, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
-import { Profiles, publicProfile, type Backend } from "./profiles";
+import { Profiles, opencodeIsolated, type Backend } from "./profiles";
+import { ModelCatalog, listing, pick, realDeps } from "./detect";
 import { Rcon } from "./rcon";
 import { fileStore, Runner, type ProfileSwitcher } from "./runner";
 import { runSetup } from "./setup";
@@ -67,11 +68,13 @@ const label =
   : openai ? `${openai.model} at ${redactUrl(openai.url)} (${openai.context} tokens of context)`
   : MODELS[config.model].label) + ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
 log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit it, or start with --setup)`);
-if (process.stdin.isTTY) log(`Type "model" here to list the models you can switch to, "model <name>" to switch.`);
+if (process.stdin.isTTY) log(`Type "model" here to list the providers and models you can switch to, "model <provider> <model>" to switch.`);
 
 // The active profile's client (profiles.ts createBackend): Claude, a local server's Messages API, or an
 // OpenAI-compatible server through the Chat Completions translation.
-const profiles = new Profiles(config, { warn: log });
+const found = new ModelCatalog(config, realDeps({ openCodeEnv: opencodeIsolated }));
+void found.refresh(); // in the background: the models detected on this machine appear once it ends
+const profiles = new Profiles(config, { warn: log }, found);
 // Private run folders an earlier run of the app left (it was killed) are removed.
 try {
   removeStale();
@@ -104,7 +107,7 @@ const switcher: ProfileSwitcher = {
   switched: (_, agent) => warm(agent),
   settingsPath: configPath(),
   // Published to the game (names and labels only) for /ai model and the owner's model list.
-  catalog: () => profiles.list().map(publicProfile),
+  catalog: () => profiles.publicChoices(),
   active: () => profiles.active,
 };
 /** The paired game's runner, and a switch asked for while there was none. */
@@ -117,21 +120,30 @@ function command(line: string) {
   const [word, ...rest] = line.trim().split(/\s+/);
   if (!word) return;
   if (word !== "model") {
-    console.log("Commands: model (list the models you can switch to), model <name> (switch to one).");
+    console.log("Commands: model (list the providers and models), model <provider> <model> (switch), model refresh.");
     return;
   }
-  const name = rest.join(" ");
   const pending = runner?.pendingModel ?? queuedModel?.name;
-  if (!name) {
-    for (const p of profiles.list())
-      console.log(`  ${p.name === profiles.active ? "*" : " "} ${p.name.padEnd(24)} ${p.label}${p.name === pending ? "  (switching to it)" : ""}`);
-    console.log("Switch with: model <name>");
+  if (rest[0] === "refresh") {
+    void found.refresh().then(() => log("Looked again for providers and models."));
     return;
   }
-  if (!profiles.find(name)) {
-    log(`There's no model called "${name}". Type model to list them.`);
+  if (!rest.length) {
+    for (const line of listing(profiles.choices(), profiles.active, pending ?? undefined, found.snapshot())) console.log(line);
+    console.log("Switch with: model <provider> <model>  (or model <name>; model refresh looks again)");
     return;
   }
+  const picked = pick(profiles.choices(), rest);
+  if ("problem" in picked) {
+    log(`${picked.problem} Type model to list them.`);
+    return;
+  }
+  if ("models" in picked) {
+    for (const c of picked.models) console.log(`  ${c.model.padEnd(28)} ${c.modelLabel}`);
+    console.log(`Choose with: model ${picked.provider} <model>`);
+    return;
+  }
+  const name = picked.name;
   if (runner) runner.requestProfile(name);
   else queuedModel = { name };
   log(`Switching to ${name}${runner?.busy ? " once the engineer's current turn ends" : ""}.`);

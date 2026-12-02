@@ -638,6 +638,25 @@ try {
     assert.match(await choose(0, "claude-sonnet"), /Switching to/);
     await game.models({ catalog: [{ name: "local-a", label: "A" }], active: "local-a" });
     assert.equal((await game.poll(0)).model_request, undefined);
+    // Grouped models (protocol 6): the list is grouped by provider; `<provider>` alone lists its models, `<provider> <model>` chooses,
+    // a provider's id wins over a model of the same name; a bad provider id is refused whole.
+    const entry = (name: string, provider: string, provider_label: string, model: string) => ({ name, label: `${provider_label} ${model}`, provider, provider_label, model, model_label: model });
+    const grouped = [entry("claude-sonnet", "claude", "Claude API", "sonnet"), entry("codex", "codex", "Codex", "default"), entry("codex-gpt-5", "codex", "Codex", "gpt-5")];
+    await game.models({ catalog: grouped, active: "claude-sonnet" });
+    const groupedList = await choose(0);
+    assert.match(groupedList, /Claude API \(claude\)\n {2}sonnet: sonnet \(active\)/, `grouped by provider: ${groupedList}`);
+    assert.match(groupedList, /Codex \(codex\)\n {2}default: default\n {2}gpt-5: gpt-5/);
+    assert.match(await choose(0, "codex"), /Codex models \(choose with \/ai model codex <model>\):\n {2}default: default\n {2}gpt-5: gpt-5/, "a provider alone lists its models");
+    assert.equal((await game.poll(0)).model_request, undefined, "listing chooses nothing");
+    assert.match(await choose(0, "claude"), /Switching to Claude API sonnet|Already using/, "a provider with one model chooses it");
+    assert.match(await choose(0, "nope"), /no provider or model called "nope". Choose a provider: claude, codex/);
+    assert.match(await choose(0, "codex nope"), /Its models: default, gpt-5/);
+    assert.match(await choose(0, "CODEX GPT-5"), /Switching to Codex gpt-5/);
+    const grp = (await game.poll(0)).model_request!;
+    assert.equal(grp.name, "codex-gpt-5");
+    assert.equal((await raw("test-app", "models", { catalog: [{ ...grouped[0], provider: "Bad Provider!" }], active: "claude-sonnet" })).ok, false, "a bad provider id is refused");
+    await game.models({ catalog: [{ name: "local-a", label: "A" }], active: "local-a", ack: grp.id });
+    assert.equal((await game.poll(0)).model_request, undefined);
     // Re-pairing B's owner with another app drops B's pairing and data; the new app starts with nothing published.
     assert.match(await choose(7, "openai-b"), /Already using/);
     const pairingB = (await gameB.poll(0)).pairing;

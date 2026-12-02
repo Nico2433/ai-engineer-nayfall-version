@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.18
+Date: 02. 12. 2026
+  Changes:
+    - The model picker offers what is on the machine without --setup: the installed coding CLIs (Claude Code, Codex, OpenCode, found and version-gated as before), the Claude API when a Claude key is there, and the configured OpenAI-compatible and local servers (OpenAI-compatible ones with their key). Each lists its models: OpenCode's from `opencode models` in the app's own home plus the local server's, Codex's from `codex debug models`, Claude Code's aliases, Claude's known models, a server's from GET /v1/models. They are looked up in the background and cached (refreshed every 10 minutes or with `model refresh` in the app's terminal), never in the runner's tick.
+    - The chat window has two drop-downs, provider then model, wide enough for the text (long captions cut, the full label in the tooltip); the model being switched to shows its label, not its internal name. `/ai model` lists the providers with their models, `/ai model <provider>` lists one provider's (or chooses its only model), `/ai model <provider> <model>` chooses; a model's own name still works. The app's terminal takes the same words.
+    - Choosing a detected model saves its profile (a coding CLI's, or a server's on that server's settings and key binding); no key is ever asked in game: a missing one says to set it with --setup.
+    - Protocol 6: the model catalog entries carry provider, provider_label, model and model_label (names and labels only: no addresses or keys). The mod accepts up to 200 entries.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.17
 Date: 02. 12. 2026
   Changes:

@@ -23,14 +23,14 @@ local function ai_turn(owner)
 end
 
 -- The /aie protocol version, returned by `hello`. Bump it with PROTOCOL in app/src/game.ts when the protocol changes.
-local PROTOCOL = 5
+local PROTOCOL = 6
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000
--- The app's models (protocol 5), by app id: storage.models[app] = {catalog = {{name, label}}, active, pending,
+-- The app's models (protocol 6), by app id: storage.models[app] = {catalog = {{name, label, provider, provider_label, model, model_label}}, active, pending,
 -- request = {id, name}}. `catalog` and `active` are what the app published (public names and labels only);
 -- `request` is the owner's choice, returned by poll until the app acknowledges its id; `pending` is the
 -- app's own switch in progress. Dropped when the app is paired again or its owner is removed.
-local MAX_MODELS = 64
+local MAX_MODELS = 200
 local MAX_MODEL_NAME = 64
 local MAX_MODEL_LABEL = 120
 
@@ -290,9 +290,19 @@ local function models_view(owner)
   local app = app_of(owner)
   local m = app and (storage.models or {})[app]
   if not (m and m.catalog) then return nil end
-  local names, labels = {}, {}
-  for i, entry in ipairs(m.catalog) do names[i], labels[i] = entry.name, entry.label end
-  return {names = names, labels = labels, active = m.active, pending = m.request and m.request.name or m.pending}
+  -- Entries in the app's order; providers in order of first appearance (a model's provider is "models" when the app named none).
+  local names, labels, providers, by_provider = {}, {}, {}, {}
+  for i, entry in ipairs(m.catalog) do
+    names[i], labels[i] = entry.name, entry.label
+    local id = entry.provider or "models"
+    if not by_provider[id] then
+      by_provider[id] = {id = id, label = entry.provider_label or "Models", entries = {}}
+      providers[#providers + 1] = by_provider[id]
+    end
+    local list = by_provider[id].entries
+    list[#list + 1] = {name = entry.name, label = entry.label, model = entry.model or entry.name, model_label = entry.model_label or entry.label}
+  end
+  return {names = names, labels = labels, providers = providers, active = m.active, pending = m.request and m.request.name or m.pending}
 end
 gui.models_of = models_view
 
@@ -302,11 +312,12 @@ local function plain(text, max)
   return #text > max and text:sub(1, max) or text
 end
 
--- `/ai model [name]` and the chat window's model list: the one place an owner chooses the app's model.
--- `index` is the player asking (only the owner of a paired app may); without `name` it lists the models.
+-- `/ai model [provider [model] | name]` and the chat window's lists: the one place an owner chooses the app's model.
+-- `index` is the player asking (only the owner of a paired app may); without `text` it lists the models grouped by
+-- provider; a model's own name still works; `<provider>` alone lists that provider's models (or chooses its only one).
 -- Choosing records one request per pairing (a newer one replaces it), which poll hands to the app until it
 -- acknowledges the id; nothing goes into the chat or the AI's events. Returns the answer for that player.
-function M.choose_model(index, name)
+function M.choose_model(index, text)
   if not M.owns_app(index) then
     return "Only the owner of a paired AI Engineer app can choose its model."
   end
@@ -316,23 +327,64 @@ function M.choose_model(index, name)
     return "The AI Engineer app hasn't sent its list of models yet (it needs version 0.2.6 or later)."
   end
   local view = models_view(index)
-  name = plain(name, MAX_MODEL_NAME):lower()
-  if name == "" then
-    local lines = {"Models (choose with /ai model <name>):"}
-    for i, n in ipairs(view.names) do
-      local mark = n == view.active and " (active)" or n == view.pending and " (switching to it)" or ""
-      lines[#lines + 1] = "  " .. n .. ": " .. view.labels[i] .. mark
+  local words = {}
+  for w in plain(text, MAX_MODEL_NAME * 2):lower():gmatch("%S+") do words[#words + 1] = w end
+  local function mark(n)
+    return n == view.active and " (active)" or n == view.pending and " (switching to it)" or ""
+  end
+  local function list_provider(lines, provider)
+    for _, e in ipairs(provider.entries) do
+      lines[#lines + 1] = "  " .. e.model .. ": " .. e.model_label .. mark(e.name)
+    end
+  end
+  if #words == 0 then
+    local lines = {"Models (choose with /ai model <provider> <model>):"}
+    for _, provider in ipairs(view.providers) do
+      lines[#lines + 1] = provider.label .. " (" .. provider.id .. ")"
+      list_provider(lines, provider)
     end
     return table.concat(lines, "\n")
   end
-  local label
-  for i, n in ipairs(view.names) do if n == name then label = view.labels[i] end end
-  if not label then
-    return "There's no model called \"" .. name .. "\". Choose one of: " .. table.concat(view.names, ", ") .. "."
+  -- A model's own name (as before), else a provider and, optionally, one of its models.
+  -- (A provider's id wins over a model of the same name: the coding CLIs' default profiles are named like them.)
+  local chosen
+  local provider
+  for _, p in ipairs(view.providers) do
+    if p.id:lower() == words[1] or p.label:lower() == words[1] then provider = p end
   end
-  if name == m.active and not view.pending then return "Already using " .. label .. "." end
+  if #words == 1 and not provider then
+    for _, n in ipairs(view.names) do if n:lower() == words[1] then chosen = n end end
+  end
+  if not chosen then
+    if not provider then
+      local ids = {}
+      for _, p in ipairs(view.providers) do ids[#ids + 1] = p.id end
+      return "There's no provider or model called \"" .. words[1] .. "\". Choose a provider: " .. table.concat(ids, ", ") .. "."
+    end
+    if #words == 1 then
+      if #provider.entries ~= 1 then
+        local lines = {provider.label .. " models (choose with /ai model " .. provider.id .. " <model>):"}
+        list_provider(lines, provider)
+        return table.concat(lines, "\n")
+      end
+      chosen = provider.entries[1].name
+    else
+      local want = table.concat(words, " ", 2)
+      for _, e in ipairs(provider.entries) do
+        if e.model:lower() == want or e.model_label:lower() == want or e.name:lower() == want then chosen = e.name end
+      end
+      if not chosen then
+        local ids = {}
+        for _, e in ipairs(provider.entries) do ids[#ids + 1] = e.model end
+        return provider.label .. " has no model called \"" .. want .. "\". Its models: " .. table.concat(ids, ", ") .. "."
+      end
+    end
+  end
+  local label
+  for i, n in ipairs(view.names) do if n == chosen then label = view.labels[i] end end
+  if chosen == m.active and not view.pending then return "Already using " .. label .. "." end
   storage.model_seq = (storage.model_seq or 0) + 1
-  m.request = {id = storage.model_seq, name = name}
+  m.request = {id = storage.model_seq, name = chosen}
   gui.show_models(index)
   return "Switching to " .. label .. " once the engineer's current turn ends."
 end
@@ -436,7 +488,7 @@ ops.poll = function(req)
     world_rev = world.rev(e.force, e.surface)
   end
   local ks, kr = autopilot.keep_busy_state(owner, rec)
-  -- The app's models (protocol 5): whether it has published them for this pairing (it does again when not:
+  -- The app's models (protocol 6): whether it has published them for this pairing (it does again when not:
   -- a new pairing, a reloaded save), and the owner's request until the app acknowledges its id.
   local m = (storage.models or {})[req.app]
   local request = m and m.request
@@ -451,7 +503,7 @@ ops.poll = function(req)
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
 
--- The app's models (protocol 5): `catalog` ({name, label} each: public names and labels only, no addresses),
+-- The app's models (protocol 6): `catalog` ({name, label, provider, provider_label, model, model_label} each: public names and labels only, no addresses),
 -- the confirmed `active` name and its own `pending` switch, published after pairing or a reconnect and when
 -- they change; `ack` acknowledges the request poll returned (by id), which then stops being returned.
 ops.models = function(req)
@@ -473,7 +525,21 @@ ops.models = function(req)
     if type(label) ~= "string" or label == "" or #label > MAX_MODEL_LABEL then util.fail("Bad model label") end
     known[name] = true
     label = plain(label, MAX_MODEL_LABEL)
-    catalog[i] = {name = name, label = label ~= "" and label or name}
+    -- The grouping (protocol 6): a provider's id and label, the model's short id and label; all optional text, shown plain.
+    local provider = entry.provider
+    if provider ~= nil and not (type(provider) == "string" and #provider <= MAX_MODEL_NAME and provider:match("^[%w%._%-]+$")) then
+      util.fail("Bad model provider")
+    end
+    local function text(v, max, fallback)
+      if type(v) ~= "string" then return fallback end
+      v = plain(v, max)
+      return v ~= "" and v or fallback
+    end
+    local model = text(entry.model, 80, name)
+    if not model:match("^[%w%._%-%+:/ ]+$") then model = name end
+    catalog[i] = {name = name, label = label ~= "" and label or name, provider = provider,
+      provider_label = provider and text(entry.provider_label, 60, provider) or nil,
+      model = provider and model or nil, model_label = provider and text(entry.model_label, 80, label ~= "" and label or name) or nil}
   end
   -- `active` and `pending`: a listed name, or left out.
   for _, key in ipairs({"active", "pending"}) do

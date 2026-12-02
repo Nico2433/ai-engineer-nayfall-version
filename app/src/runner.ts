@@ -6,6 +6,7 @@ import type { Game, ModelsPayload, Poll, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
 import type { Backend, PublicProfile } from "./profiles";
+import type { PublicChoice } from "./detect";
 import { CHAT_FAILURE, CliError } from "./cli/driver";
 
 /**
@@ -20,7 +21,7 @@ export type ProfileSwitcher = {
   /** Where config.json is, for the context warning. */
   settingsPath?: string;
   /** The models the owner can switch to (public names and labels) and the active one's name, published to the game. */
-  catalog?(): PublicProfile[];
+  catalog?(): Array<PublicProfile & Partial<Omit<PublicChoice, keyof PublicProfile>>>;
   active?(): string;
 };
 
@@ -589,7 +590,11 @@ export class Runner {
       }
     }
     const payload: ModelsPayload = {
-      catalog: catalog.map((p) => ({ name: p.name, label: p.label.slice(0, 120) })),
+      catalog: catalog.map((p) => ({
+        name: p.name,
+        label: p.label.slice(0, 120),
+        ...(p.provider ? { provider: p.provider, provider_label: (p.provider_label ?? p.provider).slice(0, 60), model: (p.model ?? p.name).slice(0, 80), model_label: (p.model_label ?? p.label).slice(0, 80) } : {}),
+      })),
       ...(catalog.some((p) => p.name === active) ? { active } : {}),
       ...(this.pendingProfile ? { pending: this.pendingProfile } : {}),
     };
