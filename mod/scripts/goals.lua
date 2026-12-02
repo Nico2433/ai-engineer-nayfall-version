@@ -1013,7 +1013,13 @@ function M.cell_kit(force, electric_machines, rctx)
   if electric_machines then return VANILLA_KIT end
   local inserter, long, chest
   local chests = {}
-  for name, item in pairs(prototypes.item) do
+  -- (The items placing an inserter or a container, by the game's own filter: a walk over every item read each one's
+  -- place_result, 2-5 ms cold.)
+  local found = {}
+  for _, t in ipairs({"inserter", "container"}) do
+    for name, item in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = t}}}}) do found[name] = item end
+  end
+  for name, item in pairs(found) do
     local e = item.place_result
     if e and not item.hidden and obtainable(force, name) then
       if e.type == "inserter" and e.burner_prototype then
@@ -1033,8 +1039,10 @@ function M.cell_kit(force, electric_machines, rctx)
   -- A chest the engineer can make here first (`rctx`: Fulgora has no wood, but iron from its ruins), then
   -- the vanilla name, then by name.
   table.sort(chests)
+  local ranks = {}
   local function rank(name)
-    return (rctx and not reach.makeable(rctx, name) and 2 or 0) + (name == "wooden-chest" and 0 or 1)
+    if not ranks[name] then ranks[name] = (rctx and not reach.makeable(rctx, name) and 2 or 0) + (name == "wooden-chest" and 0 or 1) end
+    return ranks[name]
   end
   for _, name in ipairs(chests) do
     if not chest or rank(name) < rank(chest) then chest = name end

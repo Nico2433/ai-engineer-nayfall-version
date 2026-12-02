@@ -307,7 +307,7 @@ local function to_burner(goal, why)
   O.no_net, O.route_why = true, why
   goal.trace[#goal.trace + 1] = "electric drills can't be powered (" .. why .. "): trying burner drills fed fuel off a lane"
   O.mode, O.pre, O.search, O.fuel, O.kit, O.poles_from, O.anchors = nil, nil, nil, nil, nil, nil, nil
-  O.kit_b, O.kit_tmp, O.kit_ins, O.kit_names, O.kit_i, O.kit_ins_best, O.kit_rate = nil, nil, nil, nil, nil, nil, nil
+  O.kit_belt, O.kit_b, O.kit_tmp, O.kit_ins, O.kit_names, O.kit_i, O.kit_ins_best, O.kit_rate = nil, nil, nil, nil, nil, nil, nil
   return true
 end
 
@@ -376,7 +376,6 @@ local function kit_stage(rec, goal, C)
   end
   end
   if not O.kit_tmp then O.kit_tmp = kit; return "more" end
-  O.kit_tmp = nil
   local per = drill.speed / (props.mining_time or 1) * (sources.yield(O.resource, O.product) > 0 and sources.yield(O.resource, O.product) or 1)
     * (1 + (force.mining_drill_productivity_bonus or 0))
   local one = inserter_rate(kit.inserter, force)
@@ -397,8 +396,14 @@ local function kit_stage(rec, goal, C)
       (most < MAXN and ("the two " .. kit.inserter .. "s into it move " .. string.format("%.2f", cap) .. "/s") or (MAXN .. " drills")) ..
       "): ask for at most " .. string.format("%.2f", most * per) .. "/s (" .. most .. " drills)")
   end
-  local belt, bwhy = lines.pick_belt(force, ctx, n * per, function(item) return e.get_item_count(item) > 0 end)
-  if not belt then return no("RATE_LIMIT", bwhy) end
+  -- (The belt: a call to itself, the first time it asks what can be made it is long.)
+  if not O.kit_belt then
+    local belt, bwhy = lines.pick_belt(force, ctx, n * per, function(item) return e.get_item_count(item) > 0 end)
+    if not belt then return no("RATE_LIMIT", bwhy) end
+    O.kit_belt = belt
+    return "more"
+  end
+  local belt = O.kit_belt
   -- Where each side's drills drop (their prototype's vector, turned to the side's direction), in the drill's own
   -- terms: the drop must land on the belt row.
   local w = drill.w
@@ -423,7 +428,7 @@ local function kit_stage(rec, goal, C)
   O.min_ore = math.ceil(drill.speed / (props.mining_time or 1) * LIFE)
   O.poles_from = mode == "electric" and O.pre.from or nil
   O.anchors = mode == "electric" and O.pre.anchors or nil
-  O.pre, O.kit_b = nil, nil
+  O.pre, O.kit_b, O.kit_belt, O.kit_tmp = nil, nil, nil, nil
   return true
 end
 
