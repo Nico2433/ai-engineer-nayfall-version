@@ -804,7 +804,12 @@ end
 local function lab_note(rec)
   local e = rec.entity
   local labs = e.surface.find_entities_filtered{type = "lab", force = e.force, position = e.position, radius = 200}
-  if #labs == 0 then return "There's no lab: research only runs in a lab (powered or fueled) with science packs in it" end
+  if #labs == 0 or util.labs_for(e.force, e.surface, e.force.current_research) == 0 then
+    -- (The lab the force can make that takes the current research's packs, by name.)
+    local lab, why = util.lab_to_make(e.force, e.surface, e.force.current_research)
+    return (#labs == 0 and "There's no lab: research only runs in a lab (powered or fueled) with science packs in it"
+      or "None of your labs takes the packs this research needs") .. (lab and ("; build a " .. lab) or ("; " .. why))
+  end
   local status = defines.entity_status
   local no_power, no_fuel, no_packs = nil, nil, false
   for _, lab in ipairs(labs) do
@@ -898,6 +903,31 @@ tools.plan = function(rec, args)
   end
   -- (The same rule as imports: what this surface can ever give.)
   function here.possible(i) return chk.native((i.type == "fluid" and "f:" or "") .. i.name) end
+  -- Whether the engineer's surface gives `item` at home straight from the ground or from living things (a patch, trees, grown
+  -- plants near home): plan.lua takes that route before a recipe that makes it from something else.
+  function here.local_route(item)
+    if not prototypes.item[item] then return false end
+    local names = {}
+    for _, s in ipairs(sources.of(item)) do names[#names + 1] = s.name end
+    -- (Only good sources: a by-product by chance isn't a route, sources.by_yield.)
+    local good = {}
+    for _, name in ipairs(sources.by_yield(item, names) or names) do good[name] = true end
+    for _, s in ipairs(sources.of(item)) do
+      if good[s.name] and reach.present(rctx, s.name) then
+        if s.hand then return true end -- (hand-minable: a patch, trees, grown plants)
+        local proto = prototypes.entity[s.name]
+        if s.resource and proto then
+          -- (Not minable by hand: a drill the force can make that works here and mines it.)
+          for _, d in ipairs(reach.drills(proto.resource_category)) do
+            if reach.surface_ok(prototypes.entity[d.entity], surface) and reach.makeable(rctx, d.item) then return true end
+          end
+        end
+      end
+    end
+    -- (Or a plant route: reach's farming path for what living things give.)
+    return reach.plant_hint(rctx, item) ~= nil
+  end
+  function here.present(name) return reach.present(rctx, name) end
   function here.raw(item)
     if not prototypes.item[item] then
       -- (Fluids: water only from water tiles near home; others as the plan says.)
@@ -963,7 +993,9 @@ tools.goal = function(rec, args)
     d.already_planned = existing or nil
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
     d.note = goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
+      or existing and ("Goal " .. goal.id .. " already exists (" .. goal.status:lower() .. "): nothing new was started; the engineer keeps working on it between your jobs.")
       or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."
+    if goal.farm then d.farm_note = "A farm ends at its harvest chest: the engineer plants, fuels and seeds the tower and its inserter fills the chest. Nothing carries the harvest on to furnaces or machines; that is up to you or another goal." end
     if goal.farm and goal.farm.at and goal.status ~= "BLOCKED" then
       d.automated = "planting, the tower's fuel and seeds, and the harvest into a chest beside it"
       d.not_automated = "moving the harvest on to furnaces or anywhere else"
@@ -1083,6 +1115,16 @@ end
 
 tools.mine = function(rec, args)
   hand_mining_check(rec, args.name, args.count)
+  -- The same mine job, asked again while it runs (a crafting_done wake asking for what is already being mined): not
+  -- started over, which would drop what it has mined and walked to; it is said to be running.
+  local running = rec.job
+  if running and running.kind == "mine" and not running.auto and not args.targets and not running.targets and running.arg == args.name
+      and running.wanted == (args.count or 10) then
+    local item = running.item
+    local got = item and (rec.entity.get_item_count(item) - (running.start_count or 0)) or running.mined
+    return {already_running = true, running = running.describe, mined_so_far = got, wanted = running.wanted,
+      note = "The same mine job is already running (" .. got .. " of " .. running.wanted .. " so far): it was not restarted. A job_done event comes when it ends."}
+  end
   -- (Nothing drops it by hand: an import says who can bring it. The job says so too when none is in reach.)
   local started, result = pcall(jobs.start, rec, "mine", args)
   if not started then

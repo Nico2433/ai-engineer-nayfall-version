@@ -89,30 +89,75 @@ local function cost_of(text)
   return (text or ""):match("%$[%d%.]+") or ""
 end
 
--- The app's models for `owner` ({names, labels, active, pending}, or nil before the app published them); set by
--- bridge.lua, which keeps them (gui can't require bridge).
+-- The app's models for `owner` ({names, labels, providers = {{id, label, entries = {{name, label, model, model_label}}}},
+-- active, pending}, or nil before the app published them); set by bridge.lua, which keeps them (gui can't require bridge).
 M.models_of = function() return nil end
-local MODEL_WIDTH = 130
+local PROVIDER_WIDTH = 150
+local MODEL_WIDTH = 260
+local CAPTION_MAX = 44
 
--- Fills the owner's model list: the published labels (names in the tags, so a choice is read by name, never by
--- a row that may have changed), the active one selected; the one being switched to beside it, apart.
+-- A caption cut to fit its drop-down or label (the full text stays in the tooltip).
+local function cut(text, max)
+  text = tostring(text)
+  return #text > max and text:sub(1, max - 3) .. "..." or text
+end
+
+-- Fills the model drop-down with the models of the provider at `provider_index` (names in the tags, so a choice is
+-- read by name, never by a row that may have changed); the active one selected when it is among them.
+local function fill_model_list(list, view, provider_index)
+  local provider = view.providers[provider_index]
+  local items, names = {}, {}
+  for i, e in ipairs(provider and provider.entries or {}) do
+    items[i], names[i] = cut(e.model_label, CAPTION_MAX), e.name
+  end
+  list.items = items
+  list.tags = {names = names}
+  list.selected_index = 0
+  for i, n in ipairs(names) do if n == view.active then list.selected_index = i end end
+end
+
+-- Fills the owner's two lists: the providers, then the models of the provider shown (the active model's, at first);
+-- the model being switched to beside them, apart, by its label.
 local function fill_models(player, titlebar)
-  local list, pending = titlebar.aie_model, titlebar.model_pending
-  if not (list and pending) then return end
+  local providers, list, pending = titlebar.aie_provider, titlebar.aie_model, titlebar.model_pending
+  if not (providers and list and pending) then return end
   local view = M.models_of(player.index)
+  providers.visible = view ~= nil and #view.providers > 1
   list.visible = view ~= nil and #view.names > 0
   pending.visible = false
   if not list.visible then return end
-  list.items = view.labels
-  list.tags = {names = view.names}
-  list.selected_index = 0
-  for i, n in ipairs(view.names) do if n == view.active then list.selected_index = i end end
-  list.tooltip = {"", "Model: ", view.active or "unknown", "\nChoose another to switch at the end of the current turn (also /ai model <name>)."}
+  local items, ids, shown = {}, {}, 1
+  for i, p in ipairs(view.providers) do
+    items[i], ids[i] = cut(p.label, 24), p.id
+    for _, e in ipairs(p.entries) do if e.name == view.active then shown = i end end
+  end
+  providers.items = items
+  providers.tags = {ids = ids}
+  providers.selected_index = shown
+  providers.tooltip = "Provider of the model: choose one, then a model."
+  fill_model_list(list, view, shown)
+  local active_label
+  for i, n in ipairs(view.names) do if n == view.active then active_label = view.labels[i] end end
+  list.tooltip = {"", "Model: ", active_label or "unknown", "\nChoose another to switch at the end of the current turn (also /ai model <provider> <model>)."}
   if view.pending and view.pending ~= view.active then
-    pending.caption = "→ " .. view.pending
-    pending.tooltip = "Switching to " .. view.pending .. " once the engineer's current turn ends"
+    local label = view.pending
+    for i, n in ipairs(view.names) do if n == view.pending then label = view.labels[i] end end
+    pending.caption = "-> " .. cut(label, CAPTION_MAX)
+    pending.tooltip = "Switching to " .. label .. " once the engineer's current turn ends"
     pending.visible = true
   end
+end
+
+-- A provider picked in the owner's first list: the second shows that provider's models (nothing is chosen yet).
+-- Returns whether the element was that list.
+function M.provider_choice(player, element)
+  if element.name ~= "aie_provider" or element.get_mod() ~= "ai-engineer" then return false end
+  local frame = player.gui.screen[PANEL]
+  if not (frame and frame.valid and not frame.tags.guest) then return true end
+  local view = M.models_of(player.index)
+  local list = frame.titlebar.aie_model
+  if view and list and element.selected_index > 0 then fill_model_list(list, {providers = view.providers, active = view.active}, element.selected_index) end
+  return true
 end
 
 -- Whether the tasks panel (the queue and goals) is open beside the chat.
@@ -296,6 +341,9 @@ build = function(player, location)
       state = (storage.keep_busy or {})[player.index] == true,
       tooltip = "Between your requests, the engineer builds and grows a burner base by itself (iron, a coal loop, stone, copper, then more of each), keeps it fueled and crafts basic parts into a chest. Your requests always come first."}
     -- The model the app uses, and the one it's switching to (the owner's window only: guests never see either).
+    local providers = titlebar.add{type = "drop-down", name = "aie_provider"}
+    providers.style.width = PROVIDER_WIDTH
+    providers.style.height = 24
     local list = titlebar.add{type = "drop-down", name = "aie_model"}
     list.style.width = MODEL_WIDTH
     list.style.height = 24
@@ -802,9 +850,10 @@ function M.show_tasks(player, v, readonly)
   if v.goals and #v.goals > 0 then
     section(pane, "Goals")
     for _, g in ipairs(v.goals) do
-      local detail = status_tag(g.status) .. " · " .. (g.per_second and (g.per_second .. "/s") or (g.per_minute .. "/min")) .. (g.fed and g.fed:find("^by hand") and " · fed by hand" or "") ..
+      local detail = status_tag(g.status) .. " · " .. (g.per_second or g.target_per_second) .. "/s" ..
+        (g.measured_per_second and (" · measured " .. g.measured_per_second .. "/s") or "") .. (g.fed and g.fed:find("^by hand") and " · fed by hand" or "") ..
         (g.next and (" · next: " .. step_text(g.next)) or "") .. (g.status == "BLOCKED" and g.reason and (" · " .. g.reason) or "")
-      local row = card(pane, item_caption(g.item), detail, g.reason)
+      local row = card(pane, item_caption(g.item), detail, g.verified or g.reason)
       if g.status == "PAUSED" or g.status == "PAUSED_BY_OWNER" then button(row, "utility/play", "Resume this goal", {aie_goal = g.id, act = "resume"})
       elseif g.status == "ACTIVE" or g.status == "COMPLETE" then button(row, "utility/pause", "Pause this goal", {aie_goal = g.id, act = "pause"}) end
       button(row, "utility/close", "Cancel this goal", {aie_goal = g.id, act = "cancel"})

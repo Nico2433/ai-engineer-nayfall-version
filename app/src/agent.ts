@@ -272,6 +272,10 @@ const announcesAction = (text: string, catalog: Catalog) =>
   /^\W*(coming|following|heading|walking|on my way|omw)\b/i.test(text.trim()) ||
   catalog.tools.some((t) => text.trim().replace(/[`.!]/g, "") === t.name);
 
+/** A reply that says the running job will be left to finish ("let it finish", "I'll wait for it", "let it run"). */
+export const letsJobFinish = (text: string) =>
+  /\b(let (it|that|the (job|mining|crafting|build|goal)) (finish|run|complete|go on|continue)|(wait|waiting) (for|until) (it|that|the (job|mining|crafting|build|goal))|once (it|that|the job) (finishes|is done|completes)|(it|that)'s (already )?(running|in progress))\b/i.test(text);
+
 /** A reply that asks the owner a real choice ("would you like X or Y", "do you want…", "which one…", "…, shall I?",
  * "X or Y?", "let me know what you'd prefer"). Waiting for the answer is right, so it isn't nudged to act. Stock
  * closers ("Let me know if you need anything else.", "Anything else?") after an announced action are no question. */
@@ -371,6 +375,22 @@ const blocksOf = (message: MessageParam) =>
 const ownerTurn = (message: MessageParam) =>
   startsTurn(message) && blocksOf(message).some((b) => b.type === "text" && /^\[(Your owner says|Player .+ says|Setting)\]/.test(b.text));
 
+/** The most of the engineer's last reply to its owner that a local model is sent again beside a correction. */
+export const REPLY_EXCERPT = 600;
+
+/** The text of the newest talk-only reply (no tool call), cut to REPLY_EXCERPT characters, or null. */
+function lastReplyExcerpt(messages: readonly MessageParam[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.role !== "assistant") continue;
+    const blocks = blocksOf(message);
+    if (blocks.some((b) => b.type === "tool_use")) continue;
+    const said = blocks.map((b) => (b.type === "text" ? b.text : "")).join(" ").trim();
+    if (said) return said.length > REPLY_EXCERPT ? `${said.slice(0, REPLY_EXCERPT - 1)}…` : said;
+  }
+  return null;
+}
+
 /**
  * What a local model is sent: the turns since the owner's last two requests (within `budget` tokens), with
  * earlier talk-only replies and nudges left out; the current turn is sent whole. A small model copies its
@@ -390,6 +410,12 @@ export function localHistory(messages: readonly MessageParam[], budget: number):
     if (i < current) {
       if (message.role === "assistant" && !blocks.some((b) => b.type === "tool_use")) return;
       if (message.role === "user" && blocks.every((b) => b.type === "text" && b.text.startsWith("[App]"))) return;
+    }
+    // The current turn is the owner's: what they last saw from the engineer comes first, as a bounded excerpt of its text (from
+    // the whole history, whatever the budget cut: a correction refers to it), never older tool calls or results.
+    if (i === current && ownerTurn(message) && out.at(-1)?.role === "user") {
+      const excerpt = lastReplyExcerpt(messages.slice(0, messages.length - (recent.length - current)));
+      if (excerpt) out.push({ role: "assistant", content: [{ type: "text", text: excerpt }] });
     }
     // Leaving out a reply puts two user messages next to each other: send them as one.
     const previous = out.at(-1);
@@ -1067,14 +1093,16 @@ export class Agent {
         // They also claim to have handed items over after only gathering them.
         const counts = numbersIn(said);
         const overclaimed = given && claimsGiven(said) && !counts.includes(given.given) && counts.some((n) => n > given!.given);
+        // A job is running and the reply says it will be left to finish: neither nudge applies (it is acting, by waiting).
+        const letsFinish = this.jobRunning && letsJobFinish(said);
         const nudge =
           greeting ? null
           : overclaimed ? giveCountNudge(given!.given, given!.item)
           : claimsGiven(said) && !gave ? GIVE_NUDGE
           : this.handOver && !gave && !said.includes("?") ? HAND_OVER_NUDGE
           : claimsInserted(said) && !inserted ? INSERT_NUDGE
-          : announcesAction(said, this.catalog) && !waking && !asksOwner(said) ? NUDGE
-          : unanswered && !said.includes("?") && !asksOwner(said) ? REQUEST_NUDGE
+          : announcesAction(said, this.catalog) && !waking && !asksOwner(said) && !letsFinish ? NUDGE
+          : unanswered && !said.includes("?") && !asksOwner(said) && !letsFinish ? REQUEST_NUDGE
           : null;
         // One nudge per reply streak without a tool call, a few per turn: a nudged model that only observed
         // and then said "I will now give you the plates" stopped there.
@@ -1310,6 +1338,9 @@ export class Agent {
   get local(): LocalModel | undefined {
     return this.config.provider === "local" ? this.config.local : this.config.provider === "openai" ? this.config.openai : undefined;
   }
+
+  /** Whether the engineer had a job running at the last poll (set by the runner). */
+  jobRunning = false;
 
   /** Whether the map's "Allow cheats" setting is on (poll's and hello's `cheats_allowed`); off until the mod says so. */
   private mapCheats = false;

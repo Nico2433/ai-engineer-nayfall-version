@@ -33,15 +33,19 @@ end
 
 -- A burner drill the force can build that mines `category`, 2x2 like the layout expects (vanilla's first).
 local function burner_drill(ctx, force, category)
-  local best
+  local best, fits
   for _, d in ipairs(reach.drills(category)) do
     local name, e = d.item, prototypes.entity[d.entity]
-    if e.burner_prototype and e.tile_width == 2 and e.tile_height == 2 and obtainable(force, name)
-        and reach.surface_ok(e, ctx.surface) and reach.makeable(ctx, name) then
-      if not best or name == "burner-mining-drill" or (best ~= "burner-mining-drill" and name < best) then best = name end
+    if e.burner_prototype and e.tile_width == 2 and e.tile_height == 2 then
+      fits = true
+      if obtainable(force, name) and reach.surface_ok(e, ctx.surface) and reach.makeable(ctx, name) then
+        if not best or name == "burner-mining-drill" or (best ~= "burner-mining-drill" and name < best) then best = name end
+      end
     end
   end
-  return best
+  -- (Second answer: whether a burner drill of the right size mines this kind of deposit at all, or one exists that
+  -- can't be made here yet: two different things to tell the owner.)
+  return best, fits
 end
 
 -- How many drills and furnaces `target` products a second takes (pure; docs/plans/belt-lines.md step 1).
@@ -264,11 +268,15 @@ function M.plan(force, surface, center, entry, rate, fuel, inserter)
   -- (The resource prototype exists in every game: Gleba's iron ore comes off stromatolites, Fulgora's stone
   -- off rocks, with no patch to put drills on.)
   if not reach.present(ctx, resource.name) then
-    return nil, "a line that runs by itself needs a " .. resource.name .. " patch near home, and there's none"
+    -- (A plant gives it here: its route is a farm goal, which ends at its harvest chest.)
+    local hint = reach.plant_hint(ctx, ingredient.name)
+    return nil, "a line that runs by itself needs a " .. resource.name .. " patch near home, and there's none" ..
+      (hint and ("; " .. ingredient.name .. " comes from a plant here: a goal for " .. hint.seed .. " farms it, and a farm ends at its harvest chest (not connected to furnaces)") or "")
   end
-  local drill = burner_drill(ctx, force, resource.resource_category)
+  local drill, fits = burner_drill(ctx, force, resource.resource_category)
   if not drill then
-    return nil, "a line that runs by itself needs a burner drill for " .. resource.name .. ", and none can be made here yet"
+    return nil, fits and ("a line that runs by itself needs a burner drill for " .. resource.name .. ", and none can be made here yet")
+      or ("no available burner drill can mine the " .. resource.name .. " patch here (a drill that fits one needs its own kind of deposit)")
   end
   -- What one unit makes a minute: the drill's ore, limited by what the furnace can smelt.
   local props = resource.mineable_properties

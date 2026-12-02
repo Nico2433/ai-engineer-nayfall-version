@@ -783,3 +783,83 @@ test("the same tool failing the same way three times ends that line, whatever it
     t.cleanup();
   }
 });
+
+test("an owner's correction keeps the last reply the owner saw, and only that one", () => {
+  const user = (t: string) => ({ role: "user" as const, content: [{ type: "text" as const, text: t }] });
+  const reply = (t: string) => ({ role: "assistant" as const, content: [{ type: "text" as const, text: t }] });
+  const messages = [
+    user("[Your owner says] hi"), reply("Hello."),
+    user("[Your owner says] how much stone is there?"), reply("About 40."), user(NUDGE), reply("I'll count."),
+    user("[Your owner says] no, I meant iron"),
+  ];
+  const sent = localHistory(messages, 100_000);
+  expect(sent.map((m) => (m.content as any)[0].text)).toEqual([
+    "[Your owner says] how much stone is there?",
+    "I'll count.", // the last reply, which the correction refers to; "About 40." stays out
+    "[Your owner says] no, I meant iron",
+  ]);
+});
+
+test("a local model that says it will let the running job finish isn't nudged to act", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-agent-"));
+  const run = async (running: boolean) => {
+    const api = new FakeAPI([
+      { stop_reason: "end_turn", content: [text("I'll let the mining finish and then check.")] },
+      { stop_reason: "end_turn", content: [text("Still checking.")] },
+    ]);
+    const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
+    const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
+    agent.jobRunning = running;
+    const hooks: AgentHooks = { say: () => {}, tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] };
+    await agent.run("[Your owner says] any news", hooks, new AbortController().signal);
+    return api.requests.length;
+  };
+  try {
+    expect(await run(false)).toBeGreaterThan(1); // nudged, as an announcement
+    expect(await run(true)).toBe(1); // a job is running and the reply says it will finish: left alone
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("a running job and a reply that lets it finish suppress the request reminder too", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-agent-"));
+  const run = async (running: boolean) => {
+    const api = new FakeAPI([
+      { stop_reason: "end_turn", content: [text("The mining is in progress; let it finish.")] },
+      { stop_reason: "end_turn", content: [text("Still waiting.")] },
+    ]);
+    const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 16384, think: false };
+    const agent = new Agent(api.asAPI(), { model: "sonnet", effort: "medium", provider: "local", local }, dir, "save-1", CATALOG);
+    agent.jobRunning = running;
+    const hooks: AgentHooks = { say: () => {}, tool: async () => ({ ok: true, result: {} }), takeMessages: () => [] };
+    await agent.run("[Your owner says] keep mining", hooks, new AbortController().signal);
+    return api.requests.length;
+  };
+  try {
+    expect(await run(false)).toBe(2); // the request got only words: reminded
+    expect(await run(true)).toBe(1);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("the last reply is sent again as a bounded excerpt even when the budget cut its turn, without older tool traffic", () => {
+  const user = (t: string) => ({ role: "user" as const, content: [{ type: "text" as const, text: t }] });
+  const reply = (t: string) => ({ role: "assistant" as const, content: [{ type: "text" as const, text: t }] });
+  const long = "x".repeat(5000);
+  const messages = [
+    user("[Your owner says] first"), reply(long),
+    user("[Your owner says] get wood"), { role: "assistant" as const, content: [call("t1", "mine", { name: "wood" }) as any] },
+    { role: "user" as const, content: [{ type: "tool_result" as const, tool_use_id: "t1", content: "{}" }] },
+    user("[Your owner says] no, stone"),
+  ];
+  const sent = localHistory(messages, 100_000);
+  const replies = sent.filter((m) => m.role === "assistant" && (m.content as any)[0].type === "text");
+  expect(replies).toHaveLength(1);
+  expect((replies[0]!.content as any)[0].text.length).toBeLessThanOrEqual(600);
+  expect(sent.at(-1)!.role).toBe("user");
+  // A budget so small that only the current turn fits: the excerpt is still there, tool calls and results aren't.
+  const tiny = localHistory(messages, 1);
+  expect(JSON.stringify(tiny)).not.toContain("tool_use");
+});

@@ -11,7 +11,8 @@
 | `setup.ts` | Console questions (first run or `--setup`), key verification, Ollama/llama.cpp/OpenAI model listing, and RCON configuration. |
 | `instance.ts` | TCP claim on `127.0.0.1:47613`; only the `ai-engineer` greeting identifies another copy. |
 | `rcon.ts` | Source RCON transport with binary packets, authentication, and a sequential queue. |
-| `game.ts` | `/aie` JSON adapter, `Poll`, `PollItem`, `ToolResult`, `ModelsPayload` types, and mod operations (`PROTOCOL` 5: `models`). |
+| `detect.ts` | What the owner can pick without --setup: `choices` (saved profiles plus detected CLIs, Claude and servers' models, grouped by provider), `pick` (`<provider> [model]`), `listing`, `detect`/`ModelCatalog` (background, cached look at the machine). |
+| `game.ts` | `/aie` JSON adapter, `Poll`, `PollItem`, `ToolResult`, `ModelsPayload` types, and mod operations (`PROTOCOL` 6: `models`, grouped by provider). |
 | `runner.ts` | Message/event orchestration, states, cancellation, turn budget, and logs. A turn's player messages go last, the latest marked `[Current request: act on this]` (`currentRequest`), other players' before the owner's (`byPriority`). |
 | `agent.ts` | Prompts, persistent history, model requests, and tool rounds. `local` is any model sent plain requests (Ollama, llama.cpp, OpenAI-compatible); `paid` limits automatic turns. |
 | `openai.ts` | `openAIMessages`: the agent's `MessagesAPI` over an OpenAI-compatible `/chat/completions`, translating Anthropic-format requests (`toChat`) and replies (`fromChat`; reasoning kept as hidden thinking, bad tool JSON retried, HTTP errors as `APIError`). |

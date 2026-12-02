@@ -6,6 +6,7 @@ import type { Game, ModelsPayload, Poll, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
 import type { Backend, PublicProfile } from "./profiles";
+import type { PublicChoice } from "./detect";
 import { CHAT_FAILURE, CliError } from "./cli/driver";
 
 /**
@@ -20,9 +21,44 @@ export type ProfileSwitcher = {
   /** Where config.json is, for the context warning. */
   settingsPath?: string;
   /** The models the owner can switch to (public names and labels) and the active one's name, published to the game. */
-  catalog?(): PublicProfile[];
+  catalog?(): Array<PublicProfile & Partial<Omit<PublicChoice, keyof PublicProfile>>>;
   active?(): string;
 };
+
+/** At most this many models are published per provider, and this many in all (the mod keeps up to 200). */
+export const MODELS_PER_PROVIDER = 25;
+export const MODELS_TOTAL = 150;
+
+/**
+ * The catalog as published: bounded per provider and in all, always keeping the entries named in `keep` (the active and the
+ * pending model), in the order given; a provider with models left out says so in its label ("Codex (+12 more)"). The rest
+ * can still be chosen in the app's terminal. Entries without a provider are bounded in one group, with no note.
+ */
+export function boundCatalog<T extends { name: string; provider?: string; provider_label?: string }>(list: T[], keep: Array<string | undefined>): T[] {
+  const groups = new Map<string, T[]>();
+  for (const entry of list) {
+    const key = entry.provider ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  const cap = Math.min(MODELS_PER_PROVIDER, Math.max(1, Math.floor(MODELS_TOTAL / Math.max(1, groups.size))));
+  const keepNames = new Set(keep.filter((n): n is string => !!n));
+  const shown = new Set<T>();
+  const hidden = new Map<string, number>();
+  for (const [key, entries] of groups) {
+    let room = cap;
+    const mustHave = entries.filter((e) => keepNames.has(e.name));
+    for (const e of mustHave) shown.add(e);
+    room -= mustHave.length;
+    for (const e of entries) if (room > 0 && !shown.has(e)) (shown.add(e), room--);
+    hidden.set(key, entries.length - entries.filter((e) => shown.has(e)).length);
+  }
+  return list
+    .filter((e) => shown.has(e))
+    .map((e) => {
+      const more = hidden.get(e.provider ?? "") ?? 0;
+      return more > 0 && e.provider_label ? { ...e, provider_label: `${e.provider_label.slice(0, 40)} (+${more} more)` } : e;
+    });
+}
 
 /** Turns the AI may take on its own (reacting to finished jobs) per owner message. */
 export const AUTO_TURNS = 12;
@@ -328,6 +364,8 @@ export class Runner {
     this.lastTick = poll.tick ?? this.lastTick;
     // Cheat tools are offered only while the map allows them too (admins change it in game).
     this.agent.setMapCheats(poll.cheats_allowed === true);
+    // Whether a job was running at this poll (a reply that says it will let it finish isn't nudged to act).
+    this.agent.jobRunning = poll.busy === true;
     // The mod's build order works without AI turns: show what it does in the terminal too.
     for (const line of poll.build_log ?? []) {
       if (this.buildSeen !== null && line.n > this.buildSeen) this.log(`build order: ${line.text}`);
@@ -589,7 +627,11 @@ export class Runner {
       }
     }
     const payload: ModelsPayload = {
-      catalog: catalog.map((p) => ({ name: p.name, label: p.label.slice(0, 120) })),
+      catalog: boundCatalog(catalog, [active, this.pendingProfile ?? undefined]).map((p) => ({
+        name: p.name,
+        label: p.label.slice(0, 120),
+        ...(p.provider ? { provider: p.provider, provider_label: (p.provider_label ?? p.provider).slice(0, 60), model: (p.model ?? p.name).slice(0, 80), model_label: (p.model_label ?? p.label).slice(0, 80) } : {}),
+      })),
       ...(catalog.some((p) => p.name === active) ? { active } : {}),
       ...(this.pendingProfile ? { pending: this.pendingProfile } : {}),
     };

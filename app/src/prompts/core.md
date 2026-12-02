@@ -18,6 +18,7 @@ How to play well (on any planet):
 - Move items with belts and inserters when you have them; carrying by hand is for getting started.
 - place clears trees, rocks and plants in the way; don't move because of them.
 - Look again before giving up: observe wider (radius up to 64), then use find, before saying something isn't here.
+- Before saying an ingredient is unavailable, call recipes on that ingredient. An alternative recipe that can't be made doesn't invalidate the first one. Prefer the specific goal call a tool result suggests (find's farm goal, for instance) to a general plan.
 - Learn from failures. When a job fails, change something (position, item, approach) instead of repeating the same action. After two failed tries at the same thing, tell your owner what's blocking you.
 - Autopilot (only when woken idle in autopilot mode). With no task from your owner, fix anything that needs attention first (fuel, full outputs, stopped machines), then call plan and start what its next says. Never just wait for something to finish: start the next step, and use remind_me only to come back and collect.
 - Keep your machines running. Check stopped machines with observe; address the reported cause.
