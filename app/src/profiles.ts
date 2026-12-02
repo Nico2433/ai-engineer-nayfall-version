@@ -8,6 +8,7 @@ import type { MessagesAPI } from "./agent";
 import {
   ANTHROPIC_ENDPOINT,
   CredentialError,
+  cliActive,
   endpointOf,
   LOCAL_DEFAULTS,
   MODELS,
@@ -17,18 +18,29 @@ import {
   saveConfig,
   secretOf,
   type Binding,
+  type CliProfile,
   type Config,
   type ConfigOptions,
   type LocalModel,
   type ModelKey,
   type StoredProfile,
 } from "./config";
+import { CLI_LABELS, childEnv } from "./cli/backends";
+import { CliDriver, cliRoot, opencodeLogin } from "./cli/driver";
+import { opencodeLoggedIn, resolveCli } from "./cli/resolve";
 import { ENV_VARS } from "./credentials";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 import { openAIMessages } from "./openai";
 
 export type Profile =
-  | { name: string; label: string; backend: "anthropic"; model: ModelKey }
-  | (StoredProfile & { label: string });
+  | { name: string; label: string; backend: "anthropic"; model: ModelKey; cheats?: boolean }
+  | (StoredProfile & { label: string })
+  | (CliProfile & { label: string });
+
+/** A coding CLI profile (Claude Code, Codex, OpenCode): no address, no key. */
+export const isCli = (p: Profile): p is CliProfile & { label: string } => p.backend === "claude-code" || p.backend === "codex" || p.backend === "opencode";
 
 /** What the game and other players may see of a profile: never its address or key. */
 export type PublicProfile = { name: string; label: string };
@@ -57,6 +69,8 @@ export function modelAlias(model: string): string {
   return !plain || addressLike ? "model" : plain;
 }
 
+const cliLabel = (p: CliProfile) => `${CLI_LABELS[p.backend]}${p.model ? ` (${modelAlias(p.model)})` : ""} (coding CLI)`;
+
 const labelOf = (p: Omit<StoredProfile, "name">) => `${modelAlias(p.model)} (${p.backend === "local" ? "local" : "OpenAI-compatible API"})`;
 
 /** Same backend, address and model: the same profile. */
@@ -76,6 +90,7 @@ function legacyBlock(config: Config, backend: "local" | "openai"): Omit<StoredPr
     think: block.think ?? defaults.think,
   };
   if (block.cheats !== undefined) entry.cheats = block.cheats;
+  if (backend === "openai" && block.effort) entry.effort = block.effort;
   return entry;
 }
 
@@ -98,7 +113,7 @@ const claudeName = (key: ModelKey) => `claude-${key}`;
  */
 export function materialize(config: Config): StoredProfile[] {
   const stored = (config.profiles ??= []);
-  const taken = new Set<string>([...Object.keys(MODELS).map((k) => claudeName(k as ModelKey)), ...stored.map((p) => p.name)]);
+  const taken = new Set<string>([...Object.keys(MODELS).map((k) => claudeName(k as ModelKey)), ...stored.map((p) => p.name), ...(config.cliProfiles ?? []).map((p) => p.name)]);
   for (const backend of ["local", "openai"] as const) {
     const block = legacyBlock(config, backend);
     if (!block) continue;
@@ -108,6 +123,8 @@ export function materialize(config: Config): StoredProfile[] {
       existing.think = block.think;
       if (block.cheats === undefined) delete existing.cheats;
       else existing.cheats = block.cheats;
+      if (block.effort === undefined) delete existing.effort;
+      else existing.effort = block.effort;
     } else stored.push({ name: uniqueName(`${backend}-${slug(modelAlias(block.model))}`, taken), ...block });
   }
   if (!stored.length) delete config.profiles;
@@ -131,14 +148,22 @@ export function listProfiles(config: Config, env: Record<string, string | undefi
   const stored = materialize(copy);
   const claude: Profile[] = (Object.keys(MODELS) as ModelKey[])
     .filter((key) => claudeKeyed(config, env) || (isClaude(config) && config.model === key))
-    .map((key) => ({ name: claudeName(key), label: MODELS[key].label.replace(/ \(.*\)$/, ""), backend: "anthropic", model: key }));
-  return [...claude, ...stored.map((p) => ({ ...p, label: labelOf(p) }))];
+    .map((key) => ({
+      name: claudeName(key),
+      label: MODELS[key].label.replace(/ \(.*\)$/, ""),
+      backend: "anthropic",
+      model: key,
+      ...(config.profileCheats?.[claudeName(key)] !== undefined ? { cheats: config.profileCheats[claudeName(key)] } : {}),
+    }));
+  return [...claude, ...stored.map((p) => ({ ...p, label: labelOf(p) })), ...(config.cliProfiles ?? []).map((p) => ({ ...p, label: cliLabel(p) }))];
 }
 
-const isClaude = (config: Config) => config.provider !== "local" && config.provider !== "openai";
+const isClaude = (config: Config) => config.provider !== "local" && config.provider !== "openai" && !cliActive(config);
 
 /** The active profile's name, from the settings in use. */
 export function activeName(config: Config): string {
+  const cli = cliActive(config);
+  if (cli) return cli.name;
   if (isClaude(config)) return claudeName(config.model);
   const block = legacyBlock(config, config.provider as "local" | "openai");
   const copy: Config = { ...config, profiles: config.profiles?.map((p) => ({ ...p })) };
@@ -152,7 +177,7 @@ function bindingOf(config: Config, p: StoredProfile): Binding | undefined {
 
 /** The settings with `p` as its backend's block and binding: what the credentials module resolves a key from. */
 function asActive(config: Config, p: StoredProfile, apiKey?: string): Config {
-  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}) };
+  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}), ...(p.effort ? { effort: p.effort } : {}) };
   if (apiKey) block.apiKey = apiKey;
   const credentials = { ...config.credentials };
   const binding = bindingOf(config, p);
@@ -167,6 +192,18 @@ function asActive(config: Config, p: StoredProfile, apiKey?: string): Config {
  * be read, or Claude has none. Undefined: no key (a local server without one).
  */
 export async function profileKey(config: Config, p: Profile, options: ConfigOptions = {}): Promise<string | undefined> {
+  // A coding CLI is on its own login (or none); only OpenCode through a local server may need that server's key, read
+  // from the credential store when it's the same address the local model's key is bound to.
+  if (isCli(p)) {
+    if (p.backend !== "opencode" || !p.opencodeLocal) return undefined;
+    const same = (a: string) => trimUrl(a).replace(/\/v1$/, "");
+    const local = endpointOf(config, "local");
+    if (!local || same(local) !== same(p.opencodeLocal.url)) return undefined;
+    if (secretOf(config, "local")) return secretOf(config, "local");
+    const found = await resolveCredential(config, "local", options);
+    if (found.missing) throw new CredentialError("local", found.missing);
+    return found.value;
+  }
   if (p.backend === "anthropic") {
     const key = secretOf(config, "anthropic") ?? (await resolveCredential(config, "anthropic", options)).value;
     if (!key) throw new CredentialError("anthropic", "none was given");
@@ -180,8 +217,12 @@ export async function profileKey(config: Config, p: Profile, options: ConfigOpti
   return found.value;
 }
 
-/** What the agent reads of the settings for one backend. */
-export type AgentSettings = Pick<Config, "provider" | "model" | "effort" | "humor" | "local" | "openai">;
+/** What the agent reads of the settings for one backend. `provider` is "cli" for a coding CLI (never in config.json). */
+export type AgentSettings = Pick<Config, "model" | "effort" | "humor" | "local" | "openai"> & {
+  provider?: Config["provider"] | "cli";
+  /** Whether this profile is offered the cheat tools (the map's setting and the owner's request decide the rest). */
+  cheats?: boolean;
+};
 
 /** A profile ready to use: its client and the agent's settings for it. */
 export type Backend = {
@@ -191,7 +232,51 @@ export type Backend = {
   family: "claude" | "plain";
   api: MessagesAPI;
   settings: AgentSettings;
+  /** A coding CLI's driver: turns run through it, not through `api`. */
+  cli?: CliDriver;
+  /** Something the owner should be told when this backend is activated (a coding CLI's machine-wide settings). */
+  notice?: string;
 };
+
+const openCodeEnv = (login: { home: string; db: string }) => childEnv(process["env"], login.home, false, { OPENCODE_DB: login.db });
+
+/**
+ * The models OpenCode offers in its app-owned home: without a login, the ones that need none (its free models); after
+ * `opencodeSignIn`, the signed-in provider's too. Empty when it can't be asked.
+ */
+export function opencodeModels(path: string): string[] {
+  const login = opencodeLogin(cliRoot());
+  mkdirSync(login.home, { recursive: true, mode: 0o700 });
+  chmodSync(login.home, 0o700);
+  chmodSync(dirname(login.home), 0o700);
+  const ran = Bun.spawnSync([path, "models", "--standalone"], { env: openCodeEnv(login), cwd: tmpdir(), stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+  if (ran.exitCode !== 0) return [];
+  return String(ran.stdout).split("\n").map((l) => l.trim()).filter((l) => /^[\w.-]+\/\S+$/.test(l));
+}
+
+/**
+ * OpenCode's optional sign-in to a provider for this app (setup): `opencode auth login` run interactively with its own home and database
+ * (never the owner's), so what it keeps is only the provider the owner signs in to here. Returns whether it worked.
+ */
+export function opencodeSignIn(path: string): boolean {
+  const login = opencodeLogin(cliRoot());
+  mkdirSync(login.home, { recursive: true, mode: 0o700 });
+  chmodSync(login.home, 0o700);
+  chmodSync(dirname(login.home), 0o700);
+  const ran = Bun.spawnSync([path, "auth", "login", "--standalone"], { env: openCodeEnv(login), cwd: login.home, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+  return ran.exitCode === 0 && opencodeSignedIn(path);
+}
+
+/** Whether OpenCode has a login in the app-owned database (made in setup). */
+export function opencodeSignedIn(path: string): boolean {
+  const root = cliRoot();
+  const login = opencodeLogin(root);
+  if (!existsSync(login.db)) return false;
+  return opencodeLoggedIn(path, openCodeEnv(login), tmpdir());
+}
+
+/** For a coding CLI there's no Messages API: the agent never calls it. */
+const noApi = { beta: { messages: { stream: () => { throw new Error("A coding CLI has no Messages API."); } } } } as unknown as MessagesAPI;
 
 /**
  * The client and settings for a profile: Claude through Anthropic's API (its extensions, effort, cost; the key only
@@ -201,6 +286,22 @@ export type Backend = {
  */
 export function createBackend(p: Profile, key: string | undefined, base: Pick<Config, "effort" | "humor" | "model">): Backend {
   const shared = { name: p.name, label: p.label };
+  if (isCli(p)) {
+    // Fail closed: the program (by its absolute path), a version the lock-down was tested with, no administrator policy
+    // unless the owner allowed it, and for OpenCode a login of its own (never the owner's database).
+    const found = resolveCli(p.backend, { allowManagedPolicy: p.allowManagedPolicy });
+    if (p.backend === "opencode") {
+      if (!p.model) throw new Error(`OpenCode needs a model, as provider/model (opencode models lists them): add "model" to its profile in config.json.`);
+    }
+    return {
+      ...shared,
+      family: "plain",
+      api: noApi,
+      settings: { provider: "cli", model: base.model, effort: base.effort, humor: base.humor, ...(p.cheats ? { cheats: true } : {}) },
+      cli: new CliDriver(p.backend, { model: p.model, command: found.path, ...(p.effort ? { effort: p.effort } : {}), ...(p.opencodeLocal ? { local: { url: p.opencodeLocal.url, ...(key ? { key } : {}) } } : {}) }),
+      ...(found.warnings.length ? { notice: found.warnings.join(" ") } : {}),
+    };
+  }
   if (p.backend === "anthropic") {
     if (!key) throw new CredentialError("anthropic", "none was given");
     return {
@@ -208,17 +309,17 @@ export function createBackend(p: Profile, key: string | undefined, base: Pick<Co
       family: "claude",
       // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
       api: new Anthropic({ apiKey: key, baseURL: ANTHROPIC_ENDPOINT, maxRetries: 3 }),
-      settings: { provider: "anthropic", model: p.model, effort: base.effort, humor: base.humor },
+      settings: { provider: "anthropic", model: p.model, effort: base.effort, humor: base.humor, ...(p.cheats ? { cheats: true } : {}) },
     };
   }
-  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}) };
+  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}), ...(p.effort ? { effort: p.effort } : {}) };
   if (key) block.apiKey = key;
   return {
     ...shared,
     family: "plain",
     api:
       p.backend === "openai"
-        ? openAIMessages(block.url, key)
+        ? openAIMessages(block.url, key, undefined, p.effort)
         : new Anthropic({ apiKey: key || "ollama", baseURL: block.url, maxRetries: 1, timeout: 10 * 60 * 1000 }),
     settings: { provider: p.backend, model: base.model, effort: base.effort, humor: base.humor, [p.backend]: block },
   };
@@ -230,6 +331,8 @@ export function createBackend(p: Profile, key: string | undefined, base: Pick<Co
  */
 export function activate(config: Config, p: Profile, key: string | undefined) {
   config.activeProfile = p.name;
+  // A coding CLI is only named: the API settings stay as they were, for switching back.
+  if (isCli(p)) return;
   if (p.backend === "anthropic") {
     config.provider = "anthropic";
     config.model = p.model;

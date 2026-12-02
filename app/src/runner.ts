@@ -6,6 +6,7 @@ import type { Game, ModelsPayload, Poll, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
 import type { Backend, PublicProfile } from "./profiles";
+import { CHAT_FAILURE, CliError } from "./cli/driver";
 
 /**
  * How the runner switches models (main.ts wraps profiles.ts): `prepare` reads the key and builds the backend without
@@ -312,9 +313,8 @@ export class Runner {
     if (this.closed) return;
     const saved = this.started ? null : this.store?.load();
     if (saved) this.after = saved.after;
-    const local = this.agent.local;
     const poll = await this.game.poll(this.after, {
-      cheats: local?.cheats,
+      cheats: this.agent.cheatsSetting,
       thinking: this.turn !== null,
       buildAfter: this.buildSeen ?? 0,
     });
@@ -489,7 +489,7 @@ export class Runner {
       // key), except in keep-busy mode, which the owner chose. A model without a key is free, and the owner wants it to keep at a task until it's done
       // or they say stop (12 turns cut "make 100 ammo" off again and again). It's still only woken by its own
       // jobs and reminders, never by idle nudges, so it stops once it stops starting things.
-      const unlimited = this.keepBusy || !this.agent.paid;
+      const unlimited = this.keepBusy || !this.agent.metered;
       if (asked || (waking && (unlimited || this.autoTurns > 0))) {
         if (!asked && !unlimited) this.autoTurns--;
         this.startTurn();
@@ -501,7 +501,9 @@ export class Runner {
           await this.game.say(
             this.agent.paid
               ? "I've paused to keep API costs in check. Send me a message to keep going."
-              : "I've stopped here. Send me a message to keep going.",
+              : this.agent.usesCli
+                ? "I've paused to keep my use of the coding CLI's quota in check. Send me a message to keep going."
+                : "I've stopped here. Send me a message to keep going.",
             false,
           );
         }
@@ -538,7 +540,7 @@ export class Runner {
     const before = this.agent.snapshot();
     let outcome: "reused" | "summarized";
     try {
-      outcome = this.agent.switchBackend(backend.api, backend.settings);
+      outcome = this.agent.switchBackend(backend.api, backend.settings, backend.cli);
     } catch (error) {
       failed(error);
       return;
@@ -557,6 +559,7 @@ export class Runner {
     this.note(`model: now ${backend.label}${outcome === "summarized" ? " (the earlier conversation was handed over as a summary)" : ""}`);
     const warning = roomWarning(this.agent, this.profiles.settingsPath ?? "config.json");
     if (warning) this.note(warning);
+    if (backend.notice) this.log(`warning: ${backend.notice}`);
     this.profiles.switched?.(backend, this.agent);
     // The status shows the spend only for paid models.
     this.lastStatus = null;
@@ -760,7 +763,7 @@ export class Runner {
             // The first response is in: nothing to resume any more.
             this.awaiting = null;
             turnSeconds += seconds;
-            this.note(`  reply took ${seconds.toFixed(1)}s (${tokens} tokens, ${(tokens / Math.max(seconds, 0.1)).toFixed(1)}/s)`);
+            this.note(tokens > 0 ? `  reply took ${seconds.toFixed(1)}s (${tokens} tokens, ${(tokens / Math.max(seconds, 0.1)).toFixed(1)}/s)` : `  first words after ${seconds.toFixed(1)}s`);
           },
         };
       const input = parts.join("\n\n");
@@ -796,6 +799,13 @@ export class Runner {
     this.turn = run()
       .catch(async (error) => {
         if (abort.signal.aborted) return;
+        // A coding CLI's failure text (its stderr, its error messages) stays in the app's log: the game's chat, which other
+        // players read, gets a fixed message.
+        if (error instanceof CliError) {
+          this.log(`error: ${error.message}`);
+          await this.game.say(error.chat ?? CHAT_FAILURE, false).catch(() => {});
+          return;
+        }
         this.note(`error: ${error instanceof Error ? error.message : String(error)}`);
         await this.game.say(friendly(error, this.agent.local?.url && redactUrl(this.agent.local.url)), false).catch(() => {});
       })
@@ -827,7 +837,7 @@ export class Runner {
 
   /** The chat window's status, with the estimated spend for this save (local models are free: no spend shown). */
   private async setStatus(base: string) {
-    const text = this.agent.local ? base : base ? `${base} · ${dollars(this.spent)}` : `${dollars(this.spent)} spent`;
+    const text = this.agent.local || this.agent.usesCli ? base : base ? `${base} · ${dollars(this.spent)}` : `${dollars(this.spent)} spent`;
     if (text === this.lastStatus) return;
     this.lastStatus = text;
     await this.game.status(text);

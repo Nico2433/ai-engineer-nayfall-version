@@ -24,7 +24,7 @@ const text = (blocks: Block[]) =>
     .join("\n\n");
 
 /** Anthropic messages → Chat Completions messages. Thinking is left out (servers don't take it back). */
-export function toChat(request: PlainRequest): Record<string, unknown> {
+export function toChat(request: PlainRequest, effort?: "low" | "medium" | "high"): Record<string, unknown> {
   const messages: ChatMessage[] = request.system ? [{ role: "system", content: request.system }] : [];
   for (const message of request.messages) {
     const blocks: Block[] = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content;
@@ -50,6 +50,8 @@ export function toChat(request: PlainRequest): Record<string, unknown> {
   return {
     model: request.model,
     max_tokens: request.max_tokens,
+    // Only when set: servers that don't know it would reject the field.
+    ...(effort ? { reasoning_effort: effort } : {}),
     messages,
     ...(request.tools?.length
       ? { tools: request.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } })) }
@@ -95,7 +97,7 @@ export function fromChat(reply: any): Anthropic.Beta.Messages.BetaMessage {
  * The agent's `MessagesAPI` over `${url}/chat/completions`. `url` includes the API version (".../v1").
  * HTTP errors throw Anthropic's `APIError`, which the agent reports instead of retrying.
  */
-export function openAIMessages(url: string, apiKey: string | undefined, get: typeof fetch = fetch): MessagesAPI {
+export function openAIMessages(url: string, apiKey: string | undefined, get: typeof fetch = fetch, effort?: "low" | "medium" | "high"): MessagesAPI {
   const stream = (params: PlainRequest, options?: { signal?: AbortSignal }) => ({
     finalMessage: async () => {
       let response: Response;
@@ -103,7 +105,7 @@ export function openAIMessages(url: string, apiKey: string | undefined, get: typ
         response = await get(`${url.replace(/\/+$/, "")}/chat/completions`, {
           method: "POST",
           headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-          body: JSON.stringify(toChat(params)),
+          body: JSON.stringify(toChat(params, effort)),
           signal: options?.signal,
         });
       } catch (cause) {

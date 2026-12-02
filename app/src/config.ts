@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { CLI_KINDS, type CliKind } from "./cli/backends";
 import {
   credentialName,
   Credentials,
@@ -83,6 +84,10 @@ export function costOf(model: string, fallback: ModelKey, usage: Usage | undefin
  * A model served on this computer by Ollama or llama.cpp's llama-server (their Anthropic-compatible `/v1/messages`). No caching,
  * compaction or fallback there, so the agent sends a plain request and trims old turns itself.
  */
+/** How much a model reasons, where its backend takes it (a coding CLI's own flag, an OpenAI-compatible `reasoning_effort`). */
+export type Effort = "low" | "medium" | "high";
+export const isEffort = (value: unknown): value is Effort => value === "low" || value === "medium" || value === "high";
+
 export type LocalModel = {
   url: string;
   model: string;
@@ -94,6 +99,8 @@ export type LocalModel = {
   apiKey?: string;
   /** Offer the cheat tools (spawn items, run any Lua in the game), used only on the owner's requests. The map setting must allow them too. */
   cheats?: boolean;
+  /** OpenAI-compatible servers: sent as `reasoning_effort` only when set (`think` is for servers that only toggle reasoning). */
+  effort?: Effort;
 };
 export const LOCAL_DEFAULTS: LocalModel = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true };
 
@@ -146,7 +153,30 @@ export type StoredProfile = {
   context: number;
   think: boolean;
   cheats?: boolean;
+  effort?: Effort;
   credential?: Binding;
+};
+
+/**
+ * A coding CLI the owner can have play the engineer (cli/): Claude Code, Codex or OpenCode, on their own login, so no key.
+ * `model` is passed to the CLI when given (OpenCode needs one, as provider/model).
+ */
+export type CliProfile = {
+  name: string;
+  backend: CliKind;
+  model?: string;
+  /** Use the CLI although the machine has administrator policy files for it (they can't be turned off: README "Option D"). */
+  allowManagedPolicy?: true;
+  /** Offer the cheat tools (run_lua runs any Lua in the game!) on the owner's requests; off unless set. The map setting must allow them too. */
+  cheats?: boolean;
+  /** Passed to the CLI where it has a flag (Claude Code `--effort`, Codex `model_reasoning_effort`, OpenCode's `#variant` on the model). */
+  effort?: Effort;
+  /**
+   * OpenCode through a local OpenAI-compatible server (llama-server, Ollama, LM Studio, vLLM): its address (up to and
+   * including /v1). The model is then `local/<id>`. The server's key, if it wants one, comes from the credential store
+   * (the `local` key for that same address) and goes to OpenCode in an environment variable, never in its config.
+   */
+  opencodeLocal?: { url: string };
 };
 
 export type Config = {
@@ -159,6 +189,13 @@ export type Config = {
   openai?: OpenAIModel;
   /** Earlier local and OpenAI-compatible models (profiles.ts); the Claude ones are listed from MODELS. */
   profiles?: StoredProfile[];
+  /**
+   * The coding CLIs set up (profiles.ts lists them with the others). While one is the active profile, `provider` and
+   * its blocks keep the last API model's settings (they aren't used) and no API key is needed to start.
+   */
+  cliProfiles?: CliProfile[];
+  /** Whether each Claude model (by profile name, claude-sonnet…) is offered the cheat tools; the other profiles hold their own. */
+  profileCheats?: Record<string, boolean>;
   /** The active profile's name (the settings above say the same; this keeps its name stable). */
   activeProfile?: string;
   /**
@@ -267,6 +304,10 @@ export function defaultEndpoint(slot: Slot): string {
     : "127.0.0.1:27015";
 }
 
+/** The coding CLI profile that's the active one, if any. */
+export const cliActive = (config: Partial<Config>): CliProfile | undefined =>
+  config.activeProfile === undefined ? undefined : config.cliProfiles?.find((p) => p.name === config.activeProfile);
+
 /** The slot the active backend's key is in. */
 export const activeSlot = (config: Partial<Config>): Slot =>
   config.provider === "local" ? "local" : config.provider === "openai" ? "openai" : "anthropic";
@@ -286,6 +327,11 @@ function sanitized(config: Config, plain: Partial<Record<Slot, string>> = {}): u
     if (problems.length) throw new Error(problems.join("; "));
     out.profiles = out.profiles.map((p) => cleanProfile(p)!);
     if (!out.profiles.length) delete out.profiles;
+  }
+  if (out.cliProfiles) {
+    const problems = cliProblems(out.cliProfiles, (out.profiles ?? []).map((p) => p.name));
+    if (problems.length) throw new Error(problems.join("; "));
+    if (!out.cliProfiles.length) delete out.cliProfiles;
   }
   return out;
 }
@@ -395,7 +441,7 @@ export async function resolveCredential(config: Config, slot: Slot, options: Con
 export async function ensureUsable(config: Config, options: ConfigOptions = {}) {
   const creds = credentials(options);
   const warn = options.warn ?? ((line: string) => console.warn(line));
-  for (const slot of [activeSlot(config), "rcon"] as Slot[]) {
+  for (const slot of (cliActive(config) ? ["rcon"] : [activeSlot(config), "rcon"]) as Slot[]) {
     if (secretOf(config, slot)) continue;
     const found = await resolveSlot(creds, config, slot, options, warn);
     if (found.missing) throw new CredentialError(slot, found.missing);
@@ -476,7 +522,7 @@ export async function loadConfig(options: ConfigOptions = {}): Promise<Config | 
     return null;
   }
   if (!config.appId) return null;
-  const wanted = options.slots ?? [activeSlot(config), "rcon"];
+  const wanted = options.slots ?? (cliActive(config) ? ["rcon"] : [activeSlot(config), "rcon"]);
   if (wanted.includes("rcon") && !config.rcon) return null;
   const warn = options.warn ?? ((line: string) => console.warn(line));
   const creds = credentials(options);
@@ -506,6 +552,10 @@ export async function loadConfig(options: ConfigOptions = {}): Promise<Config | 
   };
   if (wanted.includes("rcon") && !required("rcon")) return null;
   const provider = activeSlot(config);
+  if (cliActive(config)) {
+    for (const slot of wanted) required(slot);
+    return config;
+  }
   if (provider === "anthropic" ? wanted.includes("anthropic") && !required("anthropic") : !(provider === "local" ? config.local : config.openai)?.model) return null;
   // A keyed endpoint is never quietly used without its key.
   for (const slot of wanted) required(slot);
@@ -555,12 +605,59 @@ export function checkProfile(value: unknown): { profile: StoredProfile } | { pro
     think: typeof p.think === "boolean" ? p.think : defaults.think,
   };
   if (typeof p.cheats === "boolean") profile.cheats = p.cheats;
+  if (p.backend === "openai" && isEffort(p.effort)) profile.effort = p.effort;
   if (p.credential !== undefined) {
     const checked = checkBinding(p.credential, url);
     if ("problem" in checked) return checked;
     profile.credential = checked.binding;
   }
   return { profile };
+}
+
+/** A coding CLI profile with only its known fields, or why it can't be used. */
+export function checkCliProfile(value: unknown): { profile: CliProfile } | { problem: string } {
+  if (!value || typeof value !== "object") return { problem: "it isn't a profile" };
+  const p = value as Record<string, unknown>;
+  if (typeof p.name !== "string" || p.name.length > PROFILE_NAME_MAX || !PROFILE_NAME.test(p.name) || p.name.startsWith("claude-") && Object.keys(MODELS).includes(p.name.slice(7)))
+    return { problem: `its name isn't a lowercase name of at most ${PROFILE_NAME_MAX} letters, digits, ".", "_" or "-" (and not a Claude model's)` };
+  if (!CLI_KINDS.includes(p.backend as CliKind)) return { problem: `its backend isn't one of ${CLI_KINDS.join(", ")}` };
+  if (p.model !== undefined && (typeof p.model !== "string" || !p.model.trim() || p.model.length > 200 || /[\s]/.test(p.model.trim()) )) return { problem: "its model isn't a model name" };
+  if (p.allowManagedPolicy !== undefined && p.allowManagedPolicy !== true) return { problem: "its allowManagedPolicy isn't true" };
+  const profile: CliProfile = { name: p.name, backend: p.backend as CliKind };
+  if (typeof p.model === "string") profile.model = p.model.trim();
+  if (p.opencodeLocal !== undefined) {
+    const local = p.opencodeLocal as { url?: unknown } | null;
+    if (p.backend !== "opencode") return { problem: "only OpenCode can use a local server" };
+    if (!local || typeof local.url !== "string" || urlProblem(local.url)) return { problem: "its local server's address can't be used" };
+    if (!profile.model || !/^local\/[\w.:+-]{1,100}$/.test(profile.model)) return { problem: 'its model must be "local/<model name>" for a local server' };
+    profile.opencodeLocal = { url: local.url.replace(/\/+$/, "") };
+  }
+  if (p.allowManagedPolicy === true) profile.allowManagedPolicy = true;
+  if (p.cheats !== undefined) {
+    if (typeof p.cheats !== "boolean") return { problem: "its cheats isn't true or false" };
+    profile.cheats = p.cheats;
+  }
+  if (p.effort !== undefined) {
+    if (!isEffort(p.effort)) return { problem: "its effort isn't low, medium or high" };
+    profile.effort = p.effort;
+  }
+  return { profile };
+}
+
+/** What's wrong with a settings file's coding CLI profiles, one line each, duplicates and names shared with other profiles included. */
+export function cliProblems(list: unknown, others: readonly string[] = []): string[] {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return ['"cliProfiles" isn\'t a list'];
+  const names = new Set<string>(others);
+  return list.flatMap((p, i) => {
+    const checked = checkCliProfile(p);
+    const raw = (p as { name?: unknown } | null)?.name;
+    const label = typeof raw === "string" && raw.length <= PROFILE_NAME_MAX && PROFILE_NAME.test(raw) ? `"${raw}"` : `number ${i + 1}`;
+    if ("problem" in checked) return [`coding CLI profile ${label}: ${checked.problem}`];
+    if (names.has(checked.profile.name)) return [`coding CLI profile ${label}: another profile has the same name`];
+    names.add(checked.profile.name);
+    return [];
+  });
 }
 
 /** A stored profile with only its known fields, or null (checkProfile says why). */
@@ -592,6 +689,12 @@ function normalize(config: Config, warn: (line: string) => void) {
   config.effort ??= "medium";
   if (!(config.humor !== undefined && config.humor in HUMOR_LABELS)) config.humor = DEFAULT_HUMOR;
   config.apiKey ??= "";
+  if (config.profileCheats !== undefined) {
+    const known = new Set(Object.keys(MODELS).map((k) => `claude-${k}`));
+    const clean = Object.fromEntries(Object.entries(config.profileCheats && typeof config.profileCheats === "object" ? config.profileCheats : {}).filter(([k, v]) => known.has(k) && typeof v === "boolean"));
+    if (Object.keys(clean).length) config.profileCheats = clean;
+    else delete config.profileCheats;
+  }
   // Hand-edited profiles: only well-formed ones (a usable address, known fields), first of each name. The rest are
   // left out of this run with a warning; config.json keeps them (saveConfig refuses to drop them).
   for (const problem of profileProblems(config.profiles))
@@ -605,6 +708,17 @@ function normalize(config: Config, warn: (line: string) => void) {
   });
   if (profiles.length) config.profiles = profiles;
   else delete config.profiles;
+  for (const problem of cliProblems(config.cliProfiles, [...names]))
+    warn(`${problem}. It's left out until config.json is fixed; settings can't be saved until then.`);
+  const cliNames = new Set<string>(names);
+  const clis = (Array.isArray(config.cliProfiles) ? config.cliProfiles : []).flatMap((p) => {
+    const checked = checkCliProfile(p);
+    if (!("profile" in checked) || cliNames.has(checked.profile.name)) return [];
+    cliNames.add(checked.profile.name);
+    return [checked.profile];
+  });
+  if (clis.length) config.cliProfiles = clis;
+  else delete config.cliProfiles;
 }
 
 /** What setup decided for a credential: a new value to save, the slot's variable only (never stored), or none. */
@@ -667,6 +781,10 @@ export async function saveConfig(config: Config, options: SaveOptions = {}) {
   if (kept.length) await fail(`config.json has ${kept.join("; ")}; fix or remove it by hand first, so it isn't lost`);
   const own = profileProblems(config.profiles);
   if (own.length) await fail(own.join("; "));
+  const keptCli = cliProblems(onDisk?.cliProfiles);
+  if (keptCli.length) await fail(`config.json has ${keptCli.join("; ")}; fix or remove it by hand first, so it isn't lost`);
+  const ownCli = cliProblems(config.cliProfiles, (config.profiles ?? []).map((p) => p.name));
+  if (ownCli.length) await fail(ownCli.join("; "));
   // A key still only in config.json (its move to the credential store failed) is lost if its block moves to another
   // address: refused until it has been moved, so switching models or setup never drops it.
   for (const slot of ["local", "openai"] as const) {

@@ -17,6 +17,19 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 
 ## Files and coverage
 
+### `cheats-effort.test.ts`
+
+- Cheats per profile on Claude/local/OpenAI-compatible/CLI backends (tools and prompt text only while the map allows them, the poll's flag, runner refusal for other players), the CLI lease's tool list following the turn, and cheat tools not being an alarm; effort reaching `reasoning_effort`, `--effort`, `model_reasoning_effort` and OpenCode's `#variant` only when set; profile validation.
+
+### `cli.test.ts`, `cli-profiles.test.ts`, `fake-cli.ts`
+
+- The MCP server (missing/wrong/revoked token, foreign Origin, tools listed = leased tools, a call reaching its handler), each CLI's flags (nothing from the user's config, token only as a variable name) and stream parsing.
+- `CliDriver` against `fake-cli.ts` (a stand-in `claude` that talks MCP and prints stream-json): progress vs reply, 0700 private dir with only per-run files and an empty cwd, Stop and the app exiting killing the process group (and a helper it spawned), the watchdog after SIGKILL of the app, a CLI using its own tool stopped, failures with a login hint, timeout, resume retry.
+- Through `Agent`: tool calls checked like a model's (one job per turn, validation), session ids persisted and resumed per conversation (cleared on a new chat), a handoff summary on a CLI's first session, mid-turn messages riding along.
+- Fail closed and homes: versions, administrator policy refusal and `allowManagedPolicy`, project config above the working folder, a conversation's home kept between turns (real resume, `restarts` 0), deleted by clearing the chat, OpenCode with no login (free model, local-server provider block with the key only in the environment, rate limits said plainly).
+- Isolation: allowlist environment and private home, login symlink written through to the real file and removal never following links, stale run dirs of dead pids, redaction, the watchdog removing the run dir, an init account with tools of its own as an alarm, a failure's text kept out of the game's chat.
+- Profiles: listing, labels, no key needed (config loads without an API key while a CLI is active), `cliProfiles` validation and never silently dropped, cheats never offered, automatic-turn limit without a cost status.
+
 ### `agent.test.ts`
 
 - Tool flow, progress notes, final response, and cumulative history.

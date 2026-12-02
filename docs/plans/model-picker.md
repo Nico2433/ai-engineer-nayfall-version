@@ -35,4 +35,4 @@ Bun 1.4.5: `Bun.secrets.get({service, name})`, `set({service, name, value})`, `d
 - `PROTOCOL` 4 → 5 (`app/src/game.ts`, `mod/scripts/bridge.lua`). The app publishes the public catalog and the confirmed active name after pairing and on change. One pending request per pairing, returned by `poll` until acknowledged by id; never in chat or the model's events. Stale data dropped on re-pair or player removal.
 - `/ai model [name]` intercepted in `bridge.player_says` before guest routing; one handler checks `owns_app(player.index)`. `gui.lua`: dropdown only in the owner layout, `on_gui_selection_state_changed` → same handler, by name not row index; pending shown apart from active.
 - Switching is not a model tool (catalog parity unchanged). Tests: protocol tests, fake-game tests, `test:game` for parity, owner isolation, unknown names, re-pair cleanup. Dropdown and guest refusal checked by hand in a two-player game.
-- Out of scope: per-engineer profiles (multi-engineer), CLI backends.
+- Out of scope: per-engineer profiles (multi-engineer). CLI backends were added afterwards (`app/src/cli/`, roadmap row "CLI backends").

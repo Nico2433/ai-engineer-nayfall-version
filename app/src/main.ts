@@ -5,7 +5,9 @@
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Agent, roomWarning, type WorldFacts } from "./agent";
-import { configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
+import { CLI_LABELS } from "./cli/backends";
+import { removeStale } from "./cli/proc";
+import { cliActive, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
 import { Game, protocolMismatch } from "./game";
 import { claimInstance } from "./instance";
 import { Profiles, publicProfile, type Backend } from "./profiles";
@@ -56,10 +58,12 @@ try {
   log(error.message);
   process.exit(1);
 }
-const local = config.provider === "local" ? config.local : undefined;
-const openai = config.provider === "openai" ? config.openai : undefined;
+const cliProfile = cliActive(config);
+const local = !cliProfile && config.provider === "local" ? config.local : undefined;
+const openai = !cliProfile && config.provider === "openai" ? config.openai : undefined;
 const label =
-  (local ? `local model ${local.model} (${local.context} tokens of context)`
+  (cliProfile ? `${CLI_LABELS[cliProfile.backend]}${cliProfile.model ? ` (${cliProfile.model})` : ""} as a coding CLI`
+  : local ? `local model ${local.model} (${local.context} tokens of context)`
   : openai ? `${openai.model} at ${redactUrl(openai.url)} (${openai.context} tokens of context)`
   : MODELS[config.model].label) + ` · humor: ${HUMOR_LABELS[config.humor ?? DEFAULT_HUMOR].split(":")[0]}`;
 log(`AI Engineer ${pkg.version} · ${label} · settings in ${configPath()} (edit it, or start with --setup)`);
@@ -68,6 +72,10 @@ if (process.stdin.isTTY) log(`Type "model" here to list the models you can switc
 // The active profile's client (profiles.ts createBackend): Claude, a local server's Messages API, or an
 // OpenAI-compatible server through the Chat Completions translation.
 const profiles = new Profiles(config, { warn: log });
+// Private run folders an earlier run of the app left (it was killed) are removed.
+try {
+  removeStale();
+} catch {}
 let backend: Backend;
 try {
   backend = await profiles.current();
@@ -75,6 +83,7 @@ try {
   log(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
+if (backend.notice) log(`warning: ${backend.notice}`);
 
 /** Gets a local model loaded and its prompt and tools cached once paired (or switched to), not on the owner's first message. */
 function warm(agent: Agent) {
@@ -186,7 +195,7 @@ async function session(rcon: Rcon) {
     ? { planet: here.world.planet ?? here.world.surface, brief: here.brief, tips: fitTips(await game.tips().catch(() => [])) }
     : undefined;
   const conversations = join(dataDir(), "conversations");
-  const agent = new Agent(backend.api, backend.settings, conversations, hello.session, catalog, world);
+  const agent = new Agent(backend.api, backend.settings, conversations, hello.session, catalog, world, backend.cli);
   agent.setMapCheats(hello.cheats_allowed === true);
   warm(agent);
   // A small context with thinking on leaves no room for the conversation once the instructions and tools are in.
