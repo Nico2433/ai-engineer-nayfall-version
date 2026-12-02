@@ -1,0 +1,18 @@
+[package]
+name = "engineer-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "windows-native", "crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
+
+[dev-dependencies]
+auto-launch = "0.5"
