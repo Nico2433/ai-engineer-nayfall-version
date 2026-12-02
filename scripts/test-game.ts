@@ -1218,10 +1218,10 @@ try {
   await tool("insert", { x: 6, y: -6, item: "stone", count: 17 });
   assert.equal((await waitFor(["job_done", "job_failed"])).kind, "job_done");
   await tool("take", { x: 6, y: -6, item: "stone-brick", count: 17 });
-  const bricks = await waitFor(["job_done", "job_failed"], 120000);
-  assert.equal(bricks.kind, "job_done", JSON.stringify(bricks.data));
-  assert.equal((bricks.data as any).result?.taken?.[0]?.count, 8, `8 bricks from 17 stone: ${JSON.stringify(bricks.data)}`);
-  assert.match(String((bricks.data as any).result?.note), /1 stone left; insert 1 more for the next stone-brick/, "says what's left");
+  const leftover = await waitFor(["job_done", "job_failed"], 120000);
+  assert.equal(leftover.kind, "job_done", JSON.stringify(leftover.data));
+  assert.equal((leftover.data as any).result?.taken?.[0]?.count, 8, `8 bricks from 17 stone: ${JSON.stringify(leftover.data)}`);
+  assert.match(String((leftover.data as any).result?.note), /1 stone left; insert 1 more for the next stone-brick/, "says what's left");
   await tool("take", { x: 6, y: -6, item: "stone-brick", count: 17 });
   const none = await waitFor(["job_done", "job_failed"], 60000);
   assert.equal(none.kind, "job_failed", JSON.stringify(none.data));
