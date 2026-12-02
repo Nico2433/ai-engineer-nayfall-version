@@ -154,6 +154,38 @@ local function box_ids(name)
 end
 M.box_ids = box_ids
 
+-- Underground pipes (docs/plans/fluids-complex.md commit 2). A pipe-to-ground has a normal connection on one side and
+-- an underground one straight opposite, pairing with the nearest compatible endpoint facing back along that line
+-- within `max_underground_distance` tiles (the distance between the two entities: 10 for the vanilla one, and 11
+-- doesn't pair). Read from the prototype once: {index (its box), base (the normal connection's direction, 0-3, at
+-- direction 0), reach, cat (its connection categories: only endpoints of the same ones pair)}.
+local UG = {}
+local function ug_proto(name)
+  if not name then return nil end
+  local u = UG[name]
+  if u == nil then
+    u = false
+    local proto = prototypes.entity[name]
+    for i, b in ipairs(proto and proto.fluidbox_prototypes or {}) do
+      local normal, under
+      for _, c in ipairs(b.pipe_connections or {}) do
+        if c.connection_type == "normal" and c.direction and not normal then normal = c end
+        if c.connection_type == "underground" and c.direction and not under then under = c end
+      end
+      if normal and under and not u then
+        local cats = {}
+        for _, x in ipairs(under.connection_category or {}) do cats[#cats + 1] = x end
+        table.sort(cats)
+        u = {index = b.index or i, base = math.floor(normal.direction / 4) % 4, reach = under.max_underground_distance or 0, cat = table.concat(cats, ",")}
+      end
+    end
+    UG[name] = u
+  end
+  return u or nil
+end
+-- The direction (0-3) a pipe-to-ground faces so that its normal connection looks `toward` (0-3).
+local function ground_dir(u, toward) return (toward - u.base) % 4 end
+
 -- Entities with fluid boxes in `area`: the tiles they stand on and the tiles beside them (4 ways), as a set, and
 -- the tiles they stand on alone (`occupied`).
 -- (Only entity types that can carry a fluid box are looked at: walls, belts and trees are not read one by one.)
@@ -190,55 +222,137 @@ local function parse(k)
   return tonumber(x), tonumber(y)
 end
 
-local function bfs_new(S, T, window, budget)
+-- Costs (a shortest path by them: Dijkstra over buckets of small integers): a surface tile 4, an underground pair
+-- 4 for each tile it covers (its ends and the pipes either side) + 20 + its length (d), so a pair never beats the
+-- surface over free land, and where one is needed the shortest wins.
+local SURFACE_COST = 4
+local function jump_cost(d) return SURFACE_COST * (d + 2) + 20 + d end
+
+local function bfs_new(S, T, window, budget, reach)
   local sx, sy, tx, ty = math.floor(S.x), math.floor(S.y), math.floor(T.x), math.floor(T.y)
   return {sx = sx, sy = sy, tx = tx, ty = ty, window = window, budget = budget, prev = {[sx .. "," .. sy] = false},
-    qx = {sx}, qy = {sy}, head = 1, seen = 1}
+    dist = {[sx .. "," .. sy] = 0}, bx = {[0] = {sx}}, by = {[0] = {sy}}, bh = {[0] = 1}, cc = 0, maxc = 0, done = {}, seen = 1, reach = reach}
+end
+
+local function push(R, x, y, c)
+  local bx = R.bx[c]
+  if not bx then
+    bx = {}
+    R.bx[c], R.by[c], R.bh[c] = bx, {}, 1
+  end
+  bx[#bx + 1] = x
+  R.by[c][#bx] = y
+  if c > R.maxc then R.maxc = c end
 end
 
 -- Up to `n` tiles expanded: the path, or false when there is none, or nil when there's more to do; and the tiles used.
-local function bfs_step(R, ok, n)
+-- With R.reach and `jump(x, y, v, d)` a tile also reaches the tile 2 + d further on in direction v (0-3) by an
+-- underground pair standing on the tiles v and d + 1 further on (entrance, then exit, d apart; at least 2), when
+-- jump says the pair can stand there and its lane is clear; the path then has `R.grounds`: {a, b, v} tile centers.
+local function bfs_step(R, ok, n, jump)
   if not R.started then
     R.started = true
     if not (ok(R.sx, R.sy) and ok(R.tx, R.ty)) then return false, 1 end
   end
   local window, used = R.window, 0
-  while R.qx[R.head] do
-    if used >= n then return nil, used end
-    used = used + 1
-    local x, y = R.qx[R.head], R.qy[R.head]
-    R.head = R.head + 1
-    if x == R.tx and y == R.ty then
-      local path, k = {}, x .. "," .. y
-      while k do
-        local cx, cy = parse(k)
-        table.insert(path, 1, {x = cx + 0.5, y = cy + 0.5})
-        k = R.prev[k] or nil
-      end
-      return path, used
+  while true do
+    -- (The cheapest tile not yet expanded.)
+    local bx = R.bx[R.cc]
+    local x, y
+    if bx and R.bh[R.cc] <= #bx then
+      x, y = bx[R.bh[R.cc]], R.by[R.cc][R.bh[R.cc]]
+      R.bh[R.cc] = R.bh[R.cc] + 1
+    elseif R.cc >= R.maxc then
+      return false, used
+    else
+      R.bx[R.cc], R.by[R.cc], R.bh[R.cc] = nil, nil, nil
+      R.cc = R.cc + 1
     end
-    for d = 0, 3 do
-      local nx, ny = x + VEC[d][1], y + VEC[d][2]
-      local k = nx .. "," .. ny
-      if R.prev[k] == nil and nx >= window[1] and nx <= window[3] and ny >= window[2] and ny <= window[4] then
-        if R.seen >= R.budget then return false, used end
-        if ok(nx, ny) then
-          R.prev[k] = x .. "," .. y
-          R.seen = R.seen + 1
-          R.qx[#R.qx + 1], R.qy[#R.qy + 1] = nx, ny
-        else
-          R.prev[k] = true -- (tried: not again)
+    if x then
+      local xk = x .. "," .. y
+      if not R.done[xk] then
+        if used >= n then
+          R.bh[R.cc] = R.bh[R.cc] - 1 -- (not taken: the next call starts with it)
+          return nil, used
+        end
+        used = used + 1
+        R.done[xk] = true
+        if x == R.tx and y == R.ty then
+          local path, grounds, k = {}, {}, xk
+          while k do
+            local cx, cy = parse(k)
+            table.insert(path, 1, {x = cx + 0.5, y = cy + 0.5})
+            local pk = R.prev[k]
+            k = nil
+            if pk then
+              local base, v, d = pk:match("^([^|]+)|(%d)|(%d+)$")
+              if base then
+                v, d = tonumber(v), tonumber(d)
+                local px, py = parse(base)
+                local ax, ay = px + VEC[v][1], py + VEC[v][2]
+                table.insert(grounds, 1, {a = {x = ax + 0.5, y = ay + 0.5}, b = {x = ax + VEC[v][1] * d + 0.5, y = ay + VEC[v][2] * d + 0.5}, v = v})
+                k = base
+              else
+                k = pk
+              end
+            end
+          end
+          R.grounds = grounds
+          return path, used
+        end
+        local here = R.cc
+        for d = 0, 3 do
+          local nx, ny = x + VEC[d][1], y + VEC[d][2]
+          local k = nx .. "," .. ny
+          local c = here + SURFACE_COST
+          if R.prev[k] ~= true and (R.dist[k] == nil or c < R.dist[k]) and nx >= window[1] and nx <= window[3] and ny >= window[2] and ny <= window[4] then
+            local fresh = R.dist[k] == nil
+            if fresh and R.seen >= R.budget then return false, used end
+            if ok(nx, ny) then
+              R.prev[k] = xk
+              R.dist[k] = c
+              if fresh then R.seen = R.seen + 1 end
+              push(R, nx, ny, c)
+            else
+              R.prev[k] = true -- (tried: not again)
+            end
+          end
+        end
+        if R.reach and jump then
+          for v = 0, 3 do
+            for d = 2, R.reach do
+              local nx, ny = x + VEC[v][1] * (d + 2), y + VEC[v][2] * (d + 2)
+              local k = nx .. "," .. ny
+              local c = here + jump_cost(d)
+              if R.prev[k] ~= true and (R.dist[k] == nil or c < R.dist[k]) and nx >= window[1] and nx <= window[3] and ny >= window[2] and ny <= window[4] then
+                local fresh = R.dist[k] == nil
+                if fresh and R.seen >= R.budget then return false, used end
+                if ok(nx, ny) and jump(x, y, v, d) then
+                  if fresh then R.seen = R.seen + 1 end
+                  R.prev[k] = xk .. "|" .. v .. "|" .. d
+                  R.dist[k] = c
+                  push(R, nx, ny, c)
+                end
+              end
+            end
+          end
         end
       end
     end
   end
-  return false, used
 end
 
-function M.route(S, T, ok, window, budget)
-  local R = bfs_new(S, T, window, budget)
-  local path = bfs_step(R, ok, math.huge)
-  return path or nil
+-- With `reach` and `jump(x, y, v, d)` (bfs_step's) underground jumps too: the second result lists them ({a, b, v}).
+function M.route(S, T, ok, window, budget, reach, jump)
+  local R = bfs_new(S, T, window, budget, reach)
+  local path = bfs_step(R, ok, math.huge, jump)
+  return path or nil, path and R.grounds or nil
+end
+
+-- The reach (tiles between an underground pair's two ends) of pipe-to-ground entity `name`, nil if it isn't one.
+function M.ground_reach(name)
+  local u = ug_proto(name)
+  return u and u.reach or nil
 end
 
 -- The direction (0-3) inserter `name` faces to drop toward (vx, vy).
@@ -347,8 +461,8 @@ M.pump_spots = pump_spots
 -- A unit is about 50 microseconds on the test host (measured by test:fluid-lines: the worst step is asserted under
 -- 3 ms); the costs are counted per operation, never by what the derived tables happened to hold, so every peer's
 -- cursors move the same.
-local WORK = 24 -- work units one step may spend (what M.step uses)
-local COST = {box = 3, skip = 0.06, tile = 0.12, spot = 1, cand = 1.5, parts = 6, pump = 20, node = 1.5}
+local WORK = 16 -- work units one step may spend (what M.step uses)
+local COST = {box = 3, skip = 0.06, tile = 0.12, spot = 1, cand = 1.5, parts = 6, pump = 20, node = 1.5, jump = 6}
 local BOX = 8 -- side of a shore scan box (tiles)
 local CHEAP_MAX = 400 -- shore spots kept per ring to check for a pump
 M.WORK = WORK
@@ -382,7 +496,7 @@ end
 function M.begin(o)
   o.avoid = o.avoid or {}
   local S = {o = o, stage = "shore", ri = 1, bi = 1, cheap = {}, spots = {}, pi = 1, ci = 0, ai = 1, routes = 0, tried = 0,
-    work = 0, max_work = 0, steps = 0}
+    work = 0, max_work = 0, steps = 0, phase = 1}
   S.box = bound_box(o.machine, o.fluid, o.recipe)
   if not S.box then
     S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", "the " .. o.machine .. " has no input for " .. o.fluid
@@ -698,6 +812,7 @@ local function find_parts(S, ctx, data, B)
 end
 
 -- Tiles a pipe may not take besides the machine spot's own: the parts' tiles and, via `fluidy`, other systems.
+-- Second result: the parts' tiles (a set).
 local function route_ok(S, ctx, P, B, parts)
   local o = S.o
   local R = rt(S)
@@ -712,13 +827,111 @@ local function route_ok(S, ctx, P, B, parts)
       R.pipe[k] = can_build(S, ctx, o.pipe, p, 0) and warm_at(S, ctx, o.pipe, p, 0)
     end
     return R.pipe[k]
+  end, block
+end
+
+-- The compatible pipe-to-ground endpoints standing on a lane's line (a row for east-west lanes, a column for the
+-- others), as their tile coordinate along it, over the pump's window and a reach beyond it each way (the lane's ends
+-- are inside the window, but what could pair with them isn't): one area read per line a search looks at, kept in RT.
+local function line_endpoints(S, ctx, P, horizontal, line)
+  local R = rt(S)
+  local k = (horizontal and "h" or "v") .. line
+  R.lanes = R.lanes or {}
+  if R.lanes[k] then return R.lanes[k] end
+  local o = S.o
+  local u = ug_proto(o.ground)
+  local w = P.window
+  local reach = u.reach
+  local area = horizontal and {{w[1] - reach - 1, line}, {w[3] + reach + 2, line + 1}} or {{line, w[2] - reach - 1}, {line + 1, w[4] + reach + 2}}
+  local out = {}
+  for _, ent in ipairs(ctx.surface.find_entities_filtered{area = area, type = "pipe-to-ground"}) do
+    local u2 = ug_proto(ent.name)
+    -- (Its underground side looks along this line, and it pairs with ours: the same categories.)
+    local dir = math.floor(ent.direction / 4) % 4
+    local toward = u2 and (u2.base + 2 + dir) % 4
+    if u2 and u2.cat == u.cat and toward % 2 == (horizontal and 1 or 0) then
+      out[#out + 1] = math.floor(horizontal and ent.position.x or ent.position.y)
+    end
   end
+  R.lanes[k] = out
+  return out
+end
+
+-- Whether a lane for an underground pair between tiles (ax, ay) and (bx, by) along direction v is clear: no compatible
+-- endpoint of anything else (standing, or reserved by another goal) on that line within reach of either end
+-- (one in the lane would steal a mate; one just beyond could re-pair with an end), and none of this line's own.
+local function lane_ok(S, ctx, P, v, ax, ay, bx, by)
+  local o = S.o
+  local u = ug_proto(o.ground)
+  local horizontal = v == 1 or v == 3
+  local line = horizontal and ay or ax
+  local lo, hi = math.min(horizontal and ax or ay, horizontal and bx or by), math.max(horizontal and ax or ay, horizontal and bx or by)
+  for _, pos in ipairs(line_endpoints(S, ctx, P, horizontal, line)) do
+    if pos >= lo - u.reach and pos <= hi + u.reach then return false end
+  end
+  for _, lane in ipairs(S.lanes or {}) do
+    if lane.axis == (horizontal and "x" or "y") and lane.line == line and lane.cat == u.cat
+        and lane.hi + u.reach >= lo and lane.lo - u.reach <= hi then return false end
+  end
+  return true
+end
+
+-- Whether an underground pair can stand with its entrance at (x, y) + v and its exit d further (tile coordinates, v
+-- 0-3): both ends free of the layout's other tiles and placeable and warm, with the normal connection of the
+-- entrance looking back at (x, y) and the exit's forward, and the lane clear (lane_ok).
+local function route_jump(S, ctx, P, B, block)
+  local o = S.o
+  local u = ug_proto(o.ground)
+  local R = rt(S)
+  R.jump = R.jump or {}
+  return function(x, y, v, d)
+    local ax, ay = x + VEC[v][1], y + VEC[v][2]
+    local bx, by = ax + VEC[v][1] * d, ay + VEC[v][2] * d
+    local function end_ok(tx, ty, toward)
+      local k = tx .. "," .. ty
+      if not B.free(k) or block[k] then return false end
+      local p = {x = tx + 0.5, y = ty + 0.5}
+      local dir = ground_dir(u, toward)
+      local mk = k .. "|" .. dir
+      if R.jump[mk] == nil then R.jump[mk] = can_build(S, ctx, o.ground, p, dir) and warm_at(S, ctx, o.ground, p, dir) end
+      return R.jump[mk]
+    end
+    return end_ok(ax, ay, (v + 2) % 4) and end_ok(bx, by, v) and lane_ok(S, ctx, P, v, ax, ay, bx, by)
+  end
+end
+
+-- The pairs a route's jumps make, each {a, b (entrance, exit), dir_a, dir_b, axis, line, lo, hi, cat}, or nil when two of
+-- the layout's own tiles would meet (an endpoint on a pipe of the path, on another endpoint, or two lanes overlapping
+-- on a line).
+local function ground_pairs(S, path, jumps)
+  if not jumps or #jumps == 0 then return {} end
+  local u = ug_proto(S.o.ground)
+  local tiles = {}
+  for _, p in ipairs(path) do tiles[key(p.x, p.y)] = true end
+  local out = {}
+  for _, g in ipairs(jumps or {}) do
+    local ka, kb = key(g.a.x, g.a.y), key(g.b.x, g.b.y)
+    if tiles[ka] or tiles[kb] then return nil end
+    tiles[ka], tiles[kb] = true, true
+    local horizontal = g.v == 1 or g.v == 3
+    local lo, hi = math.min(horizontal and g.a.x or g.a.y, horizontal and g.b.x or g.b.y), math.max(horizontal and g.a.x or g.a.y, horizontal and g.b.x or g.b.y)
+    local line = math.floor(horizontal and g.a.y or g.a.x)
+    local axis = horizontal and "x" or "y"
+    for _, other in ipairs(out) do
+      if other.axis == axis and other.line == line and other.hi >= lo and other.lo <= hi then return nil end
+    end
+    out[#out + 1] = {a = g.a, b = g.b, dir_a = ground_dir(u, (g.v + 2) % 4), dir_b = ground_dir(u, g.v), axis = axis, line = line,
+      lo = math.floor(lo), hi = math.floor(hi), cat = u.cat}
+  end
+  return out
 end
 
 local function publish(S, ctx, P, data, att, path)
   local o = S.o
   local q = S.spots[S.pi].position
   local parts = att.parts
+  local grounds = ground_pairs(S, path, att.R.grounds)
+  if not grounds then return nil end
   local all = {q, parts.inserter, parts.chest}
   for _, p in ipairs(path) do all[#all + 1] = p end
   for _, p in ipairs(parts.line or {}) do all[#all + 1] = p end
@@ -729,7 +942,7 @@ local function publish(S, ctx, P, data, att, path)
     x0, y0 = math.min(x0, p.x - 0.5), math.min(y0, p.y - 0.5)
     x1, y1 = math.max(x1, p.x + 0.5), math.max(y1, p.y + 0.5)
   end
-  return {pump = {position = q, direction = S.spots[S.pi].direction}, pipes = path, machine = {position = data.m, direction = data.dir},
+  return {pump = {position = q, direction = S.spots[S.pi].direction}, pipes = path, grounds = grounds, machine = {position = data.m, direction = data.dir},
     box = S.box, port = att.T, inserter = {position = parts.inserter, direction = parts.dir}, chest = parts.chest,
     pole = parts.pole, line = parts.line, area = box(x0, y0, x1, y1)}
 end
@@ -748,6 +961,11 @@ function M.layout_boxes(L, o)
     tile_box(L.inserter.position), tile_box(L.chest)}
   if L.pole then out[#out + 1] = tile_box(L.pole) end
   for _, p in ipairs(L.line or {}) do out[#out + 1] = tile_box(p) end
+  -- (An underground pair's two tiles; the lane between them is not claimed: the surface above it stays free.)
+  for _, g in ipairs(L.grounds or {}) do
+    out[#out + 1] = tile_box(g.a)
+    out[#out + 1] = tile_box(g.b)
+  end
   local run
   for _, p in ipairs(L.pipes) do
     local extend = false
@@ -777,10 +995,19 @@ local function sites_step(S, ctx, W)
   while W > 0 and S.stage == "sites" do
     if not S.att and S.routes >= MAX_ROUTES then S.pi = #S.spots + 1 end
     local pump = S.spots[S.pi]
+    if not pump and S.phase == 1 and S.machine_fits and o.ground and o.reach and ug_proto(o.ground) then
+      -- Surface pipes found nothing anywhere: the same spots again with underground jumps (the other goals' lanes read now).
+      S.phase, S.pi, S.ci, S.ai, S.tried, S.att = 2, 1, 0, 1, 0, nil
+      S.surface_routes, S.routes = S.routes, 0
+      S.lanes = ctx.lanes and ctx.lanes() or {}
+      R.pump, R.cur = nil, nil
+      pump = S.spots[S.pi]
+    end
     if not pump then
       if S.machine_fits then
         fail(S, "NO_PIPE_ROUTE", "no pipe route from a " .. o.pump .. " on the " .. o.fluid .. " shore to a " .. o.machine ..
-          "'s input near it (" .. S.routes .. " tried; pipes keep clear of other fluid systems, the machine's other ports and reserved areas" ..
+          "'s input near it (" .. (S.surface_routes or 0) + S.routes .. " tried" .. (S.phase == 2 and (", surface pipes first, then " .. o.ground .. " jumps of up to " .. o.reach .. " tiles") or "") ..
+          "; pipes keep clear of other fluid systems, the machine's other ports and reserved areas" ..
           cold_text(ctx.surface, ", and stay warm") .. ")")
       elseif S.unpowered then
         fail(S, "NO_POWER_LINE", "no power line from the electric network reaches a " .. o.machine .. " by a " .. o.fluid ..
@@ -828,7 +1055,7 @@ local function sites_step(S, ctx, W)
             S.machine_fits = true
             S.routes = S.routes + 1
             if pump.output then
-              S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, MAX_NODES)}
+              S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, MAX_NODES, S.phase == 2 and o.reach or nil)}
             else
               S.ai = S.ai + 1
             end
@@ -838,12 +1065,14 @@ local function sites_step(S, ctx, W)
         end
       else
         local att = S.att
-        local n = math.min(300, math.max(1, math.floor(W / COST.node)))
-        local path, used = bfs_step(att.R, route_ok(S, ctx, P, B, att.parts), n)
-        W = W - math.max(1, used) * COST.node
+        local per = S.phase == 2 and COST.jump or COST.node
+        local n = math.min(300, math.max(1, math.floor(W / per)))
+        local ok, block = route_ok(S, ctx, P, B, att.parts)
+        local path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil)
+        W = W - math.max(1, used) * per
         if path ~= nil then
-          if path then
-            local L = publish(S, ctx, P, data, att, path)
+          local L = path and publish(S, ctx, P, data, att, path)
+          if L then
             -- Claims read again as the layout is published: what other goals (any owner's) reserved while this one
             -- searched, parts, pipes and poles included.
             local fresh = ctx.fresh and ctx.fresh() or nil
@@ -851,6 +1080,15 @@ local function sites_step(S, ctx, W)
             if fresh then
               for _, a in ipairs(fresh) do
                 for _, b in ipairs(M.layout_boxes(L, o)) do if site.overlaps(a, b) then clash = true end end
+              end
+            end
+            -- (And the lanes of other goals' underground pairs, on the same line within reach of this one's.)
+            if not clash and ctx.lanes and #L.grounds > 0 then
+              local reach = ug_proto(o.ground).reach
+              for _, g in ipairs(L.grounds) do
+                for _, lane in ipairs(ctx.lanes()) do
+                  if lane.axis == g.axis and lane.line == g.line and lane.cat == g.cat and lane.hi + reach >= g.lo and lane.lo - reach <= g.hi then clash = true end
+                end
               end
             end
             if not clash then
@@ -908,6 +1146,20 @@ local function pipe_item(force)
   return best or "pipe"
 end
 
+-- The pipe-to-ground item to build with: vanilla's, else the first by item name the force has a recipe for; nil
+-- when it can make none (then a route stays on the surface).
+local function ground_item(force)
+  local v, r = prototypes.item["pipe-to-ground"], force.recipes["pipe-to-ground"]
+  if v and v.place_result and v.place_result.type == "pipe-to-ground" and r and r.enabled then return "pipe-to-ground" end
+  local best
+  for name, it in pairs(prototypes.item) do
+    local e = it.place_result
+    local rec = force.recipes[name]
+    if e and e.type == "pipe-to-ground" and not it.hidden and rec and rec.enabled and (not best or name < best) then best = name end
+  end
+  return best
+end
+
 -- The search options for a goal with `goal.fluid` (goals.lua) near `home` out of `avoid`: its entities and, for an
 -- electric machine, the pole.
 local function options(rec, goal, home, avoid)
@@ -916,6 +1168,10 @@ local function options(rec, goal, home, avoid)
   local o = {home = {x = home.x, y = home.y}, fluid = F.fluid, pump = F.pump_entity, machine = F.machine, recipe = F.recipe,
     inserter = entity_of(kit.inserter), chest = entity_of(kit.chest), pipe = entity_of(pipe), avoid = avoid}
   if kit.pole and prototypes.entity[F.machine].electric_energy_source_prototype then o.pole = entity_of(kit.pole) end
+  -- Underground pipes only when the force can make some (an enabled recipe): its entity and reach.
+  local ground = ground_item(rec.entity.force)
+  local u = ground and ug_proto(entity_of(ground))
+  if u and u.reach >= 2 then o.ground, o.ground_item, o.reach = entity_of(ground), ground, u.reach end
   return o, pipe
 end
 
@@ -941,7 +1197,8 @@ local function block_of(rec, goal, L, home, pipe, o)
       pipe = pipe, pipes = L.pipes, machine = {item = F.machine_item, entity = F.machine, position = L.machine.position,
       direction = L.machine.direction}, recipe = F.recipe, box = L.box, port = L.port,
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
-      pole = L.pole, line = L.line, home = {x = home.x, y = home.y}, units = {}},
+      pole = L.pole, line = L.line, home = {x = home.x, y = home.y}, units = {},
+      ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or nil, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {F.machine}, recipes = {F.recipe},
     outputs = {{inserter = L.inserter.position, chest = L.chest}}, area = L.area, boxes = M.layout_boxes(L, o), kit = kit}
   return b
@@ -967,7 +1224,8 @@ function M.step(rec, goal, home, avoid, C)
     end
   end
   local ctx = {surface = e.surface, force = e.force, power = S.poles and power_from(rec, C, S.poles, S) or nil,
-    fresh = function() return type(avoid) == "function" and avoid() or avoid end}
+    fresh = function() return type(avoid) == "function" and avoid() or avoid end,
+    lanes = C.fluid_lanes and function() return C.fluid_lanes(e.surface.name) end or nil}
   M.advance(S, ctx, M.WORK)
   if S.stage == "fail" then
     goal.fluid_search = nil
@@ -988,7 +1246,8 @@ function M.place(rec, goal, home, avoid, C)
     for _, pole in ipairs(C.network_poles(rec.entity, home)) do poles[#poles + 1] = {x = pole.position.x, y = pole.position.y} end
   end
   local S = M.begin(o)
-  local ctx = {surface = rec.entity.surface, force = rec.entity.force, power = o.pole and power_from(rec, C, poles, S) or nil}
+  local ctx = {surface = rec.entity.surface, force = rec.entity.force, power = o.pole and power_from(rec, C, poles, S) or nil,
+    lanes = C.fluid_lanes and function() return C.fluid_lanes(rec.entity.surface.name) end or nil}
   while S.stage ~= "done" and S.stage ~= "fail" do M.advance(S, ctx, math.huge) end
   if S.stage == "fail" then return nil, S.code, S.why end
   return block_of(rec, goal, S.result, home, pipe, o)
@@ -1003,6 +1262,11 @@ function M.places(b)
   out[#out + 1] = {F.pump.item, {position = F.pump.position, direction = F.pump.direction}}
   out[#out + 1] = {F.machine.item, {position = F.machine.position, direction = F.machine.direction, recipe = F.recipe}}
   for _, p in ipairs(F.pipes) do out[#out + 1] = {F.pipe, {position = p}} end
+  -- (Each underground pair, entrance then exit, once the pipes they join are there.)
+  for _, g in ipairs(F.grounds or {}) do
+    out[#out + 1] = {F.ground.item, {position = g.a, direction = g.dir_a}}
+    out[#out + 1] = {F.ground.item, {position = g.b, direction = g.dir_b}}
+  end
   out[#out + 1] = {b.kit.chest, {position = F.chest}}
   out[#out + 1] = {F.inserter.item, {position = F.inserter.position, direction = F.inserter.direction}}
   for _, p in ipairs(F.line or {}) do out[#out + 1] = {b.kit.pole, {position = p}} end
@@ -1045,7 +1309,7 @@ function M.reaches(from, to, steps)
         for _, r in ipairs(ok and list or {}) do
           local other = r.entity
           if other == to then return true end
-          if other.valid and other.unit_number and not seen[other.unit_number] and other.type == "pipe" then
+          if other.valid and other.unit_number and not seen[other.unit_number] and (other.type == "pipe" or other.type == "pipe-to-ground") then
             seen[other.unit_number] = true
             next_list[#next_list + 1] = other
           end
@@ -1074,6 +1338,12 @@ local function part_spot(F, kit, entity)
   end
   if name == prototypes.item[F.pipe].place_result.name then
     for _, q in ipairs(F.pipes) do if same(q) then return q end end
+  end
+  if F.ground and name == F.ground.entity then
+    for _, g in ipairs(F.grounds or {}) do
+      if same(g.a) then return g.a end
+      if same(g.b) then return g.b end
+    end
   end
   return nil
 end
@@ -1163,6 +1433,10 @@ local function parts_of(b, F)
   local pipe = prototypes.item[F.pipe].place_result.name
   local parts = {{F.pump.entity, F.pump.position}, {F.machine.entity, F.machine.position}}
   for _, p in ipairs(F.pipes) do parts[#parts + 1] = {pipe, p, true} end
+  for _, g in ipairs(F.grounds or {}) do
+    parts[#parts + 1] = {F.ground.entity, g.a, false, "underground ", g}
+    parts[#parts + 1] = {F.ground.entity, g.b, false, "underground ", g}
+  end
   parts[#parts + 1] = {entity_of(b.kit.chest), F.chest, false, "output "}
   parts[#parts + 1] = {entity_of(F.inserter.item), F.inserter.position, false, "output "}
   if F.pole then parts[#parts + 1] = {entity_of(b.kit.pole), F.pole} end
@@ -1173,6 +1447,41 @@ end
 -- Parts looked at per diagnose call (a sweep over a long line takes a few evaluations; the first, or one asked
 -- for in full, is done at once).
 M.PART_SLICE = 16
+
+-- Whether `ent` is an endpoint of this line's own underground pairs.
+local function own_ground(F, ent)
+  local p = ent.position
+  for _, g in ipairs(F.grounds or {}) do
+    if ent.name == F.ground.entity and ((math.floor(p.x) == math.floor(g.a.x) and math.floor(p.y) == math.floor(g.a.y))
+        or (math.floor(p.x) == math.floor(g.b.x) and math.floor(p.y) == math.floor(g.b.y))) then return true end
+  end
+  return false
+end
+
+-- A compatible endpoint that isn't this line's standing on pair `g`'s line within reach of its ends (it would steal a mate
+-- or re-pair with an end), or nil. Looks as far as planning did, beyond the lane.
+local function lane_foreign(surface, F, g)
+  local u = ug_proto(F.ground.entity)
+  local horizontal = g.axis == "x"
+  local area = horizontal and {{g.lo - u.reach, g.line}, {g.hi + u.reach + 1, g.line + 1}} or {{g.line, g.lo - u.reach}, {g.line + 1, g.hi + u.reach + 1}}
+  for _, ent in ipairs(surface.find_entities_filtered{area = area, type = "pipe-to-ground"}) do
+    if not own_ground(F, ent) then
+      local u2 = ug_proto(ent.name)
+      local toward = u2 and (u2.base + 2 + math.floor(ent.direction / 4)) % 4
+      if u2 and u2.cat == u.cat and toward % 2 == (horizontal and 1 or 0) then return ent end
+    end
+  end
+  return nil
+end
+
+-- The entity at the far end of an endpoint's underground connection, or nil.
+local function mate_of(ent, index)
+  local ok, conns = pcall(ent.get_fluid_box_pipe_connections, index)
+  for _, c in ipairs(ok and conns or {}) do
+    if c.connection_type == "underground" then return c.target end
+  end
+  return nil
+end
 
 -- What the sweep of every part found, and the line's live state, as a verdict: nil when it runs (or just crafts),
 -- else a code and words and whether it is structural.
@@ -1188,6 +1497,14 @@ local function verdict(rec, goal, F, b, D)
     return "FOREIGN_PART", "the " .. D.foreign[1] .. " at " .. at(D.foreign[2]) .. " isn't the one the engineer built there; " ..
       "the line is down until it's cleared or the goal is cancelled", true
   end
+  if D.first and D.first[5] then
+    -- (An underground end destroyed: put back only where its lane is still safe.)
+    local foreign = lane_foreign(surface, F, D.first[5])
+    if foreign then
+      return "LANE_BLOCKED", "the " .. D.first[1] .. " at " .. at(D.first[2]) .. " is missing and a " .. foreign.name .. " of someone else stands at " ..
+        at(foreign.position) .. " on its line: it would pair with the wrong end, so it isn't put back until that's gone", true
+    end
+  end
   if D.first then
     local first = D.first
     return "MISSING_PART", "the " .. (first[4] or "") .. first[1] .. " at " .. at(first[2]) .. " is missing" ..
@@ -1202,6 +1519,19 @@ local function verdict(rec, goal, F, b, D)
   end
   local r = m.get_recipe()
   if not (r and r.name == F.recipe) then return "NO_RECIPE", "the " .. F.machine.entity .. " isn't set to " .. F.recipe, true end
+  -- Each underground pair paired with its own mate (rechecked here, after the ends are placed: one standing in the lane
+  -- that isn't ours, or the ends out of reach, pairs them wrong).
+  for _, g in ipairs(F.grounds or {}) do
+    local a = find(surface, F.ground.entity, g.a, e.force, F)
+    local c = find(surface, F.ground.entity, g.b, e.force, F)
+    local u = ug_proto(F.ground.entity)
+    local ma, mc = mate_of(a, u.index), mate_of(c, u.index)
+    if ma ~= c or mc ~= a then
+      local who = (ma ~= c) and ma or mc
+      return "WRONG_MATE", "the " .. F.ground.entity .. " at " .. at(g.a) .. " and the one at " .. at(g.b) .. " aren't paired with each other" ..
+        (who and who.valid and (" (one pairs with the " .. who.name .. " at " .. at(who.position) .. ")") or " (out of reach, or out of line)"), true
+    end
+  end
   -- The port the pump must feed: the machine's box F.box at its planned connection, and the pump's fluid segment.
   local state = M.port_state(F, pump, m)
   if state == "wrong" then

@@ -311,6 +311,8 @@ local function keep_out(rec, s, h, without_bus)
   return out
 end
 M.keep_out = keep_out
+-- The lanes of other goals' underground pipes (fluid_line.step keeps new pairs off them).
+M.fluid_lanes = function(surface) return goals.lanes_on(surface) end
 
 -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
 -- keep-out areas; nil if there's no such line.

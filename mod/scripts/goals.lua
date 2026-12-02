@@ -867,6 +867,24 @@ function M.fuel_chest(entity)
   return false
 end
 
+-- The underground pairs' lanes of every owner's fluid lines on `surface` (a name), not cancelled: {axis, line, lo, hi,
+-- cat}, what a new pair keeps off (a compatible end on the same line within reach would pair with it).
+function M.lanes_on(surface, cancelled)
+  local out = {}
+  local owners = {}
+  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+  table.sort(owners)
+  for _, o in ipairs(owners) do
+    for _, goal in ipairs(storage.goals[o].list) do
+      local F = goal.block and goal.block.fluid
+      if F and F.grounds and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
+        for _, g in ipairs(F.grounds) do out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat} end
+      end
+    end
+  end
+  return out
+end
+
 -- A part the engineer built (jobs' place, control.lua's on_placed): when it's a part of one of the owner's fluid
 -- lines, bound to it by unit number (fluid_line.bound).
 function M.part_placed(rec, entity)

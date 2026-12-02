@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.11
+Date: 02. 12. 2026
+  Changes:
+    - Fluid lines: a recipe's fluids go to the machine's boxes in the recipe's order and by its explicit fluidbox indices; the line's planned input port is checked live (get_fluid_box_pipe_connections and the pipes' fluid segment ids): a pipe run to the wrong box of the right machine is WRONG_PORT, an unfed one DISCONNECTED, whatever the boxes hold.
+    - Fluid line planning is stepped like outposts: shore, pump spots, machine spots and the pipe route a slice a tick on plain data in the goal (a save mid-planning goes on), one goal at a time across all owners (the turn queue is shared with outposts), no tick over 3 ms. The layout reserves a box per part and run of pipe, checked again as it is published; each part is the engineer's own only by its unit number (another entity of the same name is FOREIGN_PART, never adopted); parts are looked at in slices.
+    - Fluid lines use underground pipes (pipe-to-ground) when the surface has no route: straight pairs within the prototype's reach, the lane kept clear of other endpoints (a foreign one in it, or within reach beyond, rules it out; other goals' lanes too) and not claimed above, mates checked after placement (WRONG_MATE), a destroyed end put back only while its lane is safe (LANE_BLOCKED), an end a player mined is OWNER_REMOVED.
+    - The goal tool takes per_second (items a second) as well as per_minute; a fluid goal says its fluid rate in units/s.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.10
 Date: 02. 12. 2026
   Changes:
