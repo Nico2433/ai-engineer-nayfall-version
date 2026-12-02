@@ -33,7 +33,7 @@ import {
 import { CLI_COMMANDS, CLI_KINDS, CLI_LABELS, managedSettings, type CliKind } from "./cli/backends";
 import { resolveCli } from "./cli/resolve";
 import { ENV_VARS, LABELS, type Slot } from "./credentials";
-import { activeName, attach, detach, materialize, opencodeSignedIn, opencodeSignIn } from "./profiles";
+import { activeName, attach, detach, materialize, opencodeModels, opencodeSignIn } from "./profiles";
 
 const ask = (question: string, fallback = "") => (prompt(question) ?? "").trim() || fallback;
 
@@ -275,7 +275,9 @@ function askCli(kind: CliKind, previous: Config | null): { profiles: CliProfile[
   const current = cliActive(previous ?? {}) ?.backend === kind ? cliActive(previous ?? {}) : before.find((p) => p.backend === kind);
   explain(
     !current,
-    `\n${CLI_LABELS[kind]} plays the engineer on your own login: log in with \`${CLI_COMMANDS[kind]}\` first if you haven't.`,
+    kind === "opencode"
+      ? "\nOpenCode plays the engineer; it needs no account (its free models, or a local server, work without one)."
+      : `\n${CLI_LABELS[kind]} plays the engineer on your own login: log in with \`${CLI_COMMANDS[kind]}\` first if you haven't.`,
     "The app serves the game's tools to it over a local connection that only exists while the app runs, and leaves it",
     "no shell, files or web. Its usage counts against your subscription or account, like any other use of it.",
   );
@@ -291,33 +293,61 @@ function askCli(kind: CliKind, previous: Config | null): { profiles: CliProfile[
       console.log(`${error instanceof Error ? error.message : String(error)}`);
     }
   let model: string | undefined;
-  while (true) {
-    const start = current?.model ?? "";
-    const answer = ask(kind === "opencode" ? `Model, as provider/model (opencode models lists them)${start ? ` [${start}]` : ""}: ` : `Model (Enter for ${CLI_LABELS[kind]}'s own default)${start ? ` [${start}]` : ""}: `, start);
-    model = answer || undefined;
-    if (kind === "opencode" && !model) {
-      console.log("OpenCode needs a model here (its default comes from its global settings, which the app doesn't read).");
-      continue;
+  let opencodeLocal: { url: string } | undefined;
+  if (kind === "opencode") {
+    // OpenCode needs no account: its own free models, a local server, or a provider you sign in to (the app has a
+    // database and home of its own for it: your own OpenCode login and settings are never used).
+    console.log("\nWhich model should OpenCode use?");
+    console.log("  1. One of OpenCode's free models (no account or login)");
+    console.log("  2. A model on a local OpenAI-compatible server (llama-server, Ollama, LM Studio, vLLM)");
+    console.log("  3. A provider you sign in to (opencode auth login)");
+    const start = current?.opencodeLocal ? "2" : current?.model && !current.model.startsWith("opencode/") ? "3" : "1";
+    const choice = ask(`Choose 1-3 [${start}]: `, start);
+    const pick = (models: string[], fallback: string) => {
+      models.forEach((m, i) => console.log(`  ${i + 1}. ${m}`));
+      while (true) {
+        const answer = ask(`Model (number or name)${fallback ? ` [${fallback}]` : ""}: `, fallback);
+        const chosen = models[Number(answer) - 1] ?? answer;
+        if (chosen && "profile" in checkCliProfile({ name: "x", backend: kind, model: chosen })) return chosen;
+        console.log("That isn't a model name (provider/model, no spaces).");
+      }
+    };
+    if (choice === "2") {
+      const urlStart = current?.opencodeLocal?.url ?? "http://127.0.0.1:8080/v1";
+      const url = askUrl(`Server address, including /v1 [${redactUrl(urlStart)}]: `, urlStart);
+      const id = ask(`Model name the server serves${current?.model?.startsWith("local/") ? ` [${current.model.slice(6)}]` : ""}: `, current?.model?.slice(6) ?? "");
+      model = `local/${id}`;
+      opencodeLocal = { url: url.replace(/\/+$/, "") };
+      if (!("profile" in checkCliProfile({ name: "x", backend: kind, model, opencodeLocal }))) {
+        console.log("That model name or address can't be used; run --setup again.");
+        model = undefined;
+        opencodeLocal = undefined;
+      } else console.log("(If the server wants a key, it's the key you gave for the local model at the same address.)");
+    } else {
+      if (choice === "3" && found && !opencodeSignIn(found)) console.log("OpenCode isn't signed in; only the models that need no login are listed.");
+      const models = found ? opencodeModels(found) : [];
+      const free = choice === "3" ? models : models.filter((m) => m.startsWith("opencode/"));
+      if (!free.length) console.log("(Couldn't list OpenCode's models: type one as provider/model.)");
+      model = pick(free, current?.model && !current.model.startsWith("local/") ? current.model : (free[0] ?? ""));
     }
-    if (!model || "profile" in checkCliProfile({ name: "x", backend: kind, model })) break;
-    console.log("That isn't a model name (no spaces).");
-  }
-  // OpenCode's database also holds the owner's integrations and remote configuration: the app has one of its own, with a
-  // login made here once.
-  if (kind === "opencode" && found && !opencodeSignedIn(found)) {
-    console.log("\nOpenCode needs a one-time login of its own for this app (your own OpenCode login isn't used). Choose a provider and sign in:");
-    if (!opencodeSignIn(found)) console.log("OpenCode isn't signed in yet: run --setup again to retry before using it.");
-  }
+  } else
+    while (true) {
+      const start = current?.model ?? "";
+      const answer = ask(`Model (Enter for ${CLI_LABELS[kind]}'s own default)${start ? ` [${start}]` : ""}: `, start);
+      model = answer || undefined;
+      if (!model || "profile" in checkCliProfile({ name: "x", backend: kind, model })) break;
+      console.log("That isn't a model name (no spaces).");
+    }
   // Administrator policy files for the CLI can't be turned off: it isn't used unless the owner accepts them.
   const managed = managedSettings(kind);
   const allowManaged = managed.length
     ? yesNo(`${CLI_LABELS[kind]} reads machine-wide settings (${managed.join(", ")}) that the app can't turn off and that may add tools or instructions to the engineer. Use it anyway?`, current?.allowManagedPolicy === true)
     : false;
-  const same = before.find((p) => p.backend === kind && p.model === model && (p.allowManagedPolicy === true) === allowManaged);
+  const same = before.find((p) => p.backend === kind && p.model === model && p.opencodeLocal?.url === opencodeLocal?.url && (p.allowManagedPolicy === true) === allowManaged);
   const taken = new Set([...before.map((p) => p.name), ...(previous?.profiles ?? []).map((p) => p.name)]);
   let name = kind as string;
   for (let i = 2; !same && taken.has(name); i++) name = `${kind}-${i}`;
-  const active: CliProfile = same ?? { name, backend: kind, ...(model ? { model } : {}), ...(allowManaged ? { allowManagedPolicy: true as const } : {}) };
+  const active: CliProfile = same ?? { name, backend: kind, ...(model ? { model } : {}), ...(allowManaged ? { allowManagedPolicy: true as const } : {}), ...(opencodeLocal ? { opencodeLocal } : {}) };
   return { profiles: same ? before : [...before, active], active };
 }
 

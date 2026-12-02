@@ -23,6 +23,8 @@ export const CLI_COMMANDS: Record<CliKind, string> = { "claude-code": "claude", 
 export const SERVER = "factorio";
 /** The environment variable the bearer token travels in (so it's in no file and no argument). */
 export const TOKEN_ENV = "FACTORIO_MCP_TOKEN";
+/** The environment variable a local server's key travels in (never written in a config). */
+export const LOCAL_KEY_ENV = "FACTORIO_LOCAL_KEY";
 
 export type RunSpec = {
   kind: CliKind;
@@ -40,6 +42,8 @@ export type RunSpec = {
   home: string;
   /** OpenCode: the app-owned database holding its own login and sessions (never the owner's). */
   opencodeDb?: string;
+  /** OpenCode through a local OpenAI-compatible server: its address, and whether its key is in `LOCAL_KEY_ENV`. */
+  local?: { url: string; key?: string };
   url: string;
 };
 
@@ -167,11 +171,27 @@ export function launch(spec: RunSpec): Launch {
       ];
       // Static: OPENCODE_CONFIG_CONTENT is expanded for {file:…} and {env:…} before it's read, so nothing derived from the
       // game or the conversation may go in it. The engineer's prompt is the body of an agent file, read as plain text.
+      // (A local server's provider has only the address and model id from setup, validated there.)
+      const modelId = spec.local && spec.model?.startsWith("local/") ? spec.model.slice(6) : undefined;
+      const providers = spec.local && modelId
+        ? {
+            providers: {
+              local: {
+                name: "Local",
+                ...(spec.local.key ? { env: [LOCAL_KEY_ENV] } : {}),
+                package: "@opencode/ai/providers/openai-compatible",
+                settings: { baseURL: spec.local.url },
+                models: { [modelId]: {} },
+              },
+            },
+          }
+        : {};
       const config = {
         update: "disable",
         snapshots: false,
         default_agent: "engineer",
         permissions,
+        ...providers,
         agents: { engineer: { mode: "primary", permissions } },
         mcp: {
           servers: {
@@ -192,6 +212,7 @@ export function launch(spec: RunSpec): Launch {
           OPENCODE_DISABLE_PROJECT_CONFIG: "1",
           OPENCODE_DISABLE_CLAUDE_CODE: "1",
           OPENCODE_DISABLE_AUTOUPDATE: "1",
+          ...(spec.local?.key ? { [LOCAL_KEY_ENV]: spec.local.key } : {}),
           ...login.env,
         },
         files: { "oc/agents/engineer.md": `---\ndescription: The engineer\nmode: primary\n---\n\n${spec.system}\n` },
@@ -286,7 +307,7 @@ export type CliEvent =
   | { type: "violation"; what: string }
   /** The tools the CLI says it has (Claude Code's init line): anything that isn't a game tool is a violation. */
   | { type: "inventory"; names: string[]; servers: string[] }
-  | { type: "done"; error?: string };
+  | { type: "done"; error?: string; limited?: boolean };
 
 /** Reads one CLI's output line by line. A line that isn't JSON is ignored. */
 export function parser(kind: CliKind): (line: string) => CliEvent[] {
@@ -364,6 +385,10 @@ function opencodeEvents(e: any): CliEvent[] {
     out.push(name ? { type: "tool", name } : { type: "violation", what: `OpenCode used its own tool ${String(part?.tool)}` });
   }
   if (e.type === "step_finish" && part?.reason !== "tool-calls") out.push({ type: "done" });
-  if (e.type === "error") out.push({ type: "done", error: String(e.error?.message ?? e.error?.type ?? "OpenCode failed") });
+  if (e.type === "error") {
+    // A free model's usage limit (or a 429) is said plainly: the owner can pick another model in setup.
+    const limited = /limit|rate/i.test(String(e.error?.type)) || e.error?.status === 429;
+    out.push({ type: "done", error: String(e.error?.message ?? e.error?.type ?? "OpenCode failed"), limited });
+  }
   return out;
 }

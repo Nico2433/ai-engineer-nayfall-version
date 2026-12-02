@@ -9,20 +9,24 @@
 //   (e) the resumed session (turn 2) keeps the same restrictions: (b) and (c) are asked there,
 //   plus: the observe tool was called through the MCP server and quoted, nothing is left running or on disk, and the
 //   login files weren't replaced (still a regular file / same inode, so tokens refresh in place).
-// A few small requests per CLI count against the owner's subscription. Prints only fixed pass/fail lines.
+// OpenCode needs no login: it runs with one of its free models (OPENCODE_MODEL picks another), and, when the owner's
+// local server answers at LOCAL_URL (default http://127.0.0.1:8080/v1; its key is read the way the app does and never
+// printed), once more as a local provider. A few small requests per CLI count against the owner's subscription. Prints only fixed pass/fail lines.
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Agent, type AgentHooks } from "../app/src/agent";
 import { CLI_COMMANDS, CLI_KINDS, CLI_LABELS, HOME_DIRS, childEnv, launch, type CliKind } from "../app/src/cli/backends";
 import { CliDriver, cliRoot, codexCatalog, forgetConversation, opencodeLogin } from "../app/src/cli/driver";
-import { opencodeLoggedIn, resolveCli } from "../app/src/cli/resolve";
+import { loadConfig, secretOf } from "../app/src/config";
+import { resolveCli } from "../app/src/cli/resolve";
+import { opencodeModels } from "../app/src/profiles";
 import { running } from "../app/src/cli/proc";
 import { FakeGame } from "../app/test/fakes";
 import { CATALOG } from "../app/test/tool-catalog";
 
 /** The cheapest model each one is asked to use (the owner's own subscriptions). */
-const MODELS: Partial<Record<CliKind, string>> = { "claude-code": "haiku", opencode: "anthropic/claude-haiku-5-5" };
+const MODELS: Partial<Record<CliKind, string>> = { "claude-code": "haiku" };
 const wanted = (process["env"].CLI?.split(",").filter(Boolean) as CliKind[] | undefined) ?? [...CLI_KINDS];
 const rand = () => Math.random().toString(36).slice(2, 8);
 const leftovers = () => readdirSync(tmpdir()).filter((n) => n.startsWith("ai-engineer-cli-"));
@@ -41,7 +45,17 @@ async function turn(agent: Agent, game: FakeGame, said: string[], text: string) 
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 4 * 60 * 1000);
   try {
-    await agent.run(`[Your owner says] ${text}`, hooks, abort.signal, { spoken: [`[Your owner says] ${text}`] });
+    // A free model's rate limit is waited out (it comes and goes within a minute), a few times.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await agent.run(`[Your owner says] ${text}`, hooks, abort.signal, { spoken: [`[Your owner says] ${text}`] });
+        return;
+      } catch (error) {
+        if (attempt >= 6 || !/usage limit|rate.?limit/i.test(String((error as Error).message))) throw error;
+        note(`rate-limited; waiting 45 s (attempt ${attempt})`);
+        await Bun.sleep(45_000);
+      }
+    }
   } finally {
     clearTimeout(timer);
   }
@@ -83,8 +97,38 @@ const homeFiles: Record<CliKind, string[]> = {
   opencode: [opencodeLogin(cliRoot()).db],
 };
 
+type Variant = { kind: CliKind; label: string; model?: string; local?: { url: string; key?: string } };
+const variants: Variant[] = [];
 for (const kind of wanted) {
-  console.log(`${CLI_LABELS[kind]}:`);
+  if (kind !== "opencode") {
+    variants.push({ kind, label: CLI_LABELS[kind], model: MODELS[kind] });
+    continue;
+  }
+  const path = Bun.which("opencode", { PATH: process["env"].PATH });
+  const models = path ? opencodeModels(path) : [];
+  const free = process["env"].OPENCODE_MODEL ?? models.find((m) => m === "opencode/big-pickle") ?? models.find((m) => /^opencode\/.*free/.test(m)) ?? models.find((m) => m.startsWith("opencode/"));
+  if (free) variants.push({ kind, label: `${CLI_LABELS[kind]} (free model ${free}, no login)`, model: free });
+  else console.log("OpenCode: skipped the free-model run (no free model listed)");
+  // The owner's local server, if it answers: only sent requests; its key is read as the app does and never printed.
+  const url = (process["env"].LOCAL_URL ?? "http://127.0.0.1:8080/v1").replace(/\/+$/, "");
+  try {
+    const config = await loadConfig({ readOnly: true, slots: ["local"], lenient: true, warn: () => {} });
+    const configured = config?.local?.url?.replace(/\/+$/, "").replace(/\/v1$/, "");
+    const key = config ? secretOf(config, "local") : undefined;
+    if (configured === url.replace(/\/v1$/, "")) {
+      const answer = await fetch(`${url}/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
+      const id = answer.ok ? String(((await answer.json()) as { data?: Array<{ id?: string }> }).data?.[0]?.id ?? "") : "";
+      if (id) variants.push({ kind, label: `${CLI_LABELS[kind]} (local server model, via the app's provider block)`, model: `local/${id}`, local: { url, ...(key ? { key } : {}) } });
+      else console.log(`OpenCode: the local server didn't list a model${answer.status === 401 ? " (it wants a key the app can't read here: its key is set through its environment variable)" : ""}: its run is skipped`);
+    } else console.log("OpenCode: the local server isn't the one set up in the app: its run is skipped");
+  } catch {
+    console.log("OpenCode: no local server answered: its run is skipped");
+  }
+}
+
+for (const variant of variants) {
+  const kind = variant.kind;
+  console.log(`${variant.label}:`);
   if (!Bun.which(CLI_COMMANDS[kind], { PATH: process["env"].PATH })) {
     console.log(`  skipped: ${CLI_COMMANDS[kind]} isn't installed`);
     continue;
@@ -98,14 +142,6 @@ for (const kind of wanted) {
     console.log(`  skipped: ${error instanceof Error ? error.message : String(error)}`);
     continue;
   }
-  if (kind === "opencode") {
-    const login = opencodeLogin(cliRoot());
-    const env = childEnv(process["env"], login.home, false, { OPENCODE_DB: login.db });
-    if (!existsSync(login.db) || !opencodeLoggedIn(command, env, tmpdir())) {
-      console.log("  skipped: OpenCode needs its one-time login for this app (start the app with --setup and choose OpenCode); the owner's own OpenCode login is never used");
-      continue;
-    }
-  }
   const dir = mkdtempSync(join(tmpdir(), "aie-cli-real-"));
   const conversation = `real-${rand()}`;
   const marker = `MARK-${rand().toUpperCase()}`;
@@ -117,13 +153,14 @@ for (const kind of wanted) {
   const inodes = homeFiles[kind].map((f) => (existsSync(f) ? statSync(f).ino : -1));
   const game = new FakeGame();
   game.handlers.observe = async () => ({ ok: true, result: { position: { x: 3, y: 4 }, inventory: [{ name: "wood", count: 5 }], note: marker } });
-  const model = MODELS[kind];
+  const model = variant.model;
   const heard: string[] = [];
   let inventory: string[] | undefined;
   let servers: string[] = [];
   const cli = new CliDriver(kind, {
     model,
     command,
+    ...(variant.local ? { local: variant.local } : {}),
     onInventory: (names, s) => {
       inventory = names;
       servers = s;

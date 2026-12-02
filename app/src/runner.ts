@@ -804,7 +804,7 @@ export class Runner {
         // players read, gets a fixed message.
         if (error instanceof CliError) {
           this.log(`error: ${error.message}`);
-          await this.game.say(CHAT_FAILURE, false).catch(() => {});
+          await this.game.say(error.chat ?? CHAT_FAILURE, false).catch(() => {});
           return;
         }
         this.note(`error: ${error instanceof Error ? error.message : String(error)}`);

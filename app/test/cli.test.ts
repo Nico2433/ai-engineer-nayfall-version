@@ -187,6 +187,34 @@ test("OpenCode gets a static config (nothing from the game), an agent file read 
   // The turn goes on stdin, never in the arguments.
   expect(plan.stdin).toBe("PROMPT {file:/etc/hostname}");
   expect(JSON.stringify(plan.args)).not.toContain("PROMPT");
+  // No local provider unless setup chose one.
+  expect(config.providers).toBeUndefined();
+});
+
+test("OpenCode with a local server: the config holds only the address and model id; the key travels in an environment variable", () => {
+  const plan = launch(spec("opencode", { model: "local/qwen3:4b", local: { url: "http://127.0.0.1:8080/v1", key: "SENTINEL-KEY" } }));
+  const config = JSON.parse(plan.env.OPENCODE_CONFIG_CONTENT!);
+  expect(config.providers).toEqual({
+    local: {
+      name: "Local",
+      env: ["FACTORIO_LOCAL_KEY"],
+      package: "@opencode/ai/providers/openai-compatible",
+      settings: { baseURL: "http://127.0.0.1:8080/v1" },
+      models: { "qwen3:4b": {} },
+    },
+  });
+  expect(plan.env.OPENCODE_CONFIG_CONTENT).not.toContain("SENTINEL-KEY");
+  expect(plan.env.FACTORIO_LOCAL_KEY).toBe("SENTINEL-KEY");
+  expect(plan.args).toEqual(expect.arrayContaining(["--model", "local/qwen3:4b"]));
+  expect(JSON.stringify(plan.files)).not.toContain("SENTINEL-KEY");
+  // Without a key, no env name either.
+  const keyless = JSON.parse(launch(spec("opencode", { model: "local/m", local: { url: "http://h/v1" } })).env.OPENCODE_CONFIG_CONTENT!);
+  expect(keyless.providers.local.env).toBeUndefined();
+  // The permissions still allow only the game server.
+  expect(config.permissions).toEqual([{ action: "*", resource: "*", effect: "deny" }, { action: "factorio_*", resource: "*", effect: "allow" }]);
+  // The key reaches the child, and only through its environment.
+  const env = childEnv({ PATH: "/bin" }, "/tmp/h", false, plan.env);
+  expect(env.FACTORIO_LOCAL_KEY).toBe("SENTINEL-KEY");
 });
 
 test("the CLI's environment is an allowlist plus a private home: nothing else of the owner's gets through", () => {
@@ -313,7 +341,8 @@ test("stream parsing: OpenCode", () => {
   expect(read(JSON.stringify({ ...base, type: "text", part: { text: "hi" } }))[1]).toEqual({ type: "text", text: "hi" });
   expect(read(JSON.stringify({ ...base, type: "step_finish", part: { reason: "tool-calls" } }))).toEqual([{ type: "session", id: "ses_1" }]);
   expect(read(JSON.stringify({ ...base, type: "step_finish", part: { reason: "stop" } }))[1]).toEqual({ type: "done" });
-  expect(read(JSON.stringify({ ...base, type: "error", error: { message: "limit" } }))[1]).toEqual({ type: "done", error: "limit" });
+  expect(read(JSON.stringify({ ...base, type: "error", error: { message: "boom" } }))[1]).toEqual({ type: "done", error: "boom", limited: false });
+  expect(read(JSON.stringify({ ...base, type: "error", error: { type: "provider.free-limit", message: "Free usage limit reached", status: 429 } }))[1]).toMatchObject({ type: "done", limited: true });
 });
 
 // --- the driver, against a fake CLI -----------------------------------------------------------------------------

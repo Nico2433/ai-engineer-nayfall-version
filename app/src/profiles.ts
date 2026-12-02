@@ -183,8 +183,18 @@ function asActive(config: Config, p: StoredProfile, apiKey?: string): Config {
  * be read, or Claude has none. Undefined: no key (a local server without one).
  */
 export async function profileKey(config: Config, p: Profile, options: ConfigOptions = {}): Promise<string | undefined> {
-  // A coding CLI is on its own login.
-  if (isCli(p)) return undefined;
+  // A coding CLI is on its own login (or none); only OpenCode through a local server may need that server's key, read
+  // from the credential store when it's the same address the local model's key is bound to.
+  if (isCli(p)) {
+    if (p.backend !== "opencode" || !p.opencodeLocal) return undefined;
+    const same = (a: string) => trimUrl(a).replace(/\/v1$/, "");
+    const local = endpointOf(config, "local");
+    if (!local || same(local) !== same(p.opencodeLocal.url)) return undefined;
+    if (secretOf(config, "local")) return secretOf(config, "local");
+    const found = await resolveCredential(config, "local", options);
+    if (found.missing) throw new CredentialError("local", found.missing);
+    return found.value;
+  }
   if (p.backend === "anthropic") {
     const key = secretOf(config, "anthropic") ?? (await resolveCredential(config, "anthropic", options)).value;
     if (!key) throw new CredentialError("anthropic", "none was given");
@@ -218,7 +228,21 @@ export type Backend = {
 const openCodeEnv = (login: { home: string; db: string }) => childEnv(process["env"], login.home, false, { OPENCODE_DB: login.db });
 
 /**
- * OpenCode's one-time login for this app (setup): `opencode auth login` run interactively with its own home and database
+ * The models OpenCode offers in its app-owned home: without a login, the ones that need none (its free models); after
+ * `opencodeSignIn`, the signed-in provider's too. Empty when it can't be asked.
+ */
+export function opencodeModels(path: string): string[] {
+  const login = opencodeLogin(cliRoot());
+  mkdirSync(login.home, { recursive: true, mode: 0o700 });
+  chmodSync(login.home, 0o700);
+  chmodSync(dirname(login.home), 0o700);
+  const ran = Bun.spawnSync([path, "models", "--standalone"], { env: openCodeEnv(login), cwd: tmpdir(), stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+  if (ran.exitCode !== 0) return [];
+  return String(ran.stdout).split("\n").map((l) => l.trim()).filter((l) => /^[\w.-]+\/\S+$/.test(l));
+}
+
+/**
+ * OpenCode's optional sign-in to a provider for this app (setup): `opencode auth login` run interactively with its own home and database
  * (never the owner's), so what it keeps is only the provider the owner signs in to here. Returns whether it worked.
  */
 export function opencodeSignIn(path: string): boolean {
@@ -255,14 +279,13 @@ export function createBackend(p: Profile, key: string | undefined, base: Pick<Co
     const found = resolveCli(p.backend, { allowManagedPolicy: p.allowManagedPolicy });
     if (p.backend === "opencode") {
       if (!p.model) throw new Error(`OpenCode needs a model, as provider/model (opencode models lists them): add "model" to its profile in config.json.`);
-      if (!opencodeSignedIn(found.path)) throw new Error(`OpenCode needs a one-time login of its own for this app: start the app with --setup and choose OpenCode.`);
     }
     return {
       ...shared,
       family: "plain",
       api: noApi,
       settings: { provider: "cli", model: base.model, effort: base.effort, humor: base.humor },
-      cli: new CliDriver(p.backend, { model: p.model, command: found.path }),
+      cli: new CliDriver(p.backend, { model: p.model, command: found.path, ...(p.opencodeLocal ? { local: { url: p.opencodeLocal.url, ...(key ? { key } : {}) } } : {}) }),
       ...(found.warnings.length ? { notice: found.warnings.join(" ") } : {}),
     };
   }

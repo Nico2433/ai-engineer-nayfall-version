@@ -160,6 +160,12 @@ export type CliProfile = {
   model?: string;
   /** Use the CLI although the machine has administrator policy files for it (they can't be turned off: README "Option D"). */
   allowManagedPolicy?: true;
+  /**
+   * OpenCode through a local OpenAI-compatible server (llama-server, Ollama, LM Studio, vLLM): its address (up to and
+   * including /v1). The model is then `local/<id>`. The server's key, if it wants one, comes from the credential store
+   * (the `local` key for that same address) and goes to OpenCode in an environment variable, never in its config.
+   */
+  opencodeLocal?: { url: string };
 };
 
 export type Config = {
@@ -605,6 +611,13 @@ export function checkCliProfile(value: unknown): { profile: CliProfile } | { pro
   if (p.allowManagedPolicy !== undefined && p.allowManagedPolicy !== true) return { problem: "its allowManagedPolicy isn't true" };
   const profile: CliProfile = { name: p.name, backend: p.backend as CliKind };
   if (typeof p.model === "string") profile.model = p.model.trim();
+  if (p.opencodeLocal !== undefined) {
+    const local = p.opencodeLocal as { url?: unknown } | null;
+    if (p.backend !== "opencode") return { problem: "only OpenCode can use a local server" };
+    if (!local || typeof local.url !== "string" || urlProblem(local.url)) return { problem: "its local server's address can't be used" };
+    if (!profile.model || !/^local\/[\w.:+-]{1,100}$/.test(profile.model)) return { problem: 'its model must be "local/<model name>" for a local server' };
+    profile.opencodeLocal = { url: local.url.replace(/\/+$/, "") };
+  }
   if (p.allowManagedPolicy === true) profile.allowManagedPolicy = true;
   return { profile };
 }

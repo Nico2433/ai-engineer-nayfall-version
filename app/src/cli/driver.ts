@@ -18,7 +18,13 @@ export const TURN_MS = 10 * 60 * 1000;
  * What went wrong with a CLI run. Its message is for the app's log only (redacted and bounded: `redact`); the game's chat
  * gets `CHAT_FAILURE`, never what the CLI printed.
  */
-export class CliError extends Error {}
+export class CliError extends Error {
+  /** A fixed sentence for the game's chat, when the failure is one to say plainly (never text the CLI printed). */
+  chat?: string;
+}
+
+/** What the engineer says when OpenCode's free model hit its usage limit. */
+export const RATE_LIMIT_CHAT = "OpenCode's free model is rate-limited; pick another model with --setup.";
 
 /** What the engineer says in the game when its CLI failed. */
 export const CHAT_FAILURE = "The engineer's CLI backend failed (see the app log).";
@@ -60,6 +66,8 @@ export type CliOptions = {
   model?: string;
   /** The program to run: its absolute path (resolveCli), or in tests a stand-in. Default: the CLI's usual name. */
   command?: string;
+  /** OpenCode through a local OpenAI-compatible server: its address and, if it wants one, its key (kept in memory only). */
+  local?: { url: string; key?: string };
   /** Where conversation homes and the OpenCode login are kept (default: `cli/` in the app's data folder). */
   root?: string;
   /** The MCP server to serve from (default: the app's shared one, started on first use). */
@@ -200,6 +208,7 @@ export class CliDriver {
         dir: dir.path,
         home,
         opencodeDb: this.kind === "opencode" ? login.db : undefined,
+        local: this.kind === "opencode" ? this.options.local : undefined,
         url: mcp.url,
       });
       for (const sub of HOME_DIRS) privateTree(root, join(home, sub));
@@ -232,7 +241,7 @@ export class CliDriver {
     const texts: string[] = [];
     let calls = 0;
     let sessionId = session;
-    let finished = null as { error?: string } | null;
+    let finished = null as { error?: string; limited?: boolean } | null;
     let violation: string | null = null;
     let timedOut = false;
     let any = false;
@@ -272,7 +281,7 @@ export class CliDriver {
           violation ??= event.what;
           group.stop(0);
         }
-      } else if (event.type === "done") finished ??= { error: event.error };
+      } else if (event.type === "done") finished ??= { error: event.error, limited: event.limited };
       if (event.type === "text" || event.type === "tool") {
         if (!any) run.started?.((performance.now() - started) / 1000);
         any = true;
@@ -320,8 +329,8 @@ export class CliDriver {
     await chain;
     const outcome = { session: sessionId, texts, calls };
     if (stopped) return outcome;
-    const fail = (message: string, fresh = false): never => {
-      throw Object.assign(new CliError(redact(message, 500)), { fresh, session: any ? sessionId : undefined });
+    const fail = (message: string, fresh = false, chat?: string): never => {
+      throw Object.assign(new CliError(redact(message, 500)), { fresh: fresh && !chat, session: any ? sessionId : undefined, chat });
     };
     if (missing) fail(`${this.label} isn't installed, or ${CLI_COMMANDS[this.kind]} isn't on the PATH.`);
     if (violation) fail(`${violation}: stopped. Only the game's tools are allowed. (Treat this as an alarm: the CLI's lock-down didn't hold.)`);
@@ -329,7 +338,7 @@ export class CliDriver {
     const failure = finished?.error ?? (finished === null && code !== 0 ? stderr.trim().split("\n").slice(-3).join(" ").slice(0, 400) || `exit code ${code}` : undefined);
     if (failure !== undefined) {
       const hint = LOGIN.test(failure) ? ` Log in with \`${LOGIN_HINT[this.kind]}\` first.` : "";
-      fail(`${this.label} failed: ${redact(failure)}${hint}`, !any);
+      fail(`${this.label} failed: ${redact(failure)}${hint}`, !any, finished?.limited && this.kind === "opencode" ? RATE_LIMIT_CHAT : undefined);
     }
     return outcome;
   }

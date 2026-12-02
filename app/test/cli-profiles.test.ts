@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent } from "../src/agent";
@@ -70,10 +70,8 @@ test("a CLI profile's backend has a driver, no key and plain settings; the progr
   expect(codex.settings.provider).toBe("cli");
   expect(codex.family).toBe("plain");
   expect(() => createBackend({ name: "oc", label: "x", backend: "opencode" }, undefined, only())).toThrow("needs a model");
-  // OpenCode uses a login of its own for the app (a database in the app's folder), never the owner's.
-  expect(() => createBackend(list[2]!, undefined, only())).toThrow("one-time login");
-  mkdirSync(join(home, "cli", "login", "opencode"), { recursive: true });
-  writeFileSync(join(home, "cli", "login", "opencode", "opencode.db"), "");
+  // OpenCode needs no login: its free models and local servers work without an account (its database and home are the
+  // app's own, never the owner's).
   const oc = createBackend(list[2]!, undefined, only());
   expect(oc.cli?.kind).toBe("opencode");
   // The program is run by its absolute path, from then on.
@@ -228,4 +226,53 @@ test("a CLI profile is refused when its version is too old or the machine has po
   expect(() => createBackend(one, undefined, only())).toThrow("couldn't be read");
   expect(cliProblems([{ name: "a", backend: "codex", allowManagedPolicy: true }])).toEqual([]);
   expect(cliProblems([{ name: "a", backend: "codex", allowManagedPolicy: false }])[0]).toContain("allowManagedPolicy");
+});
+
+test("OpenCode through a local server: validated profile, the key from the credential store only for the same address", async () => {
+  expect(cliProblems([{ name: "oc", backend: "opencode", model: "local/qwen3:4b", opencodeLocal: { url: "http://127.0.0.1:8080/v1/" } }])).toEqual([]);
+  expect(cliProblems([{ name: "oc", backend: "opencode", model: "anthropic/x", opencodeLocal: { url: "http://127.0.0.1:8080/v1" } }])[0]).toContain("local/");
+  expect(cliProblems([{ name: "oc", backend: "opencode", model: "local/x", opencodeLocal: { url: "http://u:p@h/v1" } }])[0]).toContain("address");
+  expect(cliProblems([{ name: "oc", backend: "opencode", model: "local/x", opencodeLocal: { url: "http://h/v1?key=1" } }])[0]).toContain("address");
+  expect(cliProblems([{ name: "oc", backend: "codex", model: "local/x", opencodeLocal: { url: "http://h/v1" } }])[0]).toContain("OpenCode");
+  expect(cliProblems([{ name: "oc", backend: "opencode", model: "local/bad id", opencodeLocal: { url: "http://h/v1" } }])[0]).toContain("model");
+  const { profileKey } = await import("../src/profiles");
+  const store = new MemoryStore();
+  store.values.set(credentialName(APP, "local", "http://127.0.0.1:8080", "g0"), "SENTINEL-llama");
+  const config: Config = {
+    ...only(),
+    provider: "local",
+    local: { url: "http://127.0.0.1:8080", model: "q", context: 32768, think: true },
+    credentials: { local: { endpoint: "http://127.0.0.1:8080", source: "saved", id: "g0" } },
+    cliProfiles: [
+      { name: "oc-llama", backend: "opencode", model: "local/q", opencodeLocal: { url: "http://127.0.0.1:8080/v1" } },
+      { name: "oc-other", backend: "opencode", model: "local/q", opencodeLocal: { url: "http://127.0.0.1:9999/v1" } },
+      { name: "oc-free", backend: "opencode", model: "opencode/big-pickle-free" },
+    ],
+  };
+  const list = listProfiles(config, {});
+  const by = (name: string) => list.find((p) => p.name === name)!;
+  expect(await profileKey(config, by("oc-llama"), { store, env: {}, warn: () => {} })).toBe("SENTINEL-llama");
+  // Another address never gets that key; a free model has none.
+  expect(await profileKey(config, by("oc-other"), { store, env: {}, warn: () => {} })).toBeUndefined();
+  expect(await profileKey(config, by("oc-free"), { store, env: {}, warn: () => {} })).toBeUndefined();
+  const backend = createBackend(by("oc-llama"), "SENTINEL-llama", config);
+  expect(backend.cli?.options.local).toEqual({ url: "http://127.0.0.1:8080/v1", key: "SENTINEL-llama" });
+});
+
+test("a rate-limited free OpenCode model is said plainly in the game, other failures with a fixed message", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-clilimit-"));
+  const game = new FakeGame();
+  const { CliError, RATE_LIMIT_CHAT } = await import("../src/cli/driver");
+  const cli = { kind: "opencode", model: "opencode/x-free", run: async () => { throw Object.assign(new CliError("OpenCode failed: Free usage limit reached"), { chat: RATE_LIMIT_CHAT }); } } as never;
+  const agent = new Agent({} as never, { provider: "cli", model: "opus", effort: "medium" }, dir, "s", CATALOG, undefined, cli);
+  const runner = new Runner(game.asGame(), agent);
+  try {
+    await runner.tick();
+    game.push("message", { text: "hi" });
+    await runner.tick();
+    await runner.idle();
+    expect(game.said.map((s) => s.text)).toEqual(["OpenCode's free model is rate-limited; pick another model with --setup."]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
