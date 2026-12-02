@@ -597,8 +597,8 @@ try {
     assert.match(list, /local-a: A \(local\)/, "labels lose rich text");
     assert.doesNotMatch(list, /openai-b/, "only the asking owner's app's models");
     // Unknown names, and a name only another owner's app has.
-    assert.match(await choose(0, "openai-b"), /no model called "openai-b"/);
-    assert.match(await choose(7, "local-a"), /no model called "local-a"/);
+    assert.match(await choose(0, "openai-b"), /no (provider or )?model called "openai-b"/);
+    assert.match(await choose(7, "local-a"), /no (provider or )?model called "local-a"/);
     assert.match(await choose(99, "local-a"), /Only the owner of a paired AI Engineer app/);
     assert.match(await choose(0, "claude-sonnet"), /Already using/);
     assert.equal((await game.poll(0)).model_request, undefined);
