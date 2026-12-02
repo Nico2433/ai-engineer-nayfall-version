@@ -81,3 +81,7 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-11-30: API keys in the OS credential store
 
 **Decision (owner).** API keys live in the OS credential store (Secret Service, macOS Keychain, Windows Credential Manager) through Bun.secrets, not in config.json, which keeps only the provider and model. Keys already in config.json migrate on start and are removed from the file. Where no store exists, an environment variable or the 0600 file with a warning. Keys never reach the mod or the map. Done together with the model picker.
+
+## 2026-12-02: Native API first
+
+**Decision (owner).** Use the Factorio runtime API whenever it does the job (engine filters, native transfers, events, fluid segments, electric networks, prototype filters) instead of hand-made workarounds that cost performance. A workaround is kept only where the API can't answer, with a comment saying why; when a native call and a cache compete, both are measured. Rule recorded in CLAUDE.md.
