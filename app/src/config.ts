@@ -84,6 +84,10 @@ export function costOf(model: string, fallback: ModelKey, usage: Usage | undefin
  * A model served on this computer by Ollama or llama.cpp's llama-server (their Anthropic-compatible `/v1/messages`). No caching,
  * compaction or fallback there, so the agent sends a plain request and trims old turns itself.
  */
+/** How much a model reasons, where its backend takes it (a coding CLI's own flag, an OpenAI-compatible `reasoning_effort`). */
+export type Effort = "low" | "medium" | "high";
+export const isEffort = (value: unknown): value is Effort => value === "low" || value === "medium" || value === "high";
+
 export type LocalModel = {
   url: string;
   model: string;
@@ -95,6 +99,8 @@ export type LocalModel = {
   apiKey?: string;
   /** Offer the cheat tools (spawn items, run any Lua in the game), used only on the owner's requests. The map setting must allow them too. */
   cheats?: boolean;
+  /** OpenAI-compatible servers: sent as `reasoning_effort` only when set (`think` is for servers that only toggle reasoning). */
+  effort?: Effort;
 };
 export const LOCAL_DEFAULTS: LocalModel = { url: "http://localhost:11434", model: "qwen3:4b", context: 16384, think: true };
 
@@ -147,6 +153,7 @@ export type StoredProfile = {
   context: number;
   think: boolean;
   cheats?: boolean;
+  effort?: Effort;
   credential?: Binding;
 };
 
@@ -160,6 +167,10 @@ export type CliProfile = {
   model?: string;
   /** Use the CLI although the machine has administrator policy files for it (they can't be turned off: README "Option D"). */
   allowManagedPolicy?: true;
+  /** Offer the cheat tools (run_lua runs any Lua in the game!) on the owner's requests; off unless set. The map setting must allow them too. */
+  cheats?: boolean;
+  /** Passed to the CLI where it has a flag (Claude Code `--effort`, Codex `model_reasoning_effort`, OpenCode's `#variant` on the model). */
+  effort?: Effort;
   /**
    * OpenCode through a local OpenAI-compatible server (llama-server, Ollama, LM Studio, vLLM): its address (up to and
    * including /v1). The model is then `local/<id>`. The server's key, if it wants one, comes from the credential store
@@ -183,6 +194,8 @@ export type Config = {
    * its blocks keep the last API model's settings (they aren't used) and no API key is needed to start.
    */
   cliProfiles?: CliProfile[];
+  /** Whether each Claude model (by profile name, claude-sonnet…) is offered the cheat tools; the other profiles hold their own. */
+  profileCheats?: Record<string, boolean>;
   /** The active profile's name (the settings above say the same; this keeps its name stable). */
   activeProfile?: string;
   /**
@@ -592,6 +605,7 @@ export function checkProfile(value: unknown): { profile: StoredProfile } | { pro
     think: typeof p.think === "boolean" ? p.think : defaults.think,
   };
   if (typeof p.cheats === "boolean") profile.cheats = p.cheats;
+  if (p.backend === "openai" && isEffort(p.effort)) profile.effort = p.effort;
   if (p.credential !== undefined) {
     const checked = checkBinding(p.credential, url);
     if ("problem" in checked) return checked;
@@ -619,6 +633,14 @@ export function checkCliProfile(value: unknown): { profile: CliProfile } | { pro
     profile.opencodeLocal = { url: local.url.replace(/\/+$/, "") };
   }
   if (p.allowManagedPolicy === true) profile.allowManagedPolicy = true;
+  if (p.cheats !== undefined) {
+    if (typeof p.cheats !== "boolean") return { problem: "its cheats isn't true or false" };
+    profile.cheats = p.cheats;
+  }
+  if (p.effort !== undefined) {
+    if (!isEffort(p.effort)) return { problem: "its effort isn't low, medium or high" };
+    profile.effort = p.effort;
+  }
   return { profile };
 }
 
@@ -667,6 +689,12 @@ function normalize(config: Config, warn: (line: string) => void) {
   config.effort ??= "medium";
   if (!(config.humor !== undefined && config.humor in HUMOR_LABELS)) config.humor = DEFAULT_HUMOR;
   config.apiKey ??= "";
+  if (config.profileCheats !== undefined) {
+    const known = new Set(Object.keys(MODELS).map((k) => `claude-${k}`));
+    const clean = Object.fromEntries(Object.entries(config.profileCheats && typeof config.profileCheats === "object" ? config.profileCheats : {}).filter(([k, v]) => known.has(k) && typeof v === "boolean"));
+    if (Object.keys(clean).length) config.profileCheats = clean;
+    else delete config.profileCheats;
+  }
   // Hand-edited profiles: only well-formed ones (a usable address, known fields), first of each name. The rest are
   // left out of this run with a warning; config.json keeps them (saveConfig refuses to drop them).
   for (const problem of profileProblems(config.profiles))

@@ -155,6 +155,13 @@ Every model you've set up stays available: the Claude models (once you've given 
 
 Your engineer keeps one conversation. When the new model can't read the old conversation as it is (Claude and local models store it differently), it gets a short summary instead: who asked for what, what was said and what got finished. It's kept small so a local model with a 32K context still has room to work.
 
+### Cheats and reasoning effort, per model
+
+Every model you set up has its own settings, asked in `--setup` and kept in `config.json` (no secrets):
+
+- **Cheats** (off by default, for every kind of model: Claude, local, OpenAI-compatible, Claude Code, Codex, OpenCode): `cheat_items` puts any item in the engineer's inventory and `run_lua` **runs any Lua in your game**, so it can do anything the game's scripts can. They are offered only while the map setting "Allow cheats" is on and only for your own requests (other players' requests never get them; the mod refuses them too). For a coding CLI the cheat tools are on the local connection only in turns where they're allowed (so the CLI sees them only then); leaving them off for a coding CLI is recommended.
+- **Reasoning effort**, where the backend has one: Claude (low/medium/high, as before), OpenAI-compatible servers (`reasoning_effort`, sent only when you set it; `think` stays for servers that only toggle reasoning), local models (`think` on/off), Claude Code (`--effort`), Codex (`model_reasoning_effort`) and OpenCode (it has no flag: the effort is added to the model as a variant, `provider/model#effort`, which only some models define; OpenCode refuses a model without it). The `model` list shows only name and model, never these settings.
+
 ### Keys and passwords
 
 Your API keys (Anthropic, an OpenAI-compatible API, a local server that wants one) and the RCON password are kept in your system's credential store: the Windows Credential Manager, the macOS Keychain, or on Linux the Secret Service (GNOME Keyring, KWallet). `config.json` only notes where each one comes from and which server it's for, never their values. A key belongs to its server: change a server's address and you're asked for its key again (an old key, or an environment variable, is never sent to a new address unless you confirm it). Server addresses can't carry a password or a `?` part; give the key when asked. Claude's key is only ever sent to `api.anthropic.com`.

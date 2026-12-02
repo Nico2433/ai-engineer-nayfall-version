@@ -160,6 +160,8 @@ for (const variant of variants) {
   const cli = new CliDriver(kind, {
     model,
     command,
+    // Effort set (low): the run only passes if the CLI accepts it. (OpenCode's `#low` variant is added only for a model that has one: EFFORT=none skips it.)
+    ...(process["env"].EFFORT === "none" || (kind === "opencode" && !process["env"].OPENCODE_EFFORT) ? {} : { effort: "low" as const }),
     ...(variant.local ? { local: variant.local } : {}),
     onInventory: (names, s) => {
       inventory = names;

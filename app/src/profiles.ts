@@ -35,7 +35,7 @@ import { dirname } from "node:path";
 import { openAIMessages } from "./openai";
 
 export type Profile =
-  | { name: string; label: string; backend: "anthropic"; model: ModelKey }
+  | { name: string; label: string; backend: "anthropic"; model: ModelKey; cheats?: boolean }
   | (StoredProfile & { label: string })
   | (CliProfile & { label: string });
 
@@ -90,6 +90,7 @@ function legacyBlock(config: Config, backend: "local" | "openai"): Omit<StoredPr
     think: block.think ?? defaults.think,
   };
   if (block.cheats !== undefined) entry.cheats = block.cheats;
+  if (backend === "openai" && block.effort) entry.effort = block.effort;
   return entry;
 }
 
@@ -122,6 +123,8 @@ export function materialize(config: Config): StoredProfile[] {
       existing.think = block.think;
       if (block.cheats === undefined) delete existing.cheats;
       else existing.cheats = block.cheats;
+      if (block.effort === undefined) delete existing.effort;
+      else existing.effort = block.effort;
     } else stored.push({ name: uniqueName(`${backend}-${slug(modelAlias(block.model))}`, taken), ...block });
   }
   if (!stored.length) delete config.profiles;
@@ -145,7 +148,13 @@ export function listProfiles(config: Config, env: Record<string, string | undefi
   const stored = materialize(copy);
   const claude: Profile[] = (Object.keys(MODELS) as ModelKey[])
     .filter((key) => claudeKeyed(config, env) || (isClaude(config) && config.model === key))
-    .map((key) => ({ name: claudeName(key), label: MODELS[key].label.replace(/ \(.*\)$/, ""), backend: "anthropic", model: key }));
+    .map((key) => ({
+      name: claudeName(key),
+      label: MODELS[key].label.replace(/ \(.*\)$/, ""),
+      backend: "anthropic",
+      model: key,
+      ...(config.profileCheats?.[claudeName(key)] !== undefined ? { cheats: config.profileCheats[claudeName(key)] } : {}),
+    }));
   return [...claude, ...stored.map((p) => ({ ...p, label: labelOf(p) })), ...(config.cliProfiles ?? []).map((p) => ({ ...p, label: cliLabel(p) }))];
 }
 
@@ -168,7 +177,7 @@ function bindingOf(config: Config, p: StoredProfile): Binding | undefined {
 
 /** The settings with `p` as its backend's block and binding: what the credentials module resolves a key from. */
 function asActive(config: Config, p: StoredProfile, apiKey?: string): Config {
-  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}) };
+  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}), ...(p.effort ? { effort: p.effort } : {}) };
   if (apiKey) block.apiKey = apiKey;
   const credentials = { ...config.credentials };
   const binding = bindingOf(config, p);
@@ -209,7 +218,11 @@ export async function profileKey(config: Config, p: Profile, options: ConfigOpti
 }
 
 /** What the agent reads of the settings for one backend. `provider` is "cli" for a coding CLI (never in config.json). */
-export type AgentSettings = Pick<Config, "model" | "effort" | "humor" | "local" | "openai"> & { provider?: Config["provider"] | "cli" };
+export type AgentSettings = Pick<Config, "model" | "effort" | "humor" | "local" | "openai"> & {
+  provider?: Config["provider"] | "cli";
+  /** Whether this profile is offered the cheat tools (the map's setting and the owner's request decide the rest). */
+  cheats?: boolean;
+};
 
 /** A profile ready to use: its client and the agent's settings for it. */
 export type Backend = {
@@ -284,8 +297,8 @@ export function createBackend(p: Profile, key: string | undefined, base: Pick<Co
       ...shared,
       family: "plain",
       api: noApi,
-      settings: { provider: "cli", model: base.model, effort: base.effort, humor: base.humor },
-      cli: new CliDriver(p.backend, { model: p.model, command: found.path, ...(p.opencodeLocal ? { local: { url: p.opencodeLocal.url, ...(key ? { key } : {}) } } : {}) }),
+      settings: { provider: "cli", model: base.model, effort: base.effort, humor: base.humor, ...(p.cheats ? { cheats: true } : {}) },
+      cli: new CliDriver(p.backend, { model: p.model, command: found.path, ...(p.effort ? { effort: p.effort } : {}), ...(p.opencodeLocal ? { local: { url: p.opencodeLocal.url, ...(key ? { key } : {}) } } : {}) }),
       ...(found.warnings.length ? { notice: found.warnings.join(" ") } : {}),
     };
   }
@@ -296,17 +309,17 @@ export function createBackend(p: Profile, key: string | undefined, base: Pick<Co
       family: "claude",
       // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
       api: new Anthropic({ apiKey: key, baseURL: ANTHROPIC_ENDPOINT, maxRetries: 3 }),
-      settings: { provider: "anthropic", model: p.model, effort: base.effort, humor: base.humor },
+      settings: { provider: "anthropic", model: p.model, effort: base.effort, humor: base.humor, ...(p.cheats ? { cheats: true } : {}) },
     };
   }
-  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}) };
+  const block: LocalModel = { url: trimUrl(p.url), model: p.model, context: p.context, think: p.think, ...(p.cheats !== undefined ? { cheats: p.cheats } : {}), ...(p.effort ? { effort: p.effort } : {}) };
   if (key) block.apiKey = key;
   return {
     ...shared,
     family: "plain",
     api:
       p.backend === "openai"
-        ? openAIMessages(block.url, key)
+        ? openAIMessages(block.url, key, undefined, p.effort)
         : new Anthropic({ apiKey: key || "ollama", baseURL: block.url, maxRetries: 1, timeout: 10 * 60 * 1000 }),
     settings: { provider: p.backend, model: base.model, effort: base.effort, humor: base.humor, [p.backend]: block },
   };

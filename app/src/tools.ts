@@ -40,8 +40,8 @@ export class Catalog {
   }
 
   /** The non-cheat tools for Claude, with eager input streaming. */
-  claudeTools(): Anthropic.Messages.Tool[] {
-    return this.tools.map((tool) => ({ ...forModel(tool), eager_input_streaming: true }));
+  claudeTools(cheats = false): Anthropic.Messages.Tool[] {
+    return (cheats ? [...this.tools, ...this.cheats] : this.tools).map((tool) => ({ ...forModel(tool), eager_input_streaming: true }));
   }
 
   /** The tools for a local model, with the cheats when the owner allowed them. */

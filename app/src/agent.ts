@@ -20,7 +20,11 @@ type ToolResultBlock = Anthropic.Beta.Messages.BetaToolResultBlockParam;
 export type MessagesAPI = { beta: { messages: Pick<Anthropic["beta"]["messages"], "stream"> } };
 
 /** What the agent reads of the settings: `provider` is "cli" for a coding CLI (profiles.ts; never in config.json). */
-export type AgentConfig = Pick<Config, "model" | "effort" | "local" | "openai" | "humor"> & { provider?: Config["provider"] | "cli" };
+export type AgentConfig = Pick<Config, "model" | "effort" | "local" | "openai" | "humor"> & {
+  provider?: Config["provider"] | "cli";
+  /** The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same. */
+  cheats?: boolean;
+};
 
 /** Added to the system prompt when a coding CLI plays the engineer: what its own program is and isn't for. */
 export const CLI_NOTES = `
@@ -1167,6 +1171,7 @@ export class Agent {
    * to the owner as they come; the conversation file keeps the input and the final words.
    */
   private async cliTurn(cli: CliDriver, input: string, turnStart: number, hooks: AgentHooks, signal: AbortSignal): Promise<void> {
+    const cheatsNow = this.cheats;
     const summary = this.cliSummary(turnStart);
     const withSummary = summary ? `${summary}\n\n${input}` : input;
     const session = this.cliSessions[cli.kind];
@@ -1178,6 +1183,7 @@ export class Agent {
     const run = async (name: string, args: Record<string, unknown>): Promise<McpResult> => {
       const error = (text: string): McpResult => ({ text, isError: true });
       if (signal.aborted) return error("Stopped by your owner before this ran.");
+      if (this.catalog.cheatNames.has(name) && !cheatsNow) return error(`Unknown tool ${name}`);
       const isJob = this.catalog.jobNames.has(name);
       if (jobStarted && isJob) return error("Not started: you already started a job in this turn, and only one runs at a time. Start this one after its job_done.");
       if (jobStarted && afterJob++ >= 2) return error("Your turn is over: a job is running. Tell your owner what you started, in a sentence, and stop.");
@@ -1222,13 +1228,13 @@ export class Agent {
     try {
       outcome = await cli.run({
         conversation: this.key,
-        system: SYSTEM_PROMPT + this.world + personality(this.config.humor) + CLI_NOTES,
+        system: SYSTEM_PROMPT + this.world + personality(this.config.humor) + localOptions(cheatsNow) + CLI_NOTES,
         prompt: session ? input : withSummary,
         freshPrompt: withSummary,
         session,
-        effort: this.config.effort,
         signal,
-        tools: this.catalog.tools,
+        // The cheat tools are on the MCP server only in turns where they're allowed (the list the CLI sees follows the turn).
+        tools: cheatsNow ? [...this.catalog.tools, ...this.catalog.cheats] : this.catalog.tools,
         call,
         say: (text, progress) => hooks.say(text, progress),
         started: (seconds) => hooks.timing?.(seconds, 0),
@@ -1285,7 +1291,12 @@ export class Agent {
    * a local model offered tools the mod refuses kept calling them (run_lua 25 times in one session).
    */
   get cheats(): boolean {
-    return Boolean(this.local?.cheats) && this.mapCheats;
+    return this.cheatsSetting && this.mapCheats;
+  }
+
+  /** The active profile's own setting (off unless the owner turned cheats on for it in setup). */
+  get cheatsSetting(): boolean {
+    return Boolean(this.config.cheats ?? this.local?.cheats);
   }
 
   /** Every response costs the owner money: Claude, or an OpenAI-compatible API with a key. */
@@ -1314,8 +1325,8 @@ export class Agent {
       max_tokens: 32000,
       // The tools and system prompt never change, so they're cached for an hour: jobs and pauses often
       // run past the 5-minute cache, and rewriting this prefix every time costs more than the 2x write.
-      system: [{ type: "text" as const, text: SYSTEM_PROMPT + this.world + personality(this.config.humor), cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
-      tools: this.catalog.claudeTools(),
+      system: [{ type: "text" as const, text: SYSTEM_PROMPT + this.world + personality(this.config.humor) + localOptions(this.cheats), cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
+      tools: this.catalog.claudeTools(this.cheats),
       messages: this.withHandoff(this.messages),
       // Short notes between tool calls arrive as "updates"; the reasoning itself stays hidden.
       // drop_block: thinking the API can't replay (e.g. saved before an app update) is skipped instead of a 400.

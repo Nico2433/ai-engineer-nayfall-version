@@ -18,6 +18,8 @@ import {
   cliActive,
   type CliProfile,
   checkCliProfile,
+  type Effort,
+  isEffort,
   HUMOR_LABELS,
   LOCAL_DEFAULTS,
   MODELS,
@@ -108,6 +110,23 @@ const explain = (first: boolean, ...lines: string[]) => {
 
 const yesNo = (question: string, current: boolean | undefined) =>
   ask(`${question} [${current ? "Y/n" : "y/N"}] `, current ? "y" : "n").toLowerCase().startsWith("y");
+
+/** The cheats question every profile gets (off unless the owner says yes). */
+function askCheats(first: boolean, current: boolean | undefined, extra: string[] = []): boolean {
+  explain(
+    first,
+    "\nCheats let the engineer spawn items and run any Lua in your game (run_lua can do anything the game's scripts can).",
+    "Only your own requests can use them, and the map setting \"Allow cheats\" must be on too.",
+    ...extra,
+  );
+  return yesNo("Offer cheats to this model?", current);
+}
+
+/** The reasoning-effort question where a backend takes one: Enter keeps the answer, "none" sends nothing. */
+function askReasoning(question: string, current: Effort | undefined): Effort | undefined {
+  const answer = ask(`${question} (none/low/medium/high) [${current ?? "none"}]: `, current ?? "none").toLowerCase();
+  return isEffort(answer) ? answer : answer === "none" ? undefined : current;
+}
 
 type Changes = Partial<Record<Slot, Change>>;
 export type KeyChoice = { keep: true } | { remove: true } | { value: string };
@@ -343,11 +362,22 @@ function askCli(kind: CliKind, previous: Config | null): { profiles: CliProfile[
   const allowManaged = managed.length
     ? yesNo(`${CLI_LABELS[kind]} reads machine-wide settings (${managed.join(", ")}) that the app can't turn off and that may add tools or instructions to the engineer. Use it anyway?`, current?.allowManagedPolicy === true)
     : false;
-  const same = before.find((p) => p.backend === kind && p.model === model && p.opencodeLocal?.url === opencodeLocal?.url && (p.allowManagedPolicy === true) === allowManaged);
+  const cheats = askCheats(current?.cheats === undefined, current?.cheats, ["(run_lua is arbitrary Lua: leave cheats off for a coding CLI unless you really want it.)"]);
+  const effort = askReasoning(
+    kind === "opencode"
+      ? "Effort (OpenCode takes it as a model variant, provider/model#effort, which only some models have; none otherwise)"
+      : `${CLI_LABELS[kind]}'s reasoning effort`,
+    current?.effort,
+  );
+  const same = before.find(
+    (p) =>
+      p.backend === kind && p.model === model && p.opencodeLocal?.url === opencodeLocal?.url && (p.allowManagedPolicy === true) === allowManaged &&
+      (p.cheats === true) === cheats && p.effort === effort,
+  );
   const taken = new Set([...before.map((p) => p.name), ...(previous?.profiles ?? []).map((p) => p.name)]);
   let name = kind as string;
   for (let i = 2; !same && taken.has(name); i++) name = `${kind}-${i}`;
-  const active: CliProfile = same ?? { name, backend: kind, ...(model ? { model } : {}), ...(allowManaged ? { allowManagedPolicy: true as const } : {}), ...(opencodeLocal ? { opencodeLocal } : {}) };
+  const active: CliProfile = same ?? { name, backend: kind, ...(model ? { model } : {}), ...(allowManaged ? { allowManagedPolicy: true as const } : {}), ...(opencodeLocal ? { opencodeLocal } : {}), ...(cheats ? { cheats } : {}), ...(effort ? { effort } : {}) };
   return { profiles: same ? before : [...before, active], active };
 }
 
@@ -453,7 +483,9 @@ async function askOpenAI(previousConfig: Config | null, changes: Changes): Promi
     "when the map setting \"Allow cheats\" is on too.",
   );
   const cheats = yesNo("Offer cheats to the model?", start.cheats);
-  return { url, model, apiKey, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think: start.think, cheats };
+  explain(previous?.effort === undefined, "\nSome models take a reasoning effort (OpenAI's reasoning_effort). Leave it at none for servers that don't.");
+  const effort = askReasoning("Reasoning effort to ask for", start.effort);
+  return { url, model, apiKey, context: Number.isInteger(context) && context >= 8192 ? context : start.context, think: start.think, cheats, ...(effort ? { effort } : {}) };
 }
 
 function askHumor(previous: Humor | undefined): Humor {
@@ -525,13 +557,19 @@ export async function runSetup(saved: Config | null, options: SaveOptions = {}):
   // The models set up before stay profiles to switch back to, each keeping its own endpoint's key binding.
   const kept = previous ? structuredClone(previous) : null;
   if (kept) detach(kept);
+  // (In the order they're asked: the key first, then the model, its cheats and effort.)
+  const apiKey = claude ? await askApiKey(previous, changes) : (previous?.apiKey ?? "");
+  const claudeModel = claude ? askModel(previous?.model) : (previous?.model ?? DEFAULT_MODEL);
+  const claudeName = `claude-${claudeModel}`;
+  const profileCheats = { ...previous?.profileCheats };
+  if (claude) profileCheats[claudeName] = askCheats(previous?.profileCheats?.[claudeName] === undefined, previous?.profileCheats?.[claudeName]);
   const config: Config = {
     provider,
     // Settings for the option not chosen are kept, so switching back doesn't ask again.
     local: provider === "local" && !cliKind ? await askLocal(previous, changes) : previous?.local,
     openai: provider === "openai" && !cliKind ? await askOpenAI(previous, changes) : previous?.openai,
-    apiKey: claude ? await askApiKey(previous, changes) : (previous?.apiKey ?? ""),
-    model: claude ? askModel(previous?.model) : (previous?.model ?? DEFAULT_MODEL),
+    apiKey,
+    model: claudeModel,
     effort: claude ? askEffort(previous?.effort) : (previous?.effort ?? "medium"),
     humor: askHumor(previous?.humor),
     rcon: await askRcon(previous, changes),
@@ -539,6 +577,7 @@ export async function runSetup(saved: Config | null, options: SaveOptions = {}):
     credentials: previous?.credentials,
     profiles: kept?.profiles,
     cliProfiles: cli ? cli.profiles : previous?.cliProfiles,
+    ...(Object.keys(profileCheats).length ? { profileCheats } : {}),
     ...(cli ? { activeProfile: cli.active.name } : {}),
   };
   if (!config.cliProfiles?.length) delete config.cliProfiles;

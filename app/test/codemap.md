@@ -17,6 +17,10 @@ Agent tests inject responses and hooks and check requests, effects, and history.
 
 ## Files and coverage
 
+### `cheats-effort.test.ts`
+
+- Cheats per profile on Claude/local/OpenAI-compatible/CLI backends (tools and prompt text only while the map allows them, the poll's flag, runner refusal for other players), the CLI lease's tool list following the turn, and cheat tools not being an alarm; effort reaching `reasoning_effort`, `--effort`, `model_reasoning_effort` and OpenCode's `#variant` only when set; profile validation.
+
 ### `cli.test.ts`, `cli-profiles.test.ts`, `fake-cli.ts`
 
 - The MCP server (missing/wrong/revoked token, foreign Origin, tools listed = leased tools, a call reaching its handler), each CLI's flags (nothing from the user's config, token only as a variable name) and stream parsing.

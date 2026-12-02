@@ -313,9 +313,8 @@ export class Runner {
     if (this.closed) return;
     const saved = this.started ? null : this.store?.load();
     if (saved) this.after = saved.after;
-    const local = this.agent.local;
     const poll = await this.game.poll(this.after, {
-      cheats: local?.cheats,
+      cheats: this.agent.cheatsSetting,
       thinking: this.turn !== null,
       buildAfter: this.buildSeen ?? 0,
     });

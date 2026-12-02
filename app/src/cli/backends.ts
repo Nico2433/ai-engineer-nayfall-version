@@ -204,7 +204,8 @@ export function launch(spec: RunSpec): Launch {
         args: [
           "run", "--standalone", "--agent", "engineer", "--format", "json", "--archived",
           ...(spec.session ? ["--session", spec.session] : []),
-          ...(spec.model ? ["--model", spec.model] : []),
+          // (OpenCode has no effort flag: its model reference takes a variant, provider/model#variant, which only some models define.)
+          ...(spec.model ? ["--model", spec.effort ? `${spec.model}#${spec.effort}` : spec.model] : []),
         ],
         env: {
           OPENCODE_CONFIG_CONTENT: JSON.stringify(config),

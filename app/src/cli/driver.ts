@@ -66,6 +66,8 @@ export type CliOptions = {
   model?: string;
   /** The program to run: its absolute path (resolveCli), or in tests a stand-in. Default: the CLI's usual name. */
   command?: string;
+  /** The profile's reasoning effort, where the CLI has a flag for it. */
+  effort?: "low" | "medium" | "high";
   /** OpenCode through a local OpenAI-compatible server: its address and, if it wants one, its key (kept in memory only). */
   local?: { url: string; key?: string };
   /** Where conversation homes and the OpenCode login are kept (default: `cli/` in the app's data folder). */
@@ -201,7 +203,7 @@ export class CliDriver {
       const plan = launch({
         kind: this.kind,
         model: this.options.model,
-        effort: run.effort,
+        effort: this.options.effort ?? run.effort,
         system: run.system,
         prompt: run.prompt,
         session,
