@@ -938,14 +938,19 @@ tools.goal = function(rec, args)
     end
     if args.per_second and args.per_minute then util.fail("Give per_second or per_minute, not both") end
     local rate = args.per_minute and math.max(1, math.floor(tonumber(args.per_minute) or 0)) or nil
-    -- (Items a second as the outposts say it: asked per second, kept per minute, at least one.)
-    if args.per_second then rate = math.max(1, math.floor((tonumber(args.per_second) or 0) * 60 + 0.5)) end
+    -- (Items a second: kept as the minute rate it makes, fractions and all (0.02/s is 1.2/min), and reported as asked.)
+    local asked = args.per_second and tonumber(args.per_second) or nil
+    if asked then
+      if not (asked > 0) then util.fail("per_second must be above 0") end
+      rate = math.floor(asked * 60 * 1e9 + 0.5) / 1e9
+    end
     local goal, existing
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     elseif args.x ~= nil or args.y ~= nil then
       -- An agricultural tower standing at x,y farms it (goals.add_farm_at checks it's usable).
       goal, existing = goals.add_farm_at(rec, args.item, {x = number_arg(args, "x"), y = number_arg(args, "y")}, rate, "PLAYER")
     else goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
+    if asked and not existing then goal.asked_per_second = asked end
     goals.evaluate(rec, goal)
     -- The next step and why it's blocked, not the whole plan (goal status has that): a small local model's
     -- context filled up with the plan and its repeat as tasks.

@@ -878,7 +878,24 @@ function M.lanes_on(surface, cancelled)
     for _, goal in ipairs(storage.goals[o].list) do
       local F = goal.block and goal.block.fluid
       if F and F.grounds and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
-        for _, g in ipairs(F.grounds) do out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat} end
+        for _, g in ipairs(F.grounds) do out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}} end
+      end
+    end
+  end
+  return out
+end
+
+-- Every owner's fluid lines' claimed tiles on `surface` (fluid_line.claims), not cancelled, as "x,y" keys.
+function M.fluid_claims(surface, cancelled)
+  local out = {}
+  local owners = {}
+  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+  table.sort(owners)
+  for _, o in ipairs(owners) do
+    for _, goal in ipairs(storage.goals[o].list) do
+      local F = goal.block and goal.block.fluid
+      if F and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
+        for _, k in ipairs(fluid_line.claims(F)) do out[#out + 1] = k end
       end
     end
   end
@@ -2019,6 +2036,8 @@ function M.describe(goal, full)
         machine_max_per_second = math.floor(max_crafts * amount * 100 + 0.5) / 100, unit = "units/s"}
     end
   end
+  -- A goal asked for per second says the value it was asked, exactly (the minute rate is that times 60).
+  if goal.asked_per_second then d.per_second = goal.asked_per_second end
   -- An outpost: its rate is items a second (the panel shows it so), how it's fed said by outpost.lua.
   if goal.outpost then
     d.per_second = math.floor(goal.rate / 60 * 100 + 0.5) / 100

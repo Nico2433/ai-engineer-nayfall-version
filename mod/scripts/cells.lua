@@ -313,6 +313,7 @@ end
 M.keep_out = keep_out
 -- The lanes of other goals' underground pipes (fluid_line.step keeps new pairs off them).
 M.fluid_lanes = function(surface) return goals.lanes_on(surface) end
+M.fluid_claims = function(surface) return goals.fluid_claims(surface) end
 
 -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
 -- keep-out areas; nil if there's no such line.
@@ -788,7 +789,7 @@ local function build_fluid(rec, w, goal, h)
       end
     end
   end
-  local action, waiting, steps = h.place_all(rec, w, fluid_line.places(b), extra, goal.item .. " fluid line")
+  local action, waiting, steps = h.place_all(rec, w, fluid_line.places(b, e.surface, e.force), extra, goal.item .. " fluid line")
   if not steps then return action, waiting end
   -- (Right after the machine goes up, so a batch cut short still fuels it.)
   for i, st in ipairs(fuel and e.get_item_count(fuel) > 0 and steps or {}) do
@@ -847,6 +848,15 @@ local function keep_fluid(rec, w, goal, h)
       return nil, text .. "; trying again later"
     end
     goal.fluid_retry = nil
+    -- (The verdict may be a stale one: a part a player removed since is OWNER_REMOVED, one put back since is nothing. The
+    -- line is looked at in full now, and each missing part is checked on its own as the places are made.)
+    local c2, t2, st2 = fluid_line.diagnose(rec, goal, "fresh")
+    goal.fluid_diag = {code = c2, text = t2, structural = st2, tick = game.tick}
+    code, text = c2, t2
+    if c2 ~= "MISSING_PART" then
+      if c2 and st2 then say() elseif not c2 then F.told = nil end
+      return nil, c2 and t2 or nil
+    end
     say()
     local action, why = build_fluid(rec, w, goal, h)
     if action then return action end

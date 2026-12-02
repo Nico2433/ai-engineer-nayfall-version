@@ -152,7 +152,7 @@ end
 -- Which fluid box (its `index`, else its place in the list) takes each fluid of `fl` (recipe_fluids): {inputs =
 -- {fluid = box}, outputs = {fluid = box}}, or nil when the machine's boxes (`{kind = production_type, filter =
 -- fluid name or nil, index}`) can't take them all. A fluid the recipe gives an explicit fluidbox_index goes to that
--- box (which must take it); the rest in the recipe's order: a box filtered to the fluid first, else the first
+-- box of its kind (the n-th input or output box, which must take it); the rest in the recipe's order: a box filtered to the fluid first, else the first
 -- unfiltered box of the right kind not yet used. Filtered boxes are given out first, so the greedy match is exact.
 local INPUT_BOXES, OUTPUT_BOXES = {input = true, ["input-output"] = true}, {output = true}
 local function bind_boxes(boxes, fl)
@@ -166,16 +166,18 @@ local function bind_boxes(boxes, fl)
       return l
     end
     local todo = ordered()
-    -- Explicit indices first.
+    -- Explicit indices first. A recipe's fluidbox_index counts the machine's input boxes (for ingredients) or its output
+    -- boxes (for products) on their own, in order: the n-th of that kind, whatever boxes of the other kind lie between.
+    local ordinal = {}
+    for i, b in ipairs(boxes) do
+      if kinds[b.kind] then ordinal[#ordinal + 1] = i end
+    end
     for _, f in ipairs(todo) do
       if f.index then
-        for i, b in ipairs(boxes) do
-          if box_index(i) == f.index then
-            if used[i] or not kinds[b.kind] or (b.filter ~= nil and b.filter ~= f.name) then return nil end
-            used[i], got[f.name] = true, box_index(i)
-          end
-        end
-        if not got[f.name] then return nil end
+        local i = ordinal[f.index]
+        local b = i and boxes[i]
+        if not b or used[i] or (b.filter ~= nil and b.filter ~= f.name) then return nil end
+        used[i], got[f.name] = true, box_index(i)
       end
     end
     for pass = 1, 2 do
@@ -198,6 +200,21 @@ local function bind_boxes(boxes, fl)
   local outs = binds(fl.out_list, fl.outputs, OUTPUT_BOXES)
   if not outs then return nil end
   return {inputs = ins, outputs = outs}
+end
+
+-- The order a machine's fluid storages have once it is set to a recipe (a live entity keeps only the boxes the recipe uses:
+-- its input fluids' boxes in box order, then its output fluids'): `bound` is bind_boxes' answer. Returns {{name, kind
+-- ("input"/"output"), box (the prototype's box index)}, ...}; a live box index (get_fluid, get_fluid_box_pipe_connections)
+-- is the place in it.
+local function live_order(bound)
+  local out = {}
+  for _, kind in ipairs({"input", "output"}) do
+    local list = {}
+    for name, idx in pairs(bound[kind .. "s"]) do list[#list + 1] = {name = name, kind = kind, box = idx} end
+    table.sort(list, function(a, b) return a.box < b.box end)
+    for _, e in ipairs(list) do out[#out + 1] = e end
+  end
+  return out
 end
 
 -- Whether fluid boxes `boxes` have one box per fluid of `fl` (bind_boxes).
@@ -532,7 +549,7 @@ end
 -- For goals.lua, which plans from the same recipes.
 M.usable, M.makes, M.uses, M.crafting_speed, M.resource_for = usable, makes, uses, crafting_speed, resource_for
 M.machine_for, M.recipe_machine, M.miner_for, M.have_recipe_for = machine_for, recipe_machine, miner_for, have_recipe_for
-M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes = recipe_fluids, boxes_fit, proto_boxes, bind_boxes
+M.recipe_fluids, M.boxes_fit, M.proto_boxes, M.bind_boxes, M.live_order = recipe_fluids, boxes_fit, proto_boxes, bind_boxes, live_order
 -- `M.fuel_ok_for(force, surface)`: set by reach.lua when it loads (it requires plan, so plan can't require it):
 -- a check that something obtainable on the surface fuels a burner machine.
 -- With `surface`, machine_for passes over burner machines nothing obtainable there fuels, and machines whose

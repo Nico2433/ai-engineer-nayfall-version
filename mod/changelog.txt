@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.12
+Date: 02. 12. 2026
+  Changes:
+    - Fluid line planning keeps everything it learned from the map in the goal's own state (memo tables, a pump's surroundings, endpoint lists per line and window), charging work only for stage changes, so a peer joining from a save makes the same decisions tick by tick as one that watched the search.
+    - A sweep that finds a part gone or changed when it reaches its verdict is dropped (the last verdict stands, the next sweep says what is missing) instead of failing; sweeps and verdicts, like searches, draw on one budget per tick, and publishing builds the layout's boxes once.
+    - Repair looks at each missing part on its own as it is placed: not what a player removed (a stale MISSING_PART no longer rebuilds it), nothing where another entity of its name stands, an underground end only while its lane is safe, a pipe not beside another network's pipe. The line is looked at in full before a rebuild starts.
+    - A recipe's fluidbox_index counts input boxes and output boxes apart; the live box (get_fluid_box_pipe_connections, get_fluid) is the place among the boxes the recipe uses, saved as the block's `live`.
+    - Another network is never joined: pairs of endpoints pair when they share any connection category; at publication the layout is checked against fresh reservations, other goals' fluid tiles (and the tiles beside them), what stands on the map, and compatible endpoints on its pairs' lanes.
+    - The goal tool keeps fractional per_second rates (0.02/s is 1.2/min) and reports the value as asked.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.11
 Date: 02. 12. 2026
   Changes:

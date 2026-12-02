@@ -387,4 +387,30 @@ function M.turn(id, clock)
   return true
 end
 
+-- The tick's shared planning budget: fluid-line searches, their sweeps and verdicts draw on it, so a tick with several
+-- of them is as long as one (units as fluid_line's: about 50 microseconds). In storage; `clock` stands in for game.tick.
+M.TICK_UNITS = 24
+local function budget(clock)
+  local now = clock or game.tick
+  local b = storage.tick_budget
+  if not b or b.tick ~= now then b = {tick = now, used = 0}; storage.tick_budget = b end
+  return b
+end
+-- Units still free this tick.
+function M.budget_left(clock) return M.TICK_UNITS - budget(clock).used end
+-- Takes up to `n` units; returns how many it got.
+function M.take(n, clock)
+  local b = budget(clock)
+  local got = math.max(0, math.min(n, M.TICK_UNITS - b.used))
+  b.used = b.used + got
+  return got
+end
+-- Takes `n` units or none; whether it did.
+function M.afford(n, clock)
+  local b = budget(clock)
+  if M.TICK_UNITS - b.used < n then return false end
+  b.used = b.used + n
+  return true
+end
+
 return M
