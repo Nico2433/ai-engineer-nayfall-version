@@ -276,6 +276,21 @@ try {
   console.log("goals:", JSON.stringify(status));
   const goals: string[] = (status.ok && (status.result as any).goals) || [];
   assert.ok(goals.some((g) => /logistic-science-pack 0\.167\/s: complete/.test(g)), "keep-busy automated green science");
+  // A finished goal says what was measured, against its target, in items a second, in the event text, observe's list (above) and the tasks
+  // panel's data; describe and the verified text don't call each other forever.
+  const panel = JSON.parse(
+    await lua(
+      '__ai-engineer__ local B for k, v in pairs(package.loaded) do if k:find("scripts.bridge") then B = v end end local out = {} ' +
+        'for _, g in ipairs(B.tasks_view(0).goals) do out[#out + 1] = {item = g.item, status = g.status, verified = g.verified, target = g.target_per_second, measured = g.measured_per_second, reason = g.reason} end ' +
+        "rcon.print(helpers.table_to_json(out))",
+    ),
+  ) as Array<{ item: string; status: string; verified?: string; target?: number; measured?: number; reason?: string }>;
+  const green = panel.find((g) => g.item === "logistic-science-pack" && g.status === "COMPLETE");
+  console.log("panel goal:", JSON.stringify(green));
+  assert.ok(green, "the finished goal is in the panel's data");
+  assert.match(green!.verified ?? "", /^output verified: [\d.]+\/s measured over a minute; target 0\.167\/s/, "verified text in items a second");
+  assert.match(green!.reason ?? "", /is automated: output verified: [\d.]+\/s measured over a minute; target 0\.167\/s/, "the event text says it too");
+  assert.ok(typeof green!.measured === "number" && green!.target === 0.167, "measured and target for the panel, a second");
   assert.ok(await lua('rcon.print(game.forces.player.technologies["logistic-science-pack"].researched)').then((s) => s.trim() === "true"));
   // Then the lab works through the tech tree by itself with the science the base makes.
   const labTechs = Number(await lua(LAB_TECHS));

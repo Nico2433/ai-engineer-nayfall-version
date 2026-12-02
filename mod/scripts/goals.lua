@@ -1823,9 +1823,9 @@ local function per_s(per_minute) return tonumber(string.format("%.3g", per_minut
 M.per_second = per_s
 
 -- "output verified: 0.137/s measured over a minute; target 0.167/s; fed by hand (the engineer carries the inputs)": what a
--- finished goal says of its output, the way its machines get their inputs included (M.describe's `fed`).
-local function verified_text(goal, measured_per_minute)
-  local fed = M.describe(goal).fed
+-- finished goal says of its output. Pure: `fed` is M.describe's own `fed` string, computed by the caller (the formatter
+-- never calls describe, which calls it for a finished goal).
+local function verified_text(goal, measured_per_minute, fed)
   return "output verified: " .. per_s(measured_per_minute) .. "/s measured over a minute; target " ..
     (goal.asked_per_second or per_s(goal.rate)) .. "/s" .. (fed and ("; fed " .. fed) or "")
 end
@@ -1949,7 +1949,7 @@ function M.evaluate(rec, goal)
   if goal.status == "ACTIVE" and verify.status == "COMPLETE" and goal.products then
     finish(rec, goal, "COMPLETE", "the mall is running: " .. #goal.products .. " kinds of buildings fill its chests, taken from there instead of hand-crafted")
   elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
-    finish(rec, goal, "COMPLETE", goal.item .. " is automated: " .. verified_text(goal, verify.measured))
+    finish(rec, goal, "COMPLETE", goal.item .. " is automated: " .. verified_text(goal, verify.measured, M.describe(goal).fed))
   end
 end
 
@@ -2151,7 +2151,7 @@ function M.describe(goal, full)
   local last = goal.tasks[#goal.tasks]
   if last and last.kind == "VERIFY" and last.measured and not (goal.outpost or goal.farm or goal.products) then
     d.measured_per_second = per_s(last.measured)
-    if goal.status == "COMPLETE" then d.verified = verified_text(goal, last.measured) end
+    if goal.status == "COMPLETE" then d.verified = verified_text(goal, last.measured, d.fed) end
   end
   -- A farm: planted by its tower; its seeds either come back from the plant or run out.
   local F = goal.farm

@@ -651,6 +651,14 @@ try {
     assert.match(await choose(0, "claude"), /Switching to Claude API sonnet|Already using/, "a provider with one model chooses it");
     assert.match(await choose(0, "nope"), /no provider or model called "nope". Choose a provider: claude, codex/);
     assert.match(await choose(0, "codex nope"), /Its models: default, gpt-5/);
+    // A window's pick is by exact name: the default model named like its provider ("codex") is chosen, not listed; a name the
+    // app doesn't offer, or another owner's pick, is refused.
+    const picked = async (as: number, name: string) => String((await raw("test-app", "test_model", { as, name, exact: true })).answer);
+    assert.match(await picked(0, "codex"), /Switching to Codex default/, "the provider-named default is switched to");
+    const pickedRequest = (await game.poll(0)).model_request!;
+    assert.equal(pickedRequest.name, "codex");
+    assert.match(await picked(0, "nope"), /no model called "nope"/);
+    assert.match(await picked(99, "codex"), /Only the owner of a paired AI Engineer app/);
     assert.match(await choose(0, "CODEX GPT-5"), /Switching to Codex gpt-5/);
     const grp = (await game.poll(0)).model_request!;
     assert.equal(grp.name, "codex-gpt-5");

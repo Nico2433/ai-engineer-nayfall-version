@@ -14,6 +14,7 @@ import {
   modelsUrl,
   parseCodexModels,
   parseModelList,
+  realDeps,
   pick,
   providersOf,
   publicChoice,
@@ -21,6 +22,8 @@ import {
   type Detection,
 } from "../src/detect";
 import { Profiles } from "../src/profiles";
+import { MODELS_PER_PROVIDER, MODELS_TOTAL, boundCatalog } from "../src/runner";
+import { chmodSync, writeFileSync } from "node:fs";
 import { MemoryStore } from "./fakes";
 
 let home: string;
@@ -301,4 +304,81 @@ test("the catalog never waits: a slow look leaves the cache as it was, runs once
   const broken = new ModelCatalog(settings(), { ...slow, which: () => { throw new Error("boom"); } }, () => clock);
   await broken.refresh();
   expect(broken.snapshot()).toBe(NO_DETECTION);
+});
+
+test("raw ids that hold an address or a token are kept app-side: the game gets an opaque key and label, names are made from it", () => {
+  const secret = "sk-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+  const url = "https://user:pw@example.com/models/big";
+  const d = found({ cli: { codex: [secret, url, "gpt-5"] } });
+  const list = choices(settings(), noEnv, d);
+  const codex = list.filter((c) => c.provider === "codex");
+  const wire = JSON.stringify(codex.map(publicChoice));
+  expect(wire).not.toMatch(/sk-abc|example\.com|user:pw|https/);
+  expect(codex.map((c) => c.model)).toContain("gpt-5");
+  const opaque = codex.filter((c) => /^m-[0-9a-f]{8}$/.test(c.model));
+  expect(opaque).toHaveLength(2);
+  expect(opaque.every((c) => /^codex-m-[0-9a-f]{8}$/.test(c.profile.name) && /^model [0-9a-f]{6}$/.test(c.modelLabel))).toBe(true);
+  // The raw id is still what the program is given.
+  expect((opaque.map((c) => (c.profile as { model?: string }).model))).toContain(secret);
+  // Stable between looks.
+  expect(choices(settings(), noEnv, d).map((c) => c.profile.name)).toEqual(list.map((c) => c.profile.name));
+});
+
+test("only profiles config.json would accept are advertised; allowManagedPolicy is never added", () => {
+  const d = found({ cli: { codex: ["has space", "ok-model"] }, endpoints: { [`local ${LOCAL}`]: ["fine", "x".repeat(300)] } });
+  const list = choices(settings(), noEnv, d);
+  const names = list.map((c) => c.profile.name);
+  expect(names).toContain("codex-ok-model");
+  expect(names).not.toContain("codex-has-space");
+  expect(list.some((c) => (c.profile as { model?: string }).model === "x".repeat(300))).toBe(false);
+  expect(list.some((c) => "allowManagedPolicy" in c.profile)).toBe(false);
+});
+
+test("a CLI under an administrator's policy isn't offered for detected models even when a saved profile allowed it", async () => {
+  const config = settings();
+  config.cliProfiles = [{ name: "ok", backend: "claude-code", allowManagedPolicy: true }];
+  const d = deps({ programs: { claude: { "--version": "2.1.0" } } });
+  d.exists = () => true;
+  const result = await detect(config, d);
+  expect(result.cli["claude-code"]).toBeUndefined();
+  expect(result.unavailable["claude-code"]).toMatch(/machine-wide settings/);
+});
+
+test("model discovery needs a --version that succeeded, and a key is never sent across a redirect", async () => {
+  // A program that prints a version on stderr and fails: no version.
+  const script = join(home, "fake-cli");
+  writeFileSync(script, "#!/bin/sh\necho '2.1.3' >&2\nexit 1\n");
+  chmodSync(script, 0o755);
+  expect(await realDeps().run(script, ["--version"], "claude-code")).toBeNull();
+  writeFileSync(script, "#!/bin/sh\necho '2.1.3'\n");
+  expect(String(await realDeps().run(script, ["--version"], "claude-code"))).toContain("2.1.3");
+  // A server that redirects the credentialed request elsewhere: refused, the second server never sees the key.
+  const seen: string[] = [];
+  const target = Bun.serve({ port: 0, fetch: (req) => (seen.push(req.headers.get("authorization") ?? ""), Response.json({ data: [{ id: "x" }] })) });
+  const redirector = Bun.serve({ port: 0, fetch: () => Response.redirect(`http://127.0.0.1:${target.port}/v1/models`, 302) });
+  try {
+    await expect(realDeps().fetchJson(`http://127.0.0.1:${redirector.port}/v1/models`, "SENTINEL")).rejects.toBeDefined();
+    expect(seen).toEqual([]);
+    expect(await realDeps().fetchJson(`http://127.0.0.1:${target.port}/v1/models`, "SENTINEL")).toEqual({ data: [{ id: "x" }] });
+    expect(seen).toEqual(["Bearer SENTINEL"]);
+  } finally {
+    redirector.stop(true);
+    target.stop(true);
+  }
+});
+
+test("the published catalog is bounded per provider and in all, keeps the active and pending models, and says what's left out", () => {
+  const entry = (provider: string, i: number) => ({ name: `${provider}-${i}`, label: `${provider} ${i}`, provider, provider_label: provider.toUpperCase() });
+  const big = [...Array.from({ length: 120 }, (_, i) => entry("a", i)), ...Array.from({ length: 120 }, (_, i) => entry("b", i)), entry("c", 0)];
+  const bounded = boundCatalog(big, ["b-119", "a-100", undefined]);
+  expect(bounded.length).toBeLessThanOrEqual(MODELS_TOTAL + 2);
+  expect(bounded.filter((e) => e.provider === "a").length).toBeLessThanOrEqual(MODELS_PER_PROVIDER + 1);
+  expect(bounded.map((e) => e.name)).toEqual(expect.arrayContaining(["b-119", "a-100", "c-0"]));
+  expect(bounded.find((e) => e.provider === "a")!.provider_label).toMatch(/^A \(\+\d+ more\)$/);
+  expect(bounded.find((e) => e.provider === "c")!.provider_label).toBe("C");
+  // Order kept.
+  const names = bounded.map((e) => e.name);
+  expect(names.indexOf("a-0")).toBeLessThan(names.indexOf("b-119"));
+  // A small list is untouched.
+  expect(boundCatalog(big.slice(0, 5), [])).toEqual(big.slice(0, 5));
 });

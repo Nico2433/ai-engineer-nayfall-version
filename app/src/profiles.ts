@@ -70,9 +70,29 @@ export function modelAlias(model: string): string {
   return !plain || addressLike ? "model" : plain;
 }
 
-export const cliLabel = (p: CliProfile) => `${CLI_LABELS[p.backend]}${p.model ? ` (${modelAlias(p.model)})` : ""} (coding CLI)`;
+/**
+ * A model id as the game and the profile names may show it: a plain id (letters, digits, ". _ : + -", "/" between a provider
+ * and a model) as it is, else (a URL, host, a token-like run) an opaque key and label made from its hash; the raw id stays in
+ * the app and is only ever passed to the program or server it came from.
+ */
+/** Whether an id holds something shaped like a key or token (a known prefix, or a long unbroken run). */
+export const tokenLike = (id: string) =>
+  /(^|[^A-Za-z0-9])(sk|pk|rk|ghp|gho|xox[a-z]|AKIA|eyJ)[-_A-Za-z0-9]{12,}/.test(id) || /[A-Za-z0-9+_=-]{40,}/.test(id);
 
-export const labelOf = (p: Omit<StoredProfile, "name">) => `${modelAlias(p.model)} (${p.backend === "local" ? "local" : "OpenAI-compatible API"})`;
+export function safeModel(id: string): { key: string; label: string; raw: boolean } {
+  const plain =
+    /^[A-Za-z0-9][A-Za-z0-9._:+\/-]{0,63}$/.test(id) &&
+    !/:\/\/|\.\./.test(id) &&
+    !tokenLike(id) &&
+    modelAlias(id) !== "model";
+  if (plain) return { key: id, label: id.includes("/") ? modelAlias(id) : id, raw: false };
+  const hash = new Bun.CryptoHasher("sha256").update(id).digest("hex");
+  return { key: `m-${hash.slice(0, 8)}`, label: `model ${hash.slice(0, 6)}`, raw: true };
+}
+
+export const cliLabel = (p: CliProfile) => `${CLI_LABELS[p.backend]}${p.model ? ` (${safeModel(p.model).label})` : ""} (coding CLI)`;
+
+export const labelOf = (p: Omit<StoredProfile, "name">) => `${tokenLike(p.model) ? safeModel(p.model).label : modelAlias(p.model)} (${p.backend === "local" ? "local" : "OpenAI-compatible API"})`;
 
 /** Same backend, address and model: the same profile. */
 const sameModel = (a: Pick<StoredProfile, "backend" | "url" | "model">, b: Pick<StoredProfile, "backend" | "url" | "model">) =>

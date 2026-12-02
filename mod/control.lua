@@ -206,7 +206,7 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
   -- The provider list only changes which models the second one shows; the model list chooses (by name).
   if gui.provider_choice(player, event.element) then return end
   local name = gui.model_choice(player, event.element)
-  if name then bridge.model_said(player, name) end
+  if name then bridge.model_said(player, name, true) end
 end)
 
 script.on_event(defines.events.on_gui_confirmed, function(event)

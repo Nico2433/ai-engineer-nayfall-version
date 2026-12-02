@@ -8,10 +8,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CredentialError, MODELS, endpointOf, type CliProfile, type Config, type StoredProfile } from "./config";
+import { CredentialError, MODELS, checkCliProfile, checkProfile, endpointOf, type CliProfile, type Config, type StoredProfile } from "./config";
 import { CLI_COMMANDS, CLI_LABELS, childEnv, managedSettings, type CliKind } from "./cli/backends";
 import { parseVersion, versionVerdict } from "./cli/resolve";
-import { materialize, listProfiles, modelAlias, profileKey, uniqueName, slug, trimUrl, cliLabel, labelOf, type Profile, type PublicProfile } from "./profiles";
+import { materialize, listProfiles, modelAlias, profileKey, uniqueName, slug, trimUrl, cliLabel, labelOf, safeModel, tokenLike, type Profile, type PublicProfile } from "./profiles";
 
 /** What Claude Code's `--model` accepts as an alias (its --help: "an alias for the latest model, or a model's full name"). */
 export const CLAUDE_CODE_MODELS = ["sonnet", "opus", "haiku"];
@@ -75,6 +75,9 @@ export function parseCodexModels(text: string): string[] {
   }
 }
 
+/** A server model id as shown: its short name when the id is plain, else the opaque label (raw ids stay in the app). */
+const shownModel = (id: string) => (tokenLike(id) ? safeModel(id).label : modelAlias(id));
+
 /**
  * Every model the owner can choose, grouped by provider: the saved profiles first (always, found or not), then the detected
  * ones not saved yet (named as saving them would name them, so choosing one makes exactly that profile). Doesn't change
@@ -110,12 +113,13 @@ export function choices(config: Config, env: Record<string, string | undefined>,
   for (const p of saved) {
     if (p.backend === "anthropic") out.push({ profile: p, provider: "claude", providerLabel: "Claude API", model: p.model, modelLabel: p.label, saved: true });
     else if (p.backend === "claude-code" || p.backend === "codex" || p.backend === "opencode") {
-      const model = p.model ?? "default";
-      out.push({ profile: p, provider: p.backend, providerLabel: CLI_LABELS[p.backend], model, modelLabel: p.model ? modelAlias(p.model) : "default", saved: true });
+      const safe = p.model ? safeModel(p.model) : { key: "default", label: "default" };
+      out.push({ profile: p, provider: p.backend, providerLabel: CLI_LABELS[p.backend], model: safe.key, modelLabel: safe.label, saved: true });
     } else {
       const sp = p as StoredProfile & { label: string };
       const s = serverId(serverOf(sp));
-      out.push({ profile: p, provider: s.id, providerLabel: s.label, model: modelAlias(sp.model), modelLabel: modelAlias(sp.model), saved: true });
+      const shown = shownModel(sp.model);
+      out.push({ profile: p, provider: s.id, providerLabel: s.label, model: shown, modelLabel: shown, saved: true });
     }
   }
 
@@ -127,14 +131,14 @@ export function choices(config: Config, env: Record<string, string | undefined>,
     if (!ids) return [];
     const list: Array<{ model?: string; local?: string; label: string }> = [];
     if (kind !== "opencode") list.push({ label: "default" });
-    for (const id of ids) list.push({ model: id, label: modelAlias(id) });
+    for (const id of ids) list.push({ model: id, label: safeModel(id).label });
     if (kind === "opencode") {
       // The configured local servers, through OpenCode's own `local` provider.
       for (const [key, models] of Object.entries(found.endpoints)) {
         if (!key.startsWith("local ")) continue;
         const address = key.slice("local ".length);
         const base = address.endsWith("/v1") ? address : `${address}/v1`;
-        for (const id of models) list.push({ model: `local/${id}`, local: base, label: `${modelAlias(id)} (local server)` });
+        for (const id of models) list.push({ model: `local/${id}`, local: base, label: `${shownModel(id)} (local server)` });
       }
     }
     return list;
@@ -142,11 +146,16 @@ export function choices(config: Config, env: Record<string, string | undefined>,
   for (const kind of ["claude-code", "codex", "opencode"] as const) {
     for (const o of cliOffer(kind)) {
       if (hasCli(kind, o.model, o.local)) continue;
-      const base = `${kind}${o.model ? `-${slug(o.model)}` : ""}`;
-      const name = uniqueName(base, taken);
-      const profile: Profile = { name, backend: kind, ...(o.model ? { model: o.model } : {}), ...(o.local ? { opencodeLocal: { url: o.local } } : {}), label: "" };
+      const safe = o.model ? safeModel(o.local ? o.model.slice("local/".length) : o.model) : null;
+      const base = `${kind}${safe ? `-${o.local ? "local-" : ""}${slug(safe.key)}` : ""}`;
+      const candidate = { name: uniqueName(base, new Set(taken)), backend: kind, ...(o.model ? { model: o.model } : {}), ...(o.local ? { opencodeLocal: { url: o.local } } : {}) };
+      // (Only a profile config.json would accept is advertised; allowManagedPolicy is never added: a CLI with machine-wide
+      // settings isn't offered at all, detect.)
+      if ("problem" in checkCliProfile(candidate)) continue;
+      taken.add(candidate.name);
+      const profile: Profile = { ...candidate, label: "" } as Profile;
       profile.label = cliLabel(profile as CliProfile);
-      out.push({ profile, provider: kind, providerLabel: CLI_LABELS[kind], model: o.model ?? "default", modelLabel: o.label, saved: false });
+      out.push({ profile, provider: kind, providerLabel: CLI_LABELS[kind], model: safe ? safe.key : "default", modelLabel: o.label, saved: false });
     }
   }
 
@@ -159,10 +168,14 @@ export function choices(config: Config, env: Record<string, string | undefined>,
     const s = serverId(key);
     for (const id of ids) {
       if (stored.some((p) => endpointKey(p.backend, p.url) === key && p.model === id)) continue;
-      const profile: StoredProfile = { ...template, name: uniqueName(`${template.backend}-${slug(modelAlias(id))}`, taken), model: id };
+      const safe = safeModel(id);
+      const profile: StoredProfile = { ...template, name: uniqueName(`${template.backend}-${slug(tokenLike(id) ? safe.key : modelAlias(id))}`, new Set(taken)), model: id };
       delete profile.cheats;
+      if ("problem" in checkProfile(profile)) continue;
+      taken.add(profile.name);
       const full = { ...profile, label: labelOf(profile) };
-      out.push({ profile: full, provider: s.id, providerLabel: s.label, model: modelAlias(id), modelLabel: modelAlias(id), saved: false });
+      const shown = shownModel(id);
+      out.push({ profile: full, provider: s.id, providerLabel: s.label, model: shown, modelLabel: shown, saved: false });
     }
   }
 
@@ -233,7 +246,8 @@ async function spawnText(argv: string[], env: Record<string, string>, cwd: strin
   try {
     const proc = Bun.spawn(argv, { env, cwd, stdout: "pipe", stderr: "pipe", timeout });
     const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    return code === 0 ? out : /\d+\.\d+\.\d+/.test(err) && argv.includes("--version") ? err : null;
+    // (Only a program that succeeded: its words, as cli/resolve.ts reads --version; a failed one's stderr is no version.)
+    return code === 0 ? `${out} ${err}` : null;
   } catch {
     return null;
   }
@@ -254,7 +268,8 @@ export const realDeps = (options: { openCodeEnv?: () => { vars: Record<string, s
     }
   },
   fetchJson: async (url, key) => {
-    const response = await fetch(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(8000) });
+    // (No redirects: a key goes only to the address it is bound to, never to wherever an answer points.)
+    const response = await fetch(url, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(8000), redirect: "error" });
     if (!response.ok) throw new Error(`${response.status}`);
     return response.json();
   },
@@ -306,8 +321,10 @@ export async function detect(config: Config, deps: DetectDeps): Promise<Detectio
         return;
       }
       const managed = managedSettings(kind, deps.exists);
-      if (managed.length && !config.cliProfiles?.some((p) => p.backend === kind && p.allowManagedPolicy)) {
-        found.unavailable[kind] = `${CLI_LABELS[kind]} has machine-wide settings (${managed.join(", ")}); allow them on a profile first (README "Option D").`;
+      // (A detected model is never offered under an administrator's policy, even when a saved profile allowed it: the allowance
+      // is that profile's, not extended to the ones made here.)
+      if (managed.length) {
+        found.unavailable[kind] = `${CLI_LABELS[kind]} has machine-wide settings (${managed.join(", ")}); only a profile with "allowManagedPolicy" in config.json uses it (README "Option D").`;
         return;
       }
       if (kind === "claude-code") found.cli[kind] = CLAUDE_CODE_MODELS;

@@ -312,6 +312,17 @@ local function plain(text, max)
   return #text > max and text:sub(1, max) or text
 end
 
+-- Records the owner's request for `chosen` (an offered name): one per pairing, the newer replaces the older.
+local function request_model(index, m, view, chosen)
+  local label
+  for i, n in ipairs(view.names) do if n == chosen then label = view.labels[i] end end
+  if chosen == m.active and not view.pending then return "Already using " .. label .. "." end
+  storage.model_seq = (storage.model_seq or 0) + 1
+  m.request = {id = storage.model_seq, name = chosen}
+  gui.show_models(index)
+  return "Switching to " .. label .. " once the engineer's current turn ends."
+end
+
 -- `/ai model [provider [model] | name]` and the chat window's lists: the one place an owner chooses the app's model.
 -- `index` is the player asking (only the owner of a paired app may); without `text` it lists the models grouped by
 -- provider; a model's own name still works; `<provider>` alone lists that provider's models (or chooses its only one).
@@ -380,20 +391,31 @@ function M.choose_model(index, text)
       end
     end
   end
-  local label
-  for i, n in ipairs(view.names) do if n == chosen then label = view.labels[i] end end
-  if chosen == m.active and not view.pending then return "Already using " .. label .. "." end
-  storage.model_seq = (storage.model_seq or 0) + 1
-  m.request = {id = storage.model_seq, name = chosen}
-  gui.show_models(index)
-  return "Switching to " .. label .. " once the engineer's current turn ends."
+  return request_model(index, m, view, chosen)
+end
+
+-- A model picked in the owner's window, by the exact name its row stood for (no words parsed: a model named like its provider,
+-- `codex`, is chosen, not listed). Only the owner of a paired app may; a name the app doesn't offer is refused.
+function M.pick_model(index, name)
+  if not M.owns_app(index) then
+    return "Only the owner of a paired AI Engineer app can choose its model."
+  end
+  local m = (storage.models or {})[app_of(index)]
+  local view = m and m.catalog and models_view(index)
+  if not view then
+    return "The AI Engineer app hasn't sent its list of models yet (it needs version 0.2.6 or later)."
+  end
+  for _, n in ipairs(view.names) do
+    if n == name then return request_model(index, m, view, name) end
+  end
+  return "There's no model called \"" .. plain(name, MAX_MODEL_NAME) .. "\" in the app's list anymore."
 end
 
 -- `/ai model [name]` typed, or a model picked in the window's list (by its name): the answer goes to this
 -- player's own window (not stored, nobody else sees it), else their game chat. The window shows the active
 -- model again (a refused or unknown choice doesn't stay selected).
-function M.model_said(player, name)
-  local answer = M.choose_model(player.index, name)
+function M.model_said(player, name, exact)
+  local answer = exact and M.pick_model(player.index, name) or M.choose_model(player.index, name)
   if not gui.show_here(player, "AI Engineer", answer) then player.print(answer) end
   gui.show_models(player.index)
 end
@@ -717,6 +739,8 @@ end
 -- Test-only stand-in for player `as` typing `/ai model [name]` (M.choose_model): its answer.
 ops.test_model = function(req)
   test_world("test_model")
+  -- (`exact`: the owner's window picked it, by the name its row stood for: M.pick_model.)
+  if req.exact then return {answer = M.pick_model(tonumber(req.as) or -1, req.name)} end
   return {answer = M.choose_model(tonumber(req.as) or -1, req.name)}
 end
 

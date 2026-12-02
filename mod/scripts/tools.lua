@@ -907,10 +907,25 @@ tools.plan = function(rec, args)
   -- plants near home): plan.lua takes that route before a recipe that makes it from something else.
   function here.local_route(item)
     if not prototypes.item[item] then return false end
+    local names = {}
+    for _, s in ipairs(sources.of(item)) do names[#names + 1] = s.name end
+    -- (Only good sources: a by-product by chance isn't a route, sources.by_yield.)
+    local good = {}
+    for _, name in ipairs(sources.by_yield(item, names) or names) do good[name] = true end
     for _, s in ipairs(sources.of(item)) do
-      if reach.present(rctx, s.name) then return true end
+      if good[s.name] and reach.present(rctx, s.name) then
+        if s.hand then return true end -- (hand-minable: a patch, trees, grown plants)
+        local proto = prototypes.entity[s.name]
+        if s.resource and proto then
+          -- (Not minable by hand: a drill the force can make that works here and mines it.)
+          for _, d in ipairs(reach.drills(proto.resource_category)) do
+            if reach.surface_ok(prototypes.entity[d.entity], surface) and reach.makeable(rctx, d.item) then return true end
+          end
+        end
+      end
     end
-    return false
+    -- (Or a plant route: reach's farming path for what living things give.)
+    return reach.plant_hint(rctx, item) ~= nil
   end
   function here.present(name) return reach.present(rctx, name) end
   function here.raw(item)
