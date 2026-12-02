@@ -1,4 +1,30 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.10
+Date: 02. 12. 2026
+  Changes:
+    - Outposts: when a player (or a robot on a player's order) mines one of an outpost's parts, the goal is PAUSED_BY_OWNER naming the part, its pending work stops and nothing is rebuilt until the goal is resumed; destroyed parts are still repaired.
+    - An outpost fills only the fuel chests it built (a replaced chest gets nothing, checked again when the insert starts) and refuses a site where a drill built beside it would drop into its chests; the site is checked again before building.
+    - The order in which goals plan outposts survives a save and load. Layouts keep out of every owner's planned areas on the surface, and ore-line planning keeps out of outposts'.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.9
+Date: 02. 12. 2026
+  Changes:
+    - Mining outposts keep clear of every owner's goals on the surface (and of their poles), checked again as the layout is published; a part is the engineer's own only by its unit number, so another player's entity of the same name put in its place is never taken for it (the goal says PART_REPLACED), and parts that go missing are put back before and after completion.
+    - An outpost's chest running out of room is reported once (OUTPUT_FULL, with the chest's coordinates) and the engineer skips fuel trips meanwhile; a completed goal says what it is doing now (operating) apart from having completed.
+    - Outposts refuse a layout that a neighbouring belt, inserter or drill would feed or drain, work at any map coordinate, try other network poles for the power line and fall back to burner drills when none can be laid, and refuse resources with a fluid or several products.
+    - Outpost planning does at most one slice a tick across all goals and owners, in smaller slices.
+    - Goals' reservations are per surface.
+    - Test timing checks use the median and skip the 95th-percentile checks while another Factorio runs.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.8
+Date: 02. 12. 2026
+  Features:
+    - New tool mine_patch(resource, per_second | per_minute | drills | whole, x, y): the engineer mines the connected ore patch at a spot (default the nearest one to home) into a new chest, sized from the drills' prototypes for the rate asked (items a second), a number of drills, or as many as one belt and its outlet take, and leaves the rest of the patch free (no drill's mining area reaches another resource or another patch). One row of drills on one side of a belt, or two shifted rows sharing the belt when one row can't fit, the belt ending in an inserter (two when one can't carry it) into one chest. It is a goal in the owner's ledger (the tasks panel shows its rate in items a second); the completion names what was built and the ore a second measured into the chest over a game minute.
+    - Power and fuel are acceptance checks: electric drills when a powered network can be reached (poles chosen by the drills they cover and by wire reach, joined to the network with the existing pole lines; fewer poles than drills where they share), else burner drills each fed fuel off a lane by an inserter, the lane's chest kept filled by the engineer; the ore belt carries only ore, so the chest holds only ore.
+    - Blockers come before anything is built: NO_PATCH, NO_POWER_OR_FUEL, NO_ROOM (how many drills fit) and RATE_LIMIT (the most one outpost takes), never silently under the rate or on another patch.
+  Changes:
+    - mine_patch is offered only where the planet has ore patches drills can mine (the world op's static.patches): not on Obsidiax-like starts.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.7
 Date: 01. 12. 2026
   Features:

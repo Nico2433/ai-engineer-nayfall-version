@@ -87,10 +87,14 @@ const PLANET_PACKS: Record<string, string> = { nauvis: embedded(nauvisFile) };
  * generation) and the game's tips for the planet (already fitted, tips.ts fitTips). The same while the planet and
  * mods are: the changing facts (world.lua's status) go in the turn input as a [World] line instead.
  */
-export type WorldFacts = { planet?: string; brief?: string; tips?: readonly Tip[] };
+export type WorldFacts = { planet?: string; brief?: string; tips?: readonly Tip[]; patches?: boolean };
+
+/** Tools offered only where the world has what they need: mine_patch where the planet has ore patches drills can mine
+ * (`patches` false hides it; unknown offers it). */
+export const hiddenTools = (facts: WorldFacts | undefined): ReadonlySet<string> => new Set(facts?.patches === false ? ["mine_patch"] : []);
 
 /** What decides the world notes besides the tips: they're fetched again only when this changes. */
-export const worldKey = (facts: WorldFacts | undefined) => (facts ? `${facts.planet ?? ""}\n${facts.brief ?? ""}` : "");
+export const worldKey = (facts: WorldFacts | undefined) => (facts ? `${facts.planet ?? ""}\n${facts.brief ?? ""}\n${facts.patches ?? ""}` : "");
 
 /**
  * What the system prompt says about the engineer's world: the planet's pack when there is one, the brief
@@ -791,6 +795,11 @@ export class Agent {
   /** The world facts they were made from. */
   private facts: WorldFacts | undefined;
 
+  /** The catalog as offered to the model here: without the tools this world has no use for (hiddenTools). */
+  private get offered(): Catalog {
+    return this.catalog.hiding(hiddenTools(this.facts));
+  }
+
   /** The world notes as sent in the system prompt (for warming up a local model). */
   get worldText(): string {
     return this.world;
@@ -934,7 +943,7 @@ export class Agent {
   /** Loads a model on this computer's server and caches its prompt and tools (warmUp); null for Claude and OpenAI-compatible APIs. */
   warmUp(): Promise<void> | null {
     const local = this.config.provider === "local" ? this.config.local : undefined;
-    return local ? warmUp(this.api, local, this.config.humor, this.catalog, this.world, this.cheats) : null;
+    return local ? warmUp(this.api, local, this.config.humor, this.offered, this.world, this.cheats) : null;
   }
 
   /** The summary of what came before the last handoff, fitted to the backend in use ("" when there's none). */
@@ -1145,7 +1154,8 @@ export class Agent {
         if ((block.name === "remind_me" || block.name === "craft") && !result.is_error) waking = true;
         // A goal that was started or resumed runs on its own and reports with goal_done or goal_blocked: a
         // local model nudged after one said "the automation is already active" three times in one turn.
-        if (block.name === "goal" && !result.is_error && startsGoal(block.input) && /"status":"ACTIVE"/.test(String(result.content))) waking = true;
+        // (mine_patch is a goal too: it runs on its own and reports with goal_done or goal_blocked.)
+        if (((block.name === "goal" && startsGoal(block.input)) || block.name === "mine_patch") && !result.is_error && /"status":"ACTIVE"/.test(String(result.content))) waking = true;
         results.push(result);
       }
       const news = hooks.takeMessages();
@@ -1257,7 +1267,7 @@ export class Agent {
         session,
         signal,
         // The cheat tools are on the MCP server only in turns where they're allowed (the list the CLI sees follows the turn).
-        tools: cheatsNow ? [...this.catalog.tools, ...this.catalog.cheats] : this.catalog.tools,
+        tools: cheatsNow ? [...this.offered.tools, ...this.catalog.cheats] : this.offered.tools,
         call,
         say: (text, progress) => hooks.say(text, progress),
         started: (seconds) => hooks.timing?.(seconds, 0),
@@ -1349,7 +1359,7 @@ export class Agent {
       // The tools and system prompt never change, so they're cached for an hour: jobs and pauses often
       // run past the 5-minute cache, and rewriting this prefix every time costs more than the 2x write.
       system: [{ type: "text" as const, text: SYSTEM_PROMPT + this.world + personality(this.config.humor) + localOptions(this.cheats), cache_control: { type: "ephemeral" as const, ttl: "1h" as const } }],
-      tools: this.catalog.claudeTools(this.cheats),
+      tools: this.offered.claudeTools(this.cheats),
       messages: this.withHandoff(this.messages),
       // Short notes between tool calls arrive as "updates"; the reasoning itself stays hidden.
       // drop_block: thinking the API can't replay (e.g. saved before an app update) is skipped instead of a 400.
@@ -1377,7 +1387,7 @@ export class Agent {
    * Ollama keeps only the current turn's thinking in the prompt, so it doesn't fill the context.
    */
   private localRequest(local: LocalModel) {
-    const request = localPrefix(local, this.config.humor, this.catalog, this.world, this.cheats);
+    const request = localPrefix(local, this.config.humor, this.offered, this.world, this.cheats);
     const budget = Math.max(this.localBudget(local) - tokens(this.handoffSummary), MIN_ROOM / 2);
     return { ...request, messages: this.withHandoff(localHistory(this.messages, budget)) };
   }
@@ -1394,7 +1404,7 @@ export class Agent {
   /** The estimated room for the conversation, which can be tiny or negative with a small context and thinking on. */
   localRoom(local = this.local, world = this.world): number {
     if (!local) return Infinity;
-    const request = localPrefix(local, this.config.humor, this.catalog, world, this.cheats);
+    const request = localPrefix(local, this.config.humor, this.offered, world, this.cheats);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }
 
@@ -1407,7 +1417,7 @@ export class Agent {
   private save() {
     const saved: SavedConversation = {
       format: this.format,
-      fingerprint: promptFingerprint(this.config.humor, this.catalog, this.world),
+      fingerprint: promptFingerprint(this.config.humor, this.offered, this.world),
       messages: this.messages,
       ...(this.handoff.length ? { handoff: this.handoff } : {}),
       spoken: this.spoken,

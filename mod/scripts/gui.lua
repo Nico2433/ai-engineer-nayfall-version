@@ -692,7 +692,7 @@ function M.showing_tasks(player)
   return panel(player) ~= nil and side_open(player)
 end
 
-local STATUS_COLORS = {ACTIVE = "0.5,0.9,0.5", PAUSED = "0.6,0.6,0.6", BLOCKED = "1,0.45,0.4", COMPLETE = "0.55,0.75,1",
+local STATUS_COLORS = {ACTIVE = "0.5,0.9,0.5", PAUSED = "0.6,0.6,0.6", PAUSED_BY_OWNER = "0.9,0.8,0.4", BLOCKED = "1,0.45,0.4", COMPLETE = "0.55,0.75,1",
   running = "0.5,0.9,0.5", queued = "0.75,0.75,0.75", done = "0.55,0.75,1", failed = "1,0.45,0.4", cancelled = "0.6,0.6,0.6"}
 
 -- A section title with a line under it.
@@ -802,10 +802,10 @@ function M.show_tasks(player, v, readonly)
   if v.goals and #v.goals > 0 then
     section(pane, "Goals")
     for _, g in ipairs(v.goals) do
-      local detail = status_tag(g.status) .. " · " .. g.per_minute .. "/min" .. (g.fed and g.fed:find("^by hand") and " · fed by hand" or "") ..
+      local detail = status_tag(g.status) .. " · " .. (g.per_second and (g.per_second .. "/s") or (g.per_minute .. "/min")) .. (g.fed and g.fed:find("^by hand") and " · fed by hand" or "") ..
         (g.next and (" · next: " .. step_text(g.next)) or "") .. (g.status == "BLOCKED" and g.reason and (" · " .. g.reason) or "")
       local row = card(pane, item_caption(g.item), detail, g.reason)
-      if g.status == "PAUSED" then button(row, "utility/play", "Resume this goal", {aie_goal = g.id, act = "resume"})
+      if g.status == "PAUSED" or g.status == "PAUSED_BY_OWNER" then button(row, "utility/play", "Resume this goal", {aie_goal = g.id, act = "resume"})
       elseif g.status == "ACTIVE" or g.status == "COMPLETE" then button(row, "utility/pause", "Pause this goal", {aie_goal = g.id, act = "pause"}) end
       button(row, "utility/close", "Cancel this goal", {aie_goal = g.id, act = "cancel"})
     end

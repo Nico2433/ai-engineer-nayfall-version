@@ -65,6 +65,8 @@ export class FakeGame {
   /** The engineer's surface, and what the world and tips ops tell the AI about it. */
   surface: string | undefined;
   brief: string | undefined;
+  /** world.static.patches: whether the planet has ore patches (undefined: not reported). */
+  patches: boolean | undefined;
   worldStatus: string | undefined;
   /** Poll's world_rev (undefined: no engineer yet). */
   worldRev: number | undefined;
@@ -80,7 +82,7 @@ export class FakeGame {
       this.worldFails--;
       throw new Error("The game didn't answer");
     }
-    return { world: { planet: this.surface, surface: this.surface }, brief: this.brief, status: this.worldStatus, world_rev: this.worldRev };
+    return { world: { planet: this.surface, surface: this.surface, ...(this.patches === undefined ? {} : { static: { patches: this.patches } }) }, brief: this.brief, status: this.worldStatus, world_rev: this.worldRev };
   }
   async tips() {
     this.tipCalls++;

@@ -359,7 +359,7 @@ local function survey(rec)
       local from, drop = inserter.pickup_target, inserter.drop_target
       if (from and from.type == "transport-belt") or (drop and drop.type == "transport-belt") then
         belt_fed[inserter.unit_number] = true
-        if from and from.type == "transport-belt" and drop and drop.type == "furnace" and drop.unit_number then belt_fed[drop.unit_number] = true end
+        if from and from.type == "transport-belt" and drop and (drop.type == "furnace" or drop.type == "mining-drill") and drop.unit_number then belt_fed[drop.unit_number] = true end
       end
     end
   end
@@ -681,7 +681,7 @@ end
 -- find its spot taken) is passed over.
 local function find_spot(rec, w, goal)
   local s, e = state(rec), rec.entity
-  local avoid = goals.areas(rec.owner)
+  local avoid = goals.areas_on(rec.entity.surface.name)
   local first = w.first[key(goal)] or w.first["loop:" .. goal.ore]
   local anchor = first and first.position
   if not anchor then
@@ -3191,7 +3191,7 @@ do
     local keep = {}
     if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
     -- (Goals' areas taken while this is planned are checked for when it's done, M.lines_clash.)
-    for _, box in ipairs(goals.areas(rec.owner)) do keep[#keep + 1] = box end
+    for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do keep[#keep + 1] = box end
     for _, pl in ipairs(s.science_spot and s.science_spot.places or {}) do keep[#keep + 1] = tile_box(pl[2].position, 2.5) end
     local nest = rec.pollution and rec.pollution.nearest
     work.lines, work.center, work.keep, work.nest = lines, center, keep, nest and {x = nest.x, y = nest.y}
@@ -3237,7 +3237,7 @@ do
     local e, plan = rec.entity, work.plan
     local prof = helpers.create_profiler()
     local why
-    local areas = goals.areas(rec.owner)
+    local areas = goals.areas_on(rec.entity.surface.name)
     for _, a in ipairs(plan.box and areas or {}) do
       if overlaps(a, plan.box) then why = "a goal's machines went where the smelting area goes while it was planned"; break end
     end
@@ -4440,7 +4440,7 @@ local function radar(rec, w)
     local middle = {x = sx / n, y = sy / n}
     local keep = planned_areas(s)
     if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
-    for _, box in ipairs(goals.areas(rec.owner)) do keep[#keep + 1] = box end
+    for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do keep[#keep + 1] = box end
     local reach = prototypes.entity[POLE].get_supply_area_distance()
     for _, pole in ipairs(cells.network_poles(e, middle)) do
       local c = pole.position
@@ -4828,7 +4828,7 @@ local function decide(rec, w, keep_busy)
   if vanilla then
     local avoid = planned_areas(s)
     if s.plant and s.plant.room then avoid[#avoid + 1] = power.growth_area(s.plant) end
-    for _, box in ipairs(goals.areas(rec.owner, true)) do avoid[#avoid + 1] = box end
+    for _, box in ipairs(goals.areas_on(rec.entity.surface.name, true)) do avoid[#avoid + 1] = box end
     action = stash.decide(rec, w, H, avoid)
     if action then return action end
   end
