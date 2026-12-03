@@ -19,7 +19,10 @@ Commits 1-4 shipped (eval parity, `short_description`, `unavailable_tools`, per-
 |---|---|---|---|
 | base | 26/30 | 1190K | 49 |
 | filtering + full descriptions | 29/30 | -37% | 17 |
-| filtering + compact (first cut, 87c45b4) | 23/30 | +15% | - |
-| filtering + compact (fixed texts) | 25/27 | -12% | - |
+| filtering + compact (first cut, 87c45b4) | 23/30 | +15% | see below |
+| filtering + compact (fixed texts) | 25/27 | -12% | see below |
 
 Compact texts lost distinctions the small model relied on (insert walks and obtains items, counted take waits, goal = sustained, no substitutes) and cost more tokens in retries than they saved in bytes (~32% smaller definitions). **Decision:** ship filtering with the full descriptions. Compact mode stays as an opt-in (`AIE_COMPACT_TOOLS=1`, off by default), with its local rule ("use the requested item, not a substitute") only there, since the winning arm had neither. Release gate met by the full-description arm (≥20% fewer tokens, no scenario with fewer successes, fewer impossible actions); the ≥30% smaller tool definitions criterion is waived: the saving came from the filter and the fewer retries, not from shorter text.
+
+
+Impossible actions over each arm's runs (2026-12-03): base 49, compact (first) per-arm counts not re-tallied, compact (fixed) 23 over 27 runs, full descriptions 17. Per scenario (full descriptions vs base, median prompt tokens): fulgora-bricks 5/5 87K vs 156K; lignumis-bricks 5/5 238K vs 145K; lignumis-iron 5/5 18K vs 19K; nauvis-bricks 5/5 11K vs 22K; nauvis-iron 5/5 191K vs 200K; obsidiax-start 4/5 209K vs 1/5 648K. Five runs per arm: model variance is large per scenario.
