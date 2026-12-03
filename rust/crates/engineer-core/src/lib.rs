@@ -3,6 +3,7 @@ pub mod agent;
 pub mod anthropic;
 pub mod api;
 pub mod catalog;
+pub mod cli;
 pub mod config;
 pub mod credentials;
 pub mod detect;

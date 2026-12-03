@@ -316,6 +316,14 @@ const RIDE_ALONG: [&str; 6] = [
 
 /// What to tell the owner when a request fails. `server`: the address of a model that isn't Claude.
 pub fn friendly(error: &AgentError, server: Option<&str>) -> String {
+    // A coding CLI's failure text (its stderr, its error messages) stays in the app's log: the game's chat, which other
+    // players read, gets a fixed message.
+    if let AgentError::Cli(e) = error {
+        return e
+            .chat
+            .clone()
+            .unwrap_or_else(|| crate::cli::driver::CHAT_FAILURE.into());
+    }
     let AgentError::Api(e) = error else {
         return format!("Something went wrong: {error}");
     };

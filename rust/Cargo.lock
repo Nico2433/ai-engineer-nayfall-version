@@ -1170,6 +1170,7 @@ dependencies = [
  "auto-launch",
  "futures-util",
  "indexmap",
+ "libc",
  "regex",
  "reqwest",
  "rustls",

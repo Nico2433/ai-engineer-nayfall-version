@@ -1,0 +1,144 @@
+//! The two tests of app/test/cli.test.ts that end processes wholesale: `killAll` (as the exit hooks do) and the watchdog
+//! when the app itself is killed outright. Linux/macOS only (Windows has the Job Object path, compiled but not run here).
+#![cfg(unix)]
+mod common;
+use async_trait::async_trait;
+use common::TempDir;
+use common::fakes::*;
+use engineer_core::api::Signal;
+use engineer_core::cli::driver::*;
+use engineer_core::cli::mcp::{McpResult, Tools};
+use engineer_core::cli::proc::*;
+use engineer_core::config::CliKind;
+use serde_json::Value;
+use std::path::Path;
+use std::time::Duration;
+
+const FAKE: &str = env!("CARGO_BIN_EXE_aie-fake-cli");
+
+struct Quiet;
+#[async_trait(?Send)]
+impl Tools for Quiet {
+    fn tools(&self) -> Vec<Value> {
+        vec![]
+    }
+    async fn call(&self, _: &str, _: &Value) -> Result<McpResult, String> {
+        Ok(McpResult::ok(""))
+    }
+}
+#[async_trait(?Send)]
+impl CliGame for Quiet {
+    async fn say(&self, _: &str, _: bool) {}
+}
+
+fn hanging(root: &Path, pids: &Path) -> CliDriver {
+    CliDriver::new(
+        CliKind::ClaudeCode,
+        CliOptions {
+            command: Some(FAKE.into()),
+            root: Some(root.into()),
+            extra_env: [
+                ("FAKE_MODE".to_string(), "hang".to_string()),
+                ("FAKE_PIDS".to_string(), pids.to_string_lossy().into_owned()),
+            ]
+            .into(),
+            ..Default::default()
+        },
+    )
+}
+
+fn run_of<'a>(game: &'a Quiet, signal: &'a Signal, conversation: &str) -> CliRun<'a> {
+    CliRun {
+        system: "s".into(),
+        prompt: "p".into(),
+        fresh_prompt: None,
+        conversation: conversation.into(),
+        session: None,
+        effort: None,
+        signal,
+        game,
+    }
+}
+
+fn pids(file: &Path) -> Option<(u32, u32, String)> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let mut parts = text.trim().split(' ');
+    Some((
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.to_string(),
+    ))
+}
+
+async fn until(check: impl Fn() -> bool, ms: u64) -> bool {
+    let end = std::time::Instant::now() + Duration::from_millis(ms);
+    while !check() && std::time::Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    check()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_app_exiting_kills_the_clis_whole_group_kill_all_as_the_exit_hooks_do() {
+    local(async {
+        let (dir, root) = (TempDir::new("exit"), TempDir::new("exit-root"));
+        let file = dir.join("pids");
+        std::fs::write(&file, "").unwrap();
+        let run = tokio::task::spawn_local({
+            let (root, file) = (root.path().to_path_buf(), file.clone());
+            async move {
+                let d = hanging(&root, &file);
+                d.run(run_of(&Quiet, &Signal::new(), "exit-1")).await
+            }
+        });
+        assert!(until(|| pids(&file).is_some(), 8000).await);
+        let (cli, helper, _) = pids(&file).unwrap();
+        assert!(alive(cli) && alive(helper));
+        kill_all();
+        assert!(until(|| !alive(cli) && !alive(helper), 8000).await);
+        assert!(run.await.unwrap().is_err());
+    })
+    .await;
+}
+
+/// The "app" of the watchdog test: started by it as a separate process (this same test binary), it starts a CLI and then
+/// waits to be killed. When the test runs by itself it does nothing.
+#[tokio::test(flavor = "current_thread")]
+async fn watchdog_app() {
+    let (Ok(root), Ok(pids)) = (
+        std::env::var("AIE_WATCHDOG_ROOT"),
+        std::env::var("AIE_WATCHDOG_PIDS"),
+    ) else {
+        return;
+    };
+    local(async {
+        let d = hanging(Path::new(&root), Path::new(&pids));
+        let _ = d.run(run_of(&Quiet, &Signal::new(), "app-kill")).await;
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_app_being_killed_outright_no_handler_can_run_still_ends_the_cli_the_watchdog() {
+    let (dir, root) = (TempDir::new("dog"), TempDir::new("dog-root"));
+    let file = dir.join("pids");
+    std::fs::write(&file, "").unwrap();
+    // An "app" of its own that starts a CLI and is then SIGKILLed.
+    let mut app = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "watchdog_app", "--nocapture", "--test-threads=1"])
+        .env("AIE_WATCHDOG_ROOT", root.path())
+        .env("AIE_WATCHDOG_PIDS", &file)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(until(|| pids(&file).is_some(), 15000).await);
+    let (cli, helper, run_dir) = pids(&file).unwrap();
+    assert!(Path::new(&run_dir).exists());
+    app.kill().unwrap();
+    let _ = app.wait();
+    assert!(until(|| !alive(cli) && !alive(helper), 15000).await);
+    // The watchdog also removes the run's directory.
+    assert!(until(|| !Path::new(&run_dir).exists(), 15000).await);
+}

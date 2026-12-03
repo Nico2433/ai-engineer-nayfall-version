@@ -446,8 +446,30 @@ pub fn profile_key(
     options: &ConfigOptions,
 ) -> Result<Option<String>, ConfigError> {
     match p {
-        // A coding CLI is on its own login (or none); only OpenCode through a local server may need that server's key.
-        Profile::Cli { .. } => Ok(None),
+        // A coding CLI is on its own login (or none); only OpenCode through a local server may need that server's key,
+        // read from the credential store when it's the same address the local model's key is bound to.
+        Profile::Cli { profile, .. } => {
+            let Some(local) = profile
+                .opencode_local
+                .as_ref()
+                .filter(|_| profile.backend == CliKind::OpenCode)
+            else {
+                return Ok(None);
+            };
+            let same = |a: &str| trim_url(a).trim_end_matches("/v1").to_string();
+            match endpoint_of(config, Slot::Local) {
+                Some(e) if same(&e) == same(&local.url) => {}
+                _ => return Ok(None),
+            }
+            if let Some(k) = secret_of(config, Slot::Local) {
+                return Ok(Some(k));
+            }
+            let found = resolve_credential(config, Slot::Local, options);
+            match found.missing {
+                Some(m) => Err(ConfigError::credential(Slot::Local, &m)),
+                None => Ok(found.value),
+            }
+        }
         Profile::Claude { .. } => {
             let key = match secret_of(config, Slot::Anthropic) {
                 Some(k) => Some(k),
@@ -472,6 +494,22 @@ pub fn profile_key(
     }
 }
 
+/// For a coding CLI there's no Messages API: the agent never calls it.
+struct NoApi;
+
+#[async_trait(?Send)]
+impl MessagesApi for NoApi {
+    async fn create(
+        &self,
+        _request: &serde_json::Value,
+        _signal: &crate::api::Signal,
+    ) -> Result<serde_json::Value, crate::api::ApiError> {
+        Err(crate::api::ApiError::Other(
+            "A coding CLI has no Messages API.".into(),
+        ))
+    }
+}
+
 /// The client and settings for a profile: Claude through Anthropic's API (the key only ever sent to api.anthropic.com),
 /// a local server through its Messages API (a dummy key when it needs none), an OpenAI-compatible server through the
 /// Chat Completions translation.
@@ -487,10 +525,47 @@ pub fn create_backend(p: &Profile, key: Option<&str>, base: &Config) -> Result<R
         key: key.map(String::from),
     };
     match p {
-        Profile::Cli { profile, .. } => Err(format!(
-            "{} as a coding CLI isn't supported by the Rust app yet (milestone 5); use the Bun app for it.",
-            profile.backend.label()
-        )),
+        Profile::Cli { profile, .. } => {
+            // Fail closed: the program (by its absolute path), a version the lock-down was tested with, no administrator
+            // policy unless the owner allowed it, and for OpenCode a model (provider/model).
+            let found = crate::cli::resolve::resolve_cli(
+                profile.backend,
+                &crate::cli::resolve::ResolveOptions {
+                    allow_managed_policy: profile.allow_managed_policy.unwrap_or(false),
+                    ..Default::default()
+                },
+            )?;
+            if profile.backend == CliKind::OpenCode && profile.model.is_none() {
+                return Err("OpenCode needs a model, as provider/model (opencode models lists them): add \"model\" to its profile in config.json.".into());
+            }
+            let driver = crate::cli::driver::CliDriver::new(
+                profile.backend,
+                crate::cli::driver::CliOptions {
+                    model: profile.model.clone(),
+                    command: Some(found.path.clone()),
+                    effort: profile.effort.clone(),
+                    local: profile.opencode_local.as_ref().map(|l| {
+                        crate::cli::backends::LocalServer {
+                            url: l.url.clone(),
+                            key: key.map(String::from),
+                        }
+                    }),
+                    ..Default::default()
+                },
+            );
+            let settings = AgentConfig {
+                provider: Some("cli".into()),
+                model: base.model.clone(),
+                effort: base.effort.clone(),
+                humor: base.humor,
+                cheats: profile.cheats.filter(|c| *c),
+                ..Default::default()
+            };
+            let mut ready = shared(settings, Rc::new(NoApi));
+            ready.cli = Some(Rc::new(driver));
+            ready.notice = (!found.warnings.is_empty()).then(|| found.warnings.join(" "));
+            Ok(ready)
+        }
         Profile::Claude { model, cheats, .. } => {
             let key = key.ok_or("The Anthropic API key isn't available")?;
             // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.

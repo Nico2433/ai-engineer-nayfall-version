@@ -1,0 +1,376 @@
+//! Child processes of the coding-CLI backends: each runs in its own process group (so its helpers die with it), and every
+//! one is killed when the app exits, crashes or is interrupted, and when a turn is stopped. Private temp directories are
+//! removed the same way. Linux and macOS use process groups and a small watchdog for the case the app itself is killed
+//! outright (SIGKILL: no handler can run). Windows puts each child in a kill-on-close Job Object, assigned while the
+//! process is still suspended (so it can't start a child outside the job), then resumes it.
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio::process::{Child, Command};
+
+static GROUPS: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+static DIRS: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+fn with_groups<R>(f: impl FnOnce(&mut HashSet<u32>) -> R) -> R {
+    f(GROUPS.lock().unwrap().get_or_insert_with(HashSet::new))
+}
+
+fn with_dirs<R>(f: impl FnOnce(&mut HashSet<PathBuf>) -> R) -> R {
+    f(DIRS.lock().unwrap().get_or_insert_with(HashSet::new))
+}
+
+/// Ends the process `pid` leads and everything it started. Safe to call twice, or after it has exited.
+pub fn kill_group(pid: u32, hard: bool) {
+    #[cfg(unix)]
+    unsafe {
+        // Never a group we don't lead: pid 0 would be our own group, and a wrapped value a stranger's.
+        if pid > 1 && pid <= i32::MAX as u32 {
+            libc::kill(
+                -(pid as i32),
+                if hard { libc::SIGKILL } else { libc::SIGTERM },
+            );
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = hard;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/pid", &pid.to_string(), "/T", "/F"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// Kills every child still running and removes the private directories (also what the exit hooks do).
+pub fn kill_all() {
+    for pid in with_groups(|g| g.drain().collect::<Vec<_>>()) {
+        kill_group(pid, true);
+    }
+    for dir in with_dirs(|d| d.drain().collect::<Vec<_>>()) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// How many children are running (tests).
+pub fn running() -> usize {
+    with_groups(|g| g.len())
+}
+
+/// Makes a panic anywhere end the CLIs too (the app's other exits call `kill_all` themselves).
+pub fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        kill_all();
+        previous(info);
+    }));
+}
+
+const PREFIX: &str = "ai-engineer-cli-";
+/// Marks a run directory with the app that made it, so a later app can tell it's stale.
+const MARKER: &str = ".owner";
+
+/// Whether a process with this id exists.
+pub fn alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    unsafe {
+        if pid == 0 || pid > i32::MAX as u32 {
+            return false;
+        }
+        libc::kill(pid as i32, 0) == 0
+            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(h, &mut code).is_ok() && code == 259; // STILL_ACTIVE
+        let _ = CloseHandle(h);
+        ok
+    }
+}
+
+/// Removes run directories (and what they hold: symlinks are removed, never followed) that an earlier app run left
+/// behind: marked with a pid that no longer exists. Directories of other apps still running, or without a marker, stay.
+pub fn remove_stale(root: &Path) -> usize {
+    let mut removed = 0;
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !name.to_string_lossy().starts_with(PREFIX) {
+            continue;
+        }
+        let dir = entry.path();
+        let Ok(text) = std::fs::read_to_string(dir.join(MARKER)) else {
+            continue;
+        };
+        if let Ok(pid) = text.trim().parse::<u32>()
+            && pid > 0
+            && pid != std::process::id()
+            && !alive(pid)
+        {
+            let _ = std::fs::remove_dir_all(&dir);
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// A new private directory (mode 0700) that's removed when the app exits; `remove` removes it sooner.
+pub struct PrivateDir {
+    pub path: PathBuf,
+}
+
+impl PrivateDir {
+    pub fn new() -> std::io::Result<PrivateDir> {
+        PrivateDir::in_dir(&std::env::temp_dir())
+    }
+
+    pub fn in_dir(root: &Path) -> std::io::Result<PrivateDir> {
+        let path = root.join(format!("{PREFIX}{}", uuid::Uuid::new_v4().simple()));
+        make_private(&path)?;
+        with_dirs(|d| d.insert(path.clone()));
+        let marker = path.join(MARKER);
+        if let Err(e) = write_private(&marker, &std::process::id().to_string()) {
+            with_dirs(|d| d.remove(&path));
+            let _ = std::fs::remove_dir_all(&path);
+            return Err(e);
+        }
+        Ok(PrivateDir { path })
+    }
+
+    pub fn remove(self) {
+        with_dirs(|d| d.remove(&self.path));
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Creates `path` (and parents) readable by this user only.
+pub fn make_private(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(path)
+    }
+}
+
+/// Writes a file readable by this user only.
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        f.write_all(text.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, text)
+    }
+}
+
+/// Polls a parent and its child's group; when the parent is gone, kills the group. Not on Windows (a job does it).
+fn watchdog(parent: u32, group: u32, directory: Option<&Path>) -> Option<Child> {
+    #[cfg(unix)]
+    {
+        // After the group is killed it also removes the run's directory (rm -rf removes symlinks, never what they point to).
+        let script = "while kill -0 \"$1\" 2>/dev/null && kill -0 \"$2\" 2>/dev/null; do sleep 1; done; kill -KILL -- \"-$2\" 2>/dev/null; if ! kill -0 \"$1\" 2>/dev/null && [ -n \"$3\" ]; then sleep 1; rm -rf -- \"$3\"; fi; exit 0";
+        Command::new("sh")
+            .arg("-c")
+            .arg(script)
+            .arg("sh")
+            .arg(parent.to_string())
+            .arg(group.to_string())
+            .arg(
+                directory
+                    .map(|d| d.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            )
+            .process_group(0)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (parent, group, directory);
+        None
+    }
+}
+
+pub struct SpawnOptions {
+    pub cwd: PathBuf,
+    pub env: BTreeMap<String, String>,
+    /// Sent on stdin, then closed (None: no stdin).
+    pub stdin: Option<String>,
+    /// The run's private directory, removed by the watchdog if the app is killed.
+    pub directory: Option<PathBuf>,
+}
+
+/// A running child that leads its own process group. stdout and stderr are piped.
+pub struct Group {
+    pub child: Child,
+    pub pid: u32,
+    dog: Option<Child>,
+    #[cfg(windows)]
+    _job: crate::spikes::job::Job,
+}
+
+/// Starts `command` as the leader of a new process group, tracked for cleanup. The environment is exactly `env`.
+pub fn spawn_group(command: &str, args: &[String], o: &SpawnOptions) -> std::io::Result<Group> {
+    let mut cmd = Command::new(command);
+    cmd.args(args)
+        .current_dir(&o.cwd)
+        .env_clear()
+        .envs(&o.env)
+        .stdin(if o.stdin.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(false);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    {
+        // CREATE_SUSPENDED | CREATE_NO_WINDOW: it doesn't run a single instruction before it is in the job.
+        cmd.creation_flags(0x0000_0004 | 0x0800_0000);
+    }
+    let mut child = cmd.spawn()?;
+    let pid = child
+        .id()
+        .ok_or_else(|| std::io::Error::other("the child ended at once"))?;
+    #[cfg(windows)]
+    let job = match windows_job::assign_and_resume(&child, pid) {
+        Ok(job) => job,
+        Err(e) => {
+            // Fail closed: a child that couldn't be put in its job doesn't run.
+            kill_group(pid, true);
+            return Err(std::io::Error::other(format!(
+                "couldn't put the process in its Job Object: {e}"
+            )));
+        }
+    };
+    with_groups(|g| g.insert(pid));
+    let dog = watchdog(std::process::id(), pid, o.directory.as_deref());
+    if let (Some(text), Some(mut stdin)) = (o.stdin.clone(), child.stdin.take()) {
+        tokio::spawn(async move {
+            let _ = stdin.write_all(text.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        });
+    }
+    Ok(Group {
+        child,
+        pid,
+        dog,
+        #[cfg(windows)]
+        _job: job,
+    })
+}
+
+impl Group {
+    /// Waits for the process to end; what it left running goes too. None: killed by a signal.
+    pub async fn exited(&mut self) -> Option<i32> {
+        let code = self.child.wait().await.ok().and_then(|s| s.code());
+        self.cleanup();
+        code
+    }
+
+    fn cleanup(&mut self) {
+        with_groups(|g| g.remove(&self.pid));
+        // Anything it left running goes too.
+        kill_group(self.pid, true);
+        if let Some(dog) = &mut self.dog {
+            let _ = dog.start_kill();
+        }
+    }
+
+    /// Stops it: SIGTERM to the group, SIGKILL after `grace` (at once when it is zero).
+    pub fn stop(&self, grace: Duration) {
+        stop_pid(self.pid, grace);
+    }
+}
+
+/// Stops the group `pid` leads: SIGTERM, then SIGKILL after `grace` (at once when it is zero). Needs a LocalSet.
+pub fn stop_pid(pid: u32, grace: Duration) {
+    if grace.is_zero() {
+        kill_group(pid, true);
+        return;
+    }
+    kill_group(pid, false);
+    tokio::task::spawn_local(async move {
+        tokio::time::sleep(grace).await;
+        if with_groups(|g| g.contains(&pid)) {
+            kill_group(pid, true);
+        }
+    });
+}
+
+#[cfg(windows)]
+mod windows_job {
+    use super::*;
+    use crate::spikes::job::Job;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+
+    /// Puts the suspended process in a new kill-on-close job, then resumes its threads.
+    pub fn assign_and_resume(child: &Child, pid: u32) -> Result<Job, String> {
+        let raw = child.raw_handle().ok_or("no process handle")?;
+        let job = Job::kill_on_close().map_err(|e| e.to_string())?;
+        job.assign(HANDLE(raw as _)).map_err(|e| e.to_string())?;
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).map_err(|e| e.to_string())?;
+            let mut entry = THREADENTRY32 {
+                dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+                ..Default::default()
+            };
+            let mut resumed = 0;
+            let mut more = Thread32First(snap, &mut entry).is_ok();
+            while more {
+                if entry.th32OwnerProcessID == pid
+                    && let Ok(t) = OpenThread(THREAD_SUSPEND_RESUME, false, entry.th32ThreadID)
+                {
+                    if ResumeThread(t) != u32::MAX {
+                        resumed += 1;
+                    }
+                    let _ = CloseHandle(t);
+                }
+                more = Thread32Next(snap, &mut entry).is_ok();
+            }
+            let _ = CloseHandle(snap);
+            if resumed == 0 {
+                return Err("no thread to resume".into());
+            }
+        }
+        Ok(job)
+    }
+}
