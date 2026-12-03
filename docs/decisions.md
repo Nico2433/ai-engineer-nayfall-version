@@ -97,3 +97,7 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-12-03: Console parity and provider SDKs for the Rust app
 
 **Decision (owner).** The Rust app's console mode does everything the desktop UI does (for environments without a UI), through the same core commands; interactive `--setup` stays and non-interactive subcommands are added. For Claude and OpenAI use the most suitable recommended Rust SDKs (official if one exists), keeping Claude's thinking signatures and unknown fields lossless; OpenAI-compatible APIs stay supported.
+
+## 2026-12-03: Rust app calls the provider APIs directly
+
+**Decision (owner).** The Rust app talks to Claude and OpenAI-compatible APIs with its own HTTP client (reqwest + ring, no redirects, lossless JSON, SSE decoded in-house) instead of the SDKs: neither threatflux-anthropic-sdk nor async-openai accepts a non-redirecting client, and following a redirect could send the key to another server. threatflux stays only for its API_VERSION constant (or can be dropped).
