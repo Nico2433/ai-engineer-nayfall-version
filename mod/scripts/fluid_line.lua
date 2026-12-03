@@ -492,8 +492,12 @@ M.pump_spots = pump_spots
 -- A unit is about 50 microseconds on the test host (measured by test:fluid-lines: the worst step is asserted under
 -- 3 ms); the costs are counted per operation, never by what the derived tables happened to hold, so every peer's
 -- cursors move the same.
-local WORK = 16 -- work units one step may spend (what M.step uses)
-local COST = {box = 3, skip = 0.06, tile = 0.12, spot = 1, cand = 1.5, parts = 6, pump = 20, node = 1.5, jump = 6, power = 12}
+local WORK = 12 -- work units one step may spend (what M.step uses)
+-- Asked of the map in one call before a candidate's parts are left for the next one (each answer is remembered: the next call goes
+-- through them at once and asks the rest): about a third of a millisecond of the map's own answers.
+local ENGINE_LIMIT = 8
+-- (Units of a step's share, about 0.1 ms each on the test host: measured with test:fluid-lines `combined`, whose worst ticks are made of these.)
+local COST = {box = 4, skip = 0.08, tile = 0.16, spot = 2.5, cand = 2.4, parts = 10, pump = 30, node = 2.4, jump = 9, power = 18}
 local BOX = 8 -- side of a shore scan box (tiles)
 local CHEAP_MAX = 400 -- shore spots kept per ring to check for a pump
 M.WORK = WORK
@@ -560,6 +564,7 @@ local function can_build(S, ctx, name, p, dir)
   local R = memo(S)
   local k = name .. "|" .. p.x .. "," .. p.y .. "|" .. (dir or 0)
   if R.can[k] == nil then
+    S.eng = (S.eng or 0) + 1
     R.can[k] = util.can_build(ctx.surface, ctx.force, name, p, dir or 0) and not inside_any(p, S.o.avoid) or false
   end
   return R.can[k]
@@ -567,7 +572,7 @@ end
 local function warm_at(S, ctx, name, p, dir)
   local R = memo(S)
   local k = name .. "|" .. p.x .. "," .. p.y .. "|" .. (dir or 0)
-  if R.warm[k] == nil then R.warm[k] = warm(ctx.surface, name, p, dir) end
+  if R.warm[k] == nil then S.eng = (S.eng or 0) + 1; R.warm[k] = warm(ctx.surface, name, p, dir) end
   return R.warm[k]
 end
 
@@ -830,6 +835,10 @@ local function find_out_parts(S, ctx, data, B)
   local function power_to(pp)
     local k = key(pp.x, pp.y)
     if R.power[k] == nil then
+      -- (A power line is a search of its own, the heaviest thing a candidate does: one a call. The next one waits for the next
+      -- call, the candidate asked again and the lines made so far remembered, `S.yield`.)
+      if ctx.power and (S.pw or 0) >= 1 then S.yield = true return nil end
+      if ctx.power then S.pw = (S.pw or 0) + 1; S.eng = (S.eng or 0) + 8 end
       R.power[k] = ctx.power and ctx.power(pp) or false
       if ctx.power then S.extra = (S.extra or 0) + COST.power end -- (a power line is asked once a tile: charged as it is)
     end
@@ -844,6 +853,8 @@ local function find_out_parts(S, ctx, data, B)
     local ks = {0}
     for k = 1, math.floor((span - 1) / 2) do ks[#ks + 1] = -k; ks[#ks + 1] = k end
     for _, k in ipairs(ks) do
+      -- (Enough asked of the map for one call: the rest next time, what is known remembered.)
+      if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil, false end
       local ip = center(m.x + v[1] * (half + 0.5) + (-v[2]) * k, m.y + v[2] * (half + 0.5) + v[1] * k)
       local cp = {x = ip.x + v[1], y = ip.y + v[2]}
       local ik, ck = key(ip.x, ip.y), key(cp.x, cp.y)
@@ -857,6 +868,7 @@ local function find_out_parts(S, ctx, data, B)
           local qk = key(pp.x, pp.y)
           if not fine and free(qk) and qk ~= ik and qk ~= ck and can_build(S, ctx, o.pole, pp, 0) and warm_at(S, ctx, o.pole, pp, 0) then
             local l = power_to(pp)
+            if S.yield then return nil, false end
             local clear = l ~= nil
             for _, lp in ipairs(l or {}) do
               local lk = key(lp.x, lp.y)
@@ -894,6 +906,7 @@ local function find_inputs(S, ctx, data, B, parts)
       for k = 1, math.floor((span - 1) / 2) do ks[#ks + 1] = -k; ks[#ks + 1] = k end
       for _, k in ipairs(ks) do
         if got then break end
+        if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil end
         local ip = center(m.x + v[1] * (half + 0.5) + (-v[2]) * k, m.y + v[2] * (half + 0.5) + v[1] * k)
         local cp = {x = ip.x + v[1], y = ip.y + v[2]}
         local ik, ck = key(ip.x, ip.y), key(cp.x, cp.y)
@@ -1229,7 +1242,8 @@ local function sites_step(S, ctx, W)
       break
     end
     local P, built = pump_rt(S, ctx)
-    if built then W = W - COST.pump end
+    -- (A spot's surroundings read is a call of its own: its candidates start in the next one.)
+    if built then return W - COST.pump end
     -- The current machine spot (cursors S.ci, S.ai), prepared again when the derived tables are gone (after a load).
     local cur = R.cur
     if S.ci > 0 and (not cur or cur.ci ~= S.ci or cur.pi ~= S.pi) then
@@ -1262,6 +1276,11 @@ local function sites_step(S, ctx, W)
           W = W - COST.parts * (1 + #o.avoid / 12)
           local parts, unpowered = find_parts(S, ctx, data, B)
           W, S.extra = W - (S.extra or 0), nil
+          if S.yield then
+            -- (A power line wanted a second search in this call: the candidate is asked again in the next one.)
+            S.yield, S.yielded = nil, true
+            return W
+          end
           if unpowered then S.unpowered = true end
           if parts then
             S.machine_fits = true
@@ -1313,7 +1332,8 @@ end
 function M.advance(S, ctx, W)
   local start = W
   S.steps = (S.steps or 0) + 1
-  while W > 0 and S.stage ~= "done" and S.stage ~= "fail" do
+  S.pw, S.eng, S.yielded = 0, 0, nil
+  while W > 0 and S.stage ~= "done" and S.stage ~= "fail" and not S.yielded do
     if S.stage == "shore" then W = shore_step(S, ctx, W)
     elseif S.stage == "pumps" then W = pumps_step(S, ctx, W)
     elseif S.stage == "sites" then W = sites_step(S, ctx, W)

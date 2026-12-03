@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.24
+Date: 03. 12. 2026
+  Changes:
+    - The line planner's worst calls are shorter (test:fluid-lines `combined`, idle machine: worst 4.4 and second 4.1 ms before, 2.1-2.7 and 2.0-2.3 after): a spot's surroundings are read in a call of their own, its candidates start in the next; a candidate's parts ask the map at most 8 new questions (and one power line) a call and go on in the next, the answers remembered; the keep-out test of a power-line pole is made by numbers, not by making a box for each tile and area; a step's units are calibrated to what they cost (a step's share is 12 units, about 0.1 ms each).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.23
 Date: 03. 12. 2026
   Changes:

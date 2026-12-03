@@ -330,8 +330,12 @@ local function segment(e, from, to, wire, avoid)
     for dx = -1, 1 do
       for dy = -1, 1 do
         local p = {x = math.floor(tx) + dx + 0.5, y = math.floor(ty) + dy + 0.5}
+        -- (The tile against each keep-out box, by numbers: no box made per test, a long list is looked through for every tile tried.)
         local inside = false
-        for _, k in ipairs(avoid) do if overlaps(box(p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5), k) then inside = true end end
+        local x0, y0, x1, y1 = p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5
+        for _, k in ipairs(avoid) do
+          if x0 < k.right_bottom.x and k.left_top.x < x1 and y0 < k.right_bottom.y and k.left_top.y < y1 then inside = true break end
+        end
         if not inside and util.distance(p, last) <= wire and util.can_build(e.surface, e.force, POLE, p, 0) then
           if not best or util.distance(p, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty}) then best = p end
         end

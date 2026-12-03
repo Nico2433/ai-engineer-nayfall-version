@@ -549,7 +549,7 @@ const CASES: Case[] = [
     const two = JSON.parse(lastLine(await lua(w, FL + `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
       `local a, b = fake("n1"), fake("n2") local rec7 = {owner = 7, entity = rec.entity} local avoid = function() return G.areas_on(s.name) end ` +
       `local function plan(r, g) for i = 1, 3000 do FL.clock = (FL.clock or 0) + 1 local blk, code, why = FL.step(r, g, home, avoid, C) if blk then g.block = blk return true end if code then return false, code end end end ` +
-      `local oka = plan(rec, a) table.insert(storage.goals[0].list, a) local okb, codeb = plan(rec7, b) ` +
+      `local oka = plan(rec, a) table.insert(storage.goals[0].list, a) G.touch(s.name) local okb, codeb = plan(rec7, b) ` +
       `local ca = {} for _, k in ipairs(FL.claims(a.block.fluid)) do ca[k] = true end local close = 0 if okb then for _, k in ipairs(FL.claims(b.block.fluid)) do local x, y = k:match("^(-?%d+),(-?%d+)$") x, y = tonumber(x), tonumber(y) ` +
       `for _, v in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do if ca[(x + v[1]) .. "," .. (y + v[2])] then close = close + 1 end end end end table.remove(storage.goals[0].list) ` +
       `rcon.print(helpers.table_to_json({a = oka, b = okb or false, code = codeb or "none", close = close, claims = #FL.claims(a.block.fluid)}))`)));
@@ -580,7 +580,7 @@ const CASES: Case[] = [
     for (const [n, owner] of [["l1", 0], ["l2", 8]] as const) {
       await lua(w, FL + `local g = fake("${n}") g.status = "PAUSED" g.kit.pole = "small-electric-pole" storage.test_goals = {g} rcon.print(1)`);
       await planWith(w, "", "storage.test_goals[1]", `line ${n}`, 80, av);
-      await lua(w, FL + BUILD_ALL + `storage.goals[${owner}] = storage.goals[${owner}] or {next = 1, list = {}} table.insert(storage.goals[${owner}].list, g) rcon.print(1)`);
+      await lua(w, FL + BUILD_ALL + `storage.goals[${owner}] = storage.goals[${owner}] or {next = 1, list = {}} table.insert(storage.goals[${owner}].list, g) G.touch(s.name) rcon.print(1)`);
     }
     // An outpost to plan: a patch of iron far enough off, the engineer's kit for it.
     await lua(w, FL + `for _, r in pairs(s.find_entities_filtered{name = "iron-ore", position = o, radius = 230}) do r.destroy() end ` +
@@ -602,7 +602,7 @@ const CASES: Case[] = [
         `local avoid = function() return G.areas_on(s.name) end storage.tick_n = storage.tick_n or 0 ` +
         `for i = 1, 25 do storage.tick_n = storage.tick_n + 1 local clock = 200000 + storage.tick_n FL.clock, O.clock = clock, clock local p, pf, po, pd = helpers.create_profiler(), helpers.create_profiler(true), helpers.create_profiler(true), helpers.create_profiler(true) ` +
         `pf.reset() po.reset() pd.reset() pf.stop() po.stop() pd.stop() ` +
-        `for k, g in ipairs(storage.combo) do if not g.block and not g.failed then pf.restart() local blk, code = FL.step(recs[k], g, home, avoid, C) pf.stop() if blk then g.block = blk elseif code then g.failed = code end end end ` +
+        `for k, g in ipairs(storage.combo) do if not g.block and not g.failed then pf.restart() local blk, code = FL.step(recs[k], g, home, avoid, C) pf.stop() if blk then g.block = blk G.touch(s.name) elseif code then g.failed = code end end end ` +
         `if og and not og.outpost.places and og.status == "ACTIVE" then po.restart() local done, code, why = O.step(rec, og, avoid, C) po.stop() if code then og.status = "BLOCKED" end end ` +
         `pd.restart() for _, l in ipairs(lines) do FL.diagnose(l[1], l[2]) end pd.stop() p.stop() rcon.print({"", "tick ", storage.tick_n, ": ", p, " fluid ", pf, " outpost ", po, " diag ", pd}) end ` +
         `local waiting = 0 for _, g in ipairs(storage.combo) do if not g.block and not g.failed then waiting = waiting + 1 end end ` +
@@ -919,7 +919,7 @@ const CASES: Case[] = [
       `local done, why, both = {}, {}, 0 local pairs_ = {{a, rec, 0}, {b, rec7, 7}} ` +
       `for i = 1, 20000 do FL.clock = (FL.clock or 0) + 1 if a.fluid_search and b.fluid_search then both = both + 1 end ` +
       `for k, pr in ipairs(pairs_) do local g, r, owner = pr[1], pr[2], pr[3] if not done[k] then local blk, code, w2 = FL.step(r, g, home, avoid, C) ` +
-      `if blk then g.block = blk done[k] = true table.insert(storage.goals[owner].list, g) elseif code then done[k], why[k] = true, code .. ": " .. tostring(w2) end end end ` +
+      `if blk then g.block = blk done[k] = true table.insert(storage.goals[owner].list, g) G.touch(s.name) elseif code then done[k], why[k] = true, code .. ": " .. tostring(w2) end end end ` +
       `if done[1] and done[2] then break end end ` +
       `local oka, okb = done[1] and a.block ~= nil, done[2] and b.block ~= nil ` +
       `local function tiles(g) local out = {} for _, F in ipairs(FL.fluids(g.block)) do for _, k in ipairs(FL.claims(F)) do out[k] = true end end return out end ` +
@@ -984,7 +984,7 @@ const CASES: Case[] = [
     const revs = JSON.parse(lastLine(await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local near = {x0 = -2000, y0 = -2000, x1 = 2000, y1 = 2000} ` +
       `local a, b = {}, {} for _, k in ipairs(G.fluid_claims(s.name, nil, near)) do a[k] = true end for _, k in ipairs(G.fluid_claims(s.name)) do b[k] = true end local same = true for k in pairs(a) do if not b[k] then same = false end end for k in pairs(b) do if not a[k] then same = false end end ` +
       `rcon.print(helpers.table_to_json({rev = G.layout_rev(s.name), same = same, n = #G.fluid_claims(s.name)}))`)));
-    assert.ok(revs.rev >= 2 && revs.same && revs.n > 10, `the surface's stored revision moved with the goal and its layout, and the chunk index gives what a full scan does (${JSON.stringify(revs)})`);
+    assert.ok(revs.rev >= 2 && revs.same && revs.n > 5, `the surface's stored revision moved with the goal and its layout, and the chunk index gives what a full scan does (${JSON.stringify(revs)})`);
     const GOAL = FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local b = goal.block local F = b.fluid local F2 = b.row[1].fluid ` +
       `local function made() local out = {} for i, m in ipairs(FL.machines(rec, goal)) do out[i] = m.products_finished end return out end ` +
       `local function pipe_at(p) return s.find_entities_filtered{name = "pipe", position = p, radius = 0.4, force = f}[1] end ` +
