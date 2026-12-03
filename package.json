@@ -11,6 +11,7 @@
     "test:game": "bun scripts/test-game.ts",
     "smoke:app": "bun scripts/smoke-app.ts",
     "smoke:rust": "RUST_APP=1 bun scripts/smoke-app.ts",
+    "smoke:cli": "bun scripts/smoke-cli.ts",
     "test:cli": "bun scripts/test-cli.ts",
     "test:autopilot": "bun scripts/test-autopilot.ts",
     "test:goals": "bun scripts/test-goals.ts",
