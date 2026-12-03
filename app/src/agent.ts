@@ -457,7 +457,7 @@ export function localHistory(messages: readonly MessageParam[], budget: number):
 }
 
 /** A local request without its messages: the same for every request, so Ollama can reuse it from its cache. */
-function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false, compact = true) {
+function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false, compact = false) {
   const think = local.think !== false;
   // Room for the reasoning too; it can run to a few thousand tokens.
   const output = Math.min(8192, Math.floor((local.context * (think ? 3 : 1)) / 8));
@@ -475,7 +475,7 @@ function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catal
  * Loads a local model and has Ollama read the system prompt and tools, which it keeps cached for the next
  * request. Otherwise the owner's first message waits for both: 78 s for qwen3:4b-instruct beside Factorio.
  */
-export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false, compact = true): Promise<void> {
+export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false, compact = false): Promise<void> {
   await api.beta.messages.stream({ ...localPrefix(local, humor, catalog, world, cheats, compact), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
 }
 
@@ -868,9 +868,9 @@ export class Agent {
     return this.config.provider === "local";
   }
 
-  /** Short tool texts and the local rules. AIE_COMPACT_TOOLS=0 gives a local model the full descriptions (the offer filter stays): the eval's control arm. */
+  /** Short tool texts and the local rules: opt-in (AIE_COMPACT_TOOLS=1). The eval (docs/plans/tool-filtering.md) found full descriptions with the offer filter better. */
   private get shortTexts(): boolean {
-    return this.compact && process.env["AIE_COMPACT_TOOLS"] !== "0";
+    return this.compact && process.env["AIE_COMPACT_TOOLS"] === "1";
   }
 
   /** Ids of tools the mod says have nothing to do for this engineer now (poll's `unavailable_tools`), staged until `select`. */

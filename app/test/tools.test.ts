@@ -36,12 +36,12 @@ test("job and cheat flags come from the mod's catalog", () => {
   expect(JSON.stringify(CATALOG.localTools(true))).not.toContain('"job"');
 });
 
-test("a local model's tool definitions are the mod's short ones, at least 30% smaller; Claude's are untouched", async () => {
+test("compact mode (opt-in) sends the mod's short tool texts, at least 30% smaller; Claude's are untouched", async () => {
   const { warmUp } = await import("../src/agent");
   const { FakeAPI, text } = await import("./fakes");
   const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 32768, think: false };
   const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("ok")] }]);
-  await warmUp(api.asAPI(), local, undefined, CATALOG);
+  await warmUp(api.asAPI(), local, undefined, CATALOG, "", false, true);
   const sent = api.requests[0]!;
   const bytes = (tools: unknown) => JSON.stringify(tools).length;
   const full = bytes(CATALOG.claudeTools().map(({ eager_input_streaming, ...t }) => t));
@@ -68,7 +68,7 @@ test("a local model's tool definitions are the mod's short ones, at least 30% sm
   expect(short("recover_corpse")).toContain("force: only when your owner said");
 });
 
-test("AIE_COMPACT_TOOLS=0 gives a local model the full texts and no local rules; the offer filter stays", async () => {
+test("a local model gets the full texts and the filtered offer by default; AIE_COMPACT_TOOLS=1 opts into the compact ones", async () => {
   const { Agent } = await import("../src/agent");
   const { FakeAPI, text } = await import("./fakes");
   const { mkdtempSync, rmSync } = await import("node:fs");
@@ -85,9 +85,10 @@ test("AIE_COMPACT_TOOLS=0 gives a local model the full texts and no local rules;
   const vars = process["env"];
   const before = vars["AIE_COMPACT_TOOLS"];
   try {
-    const compact = await run();
-    vars["AIE_COMPACT_TOOLS"] = "0";
+    delete vars["AIE_COMPACT_TOOLS"];
     const control = await run();
+    vars["AIE_COMPACT_TOOLS"] = "1";
+    const compact = await run();
     const names = (r: Record<string, any>) => r.tools.map((t: any) => t.name);
     expect(names(control)).not.toContain("mine_patch");
     expect(names(control)).toEqual(names(compact));

@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, MIN_ROOM, localRules } from "../src/agent";
+import { Agent, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, MIN_ROOM } from "../src/agent";
 import type { LocalModel } from "../src/config";
 import type { Tip } from "../src/tips";
 import { readFileSync } from "node:fs";
@@ -916,7 +916,7 @@ test("a model sent plain requests (local or OpenAI-compatible) with little room 
       expect(none.worldText).not.toContain("Tips for this planet");
       expect(none.worldText).toContain("This world:\n- Planet lignumis");
     }
-    // Both providers send the same notes in the system prompt; only the small local model's carries the job rule its short tool texts leave out.
+    // Both providers send the same notes in the system prompt.
     const systems = [];
     for (const provider of ["local", "openai"] as const) {
       const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("Hi!")] }]);
@@ -925,7 +925,7 @@ test("a model sent plain requests (local or OpenAI-compatible) with little room 
       expect(api.requests[0]!.system).toContain(agent.worldText);
       systems.push(api.requests[0]!.system);
     }
-    expect(systems[0]).toBe(systems[1] + localRules());
+    expect(systems[0]).toBe(systems[1]);
   } finally {
     rmSync(dir, { recursive: true });
   }
