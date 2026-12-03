@@ -4,7 +4,7 @@ use common::fakes::*;
 use common::http::*;
 use engineer_core::anthropic::*;
 use engineer_core::api::{ApiError, MessagesApi, Signal};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn ev(kind: &str, data: Value) -> String {
     format!("event: {kind}\ndata: {}\n\n", data)
@@ -49,11 +49,23 @@ fn a_whole_stream_becomes_the_final_message() {
     let m = decode(&[s.as_bytes()]).unwrap();
     assert_eq!(m["stop_reason"], "tool_use");
     assert_eq!(m["usage"], json!({"input_tokens": 12, "output_tokens": 42}));
-    assert_eq!(m["content"][0], json!({"type": "thinking", "thinking": "Let me think é", "signature": "sig"}));
-    assert_eq!(m["content"][1], json!({"type": "text", "text": "Mining coal."}));
+    assert_eq!(
+        m["content"][0],
+        json!({"type": "thinking", "thinking": "Let me think é", "signature": "sig"})
+    );
+    assert_eq!(
+        m["content"][1],
+        json!({"type": "text", "text": "Mining coal."})
+    );
     // The partial JSON is parsed once the block ends; 5.0 prints as JS prints it.
-    assert_eq!(m["content"][2], json!({"type": "tool_use", "id": "toolu_1", "name": "mine", "input": {"name": "coal", "count": 5}}));
-    assert_eq!(engineer_core::js::stringify(&m["content"][2]["input"]), "{\"name\":\"coal\",\"count\":5}");
+    assert_eq!(
+        m["content"][2],
+        json!({"type": "tool_use", "id": "toolu_1", "name": "mine", "input": {"name": "coal", "count": 5}})
+    );
+    assert_eq!(
+        engineer_core::js::stringify(&m["content"][2]["input"]),
+        "{\"name\":\"coal\",\"count\":5}"
+    );
 }
 
 #[test]
@@ -67,16 +79,39 @@ fn the_same_stream_in_any_fragmentation_gives_the_same_message() {
     // Cut at arbitrary places, with CRLF line ends.
     let crlf = s.replace('\n', "\r\n");
     let mid = crlf.len() / 3;
-    let (a, rest) = crlf.split_at(crlf.char_indices().map(|(i, _)| i).find(|i| *i >= mid).unwrap());
+    let (a, rest) = crlf.split_at(
+        crlf.char_indices()
+            .map(|(i, _)| i)
+            .find(|i| *i >= mid)
+            .unwrap(),
+    );
     assert_eq!(decode(&[a.as_bytes(), rest.as_bytes()]).unwrap(), whole);
 }
 
 #[test]
 fn an_error_event_a_bad_tool_input_and_a_missing_start_are_errors() {
-    let err = format!("{}{}", ev("message_start", json!({"type": "message_start", "message": {"content": []}})), ev("error", json!({"type": "error", "error": {"type": "authentication_error", "message": "bad key"}})));
-    assert!(matches!(decode(&[err.as_bytes()]).unwrap_err(), ApiError::Authentication(m) if m == "bad key"));
-    let overloaded = ev("error", json!({"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}));
-    assert!(matches!(decode(&[overloaded.as_bytes()]).unwrap_err(), ApiError::Status(500, _)));
+    let err = format!(
+        "{}{}",
+        ev(
+            "message_start",
+            json!({"type": "message_start", "message": {"content": []}})
+        ),
+        ev(
+            "error",
+            json!({"type": "error", "error": {"type": "authentication_error", "message": "bad key"}})
+        )
+    );
+    assert!(
+        matches!(decode(&[err.as_bytes()]).unwrap_err(), ApiError::Authentication(m) if m == "bad key")
+    );
+    let overloaded = ev(
+        "error",
+        json!({"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}),
+    );
+    assert!(matches!(
+        decode(&[overloaded.as_bytes()]).unwrap_err(),
+        ApiError::Status(500, _)
+    ));
     let bad = [
         ev("message_start", json!({"type": "message_start", "message": {"content": []}})),
         ev("content_block_start", json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "t", "name": "mine", "input": {}}})),
@@ -104,9 +139,15 @@ async fn a_request_streams_with_the_key_the_version_and_betas_in_headers() {
         let m = api.create(&request(), &Signal::new()).await.unwrap();
         assert_eq!(m["content"][1]["text"], "Mining coal.");
         let seen = server.seen.borrow()[0].clone();
-        assert_eq!((seen.method.as_str(), seen.path.as_str()), ("POST", "/v1/messages?beta=true"));
+        assert_eq!(
+            (seen.method.as_str(), seen.path.as_str()),
+            ("POST", "/v1/messages?beta=true")
+        );
         assert_eq!(seen.header("x-api-key").as_deref(), Some("ollama"));
-        assert_eq!(seen.header("anthropic-version").as_deref(), Some("2023-06-01"));
+        assert_eq!(
+            seen.header("anthropic-version").as_deref(),
+            Some("2023-06-01")
+        );
         assert_eq!(seen.header("anthropic-beta").as_deref(), Some("b-1,b-2"));
         let body: Value = serde_json::from_str(&seen.body).unwrap();
         assert_eq!(body["stream"], true);
@@ -114,7 +155,10 @@ async fn a_request_streams_with_the_key_the_version_and_betas_in_headers() {
         assert_eq!(body["system"], "s");
         let keyed = AnthropicApi::local(&server.url, Some("llama-key"));
         keyed.create(&request(), &Signal::new()).await.unwrap();
-        assert_eq!(server.seen.borrow()[1].header("x-api-key").as_deref(), Some("llama-key"));
+        assert_eq!(
+            server.seen.borrow()[1].header("x-api-key").as_deref(),
+            Some("llama-key")
+        );
     })
     .await;
 }
@@ -146,7 +190,11 @@ async fn http_errors_map_to_api_errors_and_a_server_error_is_retried_once() {
 async fn aborting_stops_the_request() {
     local(async {
         // A reply that stalls: the abort ends the call at once.
-        let stalled = Reply { status: 200, content_type: "text/event-stream", chunks: vec![b"event: ping\ndata: {\"type\":\"ping\"}\n\n".to_vec(); 2000] };
+        let stalled = Reply {
+            status: 200,
+            content_type: "text/event-stream",
+            chunks: vec![b"event: ping\ndata: {\"type\":\"ping\"}\n\n".to_vec(); 2000],
+        };
         let server = serve(vec![stalled]).await;
         let api = AnthropicApi::local(&server.url, None);
         let signal = Signal::new();

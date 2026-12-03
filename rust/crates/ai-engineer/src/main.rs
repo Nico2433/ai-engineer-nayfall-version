@@ -1,12 +1,15 @@
 //! Console front end (milestone 2): single instance, settings and credentials, `--setup`, `--check`.
 //! The runner, agent and providers arrive in later milestones.
 mod host;
+mod session;
 
+use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
 use engineer_core::instance::{Claim, PORT, claim_instance};
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::setup::{Host, run_setup};
 use host::ConsoleHost;
+use session::Shell;
 use std::io::IsTerminal;
 
 fn log(line: &str) {
@@ -96,10 +99,34 @@ async fn main() {
             config
         }
     };
+    let humor = HUMOR_LABELS[config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3) as usize]
+        .split(':')
+        .next()
+        .unwrap_or("");
+    let model_label = match (cli_active(&config), config.provider.as_deref()) {
+        (Some(c), _) => format!("{} as a coding CLI", c.backend.label()),
+        (None, Some("local")) => {
+            let l = config.local.clone().unwrap_or_default();
+            format!(
+                "local model {} ({} tokens of context)",
+                l.model.unwrap_or_default(),
+                l.context.unwrap_or(0)
+            )
+        }
+        (None, Some("openai")) => {
+            let o = config.openai.clone().unwrap_or_default();
+            format!(
+                "{} at {} ({} tokens of context)",
+                o.model.unwrap_or_default(),
+                redact_url(&o.url.unwrap_or_default()),
+                o.context.unwrap_or(0)
+            )
+        }
+        _ => model_info(&config.model).label.to_string(),
+    };
     log(&format!(
-        "AI Engineer {} (Rust, milestone 2) · active profile {} · settings in {} (edit it, or start with --setup)",
+        "AI Engineer {} (Rust) · {model_label} · humor: {humor} · settings in {} (edit it, or start with --setup)",
         engineer_core::VERSION,
-        config.active_profile.as_deref().unwrap_or("?"),
         config_path(&opts).display()
     ));
     if check_rcon {
@@ -112,5 +139,37 @@ async fn main() {
                 std::process::exit(1);
             }
         }
+        return;
     }
+    // The active profile's backend: Claude, a local server's Messages API, or an OpenAI-compatible server.
+    let backend = match Profiles::new(config.clone(), opts.clone()).current() {
+        Ok(b) => b,
+        Err(e) => {
+            log(&e);
+            std::process::exit(1);
+        }
+    };
+    if let Some(n) = &backend.notice {
+        log(&format!("warning: {n}"));
+    }
+    let commands = if tty {
+        log(
+            "Type \"model\" here to list the providers and models you can switch to, \"model <provider> <model>\" to switch.",
+        );
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Some(rx)
+    } else {
+        None
+    };
+    let shell = Shell::new(config, opts.clone(), backend);
+    tokio::task::LocalSet::new()
+        .run_until(session::run_forever(shell, opts, commands))
+        .await;
 }

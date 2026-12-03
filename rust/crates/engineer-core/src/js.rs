@@ -28,7 +28,11 @@ pub fn last_index_of(s: &str, needle: &str) -> isize {
     if n.len() > h.len() {
         return -1;
     }
-    (0..=h.len() - n.len()).rev().find(|&i| h[i..i + n.len()] == n[..]).map(|i| i as isize).unwrap_or(-1)
+    (0..=h.len() - n.len())
+        .rev()
+        .find(|&i| h[i..i + n.len()] == n[..])
+        .map(|i| i as isize)
+        .unwrap_or(-1)
 }
 
 /// `text.slice(text.lastIndexOf(open), …)` helper: the UTF-16 offset of a byte offset.
@@ -108,7 +112,9 @@ pub fn show(v: Option<&Value>) -> String {
 /// `Number.isInteger` on a JSON value.
 pub fn is_integer(v: &Value) -> bool {
     match v {
-        Value::Number(n) => n.is_i64() || n.is_u64() || n.as_f64().is_some_and(|f| f.fract() == 0.0),
+        Value::Number(n) => {
+            n.is_i64() || n.is_u64() || n.as_f64().is_some_and(|f| f.fract() == 0.0)
+        }
         _ => false,
     }
 }
@@ -119,7 +125,17 @@ pub fn display(v: Option<&Value>) -> String {
         None => "undefined".into(),
         Some(Value::Null) => "null".into(),
         Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(a)) => a.iter().map(|e| if e.is_null() { String::new() } else { display(Some(e)) }).collect::<Vec<_>>().join(","),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|e| {
+                if e.is_null() {
+                    String::new()
+                } else {
+                    display(Some(e))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
         Some(Value::Object(_)) => "[object Object]".into(),
         other => show(other),
     }
@@ -138,6 +154,8 @@ pub fn num(f: f64) -> Value {
     if f.fract() == 0.0 && f.abs() < 9.007_199_254_740_992e15 {
         Value::Number(Number::from(f as i64))
     } else {
-        Number::from_f64(f).map(Value::Number).unwrap_or(Value::Null)
+        Number::from_f64(f)
+            .map(Value::Number)
+            .unwrap_or(Value::Null)
     }
 }

@@ -10,7 +10,10 @@ pub fn client() -> reqwest::Client {
         .get_or_init(|| {
             // Installed once; a second install (another crate got there first) is fine.
             let _ = rustls::crypto::ring::default_provider().install_default();
-            reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).build().expect("an HTTP client")
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(30))
+                .build()
+                .expect("an HTTP client")
         })
         .clone()
 }

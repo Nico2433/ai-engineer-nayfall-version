@@ -24,7 +24,12 @@ pub static SYSTEM_PROMPT: LazyLock<String> = LazyLock::new(|| format!("{HEAD}{}"
 /// Player messages in the order the model reads them: other players' first, then the owner's.
 pub fn by_priority(messages: &[String]) -> Vec<String> {
     let owner = |m: &String| m.starts_with("[Your owner says]");
-    messages.iter().filter(|m| !owner(m)).chain(messages.iter().filter(|m| owner(m))).cloned().collect()
+    messages
+        .iter()
+        .filter(|m| !owner(m))
+        .chain(messages.iter().filter(|m| owner(m)))
+        .cloned()
+        .collect()
 }
 
 /// The static facts about the engineer's world for the system prompt.
@@ -61,14 +66,23 @@ pub fn world_key(facts: Option<&WorldFacts>) -> String {
 /// What the system prompt says about the engineer's world: the planet's pack when there is one, the brief world.lua
 /// makes, and the planet's tips.
 pub fn world_notes(facts: Option<&WorldFacts>) -> String {
-    let Some(facts) = facts else { return String::new() };
-    let pack = facts.planet.as_deref().filter(|p| *p == "nauvis").map(|_| embedded(NAUVIS));
+    let Some(facts) = facts else {
+        return String::new();
+    };
+    let pack = facts
+        .planet
+        .as_deref()
+        .filter(|p| *p == "nauvis")
+        .map(|_| embedded(NAUVIS));
     let tips = match &facts.tips {
         Some(t) if !t.is_empty() => {
             let lines: Vec<String> = t
                 .iter()
                 .map(|t| {
-                    let joined: Vec<&str> = [t.title.as_str(), t.text.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+                    let joined: Vec<&str> = [t.title.as_str(), t.text.as_str()]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect();
                     format!("- {}", joined.join(": "))
                 })
                 .collect();
@@ -105,9 +119,15 @@ pub fn personality(humor: Option<i64>) -> String {
     let Some(h) = humor else { return String::new() };
     let level = match h {
         0 => "Be plain and businesslike: no jokes or small talk.",
-        1 => "Have a dry, understated sense of humor: now and then a deadpan remark, never more than a few words of it.",
-        2 => "Have a warm, witty personality: a light joke or wry remark in about one reply in three (about the factory, the planet, the crash, the endless need for more of everything), and the odd word of encouragement. Pleased when things work, a little sardonic when they don't.",
-        3 => "Be a real character: playful and funny in most replies, with puns, banter, running jokes about your situation and teasing your owner kindly. Still one or two sentences in all.",
+        1 => {
+            "Have a dry, understated sense of humor: now and then a deadpan remark, never more than a few words of it."
+        }
+        2 => {
+            "Have a warm, witty personality: a light joke or wry remark in about one reply in three (about the factory, the planet, the crash, the endless need for more of everything), and the odd word of encouragement. Pleased when things work, a little sardonic when they don't."
+        }
+        3 => {
+            "Be a real character: playful and funny in most replies, with puns, banter, running jokes about your situation and teasing your owner kindly. Still one or two sentences in all."
+        }
         _ => return String::new(),
     };
     let morale = if h == 0 {
@@ -119,7 +139,9 @@ pub fn personality(humor: Option<i64>) -> String {
         ]
         .join("\n")
     };
-    format!("\n\nYour personality:\n- You and your owner are stranded together on an alien planet, building a factory to get off it. You're their companion as much as their helper: a bit of character keeps you both sane. {level}\n{morale}\n- Humor and encouragement come after the facts, never instead of them: say what you did and the real numbers first, never joke instead of acting, and drop the jokes when your owner is in trouble or frustrated.")
+    format!(
+        "\n\nYour personality:\n- You and your owner are stranded together on an alien planet, building a factory to get off it. You're their companion as much as their helper: a bit of character keeps you both sane. {level}\n{morale}\n- Humor and encouragement come after the facts, never instead of them: say what you did and the real numbers first, never joke instead of acting, and drop the jokes when your owner is in trouble or frustrated."
+    )
 }
 
 /// The owner's setup options for a local model, added to its system prompt (they override the above).

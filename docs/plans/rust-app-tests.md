@@ -1,8 +1,8 @@
-# Rust port: test inventory (updated 2026-12-02, after milestone 2)
+# Rust port: test inventory (updated 2026-12-02, after milestone 3)
 
-Counted with `bun test app` (Bun 1.4.5) after merging main: **282 tests in 25 files, 0 failing** (`detect.test.ts` is new: 20). The `64` in `app/test/codemap.md` is stale; 275 isn't reproducible. `app/test/fakes.ts`, `fake-cli.ts` and `tool-catalog.ts` are helpers, not tests. No `describe` or `test.each`: 282 `test(` calls.
+Counted with `bun test app`: **282 TS tests in 25 files**. `app/test/fakes.ts`, `fake-cli.ts` and `tool-catalog.ts` are helpers. The `64` in `app/test/codemap.md` is stale.
 
-Port status: **52 of 282** TS tests ported (checkbox `[x]` below). Rust side today: 76 tests plus 1 `#[ignore]`d (Secret Service with a test service name): config 29, credentials 10, instance 4, rcon 9 (new: the TS suite has none), profiles/detect 11, setup 10 (full question flow, new), interop vs Bun 3 (+1 ignored). TS tests marked not ported in ported files: `config` 3 (two spawn bun children to check an uncaught error prints no secret, one greps source for `redactUrl`; the Rust error type holds no value by construction and `credential_error_carries_no_values` covers its views) and `credentials` 1 (the Bun child-process helper environment).
+Port status: **206 of 282** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).
 
 A Rust test keeps the TS test's name in snake_case so the mapping stays greppable.
 
@@ -10,120 +10,118 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 
 | TS file | Tests | Ported | Rust target | Shared fixture / double |
 | --- | ---: | ---: | --- | --- |
-| `agent.test.ts` | 40 | 0 | engineer-core::agent (tests/agent_*.rs) | Scripted FakeApi; shared fixtures: provider request JSON goldens |
-| `cheats-effort.test.ts` | 9 | 0 | engineer-core::profiles + agent | golden requests (reasoning_effort, --effort flags) |
-| `cli-profiles.test.ts` | 12 | 3 | engineer-core::config (profile checks) + cli::profiles | unit |
-| `cli.test.ts` | 36 | 0 | engineer-core::cli (driver, mcp, backends, proc) | fake-cli as a Rust test bin or shared script; MCP over axum |
+| `agent.test.ts` | 40 | 40 | engineer-core tests/agent.rs | FakeApi, TestHooks |
+| `cheats-effort.test.ts` | 9 | 0 | (pending: profiles + CLI flags) | golden requests |
+| `cli-profiles.test.ts` | 12 | 3 | engineer-core tests/profiles.rs (checks); CLI drivers in milestone 5 | unit |
+| `cli.test.ts` | 36 | 0 | (milestone 5: cli driver, mcp, backends, proc) | fake-cli |
 | `config.test.ts` | 31 | 28 | engineer-core tests/config.rs | MemStore + temp data dir |
-| `credentials.test.ts` | 11 | 10 | engineer-core tests/credentials.rs | MemStore; Secret Service interop in tests/interop.rs |
-| `detect.test.ts` | 20 | 2 | engineer-core::detect (pure parts done) + catalog later | unit |
-| `handoff-safety.test.ts` | 7 | 0 | engineer-core::handoff | shared fixtures: history JSON files |
-| `handoff.test.ts` | 7 | 0 | engineer-core::handoff | shared fixtures: history JSON files |
+| `credentials.test.ts` | 11 | 10 | engineer-core tests/credentials.rs | MemStore; Secret Service in tests/interop.rs |
+| `detect.test.ts` | 20 | 8 | engineer-core tests/profiles.rs + tests/catalog.rs (saved settings); detection pending | unit |
+| `handoff-safety.test.ts` | 7 | 7 | engineer-core tests/handoff.rs | history JSON files |
+| `handoff.test.ts` | 7 | 7 | engineer-core tests/handoff.rs | history JSON files |
 | `instance.test.ts` | 2 | 2 | engineer-core tests/instance.rs (+ interop.rs vs Bun) | loopback port |
-| `mod-settings.test.ts` | 3 | 0 | engineer-core::mod_settings | unit |
-| `model-picker.test.ts` | 6 | 0 | engineer-core::runner (protocol 5) | FakeGame |
-| `openai.test.ts` | 5 | 0 | engineer-core::openai | golden Chat Completions requests + SSE fixtures |
+| `mod-settings.test.ts` | 3 | 0 | (pending) | unit |
+| `model-picker.test.ts` | 6 | 6 | engineer-core tests/runner_more.rs | FakeGame, FakeSwitcher |
+| `openai.test.ts` | 5 | 5 | engineer-core tests/openai.rs (scripted local HTTP server) | HTTP server |
 | `profiles-safety.test.ts` | 5 | 5 | engineer-core tests/profiles.rs | temp data dir |
-| `profiles.test.ts` | 9 | 1 | engineer-core::profiles (names done; backends later) | unit |
-| `protocol.test.ts` | 3 | 0 | engineer-core::game | FakeGame / RCON codec |
-| `resume.test.ts` | 3 | 0 | engineer-core::runner | FakeGame + FakeApi |
-| `runner-final.test.ts` | 5 | 0 | engineer-core::runner | FakeGame + FakeApi |
-| `runner-state.test.ts` | 4 | 0 | engineer-core::runner | FakeGame + FakeApi |
-| `runner.test.ts` | 35 | 0 | engineer-core::runner | FakeGame + FakeApi scripted traces |
-| `setup.test.ts` | 2 | 1 | engineer-core tests/setup.rs (RCON ini) + tools | scripted Host |
-| `switch-safety.test.ts` | 7 | 0 | engineer-core::runner/agent switch | FakeGame + FakeApi |
-| `switch.test.ts` | 7 | 0 | engineer-core::runner/agent switch | FakeGame + FakeApi |
-| `tips.test.ts` | 10 | 0 | engineer-core::tips | unit |
-| `tools.test.ts` | 3 | 0 | engineer-core::tools | shared fixture: tool catalog JSON from mod/scripts/catalog.lua |
-| **Total** | **282** | **52** | | |
+| `profiles.test.ts` | 9 | 9 | engineer-core tests/catalog.rs | MemStore |
+| `protocol.test.ts` | 3 | 0 | (pending: game protocol) | FakeGame |
+| `resume.test.ts` | 3 | 3 | engineer-core tests/runner_more.rs | HangingApi, FakeGame |
+| `runner-final.test.ts` | 5 | 5 | engineer-core tests/runner_more.rs | FakeGame + FakeApi |
+| `runner-state.test.ts` | 4 | 4 | engineer-core tests/runner_more.rs | FakeGame + FakeApi |
+| `runner.test.ts` | 35 | 35 | engineer-core tests/runner.rs | FakeGame + FakeApi |
+| `setup.test.ts` | 2 | 2 | engineer-core tests/setup.rs (RCON ini) + tests/tools.rs (validation) | scripted Host |
+| `switch-safety.test.ts` | 7 | 7 | engineer-core tests/switch.rs | FakeGame + FakeSwitcher |
+| `switch.test.ts` | 7 | 7 | engineer-core tests/switch.rs | FakeGame + FakeSwitcher |
+| `tips.test.ts` | 10 | 10 | engineer-core tests/tips.rs | unit |
+| `tools.test.ts` | 3 | 3 | engineer-core tests/tools.rs (catalog from tests/fixtures/tools.json) | tools.json |
+| **Total** | **282** | **206** | | |
 
-## Cross-checks with the Bun app (new, `rust/crates/engineer-core/tests/interop.rs`)
+## Parity with the TS app (`rust/crates/engineer-core/tests/parity.rs`)
 
-- TS writes (`tests/fixtures/ts-save.ts` in a temp `AI_ENGINEER_HOME`, keyring off) -> Rust loads: the loaded settings, credentials included, equal the TS app's own load.
-- Rust re-saves under new generations -> TS loads: equal to Rust's load; replaced generations gone.
-- Single-instance claim: Rust holder seen by Bun and Bun holder seen by Rust.
-- `#[ignore]` Secret Service sentinel test (Rust <-> `Bun.secrets`, test service name, deleted after).
+`rust/tools/gen-traces.ts` runs six scripted scenarios through the TS runner and agent (fake game, fake model) and writes `tests/fixtures/traces/<name>.json`: the ordered game effects (said, statuses, tool calls, terminal lines, polls), every request sent to a model (system prompt, tools, history: compared as JSON text, key order included), the OpenAI translation of them, and the bytes of the conversation file, the previous-history file and the runner state. The Rust test replays the same scenario and must reproduce all of it. Scenarios: `claude_basic` (cost, thinking, usage), `claude_events` (every event kind, two players, name, keep-busy, world notes and tips, stop), `local_flow` (nudges, give/insert claims, cheats, keep-busy), `openai_flow` (plain request, translation), `switch_handoff` (Claude -> local -> Claude, summaries, previous file, a failing retry path), `restart_state` (a restarted runner resumes from its state file). A negative control (an altered fixture) fails as it should.
 
+## Cross-checks with the Bun app (`tests/interop.rs`)
+
+- settings and credentials written by the TS app load identically here, and the other way round; the single-instance claim sees across the two apps; a `#[ignore]` Secret Service sentinel test (run by hand).
 
 ## Real-game harnesses (`scripts/*.ts`, need Factorio)
 
-Unchanged: keep them in TS as the reference harnesses; `smoke-app`, `test-cli` and the agent part of `test-game` get a switch to drive the Rust binary (milestones 5-7); the mod-only ones stay TS until the Bun app is retired.
+`smoke-app` now drives either app: `bun run smoke:app` (Bun) and `bun run smoke:rust` (the Rust binary); with `SMOKE_FAKE_MODEL=1` a fake model server stands in for the owner's llama (the same for both apps, so each parser accepts what the other's does). Run on 2026-12-02 against a real Factorio test server: both apps pass (pairing, in-game and terminal model lists, a reply, secret-free config, 0600 credentials). The others stay TS reference harnesses until the Bun app is retired.
 
 | Script | Alias |
 | --- | --- |
-| `test-tasks.ts` | `test:tasks` |
-| `test-corpse.ts` | `test:corpse` |
-| `test-planets.ts` | `test:planets` |
-| `test-planet-goals.ts` | `test:planet-goals` |
-| `test-outposts.ts` | `test:outposts` |
-| `test-fluid-lines.ts` | `test:fluid-lines` |
-| `test-game.ts` | `test:game` |
-| `smoke-app.ts` | `smoke:app` |
-| `test-autopilot.ts` | `test:autopilot` |
-| `test-goals.ts` | `test:goals` |
-| `test-pollution.ts` | `test:pollution` |
-| `test-bus.ts` | `test:bus` |
-| `test-bus-turned.ts` | `test:bus-turned` |
-| `test-smelter.ts` | `test:smelter` |
-| `test-layout-dir.ts` | `test:layout-dir` |
-| `test-grow.ts` | `test:grow` |
-| `test-route.ts` | `test:route` |
-| `test-stash.ts` | `test:stash` |
-| `test-order.ts` | `test:order` |
-| `test-cli.ts` | `test:cli` |
-| `test-lines.ts` | `(direct)` |
-| `test-lines-race.ts` | `(direct)` |
-| `test-startup.ts` | `(direct)` |
-
-Not tests: `diag-*.ts`, `install-*`, `package-*`, `factorio.ts`, `planets.ts`, `mod-settings.ts`.
+| `test-tasks.ts` | |
+| `test-corpse.ts` | |
+| `test-planets.ts` | |
+| `test-planet-goals.ts` | |
+| `test-outposts.ts` | |
+| `test-fluid-lines.ts` | |
+| `test-game.ts` | |
+| `smoke-app.ts` | |
+| `test-autopilot.ts` | |
+| `test-goals.ts` | |
+| `test-pollution.ts` | |
+| `test-bus.ts` | |
+| `test-bus-turned.ts` | |
+| `test-smelter.ts` | |
+| `test-layout-dir.ts` | |
+| `test-grow.ts` | |
+| `test-route.ts` | |
+| `test-stash.ts` | |
+| `test-order.ts` | |
+| `test-cli.ts` | |
+| `test-lines.ts` | |
+| `test-lines-race.ts` | |
+| `test-startup.ts` | |
 
 ## Per-test mapping (TS test name -> Rust test with the same snake_case name)
 
 
-### agent.test.ts (40, ported 0) -> engineer-core::agent (tests/agent_*.rs)
+### agent.test.ts (40, ported 40) -> engineer-core tests/agent.rs
 
-- [ ] a turn runs tools, speaks progress and final text, and keeps history append-only
-- [ ] 1-hour cache writes cost 2x input, 5-minute writes 1.25x
-- [ ] invalid tool input goes back to Claude without running the tool
-- [ ] Haiku skips betas it doesn't support, and a refusal gets a polite reply
-- [ ] stopping mid-turn answers every pending tool call so the conversation stays valid
-- [ ] only one job starts per response; other tools still run
-- [ ] a research that failed isn't run again in the same turn, and repeating it ends the turn
-- [ ] after a stop, a call that failed earlier in the turn is asked of the game again
-- [ ] asked to bring more ore than is mined by hand, a refused mine runs give instead
-- [ ] any call that failed isn't run again in the same turn
-- [ ] steps are validated against the schema of each step's tool
-- [ ] a conversation left with unanswered tool calls is repaired on load by appending
-- [ ] thinking saved under an older system prompt is removed once; the conversation is kept
-- [ ] a local model gets a plain request, no cost and no raw thinking in the chat
-- [ ] a local model's turn ends once a job starts, so the next job doesn't replace it
-- [ ] a local model that only announces an action is reminded once to call the tool
-- [ ] a local model that asks its owner something isn't nudged to act; one that only announces is
-- [ ] a local model that says it handed items over without calling give is reminded to give them
-- [ ] a local model claiming more than its give handed over is told the real number; thanks aren't nudged
-- [ ] the humor setting adds a personality to the system prompt, for Claude and local models
-- [ ] a local model that made the items another way is reminded to hand them over, turns later
-- [ ] 'I still don't have them' keeps an unfinished give request open; a new request closes it
-- [ ] a local model's repeated lines are kept once; saying it'll wait after setting a reminder isn't nudged
-- [ ] a local model that answers a request with chat only is told to start it; chat isn't
-- [ ] a local model saying 'Following you.' is nudged, and a bare tool name as the reply is run as that tool
-- [ ] after a goal starts (ACTIVE), a local model's 'I'll' reply ends the turn; status or BLOCKED still nudges
-- [ ] a local model claiming it filled a chest without calling insert is told to insert
-- [ ] 'I’ll' with a curly apostrophe counts as announcing, and 'keep filling it' counts as a request
-- [ ] without cheats a local model isn't offered them, and a call to one is refused
-- [ ] a local model is sent the turns since its owner's last two requests, without earlier talk-only replies
-- [ ] reasoning a local model returns as reply text is left out of the chat and the history
-- [ ] a reply cut off before any text or tool call is reported instead of ending silently
-- [ ] recentTurns keeps the newest whole turns that fit, and always the current one
-- [ ] a 16K local context with thinking on (no room left by the estimate) still finishes a turn with a tool call
-- [ ] the same successful call over and over (observe, observe...) is refused after two, and the turn ends
-- [ ] the same tool failing the same way three times ends that line, whatever its arguments
-- [ ] an owner's correction keeps the last reply the owner saw, and only that one
-- [ ] a local model that says it will let the running job finish isn't nudged to act
-- [ ] a running job and a reply that lets it finish suppress the request reminder too
-- [ ] the last reply is sent again as a bounded excerpt even when the budget cut its turn, without older tool traffic
+- [x] a turn runs tools, speaks progress and final text, and keeps history append-only
+- [x] 1-hour cache writes cost 2x input, 5-minute writes 1.25x
+- [x] invalid tool input goes back to Claude without running the tool
+- [x] Haiku skips betas it doesn't support, and a refusal gets a polite reply
+- [x] stopping mid-turn answers every pending tool call so the conversation stays valid
+- [x] only one job starts per response; other tools still run
+- [x] a research that failed isn't run again in the same turn, and repeating it ends the turn
+- [x] after a stop, a call that failed earlier in the turn is asked of the game again
+- [x] asked to bring more ore than is mined by hand, a refused mine runs give instead
+- [x] any call that failed isn't run again in the same turn
+- [x] steps are validated against the schema of each step's tool
+- [x] a conversation left with unanswered tool calls is repaired on load by appending
+- [x] thinking saved under an older system prompt is removed once; the conversation is kept
+- [x] a local model gets a plain request, no cost and no raw thinking in the chat
+- [x] a local model's turn ends once a job starts, so the next job doesn't replace it
+- [x] a local model that only announces an action is reminded once to call the tool
+- [x] a local model that asks its owner something isn't nudged to act; one that only announces is
+- [x] a local model that says it handed items over without calling give is reminded to give them
+- [x] a local model claiming more than its give handed over is told the real number; thanks aren't nudged
+- [x] the humor setting adds a personality to the system prompt, for Claude and local models
+- [x] a local model that made the items another way is reminded to hand them over, turns later
+- [x] 'I still don't have them' keeps an unfinished give request open; a new request closes it
+- [x] a local model's repeated lines are kept once; saying it'll wait after setting a reminder isn't nudged
+- [x] a local model that answers a request with chat only is told to start it; chat isn't
+- [x] a local model saying 'Following you.' is nudged, and a bare tool name as the reply is run as that tool
+- [x] after a goal starts (ACTIVE), a local model's 'I'll' reply ends the turn; status or BLOCKED still nudges
+- [x] a local model claiming it filled a chest without calling insert is told to insert
+- [x] 'I’ll' with a curly apostrophe counts as announcing, and 'keep filling it' counts as a request
+- [x] without cheats a local model isn't offered them, and a call to one is refused
+- [x] a local model is sent the turns since its owner's last two requests, without earlier talk-only replies
+- [x] reasoning a local model returns as reply text is left out of the chat and the history
+- [x] a reply cut off before any text or tool call is reported instead of ending silently
+- [x] recentTurns keeps the newest whole turns that fit, and always the current one
+- [x] a 16K local context with thinking on (no room left by the estimate) still finishes a turn with a tool call
+- [x] the same successful call over and over (observe, observe...) is refused after two, and the turn ends
+- [x] the same tool failing the same way three times ends that line, whatever its arguments
+- [x] an owner's correction keeps the last reply the owner saw, and only that one
+- [x] a local model that says it will let the running job finish isn't nudged to act
+- [x] a running job and a reply that lets it finish suppress the request reminder too
+- [x] the last reply is sent again as a bounded excerpt even when the budget cut its turn, without older tool traffic
 
-### cheats-effort.test.ts (9, ported 0) -> engineer-core::profiles + agent
+### cheats-effort.test.ts (9, ported 0) -> (pending: profiles + CLI flags)
 
 - [ ] Claude API models: cheats off by default, per model when set, and offered only while the map allows them
 - [ ] a cheat tool is refused unless it's allowed and the latest request is the owner's (runner and agent checks, any backend)
@@ -135,7 +133,7 @@ Not tests: `diag-*.ts`, `install-*`, `package-*`, `factorio.ts`, `planets.ts`, `
 - [ ] coding CLIs: effort goes to the flag each has, and only when set
 - [ ] a CLI profile's effort and cheats reach its driver and agent settings
 
-### cli-profiles.test.ts (12, ported 3) -> engineer-core::config (profile checks) + cli::profiles
+### cli-profiles.test.ts (12, ported 3) -> engineer-core tests/profiles.rs (checks); CLI drivers in milestone 5
 
 - [ ] coding CLIs are profiles: named, labelled without addresses, active by name, no Claude listed without a key
 - [ ] a CLI profile's backend has a driver, no key and plain settings; the program must exist and OpenCode needs a model
@@ -150,7 +148,7 @@ Not tests: `diag-*.ts`, `install-*`, `package-*`, `factorio.ts`, `planets.ts`, `
 - [ ] OpenCode through a local server: validated profile, the key from the credential store only for the same address
 - [ ] a rate-limited free OpenCode model is said plainly in the game, other failures with a fixed message
 
-### cli.test.ts (36, ported 0) -> engineer-core::cli (driver, mcp, backends, proc)
+### cli.test.ts (36, ported 0) -> (milestone 5: cli driver, mcp, backends, proc)
 
 - [ ] MCP: a missing, wrong or revoked token is refused; a foreign Origin or path is not served
 - [ ] MCP: lists exactly the leased tools and runs a call through the lease
@@ -237,17 +235,17 @@ Not tests: `diag-*.ts`, `install-*`, `package-*`, `factorio.ts`, `planets.ts`, `
 - [ ] the store helper gets only what the credential service needs from the environment
 - [x] writePrivate writes everything, and tells 'not replaced' from 'replaced but maybe not durable'
 
-### detect.test.ts (20, ported 2) -> engineer-core::detect (pure parts done) + catalog later
+### detect.test.ts (20, ported 8) -> engineer-core tests/profiles.rs + tests/catalog.rs (saved settings); detection pending
 
 - [x] model lists are read from /v1/models, and codex's catalog from its JSON
-- [ ] nothing detected: just the saved models, grouped under their providers, in a stable order
-- [ ] a Claude key lists the Claude models under Claude API
+- [x] nothing detected: just the saved models, grouped under their providers, in a stable order
+- [x] a Claude key lists the Claude models under Claude API
 - [ ] detected CLIs and their models appear unsaved, named as saving them would; saved ones aren't doubled
 - [ ] OpenCode also offers the configured local server's models, through its local provider
-- [ ] a server's unsaved model takes the settings and key binding of its server; two servers are told apart
-- [ ] nothing the game gets holds an address or key
-- [ ] pick: a name, a provider alone, a provider and model, and the ways it fails
-- [ ] listing: grouped, the active and pending marked, unavailable CLIs and missing keys explained
+- [x] a server's unsaved model takes the settings and key binding of its server; two servers are told apart
+- [x] nothing the game gets holds an address or key
+- [x] pick: a name, a provider alone, a provider and model, and the ways it fails
+- [x] listing: grouped, the active and pending marked, unavailable CLIs and missing keys explained
 - [ ] choosing an unsaved coding CLI model saves its profile; the name stays on the next look
 - [ ] choosing an unsaved server model saves a profile on that server's settings, with its key read then
 - [ ] a model whose key isn't available says to set it with --setup, and nothing is prompted
@@ -260,53 +258,53 @@ Not tests: `diag-*.ts`, `install-*`, `package-*`, `factorio.ts`, `planets.ts`, `
 - [ ] model discovery needs a --version that succeeded, and a key is never sent across a redirect
 - [ ] the published catalog is bounded per provider and in all, keeps the active and pending models, and says what's left out
 
-### handoff-safety.test.ts (7, ported 0) -> engineer-core::handoff
+### handoff-safety.test.ts (7, ported 7) -> engineer-core tests/handoff.rs
 
-- [ ] an untagged history is checked block by block, never assumed to be the destination's
-- [ ] tool calls must pair exactly: orphans, duplicates and foreign ids are summarized
-- [ ] requests come only from the app's own message boundaries, never quoted text
-- [ ] finished jobs come only from the game's event data, bounded: names only, the newest dozen shown
-- [ ] Claude reuse needs tool results first in their message
-- [ ] an old file's ambiguous request attribution is left out, never invented
-- [ ] warm-up only for a model on this computer's server, never a keyed OpenAI-compatible API
+- [x] an untagged history is checked block by block, never assumed to be the destination's
+- [x] tool calls must pair exactly: orphans, duplicates and foreign ids are summarized
+- [x] requests come only from the app's own message boundaries, never quoted text
+- [x] finished jobs come only from the game's event data, bounded: names only, the newest dozen shown
+- [x] Claude reuse needs tool results first in their message
+- [x] an old file's ambiguous request attribution is left out, never invented
+- [x] warm-up only for a model on this computer's server, never a keyed OpenAI-compatible API
 
-### handoff.test.ts (7, ported 0) -> engineer-core::handoff
+### handoff.test.ts (7, ported 7) -> engineer-core tests/handoff.rs
 
-- [ ] a compatible history is reused as it is: Claude to Claude, local to OpenAI-compatible
-- [ ] Claude to local to Claude: each switch hands over a bounded summary, never reasoning, payloads or calls
-- [ ] legacy files: a bare array and an untagged file count as the backend in use
-- [ ] switching back and forth and restarting gives the same summary; nothing is summarized twice
-- [ ] a pending tool call is answered before a switch and never shows in a summary
-- [ ] clear, then switch: nothing is handed over
-- [ ] the summary is deterministic and fits a small local model's share of its context
+- [x] a compatible history is reused as it is: Claude to Claude, local to OpenAI-compatible
+- [x] Claude to local to Claude: each switch hands over a bounded summary, never reasoning, payloads or calls
+- [x] legacy files: a bare array and an untagged file count as the backend in use
+- [x] switching back and forth and restarting gives the same summary; nothing is summarized twice
+- [x] a pending tool call is answered before a switch and never shows in a summary
+- [x] clear, then switch: nothing is handed over
+- [x] the summary is deterministic and fits a small local model's share of its context
 
 ### instance.test.ts (2, ported 2) -> engineer-core tests/instance.rs (+ interop.rs vs Bun)
 
 - [x] a second copy of the app sees the first one
 - [x] a port held by some other program doesn't count as another copy
 
-### mod-settings.test.ts (3, ported 0) -> engineer-core::mod_settings
+### mod-settings.test.ts (3, ported 0) -> (pending)
 
 - [ ] mod-settings.dat: header, startup settings by name, empty runtime sections
 - [ ] mod-settings.dat: long strings get a 32-bit length
 - [ ] mod-settings.dat: a bad version throws
 
-### model-picker.test.ts (6, ported 0) -> engineer-core::runner (protocol 5)
+### model-picker.test.ts (6, ported 6) -> engineer-core tests/runner_more.rs
 
-- [ ] the models are published after the first poll, once, and again when the mod lost them
-- [ ] a model chosen in game is taken once by id, acknowledged, switched at the boundary and never shown to the model
-- [ ] an unknown name is acknowledged and dropped; a failed publish is tried again
-- [ ] a request taken during a turn waits for it, shown as pending
-- [ ] an in-game choice is dropped when the app is paired again; the terminal's survives
-- [ ] an active name that isn't listed is left out of what's published
+- [x] the models are published after the first poll, once, and again when the mod lost them
+- [x] a model chosen in game is taken once by id, acknowledged, switched at the boundary and never shown to the model
+- [x] an unknown name is acknowledged and dropped; a failed publish is tried again
+- [x] a request taken during a turn waits for it, shown as pending
+- [x] an in-game choice is dropped when the app is paired again; the terminal's survives
+- [x] an active name that isn't listed is left out of what's published
 
-### openai.test.ts (5, ported 0) -> engineer-core::openai
+### openai.test.ts (5, ported 5) -> engineer-core tests/openai.rs (scripted local HTTP server)
 
-- [ ] Anthropic messages become Chat Completions messages, tool results right after their call
-- [ ] a Chat Completions reply becomes an Anthropic message
-- [ ] requests go to /chat/completions with the key, and HTTP errors are API errors
-- [ ] an agent on an OpenAI-compatible API runs tools and counts as paid only with a key
-- [ ] an unreachable server is a connection error, and the owner is told which address to check
+- [x] Anthropic messages become Chat Completions messages, tool results right after their call
+- [x] a Chat Completions reply becomes an Anthropic message
+- [x] requests go to /chat/completions with the key, and HTTP errors are API errors
+- [x] an agent on an OpenAI-compatible API runs tools and counts as paid only with a key
+- [x] an unreachable server is a connection error, and the owner is told which address to check
 
 ### profiles-safety.test.ts (5, ported 5) -> engineer-core tests/profiles.rs
 
@@ -316,123 +314,123 @@ Not tests: `diag-*.ts`, `install-*`, `package-*`, `factorio.ts`, `planets.ts`, `
 - [x] generated names fit the 64-character limit, collision suffix included, and survive a save
 - [x] a model id that is a path or an address never shows its host in a name or label
 
-### profiles.test.ts (9, ported 1) -> engineer-core::profiles (names done; backends later)
+### profiles.test.ts (9, ported 9) -> engineer-core tests/catalog.rs
 
-- [ ] the legacy selection is a profile and stays active; Claude models are listed when keyed
-- [ ] no Claude key: no Claude profiles, and Claude can't be built without one
+- [x] the legacy selection is a profile and stays active; Claude models are listed when keyed
+- [x] no Claude key: no Claude profiles, and Claude can't be built without one
 - [x] the same model name on two backends, and on two servers, gets unique names that stay
-- [ ] the public projection is the name and label only
-- [ ] each backend gets its adapter, with paid/free, context, effort and cheats
-- [ ] an inactive profile's key is read only when it's prepared; a keyed one never runs keyless
-- [ ] a keyless local server needs no credential
-- [ ] switching saves the active profile without secrets; the old model keeps its own key binding
-- [ ] setup adds a model on a new server without dropping the old one or its key
+- [x] the public projection is the name and label only
+- [x] each backend gets its adapter, with paid/free, context, effort and cheats
+- [x] an inactive profile's key is read only when it's prepared; a keyed one never runs keyless
+- [x] a keyless local server needs no credential
+- [x] switching saves the active profile without secrets; the old model keeps its own key binding
+- [x] setup adds a model on a new server without dropping the old one or its key
 
-### protocol.test.ts (3, ported 0) -> engineer-core::game
+### protocol.test.ts (3, ported 0) -> (pending: game protocol)
 
 - [ ] a mod with the same protocol is accepted
 - [ ] a mod with an older or newer protocol names the side to update
 - [ ] a mod without a protocol (from before protocol versions) is told to update
 
-### resume.test.ts (3, ported 0) -> engineer-core::runner
+### resume.test.ts (3, ported 3) -> engineer-core tests/runner_more.rs
 
-- [ ] a request cut off before its first response is resumed once on reconnect, without appending it again
-- [ ] a resumed turn cut off again is never resumed a second time
-- [ ] a Stop or a clear drops the marker: nothing is resumed
+- [x] a request cut off before its first response is resumed once on reconnect, without appending it again
+- [x] a resumed turn cut off again is never resumed a second time
+- [x] a Stop or a clear drops the marker: nothing is resumed
 
-### runner-final.test.ts (5, ported 0) -> engineer-core::runner
+### runner-final.test.ts (5, ported 5) -> engineer-core tests/runner_more.rs
 
-- [ ] a turn whose first status write fails keeps its request queued with the cursor
-- [ ] a Stop still drops a turn's unappended work
-- [ ] a state write failing after the turn started aborts and drains it: no tool runs unwatched
-- [ ] the latest speaker's authority survives a restart; unknown means no cheats
-- [ ] old inputs with more than one speaker label or current-request marker are left out
+- [x] a turn whose first status write fails keeps its request queued with the cursor
+- [x] a Stop still drops a turn's unappended work
+- [x] a state write failing after the turn started aborts and drains it: no tool runs unwatched
+- [x] the latest speaker's authority survives a restart; unknown means no cheats
+- [x] old inputs with more than one speaker label or current-request marker are left out
 
-### runner-state.test.ts (4, ported 0) -> engineer-core::runner
+### runner-state.test.ts (4, ported 4) -> engineer-core tests/runner_more.rs
 
-- [ ] a first poll that fails saves nothing over the stored state
-- [ ] a message taken in a switch's tick survives a disconnect before the next poll
-- [ ] finished jobs reach the summary from the game's event data, not from the prompt text
-- [ ] a switch writes the conversation once: a failed write leaves the file as it was
+- [x] a first poll that fails saves nothing over the stored state
+- [x] a message taken in a switch's tick survives a disconnect before the next poll
+- [x] finished jobs reach the summary from the game's event data, not from the prompt text
+- [x] a switch writes the conversation once: a failed write leaves the file as it was
 
-### runner.test.ts (35, ported 0) -> engineer-core::runner
+### runner.test.ts (35, ported 35) -> engineer-core tests/runner.rs
 
-- [ ] old history is skipped; an owner message starts a turn with the current view
-- [ ] a local model is free: the status shows no cost
-- [ ] job events wake the AI, but only a limited number of times per owner message
-- [ ] a restarted app carries on with recent events and skips stale ones
-- [ ] event turns that just start the next step stay out of the game chat; running out of turns is announced once
-- [ ] stop aborts the running turn
-- [ ] clearing the chat stops the turn and starts a new conversation
-- [ ] keep-busy mode: turning it on or off costs no turn; the AI is told on the next one
-- [ ] a local model's automatic turns aren't limited (it's free): it keeps going until told to stop
-- [ ] finished research waits for the next turn; the owner dying wakes the engineer
-- [ ] other players' messages are labelled, and cheats only run on the owner's requests
-- [ ] cheat tools are offered only while both the app's settings and the map's setting allow them
-- [ ] with keep-busy off, a local model told only hello is reminded to just reply and can't start work
-- [ ] keep-busy mode: a local model isn't woken when there's nothing to do (it would improvise)
-- [ ] keep-busy off Nauvis: needing the owner wakes the AI once by its event, never by idle nudges
-- [ ] keep-busy mode: automatic turns aren't limited
-- [ ] keep-busy mode: once the build order is done, nothing running wakes the AI, waiting longer while wake-ups start nothing
-- [ ] the build order's new log lines are printed in the terminal, not old ones
-- [ ] terminal lines the chat window doesn't already show go to it too
-- [ ] crafting finishing during a job waits for the job; routine events skip the automatic look around
-- [ ] a reminder wakes the AI saying the timer is done, with the note and a fresh look around
-- [ ] polls tell the mod while a turn runs, so the build order waits for it
-- [ ] the estimated cost is added up and shown in the status
-- [ ] the engineer's name is told once on the next turn, and again after a rename, without starting a turn
-- [ ] the mod's own corpse trips don't wake the AI; they ride along with the next turn
-- [ ] the world's notes are in the system prompt, and follow the engineer to another planet
-- [ ] off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has it
-- [ ] research keeps the world notes; a new status is a [World] line once per change, on the first turn and after a new chat
-- [ ] a restarted app tells the world's status again only when it changed meanwhile
-- [ ] a model sent plain requests (local or OpenAI-compatible) with little room drops the tips first, last ones first; the brief stays
-- [ ] new world notes found during a turn wait for it to end; the turn's prompt and thinking are kept
-- [ ] a failed world fetch is tried again on the next poll, and its status still told
-- [ ] a stop before the turn's first request doesn't lose the [World] line; an emptied status is noted, not told
-- [ ] seeded from the connect-time world op, the first poll doesn't ask again
-- [ ] a turn's player messages come last, the owner's latest (else the latest) marked as the current request
+- [x] old history is skipped; an owner message starts a turn with the current view
+- [x] a local model is free: the status shows no cost
+- [x] job events wake the AI, but only a limited number of times per owner message
+- [x] a restarted app carries on with recent events and skips stale ones
+- [x] event turns that just start the next step stay out of the game chat; running out of turns is announced once
+- [x] stop aborts the running turn
+- [x] clearing the chat stops the turn and starts a new conversation
+- [x] keep-busy mode: turning it on or off costs no turn; the AI is told on the next one
+- [x] a local model's automatic turns aren't limited (it's free): it keeps going until told to stop
+- [x] finished research waits for the next turn; the owner dying wakes the engineer
+- [x] other players' messages are labelled, and cheats only run on the owner's requests
+- [x] cheat tools are offered only while both the app's settings and the map's setting allow them
+- [x] with keep-busy off, a local model told only hello is reminded to just reply and can't start work
+- [x] keep-busy mode: a local model isn't woken when there's nothing to do (it would improvise)
+- [x] keep-busy off Nauvis: needing the owner wakes the AI once by its event, never by idle nudges
+- [x] keep-busy mode: automatic turns aren't limited
+- [x] keep-busy mode: once the build order is done, nothing running wakes the AI, waiting longer while wake-ups start nothing
+- [x] the build order's new log lines are printed in the terminal, not old ones
+- [x] terminal lines the chat window doesn't already show go to it too
+- [x] crafting finishing during a job waits for the job; routine events skip the automatic look around
+- [x] a reminder wakes the AI saying the timer is done, with the note and a fresh look around
+- [x] polls tell the mod while a turn runs, so the build order waits for it
+- [x] the estimated cost is added up and shown in the status
+- [x] the engineer's name is told once on the next turn, and again after a rename, without starting a turn
+- [x] the mod's own corpse trips don't wake the AI; they ride along with the next turn
+- [x] the world's notes are in the system prompt, and follow the engineer to another planet
+- [x] off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has it
+- [x] research keeps the world notes; a new status is a [World] line once per change, on the first turn and after a new chat
+- [x] a restarted app tells the world's status again only when it changed meanwhile
+- [x] a model sent plain requests (local or OpenAI-compatible) with little room drops the tips first, last ones first; the brief stays
+- [x] new world notes found during a turn wait for it to end; the turn's prompt and thinking are kept
+- [x] a failed world fetch is tried again on the next poll, and its status still told
+- [x] a stop before the turn's first request doesn't lose the [World] line; an emptied status is noted, not told
+- [x] seeded from the connect-time world op, the first poll doesn't ask again
+- [x] a turn's player messages come last, the owner's latest (else the latest) marked as the current request
 
-### setup.test.ts (2, ported 1) -> engineer-core tests/setup.rs (RCON ini) + tools
+### setup.test.ts (2, ported 2) -> engineer-core tests/setup.rs (RCON ini) + tests/tools.rs (validation)
 
 - [x] RCON settings are added to Factorio's config.ini without touching other lines
-- [ ] tool input validation
+- [x] tool input validation
 
-### switch-safety.test.ts (7, ported 0) -> engineer-core::runner/agent switch
+### switch-safety.test.ts (7, ported 7) -> engineer-core tests/switch.rs
 
-- [ ] shutdown aborts and drains the old turn, applies a clear it already took, and ticks no more
-- [ ] shutdown without a clear: the aborted turn's late reply never lands in the history
-- [ ] a turn stays running until its last status write has finished
-- [ ] a handoff that can't be written keeps the old model, history and settings
-- [ ] a profile that can't be saved after the handoff: the agent and its history are rolled back
-- [ ] a newer request while the key is read wins; no turn runs on the superseded model
-- [ ] a Stop that arrives while switching is handled before any work starts
+- [x] shutdown aborts and drains the old turn, applies a clear it already took, and ticks no more
+- [x] shutdown without a clear: the aborted turn's late reply never lands in the history
+- [x] a turn stays running until its last status write has finished
+- [x] a handoff that can't be written keeps the old model, history and settings
+- [x] a profile that can't be saved after the handoff: the agent and its history are rolled back
+- [x] a newer request while the key is read wins; no turn runs on the superseded model
+- [x] a Stop that arrives while switching is handled before any work starts
 
-### switch.test.ts (7, ported 0) -> engineer-core::runner/agent switch
+### switch.test.ts (7, ported 7) -> engineer-core tests/switch.rs
 
-- [ ] two switches asked during a held turn, plus a guest's message: the turn ends on the old model, then only the latest applies
-- [ ] an idle switch makes no model call; a local model gets its warm-up hook
-- [ ] a switch that can't be prepared or saved keeps the old model
-- [ ] a clear before the switch: the new model starts fresh; a stop: the switch still applies, no turn starts
-- [ ] after a reconnect the new runner and agent carry on with the switched model and its handoff
-- [ ] cheats: no work starts in the switching tick; the next poll tells the mod before any tool call
-- [ ] paid limits follow the model: a free one is woken by events, Claude pauses once out of automatic turns
+- [x] two switches asked during a held turn, plus a guest's message: the turn ends on the old model, then only the latest applies
+- [x] an idle switch makes no model call; a local model gets its warm-up hook
+- [x] a switch that can't be prepared or saved keeps the old model
+- [x] a clear before the switch: the new model starts fresh; a stop: the switch still applies, no turn starts
+- [x] after a reconnect the new runner and agent carry on with the switched model and its handoff
+- [x] cheats: no work starts in the switching tick; the next poll tells the mod before any tool call
+- [x] paid limits follow the model: a free one is woken by events, Claude pauses once out of automatic turns
 
-### tips.test.ts (10, ported 0) -> engineer-core::tips
+### tips.test.ts (10, ported 10) -> engineer-core tests/tips.rs
 
-- [ ] the tips reply: a JSON line, then title \\x1f text per tip, separated by \\x1e (texts keep newlines and quotes)
-- [ ] no tips, errors and a wrong count
-- [ ] ids without texts, and the mod's marker when printing them failed, are errors
-- [ ] rich text becomes plain names; colors, fonts and placeholders go
-- [ ] images: prototype refs keep their name, utility sprites and files go
-- [ ] a tooltip tag keeps its text
-- [ ] a long text is cut at a sentence end past half the cap, else at a word
-- [ ] caps: each tip within 400, all within 1,200, indented tips dropped first
-- [ ] a tip whose title alone fills the cap is dropped; titles count toward it
-- [ ] a tag's name is dropped when the words right after it already say it
+- [x] the tips reply: a JSON line, then title \\x1f text per tip, separated by \\x1e (texts keep newlines and quotes)
+- [x] no tips, errors and a wrong count
+- [x] ids without texts, and the mod's marker when printing them failed, are errors
+- [x] rich text becomes plain names; colors, fonts and placeholders go
+- [x] images: prototype refs keep their name, utility sprites and files go
+- [x] a tooltip tag keeps its text
+- [x] a long text is cut at a sentence end past half the cap, else at a word
+- [x] caps: each tip within 400, all within 1,200, indented tips dropped first
+- [x] a tip whose title alone fills the cap is dropped; titles count toward it
+- [x] a tag's name is dropped when the words right after it already say it
 
-### tools.test.ts (3, ported 0) -> engineer-core::tools
+### tools.test.ts (3, ported 3) -> engineer-core tests/tools.rs (catalog from tests/fixtures/tools.json)
 
-- [ ] the tools sent to the model are the same bytes whatever order the mod's JSON keys come in
-- [ ] a queued task's arguments are checked against the tool it will run
-- [ ] job and cheat flags come from the mod's catalog
+- [x] the tools sent to the model are the same bytes whatever order the mod's JSON keys come in
+- [x] a queued task's arguments are checked against the tool it will run
+- [x] job and cheat flags come from the mod's catalog

@@ -1,13 +1,16 @@
 //! The models the owner can choose from and switching between them (port of the parts of app/src/profiles.ts and
 //! app/src/detect.ts that work on the saved settings: provider discovery on the machine and the coding CLIs arrive with
 //! the CLI milestone). `Profiles` builds the runner's `ProfileSwitcher`.
-use crate::agent::{format_of, AgentConfig};
+use crate::agent::{AgentConfig, format_of};
 use crate::anthropic::AnthropicApi;
 use crate::api::MessagesApi;
 use crate::config::*;
 use crate::credentials::{Env, Slot};
 use crate::openai::OpenAiApi;
-use crate::profiles::{active_name, attach, claude_name, is_claude, label_of, materialize, model_alias, safe_model, slug, token_like, unique_name};
+use crate::profiles::{
+    active_name, attach, claude_name, is_claude, label_of, materialize, model_alias, safe_model,
+    slug, token_like, unique_name,
+};
 use crate::runner::{Backend as Ready, CatalogEntry, ProfileSwitcher};
 use async_trait::async_trait;
 use std::cell::RefCell;
@@ -17,9 +20,20 @@ use std::rc::Rc;
 /// A profile the owner can run: a Claude model, a stored local/OpenAI-compatible model, or a coding CLI.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Profile {
-    Claude { name: String, label: String, model: String, cheats: Option<bool> },
-    Stored { profile: StoredProfile, label: String },
-    Cli { profile: CliProfile, label: String },
+    Claude {
+        name: String,
+        label: String,
+        model: String,
+        cheats: Option<bool>,
+    },
+    Stored {
+        profile: StoredProfile,
+        label: String,
+    },
+    Cli {
+        profile: CliProfile,
+        label: String,
+    },
 }
 
 impl Profile {
@@ -32,7 +46,9 @@ impl Profile {
     }
     pub fn label(&self) -> &str {
         match self {
-            Profile::Claude { label, .. } | Profile::Stored { label, .. } | Profile::Cli { label, .. } => label,
+            Profile::Claude { label, .. }
+            | Profile::Stored { label, .. }
+            | Profile::Cli { label, .. } => label,
         }
     }
 }
@@ -41,10 +57,15 @@ fn claude_keyed(config: &Config, env: &Env) -> bool {
     if secret_of(config, Slot::Anthropic).is_some() {
         return true;
     }
-    if let Some(b) = config.credentials.as_ref().and_then(|c| c.get(&Slot::Anthropic)) {
+    if let Some(b) = config
+        .credentials
+        .as_ref()
+        .and_then(|c| c.get(&Slot::Anthropic))
+    {
         return b.source != Source::None && b.endpoint == ANTHROPIC_ENDPOINT;
     }
-    env.get(Slot::Anthropic.env_var()).is_some_and(|v| !v.is_empty())
+    env.get(Slot::Anthropic.env_var())
+        .is_some_and(|v| !v.is_empty())
 }
 
 /// Every profile, in a stable order: the Claude models (only with a Claude key, or the active one), then the stored and
@@ -57,12 +78,30 @@ pub fn list_profiles(config: &Config, env: &Env) -> Vec<Profile> {
         .filter(|m| claude_keyed(config, env) || (is_claude(config) && config.model == m.key))
         .map(|m| {
             let name = claude_name(m.key);
-            let label = regex::Regex::new(r" \(.*\)$").unwrap().replace(m.label, "").into_owned();
-            Profile::Claude { cheats: config.profile_cheats.as_ref().and_then(|c| c.get(&name)).copied(), name, label, model: m.key.into() }
+            let label = regex::Regex::new(r" \(.*\)$")
+                .unwrap()
+                .replace(m.label, "")
+                .into_owned();
+            Profile::Claude {
+                cheats: config
+                    .profile_cheats
+                    .as_ref()
+                    .and_then(|c| c.get(&name))
+                    .copied(),
+                name,
+                label,
+                model: m.key.into(),
+            }
         })
         .collect();
-    out.extend(copy.profiles.iter().flatten().map(|p| Profile::Stored { label: label_of(p.backend, &p.model), profile: p.clone() }));
-    out.extend(config.cli_profiles.iter().flatten().map(|p| Profile::Cli { label: crate::profiles::cli_label(p), profile: p.clone() }));
+    out.extend(copy.profiles.iter().flatten().map(|p| Profile::Stored {
+        label: label_of(p.backend, &p.model),
+        profile: p.clone(),
+    }));
+    out.extend(config.cli_profiles.iter().flatten().map(|p| Profile::Cli {
+        label: crate::profiles::cli_label(p),
+        profile: p.clone(),
+    }));
     out
 }
 
@@ -109,8 +148,15 @@ pub fn choices(config: &Config, env: &Env) -> Vec<Choice> {
     };
     // (The server in use is the first of its kind: local, then local-2…)
     for backend in [Backend::Local, Backend::Openai] {
-        let block = if backend == Backend::Local { config.local.as_ref() } else { config.openai.as_ref() };
-        if let (Some(url), true) = (endpoint_of(config, backend.slot()), block.is_some_and(|b| b.model.as_ref().is_some_and(|m| !m.is_empty()))) {
+        let block = if backend == Backend::Local {
+            config.local.as_ref()
+        } else {
+            config.openai.as_ref()
+        };
+        if let (Some(url), true) = (
+            endpoint_of(config, backend.slot()),
+            block.is_some_and(|b| b.model.as_ref().is_some_and(|m| !m.is_empty())),
+        ) {
             server_of(backend, &url);
         }
     }
@@ -119,16 +165,46 @@ pub fn choices(config: &Config, env: &Env) -> Vec<Choice> {
     }
     let server_id = |key: &str| -> (String, String) {
         let backend = key.split(' ').next().unwrap_or("");
-        let same: Vec<&String> = servers.iter().filter(|s| s.starts_with(&format!("{backend} "))).collect();
-        let n = same.iter().position(|s| s.as_str() == key).map(|i| i + 1).unwrap_or(1);
-        let id = if n > 1 { format!("{backend}-{n}") } else { backend.to_string() };
-        let label = format!("{}{}", if backend == "local" { "Local server" } else { "OpenAI-compatible API" }, if n > 1 { format!(" {n}") } else { String::new() });
+        let same: Vec<&String> = servers
+            .iter()
+            .filter(|s| s.starts_with(&format!("{backend} ")))
+            .collect();
+        let n = same
+            .iter()
+            .position(|s| s.as_str() == key)
+            .map(|i| i + 1)
+            .unwrap_or(1);
+        let id = if n > 1 {
+            format!("{backend}-{n}")
+        } else {
+            backend.to_string()
+        };
+        let label = format!(
+            "{}{}",
+            if backend == "local" {
+                "Local server"
+            } else {
+                "OpenAI-compatible API"
+            },
+            if n > 1 {
+                format!(" {n}")
+            } else {
+                String::new()
+            }
+        );
         (id, label)
     };
     let mut out: Vec<Choice> = vec![];
     for p in &saved {
         match p {
-            Profile::Claude { model, label, .. } => out.push(Choice { profile: p.clone(), provider: "claude".into(), provider_label: "Claude API".into(), model: model.clone(), model_label: label.clone(), saved: true }),
+            Profile::Claude { model, label, .. } => out.push(Choice {
+                profile: p.clone(),
+                provider: "claude".into(),
+                provider_label: "Claude API".into(),
+                model: model.clone(),
+                model_label: label.clone(),
+                saved: true,
+            }),
             Profile::Cli { profile, .. } => {
                 let (key, label) = match &profile.model {
                     Some(m) => {
@@ -137,20 +213,52 @@ pub fn choices(config: &Config, env: &Env) -> Vec<Choice> {
                     }
                     None => ("default".to_string(), "default".to_string()),
                 };
-                out.push(Choice { profile: p.clone(), provider: profile.backend.as_str().into(), provider_label: profile.backend.label().into(), model: key, model_label: label, saved: true });
+                out.push(Choice {
+                    profile: p.clone(),
+                    provider: profile.backend.as_str().into(),
+                    provider_label: profile.backend.label().into(),
+                    model: key,
+                    model_label: label,
+                    saved: true,
+                });
             }
             Profile::Stored { profile, .. } => {
                 let key = endpoint_key(profile.backend, &profile.url);
                 let (id, label) = server_id(&key);
                 let shown = shown_model(&profile.model);
-                out.push(Choice { profile: p.clone(), provider: id, provider_label: label, model: shown.clone(), model_label: shown, saved: true });
+                out.push(Choice {
+                    profile: p.clone(),
+                    provider: id,
+                    provider_label: label,
+                    model: shown.clone(),
+                    model_label: shown,
+                    saved: true,
+                });
             }
         }
     }
-    let rank = |c: &Choice| PROVIDER_ORDER.iter().position(|p| *p == c.provider).unwrap_or(PROVIDER_ORDER.len() + if c.provider.starts_with("local") { 0 } else { 1 });
+    let rank = |c: &Choice| {
+        PROVIDER_ORDER
+            .iter()
+            .position(|p| *p == c.provider)
+            .unwrap_or(
+                PROVIDER_ORDER.len()
+                    + if c.provider.starts_with("local") {
+                        0
+                    } else {
+                        1
+                    },
+            )
+    };
     let mut indexed: Vec<(usize, Choice)> = out.into_iter().enumerate().collect();
     indexed.sort_by(|(ia, a), (ib, b)| {
-        rank(a).cmp(&rank(b)).then_with(|| if a.provider == b.provider { ia.cmp(ib) } else { a.provider.cmp(&b.provider) })
+        rank(a).cmp(&rank(b)).then_with(|| {
+            if a.provider == b.provider {
+                ia.cmp(ib)
+            } else {
+                a.provider.cmp(&b.provider)
+            }
+        })
     });
     let _ = (unique_name, slug);
     indexed.into_iter().map(|(_, c)| c).collect()
@@ -181,35 +289,79 @@ pub fn public_choice(c: &Choice) -> CatalogEntry {
 #[derive(Debug, PartialEq)]
 pub enum Picked {
     Name(String),
-    Models { models: Vec<Choice>, provider: String },
+    Models {
+        models: Vec<Choice>,
+        provider: String,
+    },
     Problem(String),
 }
 
 /// What `/ai model <provider> [model]` (and the terminal's) means: a profile name, else a provider and optionally a model
 /// of it (its short id or label, any case).
 pub fn pick(list: &[Choice], words: &[&str]) -> Picked {
-    let words: Vec<&str> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).collect();
-    let Some((first, rest)) = words.split_first() else { return Picked::Problem("Say which model.".into()) };
+    let words: Vec<&str> = words
+        .iter()
+        .map(|w| w.trim())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let Some((first, rest)) = words.split_first() else {
+        return Picked::Problem("Say which model.".into());
+    };
     let want = first.to_lowercase();
     let providers = providers_of(list);
-    let provider = providers.iter().find(|(id, label)| id.to_lowercase() == want || label.to_lowercase() == want);
+    let provider = providers
+        .iter()
+        .find(|(id, label)| id.to_lowercase() == want || label.to_lowercase() == want);
     // A provider's id wins over a profile of the same name.
-    if provider.is_none() && rest.is_empty() {
-        if let Some(c) = list.iter().find(|c| c.profile.name().to_lowercase() == want) {
-            return Picked::Name(c.profile.name().into());
-        }
+    if provider.is_none()
+        && rest.is_empty()
+        && let Some(c) = list
+            .iter()
+            .find(|c| c.profile.name().to_lowercase() == want)
+    {
+        return Picked::Name(c.profile.name().into());
     }
     let Some((pid, plabel)) = provider else {
-        return Picked::Problem(format!("There's no provider or model called \"{first}\". Choose a provider: {}.", providers.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>().join(", ")));
+        return Picked::Problem(format!(
+            "There's no provider or model called \"{first}\". Choose a provider: {}.",
+            providers
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     };
-    let inside: Vec<Choice> = list.iter().filter(|c| &c.provider == pid).cloned().collect();
+    let inside: Vec<Choice> = list
+        .iter()
+        .filter(|c| &c.provider == pid)
+        .cloned()
+        .collect();
     if rest.is_empty() {
-        return if inside.len() == 1 { Picked::Name(inside[0].profile.name().into()) } else { Picked::Models { models: inside, provider: pid.clone() } };
+        return if inside.len() == 1 {
+            Picked::Name(inside[0].profile.name().into())
+        } else {
+            Picked::Models {
+                models: inside,
+                provider: pid.clone(),
+            }
+        };
     }
     let text = rest.join(" ").to_lowercase();
-    match inside.iter().find(|c| c.model.to_lowercase() == text || c.model_label.to_lowercase() == text || c.profile.name().to_lowercase() == text) {
+    match inside.iter().find(|c| {
+        c.model.to_lowercase() == text
+            || c.model_label.to_lowercase() == text
+            || c.profile.name().to_lowercase() == text
+    }) {
         Some(c) => Picked::Name(c.profile.name().into()),
-        None => Picked::Problem(format!("{plabel} has no model called \"{}\". Its models: {}.", rest.join(" "), inside.iter().map(|c| c.model.as_str()).collect::<Vec<_>>().join(", "))),
+        None => Picked::Problem(format!(
+            "{plabel} has no model called \"{}\". Its models: {}.",
+            rest.join(" "),
+            inside
+                .iter()
+                .map(|c| c.model.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
     }
 }
 
@@ -224,8 +376,16 @@ pub fn listing(list: &[Choice], active: &str, pending: Option<&str>) -> Vec<Stri
                 if c.profile.name() == active { "*" } else { " " },
                 c.model,
                 c.model_label,
-                if c.saved { "" } else { "  (not saved yet: choosing it saves it)" },
-                if Some(c.profile.name()) == pending { "  (switching to it)" } else { "" }
+                if c.saved {
+                    ""
+                } else {
+                    "  (not saved yet: choosing it saves it)"
+                },
+                if Some(c.profile.name()) == pending {
+                    "  (switching to it)"
+                } else {
+                    ""
+                }
             ));
         }
     }
@@ -237,7 +397,11 @@ pub fn listing(list: &[Choice], active: &str, pending: Option<&str>) -> Vec<Stri
 
 fn binding_of(config: &Config, p: &StoredProfile) -> Option<Binding> {
     if Some(trim_url(&p.url)) == endpoint_of(config, p.backend.slot()) {
-        config.credentials.as_ref().and_then(|c| c.get(&p.backend.slot())).cloned()
+        config
+            .credentials
+            .as_ref()
+            .and_then(|c| c.get(&p.backend.slot()))
+            .cloned()
     } else {
         p.credential.clone()
     }
@@ -276,7 +440,11 @@ fn as_active(config: &Config, p: &StoredProfile, api_key: Option<&str>) -> Confi
 
 /// A profile's key: the one in memory when it's the active one's, else read now from the credentials module under its
 /// endpoint's binding. Errors when the settings expect one that can't be read, or Claude has none. `None`: no key.
-pub fn profile_key(config: &Config, p: &Profile, options: &ConfigOptions) -> Result<Option<String>, ConfigError> {
+pub fn profile_key(
+    config: &Config,
+    p: &Profile,
+    options: &ConfigOptions,
+) -> Result<Option<String>, ConfigError> {
     match p {
         // A coding CLI is on its own login (or none); only OpenCode through a local server may need that server's key.
         Profile::Cli { .. } => Ok(None),
@@ -285,14 +453,15 @@ pub fn profile_key(config: &Config, p: &Profile, options: &ConfigOptions) -> Res
                 Some(k) => Some(k),
                 None => resolve_credential(config, Slot::Anthropic, options).value,
             };
-            key.map(Some).ok_or_else(|| ConfigError::credential(Slot::Anthropic, "none was given"))
+            key.map(Some)
+                .ok_or_else(|| ConfigError::credential(Slot::Anthropic, "none was given"))
         }
         Profile::Stored { profile, .. } => {
             let slot = profile.backend.slot();
-            if endpoint_of(config, slot).as_deref() == Some(trim_url(&profile.url).as_str()) {
-                if let Some(k) = secret_of(config, slot) {
-                    return Ok(Some(k));
-                }
+            if endpoint_of(config, slot).as_deref() == Some(trim_url(&profile.url).as_str())
+                && let Some(k) = secret_of(config, slot)
+            {
+                return Ok(Some(k));
             }
             let found = resolve_credential(&as_active(config, profile, None), slot, options);
             match found.missing {
@@ -318,12 +487,27 @@ pub fn create_backend(p: &Profile, key: Option<&str>, base: &Config) -> Result<R
         key: key.map(String::from),
     };
     match p {
-        Profile::Cli { profile, .. } => Err(format!("{} as a coding CLI isn't supported by the Rust app yet (milestone 5); use the Bun app for it.", profile.backend.label())),
+        Profile::Cli { profile, .. } => Err(format!(
+            "{} as a coding CLI isn't supported by the Rust app yet (milestone 5); use the Bun app for it.",
+            profile.backend.label()
+        )),
         Profile::Claude { model, cheats, .. } => {
             let key = key.ok_or("The Anthropic API key isn't available")?;
             // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
-            let api: Rc<dyn MessagesApi> = Rc::new(AnthropicApi { base_url: ANTHROPIC_ENDPOINT.into(), api_key: key.into(), max_retries: 3, timeout: std::time::Duration::from_secs(600) });
-            let settings = AgentConfig { provider: Some("anthropic".into()), model: model.clone(), effort: base.effort.clone(), humor: base.humor, cheats: cheats.filter(|c| *c), ..Default::default() };
+            let api: Rc<dyn MessagesApi> = Rc::new(AnthropicApi {
+                base_url: ANTHROPIC_ENDPOINT.into(),
+                api_key: key.into(),
+                max_retries: 3,
+                timeout: std::time::Duration::from_secs(600),
+            });
+            let settings = AgentConfig {
+                provider: Some("anthropic".into()),
+                model: model.clone(),
+                effort: base.effort.clone(),
+                humor: base.humor,
+                cheats: cheats.filter(|c| *c),
+                ..Default::default()
+            };
             Ok(shared(settings, api))
         }
         Profile::Stored { profile, .. } => {
@@ -338,11 +522,27 @@ pub fn create_backend(p: &Profile, key: Option<&str>, base: &Config) -> Result<R
                 ..Default::default()
             };
             let url = block.url.clone().unwrap();
-            let (api, local, openai): (Rc<dyn MessagesApi>, Option<LocalModel>, Option<LocalModel>) = match profile.backend {
-                Backend::Openai => (Rc::new(OpenAiApi::new(&url, key, profile.effort.as_deref())), None, Some(block)),
+            let (api, local, openai): (
+                Rc<dyn MessagesApi>,
+                Option<LocalModel>,
+                Option<LocalModel>,
+            ) = match profile.backend {
+                Backend::Openai => (
+                    Rc::new(OpenAiApi::new(&url, key, profile.effort.as_deref())),
+                    None,
+                    Some(block),
+                ),
                 Backend::Local => (Rc::new(AnthropicApi::local(&url, key)), Some(block), None),
             };
-            let settings = AgentConfig { provider: Some(profile.backend.as_str().into()), model: base.model.clone(), effort: base.effort.clone(), humor: base.humor, local, openai, cheats: None };
+            let settings = AgentConfig {
+                provider: Some(profile.backend.as_str().into()),
+                model: base.model.clone(),
+                effort: base.effort.clone(),
+                humor: base.humor,
+                local,
+                openai,
+                cheats: None,
+            };
             Ok(shared(settings, api))
         }
     }
@@ -372,9 +572,18 @@ pub fn activate(config: &mut Config, p: &Profile, key: Option<&str>) {
             let slot = p.backend.slot();
             // Every profile on the endpoint in use keeps that endpoint's binding as its own.
             let current = endpoint_of(config, slot);
-            let binding = config.credentials.as_ref().and_then(|c| c.get(&slot)).cloned();
+            let binding = config
+                .credentials
+                .as_ref()
+                .and_then(|c| c.get(&slot))
+                .cloned();
             for s in config.profiles.iter_mut().flatten() {
-                if s.backend == p.backend && Some(trim_url(&s.url)) == current && binding.as_ref().is_some_and(|b| Some(&b.endpoint) == current.as_ref()) {
+                if s.backend == p.backend
+                    && Some(trim_url(&s.url)) == current
+                    && binding
+                        .as_ref()
+                        .is_some_and(|b| Some(&b.endpoint) == current.as_ref())
+                {
                     s.credential = binding.clone();
                 }
             }
@@ -407,7 +616,10 @@ pub struct Profiles {
 
 impl Profiles {
     pub fn new(config: Config, options: ConfigOptions) -> Rc<Profiles> {
-        Rc::new(Profiles { config: RefCell::new(config), options })
+        Rc::new(Profiles {
+            config: RefCell::new(config),
+            options,
+        })
     }
 
     pub fn list(&self) -> Vec<Profile> {
@@ -433,10 +645,22 @@ impl Profiles {
 
     /// Reads the profile's key and builds its backend. An error is a message for the owner.
     pub fn prepare_sync(&self, name: &str) -> Result<Ready, String> {
-        let p = self.find(name).ok_or_else(|| format!("There's no model called \"{name}\". Choose one of: {}.", self.list().iter().map(|x| x.name().to_string()).collect::<Vec<_>>().join(", ")))?;
+        let p = self.find(name).ok_or_else(|| {
+            format!(
+                "There's no model called \"{name}\". Choose one of: {}.",
+                self.list()
+                    .iter()
+                    .map(|x| x.name().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
         let key = profile_key(&self.config.borrow(), &p, &self.options).map_err(|e| match e {
             // Nothing is asked in game or here: a key that's missing is set in setup.
-            ConfigError::Credential { message, .. } => format!("{} needs its key, and it isn't available. Set its key with --setup. ({message})", p.label()),
+            ConfigError::Credential { message, .. } => format!(
+                "{} needs its key, and it isn't available. Set its key with --setup. ({message})",
+                p.label()
+            ),
             other => other.to_string(),
         })?;
         create_backend(&p, key.as_deref(), &self.config.borrow())
@@ -444,10 +668,19 @@ impl Profiles {
 
     /// Saves `backend` as the active profile (config.json, without secrets). On failure nothing changes.
     pub fn commit_sync(&self, backend: &Ready) -> Result<(), String> {
-        let p = self.find(&backend.name).ok_or_else(|| format!("There's no model called \"{}\".", backend.name))?;
+        let p = self
+            .find(&backend.name)
+            .ok_or_else(|| format!("There's no model called \"{}\".", backend.name))?;
         let mut next = self.config.borrow().clone();
         activate(&mut next, &p, backend.key.as_deref());
-        save_config(&mut next, &SaveOptions { config: self.options.clone(), ..Default::default() }).map_err(|e| e.to_string())?;
+        save_config(
+            &mut next,
+            &SaveOptions {
+                config: self.options.clone(),
+                ..Default::default()
+            },
+        )
+        .map_err(|e| e.to_string())?;
         *self.config.borrow_mut() = next;
         Ok(())
     }
@@ -455,10 +688,11 @@ impl Profiles {
 
 /// The runner's switcher over `Profiles`; `after` runs once the agent uses the new backend (a local model's warm-up),
 /// `committed` is told the backend now in use (a reconnect keeps it).
+#[allow(clippy::type_complexity)]
 pub struct ProfileSwitch {
     pub profiles: Rc<Profiles>,
     pub settings_path: String,
-    pub after: Box<dyn Fn(&Ready, &crate::agent::Agent)>,
+    pub after: Box<dyn Fn(&Ready, &Rc<crate::agent::Agent>)>,
     pub committed: Box<dyn Fn(&Ready)>,
     pub seen: RefCell<HashSet<String>>,
 }
@@ -473,7 +707,7 @@ impl ProfileSwitcher for ProfileSwitch {
         (self.committed)(backend);
         Ok(())
     }
-    fn switched(&self, backend: &Ready, agent: &crate::agent::Agent) {
+    fn switched(&self, backend: &Ready, agent: &Rc<crate::agent::Agent>) {
         (self.after)(backend, agent);
     }
     fn settings_path(&self) -> Option<String> {

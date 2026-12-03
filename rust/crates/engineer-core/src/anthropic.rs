@@ -5,7 +5,7 @@ use crate::api::{ApiError, MessagesApi, Signal};
 use crate::js;
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::time::Duration;
 
 /// Assembles a message from stream events (`message_start`, `content_block_*`, `message_delta`, `message_stop`).
@@ -34,7 +34,9 @@ impl MessageBuilder {
                 self.message = Some(m);
             }
             "content_block_start" => {
-                let m = self.message.as_mut().ok_or_else(|| ApiError::Other("The stream's first event wasn't message_start".into()))?;
+                let m = self.message.as_mut().ok_or_else(|| {
+                    ApiError::Other("The stream's first event wasn't message_start".into())
+                })?;
                 let i = event["index"].as_u64().unwrap_or(0) as usize;
                 let mut block = event["content_block"].clone();
                 if block["type"] == "tool_use" {
@@ -50,21 +52,39 @@ impl MessageBuilder {
                 content[i] = block;
             }
             "content_block_delta" => {
-                let m = self.message.as_mut().ok_or_else(|| ApiError::Other("The stream's first event wasn't message_start".into()))?;
+                let m = self.message.as_mut().ok_or_else(|| {
+                    ApiError::Other("The stream's first event wasn't message_start".into())
+                })?;
                 let i = event["index"].as_u64().unwrap_or(0) as usize;
                 let delta = &event["delta"];
-                let Some(block) = m["content"].as_array_mut().and_then(|c| c.get_mut(i)) else { return Err(ApiError::Other("A delta arrived for a block that wasn't started".into())) };
+                let Some(block) = m["content"].as_array_mut().and_then(|c| c.get_mut(i)) else {
+                    return Err(ApiError::Other(
+                        "A delta arrived for a block that wasn't started".into(),
+                    ));
+                };
                 match delta["type"].as_str().unwrap_or("") {
                     "text_delta" => {
-                        let t = format!("{}{}", block["text"].as_str().unwrap_or(""), delta["text"].as_str().unwrap_or(""));
+                        let t = format!(
+                            "{}{}",
+                            block["text"].as_str().unwrap_or(""),
+                            delta["text"].as_str().unwrap_or("")
+                        );
                         block["text"] = json!(t);
                     }
                     "thinking_delta" => {
-                        let t = format!("{}{}", block["thinking"].as_str().unwrap_or(""), delta["thinking"].as_str().unwrap_or(""));
+                        let t = format!(
+                            "{}{}",
+                            block["thinking"].as_str().unwrap_or(""),
+                            delta["thinking"].as_str().unwrap_or("")
+                        );
                         block["thinking"] = json!(t);
                     }
                     "signature_delta" => block["signature"] = delta["signature"].clone(),
-                    "input_json_delta" => self.partial.entry(i).or_default().push_str(delta["partial_json"].as_str().unwrap_or("")),
+                    "input_json_delta" => self
+                        .partial
+                        .entry(i)
+                        .or_default()
+                        .push_str(delta["partial_json"].as_str().unwrap_or("")),
                     "citations_delta" => {
                         if let Some(c) = block.get_mut("citations").and_then(Value::as_array_mut) {
                             c.push(delta["citation"].clone());
@@ -79,14 +99,27 @@ impl MessageBuilder {
             "content_block_stop" => {
                 let i = event["index"].as_u64().unwrap_or(0) as usize;
                 if let Some(raw) = self.partial.remove(&i) {
-                    let input = if raw.trim().is_empty() { json!({}) } else { js::parse(&raw).map_err(|_| ApiError::Other("The model's tool call wasn't valid JSON".into()))? };
-                    if let Some(block) = self.message.as_mut().and_then(|m| m["content"].as_array_mut()).and_then(|c| c.get_mut(i)) {
+                    let input = if raw.trim().is_empty() {
+                        json!({})
+                    } else {
+                        js::parse(&raw).map_err(|_| {
+                            ApiError::Other("The model's tool call wasn't valid JSON".into())
+                        })?
+                    };
+                    if let Some(block) = self
+                        .message
+                        .as_mut()
+                        .and_then(|m| m["content"].as_array_mut())
+                        .and_then(|c| c.get_mut(i))
+                    {
                         block["input"] = input;
                     }
                 }
             }
             "message_delta" => {
-                let m = self.message.as_mut().ok_or_else(|| ApiError::Other("The stream's first event wasn't message_start".into()))?;
+                let m = self.message.as_mut().ok_or_else(|| {
+                    ApiError::Other("The stream's first event wasn't message_start".into())
+                })?;
                 if let Some(r) = event["delta"].get("stop_reason") {
                     m["stop_reason"] = r.clone();
                 }
@@ -107,7 +140,10 @@ impl MessageBuilder {
             "message_stop" => self.done = true,
             "error" => {
                 let e = &event["error"];
-                let message = e["message"].as_str().unwrap_or("The model server reported an error").to_string();
+                let message = e["message"]
+                    .as_str()
+                    .unwrap_or("The model server reported an error")
+                    .to_string();
                 return Err(match e["type"].as_str() {
                     Some("authentication_error") => ApiError::Authentication(message),
                     Some("permission_error") => ApiError::PermissionDenied(message),
@@ -123,7 +159,9 @@ impl MessageBuilder {
 
     /// The finished message; an error when the stream ended without one.
     pub fn finish(self) -> Result<Value, ApiError> {
-        let mut m = self.message.ok_or_else(|| ApiError::Other("The stream ended before a message started".into()))?;
+        let mut m = self
+            .message
+            .ok_or_else(|| ApiError::Other("The stream ended before a message started".into()))?;
         if let Some(c) = m["content"].as_array_mut() {
             c.retain(|b| !b.is_null());
         }
@@ -148,7 +186,11 @@ impl SseDecoder {
         let mut out = vec![];
         while let Some(end) = self.buffer.find("\n\n") {
             let block: String = self.buffer.drain(..end + 2).collect();
-            let data: Vec<&str> = block.lines().filter_map(|l| l.strip_prefix("data:")).map(|d| d.strip_prefix(' ').unwrap_or(d)).collect();
+            let data: Vec<&str> = block
+                .lines()
+                .filter_map(|l| l.strip_prefix("data:"))
+                .map(|d| d.strip_prefix(' ').unwrap_or(d))
+                .collect();
             if data.is_empty() {
                 continue;
             }
@@ -173,13 +215,30 @@ pub struct AnthropicApi {
 impl AnthropicApi {
     /// A local model server (Ollama, llama-server): a dummy key when it needs none, one retry, a ten-minute timeout.
     pub fn local(url: &str, api_key: Option<&str>) -> AnthropicApi {
-        AnthropicApi { base_url: url.trim_end_matches('/').to_string(), api_key: api_key.filter(|k| !k.is_empty()).unwrap_or("ollama").to_string(), max_retries: 1, timeout: Duration::from_secs(600) }
+        AnthropicApi {
+            base_url: url.trim_end_matches('/').to_string(),
+            api_key: api_key
+                .filter(|k| !k.is_empty())
+                .unwrap_or("ollama")
+                .to_string(),
+            max_retries: 1,
+            timeout: Duration::from_secs(600),
+        }
     }
 
     fn body_and_betas(request: &Value) -> (String, Vec<String>) {
         let mut body: Map<String, Value> = request.as_object().cloned().unwrap_or_default();
         // The SDK sends betas in a header, not in the body; and always streams.
-        let betas = body.remove("betas").and_then(|b| b.as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())).unwrap_or_default();
+        let betas = body
+            .remove("betas")
+            .and_then(|b| {
+                b.as_array().map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
+            })
+            .unwrap_or_default();
         body.insert("stream".into(), json!(true));
         (js::stringify(&Value::Object(body)), betas)
     }
@@ -196,12 +255,19 @@ impl AnthropicApi {
         if !betas.is_empty() {
             req = req.header("anthropic-beta", betas.join(","));
         }
-        let response = req.send().await.map_err(|e| (ApiError::Connection(e.without_url().to_string()), true))?;
+        let response = req
+            .send()
+            .await
+            .map_err(|e| (ApiError::Connection(e.without_url().to_string()), true))?;
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
             let json: Option<Value> = js::parse(&text).ok();
-            let message = json.as_ref().and_then(|j| j["error"]["message"].as_str()).map(String::from).unwrap_or_else(|| js::slice(&text, 0, Some(300)));
+            let message = json
+                .as_ref()
+                .and_then(|j| j["error"]["message"].as_str())
+                .map(String::from)
+                .unwrap_or_else(|| js::slice(&text, 0, Some(300)));
             let retry = matches!(status.as_u16(), 408 | 409 | 429) || status.as_u16() >= 500;
             return Err((ApiError::from_status(status.as_u16(), &message), retry));
         }
@@ -209,7 +275,8 @@ impl AnthropicApi {
         let (mut decoder, mut builder) = (SseDecoder::new(), MessageBuilder::new());
         let mut pending: Vec<u8> = vec![];
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|e| (ApiError::Connection(e.without_url().to_string()), false))?;
+            let chunk =
+                chunk.map_err(|e| (ApiError::Connection(e.without_url().to_string()), false))?;
             pending.extend_from_slice(&chunk);
             // Only whole UTF-8 sequences are decoded now; a split character waits for its next bytes.
             let valid = match std::str::from_utf8(&pending) {

@@ -15,7 +15,10 @@ pub struct Seen {
 
 impl Seen {
     pub fn header(&self, name: &str) -> Option<String> {
-        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone())
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
     }
 }
 
@@ -29,10 +32,18 @@ pub struct Reply {
 
 impl Reply {
     pub fn json(status: u16, body: &str) -> Reply {
-        Reply { status, content_type: "application/json", chunks: vec![body.as_bytes().to_vec()] }
+        Reply {
+            status,
+            content_type: "application/json",
+            chunks: vec![body.as_bytes().to_vec()],
+        }
     }
     pub fn sse(chunks: Vec<Vec<u8>>) -> Reply {
-        Reply { status: 200, content_type: "text/event-stream", chunks }
+        Reply {
+            status: 200,
+            content_type: "text/event-stream",
+            chunks,
+        }
     }
 }
 
@@ -50,7 +61,9 @@ pub async fn serve(replies: Vec<Reply>) -> Server {
     tokio::task::spawn_local(async move {
         let mut n = 0;
         loop {
-            let Ok((mut stream, _)) = listener.accept().await else { return };
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
             let reply = replies[n.min(replies.len() - 1)].clone();
             n += 1;
             let s3 = s2.clone();
@@ -70,8 +83,17 @@ pub async fn serve(replies: Vec<Reply>) -> Server {
                 let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
                 let mut lines = head.lines();
                 let first: Vec<&str> = lines.next().unwrap_or("").split(' ').collect();
-                let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).collect();
-                let len: usize = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
+                let headers: Vec<(String, String)> = lines
+                    .filter_map(|l| {
+                        l.split_once(':')
+                            .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+                    })
+                    .collect();
+                let len: usize = headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                    .and_then(|(_, v)| v.parse().ok())
+                    .unwrap_or(0);
                 while buf.len() < head_end + 4 + len {
                     let k = stream.read(&mut chunk).await.unwrap_or(0);
                     if k == 0 {
@@ -79,12 +101,23 @@ pub async fn serve(replies: Vec<Reply>) -> Server {
                     }
                     buf.extend_from_slice(&chunk[..k]);
                 }
-                let body = String::from_utf8_lossy(&buf[(head_end + 4).min(buf.len())..]).into_owned();
-                s3.borrow_mut().push(Seen { method: first.first().unwrap_or(&"").to_string(), path: first.get(1).unwrap_or(&"").to_string(), headers, body });
-                let header = format!("HTTP/1.1 {} X\r\ncontent-type: {}\r\nconnection: close\r\ntransfer-encoding: chunked\r\n\r\n", reply.status, reply.content_type);
+                let body =
+                    String::from_utf8_lossy(&buf[(head_end + 4).min(buf.len())..]).into_owned();
+                s3.borrow_mut().push(Seen {
+                    method: first.first().unwrap_or(&"").to_string(),
+                    path: first.get(1).unwrap_or(&"").to_string(),
+                    headers,
+                    body,
+                });
+                let header = format!(
+                    "HTTP/1.1 {} X\r\ncontent-type: {}\r\nconnection: close\r\ntransfer-encoding: chunked\r\n\r\n",
+                    reply.status, reply.content_type
+                );
                 let _ = stream.write_all(header.as_bytes()).await;
                 for c in &reply.chunks {
-                    let _ = stream.write_all(format!("{:x}\r\n", c.len()).as_bytes()).await;
+                    let _ = stream
+                        .write_all(format!("{:x}\r\n", c.len()).as_bytes())
+                        .await;
                     let _ = stream.write_all(c).await;
                     let _ = stream.write_all(b"\r\n").await;
                     let _ = stream.flush().await;

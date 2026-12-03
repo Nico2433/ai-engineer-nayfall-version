@@ -1,14 +1,14 @@
 //! Port of app/test/openai.test.ts (the TS tests inject a fake `fetch`; these run against a scripted local HTTP server).
 mod common;
+use common::TempDir;
 use common::fakes::*;
 use common::http::*;
-use common::TempDir;
 use engineer_core::agent::*;
 use engineer_core::api::{ApiError, MessagesApi, Signal};
 use engineer_core::config::LocalModel;
 use engineer_core::openai::*;
 use engineer_core::runner::friendly;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::rc::Rc;
 
 #[test]
@@ -40,9 +40,18 @@ fn anthropic_messages_become_chat_completions_messages_tool_results_right_after_
             {"role": "user", "content": "[New message: the current request] hurry"},
         ])
     );
-    assert_eq!(chat["tools"], json!([{"type": "function", "function": {"name": "walk_to", "description": "Walk", "parameters": {"type": "object"}}}]));
+    assert_eq!(
+        chat["tools"],
+        json!([{"type": "function", "function": {"name": "walk_to", "description": "Walk", "parameters": {"type": "object"}}}])
+    );
     assert!(chat.get("reasoning_effort").is_none());
-    assert_eq!(to_chat(&json!({"model": "m", "max_tokens": 1, "messages": []}), Some("high"))["reasoning_effort"], "high");
+    assert_eq!(
+        to_chat(
+            &json!({"model": "m", "max_tokens": 1, "messages": []}),
+            Some("high")
+        )["reasoning_effort"],
+        "high"
+    );
 }
 
 #[test]
@@ -54,10 +63,24 @@ fn a_chat_completions_reply_becomes_an_anthropic_message() {
     }))
     .unwrap();
     assert_eq!(m["stop_reason"], "tool_use");
-    assert_eq!(m["content"].as_array().unwrap().iter().map(|b| b["type"].as_str().unwrap()).collect::<Vec<_>>(), vec!["thinking", "tool_use"]);
+    assert_eq!(
+        m["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["type"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["thinking", "tool_use"]
+    );
     assert_eq!(m["content"][1]["input"], json!({"name": "wood"}));
     assert_eq!(m["usage"]["output_tokens"], 3);
-    assert_eq!(from_chat(&json!({"choices": [{"finish_reason": "length", "message": {"content": "cut"}}]})).unwrap()["stop_reason"], "max_tokens");
+    assert_eq!(
+        from_chat(
+            &json!({"choices": [{"finish_reason": "length", "message": {"content": "cut"}}]})
+        )
+        .unwrap()["stop_reason"],
+        "max_tokens"
+    );
     let bad = from_chat(&json!({"choices": [{"message": {"tool_calls": [{"id": "t", "function": {"name": "x", "arguments": "{oops"}}]}}]})).unwrap_err();
     assert!(bad.to_string().contains("valid JSON") && !bad.is_api());
 }
@@ -107,7 +130,8 @@ async fn an_agent_on_an_openai_compatible_api_runs_tools_and_counts_as_paid_only
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn an_unreachable_server_is_a_connection_error_and_the_owner_is_told_which_address_to_check() {
+async fn an_unreachable_server_is_a_connection_error_and_the_owner_is_told_which_address_to_check()
+{
     local(async {
         // A port nothing listens on.
         let port = {
@@ -115,10 +139,21 @@ async fn an_unreachable_server_is_a_connection_error_and_the_owner_is_told_which
             l.local_addr().unwrap().port()
         };
         let url = format!("http://127.0.0.1:{port}/v1");
-        let error = OpenAiApi::new(&url, None, None).create(&json!({"model": "m", "max_tokens": 1, "messages": []}), &Signal::new()).await.unwrap_err();
+        let error = OpenAiApi::new(&url, None, None)
+            .create(
+                &json!({"model": "m", "max_tokens": 1, "messages": []}),
+                &Signal::new(),
+            )
+            .await
+            .unwrap_err();
         assert!(matches!(error, ApiError::Connection(_)));
-        assert!(friendly(&AgentError::Api(error.clone()), Some(&url)).contains(&format!("at {url}")));
-        assert!(!friendly(&AgentError::Api(ApiError::Connection(String::new())), None).contains("Ollama"));
+        assert!(
+            friendly(&AgentError::Api(error.clone()), Some(&url)).contains(&format!("at {url}"))
+        );
+        assert!(
+            !friendly(&AgentError::Api(ApiError::Connection(String::new())), None)
+                .contains("Ollama")
+        );
     })
     .await;
 }

@@ -1,13 +1,13 @@
 //! Port of app/test/runner.test.ts.
 mod common;
-use common::fakes::*;
 use common::TempDir;
+use common::fakes::*;
 use engineer_core::agent::*;
 use engineer_core::config::LocalModel;
-use engineer_core::runner::*;
 use engineer_core::prompt::WorldFacts;
+use engineer_core::runner::*;
 use engineer_core::tips::Tip;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -15,28 +15,55 @@ struct T {
     api: Rc<FakeApi>,
     game: Rc<FakeGame>,
     runner: Rc<Runner>,
-    agent: Rc<Agent>,
     dir: TempDir,
 }
 
 fn claude() -> AgentConfig {
-    AgentConfig { model: "opus".into(), effort: "medium".into(), ..Default::default() }
+    AgentConfig {
+        model: "opus".into(),
+        effort: "medium".into(),
+        ..Default::default()
+    }
 }
 
 fn local_model(model: &str, context: i64, think: bool, cheats: bool) -> LocalModel {
-    LocalModel { url: Some("http://localhost:11434".into()), model: Some(model.into()), context: Some(context), think: Some(think), cheats: cheats.then_some(true), ..Default::default() }
+    LocalModel {
+        url: Some("http://localhost:11434".into()),
+        model: Some(model.into()),
+        context: Some(context),
+        think: Some(think),
+        cheats: cheats.then_some(true),
+        ..Default::default()
+    }
 }
 
 fn local_cfg(model: &str, context: i64, think: bool, cheats: bool) -> AgentConfig {
-    AgentConfig { provider: Some("local".into()), local: Some(local_model(model, context, think, cheats)), ..claude() }
+    AgentConfig {
+        provider: Some("local".into()),
+        local: Some(local_model(model, context, think, cheats)),
+        ..claude()
+    }
 }
 
 fn build(responses: Vec<Value>, config: AgentConfig, dir: TempDir, log: Option<Log>) -> T {
     let api = FakeApi::new(responses);
     let game = FakeGame::new();
-    let agent = Rc::new(Agent::new(api.clone(), config, dir.path(), "s", catalog(), None, None).unwrap());
-    let runner = Runner::new(game.clone(), agent.clone(), RunnerOptions { log, ..Default::default() });
-    T { api, game, runner, agent, dir }
+    let agent =
+        Rc::new(Agent::new(api.clone(), config, dir.path(), "s", catalog(), None, None).unwrap());
+    let runner = Runner::new(
+        game.clone(),
+        agent.clone(),
+        RunnerOptions {
+            log,
+            ..Default::default()
+        },
+    );
+    T {
+        api,
+        game,
+        runner,
+        dir,
+    }
 }
 
 fn setup(responses: Vec<Value>) -> T {
@@ -73,14 +100,24 @@ impl T {
     /// The last message's first text block of request `i`.
     fn input(&self, i: usize) -> String {
         let r = self.req(i);
-        r["messages"].as_array().unwrap().last().unwrap()["content"][0]["text"].as_str().unwrap_or("").to_string()
+        r["messages"].as_array().unwrap().last().unwrap()["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
     }
     fn first_text(&self, i: usize) -> String {
-        self.req(i)["messages"][0]["content"][0]["text"].as_str().unwrap().to_string()
+        self.req(i)["messages"][0]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
     }
     fn system(&self, i: usize) -> String {
         let r = self.req(i);
-        r["system"][0]["text"].as_str().map(String::from).or_else(|| r["system"].as_str().map(String::from)).unwrap()
+        r["system"][0]["text"]
+            .as_str()
+            .map(String::from)
+            .or_else(|| r["system"].as_str().map(String::from))
+            .unwrap()
     }
 }
 
@@ -93,9 +130,16 @@ async fn old_history_is_skipped_an_owner_message_starts_a_turn_with_the_current_
         assert!(!t.runner.busy());
         t.say("hi").await;
         let input = t.first_text(0);
-        assert!(input.contains("[Your owner says] hi") && !input.contains("from before") && input.contains("[What you see now]"));
+        assert!(
+            input.contains("[Your owner says] hi")
+                && !input.contains("from before")
+                && input.contains("[What you see now]")
+        );
         assert_eq!(t.game.said(), vec![("Hello!".to_string(), false)]);
-        assert_eq!(t.game.statuses(), vec!["Thinking... · $0.00", "$0.00 spent"]); // the cost shows even at $0
+        assert_eq!(
+            t.game.statuses(),
+            vec!["Thinking... · $0.00", "$0.00 spent"]
+        ); // the cost shows even at $0
     })
     .await;
 }
@@ -103,7 +147,10 @@ async fn old_history_is_skipped_an_owner_message_starts_a_turn_with_the_current_
 #[tokio::test(flavor = "current_thread")]
 async fn a_local_model_is_free_the_status_shows_no_cost() {
     local(async {
-        let t = setup_with(vec![end("Hello!")], local_cfg("qwen3:4b", 16384, true, false));
+        let t = setup_with(
+            vec![end("Hello!")],
+            local_cfg("qwen3:4b", 16384, true, false),
+        );
         t.tick().await;
         t.say("hi").await;
         assert_eq!(t.game.statuses(), vec!["Thinking...", ""]);
@@ -116,7 +163,10 @@ async fn job_events_wake_the_ai_but_only_a_limited_number_of_times_per_owner_mes
     local(async {
         let t = setup((0..=AUTO_TURNS).map(|_| end("ok")).collect());
         t.tick().await;
-        t.game.push("job_done", json!({"job": "mining iron-ore", "result": {"mined": 10}}));
+        t.game.push(
+            "job_done",
+            json!({"job": "mining iron-ore", "result": {"mined": 10}}),
+        );
         t.tick().await;
         assert!(!t.runner.busy()); // events alone, before any owner message, start nothing
         t.say("mine iron").await;
@@ -138,8 +188,30 @@ async fn a_restarted_app_carries_on_with_recent_events_and_skips_stale_ones() {
         let api = FakeApi::new(vec![end("Mining."), end("Iron is mined.")]);
         let game = FakeGame::new();
         let store = MemoryStore::new();
-        let agent = || Rc::new(Agent::new(api.clone(), claude(), dir.path(), "s", catalog(), None, None).unwrap());
-        let runner = |store: &Rc<MemoryStore>| Runner::new(game.clone(), agent(), RunnerOptions { store: Some(Box::new(SharedStore(store.clone()))), ..Default::default() });
+        let agent = || {
+            Rc::new(
+                Agent::new(
+                    api.clone(),
+                    claude(),
+                    dir.path(),
+                    "s",
+                    catalog(),
+                    None,
+                    None,
+                )
+                .unwrap(),
+            )
+        };
+        let runner = |store: &Rc<MemoryStore>| {
+            Runner::new(
+                game.clone(),
+                agent(),
+                RunnerOptions {
+                    store: Some(Box::new(SharedStore(store.clone()))),
+                    ..Default::default()
+                },
+            )
+        };
         let first = runner(&store);
         first.tick().await.unwrap();
         game.push("message", json!({"text": "mine iron"}));
@@ -157,7 +229,10 @@ async fn a_restarted_app_carries_on_with_recent_events_and_skips_stale_ones() {
         second.idle().await;
         assert_eq!(api.request_count(), 2);
         let r = api.request(1);
-        let input = r["messages"].as_array().unwrap().last().unwrap()["content"][0]["text"].as_str().unwrap().to_string();
+        let input = r["messages"].as_array().unwrap().last().unwrap()["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
         assert!(input.contains("job_done: mining iron-ore") && !input.contains("old job"));
 
         // A status left over from an app that stopped mid-turn is cleared on start.
@@ -169,11 +244,20 @@ async fn a_restarted_app_carries_on_with_recent_events_and_skips_stale_ones() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn event_turns_that_just_start_the_next_step_stay_out_of_the_game_chat_running_out_of_turns_is_announced_once() {
+async fn event_turns_that_just_start_the_next_step_stay_out_of_the_game_chat_running_out_of_turns_is_announced_once()
+ {
     local(async {
         let mut replies = vec![end("On it.")];
         // Starting the job ends each turn, so the note comes in the same response.
-        replies.extend((0..AUTO_TURNS).map(|i| reply("tool_use", vec![text("Collecting coal."), call(&format!("m{i}"), "mine", json!({"name": "coal"}))])));
+        replies.extend((0..AUTO_TURNS).map(|i| {
+            reply(
+                "tool_use",
+                vec![
+                    text("Collecting coal."),
+                    call(&format!("m{i}"), "mine", json!({"name": "coal"})),
+                ],
+            )
+        }));
         let t = setup(replies);
         t.tick().await;
         t.say("get coal").await;
@@ -182,9 +266,24 @@ async fn event_turns_that_just_start_the_next_step_stay_out_of_the_game_chat_run
             t.turn().await;
         }
         let said = t.game.said();
-        let loud: Vec<&str> = said.iter().filter(|(_, p)| !p).map(|(t, _)| t.as_str()).collect();
-        assert_eq!(loud, vec!["On it.", "I've paused to keep API costs in check. Send me a message to keep going."]);
-        assert_eq!(said.iter().filter(|(t, p)| t == "Collecting coal." && *p).count(), AUTO_TURNS as usize);
+        let loud: Vec<&str> = said
+            .iter()
+            .filter(|(_, p)| !p)
+            .map(|(t, _)| t.as_str())
+            .collect();
+        assert_eq!(
+            loud,
+            vec![
+                "On it.",
+                "I've paused to keep API costs in check. Send me a message to keep going."
+            ]
+        );
+        assert_eq!(
+            said.iter()
+                .filter(|(t, p)| t == "Collecting coal." && *p)
+                .count(),
+            AUTO_TURNS as usize
+        );
     })
     .await;
 }
@@ -192,7 +291,10 @@ async fn event_turns_that_just_start_the_next_step_stay_out_of_the_game_chat_run
 #[tokio::test(flavor = "current_thread")]
 async fn stop_aborts_the_running_turn() {
     local(async {
-        let t = setup(vec![reply("tool_use", vec![call("t", "mine", json!({"name": "coal"}))])]);
+        let t = setup(vec![reply(
+            "tool_use",
+            vec![call("t", "mine", json!({"name": "coal"}))],
+        )]);
         let held = t.game.hold("mine");
         t.tick().await;
         t.msg("mine coal");
@@ -211,7 +313,10 @@ async fn stop_aborts_the_running_turn() {
 #[tokio::test(flavor = "current_thread")]
 async fn clearing_the_chat_stops_the_turn_and_starts_a_new_conversation() {
     local(async {
-        let t = setup(vec![reply("tool_use", vec![call("t", "mine", json!({"name": "coal"}))]), end("Hi again.")]);
+        let t = setup(vec![
+            reply("tool_use", vec![call("t", "mine", json!({"name": "coal"}))]),
+            end("Hi again."),
+        ]);
         let held = t.game.hold("mine");
         t.tick().await; // the first poll only records where to start
         t.msg("mine coal");
@@ -257,7 +362,10 @@ async fn keep_busy_mode_turning_it_on_or_off_costs_no_turn_the_ai_is_told_on_the
 #[tokio::test(flavor = "current_thread")]
 async fn a_local_models_automatic_turns_arent_limited_its_free_it_keeps_going_until_told_to_stop() {
     local(async {
-        let t = setup_with((0..AUTO_TURNS + 4).map(|_| end("ok")).collect(), local_cfg("qwen3:4b", 16384, true, false));
+        let t = setup_with(
+            (0..AUTO_TURNS + 4).map(|_| end("ok")).collect(),
+            local_cfg("qwen3:4b", 16384, true, false),
+        );
         t.tick().await;
         t.say("what's the plan?").await; // not a request, so the "ok" replies aren't nudged
         t.game.s.borrow_mut().keep_busy = true;
@@ -266,7 +374,12 @@ async fn a_local_models_automatic_turns_arent_limited_its_free_it_keeps_going_un
             t.turn().await;
         }
         assert_eq!(t.api.request_count(), (AUTO_TURNS + 4) as usize);
-        assert!(!t.game.said_texts().iter().any(|s| s.contains("I've stopped here")));
+        assert!(
+            !t.game
+                .said_texts()
+                .iter()
+                .any(|s| s.contains("I've stopped here"))
+        );
     })
     .await;
 }
@@ -276,7 +389,8 @@ async fn finished_research_waits_for_the_next_turn_the_owner_dying_wakes_the_eng
     local(async {
         let t = setup(vec![end("Nice work!"), end("Nice work!")]);
         t.tick().await;
-        t.game.push("research_finished", json!({"name": "automation"}));
+        t.game
+            .push("research_finished", json!({"name": "automation"}));
         t.turn().await;
         assert_eq!(t.api.request_count(), 0);
         t.say("how's it going").await;
@@ -284,7 +398,12 @@ async fn finished_research_waits_for_the_next_turn_the_owner_dying_wakes_the_eng
         t.game.push("owner_died", json!({"cause": "small-biter"}));
         t.turn().await;
         assert_eq!(t.api.request_count(), 2);
-        let last = t.req(1)["messages"].as_array().unwrap().last().unwrap().to_string();
+        let last = t.req(1)["messages"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .to_string();
         assert!(last.contains("owner_died: your owner was killed by small-biter"));
     })
     .await;
@@ -293,15 +412,39 @@ async fn finished_research_waits_for_the_next_turn_the_owner_dying_wakes_the_eng
 #[tokio::test(flavor = "current_thread")]
 async fn other_players_messages_are_labelled_and_cheats_only_run_on_the_owners_requests() {
     local(async {
-        let cheat = || reply("tool_use", vec![call("c", "cheat_items", json!({"item": "iron-plate", "count": 10}))]);
-        let t = setup_with(vec![cheat(), end("ok"), cheat(), end("ok")], local_cfg("qwen3:4b", 16384, true, true));
+        let cheat = || {
+            reply(
+                "tool_use",
+                vec![call(
+                    "c",
+                    "cheat_items",
+                    json!({"item": "iron-plate", "count": 10}),
+                )],
+            )
+        };
+        let t = setup_with(
+            vec![cheat(), end("ok"), cheat(), end("ok")],
+            local_cfg("qwen3:4b", 16384, true, true),
+        );
         t.game.s.borrow_mut().cheats_allowed = true;
         t.tick().await;
-        t.game.push("message", json!({"text": "make plates", "from": "Bob"}));
+        t.game
+            .push("message", json!({"text": "make plates", "from": "Bob"}));
         t.turn().await;
         assert!(t.first_text(0).contains("[Player Bob says] make plates"));
-        assert!(t.req(0)["tools"].as_array().unwrap().iter().any(|x| x["name"] == "run_lua"));
-        assert!(t.req(0)["system"].as_str().unwrap().contains("[Player <name> says]"));
+        assert!(
+            t.req(0)["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|x| x["name"] == "run_lua")
+        );
+        assert!(
+            t.req(0)["system"]
+                .as_str()
+                .unwrap()
+                .contains("[Player <name> says]")
+        );
         assert_eq!(t.game.called("cheat_items"), 0); // refused: Bob asked
         t.say("make plates").await;
         assert_eq!(t.game.called("cheat_items"), 1); // the owner asked
@@ -310,27 +453,65 @@ async fn other_players_messages_are_labelled_and_cheats_only_run_on_the_owners_r
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cheat_tools_are_offered_only_while_both_the_apps_settings_and_the_maps_setting_allow_them() {
+async fn cheat_tools_are_offered_only_while_both_the_apps_settings_and_the_maps_setting_allow_them()
+{
     local(async {
         let t = setup_with(
-            vec![reply("tool_use", vec![call("l", "run_lua", json!({"code": "return 1"}))]), end("ok"), end("ok"), end("ok")],
+            vec![
+                reply(
+                    "tool_use",
+                    vec![call("l", "run_lua", json!({"code": "return 1"}))],
+                ),
+                end("ok"),
+                end("ok"),
+                end("ok"),
+            ],
             local_cfg("qwen3:4b", 16384, true, true),
         );
-        let names = |i: usize| t.req(i)["tools"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let names = |i: usize| {
+            t.req(i)["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x["name"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
         t.tick().await;
         // The app allows cheats, the map doesn't: not offered, and a call is refused without reaching the game.
         t.say("give me plates").await;
-        assert!(!names(0).contains(&"run_lua".to_string()) && !names(0).contains(&"cheat_items".to_string()));
-        assert!(!t.req(0)["system"].as_str().unwrap().contains("Cheats are on"));
+        assert!(
+            !names(0).contains(&"run_lua".to_string())
+                && !names(0).contains(&"cheat_items".to_string())
+        );
+        assert!(
+            !t.req(0)["system"]
+                .as_str()
+                .unwrap()
+                .contains("Cheats are on")
+        );
         assert_eq!(t.game.called("run_lua"), 0);
         // An admin turns the map setting on: offered from the next request.
         t.game.s.borrow_mut().cheats_allowed = true;
         let before = t.api.request_count();
         t.say("give me plates").await;
         assert!(names(before).contains(&"run_lua".to_string()));
-        assert!(t.req(before)["system"].as_str().unwrap().contains("Cheats are on"));
+        assert!(
+            t.req(before)["system"]
+                .as_str()
+                .unwrap()
+                .contains("Cheats are on")
+        );
         // The app's own setting off: never offered, whatever the map says.
-        let off = Agent::new(t.api.clone(), local_cfg("qwen3:4b", 16384, true, false), t.dir.path(), "t", catalog(), None, None).unwrap();
+        let off = Agent::new(
+            t.api.clone(),
+            local_cfg("qwen3:4b", 16384, true, false),
+            t.dir.path(),
+            "t",
+            catalog(),
+            None,
+            None,
+        )
+        .unwrap();
         off.set_map_cheats(true);
         assert!(!off.cheats());
     })
@@ -338,21 +519,37 @@ async fn cheat_tools_are_offered_only_while_both_the_apps_settings_and_the_maps_
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn with_keep_busy_off_a_local_model_told_only_hello_is_reminded_to_just_reply_and_cant_start_work() {
+async fn with_keep_busy_off_a_local_model_told_only_hello_is_reminded_to_just_reply_and_cant_start_work()
+ {
     local(async {
         let t = setup_with(
             vec![
-                reply("tool_use", vec![text("Hello! Starting the early-game plan."), call("m", "mine", json!({"name": "wood"}))]),
+                reply(
+                    "tool_use",
+                    vec![
+                        text("Hello! Starting the early-game plan."),
+                        call("m", "mine", json!({"name": "wood"})),
+                    ],
+                ),
                 end("Hello!"),
-                reply("tool_use", vec![call("m1b", "mine", json!({"name": "wood"}))]),
+                reply(
+                    "tool_use",
+                    vec![call("m1b", "mine", json!({"name": "wood"}))],
+                ),
                 end("You're welcome!"),
-                reply("tool_use", vec![call("m2", "mine", json!({"name": "wood"}))]),
+                reply(
+                    "tool_use",
+                    vec![call("m2", "mine", json!({"name": "wood"}))],
+                ),
             ],
             local_cfg("qwen3:4b", 16384, true, false),
         );
         t.tick().await;
         t.say("Hello!").await;
-        assert!(t.first_text(0).contains("Autopilot mode is off: do what was asked"));
+        assert!(
+            t.first_text(0)
+                .contains("Autopilot mode is off: do what was asked")
+        );
         assert_eq!(t.game.called("mine"), 0);
         t.say("okay thanks again").await; // thanks is chat too
         assert_eq!(t.game.called("mine"), 0);
@@ -365,7 +562,10 @@ async fn with_keep_busy_off_a_local_model_told_only_hello_is_reminded_to_just_re
 #[tokio::test(flavor = "current_thread")]
 async fn keep_busy_mode_a_local_model_isnt_woken_when_theres_nothing_to_do_it_would_improvise() {
     local(async {
-        let t = setup_with(vec![end("ok")], local_cfg("qwen3:4b-instruct", 16384, false, false));
+        let t = setup_with(
+            vec![end("ok")],
+            local_cfg("qwen3:4b-instruct", 16384, false, false),
+        );
         t.tick().await;
         t.game.s.borrow_mut().keep_busy = true;
         t.game.s.borrow_mut().autopilot = false;
@@ -379,7 +579,8 @@ async fn keep_busy_mode_a_local_model_isnt_woken_when_theres_nothing_to_do_it_wo
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn keep_busy_off_nauvis_needing_the_owner_wakes_the_ai_once_by_its_event_never_by_idle_nudges() {
+async fn keep_busy_off_nauvis_needing_the_owner_wakes_the_ai_once_by_its_event_never_by_idle_nudges()
+ {
     local(async {
         let t = setup(vec![end("Please bring coal."), end("ok")]);
         let at = |tick: i64| {
@@ -430,7 +631,8 @@ async fn keep_busy_mode_automatic_turns_arent_limited() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn keep_busy_mode_once_the_build_order_is_done_nothing_running_wakes_the_ai_waiting_longer_while_wake_ups_start_nothing() {
+async fn keep_busy_mode_once_the_build_order_is_done_nothing_running_wakes_the_ai_waiting_longer_while_wake_ups_start_nothing()
+ {
     local(async {
         let t = setup((0..4).map(|_| end("ok")).collect());
         let at = |tick: i64| {
@@ -478,14 +680,33 @@ async fn the_build_orders_new_log_lines_are_printed_in_the_terminal_not_old_ones
     local(async {
         let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(vec![]));
         let l2 = lines.clone();
-        let t = build(vec![], claude(), TempDir::new("runner"), Some(Rc::new(move |l| l2.borrow_mut().push(l.to_string()))));
+        let t = build(
+            vec![],
+            claude(),
+            TempDir::new("runner"),
+            Some(Rc::new(move |l| l2.borrow_mut().push(l.to_string()))),
+        );
         t.game.s.borrow_mut().build_log = vec![(1, "from before the app started".into())];
         t.tick().await;
-        t.game.s.borrow_mut().build_log.extend([(2, "building a coal loop".to_string()), (3, "refueling machines".to_string())]);
+        t.game.s.borrow_mut().build_log.extend([
+            (2, "building a coal loop".to_string()),
+            (3, "refueling machines".to_string()),
+        ]);
         t.tick().await;
         t.tick().await;
-        let built: Vec<String> = lines.borrow().iter().filter(|l| l.starts_with("build order:")).cloned().collect();
-        assert_eq!(built, vec!["build order: building a coal loop", "build order: refueling machines"]);
+        let built: Vec<String> = lines
+            .borrow()
+            .iter()
+            .filter(|l| l.starts_with("build order:"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            built,
+            vec![
+                "build order: building a coal loop",
+                "build order: refueling machines"
+            ]
+        );
     })
     .await;
 }
@@ -493,20 +714,33 @@ async fn the_build_orders_new_log_lines_are_printed_in_the_terminal_not_old_ones
 #[tokio::test(flavor = "current_thread")]
 async fn terminal_lines_the_chat_window_doesnt_already_show_go_to_it_too() {
     local(async {
-        let t = setup(vec![reply("tool_use", vec![call("t", "mine", json!({"name": "coal"}))]), end("Mining.")]);
+        let t = setup(vec![
+            reply("tool_use", vec![call("t", "mine", json!({"name": "coal"}))]),
+            end("Mining."),
+        ]);
         t.tick().await;
         t.say("mine coal").await;
         let logged = t.game.logged();
-        assert!(logged.iter().any(|l| l.contains("tool mine {\"name\":\"coal\"}")));
+        assert!(
+            logged
+                .iter()
+                .any(|l| l.contains("tool mine {\"name\":\"coal\"}"))
+        );
         assert!(logged.iter().any(|l| l.contains("turn took")));
         // The owner's message and the reply are already in the window.
-        assert!(!logged.iter().any(|l| l.contains("mine coal") && !l.contains("tool mine") || l.contains("Mining.")));
+        assert!(
+            !logged
+                .iter()
+                .any(|l| l.contains("mine coal") && !l.contains("tool mine")
+                    || l.contains("Mining."))
+        );
     })
     .await;
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn crafting_finishing_during_a_job_waits_for_the_job_routine_events_skip_the_automatic_look_around() {
+async fn crafting_finishing_during_a_job_waits_for_the_job_routine_events_skip_the_automatic_look_around()
+ {
     local(async {
         let t = setup(vec![end("On it."), end("Done.")]);
         t.tick().await;
@@ -516,11 +750,16 @@ async fn crafting_finishing_during_a_job_waits_for_the_job_routine_events_skip_t
         t.tick().await;
         assert!(!t.runner.busy());
         t.game.s.borrow_mut().busy = false;
-        t.game.push("job_done", json!({"job": "4 steps", "result": {}}));
+        t.game
+            .push("job_done", json!({"job": "4 steps", "result": {}}));
         t.turn().await;
         assert_eq!(t.api.request_count(), 2);
         let input = t.input(1);
-        assert!(input.contains("crafting_done") && input.contains("job_done: 4 steps") && !input.contains("[What you see now]"));
+        assert!(
+            input.contains("crafting_done")
+                && input.contains("job_done: 4 steps")
+                && !input.contains("[What you see now]")
+        );
     })
     .await;
 }
@@ -544,7 +783,10 @@ async fn a_reminder_wakes_the_ai_saying_the_timer_is_done_with_the_note_and_a_fr
 #[tokio::test(flavor = "current_thread")]
 async fn polls_tell_the_mod_while_a_turn_runs_so_the_build_order_waits_for_it() {
     local(async {
-        let t = setup(vec![reply("tool_use", vec![call("t", "mine", json!({"name": "coal"}))])]);
+        let t = setup(vec![reply(
+            "tool_use",
+            vec![call("t", "mine", json!({"name": "coal"}))],
+        )]);
         let held = t.game.hold("mine");
         t.tick().await;
         t.msg("mine coal");
@@ -575,7 +817,8 @@ async fn the_estimated_cost_is_added_up_and_shown_in_the_status() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn the_engineers_name_is_told_once_on_the_next_turn_and_again_after_a_rename_without_starting_a_turn() {
+async fn the_engineers_name_is_told_once_on_the_next_turn_and_again_after_a_rename_without_starting_a_turn()
+ {
     local(async {
         let t = setup(vec![end("Hi!"), end("Sure."), end("Okay.")]);
         t.game.s.borrow_mut().name = Some("Rusty".into());
@@ -707,13 +950,24 @@ async fn off_nauvis_the_request_carries_no_nauvis_playbook_on_nauvis_the_pack_ha
 
 fn gleba_tips() -> Vec<Tip> {
     vec![
-        Tip { id: "gleba-briefing".into(), title: "Gleba".into(), text: "A swampy planet where everything spoils.".into(), indent: 0 },
-        Tip { id: "spoilables".into(), title: "Spoilage".into(), text: "Spoiled items become [item=spoilage].".into(), indent: 1 },
+        Tip {
+            id: "gleba-briefing".into(),
+            title: "Gleba".into(),
+            text: "A swampy planet where everything spoils.".into(),
+            indent: 0,
+        },
+        Tip {
+            id: "spoilables".into(),
+            title: "Spoilage".into(),
+            text: "Spoiled items become [item=spoilage].".into(),
+            indent: 1,
+        },
     ]
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn research_keeps_the_world_notes_a_new_status_is_a_world_line_once_per_change_on_the_first_turn_and_after_a_new_chat() {
+async fn research_keeps_the_world_notes_a_new_status_is_a_world_line_once_per_change_on_the_first_turn_and_after_a_new_chat()
+ {
     local(async {
         let thought = json!({"type": "thinking", "thinking": "plan", "signature": "sig"});
         let t = setup(vec![reply("end_turn", vec![thought, text("Hi!")]), end("Okay."), end("Noted."), end("Hello again.")]);
@@ -770,7 +1024,27 @@ async fn a_restarted_app_tells_the_worlds_status_again_only_when_it_changed_mean
         let api = FakeApi::new(vec![end("Hi!"), end("Okay."), end("Okay.")]);
         let game = FakeGame::new();
         let store = MemoryStore::new();
-        let start = || Runner::new(game.clone(), Rc::new(Agent::new(api.clone(), claude(), dir.path(), "s", catalog(), None, None).unwrap()), RunnerOptions { store: Some(Box::new(SharedStore(store.clone()))), ..Default::default() });
+        let start = || {
+            Runner::new(
+                game.clone(),
+                Rc::new(
+                    Agent::new(
+                        api.clone(),
+                        claude(),
+                        dir.path(),
+                        "s",
+                        catalog(),
+                        None,
+                        None,
+                    )
+                    .unwrap(),
+                ),
+                RunnerOptions {
+                    store: Some(Box::new(SharedStore(store.clone()))),
+                    ..Default::default()
+                },
+            )
+        };
         let say = |runner: Rc<Runner>, words: &'static str| {
             let game = game.clone();
             async move {
@@ -779,7 +1053,16 @@ async fn a_restarted_app_tells_the_worlds_status_again_only_when_it_changed_mean
                 runner.idle().await;
             }
         };
-        let last = |i: usize| api.request(i)["messages"].as_array().unwrap().last().unwrap()["content"][0]["text"].as_str().unwrap().to_string();
+        let last = |i: usize| {
+            api.request(i)["messages"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
         {
             let mut s = game.s.borrow_mut();
             s.surface = Some("nauvis".into());
@@ -801,14 +1084,36 @@ async fn a_restarted_app_tells_the_worlds_status_again_only_when_it_changed_mean
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_model_sent_plain_requests_with_little_room_drops_the_tips_first_last_ones_first_the_brief_stays() {
+async fn a_model_sent_plain_requests_with_little_room_drops_the_tips_first_last_ones_first_the_brief_stays()
+ {
     local(async {
         let dir = TempDir::new("runner");
-        let tips: Vec<Tip> = (1..=3).map(|n| Tip { id: format!("t{n}"), title: format!("Tip {n}"), text: "x".repeat(380), indent: 0 }).collect();
-        let world = WorldFacts { planet: Some("lignumis".into()), brief: Some(format!("Planet lignumis, not the standard start. {}", "y".repeat(800))), tips: Some(tips.clone()), patches: None };
+        let tips: Vec<Tip> = (1..=3)
+            .map(|n| Tip {
+                id: format!("t{n}"),
+                title: format!("Tip {n}"),
+                text: "x".repeat(380),
+                indent: 0,
+            })
+            .collect();
+        let world = WorldFacts {
+            planet: Some("lignumis".into()),
+            brief: Some(format!(
+                "Planet lignumis, not the standard start. {}",
+                "y".repeat(800)
+            )),
+            tips: Some(tips.clone()),
+            patches: None,
+        };
         let n = std::cell::Cell::new(0);
         let make = |provider: &str, context: i64, facts: Option<&WorldFacts>, api: Rc<FakeApi>| {
-            let model = LocalModel { url: Some("http://example.test/v1".into()), model: Some("m".into()), context: Some(context), think: Some(false), ..Default::default() };
+            let model = LocalModel {
+                url: Some("http://example.test/v1".into()),
+                model: Some("m".into()),
+                context: Some(context),
+                think: Some(false),
+                ..Default::default()
+            };
             let mut cfg = claude();
             cfg.provider = Some(provider.into());
             if provider == "local" {
@@ -817,16 +1122,32 @@ async fn a_model_sent_plain_requests_with_little_room_drops_the_tips_first_last_
                 cfg.openai = Some(model);
             }
             n.set(n.get() + 1);
-            Agent::new(api, cfg, dir.path(), &format!("a{}", n.get()), catalog(), facts.cloned(), None).unwrap()
+            Agent::new(
+                api,
+                cfg,
+                dir.path(),
+                &format!("a{}", n.get()),
+                catalog(),
+                facts.cloned(),
+                None,
+            )
+            .unwrap()
         };
         for provider in ["local", "openai"] {
             // What the notes take from the conversation's room, measured with plenty of context.
             let big = 60000;
             let bare = make(provider, big, None, FakeApi::new(vec![])).local_room();
-            let with = |k: usize| WorldFacts { tips: Some(tips[..k].to_vec()), ..world.clone() };
+            let with = |k: usize| WorldFacts {
+                tips: Some(tips[..k].to_vec()),
+                ..world.clone()
+            };
             let one = bare - make(provider, big, Some(&with(1)), FakeApi::new(vec![])).local_room();
             let two = bare - make(provider, big, Some(&with(2)), FakeApi::new(vec![])).local_room();
-            assert!(make(provider, big, Some(&world), FakeApi::new(vec![])).world_text().contains("- Tip 3: "));
+            assert!(
+                make(provider, big, Some(&world), FakeApi::new(vec![]))
+                    .world_text()
+                    .contains("- Tip 3: ")
+            );
             // The smallest context leaving MIN_ROOM after the brief and one tip (with a few tokens to spare), not two.
             let (mut lo, mut hi) = (1000i64, big);
             let target = MIN_ROOM + one + (two - one) / 2;
@@ -839,7 +1160,11 @@ async fn a_model_sent_plain_requests_with_little_room_drops_the_tips_first_last_
                 }
             }
             let tight = make(provider, lo, Some(&world), FakeApi::new(vec![]));
-            assert!(tight.world_text().contains("This world:\n- Planet lignumis"));
+            assert!(
+                tight
+                    .world_text()
+                    .contains("This world:\n- Planet lignumis")
+            );
             assert!(tight.world_text().contains("- Tip 1: "));
             assert!(!tight.world_text().contains("- Tip 2: "));
             assert!(tight.local_room() >= MIN_ROOM);
@@ -854,7 +1179,15 @@ async fn a_model_sent_plain_requests_with_little_room_drops_the_tips_first_last_
             let api = FakeApi::new(vec![end("Hi!")]);
             let agent = make(provider, 32768, Some(&world), api.clone());
             let hooks = TestHooks::new();
-            agent.run("[Your owner says] hi", &hooks, &engineer_core::api::Signal::new(), TurnRecord::default()).await.unwrap();
+            agent
+                .run(
+                    "[Your owner says] hi",
+                    &hooks,
+                    &engineer_core::api::Signal::new(),
+                    TurnRecord::default(),
+                )
+                .await
+                .unwrap();
             let system = api.request(0)["system"].as_str().unwrap().to_string();
             assert!(system.contains(&agent.world_text()));
             systems.push(system);
@@ -865,10 +1198,15 @@ async fn a_model_sent_plain_requests_with_little_room_drops_the_tips_first_last_
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn new_world_notes_found_during_a_turn_wait_for_it_to_end_the_turns_prompt_and_thinking_are_kept() {
+async fn new_world_notes_found_during_a_turn_wait_for_it_to_end_the_turns_prompt_and_thinking_are_kept()
+ {
     local(async {
         let thought = json!({"type": "thinking", "thinking": "plan", "signature": "sig"});
-        let t = setup(vec![reply("tool_use", vec![thought, call("t1", "observe", json!({}))]), end("Done."), end("We moved.")]);
+        let t = setup(vec![
+            reply("tool_use", vec![thought, call("t1", "observe", json!({}))]),
+            end("Done."),
+            end("We moved."),
+        ]);
         {
             let mut s = t.game.s.borrow_mut();
             s.surface = Some("nauvis".into());
@@ -878,7 +1216,8 @@ async fn new_world_notes_found_during_a_turn_wait_for_it_to_end_the_turns_prompt
         }
         // The turn's own observe call (the second one) waits until released.
         let calls = Rc::new(std::cell::Cell::new(0));
-        let gate: Rc<RefCell<Option<tokio::sync::oneshot::Sender<()>>>> = Rc::new(RefCell::new(None));
+        let gate: Rc<RefCell<Option<tokio::sync::oneshot::Sender<()>>>> =
+            Rc::new(RefCell::new(None));
         let (c2, g2) = (calls.clone(), gate.clone());
         t.game.on_tool("observe", move |_| {
             let n = c2.get();
@@ -910,10 +1249,20 @@ async fn new_world_notes_found_during_a_turn_wait_for_it_to_end_the_turns_prompt
         }
         t.runner.idle().await;
         assert_eq!(t.system(1), t.system(0)); // same prompt inside the turn's tool loop
-        assert!(t.system(1).contains("This world:\n- Planet nauvis: a standard start."));
-        assert!(t.req(1)["messages"].to_string().contains("\"thinking\":\"plan\""));
+        assert!(
+            t.system(1)
+                .contains("This world:\n- Planet nauvis: a standard start.")
+        );
+        assert!(
+            t.req(1)["messages"]
+                .to_string()
+                .contains("\"thinking\":\"plan\"")
+        );
         t.say("anything new?").await;
-        assert!(t.system(2).contains("This world:\n- Planet nauvis, not the standard start."));
+        assert!(
+            t.system(2)
+                .contains("This world:\n- Planet nauvis, not the standard start.")
+        );
     })
     .await;
 }
@@ -942,7 +1291,8 @@ async fn a_failed_world_fetch_is_tried_again_on_the_next_poll_and_its_status_sti
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_stop_before_the_turns_first_request_doesnt_lose_the_world_line_an_emptied_status_is_noted_not_told() {
+async fn a_stop_before_the_turns_first_request_doesnt_lose_the_world_line_an_emptied_status_is_noted_not_told()
+ {
     local(async {
         let t = setup(vec![end("Okay."), end("Okay."), end("Okay.")]);
         {
@@ -994,7 +1344,11 @@ async fn seeded_from_the_connect_time_world_op_the_first_poll_doesnt_ask_again()
             s.surface = Some("nauvis".into());
             s.world_rev = Some(4);
         }
-        t.runner.seed_world(Some("nauvis".into()), Some(4), Some("Fuels: coal 4 MJ.".into()));
+        t.runner.seed_world(
+            Some("nauvis".into()),
+            Some(4),
+            Some("Fuels: coal 4 MJ.".into()),
+        );
         t.tick().await;
         t.say("hi").await;
         assert_eq!(t.game.s.borrow().world_calls, 0);
@@ -1004,10 +1358,26 @@ async fn seeded_from_the_connect_time_world_op_the_first_poll_doesnt_ask_again()
 }
 
 #[test]
-fn a_turns_player_messages_come_last_the_owners_latest_else_the_latest_marked_as_the_current_request() {
+fn a_turns_player_messages_come_last_the_owners_latest_else_the_latest_marked_as_the_current_request()
+ {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     // The owner's latest is the current request; other players' messages come before it.
-    assert_eq!(current_request(&s(&["[Your owner says] a", "[Player Bob says] b"]), true), s(&["[Player Bob says] b", "[Current request: act on this]\n[Your owner says] a"]));
-    assert_eq!(current_request(&s(&["[Player Ann says] a", "[Player Bob says] b"]), true), s(&["[Player Ann says] a", "[Current request: act on this]\n[Player Bob says] b"]));
-    assert_eq!(current_request(&s(&["[Your owner says] a"]), false), s(&["[Your owner says] a"]));
+    assert_eq!(
+        current_request(&s(&["[Your owner says] a", "[Player Bob says] b"]), true),
+        s(&[
+            "[Player Bob says] b",
+            "[Current request: act on this]\n[Your owner says] a"
+        ])
+    );
+    assert_eq!(
+        current_request(&s(&["[Player Ann says] a", "[Player Bob says] b"]), true),
+        s(&[
+            "[Player Ann says] a",
+            "[Current request: act on this]\n[Player Bob says] b"
+        ])
+    );
+    assert_eq!(
+        current_request(&s(&["[Your owner says] a"]), false),
+        s(&["[Your owner says] a"])
+    );
 }

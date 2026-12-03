@@ -4,10 +4,15 @@
 use crate::api::{ApiError, MessagesApi, Signal};
 use crate::js;
 use async_trait::async_trait;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 fn text(blocks: &[Value]) -> String {
-    blocks.iter().filter(|b| b["type"] == "text").map(|b| b["text"].as_str().unwrap_or("")).collect::<Vec<_>>().join("\n\n")
+    blocks
+        .iter()
+        .filter(|b| b["type"] == "text")
+        .map(|b| b["text"].as_str().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// Anthropic messages -> Chat Completions messages. Thinking is left out (servers don't take it back).
@@ -27,7 +32,14 @@ pub fn to_chat(request: &Value, effort: Option<&str>) -> Value {
             let said = text(&blocks);
             let mut m = Map::new();
             m.insert("role".into(), json!("assistant"));
-            m.insert("content".into(), if said.is_empty() { Value::Null } else { json!(said) });
+            m.insert(
+                "content".into(),
+                if said.is_empty() {
+                    Value::Null
+                } else {
+                    json!(said)
+                },
+            );
             if !calls.is_empty() {
                 m.insert(
                     "tool_calls".into(),
@@ -52,8 +64,13 @@ pub fn to_chat(request: &Value, effort: Option<&str>) -> Value {
                 Value::Array(a) => text(a),
                 _ => String::new(),
             };
-            let shown = if b["is_error"].as_bool().unwrap_or(false) { format!("Error: {content}") } else { content };
-            messages.push(json!({"role": "tool", "tool_call_id": b["tool_use_id"], "content": shown}));
+            let shown = if b["is_error"].as_bool().unwrap_or(false) {
+                format!("Error: {content}")
+            } else {
+                content
+            };
+            messages
+                .push(json!({"role": "tool", "tool_call_id": b["tool_use_id"], "content": shown}));
         }
         let said = text(&blocks);
         if !said.is_empty() {
@@ -91,28 +108,50 @@ fn stop_reason(finish: &Value) -> &'static str {
 pub fn from_chat(reply: &Value) -> Result<Value, ApiError> {
     let choice = &reply["choices"][0];
     if !choice["message"].is_object() {
-        return Err(ApiError::Other(format!("Unexpected reply from the model server: {}", js::slice(&js::stringify(reply), 0, Some(200)))));
+        return Err(ApiError::Other(format!(
+            "Unexpected reply from the model server: {}",
+            js::slice(&js::stringify(reply), 0, Some(200))
+        )));
     }
     let message = &choice["message"];
     let mut content: Vec<Value> = vec![];
     // llama.cpp and others return the reasoning separately; kept as thinking, which the agent doesn't show for these.
-    let reasoning = if message["reasoning_content"].is_null() { &message["reasoning"] } else { &message["reasoning_content"] };
+    let reasoning = if message["reasoning_content"].is_null() {
+        &message["reasoning"]
+    } else {
+        &message["reasoning_content"]
+    };
     if let Some(r) = reasoning.as_str().filter(|r| !r.trim().is_empty()) {
         content.push(json!({"type": "thinking", "thinking": r, "signature": ""}));
     }
     if let Some(c) = message["content"].as_str().filter(|c| !c.trim().is_empty()) {
         content.push(json!({"type": "text", "text": c, "citations": null}));
     }
-    for call in message["tool_calls"].as_array().cloned().unwrap_or_default() {
+    for call in message["tool_calls"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    {
         let args = &call["function"]["arguments"];
         let input = match args {
             Value::String(s) if s.trim().is_empty() => json!({}),
-            Value::String(s) => js::parse(s).map_err(|_| ApiError::Other(format!("The model's {} call wasn't valid JSON", js::display(call["function"].get("name")))))?,
+            Value::String(s) => js::parse(s).map_err(|_| {
+                ApiError::Other(format!(
+                    "The model's {} call wasn't valid JSON",
+                    js::display(call["function"].get("name"))
+                ))
+            })?,
             Value::Null => json!({}),
             other => other.clone(),
         };
-        let id = call["id"].as_str().filter(|i| !i.is_empty()).map(String::from).unwrap_or_else(|| format!("call_{}", content.len()));
-        content.push(json!({"type": "tool_use", "id": id, "name": call["function"]["name"], "input": input}));
+        let id = call["id"]
+            .as_str()
+            .filter(|i| !i.is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| format!("call_{}", content.len()));
+        content.push(
+            json!({"type": "tool_use", "id": id, "name": call["function"]["name"], "input": input}),
+        );
     }
     Ok(json!({
         "id": reply.get("id").filter(|i| !i.is_null()).cloned().unwrap_or(json!("chat")),
@@ -136,22 +175,39 @@ pub struct OpenAiApi {
 
 impl OpenAiApi {
     pub fn new(url: &str, api_key: Option<&str>, effort: Option<&str>) -> OpenAiApi {
-        OpenAiApi { url: url.trim_end_matches('/').to_string(), api_key: api_key.filter(|k| !k.is_empty()).map(String::from), effort: effort.map(String::from) }
+        OpenAiApi {
+            url: url.trim_end_matches('/').to_string(),
+            api_key: api_key.filter(|k| !k.is_empty()).map(String::from),
+            effort: effort.map(String::from),
+        }
     }
 
     async fn post(&self, request: &Value) -> Result<Value, ApiError> {
         let body = js::stringify(&to_chat(request, self.effort.as_deref()));
-        let mut req = crate::http::client().post(format!("{}/chat/completions", self.url)).header("content-type", "application/json").body(body);
+        let mut req = crate::http::client()
+            .post(format!("{}/chat/completions", self.url))
+            .header("content-type", "application/json")
+            .body(body);
         if let Some(k) = &self.api_key {
             req = req.header("authorization", format!("Bearer {k}"));
         }
         // Unreachable server: the agent doesn't retry and the owner is told.
-        let response = req.send().await.map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
+        let response = req
+            .send()
+            .await
+            .map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
         let status = response.status();
-        let text = response.text().await.map_err(|e| ApiError::Connection(e.to_string()))?;
+        let text = response
+            .text()
+            .await
+            .map_err(|e| ApiError::Connection(e.to_string()))?;
         let json: Option<Value> = js::parse(&text).ok();
         if !status.is_success() {
-            let message = json.as_ref().and_then(|j| j["error"]["message"].as_str()).map(String::from).unwrap_or_else(|| js::slice(&text, 0, Some(300)));
+            let message = json
+                .as_ref()
+                .and_then(|j| j["error"]["message"].as_str())
+                .map(String::from)
+                .unwrap_or_else(|| js::slice(&text, 0, Some(300)));
             return Err(ApiError::from_status(status.as_u16(), &message));
         }
         from_chat(&json.unwrap_or(Value::Null))

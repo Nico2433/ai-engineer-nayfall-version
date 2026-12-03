@@ -1,26 +1,41 @@
 //! Ports of app/test/switch.test.ts and app/test/switch-safety.test.ts.
 mod common;
-use common::fakes::*;
 use common::TempDir;
+use common::fakes::*;
 use engineer_core::agent::*;
 use engineer_core::config::LocalModel;
 use engineer_core::runner::*;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 fn opus() -> AgentConfig {
-    AgentConfig { model: "opus".into(), effort: "medium".into(), ..Default::default() }
+    AgentConfig {
+        model: "opus".into(),
+        effort: "medium".into(),
+        ..Default::default()
+    }
 }
 
 fn sonnet() -> AgentConfig {
-    AgentConfig { provider: Some("anthropic".into()), model: "sonnet".into(), ..opus() }
+    AgentConfig {
+        provider: Some("anthropic".into()),
+        model: "sonnet".into(),
+        ..opus()
+    }
 }
 
 fn local_with(cheats: bool, context: i64, think: bool) -> AgentConfig {
     AgentConfig {
         provider: Some("local".into()),
-        local: Some(LocalModel { url: Some("http://127.0.0.1:9999".into()), model: Some("qwen".into()), context: Some(context), think: Some(think), cheats: cheats.then_some(true), ..Default::default() }),
+        local: Some(LocalModel {
+            url: Some("http://127.0.0.1:9999".into()),
+            model: Some("qwen".into()),
+            context: Some(context),
+            think: Some(think),
+            cheats: cheats.then_some(true),
+            ..Default::default()
+        }),
         ..opus()
     }
 }
@@ -48,13 +63,46 @@ fn setup(start_cfg: AgentConfig, first: Vec<Value>, saved: Option<Value>) -> S {
     }
     let game = FakeGame::new();
     let start = FakeApi::new(first);
-    let switcher = FakeSwitcher::new(vec![("sonnet", sonnet()), ("local", local_with(true, 32768, false)), ("opus", opus()), ("tiny", local_with(true, 8192, true))]);
-    let agent = Rc::new(Agent::new(start.clone(), start_cfg, dir.path(), "s", catalog(), None, None).unwrap());
+    let switcher = FakeSwitcher::new(vec![
+        ("sonnet", sonnet()),
+        ("local", local_with(true, 32768, false)),
+        ("opus", opus()),
+        ("tiny", local_with(true, 8192, true)),
+    ]);
+    let agent = Rc::new(
+        Agent::new(
+            start.clone(),
+            start_cfg,
+            dir.path(),
+            "s",
+            catalog(),
+            None,
+            None,
+        )
+        .unwrap(),
+    );
     let logs: Rc<RefCell<Vec<String>>> = Default::default();
     let l2 = logs.clone();
     let store = MemoryStore::new();
-    let runner = Runner::new(game.clone(), agent.clone(), RunnerOptions { log: Some(Rc::new(move |l| l2.borrow_mut().push(l.to_string()))), store: Some(Box::new(SharedStore(store.clone()))), profiles: Some(switcher.clone()) });
-    S { dir, game, start, switcher, agent, runner, logs, store }
+    let runner = Runner::new(
+        game.clone(),
+        agent.clone(),
+        RunnerOptions {
+            log: Some(Rc::new(move |l| l2.borrow_mut().push(l.to_string()))),
+            store: Some(Box::new(SharedStore(store.clone()))),
+            profiles: Some(switcher.clone()),
+        },
+    );
+    S {
+        dir,
+        game,
+        start,
+        switcher,
+        agent,
+        runner,
+        logs,
+        store,
+    }
 }
 
 impl S {
@@ -81,10 +129,24 @@ fn fp() -> String {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn two_switches_asked_during_a_held_turn_plus_a_guests_message_the_turn_ends_on_the_old_model_then_only_the_latest_applies() {
+async fn two_switches_asked_during_a_held_turn_plus_a_guests_message_the_turn_ends_on_the_old_model_then_only_the_latest_applies()
+ {
     local(async {
         // Claude's signed thinking: a local model can't take this history, so it gets a summary.
-        let t = setup(opus(), vec![reply("tool_use", vec![json!({"type": "thinking", "thinking": "x", "signature": "sig"}), call("t1", "mine", json!({"name": "coal"}))]), end("Bob, coming after the coal.")], None);
+        let t = setup(
+            opus(),
+            vec![
+                reply(
+                    "tool_use",
+                    vec![
+                        json!({"type": "thinking", "thinking": "x", "signature": "sig"}),
+                        call("t1", "mine", json!({"name": "coal"})),
+                    ],
+                ),
+                end("Bob, coming after the coal."),
+            ],
+            None,
+        );
         let held = t.game.hold("mine");
         t.tick().await;
         t.game.push("message", json!({"text": "mine coal"}));
@@ -92,27 +154,43 @@ async fn two_switches_asked_during_a_held_turn_plus_a_guests_message_the_turn_en
         sleep(20).await; // waiting on the mine tool
         t.runner.request_profile("sonnet", None);
         t.runner.request_profile("local", None);
-        t.game.push("message", json!({"text": "come here", "from": "Bob"}));
+        t.game
+            .push("message", json!({"text": "come here", "from": "Bob"}));
         t.tick().await;
         assert!(t.runner.busy());
         assert!(t.switcher.prepared().is_empty()); // nothing until the turn has ended
         held.release();
         t.runner.idle().await;
         assert_eq!(t.start.request_count(), 2); // the guest's message was answered by the old model
-        assert!(t.start.request(1)["messages"].to_string().contains("[Player Bob says] come here"));
+        assert!(
+            t.start.request(1)["messages"]
+                .to_string()
+                .contains("[Player Bob says] come here")
+        );
         t.tick().await;
         assert_eq!(t.switcher.prepared(), vec!["local"]);
         assert_eq!(t.switcher.committed(), vec!["local"]);
         assert_eq!(t.agent.local().unwrap().model.as_deref(), Some("qwen"));
         assert!(!t.runner.busy());
         // The next request goes to the new model, with the handed-over summary first.
-        t.switcher.api("local").responses.borrow_mut().push_back(end("Done."));
+        t.switcher
+            .api("local")
+            .responses
+            .borrow_mut()
+            .push_back(end("Done."));
         t.game.push("message", json!({"text": "status?"}));
         t.tick().await;
         t.runner.idle().await;
-        let first = t.switcher.api("local").request(0)["messages"][0]["content"][0]["text"].as_str().unwrap().to_string();
-        assert!(first.starts_with("[Prior conversation]") && first.contains("Player Bob: come here"));
-        assert!(t.log_starts("model: now Model local (the earlier conversation was handed over as a summary)"));
+        let first = t.switcher.api("local").request(0)["messages"][0]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            first.starts_with("[Prior conversation]") && first.contains("Player Bob: come here")
+        );
+        assert!(t.log_starts(
+            "model: now Model local (the earlier conversation was handed over as a summary)"
+        ));
     })
     .await;
 }
@@ -171,9 +249,17 @@ async fn a_switch_that_cant_be_prepared_or_saved_keeps_the_old_model() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_clear_before_the_switch_the_new_model_starts_fresh_a_stop_the_switch_still_applies_no_turn_starts() {
+async fn a_clear_before_the_switch_the_new_model_starts_fresh_a_stop_the_switch_still_applies_no_turn_starts()
+ {
     local(async {
-        let t = setup(opus(), vec![reply("tool_use", vec![call("t1", "mine", json!({"name": "coal"}))])], None);
+        let t = setup(
+            opus(),
+            vec![reply(
+                "tool_use",
+                vec![call("t1", "mine", json!({"name": "coal"}))],
+            )],
+            None,
+        );
         let held = t.game.hold("mine");
         t.tick().await;
         t.game.push("message", json!({"text": "mine coal"}));
@@ -190,7 +276,14 @@ async fn a_clear_before_the_switch_the_new_model_starts_fresh_a_stop_the_switch_
         assert_eq!(t.agent.handoff_summary(), "");
         assert!(!t.dir.join("s.prev.json").exists());
 
-        let u = setup(opus(), vec![reply("tool_use", vec![call("t1", "mine", json!({"name": "coal"}))])], None);
+        let u = setup(
+            opus(),
+            vec![reply(
+                "tool_use",
+                vec![call("t1", "mine", json!({"name": "coal"}))],
+            )],
+            None,
+        );
         let held = u.game.hold("mine");
         u.tick().await;
         u.game.push("message", json!({"text": "mine coal"}));
@@ -213,7 +306,8 @@ async fn a_clear_before_the_switch_the_new_model_starts_fresh_a_stop_the_switch_
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn after_a_reconnect_the_new_runner_and_agent_carry_on_with_the_switched_model_and_its_handoff() {
+async fn after_a_reconnect_the_new_runner_and_agent_carry_on_with_the_switched_model_and_its_handoff()
+ {
     local(async {
         let t = setup(opus(), vec![end("Hello.")], None);
         t.tick().await;
@@ -221,7 +315,13 @@ async fn after_a_reconnect_the_new_runner_and_agent_carry_on_with_the_switched_m
         t.tick().await;
         t.runner.idle().await;
         // A Claude reply with thinking, so a local model gets a summary.
-        t.start.responses.borrow_mut().push_back(reply("end_turn", vec![json!({"type": "thinking", "thinking": "x", "signature": "sig"}), text("Sure.")]));
+        t.start.responses.borrow_mut().push_back(reply(
+            "end_turn",
+            vec![
+                json!({"type": "thinking", "thinking": "x", "signature": "sig"}),
+                text("Sure."),
+            ],
+        ));
         t.game.push("message", json!({"text": "make gears"}));
         t.tick().await;
         t.runner.idle().await;
@@ -231,14 +331,35 @@ async fn after_a_reconnect_the_new_runner_and_agent_carry_on_with_the_switched_m
         use engineer_core::runner::ProfileSwitcher;
         let backend = t.switcher.prepare("local").await.unwrap();
         let api = FakeApi::new(vec![end("On it.")]);
-        let agent = Rc::new(Agent::new(api.clone(), backend.settings.clone(), t.dir.path(), "s", catalog(), None, None).unwrap());
+        let agent = Rc::new(
+            Agent::new(
+                api.clone(),
+                backend.settings.clone(),
+                t.dir.path(),
+                "s",
+                catalog(),
+                None,
+                None,
+            )
+            .unwrap(),
+        );
         let game = FakeGame::new();
-        let runner = Runner::new(game.clone(), agent, RunnerOptions { profiles: Some(t.switcher.clone()), ..Default::default() });
+        let runner = Runner::new(
+            game.clone(),
+            agent,
+            RunnerOptions {
+                profiles: Some(t.switcher.clone()),
+                ..Default::default()
+            },
+        );
         runner.tick().await.unwrap();
         game.push("message", json!({"text": "status?"}));
         runner.tick().await.unwrap();
         runner.idle().await;
-        let first = api.request(0)["messages"][0]["content"][0]["text"].as_str().unwrap().to_string();
+        let first = api.request(0)["messages"][0]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
         assert!(first.starts_with("[Prior conversation]"));
         assert!(first.contains("Your owner: make gears"));
         assert_eq!(api.request(0)["model"], "qwen");
@@ -247,7 +368,8 @@ async fn after_a_reconnect_the_new_runner_and_agent_carry_on_with_the_switched_m
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cheats_no_work_starts_in_the_switching_tick_the_next_poll_tells_the_mod_before_any_tool_call() {
+async fn cheats_no_work_starts_in_the_switching_tick_the_next_poll_tells_the_mod_before_any_tool_call()
+ {
     local(async {
         let t = setup(local_with(true, 32768, false), vec![], None);
         t.game.s.borrow_mut().cheats_allowed = true;
@@ -257,10 +379,15 @@ async fn cheats_no_work_starts_in_the_switching_tick_the_next_poll_tells_the_mod
         let sent_at_call: Rc<RefCell<Vec<bool>>> = Default::default();
         let (s2, g2) = (sent_at_call.clone(), t.game.clone());
         t.game.on_tool("observe", move |_| {
-            s2.borrow_mut().push(*g2.s.borrow().cheats_sent.last().unwrap());
+            s2.borrow_mut()
+                .push(*g2.s.borrow().cheats_sent.last().unwrap());
             Box::pin(async { ToolResult::Ok(json!({})) })
         });
-        t.switcher.api("sonnet").responses.borrow_mut().push_back(end("Hi."));
+        t.switcher
+            .api("sonnet")
+            .responses
+            .borrow_mut()
+            .push_back(end("Hi."));
         t.runner.request_profile("sonnet", None);
         t.game.push("message", json!({"text": "hi"}));
         t.tick().await;
@@ -280,22 +407,28 @@ async fn cheats_no_work_starts_in_the_switching_tick_the_next_poll_tells_the_mod
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn paid_limits_follow_the_model_a_free_one_is_woken_by_events_claude_pauses_once_out_of_automatic_turns() {
+async fn paid_limits_follow_the_model_a_free_one_is_woken_by_events_claude_pauses_once_out_of_automatic_turns()
+ {
     local(async {
         let t = setup(local_with(true, 32768, false), vec![end("ok")], None);
         t.tick().await;
-        t.game.push("job_done", json!({"job": "mine", "result": {}}));
+        t.game
+            .push("job_done", json!({"job": "mine", "result": {}}));
         t.tick().await;
         t.runner.idle().await;
         assert_eq!(t.start.request_count(), 1); // free: woken without an owner message
         assert_eq!(t.game.statuses().last().unwrap(), "");
         t.runner.request_profile("sonnet", None);
         t.tick().await;
-        t.game.push("job_done", json!({"job": "mine", "result": {}}));
+        t.game
+            .push("job_done", json!({"job": "mine", "result": {}}));
         t.tick().await;
         assert!(!t.runner.busy());
         assert_eq!(t.switcher.api("sonnet").request_count(), 0);
-        assert_eq!(t.game.said().last().unwrap().0, "I've paused to keep API costs in check. Send me a message to keep going.");
+        assert_eq!(
+            t.game.said().last().unwrap().0,
+            "I've paused to keep API costs in check. Send me a message to keep going."
+        );
         assert_eq!(t.game.statuses().last().unwrap(), "$0.00 spent"); // the spend shows for a paid model
     })
     .await;
@@ -304,9 +437,20 @@ async fn paid_limits_follow_the_model_a_free_one_is_woken_by_events_claude_pause
 // ---------- switch-safety ----------
 
 #[tokio::test(flavor = "current_thread")]
-async fn shutdown_aborts_and_drains_the_old_turn_applies_a_clear_it_already_took_and_ticks_no_more() {
+async fn shutdown_aborts_and_drains_the_old_turn_applies_a_clear_it_already_took_and_ticks_no_more()
+{
     local(async {
-        let t = setup(opus(), vec![reply("tool_use", vec![call("t1", "mine", json!({"name": "coal"}))]), end("LATE REPLY")], None);
+        let t = setup(
+            opus(),
+            vec![
+                reply(
+                    "tool_use",
+                    vec![call("t1", "mine", json!({"name": "coal"}))],
+                ),
+                end("LATE REPLY"),
+            ],
+            None,
+        );
         let held = t.game.hold("mine");
         t.tick().await;
         t.game.push("message", json!({"text": "mine coal"}));
@@ -323,7 +467,16 @@ async fn shutdown_aborts_and_drains_the_old_turn_applies_a_clear_it_already_took
         assert_eq!(t.file()["messages"], json!([])); // the clear wasn't lost with the runner
         assert_eq!(t.store.get().unwrap()["after"], t.game.s.borrow().seq);
         // The next session's agent loads exactly that.
-        let next = Agent::new(FakeApi::new(vec![]), opus(), t.dir.path(), "s", catalog(), None, None).unwrap();
+        let next = Agent::new(
+            FakeApi::new(vec![]),
+            opus(),
+            t.dir.path(),
+            "s",
+            catalog(),
+            None,
+            None,
+        )
+        .unwrap();
         assert!(next.history().is_empty());
         let polls = t.game.s.borrow().thinking.len();
         t.tick().await;
@@ -335,7 +488,17 @@ async fn shutdown_aborts_and_drains_the_old_turn_applies_a_clear_it_already_took
 #[tokio::test(flavor = "current_thread")]
 async fn shutdown_without_a_clear_the_aborted_turns_late_reply_never_lands_in_the_history() {
     local(async {
-        let t = setup(opus(), vec![reply("tool_use", vec![call("t1", "mine", json!({"name": "coal"}))]), end("LATE REPLY")], None);
+        let t = setup(
+            opus(),
+            vec![
+                reply(
+                    "tool_use",
+                    vec![call("t1", "mine", json!({"name": "coal"}))],
+                ),
+                end("LATE REPLY"),
+            ],
+            None,
+        );
         let held = t.game.hold("mine");
         t.tick().await;
         t.game.push("message", json!({"text": "mine coal"}));
@@ -347,7 +510,10 @@ async fn shutdown_without_a_clear_the_aborted_turns_late_reply_never_lands_in_th
         closing.await.unwrap().unwrap();
         let file = t.file();
         assert!(!file["messages"].to_string().contains("LATE REPLY"));
-        assert_eq!(file["messages"].as_array().unwrap().last().unwrap()["role"], "user"); // the tool call has its result: a valid history to reload
+        assert_eq!(
+            file["messages"].as_array().unwrap().last().unwrap()["role"],
+            "user"
+        ); // the tool call has its result: a valid history to reload
     })
     .await;
 }
@@ -372,7 +538,11 @@ async fn a_turn_stays_running_until_its_last_status_write_has_finished() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_handoff_that_cant_be_written_keeps_the_old_model_history_and_settings() {
     local(async {
-        let t = setup(opus(), vec![], Some(json!({"format": "claude", "fingerprint": fp(), "messages": signed_history()})));
+        let t = setup(
+            opus(),
+            vec![],
+            Some(json!({"format": "claude", "fingerprint": fp(), "messages": signed_history()})),
+        );
         std::fs::create_dir(t.dir.join("s.prev.json")).unwrap(); // the old history's copy can't be written
         t.tick().await;
         t.runner.request_profile("local", None);
@@ -387,9 +557,14 @@ async fn a_handoff_that_cant_be_written_keeps_the_old_model_history_and_settings
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_profile_that_cant_be_saved_after_the_handoff_the_agent_and_its_history_are_rolled_back() {
+async fn a_profile_that_cant_be_saved_after_the_handoff_the_agent_and_its_history_are_rolled_back()
+{
     local(async {
-        let t = setup(opus(), vec![end("Still Claude.")], Some(json!({"format": "claude", "fingerprint": fp(), "messages": signed_history()})));
+        let t = setup(
+            opus(),
+            vec![end("Still Claude.")],
+            Some(json!({"format": "claude", "fingerprint": fp(), "messages": signed_history()})),
+        );
         t.switcher.fail_commit.set(true);
         t.tick().await;
         t.runner.request_profile("local", None);
@@ -405,7 +580,10 @@ async fn a_profile_that_cant_be_saved_after_the_handoff_the_agent_and_its_histor
         t.tick().await;
         t.runner.idle().await;
         assert_eq!(t.start.request_count(), 1);
-        assert_eq!(t.start.request(0)["messages"][0]["content"][0]["text"], "[Your owner says] make gears");
+        assert_eq!(
+            t.start.request(0)["messages"][0]["content"][0]["text"],
+            "[Your owner says] make gears"
+        );
     })
     .await;
 }
@@ -429,12 +607,20 @@ async fn a_newer_request_while_the_key_is_read_wins_no_turn_runs_on_the_supersed
         t.tick().await; // the newer one, before any work
         assert_eq!(t.switcher.committed(), vec!["local"]);
         assert!(!t.runner.busy());
-        t.switcher.api("local").responses.borrow_mut().push_back(end("Hello."));
+        t.switcher
+            .api("local")
+            .responses
+            .borrow_mut()
+            .push_back(end("Hello."));
         t.tick().await; // the queued message, answered by the new model
         t.runner.idle().await;
         assert_eq!(t.switcher.api("sonnet").request_count(), 0);
         assert_eq!(t.start.request_count(), 0);
-        assert!(t.switcher.api("local").request(0)["messages"].to_string().contains("[Your owner says] hi"));
+        assert!(
+            t.switcher.api("local").request(0)["messages"]
+                .to_string()
+                .contains("[Your owner says] hi")
+        );
     })
     .await;
 }

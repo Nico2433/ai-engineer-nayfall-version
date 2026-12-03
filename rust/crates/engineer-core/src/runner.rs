@@ -6,15 +6,15 @@ use crate::api::{ApiError, MessagesApi, Signal};
 use crate::config::redact_url;
 use crate::game::{Game, Poll, PollItem, PollOptions};
 use crate::js;
-use crate::prompt::{by_priority, world_key, WorldFacts};
-use crate::tips::{fit_tips, TIPS_MAX, TIP_MAX};
+use crate::prompt::{WorldFacts, by_priority, world_key};
+use crate::tips::{TIP_MAX, TIPS_MAX, fit_tips};
 use async_trait::async_trait;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::future::Future;
 use std::rc::Rc;
-use std::task::{Context, Poll as TaskPoll};
+use std::task::Context;
 use tokio::sync::Notify;
 
 /// A backend ready to use: its client and the agent's settings for it.
@@ -57,7 +57,7 @@ pub struct CatalogEntry {
 pub trait ProfileSwitcher {
     async fn prepare(&self, name: &str) -> Result<Backend, String>;
     async fn commit(&self, backend: &Backend) -> Result<(), String>;
-    fn switched(&self, _backend: &Backend, _agent: &Agent) {}
+    fn switched(&self, _backend: &Backend, _agent: &Rc<Agent>) {}
     /// Where config.json is, for the context warning.
     fn settings_path(&self) -> Option<String> {
         None
@@ -91,7 +91,11 @@ pub fn bound_catalog(list: &[CatalogEntry], keep: &[Option<String>]) -> Vec<Cata
     let mut hidden: HashMap<String, usize> = HashMap::new();
     for (key, entries) in &groups {
         let mut room = cap as i64;
-        let must: Vec<usize> = entries.iter().copied().filter(|i| keep_names.contains(&&list[*i].name)).collect();
+        let must: Vec<usize> = entries
+            .iter()
+            .copied()
+            .filter(|i| keep_names.contains(&&list[*i].name))
+            .collect();
         for i in &must {
             shown[*i] = true;
         }
@@ -108,9 +112,15 @@ pub fn bound_catalog(list: &[CatalogEntry], keep: &[Option<String>]) -> Vec<Cata
         .enumerate()
         .filter(|(i, _)| shown[*i])
         .map(|(_, e)| {
-            let more = hidden.get(&e.provider.clone().unwrap_or_default()).copied().unwrap_or(0);
+            let more = hidden
+                .get(&e.provider.clone().unwrap_or_default())
+                .copied()
+                .unwrap_or(0);
             match (&e.provider_label, more) {
-                (Some(l), m) if m > 0 => CatalogEntry { provider_label: Some(format!("{} (+{m} more)", js::slice(l, 0, Some(40)))), ..e.clone() },
+                (Some(l), m) if m > 0 => CatalogEntry {
+                    provider_label: Some(format!("{} (+{m} more)", js::slice(l, 0, Some(40)))),
+                    ..e.clone()
+                },
                 _ => e.clone(),
             }
         })
@@ -130,7 +140,8 @@ pub const PLAY_HOURS: u64 = 2;
 
 const BUSY_ON: &str = "Autopilot is on. Between requests the game runs the engineer; observe reports its current work. Don't start work on your own; just handle your owner's requests.";
 const IDLE: &str = "idle: autopilot mode is on, but the game's own build order, research and goals (engineer.goals) have nothing left they can do, and nothing is running. Never redo what they built (observe shows it). Call plan now and start what its next says, instead of waiting. If you asked your owner something, answer it yourself and act on it.";
-const BUSY_OFF: &str = "Autopilot mode is now OFF: finish your current task, then stop and wait for your owner.";
+const BUSY_OFF: &str =
+    "Autopilot mode is now OFF: finish your current task, then stop and wait for your owner.";
 const REQUESTS_ONLY: &str = "Autopilot mode is off: do what was asked (start it now with a tool), then stop. Only a greeting, thanks or chat gets just a short reply and no work.";
 
 /// A turn's player messages, put after everything else in its input, other players' before the owner's: with anything
@@ -141,7 +152,17 @@ pub fn current_request(messages: &[String], others: bool) -> Vec<String> {
         return ordered;
     }
     let n = ordered.len();
-    ordered.into_iter().enumerate().map(|(i, m)| if i == n - 1 { format!("[Current request: act on this]\n{m}") } else { m }).collect()
+    ordered
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| {
+            if i == n - 1 {
+                format!("[Current request: act on this]\n{m}")
+            } else {
+                m
+            }
+        })
+        .collect()
 }
 
 fn dollars(n: f64) -> String {
@@ -177,28 +198,50 @@ impl StateStore for FileStore {
 }
 
 fn describe_event(item: &PollItem) -> String {
-    let data = if item.data.is_null() { json!({}) } else { item.data.clone() };
+    let data = if item.data.is_null() {
+        json!({})
+    } else {
+        item.data.clone()
+    };
     let d = |k: &str| js::display(data.get(k));
-    let truthy = |k: &str| data.get(k).is_some_and(|v| !v.is_null() && v != &json!(false) && v != &json!("") && v != &json!(0));
+    let truthy = |k: &str| {
+        data.get(k).is_some_and(|v| {
+            !v.is_null() && v != &json!(false) && v != &json!("") && v != &json!(0)
+        })
+    };
     let or = |k: &str, default: Value| match data.get(k) {
         Some(v) if !v.is_null() => v.clone(),
         _ => default,
     };
     match item.kind.as_str() {
-        "job_done" => format!("job_done: {} -> {}", d("job"), js::stringify(&or("result", json!({})))),
+        "job_done" => format!(
+            "job_done: {} -> {}",
+            d("job"),
+            js::stringify(&or("result", json!({})))
+        ),
         "job_failed" => format!("job_failed: {} -> {}", d("job"), d("reason")),
         "crafting_done" => format!(
             "crafting_done: inventory now {}{}",
             js::stringify(&or("inventory", json!([]))),
             match data.get("unlocked").and_then(Value::as_array) {
-                Some(a) => format!(". Research unlocked: {}", a.iter().map(|e| js::display(Some(e))).collect::<Vec<_>>().join(", ")),
+                Some(a) => format!(
+                    ". Research unlocked: {}",
+                    a.iter()
+                        .map(|e| js::display(Some(e)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
                 None => String::new(),
             }
         ),
         "engineer_died" => format!(
             "engineer_died at {}{}. {}",
             js::stringify_opt(data.get("position")),
-            if truthy("cause") { format!(" (killed by {})", d("cause")) } else { String::new() },
+            if truthy("cause") {
+                format!(" (killed by {})", d("cause"))
+            } else {
+                String::new()
+            },
             match data.get("note") {
                 Some(v) if !v.is_null() => js::display(Some(v)),
                 _ => String::new(),
@@ -206,34 +249,76 @@ fn describe_event(item: &PollItem) -> String {
         ),
         "reminder" => format!(
             "reminder: Reminder fired; this timer is no longer pending. Use the current observation and act on the note.{}",
-            if truthy("note") { format!(" Note: {}", d("note")) } else { String::new() }
+            if truthy("note") {
+                format!(" Note: {}", d("note"))
+            } else {
+                String::new()
+            }
         ),
-        "engineer_respawned" => format!("engineer_respawned at {} with an empty inventory", js::stringify_opt(data.get("position"))),
-        "research_finished" => format!("research_finished: {}. A step closer to getting off this planet: mention it in a few words next time you speak. Say only that it's researched (its recipes are unlocked); nothing is built or running because of it.", d("name")),
+        "engineer_respawned" => format!(
+            "engineer_respawned at {} with an empty inventory",
+            js::stringify_opt(data.get("position"))
+        ),
+        "research_finished" => format!(
+            "research_finished: {}. A step closer to getting off this planet: mention it in a few words next time you speak. Say only that it's researched (its recipes are unlocked); nothing is built or running because of it.",
+            d("name")
+        ),
         "owner_died" => format!(
             "owner_died: your owner was killed{}. They respawn at the start, their items in their corpse. Say something kind and steadying in a sentence.",
-            if truthy("cause") { format!(" by {}", d("cause")) } else { String::new() }
+            if truthy("cause") {
+                format!(" by {}", d("cause"))
+            } else {
+                String::new()
+            }
         ),
-        "goal_done" => format!("goal_done: {} ({}): {}. Tell your owner in a sentence.", d("goal"), d("item"), d("result")),
-        "goal_blocked" => format!("goal_blocked: {} ({}): {}. Tell your owner what's blocking it in a sentence.", d("goal"), d("item"), d("result")),
+        "goal_done" => format!(
+            "goal_done: {} ({}): {}. Tell your owner in a sentence.",
+            d("goal"),
+            d("item"),
+            d("result")
+        ),
+        "goal_blocked" => format!(
+            "goal_blocked: {} ({}): {}. Tell your owner what's blocking it in a sentence.",
+            d("goal"),
+            d("item"),
+            d("result")
+        ),
         "keep_busy_needs_owner" => {
             if truthy("told_owner") {
-                format!("keep_busy_needs_owner: autopilot already asked your owner in the chat window: {}. Don't repeat the request; autopilot carries on by itself once it's here. Answer only if they ask, and don't start other work.", d("reason"))
+                format!(
+                    "keep_busy_needs_owner: autopilot already asked your owner in the chat window: {}. Don't repeat the request; autopilot carries on by itself once it's here. Answer only if they ask, and don't start other work.",
+                    d("reason")
+                )
             } else {
-                format!("keep_busy_needs_owner: autopilot can't go further on this planet without your owner: {}. Tell your owner in a sentence what to bring; autopilot carries on by itself once it's here. Don't start other work.", d("reason"))
+                format!(
+                    "keep_busy_needs_owner: autopilot can't go further on this planet without your owner: {}. Tell your owner in a sentence what to bring; autopilot carries on by itself once it's here. Don't start other work.",
+                    d("reason")
+                )
             }
         }
-        "keep_busy_done" => format!("keep_busy_done: autopilot has nothing left it can do on this planet by itself: {}. Tell your owner in a sentence. Don't start other work unless they ask.", d("reason")),
+        "keep_busy_done" => format!(
+            "keep_busy_done: autopilot has nothing left it can do on this planet by itself: {}. Tell your owner in a sentence. Don't start other work unless they ask.",
+            d("reason")
+        ),
         kind => format!("{kind}: {}", js::stringify(&data)),
     }
 }
 
 /// Events that never start a turn: they're news for the next one.
-const RIDE_ALONG: [&str; 6] = ["research_finished", "corpse_recovered", "corpse_unsafe", "corpse_failed", "task_started", "task_done"];
+const RIDE_ALONG: [&str; 6] = [
+    "research_finished",
+    "corpse_recovered",
+    "corpse_unsafe",
+    "corpse_failed",
+    "task_started",
+    "task_done",
+];
 
 /// What to tell the owner when a request fails. `server`: the address of a model that isn't Claude.
 pub fn friendly(error: &AgentError, server: Option<&str>) -> String {
-    let AgentError::Api(e) = error else { return format!("Something went wrong: {error}") };
+    let AgentError::Api(e) = error else {
+        return format!("Something went wrong: {error}");
+    };
     match e {
         ApiError::Authentication(_) => match server {
             Some(s) => format!("The model server at {s} rejected my API key. Restart the AI Engineer app with --setup and enter the right one."),
@@ -258,7 +343,7 @@ pub fn friendly(error: &AgentError, server: Option<&str>) -> String {
 fn fire<F: Future<Output = Result<(), String>> + 'static>(fut: F) {
     let mut fut = Box::pin(fut);
     let mut cx = Context::from_waker(std::task::Waker::noop());
-    if let TaskPoll::Pending = fut.as_mut().poll(&mut cx) {
+    if fut.as_mut().poll(&mut cx).is_pending() {
         tokio::task::spawn_local(async move {
             let _ = fut.await;
         });
@@ -310,7 +395,12 @@ impl QueuedEvent {
         Value::Object(m)
     }
     fn from_value(v: &Value) -> Option<QueuedEvent> {
-        Some(QueuedEvent { text: v["text"].as_str()?.into(), wake: v["wake"] == true, routine: v["routine"] == true, done: v["done"].as_str().map(String::from) })
+        Some(QueuedEvent {
+            text: v["text"].as_str()?.into(),
+            wake: v["wake"] == true,
+            routine: v["routine"] == true,
+            done: v["done"].as_str().map(String::from),
+        })
     }
 }
 
@@ -381,16 +471,11 @@ struct Inner {
 
 pub type Log = Rc<dyn Fn(&str)>;
 
+#[derive(Default)]
 pub struct RunnerOptions {
     pub log: Option<Log>,
     pub store: Option<Box<dyn StateStore>>,
     pub profiles: Option<Rc<dyn ProfileSwitcher>>,
-}
-
-impl Default for RunnerOptions {
-    fn default() -> Self {
-        RunnerOptions { log: None, store: None, profiles: None }
-    }
 }
 
 pub struct Runner {
@@ -421,7 +506,10 @@ struct RunnerHooks {
 impl Hooks for RunnerHooks {
     async fn say(&self, text: &str, progress: bool) {
         let quiet = progress || (!self.turn.owner_spoke.get() && self.turn.continuing.get());
-        (self.runner.log)(&format!("{} {text}", if quiet { "  ..." } else { "engineer:" }));
+        (self.runner.log)(&format!(
+            "{} {text}",
+            if quiet { "  ..." } else { "engineer:" }
+        ));
         let _ = self.runner.game.say(text, quiet).await;
     }
 
@@ -429,21 +517,27 @@ impl Hooks for RunnerHooks {
         let r = &self.runner;
         r.note(&format!("  tool {name} {}", js::stringify_opt(Some(input))));
         let catalog = &r.agent.catalog;
-        if self.turn.greeted_only.get() && (catalog.job_names.contains(name) || name == "craft" || catalog.cheat_names.contains(name)) {
+        if self.turn.greeted_only.get()
+            && (catalog.job_names.contains(name)
+                || name == "craft"
+                || catalog.cheat_names.contains(name))
+        {
             return Ok(ToolResult::Err("Not started: that was only a greeting or thanks, not a request. Just reply briefly.".into()));
         }
         if catalog.cheat_names.contains(name) && !r.inner.borrow().owner_asked_last {
             return Ok(ToolResult::Err("Cheats only work on your owner's requests, and the latest request is from another player. Do it the normal way.".into()));
         }
         let result = r.game.tool(name, input).await?;
-        if matches!(result, ToolResult::Ok(_)) && (catalog.job_names.contains(name) || name == "remind_me") {
+        if matches!(result, ToolResult::Ok(_))
+            && (catalog.job_names.contains(name) || name == "remind_me")
+        {
             self.turn.continuing.set(true);
         }
         Ok(result)
     }
 
     fn take_messages(&self) -> Vec<String> {
-        let taken: Vec<String> = self.runner.inner.borrow_mut().messages.drain(..).collect();
+        let taken: Vec<String> = std::mem::take(&mut self.runner.inner.borrow_mut().messages);
         if !taken.is_empty() {
             self.turn.owner_spoke.set(true);
         }
@@ -461,9 +555,15 @@ impl Hooks for RunnerHooks {
     fn timing(&self, seconds: f64, tokens: u64) {
         // The first response is in: nothing to resume any more.
         self.runner.inner.borrow_mut().awaiting = None;
-        self.turn.turn_seconds.set(self.turn.turn_seconds.get() + seconds);
+        self.turn
+            .turn_seconds
+            .set(self.turn.turn_seconds.get() + seconds);
         self.runner.note(&if tokens > 0 {
-            format!("  reply took {}s ({tokens} tokens, {}/s)", to_fixed(seconds, 1), to_fixed(tokens as f64 / seconds.max(0.1), 1))
+            format!(
+                "  reply took {}s ({tokens} tokens, {}/s)",
+                to_fixed(seconds, 1),
+                to_fixed(tokens as f64 / seconds.max(0.1), 1)
+            )
         } else {
             format!("  first words after {}s", to_fixed(seconds, 1))
         });
@@ -588,7 +688,11 @@ impl Runner {
         if self.inner.borrow().closed {
             return Ok(());
         }
-        let saved = if self.inner.borrow().started { None } else { self.store.as_ref().and_then(|s| s.load()) };
+        let saved = if self.inner.borrow().started {
+            None
+        } else {
+            self.store.as_ref().and_then(|s| s.load())
+        };
         if let Some(s) = &saved {
             self.inner.borrow_mut().after = s["after"].as_i64().unwrap_or(0);
         }
@@ -596,19 +700,31 @@ impl Runner {
             let i = self.inner.borrow();
             (i.after, i.build_seen.unwrap_or(0), i.turn.is_some())
         };
-        let poll = self.game.poll(after, PollOptions { cheats: self.agent.cheats_setting(), thinking, build_after: build_seen }).await?;
+        let poll = self
+            .game
+            .poll(
+                after,
+                PollOptions {
+                    cheats: self.agent.cheats_setting(),
+                    thinking,
+                    build_after: build_seen,
+                },
+            )
+            .await?;
         if !poll.paired {
             return Err("This game isn't paired with the app anymore".into());
         }
         // A model chosen in game under another pairing (the app was paired again, maybe by another player) is dropped.
         {
             let mut i = self.inner.borrow_mut();
-            if let (Some(p), Some(pp)) = (i.pending_profile.clone(), i.pending_pairing) {
-                if poll.pairing != Some(pp) {
-                    (self.log)(&format!("model: dropped {p}, chosen in game before the app was paired again"));
-                    i.pending_profile = None;
-                    i.pending_pairing = None;
-                }
+            if let (Some(p), Some(pp)) = (i.pending_profile.clone(), i.pending_pairing)
+                && poll.pairing != Some(pp)
+            {
+                (self.log)(&format!(
+                    "model: dropped {p}, chosen in game before the app was paired again"
+                ));
+                i.pending_profile = None;
+                i.pending_pairing = None;
             }
             i.last_tick = poll.tick.unwrap_or(i.last_tick);
         }
@@ -636,7 +752,10 @@ impl Runner {
         if !self.inner.borrow().started {
             self.inner.borrow_mut().started = true;
             // A save loaded from before the saved point reuses event ids: start fresh then.
-            if saved.as_ref().is_none_or(|s| s["after"].as_i64().unwrap_or(0) > poll.seq.unwrap_or(0)) {
+            if saved
+                .as_ref()
+                .is_none_or(|s| s["after"].as_i64().unwrap_or(0) > poll.seq.unwrap_or(0))
+            {
                 // First run for this save: don't replay anything from before the app started.
                 self.inner.borrow_mut().after = poll.seq.unwrap_or(0);
                 self.save_state()?;
@@ -656,9 +775,24 @@ impl Runner {
                 i.world_told = saved["world"].as_str().map(String::from);
                 i.owner_asked_last = saved["ownerAsked"] == true;
                 // Work taken past the cursor but not into the conversation before the stop, unless it's gone stale.
-                if let Some(q) = saved["queued"].as_object().filter(|q| q.get("tick").and_then(Value::as_i64).unwrap_or(i64::MIN) >= recent) {
-                    i.messages = q.get("messages").and_then(Value::as_array).map(|a| a.iter().filter_map(|m| m.as_str().map(String::from)).collect()).unwrap_or_default();
-                    i.events = q.get("events").and_then(Value::as_array).map(|a| a.iter().filter_map(QueuedEvent::from_value).collect()).unwrap_or_default();
+                if let Some(q) = saved["queued"]
+                    .as_object()
+                    .filter(|q| q.get("tick").and_then(Value::as_i64).unwrap_or(i64::MIN) >= recent)
+                {
+                    i.messages = q
+                        .get("messages")
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|m| m.as_str().map(String::from))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    i.events = q
+                        .get("events")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().filter_map(QueuedEvent::from_value).collect())
+                        .unwrap_or_default();
                     if let Some(last) = i.messages.last() {
                         i.owner_asked_last = last.starts_with("[Your owner says]");
                         i.auto_turns = AUTO_TURNS;
@@ -673,13 +807,24 @@ impl Runner {
                 let resumed = marker.get("resumed") == Some(&json!(true));
                 let at = marker.get("at").and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
                 let hash = marker.get("hash").and_then(Value::as_str).unwrap_or("");
-                let mtick = marker.get("tick").and_then(Value::as_i64).unwrap_or(i64::MIN);
-                if let Some(input) = input {
-                    if !resumed && mtick >= recent && self.agent.history_len() - 1 == at && js::digest16(&[&input]) == hash {
-                        let mut i = self.inner.borrow_mut();
-                        i.awaiting = Some(Awaiting { at, hash: hash.to_string(), tick: mtick, resumed: false });
-                        i.resume_pending = true;
-                    }
+                let mtick = marker
+                    .get("tick")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MIN);
+                if let Some(input) = input
+                    && !resumed
+                    && mtick >= recent
+                    && self.agent.history_len() - 1 == at
+                    && js::digest16(&[&input]) == hash
+                {
+                    let mut i = self.inner.borrow_mut();
+                    i.awaiting = Some(Awaiting {
+                        at,
+                        hash: hash.to_string(),
+                        tick: mtick,
+                        resumed: false,
+                    });
+                    i.resume_pending = true;
                 }
             }
             let mut i = self.inner.borrow_mut();
@@ -702,7 +847,11 @@ impl Runner {
                         Some(v) => js::display(Some(v)),
                     };
                     let mut i = self.inner.borrow_mut();
-                    i.messages.push(format!("{} {text}", from.map(|f| format!("[Player {f} says]")).unwrap_or_else(|| "[Your owner says]".into())));
+                    i.messages.push(format!(
+                        "{} {text}",
+                        from.map(|f| format!("[Player {f} says]"))
+                            .unwrap_or_else(|| "[Your owner says]".into())
+                    ));
                     i.owner_asked_last = from.is_none();
                     i.auto_turns = AUTO_TURNS;
                 }
@@ -724,16 +873,30 @@ impl Runner {
                 kind => {
                     // Crafting finishing while a job still runs can wait for that job's event; finished research and the
                     // mod's own corpse trips ride along with the next turn.
-                    let wake = !(kind == "crafting_done" && poll.busy) && !RIDE_ALONG.contains(&kind);
+                    let wake =
+                        !(kind == "crafting_done" && poll.busy) && !RIDE_ALONG.contains(&kind);
                     let mut i = self.inner.borrow_mut();
                     i.events.push(QueuedEvent {
                         text: describe_event(item),
                         wake,
                         routine: kind == "job_done" || kind == "crafting_done",
-                        done: completion(kind, &if item.data.is_null() { json!({}) } else { item.data.clone() }),
+                        done: completion(
+                            kind,
+                            &if item.data.is_null() {
+                                json!({})
+                            } else {
+                                item.data.clone()
+                            },
+                        ),
                     });
                     // Hours of keep-busy research between owner messages: only the latest few are news.
-                    let research: Vec<usize> = i.events.iter().enumerate().filter(|(_, e)| e.text.starts_with("research_finished")).map(|(n, _)| n).collect();
+                    let research: Vec<usize> = i
+                        .events
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, e)| e.text.starts_with("research_finished"))
+                        .map(|(n, _)| n)
+                        .collect();
                     if research.len() > 3 {
                         i.events.remove(research[0]);
                     }
@@ -757,12 +920,16 @@ impl Runner {
             let i = self.inner.borrow();
             (i.surface.clone(), i.world_rev)
         };
-        if poll.surface.as_ref().is_some_and(|s| Some(s) != cur_surface.as_ref()) || poll.world_rev.is_some_and(|r| Some(r) != cur_rev) {
-            if self.fetch_world().await {
-                let mut i = self.inner.borrow_mut();
-                i.surface = poll.surface.clone().or(i.surface.take());
-                i.world_rev = poll.world_rev;
-            }
+        if (poll
+            .surface
+            .as_ref()
+            .is_some_and(|s| Some(s) != cur_surface.as_ref())
+            || poll.world_rev.is_some_and(|r| Some(r) != cur_rev))
+            && self.fetch_world().await
+        {
+            let mut i = self.inner.borrow_mut();
+            i.surface = poll.surface.clone().or(i.surface.take());
+            i.world_rev = poll.world_rev;
         }
         // A new name (/ai name) is told on the next turn, without starting one.
         {
@@ -812,7 +979,11 @@ impl Runner {
         // in the tick that switched.
         let switch = {
             let i = self.inner.borrow();
-            if i.turn.is_none() && !i.reset_pending { i.pending_profile.clone() } else { None }
+            if i.turn.is_none() && !i.reset_pending {
+                i.pending_profile.clone()
+            } else {
+                None
+            }
         };
         if let Some(name) = switch.filter(|n| !n.is_empty()) {
             self.switch_profile(&name).await;
@@ -821,7 +992,10 @@ impl Runner {
         }
         // Keep-busy: the game keeps progressing. While the mod's build order has work, it picks the jobs. After that,
         // nothing running for a while wakes the AI to pick the next job.
-        let told = matches!(poll.keep_busy_state.as_deref(), Some("needs_owner") | Some("nothing_left"));
+        let told = matches!(
+            poll.keep_busy_state.as_deref(),
+            Some("needs_owner") | Some("nothing_left")
+        );
         let running = poll.busy || poll.crafting || poll.autopilot || told;
         {
             let mut i = self.inner.borrow_mut();
@@ -830,13 +1004,27 @@ impl Runner {
                 i.idle_nudges = 0;
             }
             // A small local model woken with nothing to do improvises, so only Claude is.
-            if !i.keep_busy || self.agent.local().is_some() || i.turn.is_some() || i.reset_pending || running || pending || poll.alive == Some(false) {
+            if !i.keep_busy
+                || self.agent.local().is_some()
+                || i.turn.is_some()
+                || i.reset_pending
+                || running
+                || pending
+                || poll.alive == Some(false)
+            {
                 i.idle_since = None;
             } else {
                 let now = poll.tick.unwrap_or(0);
                 let since = *i.idle_since.get_or_insert(now);
-                if now - since >= (IDLE_NUDGE_TICKS * 2i64.pow(i.idle_nudges)).min(IDLE_NUDGE_MAX_TICKS) {
-                    i.events.push(QueuedEvent { text: IDLE.into(), wake: true, routine: false, done: None });
+                if now - since
+                    >= (IDLE_NUDGE_TICKS * 2i64.pow(i.idle_nudges)).min(IDLE_NUDGE_MAX_TICKS)
+                {
+                    i.events.push(QueuedEvent {
+                        text: IDLE.into(),
+                        wake: true,
+                        routine: false,
+                        done: None,
+                    });
                     i.idle_nudges += 1;
                     i.idle_since = None;
                 }
@@ -844,7 +1032,12 @@ impl Runner {
         }
         let (waking, no_turn, reset_pending, resume_pending) = {
             let i = self.inner.borrow();
-            (i.events.iter().any(|e| e.wake), i.turn.is_none(), i.reset_pending, i.resume_pending)
+            (
+                i.events.iter().any(|e| e.wake),
+                i.turn.is_none(),
+                i.reset_pending,
+                i.resume_pending,
+            )
         };
         if no_turn && !reset_pending && resume_pending {
             self.inner.borrow_mut().resume_pending = false;
@@ -883,7 +1076,8 @@ impl Runner {
                     };
                     self.game.say(text, false).await?;
                 }
-                self.set_status(if poll.busy { "Working..." } else { "" }).await?;
+                self.set_status(if poll.busy { "Working..." } else { "" })
+                    .await?;
             }
         }
         self.save_state()
@@ -898,18 +1092,30 @@ impl Runner {
             i.pending_profile = None;
             i.pending_pairing = None;
         }
-        let Some(profiles) = self.profiles.clone() else { return };
-        let failed = |error: &str| self.note(&format!("model: couldn't switch to {name}, still on the previous one: {error}"));
+        let Some(profiles) = self.profiles.clone() else {
+            return;
+        };
+        let failed = |error: &str| {
+            self.note(&format!(
+                "model: couldn't switch to {name}, still on the previous one: {error}"
+            ))
+        };
         let backend = match profiles.prepare(name).await {
             Ok(b) => b,
             Err(e) => return failed(&e),
         };
         if self.inner.borrow().pending_profile.is_some() || self.inner.borrow().closed {
-            self.note(&format!("model: {name} was replaced by a newer request before it was switched to"));
+            self.note(&format!(
+                "model: {name} was replaced by a newer request before it was switched to"
+            ));
             return;
         }
         let before = self.agent.snapshot();
-        let outcome = match self.agent.switch_backend(backend.api.clone(), backend.settings.clone(), backend.cli.clone()) {
+        let outcome = match self.agent.switch_backend(
+            backend.api.clone(),
+            backend.settings.clone(),
+            backend.cli.clone(),
+        ) {
             Ok(o) => o,
             Err(e) => return failed(&e),
         };
@@ -922,9 +1128,18 @@ impl Runner {
         self.note(&format!(
             "model: now {}{}",
             backend.label,
-            if outcome == SwitchOutcome::Summarized { " (the earlier conversation was handed over as a summary)" } else { "" }
+            if outcome == SwitchOutcome::Summarized {
+                " (the earlier conversation was handed over as a summary)"
+            } else {
+                ""
+            }
         ));
-        if let Some(warning) = room_warning(&self.agent, &profiles.settings_path().unwrap_or_else(|| "config.json".into())) {
+        if let Some(warning) = room_warning(
+            &self.agent,
+            &profiles
+                .settings_path()
+                .unwrap_or_else(|| "config.json".into()),
+        ) {
             self.note(&warning);
         }
         if let Some(notice) = &backend.notice {
@@ -939,8 +1154,12 @@ impl Runner {
     /// id and acknowledged; it's never a message or event for the model. Then the models are published when they
     /// changed or the mod doesn't hold them. A failed publish is tried again on the next tick.
     async fn sync_models(&self, poll: &Poll) {
-        let Some(profiles) = self.profiles.clone() else { return };
-        let (Some(catalog), Some(active)) = (profiles.catalog(), profiles.active()) else { return };
+        let Some(profiles) = self.profiles.clone() else {
+            return;
+        };
+        let (Some(catalog), Some(active)) = (profiles.catalog(), profiles.active()) else {
+            return;
+        };
         let mut ack: Option<i64> = None;
         if let Some((id, name)) = &poll.model_request {
             ack = Some(*id);
@@ -949,7 +1168,14 @@ impl Runner {
                 // (Bound to this pairing: a re-pair before it's applied drops it.)
                 if catalog.iter().any(|p| &p.name == name) && poll.pairing.is_some() {
                     self.request_profile(name, poll.pairing);
-                    (self.log)(&format!("model: {name} chosen in game{}", if self.inner.borrow().turn.is_some() { "; switching once the current turn ends" } else { "" }));
+                    (self.log)(&format!(
+                        "model: {name} chosen in game{}",
+                        if self.inner.borrow().turn.is_some() {
+                            "; switching once the current turn ends"
+                        } else {
+                            ""
+                        }
+                    ));
                 }
             }
         }
@@ -967,9 +1193,30 @@ impl Runner {
                         e.insert("label".into(), json!(js::slice(&p.label, 0, Some(120))));
                         if let Some(provider) = &p.provider {
                             e.insert("provider".into(), json!(provider));
-                            e.insert("provider_label".into(), json!(js::slice(p.provider_label.as_deref().unwrap_or(provider), 0, Some(60))));
-                            e.insert("model".into(), json!(js::slice(p.model.as_deref().unwrap_or(&p.name), 0, Some(80))));
-                            e.insert("model_label".into(), json!(js::slice(p.model_label.as_deref().unwrap_or(&p.label), 0, Some(80))));
+                            e.insert(
+                                "provider_label".into(),
+                                json!(js::slice(
+                                    p.provider_label.as_deref().unwrap_or(provider),
+                                    0,
+                                    Some(60)
+                                )),
+                            );
+                            e.insert(
+                                "model".into(),
+                                json!(js::slice(
+                                    p.model.as_deref().unwrap_or(&p.name),
+                                    0,
+                                    Some(80)
+                                )),
+                            );
+                            e.insert(
+                                "model_label".into(),
+                                json!(js::slice(
+                                    p.model_label.as_deref().unwrap_or(&p.label),
+                                    0,
+                                    Some(80)
+                                )),
+                            );
                         }
                         Value::Object(e)
                     })
@@ -1010,9 +1257,17 @@ impl Runner {
 
     fn state_value(&self) -> Value {
         let i = self.inner.borrow();
-        let mut messages: Vec<String> = i.in_flight.as_ref().map(|f| f.messages.clone()).unwrap_or_default();
+        let mut messages: Vec<String> = i
+            .in_flight
+            .as_ref()
+            .map(|f| f.messages.clone())
+            .unwrap_or_default();
         messages.extend(i.messages.iter().cloned());
-        let mut events: Vec<QueuedEvent> = i.in_flight.as_ref().map(|f| f.events.clone()).unwrap_or_default();
+        let mut events: Vec<QueuedEvent> = i
+            .in_flight
+            .as_ref()
+            .map(|f| f.events.clone())
+            .unwrap_or_default();
         events.extend(i.events.iter().cloned());
         let mut m = Map::new();
         m.insert("after".into(), json!(i.after));
@@ -1062,14 +1317,27 @@ impl Runner {
     /// The world op again; false when it failed. The system prompt's notes change only when the planet or brief does; the
     /// tips are fetched only then, and applied between turns. A new status (an empty one too) waits for the next turn.
     async fn fetch_world(&self) -> bool {
-        let Ok(w) = self.game.world().await else { return false };
-        let planet = w.world["planet"].as_str().or_else(|| w.world["surface"].as_str()).map(String::from);
-        let facts = WorldFacts { planet, brief: w.brief.clone(), tips: None, patches: w.world["static"]["patches"].as_bool() };
+        let Ok(w) = self.game.world().await else {
+            return false;
+        };
+        let planet = w.world["planet"]
+            .as_str()
+            .or_else(|| w.world["surface"].as_str())
+            .map(String::from);
+        let facts = WorldFacts {
+            planet,
+            brief: w.brief.clone(),
+            tips: None,
+            patches: w.world["static"]["patches"].as_bool(),
+        };
         let key = world_key(Some(&facts));
         let pending_key = world_key(self.inner.borrow().pending_world.as_ref());
         if key != pending_key && key != self.agent.world_key() {
             let tips = self.game.tips().await.unwrap_or_default();
-            let next = WorldFacts { tips: Some(fit_tips(&tips, TIP_MAX, TIPS_MAX)), ..facts };
+            let next = WorldFacts {
+                tips: Some(fit_tips(&tips, TIP_MAX, TIPS_MAX)),
+                ..facts
+            };
             if self.inner.borrow().turn.is_some() {
                 self.inner.borrow_mut().pending_world = Some(next);
             } else {
@@ -1105,20 +1373,42 @@ impl Runner {
     fn start_turn(self: &Rc<Self>, resume: bool) {
         let (messages, events, busy_notice, name, world_new) = {
             let mut i = self.inner.borrow_mut();
-            let messages: Vec<String> = if resume { vec![] } else { std::mem::take(&mut i.messages) };
-            let events: Vec<QueuedEvent> = if resume { vec![] } else { std::mem::take(&mut i.events) };
+            let messages: Vec<String> = if resume {
+                vec![]
+            } else {
+                std::mem::take(&mut i.messages)
+            };
+            let events: Vec<QueuedEvent> = if resume {
+                vec![]
+            } else {
+                std::mem::take(&mut i.events)
+            };
             // Saved as queued until the turn's input is in the conversation.
             if !resume {
-                i.in_flight = Some(InFlight { messages: messages.clone(), events: events.clone() });
+                i.in_flight = Some(InFlight {
+                    messages: messages.clone(),
+                    events: events.clone(),
+                });
             }
             let busy_notice = if resume { None } else { i.busy_notice.take() };
-            let name = if i.name_notice && !resume { i.name.clone() } else { None };
+            let name = if i.name_notice && !resume {
+                i.name.clone()
+            } else {
+                None
+            };
             if !resume {
                 i.name_notice = false;
             }
             // The world's status once per change, and on a conversation's first turn. It counts as told once the turn's
             // input is in the conversation; an emptied status is only noted.
-            let world_new = if !resume && i.world_status.is_some() && (i.world_status != i.world_told || self.agent.history_len() == 0) { i.world_status.clone() } else { None };
+            let world_new = if !resume
+                && i.world_status.is_some()
+                && (i.world_status != i.world_told || self.agent.history_len() == 0)
+            {
+                i.world_status.clone()
+            } else {
+                None
+            };
             i.idle_since = None;
             (messages, events, busy_notice, name, world_new)
         };
@@ -1131,13 +1421,27 @@ impl Runner {
         }
         let me = self.clone();
         tokio::task::spawn_local(async move {
-            let result = me.clone().run_turn_task(resume, messages, events, busy_notice, name, world_new, abort.clone()).await;
-            if let Err(error) = result {
-                if !abort.aborted() {
-                    me.note(&format!("error: {error}"));
-                    let server = me.agent.local().and_then(|l| l.url).map(|u| redact_url(&u));
-                    let _ = me.game.say(&friendly(&error, server.as_deref()), false).await;
-                }
+            let result = me
+                .clone()
+                .run_turn_task(
+                    resume,
+                    messages,
+                    events,
+                    busy_notice,
+                    name,
+                    world_new,
+                    abort.clone(),
+                )
+                .await;
+            if let Err(error) = result
+                && !abort.aborted()
+            {
+                me.note(&format!("error: {error}"));
+                let server = me.agent.local().and_then(|l| l.url).map(|u| redact_url(&u));
+                let _ = me
+                    .game
+                    .say(&friendly(&error, server.as_deref()), false)
+                    .await;
             }
             // Finalizer
             me.inner.borrow_mut().abort = None;
@@ -1173,13 +1477,24 @@ impl Runner {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn run_turn_task(self: Rc<Self>, resume: bool, messages: Vec<String>, events: Vec<QueuedEvent>, busy_notice: Option<String>, name: Option<String>, world_new: Option<String>, abort: Signal) -> Result<(), AgentError> {
+    async fn run_turn_task(
+        self: Rc<Self>,
+        resume: bool,
+        messages: Vec<String>,
+        events: Vec<QueuedEvent>,
+        busy_notice: Option<String>,
+        name: Option<String>,
+        world_new: Option<String>,
+        abort: Signal,
+    ) -> Result<(), AgentError> {
         let other = |e: String| AgentError::Other(e);
         self.set_status("Thinking...").await.map_err(other)?;
         let world = world_new.clone().filter(|w| !w.is_empty());
         let mut parts: Vec<String> = vec![];
         if let Some(n) = &name {
-            parts.push(format!("[Setting] Your name is {n}: your owner chose it. Answer to it."));
+            parts.push(format!(
+                "[Setting] Your name is {n}: your owner chose it. Answer to it."
+            ));
         }
         if let Some(w) = &world {
             parts.push(format!("[World] {w}"));
@@ -1197,13 +1512,21 @@ impl Runner {
             parts.push(format!("[Setting] Your owner has been playing for about {hours} hours. If it fits, suggest a stretch or a drink of water, once, in a few words."));
         }
         if !events.is_empty() {
-            parts.push(format!("[Game events]\n{}", events.iter().map(|e| e.text.as_str()).collect::<Vec<_>>().join("\n")));
+            parts.push(format!(
+                "[Game events]\n{}",
+                events
+                    .iter()
+                    .map(|e| e.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ));
         }
         // A fresh look around for requests and surprises; routine progress events carry their own results.
-        if !messages.is_empty() || busy_notice.is_some() || events.iter().any(|e| !e.routine) {
-            if let Ok(ToolResult::Ok(seen)) = self.game.tool("observe", &json!({"radius": 16})).await {
-                parts.push(format!("[What you see now]\n{}", js::stringify(&seen)));
-            }
+        if (!messages.is_empty() || busy_notice.is_some() || events.iter().any(|e| !e.routine))
+            && let Ok(ToolResult::Ok(seen)) =
+                self.game.tool("observe", &json!({"radius": 16})).await
+        {
+            parts.push(format!("[What you see now]\n{}", js::stringify(&seen)));
         }
         // The players' messages last, the latest marked as the request to act on now.
         if !messages.is_empty() {
@@ -1216,7 +1539,18 @@ impl Runner {
         } else if let Some(b) = &busy_notice {
             (self.log)(b);
         } else {
-            self.note(&format!("woken by {}", events.iter().map(|e| e.text.split(|c: char| c == ':' || c.is_whitespace()).next().unwrap_or("")).collect::<Vec<_>>().join(", ")));
+            self.note(&format!(
+                "woken by {}",
+                events
+                    .iter()
+                    .map(|e| e
+                        .text
+                        .split(|c: char| c == ':' || c.is_whitespace())
+                        .next()
+                        .unwrap_or(""))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
         }
         // Why a job failed, so a log the owner sends shows it.
         for e in &events {
@@ -1228,12 +1562,21 @@ impl Runner {
         let state = Rc::new(TurnState {
             owner_spoke: Cell::new(!messages.is_empty()),
             // A local model told only "hello" with keep-busy off isn't allowed to start work (it tends to).
-            greeted_only: Cell::new(self.agent.local().is_some() && !keep_busy && busy_notice.is_none() && !messages.is_empty() && messages.iter().all(|m| is_greeting(m))),
+            greeted_only: Cell::new(
+                self.agent.local().is_some()
+                    && !keep_busy
+                    && busy_notice.is_none()
+                    && !messages.is_empty()
+                    && messages.iter().all(|m| is_greeting(m)),
+            ),
             continuing: Cell::new(false),
             turn_cost: Cell::new(0.0),
             turn_seconds: Cell::new(0.0),
         });
-        let hooks = RunnerHooks { runner: self.clone(), turn: state.clone() };
+        let hooks = RunnerHooks {
+            runner: self.clone(),
+            turn: state.clone(),
+        };
         let before = self.agent.history_len();
         let input = parts.join("\n\n");
         if resume {
@@ -1249,7 +1592,13 @@ impl Runner {
         let begun = if resume {
             self.agent.begin_resume()
         } else {
-            self.agent.begin(&input, TurnRecord { spoken: messages.clone(), done: events.iter().filter_map(|e| e.done.clone()).collect() })
+            self.agent.begin(
+                &input,
+                TurnRecord {
+                    spoken: messages.clone(),
+                    done: events.iter().filter_map(|e| e.done.clone()).collect(),
+                },
+            )
         };
         let start = match begun {
             Ok(s) => s,
@@ -1264,12 +1613,17 @@ impl Runner {
             let mut i = self.inner.borrow_mut();
             i.in_flight = None;
             if !resume {
-                i.awaiting = Some(Awaiting { at: before, hash: js::digest16(&[&input]), tick: i.last_tick, resumed: false });
+                i.awaiting = Some(Awaiting {
+                    at: before,
+                    hash: js::digest16(&[&input]),
+                    tick: i.last_tick,
+                    resumed: false,
+                });
             }
-            if let Some(w) = &world_new {
-                if self.agent.history_len() > before {
-                    i.world_told = Some(w.clone());
-                }
+            if let Some(w) = &world_new
+                && self.agent.history_len() > before
+            {
+                i.world_told = Some(w.clone());
             }
         }
         if let Err(e) = self.save_state() {
@@ -1286,10 +1640,18 @@ impl Runner {
     }
 
     fn finish_turn_notes(&self, state: &TurnState, started: std::time::Instant) {
-        self.note(&format!("  turn took {}s, {}s of it waiting for the model", to_fixed(started.elapsed().as_secs_f64(), 1), to_fixed(state.turn_seconds.get(), 1)));
+        self.note(&format!(
+            "  turn took {}s, {}s of it waiting for the model",
+            to_fixed(started.elapsed().as_secs_f64(), 1),
+            to_fixed(state.turn_seconds.get(), 1)
+        ));
         if state.turn_cost.get() > 0.0 {
             let spent = self.inner.borrow().spent;
-            self.note(&format!("  cost about {} ({} so far on this save)", dollars(state.turn_cost.get()), dollars(spent)));
+            self.note(&format!(
+                "  cost about {} ({} so far on this save)",
+                dollars(state.turn_cost.get()),
+                dollars(spent)
+            ));
         }
     }
 
@@ -1322,8 +1684,15 @@ pub fn room_warning(agent: &Agent, settings: &str) -> Option<String> {
     Some(format!(
         "Only about {} tokens of the model's {} are left for the conversation (its reply{}, my instructions and tools take the rest). The engineer will forget things and stop early. Run the model with more context (llama-server -c 32768, or Ollama's context length) and set \"context\" in {settings} to match{}.",
         room.max(0),
-        local.context.map(|c| c.to_string()).unwrap_or_else(|| "undefined".into()),
+        local
+            .context
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| "undefined".into()),
         if think { " and thinking" } else { "" },
-        if think { ", or set \"think\": false" } else { "" }
+        if think {
+            ", or set \"think\": false"
+        } else {
+            ""
+        }
     ))
 }

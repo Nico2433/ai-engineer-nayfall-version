@@ -88,8 +88,21 @@ impl ApiError {
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ApiError::Authentication(m) | ApiError::PermissionDenied(m) | ApiError::RateLimit(m) | ApiError::NotFound(m) | ApiError::Other(m) | ApiError::Status(_, m) => f.write_str(m),
-            ApiError::Connection(m) => write!(f, "Connection error{}", if m.is_empty() { String::new() } else { format!(": {m}") }),
+            ApiError::Authentication(m)
+            | ApiError::PermissionDenied(m)
+            | ApiError::RateLimit(m)
+            | ApiError::NotFound(m)
+            | ApiError::Other(m)
+            | ApiError::Status(_, m) => f.write_str(m),
+            ApiError::Connection(m) => write!(
+                f,
+                "Connection error{}",
+                if m.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {m}")
+                }
+            ),
         }
     }
 }

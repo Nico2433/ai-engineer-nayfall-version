@@ -1,5 +1,8 @@
 // End-to-end smoke test of the real app (app/src/main.ts) against a disposable test server.
-// Usage: bun run smoke:app
+// Usage: bun run smoke:app            the Bun app
+//        bun run smoke:rust           the Rust app instead (RUST_APP=1 or --rust; RUST_APP_BIN, default
+//                                     rust/target/debug/ai-engineer: build it first with `cargo build -p ai-engineer`)
+// Either needs port 47613 free (one copy of the app per computer): if another copy is running the test is skipped.
 //
 // A temporary AI_ENGINEER_HOME holds a legacy config.json (plaintext local.apiKey and rcon.password, provider local);
 // AI_ENGINEER_NO_KEYRING=1 keeps the real keyring out of it, so the start-up migration goes to the 0600 fallback
@@ -21,8 +24,62 @@ import { join } from "node:path";
 import { ROOT, startServer } from "./factorio";
 
 const vars = process.env;
-const URL_ = (vars.SMOKE_LOCAL_URL ?? "http://127.0.0.1:8080").replace(/\/+$/, "");
-const keyFrom = vars.SMOKE_LOCAL_KEY_FROM ?? join(homedir(), ".config", "ai-engineer", "config.json");
+const rust = vars.RUST_APP === "1" || process.argv.includes("--rust");
+const rustBin = vars.RUST_APP_BIN ?? join(ROOT, "rust", "target", "debug", process.platform === "win32" ? "ai-engineer.exe" : "ai-engineer");
+
+// One copy of the app per computer: its port answers with a greeting while another copy runs.
+const running = await new Promise<boolean>((resolve) => {
+  const timer = setTimeout(() => resolve(false), 1000);
+  Bun.connect({
+    hostname: "127.0.0.1",
+    port: 47613,
+    socket: {
+      data(socket, data) {
+        clearTimeout(timer);
+        resolve(data.toString().startsWith("ai-engineer"));
+        socket.end();
+      },
+      close: () => (clearTimeout(timer), resolve(false)),
+      connectError: () => (clearTimeout(timer), resolve(false)),
+      error: () => (clearTimeout(timer), resolve(false)),
+    },
+  }).catch(() => (clearTimeout(timer), resolve(false)));
+});
+if (running) {
+  console.log("SMOKE TEST SKIPPED: another copy of AI Engineer is running (port 47613 is taken); close it and run again.");
+  process.exit(0);
+}
+if (rust && !existsSync(rustBin)) {
+  console.log(`SMOKE TEST SKIPPED: no Rust binary at ${rustBin} (cargo build -p ai-engineer in rust/).`);
+  process.exit(0);
+}
+// SMOKE_FAKE_MODEL=1: a model server of this script's own (no key, one fixed reply) stands in for the owner's, so the
+// message and reply path runs anywhere. Same server for the Bun and the Rust app: what one's parser accepts the other's must.
+const fakeModel =
+  vars.SMOKE_FAKE_MODEL === "1"
+    ? Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          const path = new URL(request.url).pathname;
+          if (path === "/v1/models") return Response.json({ data: [{ id: "fake-model" }] });
+          if (path !== "/v1/messages") return new Response("not found", { status: 404 });
+          const send = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+          const body = [
+            send("message_start", { type: "message_start", message: { id: "msg_fake", type: "message", role: "assistant", model: "fake-model", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } }),
+            send("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+            send("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello from " } }),
+            send("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "the fake model." } }),
+            send("content_block_stop", { type: "content_block_stop", index: 0 }),
+            send("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 6 } }),
+            send("message_stop", { type: "message_stop" }),
+          ].join("");
+          return new Response(body, { headers: { "content-type": "text/event-stream" } });
+        },
+      })
+    : undefined;
+const URL_ = fakeModel ? `http://127.0.0.1:${fakeModel.port}` : (vars.SMOKE_LOCAL_URL ?? "http://127.0.0.1:8080").replace(/\/+$/, "");
+const keyFrom = fakeModel ? "none" : (vars.SMOKE_LOCAL_KEY_FROM ?? join(homedir(), ".config", "ai-engineer", "config.json"));
 let key = "";
 let context = 32768;
 // Whether the model part runs: the key file's server must be the one contacted (a key is never sent elsewhere).
@@ -98,7 +155,7 @@ try {
   for (const [k, v] of Object.entries(vars))
     if (v !== undefined && !/^(AI_ENGINEER_|ANTHROPIC_|OPENAI_|LLAMA_|OLLAMA_)/.test(k)) env[k] = v;
   Object.assign(env, { AI_ENGINEER_HOME: home, AI_ENGINEER_NO_KEYRING: "1" });
-  const command = `bun ${JSON.stringify(join(ROOT, "app", "src", "main.ts"))}`;
+  const command = rust ? JSON.stringify(rustBin) : `bun ${JSON.stringify(join(ROOT, "app", "src", "main.ts"))}`;
   app = spawn("script", ["-qfec", command, "/dev/null"], { env, stdio: ["pipe", "pipe", "pipe"], cwd: ROOT, detached: true });
   // Kept in memory only, never printed or written.
   let output = "";
@@ -182,6 +239,7 @@ try {
     if (app.exitCode === null) group("SIGKILL");
   }
   await server.stop();
+  fakeModel?.stop(true);
   rmSync(home, { recursive: true, force: true });
   for (const line of results) console.log(line);
 }

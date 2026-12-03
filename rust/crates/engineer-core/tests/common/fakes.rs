@@ -4,13 +4,17 @@ use async_trait::async_trait;
 use engineer_core::agent::{Hooks, ToolOutcome, ToolResult};
 use engineer_core::api::{ApiError, MessagesApi, Signal};
 use engineer_core::tools::Catalog;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
 pub fn catalog() -> Catalog {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tools.json")).unwrap();
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/tools.json"
+    ))
+    .unwrap();
     Catalog::new(&serde_json::from_str::<Vec<Value>>(&text).unwrap())
 }
 
@@ -35,7 +39,10 @@ pub struct FakeApi {
 
 impl FakeApi {
     pub fn new(responses: Vec<Value>) -> Rc<FakeApi> {
-        Rc::new(FakeApi { responses: RefCell::new(responses.into()), requests: RefCell::new(vec![]) })
+        Rc::new(FakeApi {
+            responses: RefCell::new(responses.into()),
+            requests: RefCell::new(vec![]),
+        })
     }
     pub fn request_count(&self) -> usize {
         self.requests.borrow().len()
@@ -55,7 +62,9 @@ impl MessagesApi for FakeApi {
         if signal.aborted() {
             return Err(ApiError::Other("aborted".into()));
         }
-        let Some(response) = response else { return Err(ApiError::Other("No scripted response left".into())) };
+        let Some(response) = response else {
+            return Err(ApiError::Other("No scripted response left".into()));
+        };
         let mut out = serde_json::Map::new();
         out.insert("id".into(), json!(format!("msg_{n}")));
         for (k, v) in response.as_object().unwrap() {
@@ -105,7 +114,9 @@ impl Hooks for TestHooks {
         self.said.borrow_mut().push((text.to_string(), progress));
     }
     async fn tool(&self, name: &str, input: &Value) -> ToolOutcome {
-        self.tools.borrow_mut().push((name.to_string(), input.clone()));
+        self.tools
+            .borrow_mut()
+            .push((name.to_string(), input.clone()));
         (self.handler.borrow_mut())(name, input)
     }
     fn take_messages(&self) -> Vec<String> {
@@ -174,12 +185,24 @@ pub struct FakeGame {
 
 impl FakeGame {
     pub fn new() -> Rc<FakeGame> {
-        Rc::new(FakeGame { s: RefCell::new(GameState { pairing: 1, ..Default::default() }), status_hold: RefCell::new(None), status_gate: RefCell::new(None) })
+        Rc::new(FakeGame {
+            s: RefCell::new(GameState {
+                pairing: 1,
+                ..Default::default()
+            }),
+            status_hold: RefCell::new(None),
+            status_gate: RefCell::new(None),
+        })
     }
     pub fn push(&self, kind: &str, data: Value) {
         let mut s = self.s.borrow_mut();
         s.seq += 1;
-        let item = PollItem { id: s.seq, kind: kind.into(), data, tick: s.tick };
+        let item = PollItem {
+            id: s.seq,
+            kind: kind.into(),
+            data,
+            tick: s.tick,
+        };
         s.queue.push(item);
     }
     pub fn open_status(&self) {
@@ -200,17 +223,32 @@ impl FakeGame {
         self.s.borrow().calls.clone()
     }
     pub fn called(&self, name: &str) -> usize {
-        self.s.borrow().calls.iter().filter(|(n, _)| n == name).count()
+        self.s
+            .borrow()
+            .calls
+            .iter()
+            .filter(|(n, _)| n == name)
+            .count()
     }
     pub fn logged(&self) -> Vec<String> {
         self.s.borrow().logged.clone()
     }
-    pub fn on_tool(&self, name: &str, handler: impl Fn(Value) -> Pin<Box<dyn Future<Output = ToolResult>>> + 'static) {
-        self.s.borrow_mut().handlers.insert(name.into(), Rc::new(handler));
+    pub fn on_tool(
+        &self,
+        name: &str,
+        handler: impl Fn(Value) -> Pin<Box<dyn Future<Output = ToolResult>>> + 'static,
+    ) {
+        self.s
+            .borrow_mut()
+            .handlers
+            .insert(name.into(), Rc::new(handler));
     }
     /// A tool the turn waits on until `release()`.
     pub fn hold(&self, name: &str) -> Held {
-        let held = Held { tx: Rc::new(RefCell::new(None)), tool: name.to_string() };
+        let held = Held {
+            tx: Rc::new(RefCell::new(None)),
+            tool: name.to_string(),
+        };
         let slot = held.tx.clone();
         self.on_tool(name, move |_| {
             let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -248,7 +286,12 @@ impl Game for FakeGame {
         }
         s.thinking.push(options.thinking);
         s.cheats_sent.push(options.cheats);
-        let lines: Vec<(i64, String)> = s.build_log.iter().filter(|(n, _)| *n > options.build_after).cloned().collect();
+        let lines: Vec<(i64, String)> = s
+            .build_log
+            .iter()
+            .filter(|(n, _)| *n > options.build_after)
+            .cloned()
+            .collect();
         Ok(Poll {
             build_log: lines,
             paired: true,
@@ -274,7 +317,11 @@ impl Game for FakeGame {
         Ok(())
     }
     async fn status(&self, text: &str) -> Result<(), String> {
-        let hold = self.status_hold.borrow().as_ref().is_some_and(|h| text.ends_with(h.as_str()));
+        let hold = self
+            .status_hold
+            .borrow()
+            .as_ref()
+            .is_some_and(|h| text.ends_with(h.as_str()));
         if hold {
             let (tx, rx) = tokio::sync::oneshot::channel::<()>();
             *self.status_gate.borrow_mut() = Some(tx);
@@ -310,12 +357,23 @@ impl Game for FakeGame {
             return Err("The game didn't answer".into());
         }
         let mut world = serde_json::Map::new();
-        world.insert("planet".into(), s.surface.clone().map(Value::from).unwrap_or(Value::Null));
-        world.insert("surface".into(), s.surface.clone().map(Value::from).unwrap_or(Value::Null));
+        world.insert(
+            "planet".into(),
+            s.surface.clone().map(Value::from).unwrap_or(Value::Null),
+        );
+        world.insert(
+            "surface".into(),
+            s.surface.clone().map(Value::from).unwrap_or(Value::Null),
+        );
         if let Some(p) = s.patches {
             world.insert("static".into(), json!({"patches": p}));
         }
-        Ok(WorldReply { world: Value::Object(world), brief: s.brief.clone(), status: s.world_status.clone(), world_rev: s.world_rev })
+        Ok(WorldReply {
+            world: Value::Object(world),
+            brief: s.brief.clone(),
+            status: s.world_status.clone(),
+            world_rev: s.world_rev,
+        })
     }
     async fn tips(&self) -> Result<Vec<Tip>, String> {
         let mut s = self.s.borrow_mut();
@@ -330,10 +388,10 @@ impl Game for FakeGame {
         }
         s.published.push(payload.clone());
         s.models_known = true;
-        if let (Some(ack), Some((id, _))) = (payload["ack"].as_i64(), s.model_request.clone()) {
-            if ack == id {
-                s.model_request = None;
-            }
+        if let (Some(ack), Some((id, _))) = (payload["ack"].as_i64(), s.model_request.clone())
+            && ack == id
+        {
+            s.model_request = None;
         }
         Ok(())
     }
@@ -361,7 +419,12 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     pub fn new() -> Rc<MemoryStore> {
-        Rc::new(MemoryStore { state: RefCell::new(None), saves: Cell::new(0), seen: RefCell::new(vec![]), fail_when: RefCell::new(None) })
+        Rc::new(MemoryStore {
+            state: RefCell::new(None),
+            saves: Cell::new(0),
+            seen: RefCell::new(vec![]),
+            fail_when: RefCell::new(None),
+        })
     }
     pub fn with(initial: Value) -> Rc<MemoryStore> {
         let s = MemoryStore::new();
@@ -394,7 +457,7 @@ impl StateStore for SharedStore {
 // ---------------------------------------------------------------------------------------------------------------------
 // A profile switcher that hands out fake backends
 
-use engineer_core::agent::{format_of, AgentConfig};
+use engineer_core::agent::{AgentConfig, format_of};
 use engineer_core::runner::{Backend, CatalogEntry, ProfileSwitcher};
 use std::collections::HashMap;
 
@@ -416,7 +479,12 @@ pub struct FakeSwitcher {
 impl FakeSwitcher {
     pub fn new(settings: Vec<(&str, AgentConfig)>) -> Rc<FakeSwitcher> {
         Rc::new(FakeSwitcher {
-            settings: RefCell::new(settings.into_iter().map(|(k, v)| (k.to_string(), v)).collect()),
+            settings: RefCell::new(
+                settings
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v))
+                    .collect(),
+            ),
             apis: RefCell::new(HashMap::new()),
             prepared: RefCell::new(vec![]),
             committed: RefCell::new(vec![]),
@@ -431,7 +499,11 @@ impl FakeSwitcher {
     }
     /// The scripted API a name hands out (made on first use).
     pub fn api(&self, name: &str) -> Rc<FakeApi> {
-        self.apis.borrow_mut().entry(name.to_string()).or_insert_with(|| FakeApi::new(vec![])).clone()
+        self.apis
+            .borrow_mut()
+            .entry(name.to_string())
+            .or_insert_with(|| FakeApi::new(vec![]))
+            .clone()
     }
     pub fn open_gate(&self) {
         if let Some(tx) = self.gate_tx.borrow_mut().take() {
@@ -481,7 +553,7 @@ impl ProfileSwitcher for FakeSwitcher {
         }
         Ok(())
     }
-    fn switched(&self, backend: &Backend, _agent: &engineer_core::agent::Agent) {
+    fn switched(&self, backend: &Backend, _agent: &Rc<engineer_core::agent::Agent>) {
         self.warmed.borrow_mut().push(backend.name.clone());
     }
     fn catalog(&self) -> Option<Vec<CatalogEntry>> {
@@ -499,7 +571,9 @@ pub struct HangingApi {
 
 impl HangingApi {
     pub fn new() -> Rc<HangingApi> {
-        Rc::new(HangingApi { calls: Cell::new(0) })
+        Rc::new(HangingApi {
+            calls: Cell::new(0),
+        })
     }
 }
 
