@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.36
+Date: 03. 12. 2026
+  Changes:
+    - A tap the sweep finds on a chain's net is kept as plain data (names and positions): mining the pipe before the verdict no longer errors.
+    - The well search counts only wells within 256 tiles of home (an area's far corner is farther), and puts a ring's wells in order in batches of 200 into 4-tile buckets, each bucket sorted when it is reached: no sort of a whole ring in one call.
+    - "Ask for at most X/s" is rounded down to three digits (`util.rate_text_down`), never up, so the suggested rate is itself accepted (the pump's limit, a row's, a belt line's and its fuel budget).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.35
 Date: 03. 12. 2026
   Changes:

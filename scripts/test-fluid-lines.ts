@@ -859,6 +859,30 @@ const CASES: Case[] = [
     assert.ok(declined.low && declined.rate < 2, `a declining well is seen: ${JSON.stringify(declined)}`);
     return `crude oil: no well, taken, reserved and poor wells named before building; a good well mined by a pumpjack (own pole and line) into a refinery, petroleum gas counted at its tank (${st.gas} units), the decline seen`;
   } },
+  // A well past the reach (inside the square of areas, beyond 256 tiles round home) is no well; hundreds of weak ones in a ring are put in order
+  // in batches (every planner call stays small) and the line fails with what the best gives.
+  { name: "field-reach", planet: "nauvis", run: async (w) => {
+    await lua(w, FIELD_SETUP(0, `s.request_to_generate_chunks({o.x + 240, o.y + 240}, 2) s.force_generate_chunk_requests() ` +
+      `local far = s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 240.5, math.floor(o.y) + 240.5}, amount = 300000, force = "neutral"} storage.test_far = far ~= nil ` +
+      `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} `));
+    const far = lastLine(await lua(w, FL + `rcon.print(tostring(storage.test_far))`));
+    const r = (await w.game.tool("goal", { item: "petroleum-gas", per_second: 4 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    const g = await until(w, r.result.id as string);
+    console.log("  past the reach:", far, g.status, String(g.reason).slice(0, 200));
+    assert.ok(far === "true" && g.status === "BLOCKED" && /NO_WELL/.test(g.reason), `a well beyond 256 tiles (about 300 away, inside the square of areas) is no well: ${g.status} ${g.reason}`);
+    await w.game.tool("goal", { action: "cancel", id: r.result.id });
+    // Four hundred weak wells in the home's own area, then the search driven call by call.
+    await lua(w, FL + `local h = rec.auto and rec.auto.home or o for _, x in ipairs(s.find_entities_filtered{name = "crude-oil"}) do x.destroy() end ` +
+      `for gx = 0, 19 do for gy = 0, 19 do s.create_entity{name = "crude-oil", position = {math.floor(h.x) + 4.5 + gx, math.floor(h.y) - 30.5 + gy}, amount = 3000, force = "neutral"} end end ` +
+      `rec.auto.pause_until = game.tick + 100000000 rcon.print(s.count_entities_filtered{name = "crude-oil"})`);
+    const r2 = (await w.game.tool("goal", { item: "petroleum-gas", per_second: 4 })) as any;
+    assert.ok(r2.ok, `goal: ${JSON.stringify(r2)}`);
+    const planned = await planWith(w, "", `(function() for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "petroleum-gas" and x.status == "ACTIVE" then return x end end end)()`, "400 weak wells", 600);
+    assert.match(planned.end, /LOW_YIELD/, `the best of 400 weak wells is named: ${planned.end}`);
+    return "a well past 256 tiles is no well; 400 weak wells searched in small calls, LOW_YIELD with what the best gives";
+  } },
+
   // The wells of every ring are looked at before the line fails or chooses: sixty-five taken wells (a drill of someone's on each) and a weak one
   // lie nearer than the good one, none of them is chosen, and the choice is the good well.
   { name: "field-rings", planet: "nauvis", run: async (w) => {
@@ -938,10 +962,15 @@ const CASES: Case[] = [
     await lua(w, "game.speed = 20");
     await Bun.sleep(1500);
     await lua(w, "game.speed = 1");
-    const tap = JSON.parse(lastLine(await lua(w, GOAL + `local code, why = FL.diagnose(rec, goal, true) local made = storage.test_tap if made then for _, e in ipairs(s.find_entities_filtered{name = "pipe", position = made, radius = 0.4}) do e.destroy() end end ` +
-      `rcon.print(helpers.table_to_json({made = made ~= false and made ~= nil, code = code or "none", why = why or ""}))`)));
+    // The ordinary budgeted sweeps (each call a tick of its own, `FL.clock`) find it; the pipe is mined before the verdict is made: the verdict
+    // is still made, from what the sweep kept (plain data, not the entity).
+    const tap = JSON.parse(lastLine(await lua(w, GOAL + `local made = storage.test_tap local code, why local mined = false ` +
+      `for i = 1, 400 do FL.clock = (FL.clock or 0) + 1 code, why = FL.diagnose(rec, goal) ` +
+      `if not mined and made then for _, sg in ipairs(FL.slots(goal)) do local sw = sg.block.fluid.sweep if sw and sw.tap then for _, e in ipairs(s.find_entities_filtered{name = "pipe", position = made, radius = 0.4}) do e.destroy() end mined = true end end end ` +
+      `if mined and code == "EDGE_SHARED" then break end end FL.clock = nil ` +
+      `rcon.print(helpers.table_to_json({made = made ~= false and made ~= nil, mined = mined, code = code or "none", why = why or ""}))`)));
     console.log("  a pipe on the link:", JSON.stringify(tap).slice(0, 300));
-    assert.ok(tap.made && tap.code === "EDGE_SHARED", `a foreign pipe on the link's net is named: ${JSON.stringify(tap)}`);
+    assert.ok(tap.made && tap.mined && tap.code === "EDGE_SHARED", `a foreign pipe on the link's net is named, though mined before the verdict: ${JSON.stringify(tap)}`);
     // The well declines (5% yield): said after a few verdicts, whether or not the machines have run dry.
     await lua(w, GOAL + `s.find_entities_filtered{name = "crude-oil"}[1].amount = 15000 rcon.print(1)`);
     const low = await w.server.until("the decline is said", 300, async () => {

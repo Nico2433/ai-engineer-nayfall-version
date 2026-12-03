@@ -1572,7 +1572,7 @@ fluid_stage = function(entry, p, goal, chain)
     local why = {}
     if limit.pump and src.pump_entity then
       why[#why + 1] = "its " .. src.pump_entity .. " pumps " .. speed * 60 .. " " .. fin[1] .. " a second, enough for " ..
-        math.floor(limit.pump * per_craft * 1000 + 0.5) / 1000 .. "/s"
+        util.rate_text_down(limit.pump * per_craft * 60)
     end
     if limit.row then
       why[#why + 1] = "a row is at most " .. MAX_ROW .. " machines (" .. slots .. " are needed" ..
@@ -1580,7 +1580,7 @@ fluid_stage = function(entry, p, goal, chain)
           math.floor(out_items * 100) / 100 .. " each craft makes") or "") .. ")"
     end
     return nil, "can't build " .. (slots > 1 and "a row" or "a line") .. " for " .. util.rate_text(entry.rate) .. " of " .. entry.item .. ": " .. table.concat(why, ", and ") ..
-      "; ask for at most " .. math.floor(limit.most * per_craft * 1000 + 0.5) / 1000 .. "/s", "RATE_LIMIT"
+      "; ask for at most " .. util.rate_text_down(limit.most * per_craft * 60), "RATE_LIMIT"
   end
   if (chain.link_to or chain.link_from) and slots > 1 then
     return nil, "can't build a chain for " .. util.rate_text(entry.rate) .. " of " .. entry.item .. ": the " .. entry.machine .. " stage needs " .. slots ..

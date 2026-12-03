@@ -957,6 +957,16 @@ try {
   const gulpOver = list<any>((await gulp(60)).plan.refused);
   assert.ok(gulpOver[0]?.code === "RATE_LIMIT" && /offshore-pump pumps 1200 water a second, enough for 0\.6\/s.*ask for at most 0\.6\/s/.test(gulpOver[0]?.text ?? ""), `one machine over the pump: ${JSON.stringify(gulpOver)}`);
   assert.deepEqual(list((await gulp(30)).plan.refused), [], "within the pump: built");
+  // The most a refusal says can be asked is itself accepted: said rounded down (to three digits), never up: a recipe of 1100 water a craft at the
+  // pump's 1200 a second is 1.0909 crafts a second, said 1.09, and 1.09 a second is built.
+  const mostOf = (refused: any[]) => Number(String(refused[0]?.text).match(/ask for at most ([\d.]+)\/s/)?.[1]);
+  const gulp1100 = (rate: number) => game.testPlan({ fixture: wet({ recipes: [{ name: "gulp", ingredients: [["water", 1100, "fluid"]], products: [["gulp", 1]], category: "mixing", enabled: true }], pumps: [{ name: "offshore-pump" }] }), item: "gulp", rate });
+  const over1100 = list<any>((await gulp1100(120)).plan.refused);
+  const most1100 = mostOf(over1100);
+  assert.ok(most1100 === 1.09, `1.0909 a second is said 1.09, not 1.091: ${JSON.stringify(over1100).slice(0, 300)}`);
+  assert.deepEqual(list((await gulp1100(most1100 * 60)).plan.refused), [], "the suggested rate is built");
+  assert.deepEqual(list((await gulp(mostOf(gulpOver) * 60)).plan.refused), [], "the suggested rate of the 2000-water recipe is built");
+  assert.deepEqual(list((await game.testPlan({ fixture: wet(), item: "soak", rate: mostOf(soakTooMany) * 60 })).plan.refused), [], "the suggested row is built");
   // The row's size from numbers: byproducts count against the one inserter (3 items a craft, an inserter of 0.84 items a second
   // unloads 0.28 crafts a second: 4 machines for 1 craft a second where the main product alone (1 item) would take 2 at 0.84/s);
   // beyond max_row or the pump the most is the smaller of the two.

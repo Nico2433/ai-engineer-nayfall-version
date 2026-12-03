@@ -197,7 +197,7 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
   local per_drill_min = size.per_drill / spec.amount * spec.made * 60
   if size.drills > BELT_MAX then
     return nil, util.rate_text(rate) .. " of " .. line.product .. " takes " .. size.drills .. " " .. line.drill .. "s and a belt line's one row holds " ..
-      BELT_MAX .. ": ask for at most " .. util.rate_text(BELT_MAX * per_drill_min) .. " (split fields aren't built yet)"
+      BELT_MAX .. ": ask for at most " .. util.rate_text_down(BELT_MAX * per_drill_min) .. " (split fields aren't built yet)"
   end
   local drill, furnace = prototypes.entity[line.drill], prototypes.entity[line.furnace]
   local item = inserter and prototypes.item[inserter]
@@ -220,7 +220,7 @@ local function belt_plan(force, ctx, line, spec, rate, fuel, inserter)
         if math.max(s.drills, s.furnaces) <= M.DIRECT_MAX or fuel_use(s, drill, furnace, ins, fuel) * 60 <= budget then most = r; break end
       end
       over = string.format("%s of %s burns %s %s/s in its drills, furnaces and inserters, more than the %s/s " ..
-        "the engineer can keep in by hand: ask for at most %s", util.rate_text(rate), line.product, util.per_s(fuel_min), fuel, util.per_s(budget), util.rate_text(most))
+        "the engineer can keep in by hand: ask for at most %s", util.rate_text(rate), line.product, util.per_s(fuel_min), fuel, util.per_s(budget), util.rate_text_down(most))
       -- Past the budget: fuel drills, when the fuel is mined from a patch near home. (The engineer then refuels the
       -- line's burners from their output, mining none by hand: nothing is left over the budget.)
       fd = fuel_drills(force, ctx, fuel, fuel_min)

@@ -1436,6 +1436,7 @@ end
 -- free one that gives enough is the field; else the line fails with a distinct code before anything is built: NO_WELL (none within
 -- reach), FOREIGN_WELL (all taken), LOW_YIELD (the best free one gives too little: what it gives, and what can be asked of it).
 local FIELD_CELL = 32 -- side of a scan area (tiles)
+local FIELD_BATCH = 200 -- wells put in order a call
 local FIELD_RINGS = {1, 2, 3, 5, 8} -- rings of areas round the home's own, in areas: 32, 64, 96, 160 and 256 tiles
 local FIELD_RADII = {}
 for i, r in ipairs(FIELD_RINGS) do FIELD_RADII[i] = r * FIELD_CELL end
@@ -1505,30 +1506,63 @@ local function field_step(S, ctx, W)
   if S.fphase == "scan" then
     local c = S.fcells[S.fc]
     if not c then
-      table.sort(S.wells, function(a, b)
-        local da, db = (a.x - o.home.x) ^ 2 + (a.y - o.home.y) ^ 2, (b.x - o.home.x) ^ 2 + (b.y - o.home.y) ^ 2
-        if da ~= db then return da < db end
-        if a.x ~= b.x then return a.x < b.x end
-        return a.y < b.y
-      end)
-      S.fphase, S.wi = "eval", 1
+      -- (The wells found are put in order below, in batches.)
+      S.fphase, S.oi, S.bk, S.bsorted = "order", 1, {}, nil
       return W
     end
     W = W - COST.field
     S.fc = S.fc + 1
     local x0, y0 = c[1] * FIELD_CELL, c[2] * FIELD_CELL
+    local reach2 = FIELD_RADII[#FIELD_RADII] ^ 2
     for _, w in ipairs(ctx.surface.find_entities_filtered{area = {{x0, y0}, {x0 + FIELD_CELL, y0 + FIELD_CELL}}, name = F.resource}) do
-      S.wells[#S.wells + 1] = {x = w.position.x, y = w.position.y, amount = w.amount}
+      -- (An area's corner may lie past the reach: only wells within it count.)
+      if (w.position.x - o.home.x) ^ 2 + (w.position.y - o.home.y) ^ 2 <= reach2 then
+        S.wells[#S.wells + 1] = {x = w.position.x, y = w.position.y, amount = w.amount}
+      end
     end
     return W
   end
-  local w = S.wells[S.wi]
+  if S.fphase == "order" then
+    -- A batch of the wells into buckets by distance from home (4 tiles wide, so a bucket holds a few): no sort of the whole ring at once.
+    local n = 0
+    while S.oi <= #S.wells and n < FIELD_BATCH do
+      local w = S.wells[S.oi]
+      local b = math.floor(math.sqrt((w.x - o.home.x) ^ 2 + (w.y - o.home.y) ^ 2) / 4)
+      S.bk[b] = S.bk[b] or {}
+      table.insert(S.bk[b], w)
+      S.oi, n = S.oi + 1, n + 1
+    end
+    W = W - COST.well * n / 8
+    if S.oi > #S.wells then
+      local keys = {}
+      for b in pairs(S.bk) do keys[#keys + 1] = b end
+      table.sort(keys)
+      -- (Tried bucket by bucket, a bucket put in order (distance, x, y) when it is reached: a few wells.)
+      S.bkeys, S.bi, S.bj, S.wells, S.oi, S.fphase = keys, 1, 1, nil, nil, "eval"
+    end
+    return W
+  end
+  local bucket = S.bkeys[S.bi] and S.bk[S.bkeys[S.bi]]
+  if bucket and S.bj == 1 and not S.bsorted then
+    table.sort(bucket, function(a, c)
+      local da, dc = (a.x - o.home.x) ^ 2 + (a.y - o.home.y) ^ 2, (c.x - o.home.x) ^ 2 + (c.y - o.home.y) ^ 2
+      if da ~= dc then return da < dc end
+      if a.x ~= c.x then return a.x < c.x end
+      return a.y < c.y
+    end)
+    S.bsorted = true
+  end
+  local w = bucket and bucket[S.bj]
+  if bucket and not w then
+    S.bi, S.bj, S.bsorted = S.bi + 1, 1, nil
+    return W
+  end
   if not w then
-    S.fi, S.fcells = S.fi + 1, nil
+    S.fi, S.fcells, S.bk, S.bkeys, S.bi, S.bj = S.fi + 1, nil, nil, nil, nil, nil
     return W
   end
   W = W - COST.well
-  S.wi = S.wi + 1
+  S.bj = S.bj + 1
   local at = {x = w.x, y = w.y}
   if #ctx.surface.find_entities_filtered{position = at, radius = 1.6, type = "mining-drill"} > 0 or inside_any(at, o.avoid) then
     S.taken = (S.taken or 0) + 1
@@ -2987,7 +3021,8 @@ local function diagnose_one(rec, goal, mode, depth)
       if part[3] and F.stage and not D.tap then
         -- (The line's whole block, not this slot's: its neighbours may be another slot's parts.)
         local other = M.foreign_connection((goal.slot_of or goal).block, ent)
-        if other then D.tap = {part, other} end
+        -- (Plain data: the entity may be mined before the verdict is made.)
+        if other then D.tap = {{part[1], {x = part[2].x, y = part[2].y}}, {name = other.name, position = {x = other.position.x, y = other.position.y}}} end
       end
     else
       if part[3] then D.pipes_gone = D.pipes_gone + 1 end
