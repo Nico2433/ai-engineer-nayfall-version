@@ -6,6 +6,7 @@ use ai_engineer::commands::{self, Brain, Overview};
 use ai_engineer::events::{self, Event};
 use ai_engineer::host::ConsoleHost;
 use ai_engineer::session::{Shell, run_until_fatal};
+use ai_engineer::updating;
 use eframe::egui;
 use engineer_core::applog;
 use engineer_core::catalog::Profiles;
@@ -15,6 +16,7 @@ use engineer_core::detect::{DetectionSource, ModelCatalog, RealDeps};
 use engineer_core::profiles::active_name;
 use engineer_core::settings::*;
 use engineer_core::setup::{Host, KeyCheck, read_rcon};
+use engineer_core::updater;
 use engineer_core::updates;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -33,6 +35,7 @@ pub enum Update {
     Factorio(Option<FactorioFound>),
     Busy(Option<String>),
     Release(String),
+    SelfUpdate(crate::model::SelfUpdate),
     /// A banner for the status page.
     Error(String),
     Stopped,
@@ -54,6 +57,7 @@ pub struct Worker {
     ctx: egui::Context,
     catalog: RefCell<Rc<ModelCatalog>>,
     run: RefCell<Option<tokio::task::JoinHandle<()>>>,
+    su: RefCell<crate::model::SelfUpdate>,
 }
 
 pub fn spawn(
@@ -100,6 +104,7 @@ async fn run(
         ctx: ctx.clone(),
         catalog: RefCell::new(make_catalog(&opts)),
         run: RefCell::new(None),
+        su: RefCell::new(Default::default()),
     });
     // What the running app says goes to the window (and to the log file, as the console does).
     let sink_tx = tx.clone();
@@ -114,7 +119,13 @@ async fn run(
     applog::session_start(&opts);
     w.refresh_models();
     w.push_all();
+    w.push_self_update();
     let mut tick = tokio::time::interval(Duration::from_secs(2));
+    // With the policy on auto, the app looks (and downloads what it finds) a little after it starts and every 6 hours.
+    let mut auto = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(20),
+        Duration::from_secs(6 * 3600),
+    );
     loop {
         tokio::select! {
             action = actions.recv() => match action {
@@ -122,6 +133,12 @@ async fn run(
                 None => break,
             },
             _ = tick.tick() => w.push_logs(),
+            _ = auto.tick() => {
+                if load_app_settings(&w.opts).updates == UpdatePolicy::Auto {
+                    let me = w.clone();
+                    tokio::task::spawn_local(async move { me.check_updates(true).await });
+                }
+            }
         }
     }
     if let Some(h) = w.run.borrow_mut().take() {
@@ -272,28 +289,19 @@ impl Worker {
                 self.push_overview();
             }
             Action::CheckUpdates => {
-                if load_app_settings(&opts).updates == UpdatePolicy::Off {
-                    self.send(Update::Release(
-                        "Updates are off: nothing is looked up.".into(),
-                    ));
-                    return;
-                }
-                self.send(Update::Busy(Some("Checking for updates".into())));
-                let text = match updates::fetch_latest(updates::UPDATE_REPO)
-                    .await
-                    .and_then(|r| updates::check(&r, engineer_core::VERSION))
-                {
-                    Ok(i) if i.newer => format!(
-                        "Version {} is available: {}. {}",
-                        i.latest,
-                        i.url,
-                        updates::apply_message(Some(&i))
-                    ),
-                    Ok(i) => format!("Up to date ({}).", i.current),
-                    Err(e) => format!("Couldn't check for updates: {e}"),
-                };
-                self.send(Update::Busy(None));
-                self.send(Update::Release(text));
+                let me = self.clone();
+                tokio::task::spawn_local(async move { me.check_updates(false).await });
+            }
+            Action::InstallUpdate => {
+                let me = self.clone();
+                tokio::task::spawn_local(async move { me.install_update().await });
+            }
+            Action::Rollback => {
+                let r = updating::layout(&opts).and_then(|l| updating::rollback(&l));
+                self.notice(r.map(|v| {
+                    format!("Going back to {v}: it is put in place when you quit the app.")
+                }));
+                self.push_self_update();
             }
             Action::RefreshModels => self.refresh_models(),
             Action::DetectGame => self.send(Update::Factorio(detect_factorio())),
@@ -328,6 +336,101 @@ impl Worker {
                 }
             }
         }
+    }
+
+    /// What the updater knows, for Settings.
+    fn push_self_update(&self) {
+        let layout = updating::layout(&self.opts);
+        let mut su = self.su.borrow_mut();
+        match &layout {
+            Err(why) => {
+                su.off = Some(why.clone());
+                su.previous = None;
+                su.staged = None;
+            }
+            Ok(l) => {
+                su.off = updater::UPDATE_PUBLIC_KEY
+                    .trim()
+                    .is_empty()
+                    .then(|| updating::NO_KEY.to_string());
+                su.previous = l.previous_version();
+                su.staged = l.pending().map(|p| format!("{} {}", p.action, p.version));
+                let _ = updater::recover(l);
+            }
+        }
+        self.send(Update::SelfUpdate(su.clone()));
+    }
+
+    /// Looks at GitHub; with the policy on auto it also downloads what it finds (it installs when the app is quit).
+    async fn check_updates(self: &Rc<Self>, auto: bool) {
+        let policy = load_app_settings(&self.opts).updates;
+        if policy == UpdatePolicy::Off {
+            if !auto {
+                self.send(Update::Release(
+                    "Updates are off: nothing is looked up.".into(),
+                ));
+            }
+            return;
+        }
+        if !auto {
+            self.send(Update::Busy(Some("Checking for updates".into())));
+        }
+        let looked = match updates::fetch_latest(updates::UPDATE_REPO).await {
+            Ok(r) => updating::newer(&r).map(|i| (r, i)),
+            Err(e) => Err(e),
+        };
+        let text = match looked {
+            Ok((release, Some(i))) => {
+                self.su.borrow_mut().available = Some(i.latest.clone());
+                if policy == UpdatePolicy::Auto {
+                    match self.stage(&release).await {
+                        Ok(v) => format!(
+                            "Version {v} is downloaded and checked: it is installed when you quit the app."
+                        ),
+                        Err(e) => format!(
+                            "Version {} is available. It can't be installed from here: {e}",
+                            i.latest
+                        ),
+                    }
+                } else {
+                    format!("Version {} is available: {}", i.latest, i.url)
+                }
+            }
+            Ok((_, None)) => {
+                self.su.borrow_mut().available = None;
+                format!("Up to date ({}).", engineer_core::VERSION)
+            }
+            Err(e) => format!("Couldn't check for updates: {e}"),
+        };
+        if !auto {
+            self.send(Update::Busy(None));
+        }
+        self.send(Update::Release(text));
+        self.push_self_update();
+    }
+
+    async fn stage(&self, release: &serde_json::Value) -> Result<String, String> {
+        let layout = updating::layout(&self.opts)?;
+        updating::stage_release(
+            &updater::HttpFetcher,
+            &layout,
+            updater::UPDATE_PUBLIC_KEY,
+            release,
+            updater::current_target(),
+        )
+        .await
+    }
+
+    /// The "Install update" button: download and check the latest release now.
+    async fn install_update(self: &Rc<Self>) {
+        self.send(Update::Busy(Some("Downloading the update".into())));
+        let r = match updates::fetch_latest(updates::UPDATE_REPO).await {
+            Ok(release) => self.stage(&release).await,
+            Err(e) => Err(format!("Couldn't check for updates: {e}")),
+        };
+        self.send(Update::Busy(None));
+        self.notice(r.map(|v| format!("Version {v} is downloaded and checked: it is installed when you quit the app. The version you have now is kept.")));
+        self.push_self_update();
     }
 
     fn edit(

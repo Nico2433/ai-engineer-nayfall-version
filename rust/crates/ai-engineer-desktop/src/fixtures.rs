@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 14] = [
+pub const SCENARIOS: [&str; 16] = [
     "stopped",
     "running",
     "unpaired",
@@ -23,6 +23,8 @@ pub const SCENARIOS: [&str; 14] = [
     "wizard2",
     "wizard3",
     "wizard4",
+    "update",
+    "update-ready",
 ];
 
 fn model(name: &str, model: &str, saved: bool) -> ModelView {
@@ -218,6 +220,16 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             });
         }
         "logs" => ui.page = Page::Logs,
+        // A newer release is offered and this copy can install it; and the same once it is downloaded and checked.
+        "update" | "update-ready" => {
+            ui.page = Page::Settings;
+            v.self_update = SelfUpdate {
+                off: None,
+                available: Some("0.2.20".into()),
+                staged: (name == "update-ready").then(|| "update 0.2.20".into()),
+                previous: Some("0.2.18".into()),
+            };
+        }
         "wizard1" | "wizard2" | "wizard3" | "wizard4" => {
             v.stopped();
             v.overview.needs_setup = true;

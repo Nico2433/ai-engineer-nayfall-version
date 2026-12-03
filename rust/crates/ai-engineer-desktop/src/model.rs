@@ -73,6 +73,20 @@ pub struct ViewState {
     pub update: Option<String>,
     /// When the release check last ran (for "checked N min ago").
     pub update_checked: Option<std::time::Instant>,
+    pub self_update: SelfUpdate,
+}
+
+/// What the updater knows (Settings > App & updates).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SelfUpdate {
+    /// Why this copy can't update itself (a package-managed install, a development build, no update key yet).
+    pub off: Option<String>,
+    /// The newer version GitHub offers.
+    pub available: Option<String>,
+    /// Downloaded and checked, installed when the app is quit.
+    pub staged: Option<String>,
+    /// The previous bundle kept for a rollback.
+    pub previous: Option<String>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -118,6 +132,7 @@ impl ViewState {
             busy: None,
             update: None,
             update_checked: None,
+            self_update: SelfUpdate::default(),
         }
     }
 
@@ -302,6 +317,8 @@ pub enum Action {
     SetStartWithOs(bool),
     SetUpdatePolicy(UpdatePolicy),
     CheckUpdates,
+    InstallUpdate,
+    Rollback,
     RefreshModels,
     DetectGame,
     /// The wizard's last step; `start`: also start the app.

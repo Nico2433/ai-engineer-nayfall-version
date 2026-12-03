@@ -191,9 +191,10 @@ fn update_check_reads_the_release_apply_says_it_isnt_built_and_the_policy_is_kep
         "{}",
         failed.text
     );
+    // From a build that isn't an installed bundle, apply says why it can't.
     let apply = fx.run(&["update", "apply"], &release("v99.0.0"));
     assert!(
-        apply.code == 1 && apply.text.contains("isn't built yet") && apply.text.contains("99.0.0"),
+        apply.code == 1 && apply.text.contains("Can't update from here"),
         "{}",
         apply.text
     );

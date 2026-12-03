@@ -26,6 +26,15 @@ async fn main() {
     if args == ["run"] {
         args.clear();
     }
+    // The updater mode (started by `update apply` / `update rollback` / the window, from the staged or previous copy): waits for
+    // that process to end, then puts the new bundle in place. Not a command anyone types.
+    if let [mode, pid, bundle, work] = args.as_slice()
+        && mode == "update-switch"
+        && let Ok(pid) = pid.parse::<u32>()
+    {
+        let out = engineer_core::updater::run_switch(bundle.into(), work.into(), pid);
+        std::process::exit(if out.is_ok() { 0 } else { 1 });
+    }
     if cmd::is_command(&args) {
         let mut secret = |prompt: &str| -> Option<String> {
             if std::io::stdin().is_terminal() {

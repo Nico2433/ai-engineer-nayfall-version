@@ -10,3 +10,6 @@ mod commands_tests;
 pub mod events;
 pub mod host;
 pub mod session;
+pub mod updating;
+#[cfg(test)]
+mod updating_tests;

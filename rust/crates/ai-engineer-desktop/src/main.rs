@@ -58,6 +58,7 @@ impl App {
             Update::Found(f) => self.view.found = f,
             Update::Factorio(f) => self.view.factorio = f,
             Update::Busy(b) => self.view.busy = b,
+            Update::SelfUpdate(su) => self.view.self_update = su,
             Update::Release(t) => {
                 self.view.update = Some(t);
                 self.view.update_checked = Some(Instant::now());
@@ -230,7 +231,7 @@ fn main() -> eframe::Result {
         .with_inner_size(window_size())
         .with_min_inner_size([720.0, 480.0]);
     let tray_host = live && tray::has_host();
-    eframe::run_native(
+    let result = eframe::run_native(
         TITLE,
         eframe::NativeOptions {
             viewport,
@@ -271,7 +272,12 @@ fn main() -> eframe::Result {
                 exit_after: exit_after(),
             }))
         }),
-    )
+    );
+    // An update (or rollback) waiting is put in place by the staged copy once this process has ended.
+    if live {
+        engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
+    }
+    result
 }
 
 #[cfg(test)]

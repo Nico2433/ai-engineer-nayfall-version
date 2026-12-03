@@ -861,6 +861,7 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
         if let Some(u) = &view.update {
             ui.label(u);
         }
+        update_controls(ui, view, actions);
         ui.separator();
         if button(ui, "Run setup again…").clicked() {
             actions.push(Action::DetectGame);
@@ -895,4 +896,38 @@ fn logs_page(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
                 ui.label(RichText::new(line).monospace().small());
             }
         });
+}
+
+/// Install / roll back, as far as this copy can update itself (else the reason, in words).
+fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
+    let su = &view.self_update;
+    if let Some(v) = &su.available {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("Version {v} is available.")).color(ACCENT));
+            let can = su.off.is_none() && su.staged.is_none();
+            if ui
+                .add_enabled_ui(can, |ui| accent_button(ui, "Install update"))
+                .inner
+                .clicked()
+            {
+                actions.push(Action::InstallUpdate);
+            }
+        });
+    }
+    if let Some(s) = &su.staged {
+        ui.label(
+            RichText::new(format!("Ready: {s} is installed when you quit the app.")).color(OK),
+        );
+    }
+    if let Some(why) = &su.off {
+        label_small(ui, &format!("This copy doesn't update itself: {why}"));
+    }
+    if let Some(p) = &su.previous {
+        ui.horizontal(|ui| {
+            label_small(ui, &format!("The previous version ({p}) is kept."));
+            if su.staged.is_none() && button(ui, "Roll back").clicked() {
+                actions.push(Action::Rollback);
+            }
+        });
+    }
 }

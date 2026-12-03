@@ -1,6 +1,7 @@
 //! More console subcommands (parity with the desktop window): behaviour settings, start with the OS, updates, logs and
 //! recent activity, pairing, and stopping a running copy. Same rules as `cmd`: an exit code and text, no secret printed.
 use crate::cmd::{Out, fail, need_config, ok};
+use crate::updating;
 use async_trait::async_trait;
 use engineer_core::applog;
 use engineer_core::config::*;
@@ -8,6 +9,7 @@ use engineer_core::game::{RconGame, protocol_mismatch};
 use engineer_core::instance;
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::settings::*;
+use engineer_core::updater;
 use engineer_core::updates;
 use serde_json::Value;
 use std::time::Duration;
@@ -39,6 +41,11 @@ pub struct Hooks<'a> {
     pub port: u16,
     /// How often pairing looks again while it waits.
     pub poll: Duration,
+    /// Where the app is installed for updating (None: look at the running binary). A test gives a temp folder, and then no
+    /// updater process is started.
+    pub layout: Option<Result<updater::InstallLayout, String>>,
+    /// The update public key (None: the one built in).
+    pub key: Option<String>,
 }
 
 impl Default for Hooks<'_> {
@@ -48,6 +55,8 @@ impl Default for Hooks<'_> {
             pairing: None,
             port: instance::PORT,
             poll: Duration::from_secs(1),
+            layout: None,
+            key: None,
         }
     }
 }
@@ -72,7 +81,7 @@ pub const USAGE: &str = "  ai-engineer run                      (the default: co
   ai-engineer settings cheats <model> <on|off> | think <model> <on|off> | model-effort <model> <low|medium|high>
   ai-engineer settings name           (the engineer's name is set in game: /ai name <name>)
   ai-engineer autostart [status|on|off]   (start with the OS)
-  ai-engineer update [check|apply|policy [auto|notify|off]]
+  ai-engineer update [check|apply|rollback|status|policy [auto|notify|off]]
   ai-engineer logs [path|tail [N]]
   ai-engineer activity [N]            (what happened since the latest run started)
   ai-engineer version";
@@ -202,12 +211,44 @@ pub async fn update(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> O
                 Err(e) => fail(format!("Couldn't check for updates: {e}")),
             }
         }
-        ["apply"] => {
-            let info = match &hooks.release {
-                Some(Ok(r)) => updates::check(r, engineer_core::VERSION).ok(),
-                _ => None,
+        ["apply"] => apply_update(opts, hooks, policy).await,
+        ["rollback"] => {
+            let layout = match hooks
+                .layout
+                .clone()
+                .unwrap_or_else(|| updating::layout(opts))
+            {
+                Ok(l) => l,
+                Err(why) => return fail(format!("Can't roll back from here: {why}")),
             };
-            fail(updates::apply_message(info.as_ref()))
+            match updating::rollback(&layout) {
+                Ok(v) => {
+                    if hooks.layout.is_none() {
+                        let exe = layout
+                            .previous()
+                            .join(updater::exe_name("ai-engineer", updater::current_target()));
+                        if let Err(e) = updater::spawn_switch(&layout, &exe) {
+                            return fail(e);
+                        }
+                    }
+                    ok(format!(
+                        "Going back to {v}: it is put in place as soon as this command ends. Start the app again in a few seconds."
+                    ))
+                }
+                Err(e) => fail(e),
+            }
+        }
+        ["status"] => {
+            let layout = hooks
+                .layout
+                .clone()
+                .unwrap_or_else(|| updating::layout(opts));
+            if let Ok(l) = &layout {
+                let _ = updater::recover(l);
+            }
+            let mut lines = vec![format!("updates: {}", policy.as_str())];
+            lines.extend(updating::status(&layout));
+            ok(lines.join("\n"))
         }
         ["policy"] => ok(format!("updates: {}", policy.as_str())),
         ["policy", v] => match UpdatePolicy::parse(v) {
@@ -221,7 +262,9 @@ pub async fn update(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> O
             }
             None => fail("The policy is auto, notify or off."),
         },
-        _ => fail("Usage: ai-engineer update [check|apply|policy [auto|notify|off]]"),
+        _ => {
+            fail("Usage: ai-engineer update [check|apply|rollback|status|policy [auto|notify|off]]")
+        }
     }
 }
 
@@ -369,3 +412,65 @@ pub async fn pair(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> Out
 }
 
 use engineer_core::credentials::Slot;
+
+/// `update apply`: download the latest release, check it, stage it, and let the staged copy take over once this command ends.
+async fn apply_update(opts: &ConfigOptions, hooks: &Hooks<'_>, policy: UpdatePolicy) -> Out {
+    if policy == UpdatePolicy::Off {
+        return fail(
+            "Updates are off: nothing is downloaded. `ai-engineer update policy notify` turns them back on.",
+        );
+    }
+    let layout = match hooks
+        .layout
+        .clone()
+        .unwrap_or_else(|| updating::layout(opts))
+    {
+        Ok(l) => l,
+        Err(why) => return fail(format!("Can't update from here: {why}")),
+    };
+    let key = hooks
+        .key
+        .clone()
+        .unwrap_or_else(|| updater::UPDATE_PUBLIC_KEY.to_string());
+    if key.trim().is_empty() {
+        return fail(updating::NO_KEY);
+    }
+    let real = hooks.layout.is_none();
+    if real && instance::running(hooks.port) {
+        return fail("AI Engineer is running: stop it first (`ai-engineer stop`), then update.");
+    }
+    let release = match &hooks.release {
+        Some(r) => r.clone(),
+        None => updates::fetch_latest(updates::UPDATE_REPO).await,
+    };
+    let release = match release {
+        Ok(r) => r,
+        Err(e) => return fail(format!("Couldn't check for updates: {e}")),
+    };
+    match updating::newer(&release) {
+        Ok(None) => return ok(format!("Up to date ({}).", engineer_core::VERSION)),
+        Err(e) => return fail(format!("Couldn't check for updates: {e}")),
+        Ok(Some(_)) => {}
+    }
+    match updating::stage_release(
+        &updater::HttpFetcher,
+        &layout,
+        &key,
+        &release,
+        updater::current_target(),
+    )
+    .await
+    {
+        Ok(v) => {
+            if real && !updater::spawn_pending_switch(opts) {
+                return fail(
+                    "The update is downloaded and checked but the updater couldn't be started.",
+                );
+            }
+            ok(format!(
+                "Version {v} is downloaded and checked. It is installed as soon as this command ends; start the app again in a few seconds. The version you have now is kept (`ai-engineer update rollback`)."
+            ))
+        }
+        Err(e) => fail(e),
+    }
+}
