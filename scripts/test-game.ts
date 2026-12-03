@@ -903,14 +903,27 @@ try {
   assert.deepEqual([list(soakMany.refused), soakMany.recipes[0]?.count], [[], 2], `two machines are built as a row (${JSON.stringify(soakMany.refused)})`);
   const soakTooMany = list<any>((await game.testPlan({ fixture: wet(), item: "soak", rate: 600 })).plan.refused);
   assert.ok(soakTooMany[0]?.code === "RATE_LIMIT" && /a row is at most 8 machines.*ask for at most 480\/min/.test(soakTooMany[0]?.text ?? ""), `too many machines for a row: ${JSON.stringify(soakTooMany)}`);
-  assert.deepEqual(list<any>(steamed.refused).map((r) => r.recipe), ["boil", "steamed"], "a fluid made by another recipe isn't built yet");
+  // A fluid made by another recipe is a link of a chain (commit 6): boil's steam piped into the machine that makes steamed: built, from its first stage.
+  const steamedSmall = (await game.testPlan({ fixture: wet(), item: "steamed", rate: 6 })).plan;
+  assert.deepEqual(list<any>(steamedSmall.refused), [], `a chain of fluid links is built (${JSON.stringify(steamedSmall.refused)})`);
+  // (A stage that needs several machines isn't built in a chain: RATE_LIMIT, naming the stage.)
+  assert.ok(list<any>(steamed.refused).some((r: any) => r.code === "RATE_LIMIT" && /a stage of several machines isn't built in a chain yet/.test(r.text)), `a many-machine stage is refused: ${JSON.stringify(steamed.refused).slice(0, 300)}`);
+  // An item made by one stage and taken by the next isn't piped: refused, naming the link.
+  const pressed = await game.testPlan({
+    fixture: wet({ recipes: [
+      { name: "cast1", ingredients: [["water", 10, "fluid"]], products: [["ingot", 1]], category: "mixing", enabled: true },
+      { name: "press", ingredients: [["ingot", 1], ["water", 10, "fluid"]], products: [["slab", 1]], category: "mixing", enabled: true },
+    ], tiles: ["water"], pumps: [{ name: "pump" }], fluids: ["water"], sources: [], imports: {}, machines: { mixing: { name: "wet-mixer", inputs: ["water"], outputs: [] } } }),
+    item: "slab",
+  });
+  assert.ok(list<any>((pressed.plan as any).refused).some((r: any) => /gives stage \d the item ingot \(only fluid links are piped\)/.test(r.text)), `an item link isn't piped: ${JSON.stringify((pressed.plan as any).refused).slice(0, 400)}`);
   // Items going in with the fluid: built only with a proven supply (a raw the plan has as supplied: the base's, or an output chest
   // of another goal, which goals.add marks before it plans); an ore that is only minable, or another recipe's product, isn't one.
   assert.match(list<any>(brew.refused)[0]?.text ?? "", /no proven supply of ore/, `an item with no proven supply is named (${JSON.stringify(brew.refused)})`);
   const brewFed = (await game.testPlan({ fixture: wet(), item: "brew", supplied: ["ore"] })).plan;
   assert.deepEqual([codes(brewFed), list(brewFed.refused)], [[], []], `water and a supplied item are built (${JSON.stringify(brewFed.refused)})`);
   // Lava and calcite make molten metal, a fluid: one stage with a fluid output is built (a tank at the machine's port); a second stage
-  // taking the molten metal (casting plates) is a link between machines, refused with the typed graph in the message.
+  // taking the molten metal (casting plates) is the next machine of a chain, its fluid piped from the first's output port (commit 6).
   const forge = await game.testPlan({
     fixture: wet({ recipes: [
       { name: "forge", ingredients: [["lava", 10, "fluid"], ["calcite", 1]], products: [["molten", 10, "fluid"]], category: "mixing", enabled: true },
@@ -932,8 +945,8 @@ try {
   assert.ok(castGraph && list(castGraph.stages).length === 2 && list(castGraph.edges).length === 1 && castGraph.edges[0].kind === "fluid" && castGraph.edges[0].name === "molten" &&
     list(castGraph.terminals).length === 1 && castGraph.terminals[0].name === "plate" && castGraph.terminals[0].kind === "item",
     `the graph has a typed fluid link and an item terminal (${JSON.stringify(castGraph)})`);
-  assert.ok(list<any>(cast.plan.refused).some((r) => /stage \d (forge|cast), stage \d (forge|cast).*links: stage \d -fluid molten-> stage \d.*ends in plate \(item, a chest\)/.test(r.text)),
-    `the chain is refused with its typed graph (${JSON.stringify(cast.plan.refused)})`);
+  assert.deepEqual(list(cast.plan.refused), [], `forge then cast is one chain of fluid links, built (${JSON.stringify(cast.plan.refused)})`);
+  assert.match((cast.plan as any).graph_text, /stage \d (forge|cast), stage \d (forge|cast).*links: stage \d -fluid molten-> stage \d.*ends in plate \(item, a chest\)/, "the graph says it");
   // More stages than the bound are not linked.
   const tooDeep = JSON.parse((await lua(`__ai-engineer__ local G for k, v in pairs(package.loaded) do if k:find("scripts.goals") then G = v end end local p = {recipes = {}} ` +
     `for i = 1, 5 do p.recipes[i] = {recipe = "r" .. i, ins = {}, outs = {}} end local g, why = G.fluid_graph(p) rcon.print(helpers.table_to_json({g = g ~= nil, why = why}))`)).trim().split("\n").pop()!);
@@ -1099,14 +1112,16 @@ try {
   const invented = await game.tool("goal", { item: "iron-gear-wheel", recipe: "gear-from-air" });
   assert.ok(!invented.ok && /recipes for it are: iron-gear-wheel/.test(invented.error), "an invented recipe is refused");
   for (const g of [chem, plates]) await tool("goal", { action: "cancel", id: g.id });
-  // Oil products: crude oil is a fluid resource Nauvis places, so they're blocked only by the fluids the
-  // engineer can't pipe (the same codes as before per-surface sources), never by a missing source.
-  for (const item of ["plastic-bar", "sulfur"]) {
-    const oil = await tool("goal", { item });
-    const reasonCodes = [...String(oil.reason).matchAll(/(?:^|; )([A-Z_]+):/g)].map((m) => m[1]);
-    assert.deepEqual(reasonCodes, ["UNKNOWN_CAPABILITY", "UNKNOWN_CAPABILITY"], `${item} is blocked only by fluids (${oil.reason})`);
-    await tool("goal", { action: "cancel", id: oil.id });
-  }
+  // Oil products: crude oil is a fluid resource Nauvis places. Plastic is one chain (a pumpjack on a well, a refinery, a chemical plant: planned,
+  // the wells looked for when the layout is); sulfur takes water as well as the petroleum gas piped in, a second fluid net, and is refused so.
+  const plastic = await tool("goal", { item: "plastic-bar" });
+  assert.ok(plastic.status === "ACTIVE" && /pumpjack/.test(plastic.fed ?? ""), `plastic is planned as a chain from a pumpjack (${JSON.stringify(plastic).slice(0, 300)})`);
+  await tool("goal", { action: "cancel", id: plastic.id });
+  const sulfur = await tool("goal", { item: "sulfur" });
+  const sulfurCodes = [...String(sulfur.reason).matchAll(/(?:^|; )([A-Z_]+):/g)].map((m) => m[1]);
+  assert.deepEqual(sulfurCodes, ["UNKNOWN_CAPABILITY"], `sulfur is blocked by its second fluid (${sulfur.reason})`);
+  assert.match(String(sulfur.reason), /only one fluid going in is/, "and says which");
+  await tool("goal", { action: "cancel", id: sulfur.id });
 
   // The plan: from a fresh start, the next science pack; a technology goal; an item goal; a fuzzy goal.
   const start = await tool("plan");

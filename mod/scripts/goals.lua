@@ -1446,14 +1446,61 @@ local function tank_item()
   return names[1]
 end
 
+-- A plan's recipes as a chain of machines, each one's fluid output piped into the next one's input (docs/plans/fluids-complex.md commit 6): the
+-- entries in order, first the one nothing feeds; nil and why when the graph isn't one chain of fluid edges.
+local function chain_of(p)
+  local g, why = M.fluid_graph(p)
+  if not g then return nil, why end
+  local into, from = {}, {}
+  for _, e in ipairs(g.edges) do
+    if e.kind ~= "fluid" then return nil, "stage " .. e.from .. " gives stage " .. e.to .. " the item " .. e.name .. " (only fluid links are piped)" end
+    if into[e.to] or from[e.from] then return nil, "a stage feeds or is fed by more than one other (only a single chain is built)" end
+    into[e.to], from[e.from] = e, e
+  end
+  local first
+  for i = 1, #p.recipes do if not into[i] then if first then return nil, "more than one stage nothing feeds" end first = i end end
+  if not first then return nil, "the stages feed each other in a circle" end
+  local order, at = {}, first
+  while at do
+    order[#order + 1] = {entry = p.recipes[at], link = from[at]}
+    at = from[at] and from[at].to or nil
+  end
+  if #order ~= #p.recipes then return nil, "the stages aren't one chain" end
+  return order
+end
+
+local fluid_stage -- (below: one machine's shape)
+
 local function fluid_shape(entry, p, goal)
   local function no(why)
     return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
   end
   if #p.recipes ~= 1 then
-    local g, why = M.fluid_graph(p)
-    return no("its fluids come from other recipes or it's one of several (" .. #p.recipes .. " recipes: " .. (g and M.graph_text(g) or why) ..
-      "; a machine's fluid output piped into the next machine's input isn't built yet)")
+    local order, why = chain_of(p)
+    local g, gwhy = M.fluid_graph(p)
+    if not order then
+      return no("its fluids come from other recipes or it's one of several (" .. #p.recipes .. " recipes: " .. (g and M.graph_text(g) or gwhy) .. "; " .. why .. ")")
+    end
+    -- (The chain is built from its first machine: the others are stages of the same line, kept on the first's shape.)
+    if order[1].entry ~= entry then return "fluid_stage" end
+    local shapes = {}
+    for i, st in ipairs(order) do
+      local how, shape, code = fluid_stage(st.entry, p, goal, {first = i == 1, last = i == #order, link_to = st.link and st.link.name or nil,
+        link_from = i > 1 and order[i - 1].link.name or nil})
+      if not how then return nil, shape, code end
+      shapes[i] = shape
+    end
+    local head = shapes[1]
+    head.stages = {table.unpack(shapes, 2)}
+    return "fluid_line", head
+  end
+  return fluid_stage(entry, p, goal, {first = true, last = true})
+end
+
+-- One machine's shape: `link_from` the fluid a machine before it pipes in (no pump), `link_to` the fluid it pipes to the next one (no tank).
+fluid_stage = function(entry, p, goal, chain)
+  local function no(why)
+    return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
   end
   local fin = entry.fluid_in or {}
   if #fin ~= 1 then return no("only one fluid going in is (a second fluid needs a net of its own to its port)") end
@@ -1476,44 +1523,48 @@ local function fluid_shape(entry, p, goal)
     if o.kind == "fluid" then out_fluids[#out_fluids + 1] = o end
   end
   if #out_fluids > 1 then return no("more than one fluid coming out is (each needs a tank of its own at its port)") end
+  if chain.link_to and not (#out_fluids == 1 and out_fluids[1].name == chain.link_to) then return no("it makes more than the " .. chain.link_to .. " piped on") end
+  if chain.link_from and fin[1] ~= chain.link_from then return no("it takes more than the " .. chain.link_from .. " piped in") end
   local tank
-  if #out_fluids == 1 then
+  if #out_fluids == 1 and not chain.link_to then
     tank = tank_item()
     if not tank then return no("there is no storage tank to keep the " .. out_fluids[1].name .. " in") end
   end
   if entry.machine_type ~= "assembling-machine" then return no("only an assembling machine is") end
   local src
-  for _, r in ipairs(p.raw) do
+  for _, r in ipairs(chain.link_from and {} or p.raw) do
     if r.fluid and r.item == fin[1] then src = r.source end
   end
   local field
-  if src and src.kind == "mine" and src.miner then
+  if chain.link_from then
+    src = {kind = "link"}
+  elseif src and src.kind == "mine" and src.miner then
     -- A fluid resource (crude oil): its pumpjack on a well; the wells are looked for when the layout is, and the one chosen must give what the
     -- crafts take (units a second of the fluid).
     field = {resource = src.entity}
     src = {pump_item = (prototypes.entity[src.miner].items_to_place_this or {})[1] and prototypes.entity[src.miner].items_to_place_this[1].name or src.miner, pump_entity = src.miner, kind = "pump"}
   end
-  if not (src and src.kind == "pump") then return no(fin[1] .. " from anything but a pump on its tiles or a pumpjack on a well isn't") end
+  if not (src and (src.kind == "pump" or src.kind == "link")) then return no(fin[1] .. " from anything but a pump on its tiles or a pumpjack on a well isn't") end
   -- A row of machines: as many as the rate takes, and more when one output inserter can't unload a machine's whole output (every
   -- item a craft makes, byproducts too); sized to the pump, the machine and the inserter before anything is built. The pump is
   -- asked of every line, one machine or many. RATE_LIMIT says the most that can be asked: the smaller of the pump's and the row's.
   -- (From the plan's own entry: the recipe's numbers as the graph has them. The item a craft yields of the goal's item: the rate over
   -- the crafts.)
   local per_craft = entry.crafts and entry.crafts > 0 and entry.rate / entry.crafts or 1
-  local out_items = entry.out_items and entry.out_items > 0 and entry.out_items or (not tank and per_craft or nil)
+  local out_items = entry.out_items and entry.out_items > 0 and entry.out_items or (#out_fluids == 0 and per_craft or nil)
   local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
   local crafts_s = entry.rate / 60 / per_craft -- crafts a second the rate takes
   -- The pump: the most fluid a second it moves (every line is asked, one machine or many) against what the crafts take.
   local pump = src.pump_entity and prototypes.entity[src.pump_entity]
   local okp, speed = false, nil
-  if not field then okp, speed = pcall(function() return pump.get_pumping_speed("normal") end) end
+  if not field and src.pump_entity then okp, speed = pcall(function() return pump.get_pumping_speed("normal") end) end
   local amount = entry.fluid_amount and entry.fluid_amount[fin[1]]
   local slots, limit = M.size_row{count = entry.count or 1, crafts_s = crafts_s, out_items = out_items, max_row = MAX_ROW,
     full = entry.exact and entry.exact > 0 and crafts_s / entry.exact or nil, ins_rate = ins and inserter_rate(ins.name, goal.force and game.forces[goal.force] or game.forces.player) or nil,
     pump_crafts = okp and speed and amount and amount > 0 and speed * 60 / amount or nil}
   if limit then
     local why = {}
-    if limit.pump then
+    if limit.pump and src.pump_entity then
       why[#why + 1] = "its " .. src.pump_entity .. " pumps " .. speed * 60 .. " " .. fin[1] .. " a second, enough for " ..
         math.floor(limit.pump * per_craft * 600) / 10 .. "/min"
     end
@@ -1525,12 +1576,16 @@ local function fluid_shape(entry, p, goal)
     return nil, "can't build " .. (slots > 1 and "a row" or "a line") .. " for " .. entry.rate .. "/min of " .. entry.item .. ": " .. table.concat(why, ", and ") ..
       "; ask for at most " .. math.floor(limit.most * per_craft * 600) / 10 .. "/min", "RATE_LIMIT"
   end
+  if (chain.link_to or chain.link_from) and slots > 1 then
+    return nil, "can't build a chain for " .. entry.rate .. "/min of " .. entry.item .. ": the " .. entry.machine .. " stage needs " .. slots ..
+      " machines and a stage of several machines isn't built in a chain yet", "RATE_LIMIT"
+  end
   entry.count = slots
   local proto = entry.machine and prototypes and prototypes.entity[entry.machine]
   local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
   return "fluid_line", {fluid = fin[1], pump_item = src.pump_item, pump_entity = src.pump_entity, recipe = entry.recipe,
     machine = entry.machine, machine_item = item and item.name or entry.machine, items = #items > 0 and items or nil,
-    count = slots > 1 and slots or nil, tank_item = tank, out_fluid = tank and out_fluids[1].name or nil,
+    count = slots > 1 and slots or nil, tank_item = tank, out_fluid = tank and out_fluids[1].name or nil, link_out = chain.link_to, link_in = chain.link_from,
     field = field and {resource = field.resource, need = (entry.fluid_amount and entry.fluid_amount[fin[1]] or 0) * crafts_s * slots} or nil}
 end
 
@@ -2639,7 +2694,7 @@ local function task_line(t)
     what = "check " .. t.target .. " reaches the farm's chest" .. (t.measured and (", " .. t.measured .. " so far") or "")
   elseif t.kind == "BUILD" then
     what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. t.rate .. "/min" ..
-      (t.drills and (", fed by " .. t.drills .. " drills on the ore") or t.executor == "fluid_line" and ", fed by its own pump"
+      (t.drills and (", fed by " .. t.drills .. " drills on the ore") or (t.executor == "fluid_line" or t.executor == "fluid_stage") and ", fed by its own pump"
         or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
   elseif t.target == "mall" then what = "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "")
   else what = "check " .. t.rate .. "/min of " .. t.target .. " for a minute" .. (t.measured and (", now " .. t.measured .. "/min") or "") end
