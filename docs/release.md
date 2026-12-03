@@ -105,3 +105,18 @@ user can't write.
   permission.
 - **`update repair`:** done by a helper taken from the verified backup (not the install, which may be half replaced; not the bundle at
   all), started when the console command ends, through the same path as a switch, so it works on Windows too.
+
+### Round 3 (the whole chain)
+
+- Every path the updater trusts (the install folder, the settings folder, the helper's) must be absolute and canonical (no link, no
+  `..`); a relative `AI_ENGINEER_HOME` is resolved to its absolute path first, and when it can't be resolved self-update is refused.
+- **Unix:** every folder from the path up to `/` must be the user's or root's and not group/world writable (sticky root-owned like
+  `/tmp` is fine). A folder whose metadata can't be read is **untrusted**, never skipped.
+- **Windows:** for every folder up to the drive root, the owner must be the current user, SYSTEM, Administrators or TrustedInstaller,
+  and no other SID may hold an *allow* with DELETE, WRITE_DAC, WRITE_OWNER, FILE_DELETE_CHILD or generic write/all (nor
+  FILE_ADD_SUBDIRECTORY when inherited by subfolders). Entries that are inherit-only don't apply to the folder itself; CREATOR OWNER
+  means the (already checked) owner. FILE_ADD_SUBDIRECTORY on *this folder only* is not counted: the stock `C:\` entry for
+  Authenticated Users has it, it can't replace or remove an existing folder, and counting it would disable self-update on every
+  default Windows. If the ACL can't be read or contains an entry kind the check doesn't understand, self-update is refused with
+  that reason (a manual update still works). The evaluation (`acl_problem`) is unit-tested with synthetic ACEs; reading the real ACL
+  is Windows-only code that has only been compiled here.

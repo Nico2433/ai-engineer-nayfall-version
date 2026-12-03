@@ -377,6 +377,87 @@ mod windows_acl {
         }
     }
 
+    /// A folder's owner and DACL as plain data: (owner SID string, current user's SID string, entries as
+    /// (type, flags, mask, SID string)). Entry types other than allow (0) and deny (1) come with an empty SID and mask 0.
+    pub type Snapshot = (String, String, Vec<(u8, u8, u32, String)>);
+
+    fn sid_to_string(sid: windows::Win32::Security::PSID) -> Result<String, String> {
+        use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+        use windows::core::PWSTR;
+        // SAFETY: `sid` points at a valid SID for the call; the returned string is copied and freed.
+        unsafe {
+            let mut text = PWSTR::null();
+            ConvertSidToStringSidW(sid, &mut text).map_err(|e| e.to_string())?;
+            let s = text.to_string().map_err(|e| e.to_string());
+            let _ = LocalFree(Some(HLOCAL(text.0 as *mut std::ffi::c_void)));
+            s
+        }
+    }
+
+    /// What is on `path`'s security descriptor, for the updater's judgement of who can change a folder (a NULL DACL, which
+    /// gives everyone everything, is an error here, not an empty list).
+    pub fn snapshot(path: &Path) -> Result<Snapshot, String> {
+        use windows::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+        use windows::Win32::Security::{
+            ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
+            DACL_SECURITY_INFORMATION, GetAce, GetAclInformation, OWNER_SECURITY_INFORMATION, PSID,
+        };
+        let (_, user) = current_user()?;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: the out-pointers are valid for the calls; everything read points into `descriptor`, freed once at the end.
+        unsafe {
+            let mut owner = PSID::default();
+            let mut acl: *mut ACL = std::ptr::null_mut();
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let r = GetNamedSecurityInfoW(
+                PCWSTR(wide.as_ptr()),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                Some(&mut owner),
+                None,
+                Some(&mut acl),
+                None,
+                &mut descriptor,
+            );
+            if r.is_err() || owner.0.is_null() {
+                return Err("its owner and ACL can't be read".into());
+            }
+            let result = (|| -> Result<Snapshot, String> {
+                if acl.is_null() {
+                    return Err("it has no ACL at all (everyone has full access)".into());
+                }
+                let owner_text = sid_to_string(owner)?;
+                let mut info = ACL_SIZE_INFORMATION::default();
+                GetAclInformation(
+                    acl,
+                    &mut info as *mut _ as *mut std::ffi::c_void,
+                    std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+                    AclSizeInformation,
+                )
+                .map_err(|_| "its ACL can't be measured".to_string())?;
+                let mut aces = Vec::new();
+                for i in 0..info.AceCount {
+                    let mut ace: *mut std::ffi::c_void = std::ptr::null_mut();
+                    GetAce(acl, i, &mut ace)
+                        .map_err(|_| "an entry of its ACL can't be read".to_string())?;
+                    let header = &*(ace as *const ACE_HEADER);
+                    if header.AceType > 1 {
+                        aces.push((header.AceType, header.AceFlags, 0, String::new()));
+                        continue;
+                    }
+                    let a = ace as *const ACCESS_ALLOWED_ACE;
+                    let sid = sid_to_string(PSID(
+                        std::ptr::addr_of!((*a).SidStart) as *mut std::ffi::c_void
+                    ))?;
+                    aces.push((header.AceType, header.AceFlags, (*a).Mask, sid));
+                }
+                Ok((owner_text, user.clone(), aces))
+            })();
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+            result
+        }
+    }
+
     pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
         let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
         let sddl: Vec<u16> = user_sddl()?.encode_utf16().chain([0]).collect();
@@ -420,6 +501,12 @@ pub fn ensure_private_dir(path: &Path, root: &Path) -> std::io::Result<()> {
         at = p.parent();
     }
     Ok(())
+}
+
+/// (Windows) A folder's owner, the current user and its ACL entries: see `windows_acl::snapshot`.
+#[cfg(windows)]
+pub fn acl_snapshot(p: &Path) -> Result<windows_acl::Snapshot, String> {
+    windows_acl::snapshot(p)
 }
 
 /// Makes one existing folder private to this user and checks it (the update's install folder: `update secure`).

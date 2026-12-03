@@ -347,10 +347,10 @@ impl InstallLayout {
             "The folder the app is in can't be written by you: update it by hand.".to_string()
         })?;
         let _ = std::fs::remove_file(&probe);
-        Ok(InstallLayout::new(
-            bundle,
-            options.dir(true).join("updates"),
-        ))
+        // The settings folder as an absolute, canonical path (AI_ENGINEER_HOME may be relative); when it can't be resolved,
+        // updating is refused rather than guessed.
+        let config = canonical_dir(&options.dir(true)).map_err(|e| format!("Not updating: {e}"))?;
+        Ok(InstallLayout::new(bundle, config.join("updates")))
     }
 
     /// The install folder is trusted and the update folders exist, private to the user.
