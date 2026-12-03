@@ -350,6 +350,12 @@ pub fn ensure_private_dir(path: &Path, root: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Makes one existing folder private to this user and checks it (the update's install folder: `update secure`).
+pub fn make_dir_private(p: &Path) -> std::io::Result<()> {
+    secure_private_dir(p)?;
+    verify_private_dir(p)
+}
+
 /// Sets a folder's mode (Unix) or protected owner-only ACL (Windows), whatever it was.
 #[cfg(unix)]
 fn secure_private_dir(p: &Path) -> std::io::Result<()> {

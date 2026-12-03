@@ -25,6 +25,7 @@ pub mod store;
 pub mod tips;
 pub mod tools;
 pub mod updater;
+pub mod updater_fs;
 pub mod updates;
 
 /// Crate version, shared by both front ends.

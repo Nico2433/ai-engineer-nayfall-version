@@ -1,20 +1,26 @@
 //! The updater: a release's signed manifest, the files it lists, a staged copy, a switch that happens when the app has
 //! exited, the previous bundle kept, and a way back.
 //!
-//! Trust: the manifest is verified with the minisign public key built into the app (`UPDATE_PUBLIC_KEY`) before anything in it is
-//! read; each file is then checked against the manifest's SHA-256 and size. The target, the version (never a downgrade, never
-//! the same one) and the minimum version it can update from are checked too. The key in the source is a PLACEHOLDER that
-//! refuses every update until the owner creates real keys (docs/release.md).
+//! Trust. The manifest is verified with the minisign public key built into the *installed* app (`UPDATE_PUBLIC_KEY`) before
+//! anything in it is read; each file is checked against the manifest's SHA-256 and size *as it is copied into place* (never
+//! trusted from an earlier look); the target, the version (strictly newer, `x.y.z` and nothing else) and the minimum version
+//! are checked. Nothing in `pending.json` is trusted: its action is an enum, its version must be canonical, and it is bound to
+//! one install folder, target and installed version; what it points at is verified again.
 //!
-//! Layout: the *bundle* is the directory the running binaries are in (it has `bundle.json`, the marker that says "installed
-//! from a release bundle"); the *work* directory (`<config dir>/updates`) holds `staging/<version>`, `previous`, `pending.json`
-//! and `journal.json`. Nothing is installed while the app runs: staging only writes into `work`; the switch is done by the
-//! *staged* binary in updater mode once the app has exited, so no running file is replaced (Windows keeps them locked).
+//! The switch runs in a *helper*: a copy of the installed release's own `ai-engineer`, hash-checked against the install's
+//! record and run from the private update folder (never an executable that came with the update), so it holds the installed
+//! key. Key rotation: sign release N with the old key, with the new public key built into release N's binary; N's helper then
+//! verifies N+1 with the new key (docs/release.md).
+//!
+//! Layout: the *bundle* is the folder the binaries are in (it has `bundle.json`: version, target and the SHA-256 of every file);
+//! the *work* folder (`<config folder>/updates`, private to the user) holds `staging/<version>`, `previous` (a verified backup),
+//! `helper`, `pending.json`, `journal.json` and the transaction `lock`. See updater_fs.rs for what is trusted on disk.
 use crate::config::ConfigOptions;
-use crate::updates::parse_version;
+use crate::updater_fs::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The owner's minisign public key (the base64 line of the `.pub` file). EMPTY on purpose: until it is filled in with a real
@@ -25,6 +31,7 @@ pub const MARKER: &str = "bundle.json";
 const MAX_MANIFEST: u64 = 64 * 1024;
 const MAX_SIGNATURE: u64 = 4 * 1024;
 const MAX_FILE: u64 = 300 * 1024 * 1024;
+const INTERRUPTED: &str = "interrupted";
 
 pub fn current_target() -> &'static str {
     if cfg!(all(windows, target_arch = "x86_64")) {
@@ -42,6 +49,32 @@ pub fn exe_name(base: &str, target: &str) -> String {
     } else {
         base.to_string()
     }
+}
+
+fn known_target(t: &str) -> bool {
+    matches!(t, "x86_64-unknown-linux-gnu" | "x86_64-pc-windows-gnu")
+}
+
+/// `x.y.z`, digits only, no leading zeros, no `v`, no suffix: the only form an update version may take (it becomes a folder name).
+pub fn strict_version(text: &str) -> Option<[u64; 3]> {
+    let mut parts = text.split('.');
+    let mut v = [0u64; 3];
+    for slot in &mut v {
+        let p = parts.next()?;
+        if p.is_empty()
+            || p.len() > 9
+            || !p.bytes().all(|b| b.is_ascii_digit())
+            || (p.len() > 1 && p.starts_with('0'))
+        {
+            return None;
+        }
+        *slot = p.parse().ok()?;
+    }
+    parts.next().is_none().then_some(v)
+}
+
+fn version_of(text: &str, what: &str) -> Result<[u64; 3], String> {
+    strict_version(text).ok_or_else(|| format!("{what} isn't a plain version (x.y.z)."))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -63,17 +96,41 @@ pub struct Manifest {
     pub files: Vec<FileEntry>,
 }
 
+/// `bundle.json`: what is installed, with the SHA-256 of each of its files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
     pub version: String,
     pub target: String,
+    #[serde(default)]
+    pub files: BTreeMap<String, String>,
+}
+
+fn is_sha(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+impl Marker {
+    pub fn valid(&self) -> Result<(), String> {
+        version_of(&self.version, "The bundle's version")?;
+        if !known_target(&self.target) {
+            return Err("The bundle's target isn't one this app knows.".into());
+        }
+        for (name, sha) in &self.files {
+            if !allowed_file(name, &self.target) || !is_sha(sha) {
+                return Err(format!("The bundle's record of {name} isn't valid."));
+            }
+        }
+        for need in ["ai-engineer", "ai-engineer-desktop"] {
+            if !self.files.contains_key(&exe_name(need, &self.target)) {
+                return Err("The bundle's record has no inventory of its programs (reinstall from a release bundle).".into());
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex(&Sha256::digest(bytes))
 }
 
 fn plain_name(s: &str) -> bool {
@@ -94,6 +151,10 @@ fn allowed_file(name: &str, target: &str) -> bool {
     ]
     .iter()
     .any(|a| a == name)
+}
+
+fn is_exe(name: &str) -> bool {
+    name.starts_with("ai-engineer")
 }
 
 /// Verifies the signature first, then reads and validates the manifest.
@@ -122,8 +183,11 @@ pub fn verify_manifest(
             m.schema
         ));
     }
-    parse_version(&m.version).ok_or("The manifest's version isn't a version.")?;
-    parse_version(&m.min_version).ok_or("The manifest's minimum version isn't a version.")?;
+    version_of(&m.version, "The manifest's version")?;
+    version_of(&m.min_version, "The manifest's minimum version")?;
+    if !known_target(&m.target) {
+        return Err("The manifest's target isn't one this app knows.".into());
+    }
     if m.files.is_empty() || m.files.len() > 8 {
         return Err("The manifest lists no files, or too many.".into());
     }
@@ -138,7 +202,7 @@ pub fn verify_manifest(
         if !plain_name(&f.asset) {
             return Err("The manifest names an asset that can't be a file name.".into());
         }
-        if f.sha256.len() != 64 || !f.sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
+        if !is_sha(&f.sha256) {
             return Err(format!(
                 "The manifest's checksum for {} isn't a SHA-256.",
                 f.name
@@ -173,16 +237,15 @@ pub fn check_manifest(m: &Manifest, current: &str, target: &str) -> Result<(), S
             m.target
         ));
     }
-    let cur = parse_version(current).ok_or("The installed version isn't a version.")?;
-    let new = parse_version(&m.version).ok_or("The manifest's version isn't a version.")?;
+    let cur = version_of(current, "The installed version")?;
+    let new = version_of(&m.version, "The manifest's version")?;
     if new <= cur {
         return Err(format!(
             "Version {} is not newer than {current}: going back or sideways is refused (use rollback to return to the previous bundle).",
             m.version
         ));
     }
-    let min =
-        parse_version(&m.min_version).ok_or("The manifest's minimum version isn't a version.")?;
+    let min = version_of(&m.min_version, "The manifest's minimum version")?;
     if cur < min {
         return Err(format!(
             "Version {} can only be installed over {} or newer: download it from the release page.",
@@ -190,6 +253,35 @@ pub fn check_manifest(m: &Manifest, current: &str, target: &str) -> Result<(), S
         ));
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Update,
+    Rollback,
+}
+
+/// What is waiting to be done when the app has exited, bound to one install (folder, target, installed version).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pending {
+    pub action: Action,
+    /// The version to install (update) or to go back to (rollback).
+    pub version: String,
+    pub bundle: String,
+    pub target: String,
+    pub from: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Journal {
+    action: Action,
+    bundle: String,
+    target: String,
+    from: String,
+    to: String,
 }
 
 /// Where this copy of the app is installed, and where its updates are kept. `detect` says why when updates aren't possible.
@@ -201,10 +293,11 @@ pub struct InstallLayout {
 
 impl InstallLayout {
     pub fn new(bundle: PathBuf, work: PathBuf) -> InstallLayout {
+        let bundle = bundle.canonicalize().unwrap_or(bundle);
         InstallLayout { bundle, work }
     }
 
-    /// Err: why updating from the app is off (a package-managed install, a build that isn't a bundle, a folder that can't be written).
+    /// Err: why updating from the app is off (a package-managed install, a build that isn't a bundle, a folder others can change).
     pub fn detect(options: &ConfigOptions) -> Result<InstallLayout, String> {
         let exe = std::env::current_exe()
             .and_then(|p| p.canonicalize())
@@ -219,17 +312,32 @@ impl InstallLayout {
         if read_marker(&bundle).is_none() {
             return Err("This copy isn't an installed release bundle (a development build, say), so it doesn't update itself.".into());
         }
-        let probe = bundle.join(format!(".write-test-{}", std::process::id()));
-        std::fs::write(&probe, b"").map_err(|_| {
+        trusted_install_dir(&bundle).map_err(|e| format!("Not updating: {e}"))?;
+        let probe = bundle.join(format!(".write-test-{}", uuid::Uuid::new_v4().simple()));
+        create_new(&probe, false).map_err(|_| {
             "The folder the app is in can't be written by you: update it by hand.".to_string()
         })?;
         let _ = std::fs::remove_file(&probe);
-        Ok(InstallLayout {
+        Ok(InstallLayout::new(
             bundle,
-            work: options.dir(true).join("updates"),
-        })
+            options.dir(true).join("updates"),
+        ))
     }
 
+    /// The install folder is trusted and the update folders exist, private to the user.
+    pub fn verify(&self) -> Result<(), String> {
+        trusted_install_dir(&self.bundle)?;
+        let root = self.work.parent().unwrap_or(&self.work).to_path_buf();
+        private_dir(&self.work, &root)?;
+        for sub in ["staging", "helper"] {
+            private_dir(&self.work.join(sub), &root)?;
+        }
+        Ok(())
+    }
+
+    fn bundle_str(&self) -> String {
+        self.bundle.to_string_lossy().into_owned()
+    }
     fn pending_path(&self) -> PathBuf {
         self.work.join("pending.json")
     }
@@ -242,6 +350,9 @@ impl InstallLayout {
     pub fn previous(&self) -> PathBuf {
         self.work.join("previous")
     }
+    pub fn helper_dir(&self) -> PathBuf {
+        self.work.join("helper")
+    }
     pub fn installed(&self) -> Option<Marker> {
         read_marker(&self.bundle)
     }
@@ -249,9 +360,13 @@ impl InstallLayout {
         read_marker(&self.previous()).map(|m| m.version)
     }
     pub fn pending(&self) -> Option<Pending> {
-        std::fs::read_to_string(self.pending_path())
+        read_small(&self.pending_path(), 4096)
             .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+    }
+    /// A switch was interrupted and has not been repaired (status says so; only `repair` or the next switch acts on it).
+    pub fn interrupted(&self) -> bool {
+        std::fs::symlink_metadata(self.journal_path()).is_ok()
     }
 }
 
@@ -271,10 +386,10 @@ fn is_system_path(p: &Path) -> bool {
         || s.contains("/program files")
 }
 
+/// The marker of a bundle folder if it is there and valid.
 pub fn read_marker(dir: &Path) -> Option<Marker> {
-    std::fs::read_to_string(dir.join(MARKER))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+    let m: Marker = serde_json::from_slice(&read_small(&dir.join(MARKER), 64 * 1024).ok()?).ok()?;
+    m.valid().ok().map(|_| m)
 }
 
 pub fn write_marker(dir: &Path, m: &Marker) -> Result<(), String> {
@@ -283,38 +398,16 @@ pub fn write_marker(dir: &Path, m: &Marker) -> Result<(), String> {
         serde_json::to_string_pretty(m)
             .unwrap_or_default()
             .as_bytes(),
+        false,
     )
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Pending {
-    /// "update" or "rollback".
-    pub action: String,
-    pub version: String,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Journal {
-    from: String,
-    to: String,
-}
-
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
-}
-
-fn set_exec(path: &Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
-    }
-    let _ = path;
+fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<(), String> {
+    write_atomic(
+        path,
+        serde_json::to_string(v).unwrap_or_default().as_bytes(),
+        false,
+    )
 }
 
 /// What it takes to fetch a URL (the real one follows GitHub's own redirects by hand; tests answer from memory).
@@ -355,6 +448,16 @@ pub async fn stage<F: Fetcher>(
     if release["draft"] == true || release["prerelease"] == true {
         return Err("The latest release is a draft or pre-release: not installing it.".into());
     }
+    layout.verify()?;
+    let _lock = TxLock::take(&layout.work)?;
+    let installed = layout
+        .installed()
+        .ok_or("This copy has no valid bundle record (bundle.json): it doesn't update itself.")?;
+    if installed.target != target || installed.version != current {
+        return Err(
+            "The bundle's record doesn't match the program that is running: not updating.".into(),
+        );
+    }
     let name = manifest_asset(target);
     let manifest = fetcher
         .get(&asset_url(release, &name, repo)?, MAX_MANIFEST)
@@ -367,31 +470,32 @@ pub async fn stage<F: Fetcher>(
         .await?;
     let m = verify_manifest(public_key, &manifest, &String::from_utf8_lossy(&sig))?;
     check_manifest(&m, current, target)?;
-    let tag = release["tag_name"].as_str().and_then(parse_version);
-    if tag != parse_version(&m.version) {
+    let tag = release["tag_name"]
+        .as_str()
+        .map(|t| t.trim_start_matches('v'))
+        .and_then(strict_version);
+    if tag != strict_version(&m.version) {
         return Err("The release's tag and the signed manifest disagree about the version.".into());
     }
+    let staging = layout.work.join("staging");
     let dir = layout.staging(&m.version);
-    let partial = layout
-        .work
-        .join("staging")
-        .join(format!("{}.partial", m.version));
+    let partial = staging.join(format!("{}.partial", m.version));
     let _ = std::fs::remove_dir_all(&partial);
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
+    private_dir(&partial, layout.work.parent().unwrap_or(&layout.work))?;
     let result = async {
         for f in &m.files {
             let bytes = fetcher
                 .get(&asset_url(release, &f.asset, repo)?, f.size)
                 .await?;
             check_file(f, &bytes)?;
-            let path = partial.join(&f.name);
-            std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
-            set_exec(&path);
+            write_atomic(&partial.join(&f.name), &bytes, is_exe(&f.name))?;
         }
-        std::fs::write(partial.join("manifest.json"), &manifest).map_err(|e| e.to_string())?;
-        std::fs::write(partial.join("manifest.json.minisig"), &sig).map_err(|e| e.to_string())?;
-        std::fs::rename(&partial, &dir).map_err(|e| e.to_string())
+        write_atomic(&partial.join("manifest.json"), &manifest, false)?;
+        write_atomic(&partial.join("manifest.json.minisig"), &sig, false)?;
+        std::fs::rename(&partial, &dir).map_err(|e| e.to_string())?;
+        sync_dir(&staging);
+        Ok::<(), String>(())
     }
     .await;
     if let Err(e) = result {
@@ -399,15 +503,13 @@ pub async fn stage<F: Fetcher>(
         return Err(e);
     }
     let pending = Pending {
-        action: "update".into(),
+        action: Action::Update,
         version: m.version.clone(),
+        bundle: layout.bundle_str(),
+        target: target.into(),
+        from: installed.version,
     };
-    write_atomic(
-        &layout.pending_path(),
-        serde_json::to_string(&pending)
-            .unwrap_or_default()
-            .as_bytes(),
-    )?;
+    write_json(&layout.pending_path(), &pending)?;
     Ok(m.version)
 }
 
@@ -424,106 +526,138 @@ fn check_file(f: &FileEntry, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Marks the previous bundle to be put back when the app exits.
-pub fn schedule_rollback(layout: &InstallLayout) -> Result<String, String> {
-    let prev =
-        read_marker(&layout.previous()).ok_or("There is no previous version to go back to.")?;
-    for base in ["ai-engineer", "ai-engineer-desktop"] {
-        if !layout
-            .previous()
-            .join(exe_name(base, &prev.target))
-            .is_file()
-        {
-            return Err("The previous version is incomplete: can't go back to it.".into());
+/// Every file of a marker's inventory is there, a real file, and has the recorded hash.
+fn verify_inventory(dir: &Path, m: &Marker) -> Result<(), String> {
+    for (name, sha) in &m.files {
+        if hash_file(&dir.join(name))? != *sha {
+            return Err(format!(
+                "{name} in {} doesn't match its record.",
+                dir.display()
+            ));
         }
     }
-    std::fs::create_dir_all(&layout.work).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Marks the previous bundle to be put back when the app exits (after checking that it is whole).
+pub fn schedule_rollback(layout: &InstallLayout, target: &str) -> Result<String, String> {
+    layout.verify()?;
+    let _lock = TxLock::take(&layout.work)?;
+    let installed = layout
+        .installed()
+        .ok_or("This copy has no valid bundle record: it doesn't update itself.")?;
+    let prev =
+        read_marker(&layout.previous()).ok_or("There is no previous version to go back to.")?;
+    if prev.target != target || installed.target != target {
+        return Err("The previous version is for another platform: can't go back to it.".into());
+    }
+    if version_of(&prev.version, "The previous version")?
+        >= version_of(&installed.version, "The installed version")?
+    {
+        return Err(
+            "The previous version isn't older than the installed one: nothing to go back to."
+                .into(),
+        );
+    }
+    verify_inventory(&layout.previous(), &prev)
+        .map_err(|e| format!("The previous version is incomplete or damaged: {e}"))?;
     let pending = Pending {
-        action: "rollback".into(),
+        action: Action::Rollback,
         version: prev.version.clone(),
+        bundle: layout.bundle_str(),
+        target: target.into(),
+        from: installed.version,
     };
-    write_atomic(
-        &layout.pending_path(),
-        serde_json::to_string(&pending)
-            .unwrap_or_default()
-            .as_bytes(),
-    )?;
+    write_json(&layout.pending_path(), &pending)?;
     Ok(prev.version)
 }
 
-fn files_of(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter(|e| e.path().is_file())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n != MARKER && !n.starts_with('.') && !n.contains(".new"))
-                .collect()
-        })
-        .unwrap_or_default();
-    v.sort();
-    v
+fn size_in(dir: &Path, name: &str) -> Result<u64, String> {
+    Ok(plain_file(&dir.join(name))?.len())
 }
 
-/// Copies `name` from `from` into `to` through a temporary name and a rename: the old file stays whole until the new one is.
-fn put_file(from: &Path, to: &Path, name: &str) -> Result<(), String> {
-    let tmp = to.join(format!("{name}.new"));
-    std::fs::copy(from.join(name), &tmp).map_err(|e| format!("copying {name}: {e}"))?;
-    set_exec(&tmp);
-    std::fs::rename(&tmp, to.join(name)).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("replacing {name}: {e}")
-    })
-}
-
-/// Puts the files of `src` (and its marker last) into the bundle. `stop_after`: a drill's interruption (None in real use).
-fn install_from(
-    src: &Path,
-    names: &[String],
-    bundle: &Path,
-    marker: &Marker,
-    stop_after: Option<usize>,
-) -> Result<(), String> {
-    for (i, name) in names.iter().enumerate() {
-        if stop_after == Some(i) {
-            return Err("interrupted".into());
-        }
-        put_file(src, bundle, name)?;
-    }
-    write_marker(bundle, marker)
-}
-
-/// Brings the bundle back to the previous version if a switch was interrupted (the journal says one was).
-pub fn recover(layout: &InstallLayout) -> Result<bool, String> {
-    if !layout.journal_path().exists() {
+/// Brings the bundle back to the previous version a journal says it should be, after verifying the whole backup.
+fn recover_locked(layout: &InstallLayout, target: &str) -> Result<bool, String> {
+    if !layout.interrupted() {
         return Ok(false);
     }
-    let prev = layout.previous();
-    if let Some(m) = read_marker(&prev) {
-        let names = files_of(&prev);
-        install_from(&prev, &names, &layout.bundle, &m, None)?;
+    let keep = |why: &str| {
+        format!(
+            "{why} The interrupted update's journal is kept; the install may be inconsistent: reinstall from a release bundle if the programs don't start."
+        )
+    };
+    let j: Journal = serde_json::from_slice(&read_small(&layout.journal_path(), 4096)?)
+        .map_err(|_| keep("The journal can't be read."))?;
+    if j.bundle != layout.bundle_str() || j.target != target {
+        return Err(keep("The journal belongs to another install or platform."));
     }
+    version_of(&j.from, "The journal's version")?;
+    version_of(&j.to, "The journal's version")?;
+    let prev_dir = layout.previous();
+    let prev =
+        read_marker(&prev_dir).ok_or_else(|| keep("The backup's record is missing or invalid."))?;
+    let expected = match j.action {
+        Action::Update => &j.from,
+        Action::Rollback => &j.to,
+    };
+    if prev.target != target || &prev.version != expected {
+        return Err(keep("The backup isn't the version this journal expects."));
+    }
+    verify_inventory(&prev_dir, &prev)
+        .map_err(|e| keep(&format!("The backup is damaged ({e}).")))?;
+    for (name, sha) in &prev.files {
+        put_verified(
+            &prev_dir,
+            &layout.bundle,
+            name,
+            sha,
+            size_in(&prev_dir, name)?,
+            is_exe(name),
+        )
+        .map_err(|e| keep(&e))?;
+    }
+    write_marker(&layout.bundle, &prev)?;
     let _ = std::fs::remove_file(layout.journal_path());
     let _ = std::fs::remove_file(layout.pending_path());
+    sync_dir(&layout.work);
     Ok(true)
 }
 
-/// Does what `pending.json` says. Run by the staged (or previous) binary after the app has exited, never by the app itself.
+/// `update repair`: puts the previous version back if a switch was interrupted. Nothing else does this behind your back
+/// except the next switch; `status` only reports it.
+pub fn repair(layout: &InstallLayout, target: &str) -> Result<bool, String> {
+    layout.verify()?;
+    let _lock = TxLock::take(&layout.work)?;
+    recover_locked(layout, target)
+}
+
+/// Does what `pending.json` says, after checking it belongs to this install. Run by the helper after the app has exited.
+/// `stop_after`: a drill's interruption (None in real use).
 pub fn apply_pending(
     layout: &InstallLayout,
     public_key: &str,
     target: &str,
     stop_after: Option<usize>,
 ) -> Result<String, String> {
-    recover(layout)?;
+    layout.verify()?;
+    let _lock = TxLock::take(&layout.work)?;
+    recover_locked(layout, target)?;
     let pending = layout
         .pending()
         .ok_or("Nothing is waiting to be installed.")?;
     let installed = layout
         .installed()
-        .ok_or("The installed bundle has no marker.")?;
-    let result = match pending.action.as_str() {
-        "update" => switch_update(
+        .ok_or("The installed bundle has no valid record.")?;
+    version_of(&pending.version, "The pending version")?;
+    if pending.bundle != layout.bundle_str()
+        || pending.target != target
+        || installed.target != target
+        || pending.from != installed.version
+    {
+        return Err("What is pending doesn't belong to this install (another folder, platform or version): not doing it.".into());
+    }
+    let result = match pending.action {
+        Action::Update => switch_update(
             layout,
             public_key,
             target,
@@ -531,15 +665,46 @@ pub fn apply_pending(
             &installed,
             stop_after,
         ),
-        "rollback" => switch_rollback(layout, &installed, stop_after),
-        other => Err(format!("Unknown pending action {other}.")),
+        Action::Rollback => {
+            switch_rollback(layout, &installed, &pending.version, target, stop_after)
+        }
     };
-    // (An interruption or a failed copy leaves the journal: the next look puts the previous version back whole.)
-    if result.is_ok() {
-        let _ = std::fs::remove_file(layout.pending_path());
-        let _ = std::fs::remove_file(layout.journal_path());
+    match result {
+        Ok(text) => {
+            let _ = std::fs::remove_file(layout.pending_path());
+            let _ = std::fs::remove_file(layout.journal_path());
+            sync_dir(&layout.work);
+            Ok(text)
+        }
+        // A failure after the journal was written: put the previous version back now (an interruption, a crash, is left for
+        // `repair` or the next switch).
+        Err(e) if e != INTERRUPTED && layout.interrupted() => {
+            match recover_locked(layout, target) {
+                Ok(_) => Err(format!("{e} (the previous version was put back)")),
+                Err(r) => Err(format!(
+                    "{e}; and putting the previous version back failed: {r}"
+                )),
+            }
+        }
+        Err(e) => Err(e),
     }
-    result
+}
+
+fn write_journal(
+    layout: &InstallLayout,
+    action: Action,
+    from: &str,
+    to: &str,
+    target: &str,
+) -> Result<(), String> {
+    let j = Journal {
+        action,
+        bundle: layout.bundle_str(),
+        target: target.into(),
+        from: from.into(),
+        to: to.into(),
+    };
+    write_json(&layout.journal_path(), &j)
 }
 
 fn switch_update(
@@ -551,54 +716,53 @@ fn switch_update(
     stop_after: Option<usize>,
 ) -> Result<String, String> {
     let dir = layout.staging(version);
-    // Everything is checked again from the disk: the signature, the rules, every file's checksum.
-    let manifest = std::fs::read(dir.join("manifest.json"))
+    plain_dir(&dir)?;
+    // The signature and the rules, from the staged bytes (read once; what is parsed is what was verified).
+    let manifest = read_small(&dir.join("manifest.json"), MAX_MANIFEST)
         .map_err(|_| "The staged update is missing.".to_string())?;
-    let sig = std::fs::read_to_string(dir.join("manifest.json.minisig"))
-        .map_err(|_| "The staged update has no signature.".to_string())?;
+    let sig = String::from_utf8_lossy(
+        &read_small(&dir.join("manifest.json.minisig"), MAX_SIGNATURE)
+            .map_err(|_| "The staged update has no signature.".to_string())?,
+    )
+    .into_owned();
     let m = verify_manifest(key, &manifest, &sig)?;
     check_manifest(&m, &installed.version, target)?;
     if m.version != version {
         return Err("The staged update isn't the version that was announced.".into());
     }
-    let mut names = vec![];
     for f in &m.files {
-        let bytes = std::fs::read(dir.join(&f.name))
-            .map_err(|_| format!("The staged {} is missing.", f.name))?;
-        check_file(f, &bytes)?;
-        names.push(f.name.clone());
+        if size_in(&dir, &f.name)? != f.size {
+            return Err(format!("The staged {} has the wrong size.", f.name));
+        }
     }
-    // Keep the bundle as it is now (a full copy, then renamed into place).
-    let partial = layout.work.join("previous.partial");
-    let _ = std::fs::remove_dir_all(&partial);
-    std::fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
-    for n in files_of(&layout.bundle) {
-        std::fs::copy(layout.bundle.join(&n), partial.join(&n))
-            .map_err(|e| format!("keeping {n}: {e}"))?;
-        set_exec(&partial.join(&n));
+    make_backup(layout, installed)?;
+    write_journal(layout, Action::Update, &installed.version, version, target)?;
+    // Each file is hashed as it is copied into place (the check and the copy are one read), then the record moves last.
+    for (i, f) in m.files.iter().enumerate() {
+        if stop_after == Some(i) {
+            return Err(INTERRUPTED.into());
+        }
+        put_verified(
+            &dir,
+            &layout.bundle,
+            &f.name,
+            &f.sha256,
+            f.size,
+            is_exe(&f.name),
+        )?;
     }
-    write_marker(&partial, installed)?;
-    let _ = std::fs::remove_dir_all(layout.previous());
-    std::fs::rename(&partial, layout.previous()).map_err(|e| e.to_string())?;
-    let journal = Journal {
-        from: installed.version.clone(),
-        to: version.into(),
-    };
-    write_atomic(
-        &layout.journal_path(),
-        serde_json::to_string(&journal)
-            .unwrap_or_default()
-            .as_bytes(),
-    )?;
-    install_from(
-        &dir,
-        &names,
+    let files = m
+        .files
+        .iter()
+        .map(|f| (f.name.clone(), f.sha256.clone()))
+        .collect();
+    write_marker(
         &layout.bundle,
         &Marker {
             version: m.version.clone(),
             target: m.target.clone(),
+            files,
         },
-        stop_after,
     )?;
     let _ = std::fs::remove_dir_all(&dir);
     Ok(format!(
@@ -607,75 +771,151 @@ fn switch_update(
     ))
 }
 
+/// A verified copy of the installed bundle (every file hashed as copied and compared with the install's record), flushed,
+/// moved into place as `previous`.
+fn make_backup(layout: &InstallLayout, installed: &Marker) -> Result<(), String> {
+    let partial = layout.work.join("previous.partial");
+    let _ = std::fs::remove_dir_all(&partial);
+    private_dir(&partial, layout.work.parent().unwrap_or(&layout.work))?;
+    for (name, sha) in &installed.files {
+        let (got, _) = copy_hashed(&layout.bundle.join(name), &partial.join(name), is_exe(name))?;
+        if &got != sha {
+            let _ = std::fs::remove_dir_all(&partial);
+            return Err(format!(
+                "The installed {name} doesn't match the install's record: not updating (reinstall from a release bundle)."
+            ));
+        }
+    }
+    write_marker(&partial, installed)?;
+    sync_dir(&partial);
+    let _ = std::fs::remove_dir_all(layout.previous());
+    std::fs::rename(&partial, layout.previous()).map_err(|e| e.to_string())?;
+    sync_dir(&layout.work);
+    Ok(())
+}
+
 fn switch_rollback(
     layout: &InstallLayout,
     installed: &Marker,
+    version: &str,
+    target: &str,
     stop_after: Option<usize>,
 ) -> Result<String, String> {
     let prev_dir = layout.previous();
     let prev = read_marker(&prev_dir).ok_or("There is no previous version to go back to.")?;
-    let names = files_of(&prev_dir);
-    let journal = Journal {
-        from: installed.version.clone(),
-        to: prev.version.clone(),
-    };
-    write_atomic(
-        &layout.journal_path(),
-        serde_json::to_string(&journal)
-            .unwrap_or_default()
-            .as_bytes(),
+    if prev.version != version || prev.target != target {
+        return Err("The previous bundle isn't the one that was scheduled.".into());
+    }
+    if version_of(&prev.version, "The previous version")?
+        >= version_of(&installed.version, "The installed version")?
+    {
+        return Err("The previous version isn't older than the installed one.".into());
+    }
+    verify_inventory(&prev_dir, &prev)
+        .map_err(|e| format!("The previous version is damaged: {e}"))?;
+    write_journal(
+        layout,
+        Action::Rollback,
+        &installed.version,
+        &prev.version,
+        target,
     )?;
-    // (A rollback that is interrupted is finished by `recover`, which copies the same previous files again.)
-    install_from(&prev_dir, &names, &layout.bundle, &prev, stop_after)?;
+    for (i, (name, sha)) in prev.files.iter().enumerate() {
+        if stop_after == Some(i) {
+            return Err(INTERRUPTED.into());
+        }
+        put_verified(
+            &prev_dir,
+            &layout.bundle,
+            name,
+            sha,
+            size_in(&prev_dir, name)?,
+            is_exe(name),
+        )?;
+    }
+    write_marker(&layout.bundle, &prev)?;
     Ok(format!(
         "Went back from {} to {}.",
         installed.version, prev.version
     ))
 }
 
-/// The updater mode: waits for the app (`parent_pid`) to be gone, then applies what is pending.
+/// A private copy of the installed release's own console program, checked against the install's record: what runs the switch.
+pub fn prepare_helper(layout: &InstallLayout, target: &str) -> Result<PathBuf, String> {
+    layout.verify()?;
+    let installed = layout
+        .installed()
+        .ok_or("This copy has no valid bundle record.")?;
+    if installed.target != target {
+        return Err("The bundle is for another platform.".into());
+    }
+    let name = exe_name("ai-engineer", target);
+    let expected = installed
+        .files
+        .get(&name)
+        .ok_or("The bundle has no record of its console program.")?;
+    let dir = layout.helper_dir();
+    // Helpers of earlier updates are removed (a running one can't be on Windows: that is left for next time).
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let dst = dir.join(exe_name(
+        &format!("ai-engineer-helper-{}", uuid::Uuid::new_v4().simple()),
+        target,
+    ));
+    let (got, _) = copy_hashed(&layout.bundle.join(&name), &dst, true)?;
+    if &got != expected {
+        let _ = std::fs::remove_file(&dst);
+        return Err("The installed console program doesn't match the install's record: not starting an update.".into());
+    }
+    Ok(dst)
+}
+
+/// The updater mode: only from the helper's own folder, only once the app (`parent_pid`) is gone and no copy of it answers;
+/// then it applies what is pending, with the installed release's key.
 pub fn run_switch(bundle: PathBuf, work: PathBuf, parent_pid: u32) -> Result<String, String> {
-    wait_for_exit(parent_pid);
-    let layout = InstallLayout::new(bundle, work);
-    let out = apply_pending(&layout, UPDATE_PUBLIC_KEY, current_target(), None);
-    let line = match &out {
-        Ok(t) => t.clone(),
-        Err(e) => format!("The update did not install: {e}"),
-    };
-    let _ = std::fs::write(layout.work.join("last-result.txt"), &line);
-    out
-}
-
-#[cfg(unix)]
-fn wait_for_exit(pid: u32) {
-    for _ in 0..600 {
-        // SAFETY: signal 0 only asks whether the process exists.
-        let alive = unsafe { libc::kill(pid as i32, 0) } == 0;
-        if !alive {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+    let layout = InstallLayout::new(bundle, work.canonicalize().map_err(|e| e.to_string())?);
+    let exe = std::env::current_exe()
+        .and_then(|p| p.canonicalize())
+        .map_err(|e| e.to_string())?;
+    let helper_dir = layout
+        .helper_dir()
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    if exe.parent() != Some(helper_dir.as_path()) {
+        return Err("The updater mode only runs from the update folder's helper.".into());
     }
-}
-
-#[cfg(windows)]
-fn wait_for_exit(pid: u32) {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    let finish = |r: Result<String, String>| {
+        let line = match &r {
+            Ok(t) => t.clone(),
+            Err(e) => format!("The update did not install: {e}"),
+        };
+        let _ = write_atomic(&layout.work.join("last-result.txt"), line.as_bytes(), false);
+        r
     };
-    // SAFETY: the handle is opened for waiting only, and closed.
-    unsafe {
-        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            WaitForSingleObject(h, 60_000);
-            let _ = CloseHandle(h);
-        }
+    // Fail closed: nothing is replaced unless the app has really exited.
+    if !wait_gone(parent_pid, 60) {
+        return finish(Err("The app didn't exit in time.".into()));
     }
+    for _ in 0..50 {
+        if !crate::instance::running(crate::instance::PORT) {
+            return finish(apply_pending(
+                &layout,
+                UPDATE_PUBLIC_KEY,
+                current_target(),
+                None,
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    finish(Err("A copy of the app is still running.".into()))
 }
 
-/// Starts the updater mode from `exe` (the staged or previous binary, not one in the bundle) and lets it go on by itself.
-pub fn spawn_switch(layout: &InstallLayout, exe: &Path) -> Result<(), String> {
-    let mut cmd = std::process::Command::new(exe);
+/// Starts the updater mode from `helper` and lets it go on by itself.
+pub fn spawn_switch(layout: &InstallLayout, helper: &Path) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(helper);
     cmd.arg("update-switch")
         .arg(std::process::id().to_string())
         .arg(&layout.bundle)
@@ -699,39 +939,51 @@ pub fn spawn_switch(layout: &InstallLayout, exe: &Path) -> Result<(), String> {
         .map_err(|e| format!("Couldn't start the updater: {e}"))
 }
 
+/// Prepares the helper and starts it for the pending action (when this process ends it does its work).
+pub fn spawn_switch_for(layout: &InstallLayout) -> Result<(), String> {
+    let helper = prepare_helper(layout, current_target())?;
+    spawn_switch(layout, &helper)
+}
+
 /// If an update (or a rollback) is waiting, starts the updater mode for when this process ends. Returns whether it did.
 pub fn spawn_pending_switch(options: &ConfigOptions) -> bool {
     let Ok(layout) = InstallLayout::detect(options) else {
         return false;
     };
-    let Some(p) = layout.pending() else {
-        return false;
-    };
-    let target = layout.installed().map(|m| m.target).unwrap_or_default();
-    let exe = match p.action.as_str() {
-        "update" => layout
-            .staging(&p.version)
-            .join(exe_name("ai-engineer", &target)),
-        _ => layout.previous().join(exe_name("ai-engineer", &target)),
-    };
-    exe.is_file() && spawn_switch(&layout, &exe).is_ok()
+    layout.pending().is_some() && spawn_switch_for(&layout).is_ok()
 }
 
-/// The real fetcher: HTTPS only, the hosts GitHub serves release files from, redirects followed by hand (at most 4), size capped.
+/// Redirects of a release asset go to GitHub's release-asset hosts and nowhere else.
+pub fn allowed_redirect_host(host: &str) -> bool {
+    matches!(
+        host,
+        "objects.githubusercontent.com" | "release-assets.githubusercontent.com"
+    )
+}
+
+/// The real fetcher: HTTPS only, the release's own address first, redirects followed by hand (at most 4) only to the
+/// release-asset hosts, size capped.
 pub struct HttpFetcher;
-
-fn allowed_download_host(host: &str) -> bool {
-    host == "github.com" || host.ends_with(".githubusercontent.com")
-}
 
 impl Fetcher for HttpFetcher {
     async fn get(&self, url: &str, max: u64) -> Result<Vec<u8>, String> {
         use futures_util::StreamExt;
         let mut url = url.to_string();
-        for _ in 0..5 {
+        for hop in 0..5 {
             let parsed =
                 url::Url::parse(&url).map_err(|_| "A download address isn't valid.".to_string())?;
-            if parsed.scheme() != "https" || !parsed.host_str().is_some_and(allowed_download_host) {
+            let host_ok = parsed.host_str().is_some_and(|h| {
+                if hop == 0 {
+                    h == "github.com"
+                } else {
+                    allowed_redirect_host(h)
+                }
+            });
+            if parsed.scheme() != "https"
+                || !host_ok
+                || parsed.username() != ""
+                || parsed.password().is_some()
+            {
                 return Err(
                     "A download points somewhere other than GitHub's release hosts: refused."
                         .into(),

@@ -1,5 +1,6 @@
 //! The updater against a TEST keypair made in memory (no private key is stored anywhere): the signed happy path, every
-//! refusal (key, signature, target, version, tamper), the interrupted switch and the way back.
+//! refusal (key, signature, target, version, tamper), what is pending and where it points, the file-system rules, the
+//! interrupted switch, the backup's checks, rollback, and the lock.
 use super::*;
 use serde_json::json;
 use std::collections::HashMap;
@@ -64,11 +65,10 @@ fn release(k: &Keys, version: &str, target: &str, min: &str, body: &str) -> Rele
     let mut fetch = HashMap::new();
     let mut assets = vec![];
     for base in ["ai-engineer", "ai-engineer-desktop", "README.md"] {
-        let name = exe_name(base, target);
         let name = if base == "README.md" {
             base.to_string()
         } else {
-            name
+            exe_name(base, target)
         };
         let bytes = format!("{body} {name}").into_bytes();
         let asset = format!("{name}-{version}");
@@ -88,8 +88,8 @@ fn release(k: &Keys, version: &str, target: &str, min: &str, body: &str) -> Rele
         min_version: min.into(),
         files,
     };
-    let mbytes = serde_json::to_vec_pretty(&m).unwrap();
     let mname = manifest_asset(LINUX);
+    let mbytes = serde_json::to_vec_pretty(&m).unwrap();
     fetch.insert(url(&mname), mbytes.clone());
     fetch.insert(
         url(&format!("{mname}.minisig")),
@@ -109,19 +109,23 @@ fn temp(tag: &str) -> PathBuf {
     d
 }
 
-/// An installed 0.2.19 bundle and an empty work directory.
+/// An installed 0.2.19 bundle (with its record of every file's hash) and an empty work folder.
 fn install(tag: &str) -> InstallLayout {
     let root = temp(tag);
     let bundle = root.join("bundle");
     std::fs::create_dir_all(&bundle).unwrap();
+    let mut files = BTreeMap::new();
     for n in ["ai-engineer", "ai-engineer-desktop", "README.md"] {
-        std::fs::write(bundle.join(n), format!("old {n}")).unwrap();
+        let body = format!("old {n}");
+        std::fs::write(bundle.join(n), &body).unwrap();
+        files.insert(n.to_string(), sha256_hex(body.as_bytes()));
     }
     write_marker(
         &bundle,
         &Marker {
             version: "0.2.19".into(),
             target: LINUX.into(),
+            files,
         },
     )
     .unwrap();
@@ -136,74 +140,103 @@ async fn stage_ok(k: &Keys, r: &Release, l: &InstallLayout) -> Result<String, St
     stage(&r.fetch, &k.public, &r.json, REPO, l, "0.2.19", LINUX).await
 }
 
+fn apply(l: &InstallLayout, k: &Keys, stop: Option<usize>) -> Result<String, String> {
+    apply_pending(l, &k.public, LINUX, stop)
+}
+
+async fn staged(tag: &str) -> (Keys, InstallLayout) {
+    let k = keys();
+    let l = install(tag);
+    stage_ok(&k, &release(&k, "0.2.20", LINUX, "0.2.0", "new"), &l)
+        .await
+        .unwrap();
+    (k, l)
+}
+
+fn pending_json(l: &InstallLayout) -> Value {
+    serde_json::from_slice(&std::fs::read(l.pending_path()).unwrap()).unwrap()
+}
+
+fn set_pending(l: &InstallLayout, v: Value) {
+    std::fs::write(l.pending_path(), serde_json::to_vec(&v).unwrap()).unwrap();
+}
+
+// ---- the signed path -------------------------------------------------------------------------------------------------
+
 #[tokio::test]
-async fn a_signed_update_is_staged_then_switched_and_the_previous_bundle_is_kept() {
+async fn a_signed_update_is_staged_then_switched_and_the_previous_bundle_is_kept_and_recorded() {
     let k = keys();
     let r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
     let l = install("happy");
     assert_eq!(stage_ok(&k, &r, &l).await.unwrap(), "0.2.20");
-    assert_eq!(l.pending().unwrap().action, "update");
+    assert_eq!(l.pending().unwrap().action, Action::Update);
     assert_eq!(
         text(&l, "ai-engineer"),
         "old ai-engineer",
         "staging installs nothing"
     );
-    let said = apply_pending(&l, &k.public, LINUX, None).unwrap();
+    let said = apply(&l, &k, None).unwrap();
     assert!(said.contains("0.2.19") && said.contains("0.2.20"), "{said}");
     assert_eq!(text(&l, "ai-engineer"), "new ai-engineer");
     assert_eq!(text(&l, "ai-engineer-desktop"), "new ai-engineer-desktop");
-    assert_eq!(l.installed().unwrap().version, "0.2.20");
+    let m = l.installed().unwrap();
+    assert_eq!(m.version, "0.2.20");
+    assert_eq!(
+        m.files["ai-engineer"],
+        sha256_hex(b"new ai-engineer"),
+        "the record follows the new files"
+    );
     assert_eq!(l.previous_version().as_deref(), Some("0.2.19"));
     assert_eq!(
         std::fs::read_to_string(l.previous().join("ai-engineer")).unwrap(),
         "old ai-engineer"
     );
-    assert!(l.pending().is_none() && !l.journal_path().exists() && !l.staging("0.2.20").exists());
+    assert!(l.pending().is_none() && !l.interrupted() && !l.staging("0.2.20").exists());
+    assert!(!l.work.join("lock").exists(), "the lock is released");
 }
 
 #[test]
 fn the_placeholder_key_refuses_everything_and_a_wrong_key_refuses_the_signature() {
     let k = keys();
     let other = keys();
-    let m = b"{}";
-    let sig = sign(&k, m);
+    let sig = sign(&k, b"{}");
     assert!(
-        verify_manifest("", m, &sig)
+        verify_manifest("", b"{}", &sig)
             .unwrap_err()
             .contains("placeholder")
     );
     assert!(
-        verify_manifest(&other.public, m, &sig)
+        verify_manifest(&other.public, b"{}", &sig)
             .unwrap_err()
             .contains("signature")
     );
     assert!(
-        verify_manifest("not a key", m, &sig)
+        verify_manifest("not a key", b"{}", &sig)
             .unwrap_err()
             .contains("valid minisign key")
     );
     assert!(
-        verify_manifest(&k.public, m, "garbage")
+        verify_manifest(&k.public, b"{}", "garbage")
             .unwrap_err()
             .contains("can't be read")
     );
-    // The real constant in the source is the placeholder.
-    assert!(UPDATE_PUBLIC_KEY.is_empty());
+    assert!(
+        UPDATE_PUBLIC_KEY.is_empty(),
+        "the source holds the placeholder, never a real key"
+    );
 }
 
 #[tokio::test]
 async fn a_manifest_signed_by_someone_else_or_changed_after_signing_is_not_staged() {
     let k = keys();
-    let attacker = keys();
     let l = install("sig");
-    let r = release(&attacker, "0.2.20", LINUX, "0.2.0", "evil");
+    let r = release(&keys(), "0.2.20", LINUX, "0.2.0", "evil");
     assert!(
         stage_ok(&k, &r, &l)
             .await
             .unwrap_err()
             .contains("signature")
     );
-    // The manifest was edited after it was signed (a file's checksum swapped).
     let mut r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
     let name = url(&manifest_asset(LINUX));
     let edited = String::from_utf8(r.fetch.0[&name].clone())
@@ -231,16 +264,16 @@ async fn wrong_target_downgrade_same_version_and_too_old_an_install_are_refused(
             .contains("is for x86_64-pc-windows-gnu")
     );
     for v in ["0.2.18", "0.2.19", "0.1.0"] {
-        let r = release(&k, v, LINUX, "0.0.1", "old");
-        let e = stage_ok(&k, &r, &l).await.unwrap_err();
+        let e = stage_ok(&k, &release(&k, v, LINUX, "0.0.1", "old"), &l)
+            .await
+            .unwrap_err();
         assert!(
             e.contains("not newer") && e.contains("rollback"),
             "{v}: {e}"
         );
     }
-    let r = release(&k, "0.3.0", LINUX, "0.2.25", "new");
     assert!(
-        stage_ok(&k, &r, &l)
+        stage_ok(&k, &release(&k, "0.3.0", LINUX, "0.2.25", "new"), &l)
             .await
             .unwrap_err()
             .contains("0.2.25 or newer")
@@ -248,47 +281,51 @@ async fn wrong_target_downgrade_same_version_and_too_old_an_install_are_refused(
     assert!(l.pending().is_none());
 }
 
-#[tokio::test]
-async fn a_tampered_file_is_refused_when_downloaded_and_again_when_switching() {
+#[test]
+fn a_version_is_x_y_z_and_nothing_else_because_it_becomes_a_folder_name() {
+    for good in ["0.2.20", "10.0.1", "0.0.0"] {
+        assert!(strict_version(good).is_some(), "{good}");
+    }
+    for bad in [
+        "v0.2.20",
+        "0.2.20-evil",
+        "0.2.20+1",
+        "0.2",
+        "0.2.20.1",
+        "01.2.3",
+        "0.2.20/../x",
+        "../0.2.1",
+        "0.2.",
+        "",
+        "0.2.-1",
+        " 0.2.20",
+        "0.2.20\n",
+    ] {
+        assert!(strict_version(bad).is_none(), "{bad:?}");
+    }
     let k = keys();
-    let l = install("tamper");
-    let mut r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
-    let a = url("ai-engineer-0.2.20");
-    let len = r.fetch.0[&a].len();
-    r.fetch.0.insert(a.clone(), vec![b'x'; len]);
-    assert!(stage_ok(&k, &r, &l).await.unwrap_err().contains("checksum"));
-    assert!(
-        l.pending().is_none()
-            && !l.staging("0.2.20").exists()
-            && !l.work.join("staging/0.2.20.partial").exists()
-    );
-    // A different size is caught before the checksum.
-    r.fetch.0.insert(a, b"short".to_vec());
-    assert!(stage_ok(&k, &r, &l).await.is_err());
-    // Staged fine, then a file is changed on disk before the switch.
-    let r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
-    stage_ok(&k, &r, &l).await.unwrap();
-    let f = l.staging("0.2.20").join("ai-engineer-desktop");
-    let n = std::fs::read(&f).unwrap().len();
-    std::fs::write(&f, vec![b'y'; n]).unwrap();
-    assert!(
-        apply_pending(&l, &k.public, LINUX, None)
-            .unwrap_err()
-            .contains("checksum")
-    );
-    assert_eq!(
-        text(&l, "ai-engineer"),
-        "old ai-engineer",
-        "nothing was installed"
-    );
-    assert_eq!(l.installed().unwrap().version, "0.2.19");
+    for bad in ["0.2.20-evil", "0.2.20/../../x", "v0.2.20"] {
+        let m = Manifest {
+            schema: 1,
+            version: bad.into(),
+            target: LINUX.into(),
+            min_version: "0.1.0".into(),
+            files: vec![],
+        };
+        let bytes = serde_json::to_vec(&m).unwrap();
+        assert!(
+            verify_manifest(&k.public, &bytes, &sign(&k, &bytes))
+                .unwrap_err()
+                .contains("plain version"),
+            "{bad}"
+        );
+    }
 }
 
 #[tokio::test]
 async fn what_the_release_offers_must_be_what_the_app_expects() {
     let k = keys();
     let l = install("shape");
-    // Hosted somewhere else.
     let mut r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
     r.json["assets"][0]["browser_download_url"] = json!("https://evil.example/ai-engineer");
     assert!(
@@ -297,11 +334,9 @@ async fn what_the_release_offers_must_be_what_the_app_expects() {
             .unwrap_err()
             .contains("isn't hosted")
     );
-    // The tag and the manifest disagree.
     let mut r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
     r.json["tag_name"] = json!("v0.2.30");
     assert!(stage_ok(&k, &r, &l).await.unwrap_err().contains("disagree"));
-    // A pre-release is never installed.
     let mut r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
     r.json["prerelease"] = json!(true);
     assert!(
@@ -310,7 +345,6 @@ async fn what_the_release_offers_must_be_what_the_app_expects() {
             .unwrap_err()
             .contains("pre-release")
     );
-    // A manifest that names a file outside the bundle.
     let mut m: Manifest = serde_json::from_slice(
         &release(&k, "0.2.20", LINUX, "0.2.0", "n").fetch.0[&url(&manifest_asset(LINUX))],
     )
@@ -331,21 +365,251 @@ async fn what_the_release_offers_must_be_what_the_app_expects() {
             .unwrap_err()
             .contains("no ai-engineer-desktop")
     );
+    // An install whose record has no inventory can't be backed up or checked: it doesn't update.
+    let bare = install("bare");
+    std::fs::write(
+        bare.bundle.join(MARKER),
+        r#"{"version":"0.2.19","target":"x86_64-unknown-linux-gnu"}"#,
+    )
+    .unwrap();
+    assert!(
+        stage_ok(&k, &release(&k, "0.2.20", LINUX, "0.2.0", "n"), &bare)
+            .await
+            .unwrap_err()
+            .contains("no valid bundle record")
+    );
+}
+
+#[test]
+fn redirects_of_a_release_asset_go_only_to_the_release_asset_hosts() {
+    assert!(allowed_redirect_host("objects.githubusercontent.com"));
+    assert!(allowed_redirect_host(
+        "release-assets.githubusercontent.com"
+    ));
+    for bad in [
+        "raw.githubusercontent.com",
+        "evil.githubusercontent.com",
+        "githubusercontent.com",
+        "github.com",
+        "objects.githubusercontent.com.evil.example",
+        "gist.githubusercontent.com",
+    ] {
+        assert!(!allowed_redirect_host(bad), "{bad}");
+    }
+}
+
+// ---- tamper: caught as the bytes are copied --------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_tampered_download_is_refused_and_leaves_nothing_staged() {
+    let k = keys();
+    let l = install("tamper");
+    let mut r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
+    let a = url("ai-engineer-0.2.20");
+    let len = r.fetch.0[&a].len();
+    r.fetch.0.insert(a.clone(), vec![b'x'; len]);
+    assert!(stage_ok(&k, &r, &l).await.unwrap_err().contains("checksum"));
+    assert!(
+        l.pending().is_none()
+            && !l.staging("0.2.20").exists()
+            && !l.work.join("staging/0.2.20.partial").exists()
+    );
+    r.fetch.0.insert(a, b"short".to_vec());
+    assert!(stage_ok(&k, &r, &l).await.is_err());
 }
 
 #[tokio::test]
-async fn an_interrupted_switch_leaves_a_launchable_version_and_recovery_restores_the_previous_one()
-{
-    let k = keys();
-    let r = release(&k, "0.2.20", LINUX, "0.2.0", "new");
-    let l = install("interrupt");
-    stage_ok(&k, &r, &l).await.unwrap();
-    // Dies after the first file (files are ordered as the manifest lists them).
-    assert_eq!(
-        apply_pending(&l, &k.public, LINUX, Some(1)).unwrap_err(),
-        "interrupted"
+async fn a_file_changed_after_staging_is_caught_while_it_is_copied_and_the_previous_version_is_put_back()
+ {
+    let (k, l) = staged("tamper-staged").await;
+    // The size is the manifest's, the content isn't: the first file goes in, the second fails its hash as it is written.
+    let f = l.staging("0.2.20").join("ai-engineer-desktop");
+    let n = std::fs::read(&f).unwrap().len();
+    std::fs::write(&f, vec![b'y'; n]).unwrap();
+    let e = apply(&l, &k, None).unwrap_err();
+    assert!(
+        e.contains("checksum") && e.contains("previous version was put back"),
+        "{e}"
     );
-    assert!(l.journal_path().exists());
+    assert_eq!(text(&l, "ai-engineer"), "old ai-engineer");
+    assert_eq!(text(&l, "ai-engineer-desktop"), "old ai-engineer-desktop");
+    assert_eq!(l.installed().unwrap().version, "0.2.19");
+    assert!(!l.interrupted() && l.pending().is_none());
+    // A different size is refused before anything is touched.
+    let (k, l) = staged("tamper-size").await;
+    std::fs::write(l.staging("0.2.20").join("ai-engineer"), b"x").unwrap();
+    assert!(apply(&l, &k, None).unwrap_err().contains("wrong size"));
+    assert!(!l.previous().exists(), "no backup was even started");
+}
+
+// ---- pending.json is not trusted -------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn pending_is_a_strict_action_a_canonical_version_and_bound_to_this_install() {
+    let (k, l) = staged("pending").await;
+    let good = pending_json(&l);
+    // An unknown action doesn't parse: nothing is waiting.
+    let mut p = good.clone();
+    p["action"] = json!("../../bin/sh");
+    set_pending(&l, p);
+    assert!(l.pending().is_none());
+    assert!(
+        apply(&l, &k, None)
+            .unwrap_err()
+            .contains("Nothing is waiting")
+    );
+    // A version that isn't plain, or is a path, is refused.
+    for bad in ["0.2.20-x", "../../etc", "0.2.20/../..", "v0.2.20"] {
+        let mut p = good.clone();
+        p["version"] = json!(bad);
+        set_pending(&l, p);
+        assert!(
+            apply(&l, &k, None).unwrap_err().contains("plain version"),
+            "{bad}"
+        );
+    }
+    // Another install folder, another platform, another installed version, an unknown field: not done.
+    for (field, value) in [
+        ("bundle", json!("/somewhere/else")),
+        ("target", json!("x86_64-pc-windows-gnu")),
+        ("from", json!("0.1.0")),
+        ("extra", json!(1)),
+    ] {
+        let mut p = good.clone();
+        p[field] = value;
+        set_pending(&l, p);
+        assert!(apply(&l, &k, None).is_err(), "{field}");
+        assert_eq!(
+            text(&l, "ai-engineer"),
+            "old ai-engineer",
+            "{field}: nothing installed"
+        );
+    }
+    // Restored, it goes through.
+    set_pending(&l, good);
+    assert!(apply(&l, &k, None).is_ok());
+}
+
+#[tokio::test]
+async fn the_helper_is_a_hash_checked_copy_of_the_installed_console_program_in_the_private_folder()
+{
+    let (_k, l) = staged("helper").await;
+    let h = prepare_helper(&l, LINUX).unwrap();
+    assert!(h.starts_with(l.helper_dir()) && h.is_file());
+    assert_eq!(
+        std::fs::read_to_string(&h).unwrap(),
+        "old ai-engineer",
+        "the INSTALLED release's program, not the staged one"
+    );
+    // A second preparation removes the first helper.
+    let h2 = prepare_helper(&l, LINUX).unwrap();
+    assert!(!h.exists() && h2.is_file());
+    // An installed program that no longer matches the install's record is not used to run an update.
+    std::fs::write(l.bundle.join("ai-engineer"), "changed").unwrap();
+    assert!(
+        prepare_helper(&l, LINUX)
+            .unwrap_err()
+            .contains("doesn't match the install's record")
+    );
+    // The updater mode refuses to run from anywhere but that folder (this test binary isn't there).
+    let e = run_switch(l.bundle.clone(), l.work.clone(), 1).unwrap_err();
+    assert!(
+        e.contains("only runs from the update folder's helper"),
+        "{e}"
+    );
+}
+
+// ---- the file system -------------------------------------------------------------------------------------------------
+
+#[cfg(unix)]
+#[tokio::test]
+async fn update_state_is_private_links_are_refused_and_the_install_folder_must_be_the_users_alone()
+{
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let (k, l) = staged("fs").await;
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&l.work), 0o700);
+    assert_eq!(mode(&l.work.join("staging")), 0o700);
+    assert_eq!(mode(&l.staging("0.2.20")), 0o700);
+    assert_eq!(mode(&l.pending_path()), 0o600);
+    // A staged file replaced by a link is not followed.
+    let f = l.staging("0.2.20").join("ai-engineer");
+    std::fs::remove_file(&f).unwrap();
+    symlink("/etc/hostname", &f).unwrap();
+    let e = apply(&l, &k, None).unwrap_err();
+    assert!(
+        e.contains("regular file") || e.contains("links are refused"),
+        "{e}"
+    );
+    assert_eq!(text(&l, "ai-engineer"), "old ai-engineer");
+    // pending.json as a link reads as nothing.
+    std::fs::remove_file(l.pending_path()).unwrap();
+    symlink("/etc/hostname", l.pending_path()).unwrap();
+    assert!(l.pending().is_none());
+    // The install folder: group/world writable is refused, 0755 is fine.
+    let l2 = install("fs-mode");
+    std::fs::set_permissions(&l2.bundle, std::fs::Permissions::from_mode(0o775)).unwrap();
+    assert!(
+        trusted_install_dir(&l2.bundle)
+            .unwrap_err()
+            .contains("can be changed by other users")
+    );
+    std::fs::set_permissions(&l2.bundle, std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(l2.verify().is_err());
+    std::fs::set_permissions(&l2.bundle, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(trusted_install_dir(&l2.bundle).is_ok());
+    // The install folder itself as a link is refused.
+    let link = l2.bundle.with_file_name("bundle-link");
+    symlink(&l2.bundle, &link).unwrap();
+    assert!(
+        trusted_install_dir(&link)
+            .unwrap_err()
+            .contains("links are refused")
+    );
+    // `update secure` makes it the user's alone.
+    secure_install_dir(&l2.bundle).unwrap();
+    assert_eq!(mode(&l2.bundle), 0o700);
+    // A work folder that is a link is refused.
+    let l3 = install("fs-work");
+    let elsewhere = temp("fs-elsewhere");
+    symlink(&elsewhere, &l3.work).unwrap();
+    assert!(l3.verify().unwrap_err().contains("link"));
+}
+
+#[cfg(unix)]
+#[test]
+fn files_are_created_exclusively_and_never_through_a_link() {
+    let d = temp("excl");
+    let f = d.join("a");
+    create_new(&f, false).unwrap();
+    assert_eq!(
+        create_new(&f, false).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    std::os::unix::fs::symlink(d.join("target-that-does-not-exist"), d.join("b")).unwrap();
+    assert!(
+        create_new(&d.join("b"), false).is_err(),
+        "a dangling link is not created through"
+    );
+    assert!(!d.join("target-that-does-not-exist").exists());
+    // write_atomic leaves no temporary file behind.
+    write_atomic(&d.join("c"), b"hi", false).unwrap();
+    assert_eq!(std::fs::read(d.join("c")).unwrap(), b"hi");
+    assert!(
+        std::fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .all(|e| !e.file_name().to_string_lossy().ends_with(".tmp"))
+    );
+}
+
+// ---- interruption, backup, recovery ----------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn an_interrupted_switch_leaves_a_launchable_version_and_repair_restores_the_previous_one() {
+    let (k, l) = staged("interrupt").await;
+    assert_eq!(apply(&l, &k, Some(1)).unwrap_err(), "interrupted");
+    assert!(l.interrupted());
     for n in ["ai-engineer", "ai-engineer-desktop"] {
         let t = text(&l, n);
         assert!(
@@ -356,20 +620,106 @@ async fn an_interrupted_switch_leaves_a_launchable_version_and_recovery_restores
     assert_eq!(
         l.installed().unwrap().version,
         "0.2.19",
-        "the marker moves last"
+        "the record moves last"
     );
-    // The next look puts the previous version back whole.
-    assert!(recover(&l).unwrap());
+    assert!(repair(&l, LINUX).unwrap());
     assert_eq!(text(&l, "ai-engineer"), "old ai-engineer");
     assert_eq!(text(&l, "ai-engineer-desktop"), "old ai-engineer-desktop");
-    assert!(!l.journal_path().exists() && l.pending().is_none());
-    // And no stray temporary files are left in the bundle.
+    assert!(!l.interrupted() && l.pending().is_none());
     assert!(
         std::fs::read_dir(&l.bundle)
             .unwrap()
             .flatten()
-            .all(|e| !e.file_name().to_string_lossy().contains(".new"))
+            .all(|e| !e.file_name().to_string_lossy().contains(".tmp"))
     );
+    assert!(!repair(&l, LINUX).unwrap(), "nothing left to repair");
+}
+
+#[tokio::test]
+async fn the_next_switch_also_repairs_an_interrupted_one_first() {
+    let (k, l) = staged("interrupt-next").await;
+    apply(&l, &k, Some(1)).unwrap_err();
+    let e = apply(&l, &k, None).unwrap_err();
+    assert!(e.contains("Nothing is waiting"), "{e}");
+    assert_eq!(text(&l, "ai-engineer"), "old ai-engineer");
+    assert!(!l.interrupted());
+}
+
+#[tokio::test]
+async fn a_damaged_or_missing_backup_is_never_restored_and_never_clears_the_journal() {
+    // Damaged: the backup's file changed.
+    let (k, l) = staged("backup-bad").await;
+    apply(&l, &k, Some(1)).unwrap_err();
+    let before = text(&l, "ai-engineer-desktop");
+    std::fs::write(l.previous().join("ai-engineer-desktop"), "tampered backup").unwrap();
+    let e = repair(&l, LINUX).unwrap_err();
+    assert!(
+        e.contains("backup is damaged") && e.contains("journal is kept"),
+        "{e}"
+    );
+    assert!(l.interrupted());
+    assert_eq!(
+        text(&l, "ai-engineer-desktop"),
+        before,
+        "nothing was copied from a bad backup"
+    );
+    // Missing marker: the journal stays.
+    let (k, l) = staged("backup-gone").await;
+    apply(&l, &k, Some(1)).unwrap_err();
+    std::fs::remove_file(l.previous().join(MARKER)).unwrap();
+    let e = repair(&l, LINUX).unwrap_err();
+    assert!(e.contains("record is missing") && l.interrupted(), "{e}");
+    // A missing file of the backup.
+    let (k, l) = staged("backup-file").await;
+    apply(&l, &k, Some(1)).unwrap_err();
+    std::fs::remove_file(l.previous().join("README.md")).unwrap();
+    assert!(repair(&l, LINUX).is_err() && l.interrupted());
+}
+
+#[tokio::test]
+async fn a_journal_is_bound_to_its_install_target_and_versions() {
+    let (k, l) = staged("journal").await;
+    apply(&l, &k, Some(1)).unwrap_err();
+    let good: Value = serde_json::from_slice(&std::fs::read(l.journal_path()).unwrap()).unwrap();
+    for (field, value, why) in [
+        ("bundle", json!("/other/place"), "another install"),
+        (
+            "target",
+            json!("x86_64-pc-windows-gnu"),
+            "another install or platform",
+        ),
+        ("from", json!("0.9.9"), "isn't the version"),
+    ] {
+        let mut j = good.clone();
+        j[field] = value;
+        std::fs::write(l.journal_path(), serde_json::to_vec(&j).unwrap()).unwrap();
+        let e = repair(&l, LINUX).unwrap_err();
+        assert!(e.contains(why), "{field}: {e}");
+        assert!(l.interrupted(), "{field}: the journal is kept");
+    }
+    std::fs::write(l.journal_path(), b"not json").unwrap();
+    assert!(
+        repair(&l, LINUX)
+            .unwrap_err()
+            .contains("journal can't be read")
+    );
+    std::fs::write(l.journal_path(), serde_json::to_vec(&good).unwrap()).unwrap();
+    assert!(repair(&l, LINUX).unwrap());
+}
+
+#[tokio::test]
+async fn the_backup_is_checked_against_the_installs_record_before_an_update_starts() {
+    let (k, l) = staged("backup-source").await;
+    std::fs::write(l.bundle.join("ai-engineer"), "locally modified").unwrap();
+    let e = apply(&l, &k, None).unwrap_err();
+    assert!(e.contains("doesn't match the install's record"), "{e}");
+    assert!(l.pending().is_some() && !l.interrupted());
+    assert_eq!(
+        text(&l, "ai-engineer"),
+        "locally modified",
+        "nothing was replaced"
+    );
+    assert!(!l.previous().exists() && !l.work.join("previous.partial").exists());
 }
 
 #[tokio::test]
@@ -399,8 +749,7 @@ async fn an_update_interrupted_while_downloading_leaves_only_a_partial_folder_an
     )
     .await
     .unwrap_err();
-    assert!(e.contains("connection lost"));
-    assert!(l.pending().is_none());
+    assert!(e.contains("connection lost") && l.pending().is_none());
     assert_eq!(text(&l, "ai-engineer"), "old ai-engineer");
     assert!(
         !l.work.join("staging").join("0.2.20.partial").exists(),
@@ -408,45 +757,146 @@ async fn an_update_interrupted_while_downloading_leaves_only_a_partial_folder_an
     );
 }
 
+// ---- rollback --------------------------------------------------------------------------------------------------------
+
 #[tokio::test]
-async fn rollback_puts_the_previous_bundle_back_and_refuses_when_there_is_none() {
+async fn rollback_puts_the_previous_bundle_back_and_refuses_when_there_is_none_or_it_is_damaged() {
     let k = keys();
     let l = install("rollback");
-    assert!(schedule_rollback(&l).unwrap_err().contains("no previous"));
+    assert!(
+        schedule_rollback(&l, LINUX)
+            .unwrap_err()
+            .contains("no previous")
+    );
     stage_ok(&k, &release(&k, "0.2.20", LINUX, "0.2.0", "new"), &l)
         .await
         .unwrap();
-    apply_pending(&l, &k.public, LINUX, None).unwrap();
-    assert_eq!(schedule_rollback(&l).unwrap(), "0.2.19");
-    let said = apply_pending(&l, &k.public, LINUX, None).unwrap();
+    apply(&l, &k, None).unwrap();
+    assert_eq!(schedule_rollback(&l, LINUX).unwrap(), "0.2.19");
+    let p = pending_json(&l);
+    assert_eq!(
+        (p["action"].as_str(), p["from"].as_str()),
+        (Some("rollback"), Some("0.2.20"))
+    );
+    let said = apply(&l, &k, None).unwrap();
     assert!(said.contains("Went back from 0.2.20 to 0.2.19"), "{said}");
     assert_eq!(text(&l, "ai-engineer"), "old ai-engineer");
     assert_eq!(l.installed().unwrap().version, "0.2.19");
-    assert!(l.pending().is_none() && !l.journal_path().exists());
-    // The previous bundle is still there, so a rollback can be asked again.
-    assert_eq!(l.previous_version().as_deref(), Some("0.2.19"));
-    // An incomplete previous bundle is refused.
-    std::fs::remove_file(l.previous().join("ai-engineer")).unwrap();
-    assert!(schedule_rollback(&l).unwrap_err().contains("incomplete"));
+    assert!(l.pending().is_none() && !l.interrupted());
+    // Now installed == previous: there is nothing older to go to.
+    assert!(
+        schedule_rollback(&l, LINUX)
+            .unwrap_err()
+            .contains("isn't older")
+    );
+    // A damaged backup is refused when asking, not discovered half way.
+    let (k, l) = staged("rollback-bad").await;
+    apply(&l, &k, None).unwrap();
+    std::fs::write(l.previous().join("ai-engineer"), "tampered").unwrap();
+    assert!(
+        schedule_rollback(&l, LINUX)
+            .unwrap_err()
+            .contains("incomplete or damaged")
+    );
+    // Another platform's backup is refused.
+    assert!(
+        schedule_rollback(&l, "x86_64-pc-windows-gnu")
+            .unwrap_err()
+            .contains("another platform")
+    );
 }
 
 #[tokio::test]
-async fn an_interrupted_rollback_is_finished_by_recovery() {
-    let k = keys();
-    let l = install("rollback-int");
-    stage_ok(&k, &release(&k, "0.2.20", LINUX, "0.2.0", "new"), &l)
-        .await
-        .unwrap();
-    apply_pending(&l, &k.public, LINUX, None).unwrap();
-    schedule_rollback(&l).unwrap();
-    assert!(apply_pending(&l, &k.public, LINUX, Some(1)).is_err());
-    assert!(recover(&l).unwrap());
+async fn a_rollback_scheduled_for_another_install_or_version_is_not_done_and_an_interrupted_one_is_finished_by_repair()
+ {
+    let (k, l) = staged("rollback-bound").await;
+    apply(&l, &k, None).unwrap();
+    schedule_rollback(&l, LINUX).unwrap();
+    let good = pending_json(&l);
+    for (field, value) in [
+        ("version", json!("0.1.0")),
+        ("from", json!("0.2.99")),
+        ("bundle", json!("/x")),
+    ] {
+        let mut p = good.clone();
+        p[field] = value;
+        set_pending(&l, p);
+        assert!(apply(&l, &k, None).is_err(), "{field}");
+        assert_eq!(
+            l.installed().unwrap().version,
+            "0.2.20",
+            "{field}: nothing happened"
+        );
+    }
+    set_pending(&l, good);
+    assert!(apply(&l, &k, Some(1)).is_err());
+    assert!(repair(&l, LINUX).unwrap());
     assert_eq!(text(&l, "ai-engineer"), "old ai-engineer");
     assert_eq!(l.installed().unwrap().version, "0.2.19");
 }
 
+// ---- one transaction at a time ---------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn one_transaction_holds_the_lock_and_a_lock_left_by_a_dead_process_is_taken_over() {
+    let (k, l) = staged("lock").await;
+    {
+        let _held = TxLock::take(&l.work).unwrap();
+        assert!(apply(&l, &k, None).unwrap_err().contains("in progress"));
+        assert!(
+            schedule_rollback(&l, LINUX)
+                .unwrap_err()
+                .contains("in progress")
+        );
+        assert!(repair(&l, LINUX).unwrap_err().contains("in progress"));
+        let r = release(&k, "0.2.21", LINUX, "0.2.0", "n");
+        assert!(
+            stage_ok(&k, &r, &l)
+                .await
+                .unwrap_err()
+                .contains("in progress")
+        );
+    }
+    assert!(!l.work.join("lock").exists());
+    // A lock whose owner has exited.
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    std::fs::write(l.work.join("lock"), pid.to_string()).unwrap();
+    assert!(
+        apply(&l, &k, None).is_ok(),
+        "a dead owner's lock doesn't block"
+    );
+    // A lock held by a live process does.
+    let mut sleeper = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    std::fs::write(l.work.join("lock"), sleeper.id().to_string()).unwrap();
+    assert!(repair(&l, LINUX).unwrap_err().contains("in progress"));
+    sleeper.kill().unwrap();
+    sleeper.wait().unwrap();
+}
+
 #[test]
-fn only_a_self_managed_user_writable_bundle_updates_itself() {
+fn waiting_for_the_app_fails_closed_unless_it_has_really_exited() {
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    assert!(pid_alive(pid));
+    assert!(!wait_gone_ms(pid, 300), "still running: the wait says no");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(wait_gone_ms(pid, 2000), "gone: the wait says yes");
+    assert!(!pid_alive(pid));
+}
+
+// ---- where updating is on --------------------------------------------------------------------------------------------
+
+#[test]
+fn only_a_self_managed_user_owned_bundle_updates_itself() {
     assert!(is_system_path(Path::new("/usr/bin")));
     assert!(is_system_path(Path::new("/opt/ai-engineer")));
     assert!(is_system_path(Path::new("/nix/store/abc-ai-engineer/bin")));
@@ -459,7 +909,6 @@ fn only_a_self_managed_user_writable_bundle_updates_itself() {
     assert!(!is_system_path(Path::new(
         r"C:\Users\me\AppData\Local\AI Engineer"
     )));
-    // This test binary is no bundle (no marker next to it): updates are off, with the reason.
     let why = InstallLayout::detect(&ConfigOptions::default()).unwrap_err();
     assert!(
         why.contains("isn't an installed release bundle") || why.contains("package manager"),
