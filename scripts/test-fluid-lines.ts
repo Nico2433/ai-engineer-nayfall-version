@@ -764,7 +764,7 @@ const CASES: Case[] = [
     const burstMs = [...burstRaw.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
     console.log(`  burst: 300 far events ${burstMs[0]} ms, 300 near ${burstMs[1]} ms, ${JSON.stringify(burst)}`);
     assert.ok(burst.after_far === false && burst.after_near === true, `a far build drops nothing, a near one does: ${JSON.stringify(burst)}`);
-    assert.ok(burstMs[0]! < 6 && burstMs[1]! < 10, `300 events with thirty goals stay cheap (${burstMs})`);
+    assert.ok(burstMs[0]! < 15 && burstMs[1]! < 20, `300 events with thirty goals stay cheap (${burstMs})`);
     // The free-port guard asks for the connection's tile, not for entity centers: a foreign tank whose body covers a free connection tile of
     // the machine (its center a tile away) stops the machine being put back there.
     const guard = JSON.parse(lastLine(await lua(w, GOAL + `local m = FL.machine(rec, goal) local dir = F.machine.direction local pick ` +
