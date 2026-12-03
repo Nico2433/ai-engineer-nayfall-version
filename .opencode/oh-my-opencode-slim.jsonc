@@ -50,6 +50,12 @@
         "websocket-engineer",
         "factorio-modding"
       ]
+    },
+    "designer": {
+      "skills_add": [
+        "headless-web-qa",
+        "linux-native-qa"
+      ]
     }
   }
 }

@@ -13,13 +13,22 @@ Size: about 6,700 lines of TypeScript (agent 1,448; config + credentials 1,289; 
 - Updates: GitHub Releases of this fork; a minisign-signed manifest (embedded public key) + SHA-256 of the GUI+CLI bundle; staged, switched on exit, previous kept; downgrade/tamper rejected; disabled for package-managed installs.
 - Steam Flatpak: the helper runs on the host; config.ini discovery covers Flatpak Steam paths.
 
+## Console parity (owner, 2026-12-03)
+
+The console binary does everything the desktop UI does, for environments without a UI: start/stop/status, pairing code, provider and model listing and choice, keys set/replace/remove (never echoed), game connection and RCON check, behaviour settings (name, humor, cheats, effort/think), app settings (start with the OS, updates: check/apply/policy, version), logs (tail, path), recent activity. Both front ends call the same core commands; a UI feature isn't done until its console command exists and is tested. Interactive `--setup` stays; plus non-interactive subcommands (e.g. `ai-engineer model set <provider> [model]`, `ai-engineer key set <provider>` reading the key from stdin/tty, `ai-engineer status --json`).
+
+Provider SDKs (research 2026-12-03; Anthropic has no official Rust SDK, OpenAI lists async-openai as community):
+- Anthropic: `threatflux-anthropic-sdk` 0.6 (MIT; SSE, tools, signed and redacted thinking, 1h cache, betas, effort, context management, compaction, fallbacks; unknown blocks and fields kept; `checked_replay(ReplayUnknownPolicy::Preserve)`; raw `request_stream` for local servers with another dialect). The conversation keeps the provider-native content array as stored JSON (signatures appended without trimming, empty thinking with a signature kept); incomplete streams fail closed; betas, caching, compaction and effort gated per endpoint/model; usage kept raw (cumulative in streams, cache reads vs 5 min/1 h writes), cost from a versioned price table.
+- OpenAI-compatible: `async-openai` 0.43 (MIT; Chat Completions with tools, streaming, reasoning_effort, custom base URL and headers); BYOT with serde_json::Value on input and streamed output for provider extensions (OpenRouter, vLLM, llama.cpp, LM Studio).
+- Not chosen as the source of truth: rig-core (closest multi-provider crate; its raw document could back a fallback), genai, llm.
+
 ## Milestones (estimate: 14-23 person-weeks for one engineer; agent time differs)
 1. Freeze a Bun reference; map every TS test to a Rust test or shared fixture; spike tray, keyring interop and Windows Job Objects first.
 2. Settings, console setup, profiles, credentials, single instance, persistence, RCON. Bun → Rust → Bun on a disposable install keeps pairing, profile, keys, histories.
 3. Runner and agent, local model first: same game effects, provider input bytes and persisted state on scripted traces (UTF-16 length semantics, ordering); small-model smoke and planet evals against the Bun baseline.
 4. Claude and OpenAI adapters, pricing, effort, retries, cancellation; golden requests and fragmented SSE fixtures.
 5. CLI drivers and MCP with all lockdowns; Windows Job Object assigned before resume; Linux watchdog.
-6. Desktop UI with the same setup validation and write transactions as --setup; start/stop, profiles, credentials, RCON, pairing, login startup, updates; tested on Windows, KDE/GNOME Wayland, X11, Steam Flatpak.
+6. Desktop UI (design A + C's wizard and next-step lines + B's tray menu; collapsible recent activity; no theme selector in v1; mockups in docs/design/rust-app/; UI tested by @pilot (linux-native-qa: the real egui window on a private Xvfb display, works with the desktop locked) with @designer for design fixes) with the same setup validation and write transactions as --setup; start/stop, profiles, credentials, RCON, pairing, login startup, updates; tested on Windows, KDE/GNOME Wayland, X11, Steam Flatpak.
 7. Packaging, signing, update and rollback drills; smoke/eval/test-cli drive the Rust binary; opt-in beta before switching the default.
 
 Builds: pinned toolchain and Cargo.lock; local builds CPU-limited (`cargo build -j 4`, `CARGO_BUILD_JOBS`); Windows cross-built from Linux (x86_64-pc-windows-gnu, MinGW) and tested on native Windows; GUI deps out of core builds.

@@ -89,3 +89,11 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-12-02: Rust app with a native desktop UI
 
 **Decision (owner).** The helper app moves completely to Rust, with a small native desktop UI (no webview, nothing web): start/stop the app, every setting in one place (configuration from the console stays), minimize to the tray on close, optional start with the OS, auto-update, Windows and Linux. The migration must never leave the owner without a working app; local builds use limited CPU (cargo -j). Until the Rust app reaches parity the Bun app stays the shipped one. Provider/model selection: providers are detected (installed CLIs, keyed APIs incl. OpenAI-compatible, local servers) and chosen in two dropdowns, provider then model.
+
+## 2026-12-03: Rust app UI design
+
+**Decision (owner).** Design A (single window with a sidebar: Status, Model & keys, Settings, Logs) as the base, with C's 4-step wizard while no model is set up and C's "next step" sentences on the home screen, and B's tray menu (Show, Start/Stop, Quit). The home screen gets a collapsible "Recent activity" section with the last 5 actions, closed by default, with "See all" to Logs. No theme selector in the first version (dark theme). UI testing of the Rust app goes to @pilot (linux-native-qa, the real window on a private Xvfb display), design fixes to @designer. Mockups in docs/design/rust-app/.
+
+## 2026-12-03: Console parity and provider SDKs for the Rust app
+
+**Decision (owner).** The Rust app's console mode does everything the desktop UI does (for environments without a UI), through the same core commands; interactive `--setup` stays and non-interactive subcommands are added. For Claude and OpenAI use the most suitable recommended Rust SDKs (official if one exists), keeping Claude's thinking signatures and unknown fields lossless; OpenAI-compatible APIs stay supported.
