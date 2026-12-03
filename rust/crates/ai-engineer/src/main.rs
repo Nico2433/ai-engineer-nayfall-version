@@ -1,5 +1,6 @@
 //! Console front end (milestone 2): single instance, settings and credentials, `--setup`, `--check`.
 //! The runner, agent and providers arrive in later milestones.
+mod cmd;
 mod host;
 mod session;
 
@@ -35,6 +36,24 @@ fn options() -> ConfigOptions {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if cmd::is_command(&args) {
+        let mut secret = |prompt: &str| -> Option<String> {
+            if std::io::stdin().is_terminal() {
+                rpassword::prompt_password(prompt).ok()
+            } else {
+                let mut line = String::new();
+                std::io::stdin().read_line(&mut line).ok()?;
+                Some(line.trim_end_matches(['\r', '\n']).to_string())
+            }
+        };
+        let out = cmd::run(&args, &ConfigOptions::default(), &mut secret).await;
+        if out.code == 0 {
+            println!("{}", out.text);
+        } else {
+            eprintln!("{}", out.text);
+        }
+        std::process::exit(out.code);
+    }
     let setup = args.iter().any(|a| a == "--setup");
     let check_rcon = args.iter().any(|a| a == "--check-rcon");
     let mut host = ConsoleHost::new();
