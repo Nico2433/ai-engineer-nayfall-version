@@ -1817,3 +1817,95 @@ async fn a_run_refuses_to_start_under_project_configuration() {
     })
     .await;
 }
+
+// --- the MCP server's limits ---------------------------------------------------------------------------------------
+
+async fn raw(port: u16, text: &str) -> tokio::net::TcpStream {
+    use tokio::io::AsyncWriteExt;
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    s.write_all(text.as_bytes()).await.unwrap();
+    s
+}
+
+async fn status_of(stream: &mut tokio::net::TcpStream, within: Duration) -> Option<u16> {
+    use tokio::io::AsyncReadExt;
+    let mut buf = vec![0u8; 512];
+    let n = tokio::time::timeout(within, stream.read(&mut buf))
+        .await
+        .ok()?
+        .ok()?;
+    String::from_utf8_lossy(&buf[..n])
+        .split(' ')
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn mcp_host_origin_token_and_method_are_judged_before_the_body_is_read() {
+    local(async {
+        let game = Game::new();
+        let server = McpServer::bind().await.unwrap();
+        let (port, token) = (server.port, server.token.clone());
+        tokio::select! {
+            _ = server.serve(&game) => unreachable!(),
+            _ = async {
+                // A body that is declared and never sent: refused at once, not after the body (or a timeout).
+                let head = |extra: &str| format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\ncontent-length: 4000000\r\n{extra}\r\n");
+                let quick = Duration::from_millis(1500);
+                assert_eq!(status_of(&mut raw(port, &head("")).await, quick).await, Some(401));
+                assert_eq!(status_of(&mut raw(port, &head("authorization: Bearer wrong\r\n")).await, quick).await, Some(401));
+                assert_eq!(status_of(&mut raw(port, &head(&format!("authorization: Bearer {token}\r\norigin: http://evil\r\n"))).await, quick).await, Some(404));
+                let get = format!("GET /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nauthorization: Bearer {token}\r\n\r\n");
+                assert_eq!(status_of(&mut raw(port, &get).await, quick).await, Some(405));
+                // A body over the cap is refused before it is read, for the right token.
+                let big = head(&format!("authorization: Bearer {token}\r\n")).replace("4000000", "5000000");
+                assert_eq!(status_of(&mut raw(port, &big).await, quick).await, Some(413));
+            } => {}
+        }
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn mcp_serves_a_few_connections_at_once_and_a_request_has_one_whole_deadline() {
+    local(async {
+        let game = Game::new();
+        let mut server = McpServer::bind().await.unwrap();
+        server.max_connections = 2;
+        server.deadline = Duration::from_millis(600);
+        let (port, token) = (server.port, server.token.clone());
+        tokio::select! {
+            _ = server.serve(&game) => unreachable!(),
+            _ = async {
+                // Two connections that say nothing fill every slot...
+                let mut a = raw(port, "").await;
+                let mut b = raw(port, "").await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let body = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+                let ok = format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nauthorization: Bearer {token}\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+                let mut third = raw(port, &ok).await;
+                // ...so a third waits: no answer yet...
+                assert_eq!(status_of(&mut third, Duration::from_millis(250)).await, None);
+                // ...until the deadline frees a slot: the silent ones are ended (a timeout answer) and the third is served.
+                assert_eq!(status_of(&mut a, Duration::from_secs(3)).await, Some(400));
+                assert_eq!(status_of(&mut b, Duration::from_secs(3)).await, Some(400));
+                assert_eq!(status_of(&mut third, Duration::from_secs(3)).await, Some(200));
+                // A trickle can't hold a slot past the one deadline: a byte at a time still ends at the deadline.
+                use tokio::io::AsyncWriteExt;
+                let mut slow = raw(port, "POST /mcp HTTP/1.1\r\n").await;
+                let started = std::time::Instant::now();
+                for _ in 0..30 {
+                    if slow.write_all(b"x-a: b\r\n").await.is_err() || started.elapsed() > Duration::from_millis(900) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                assert_eq!(status_of(&mut slow, Duration::from_secs(2)).await, Some(400));
+            } => {}
+        }
+    })
+    .await;
+}

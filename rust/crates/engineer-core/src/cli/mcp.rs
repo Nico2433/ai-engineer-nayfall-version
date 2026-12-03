@@ -45,13 +45,18 @@ pub trait Tools {
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_HEAD: usize = 32 * 1024;
 const MAX_BODY: usize = 4 * 1024 * 1024;
-const READ_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
+const MAX_CONNECTIONS: usize = 4;
 
 pub struct McpServer {
     listener: TcpListener,
     pub port: u16,
     /// The bearer token of this run (64 hex characters).
     pub token: String,
+    /// The whole of one request (head and body) must arrive within this long.
+    pub deadline: Duration,
+    /// Connections served at once; more wait to be accepted.
+    pub max_connections: usize,
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -113,25 +118,31 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-async fn read_request(stream: &mut TcpStream) -> Result<Request, Reply> {
-    let bad = |s: u16, t: &str| Reply::plain(s, vec![], t);
+/// Reads more bytes into `buf` (the whole request is under one deadline, set by the caller).
+async fn more(stream: &mut TcpStream, buf: &mut Vec<u8>) -> Result<(), Reply> {
+    let mut chunk = [0u8; 4096];
+    let n = stream
+        .read(&mut chunk)
+        .await
+        .map_err(|_| Reply::plain(400, vec![], "Read error"))?;
+    if n == 0 {
+        return Err(Reply::plain(400, vec![], "Closed"));
+    }
+    buf.extend_from_slice(&chunk[..n]);
+    Ok(())
+}
+
+/// The request line and headers; whatever followed them in the last read is returned beside it.
+async fn read_head(stream: &mut TcpStream) -> Result<(Request, Vec<u8>), Reply> {
     let mut buf: Vec<u8> = vec![];
     let head_end = loop {
         if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             break i;
         }
         if buf.len() > MAX_HEAD {
-            return Err(bad(413, "Headers too large"));
+            return Err(Reply::plain(413, vec![], "Headers too large"));
         }
-        let mut chunk = [0u8; 4096];
-        let n = tokio::time::timeout(READ_TIMEOUT, stream.read(&mut chunk))
-            .await
-            .map_err(|_| bad(400, "Timeout"))?
-            .map_err(|_| bad(400, "Read error"))?;
-        if n == 0 {
-            return Err(bad(400, "Closed"));
-        }
-        buf.extend_from_slice(&chunk[..n]);
+        more(stream, &mut buf).await?;
     };
     let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
     let mut lines = head.split("\r\n");
@@ -145,37 +156,32 @@ async fn read_request(stream: &mut TcpStream) -> Result<Request, Reply> {
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
         .collect();
-    let mut request = Request {
-        method,
-        path,
-        headers,
-        body: vec![],
-    };
-    if request.header("transfer-encoding").is_some() {
-        return Err(bad(411, "Send a Content-Length"));
-    }
+    Ok((
+        Request {
+            method,
+            path,
+            headers,
+            body: vec![],
+        },
+        buf[head_end + 4..].to_vec(),
+    ))
+}
+
+/// The body, up to its declared length (which was capped before any byte of it was read).
+async fn read_body(
+    stream: &mut TcpStream,
+    request: &Request,
+    mut body: Vec<u8>,
+) -> Result<Vec<u8>, Reply> {
     let length: usize = request
         .header("content-length")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    if length > MAX_BODY {
-        return Err(bad(413, "Body too large"));
-    }
-    let mut body = buf[head_end + 4..].to_vec();
     while body.len() < length {
-        let mut chunk = vec![0u8; (length - body.len()).min(65536)];
-        let n = tokio::time::timeout(READ_TIMEOUT, stream.read(&mut chunk))
-            .await
-            .map_err(|_| bad(400, "Timeout"))?
-            .map_err(|_| bad(400, "Read error"))?;
-        if n == 0 {
-            return Err(bad(400, "Closed"));
-        }
-        body.extend_from_slice(&chunk[..n]);
+        more(stream, &mut body).await?;
     }
     body.truncate(length);
-    request.body = body;
-    Ok(request)
+    Ok(body)
 }
 
 async fn write_reply(stream: &mut TcpStream, reply: Reply) {
@@ -209,6 +215,8 @@ impl McpServer {
             listener,
             port,
             token,
+            deadline: REQUEST_DEADLINE,
+            max_connections: MAX_CONNECTIONS,
         })
     }
 
@@ -222,7 +230,7 @@ impl McpServer {
         let mut connections = FuturesUnordered::new();
         loop {
             tokio::select! {
-                accepted = self.listener.accept() => {
+                accepted = self.listener.accept(), if connections.len() < self.max_connections => {
                     if let Ok((stream, _)) = accepted {
                         connections.push(self.connection(stream, tools));
                     }
@@ -233,32 +241,65 @@ impl McpServer {
     }
 
     async fn connection(&self, mut stream: TcpStream, tools: &dyn Tools) {
-        let reply = match read_request(&mut stream).await {
-            Ok(request) => self.handle(request, tools).await,
-            Err(reply) => reply,
+        // Host, Origin, path, token and method are judged from the headers alone, before a byte of the body is read; and
+        // the whole request has one deadline (a slow trickle can't hold a slot).
+        let received = tokio::time::timeout(self.deadline, async {
+            let (mut request, rest) = read_head(&mut stream).await?;
+            self.check(&request)?;
+            if request.header("transfer-encoding").is_some() {
+                return Err(Reply::plain(411, vec![], "Send a Content-Length"));
+            }
+            let length: usize = request
+                .header("content-length")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            if length > MAX_BODY {
+                return Err(Reply::plain(413, vec![], "Body too large"));
+            }
+            request.body = read_body(&mut stream, &request, rest).await?;
+            Ok::<Request, Reply>(request)
+        })
+        .await;
+        let reply = match received {
+            Ok(Ok(request)) => self.handle(request, tools).await,
+            Ok(Err(reply)) => reply,
+            Err(_) => Reply::plain(400, vec![], "Timeout"),
         };
         write_reply(&mut stream, reply).await;
     }
 
-    async fn handle(&self, request: Request, tools: &dyn Tools) -> Reply {
-        // A browser page can't reach this: only the exact local address is accepted, and nothing with an Origin.
+    /// What the headers alone say about a request: a browser page can't reach this (only the exact local address is
+    /// accepted, and nothing with an Origin), and only the run's token on a POST is served.
+    fn check(&self, request: &Request) -> Result<(), Reply> {
         let host = request.header("host").unwrap_or("");
         if request.path != "/mcp"
             || (host != format!("127.0.0.1:{}", self.port)
                 && host != format!("localhost:{}", self.port))
             || request.header("origin").is_some()
         {
-            return Reply::plain(404, vec![], "Not found");
+            return Err(Reply::plain(404, vec![], "Not found"));
         }
         let token = request
             .header("authorization")
             .and_then(|v| v.strip_prefix("Bearer "));
         if !token.is_some_and(|t| same(t, &self.token)) {
-            return Reply::plain(401, vec![("www-authenticate", "Bearer")], "Unauthorized");
+            return Err(Reply::plain(
+                401,
+                vec![("www-authenticate", "Bearer")],
+                "Unauthorized",
+            ));
         }
         if request.method != "POST" {
-            return Reply::plain(405, vec![("allow", "POST")], "Method not allowed");
+            return Err(Reply::plain(
+                405,
+                vec![("allow", "POST")],
+                "Method not allowed",
+            ));
         }
+        Ok(())
+    }
+
+    async fn handle(&self, request: Request, tools: &dyn Tools) -> Reply {
         let Ok(body) = js::parse(&String::from_utf8_lossy(&request.body)) else {
             return Reply::json(
                 400,
