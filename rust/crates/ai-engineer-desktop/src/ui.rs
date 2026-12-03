@@ -46,6 +46,7 @@ pub struct UiState {
     pub copied: bool,
     /// How far the page's content ran past the window's width last frame (tests: it never should).
     pub overflow_x: f32,
+    pub overflow_y: f32,
 }
 
 impl UiState {
@@ -63,6 +64,7 @@ impl UiState {
             synced_for: String::new(),
             copied: false,
             overflow_x: 0.0,
+            overflow_y: 0.0,
         }
     }
 
@@ -141,6 +143,7 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState) -> Vec<Acti
                     Page::Logs => logs_page(ui, view, &mut actions),
                 });
             st.overflow_x = out.content_size.x - out.inner_rect.width();
+            st.overflow_y = out.content_size.y - out.inner_rect.height();
         });
     actions
 }
@@ -191,6 +194,9 @@ fn sidebar(ui: &mut Ui, st: &mut UiState, view: &ViewState) {
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
         label_small(ui, &format!("v{}", view.version));
         ui.label(muted(view.model_line()).small());
+        if let Some(p) = view.pending_choice(&st.provider) {
+            ui.label(RichText::new(format!("Pending: {p}")).small().color(WARN));
+        }
         ui.horizontal(|ui| {
             dot(ui, state_color(view));
             ui.label(RichText::new(view.state_word()).strong());
@@ -280,23 +286,20 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
     if let Some(b) = &view.error {
         ui.add_space(8.0);
         banner(ui, ERROR, |ui| {
+            // The text takes the full width; the buttons have a row of their own (no collision at any width).
+            ui.label(
+                RichText::new(format!("Last error · {}", b.time))
+                    .color(ERROR)
+                    .strong(),
+            );
+            ui.label(&b.text);
             ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(format!("Last error · {}", b.time))
-                            .color(ERROR)
-                            .strong(),
-                    );
-                    ui.label(&b.text);
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                    if button(ui, "Dismiss").clicked() {
-                        actions.push(Action::DismissError);
-                    }
-                    if button(ui, "Open log").clicked() {
-                        st.page = Page::Logs;
-                    }
-                });
+                if button(ui, "Open log").clicked() {
+                    st.page = Page::Logs;
+                }
+                if button(ui, "Dismiss").clicked() {
+                    actions.push(Action::DismissError);
+                }
             });
         });
     }
@@ -536,18 +539,47 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             actions.push(Action::RefreshModels);
         }
     });
-    // (Rows of two: a pill is a layout of its own and doesn't wrap by itself.)
-    for row in view.found.chunks(2) {
+    // One row while the pills fit, then the next (a pill is a layout of its own and doesn't wrap by itself, so the
+    // rows are cut here by measuring each).
+    let texts: Vec<(String, bool)> = view
+        .found
+        .iter()
+        .map(|f| {
+            (
+                format!(
+                    "{} {}",
+                    f.label,
+                    if f.present { "found" } else { "not found" }
+                ),
+                f.present,
+            )
+        })
+        .collect();
+    let room = ui.available_width();
+    let widths: Vec<f32> = texts
+        .iter()
+        .map(|(t, _)| {
+            let galley = ui.ctx().fonts_mut(|f| {
+                f.layout_no_wrap(t.clone(), egui::TextStyle::Small.resolve(ui.style()), TEXT)
+            });
+            // text + dot + inner margins + borders + the gap between pills
+            galley.size().x + 10.0 + 5.0 + 16.0 + 2.0 + 8.0
+        })
+        .collect();
+    let mut i = 0;
+    while i < texts.len() {
+        let mut j = i;
+        let mut used = 0.0;
+        while j < texts.len() && (j == i || used + widths[j] <= room) {
+            used += widths[j];
+            j += 1;
+        }
         ui.horizontal(|ui| {
-            for f in row {
-                let word = if f.present { "found" } else { "not found" };
-                chip(
-                    ui,
-                    if f.present { OK } else { MUTED },
-                    &format!("{} {word}", f.label),
-                );
+            for (t, present) in &texts[i..j] {
+                chip(ui, if *present { OK } else { MUTED }, t);
             }
         });
+        i = j;
     }
     if let Some(p) = o
         .providers

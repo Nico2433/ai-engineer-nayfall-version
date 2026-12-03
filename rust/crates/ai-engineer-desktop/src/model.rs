@@ -225,6 +225,19 @@ impl ViewState {
         })
     }
 
+    /// The provider picked in the dropdowns when it isn't the one in use (and why it can't be used yet).
+    pub fn pending_choice(&self, picked: &str) -> Option<String> {
+        let o = &self.overview;
+        if picked.is_empty() || picked == o.active_provider_id {
+            return None;
+        }
+        let p = o.providers.iter().find(|p| p.id == picked)?;
+        Some(match &p.unavailable {
+            Some(_) => format!("{} (needs a key)", p.label),
+            None => format!("{} (choose a model)", p.label),
+        })
+    }
+
     /// "checked N min ago" for the Settings version line.
     pub fn checked_text(&self) -> String {
         match self.update_checked {

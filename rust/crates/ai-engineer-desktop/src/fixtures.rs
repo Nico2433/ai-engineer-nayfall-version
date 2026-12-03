@@ -268,5 +268,32 @@ pub fn from_env() -> Option<(String, ViewState, UiState)> {
         );
         std::process::exit(2)
     });
+    let mut ui = ui;
+    if let Some(page) = arg_value("--page", "AIE_UI_PAGE") {
+        ui.page = match page.as_str() {
+            "status" => Page::Status,
+            "model" => Page::Model,
+            "settings" => Page::Settings,
+            "logs" => Page::Logs,
+            other => {
+                eprintln!("--page {other}: one of status, model, settings, logs");
+                std::process::exit(2)
+            }
+        };
+    }
     Some((name, v, ui))
+}
+
+/// `--name value`, `--name=value`, or the environment variable.
+fn arg_value(arg: &str, var: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    args.iter()
+        .position(|a| a == arg)
+        .and_then(|i| args.get(i + 1).cloned())
+        .or_else(|| {
+            args.iter()
+                .find_map(|a| a.strip_prefix(&format!("{arg}=")).map(String::from))
+        })
+        .or_else(|| std::env::var(var).ok())
+        .filter(|v| !v.is_empty())
 }

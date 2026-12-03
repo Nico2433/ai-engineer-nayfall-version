@@ -190,7 +190,7 @@ pub fn choice(ui: &mut Ui, selected: bool, title: &str, detail: &str) -> Respons
         .fill(fill)
         .stroke(stroke)
         .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::same(10))
+        .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {

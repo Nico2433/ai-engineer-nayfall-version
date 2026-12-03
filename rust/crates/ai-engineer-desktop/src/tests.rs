@@ -58,6 +58,13 @@ fn every_fixture_draws_at_the_minimum_and_the_default_size() {
             // Two frames: the second lays out what the first measured.
             frame(&ctx, &mut st, &view, size, vec![]);
             frame(&ctx, &mut st, &view, size, vec![]);
+            if name.starts_with("wizard") && size.y > 500.0 {
+                assert!(
+                    st.overflow_y <= 0.5,
+                    "{name}: the wizard scrolls by {} px at {size:?}",
+                    st.overflow_y
+                );
+            }
             assert!(
                 st.overflow_x <= 1.0,
                 "{name} at {size:?}: content runs {} px past the window's width",

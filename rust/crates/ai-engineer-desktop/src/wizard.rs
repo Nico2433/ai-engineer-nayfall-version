@@ -299,6 +299,7 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState, actions: &m
                     });
                 });
             st.overflow_x = out.content_size.x - out.inner_rect.width();
+            st.overflow_y = out.content_size.y - out.inner_rect.height();
         });
     let (enter, esc) = ctx.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
     if enter && w.problem(w.step).is_none() {
