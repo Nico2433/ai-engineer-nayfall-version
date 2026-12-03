@@ -909,14 +909,35 @@ try {
   assert.match(list<any>(brew.refused)[0]?.text ?? "", /no proven supply of ore/, `an item with no proven supply is named (${JSON.stringify(brew.refused)})`);
   const brewFed = (await game.testPlan({ fixture: wet(), item: "brew", supplied: ["ore"] })).plan;
   assert.deepEqual([codes(brewFed), list(brewFed.refused)], [[], []], `water and a supplied item are built (${JSON.stringify(brewFed.refused)})`);
-  // Lava and calcite make molten metal, a fluid: nothing builds fluid outputs yet (a negative fixture until outputs land).
+  // Lava and calcite make molten metal, a fluid: one stage with a fluid output is built (a tank at the machine's port); a second stage
+  // taking the molten metal (casting plates) is a link between machines, refused with the typed graph in the message.
   const forge = await game.testPlan({
     fixture: wet({ recipes: [
       { name: "forge", ingredients: [["lava", 10, "fluid"], ["calcite", 1]], products: [["molten", 10, "fluid"]], category: "mixing", enabled: true },
     ], tiles: ["lava"], pumps: [{ name: "pump" }], fluids: ["lava", "molten"], sources: ["calcite"], imports: {}, machines: { mixing: { name: "wet-mixer", inputs: ["lava", "molten"], outputs: ["molten"] } } }),
     item: "molten", supplied: ["calcite"],
   });
-  assert.ok(list<any>(forge.plan.refused).some((r) => r.recipe === "forge" && /fluids coming out/.test(r.text)), `fluid outputs are refused (${JSON.stringify(forge.plan.refused)})`);
+  assert.deepEqual(list(forge.plan.refused), [], `one stage with a fluid output is built, into a tank (${JSON.stringify(forge.plan.refused)})`);
+  const forgeGraph = (forge.plan as any).graph;
+  assert.ok(forgeGraph && list(forgeGraph.stages).length === 1 && list(forgeGraph.edges).length === 0 && list(forgeGraph.terminals).length === 1 &&
+    forgeGraph.terminals[0].kind === "fluid" && forgeGraph.terminals[0].name === "molten", `the one stage ends in a fluid terminal (${JSON.stringify(forgeGraph)})`);
+  const cast = await game.testPlan({
+    fixture: wet({ recipes: [
+      { name: "forge", ingredients: [["lava", 10, "fluid"], ["calcite", 1]], products: [["molten", 10, "fluid"]], category: "mixing", enabled: true },
+      { name: "cast", ingredients: [["molten", 20, "fluid"]], products: [["plate", 2]], category: "mixing", enabled: true },
+    ], tiles: ["lava"], pumps: [{ name: "pump" }], fluids: ["lava", "molten"], sources: ["calcite"], imports: {}, machines: { mixing: { name: "wet-mixer", inputs: ["lava", "molten"], outputs: ["molten"] } } }),
+    item: "plate", supplied: ["calcite"],
+  });
+  const castGraph = (cast.plan as any).graph;
+  assert.ok(castGraph && list(castGraph.stages).length === 2 && list(castGraph.edges).length === 1 && castGraph.edges[0].kind === "fluid" && castGraph.edges[0].name === "molten" &&
+    list(castGraph.terminals).length === 1 && castGraph.terminals[0].name === "plate" && castGraph.terminals[0].kind === "item",
+    `the graph has a typed fluid link and an item terminal (${JSON.stringify(castGraph)})`);
+  assert.ok(list<any>(cast.plan.refused).some((r) => /stage \d (forge|cast), stage \d (forge|cast).*links: stage \d -fluid molten-> stage \d.*ends in plate \(item, a chest\)/.test(r.text)),
+    `the chain is refused with its typed graph (${JSON.stringify(cast.plan.refused)})`);
+  // More stages than the bound are not linked.
+  const tooDeep = JSON.parse((await lua(`__ai-engineer__ local G for k, v in pairs(package.loaded) do if k:find("scripts.goals") then G = v end end local p = {recipes = {}} ` +
+    `for i = 1, 5 do p.recipes[i] = {recipe = "r" .. i, ins = {}, outs = {}} end local g, why = G.fluid_graph(p) rcon.print(helpers.table_to_json({g = g ~= nil, why = why}))`)).trim().split("\n").pop()!);
+  assert.ok(tooDeep.g === false && /at most 4/.test(tooDeep.why), `five stages are too many (${JSON.stringify(tooDeep)})`);
   // The pump is asked of every line, one machine too: a real offshore pump moves 1200 units a second, a recipe taking 2000 a craft
   // at a craft a second is over it (RATE_LIMIT with the most that can be asked: 1200/2000 of a craft a second, 36/min), half of that is not.
   const gulp = (rate: number) => game.testPlan({ fixture: wet({ recipes: [{ name: "gulp", ingredients: [["water", 2000, "fluid"]], products: [["gulp", 1]], category: "mixing", enabled: true }], pumps: [{ name: "offshore-pump" }] }), item: "gulp", rate });

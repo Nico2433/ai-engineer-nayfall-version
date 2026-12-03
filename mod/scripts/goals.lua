@@ -312,18 +312,23 @@ local function expand(ctx, item, rate, stack, kind)
     -- (The recipe as the graph has it, real or a test's: what each fluid takes a craft and what a craft yields in items, byproducts
     -- too, for sizing a row against the pump and one inserter.)
     local fluid_amount, out_items = {}, 0
+    -- (Typed: every ingredient and product as {name, kind, amount}, for the stage graph.)
+    local ins, outs = {}, {}
     for _, i in ipairs(r.ingredients) do
+      ins[#ins + 1] = {name = i.name, kind = i.type == "fluid" and "fluid" or "item", amount = i.amount}
       if i.type == "fluid" then fluid_in[#fluid_in + 1] = i.name; fluid_amount[i.name] = i.amount
       else items_in = items_in + 1; items_list[#items_list + 1] = {name = i.name, amount = i.amount} end
     end
     for _, p in ipairs(r.products) do
+      outs[#outs + 1] = {name = p.name, kind = p.type == "fluid" and "fluid" or "item",
+        amount = (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1)}
       if p.type == "fluid" then fluid_out = true
       else out_items = out_items + (p.amount or (((p.amount_min or 1) + (p.amount_max or 1)) / 2)) * (p.probability or 1) end
     end
     entry = {recipe = o.recipe, item = item, kind = kind == "fluid" and "fluid" or nil, rate = 0, crafts = 0, category = r.category,
       energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients, alternatives = o.alternatives,
       fluid_in = #fluid_in > 0 and fluid_in or nil, items_in = items_in, items_list = items_list, fluid_out = fluid_out or nil,
-      fluid_amount = fluid_amount, out_items = out_items}
+      fluid_amount = fluid_amount, out_items = out_items, ins = ins, outs = outs}
     ctx.made[o.recipe] = entry
     ctx.made_order[#ctx.made_order + 1] = o.recipe
   end
@@ -969,7 +974,7 @@ end
 
 -- What a goal reserves, the way add_areas, fluid_claims and lanes_on read it: its boxes, its fluid line's claimed tiles, its pairs' lanes.
 local function goal_parts(goal)
-  local boxes, claims, lanes = {}, {}, {}
+  local boxes, claims, lanes, outlets = {}, {}, {}, {}
   local b = goal.block
   if b and b.boxes then
     for _, box in ipairs(b.boxes) do boxes[#boxes + 1] = box end
@@ -977,7 +982,9 @@ local function goal_parts(goal)
   if goal.farm and goal.farm.area then boxes[#boxes + 1] = goal.farm.area end
   for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do boxes[#boxes + 1] = box end
   if b and b.fluid then
-    for _, F in ipairs(fluid_line.fluids(b)) do
+    for slot, F in ipairs(fluid_line.fluids(b)) do
+      -- (A tank's body and the tiles its connections open onto: what an entity built, turned or removed there changes.)
+      if F.outlet then outlets[#outlets + 1] = {slot = slot, boxes = fluid_line.outlet_boxes(F)} end
       for _, k in ipairs(fluid_line.claims(F)) do
         local x, y = k:match("^(-?%d+),(-?%d+)$")
         claims[#claims + 1] = {x = tonumber(x), y = tonumber(y)}
@@ -987,7 +994,7 @@ local function goal_parts(goal)
       end
     end
   end
-  return boxes, claims, lanes
+  return boxes, claims, lanes, outlets
 end
 
 local function add_entry(index, chunks, c, entry)
@@ -998,8 +1005,19 @@ local function add_entry(index, chunks, c, entry)
 end
 
 local function index_goal(idx, key, goal)
-  local boxes, claims, lanes = goal_parts(goal)
-  local held = {b = {}, c = {}, l = {}}
+  local boxes, claims, lanes, outlets = goal_parts(goal)
+  local held = {b = {}, c = {}, l = {}, o = {}}
+  for _, out in ipairs(outlets) do
+    local x0, y0, x1, y1 = 1e9, 1e9, -1e9, -1e9
+    for _, bx in ipairs(out.boxes) do
+      x0, y0 = math.min(x0, bx.left_top.x), math.min(y0, bx.left_top.y)
+      x1, y1 = math.max(x1, bx.right_bottom.x), math.max(y1, bx.right_bottom.y)
+    end
+    local cx0, cy0, cx1, cy1 = chunk_range(x0, y0, x1, y1)
+    for cx = cx0, cx1 do
+      for cy = cy0, cy1 do add_entry(idx.outlets, held.o, cx .. "," .. cy, {g = key, slot = out.slot, boxes = out.boxes}) end
+    end
+  end
   for _, box in ipairs(boxes) do
     local cx0, cy0, cx1, cy1 = chunk_range(box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y)
     for cx = cx0, cx1 do
@@ -1024,7 +1042,7 @@ end
 local function unindex_goal(idx, key)
   local held = idx.by_goal[key]
   if not held then return end
-  for kind, index in pairs({b = idx.boxes, c = idx.claims, l = idx.lanes}) do
+  for kind, index in pairs({b = idx.boxes, c = idx.claims, l = idx.lanes, o = idx.outlets}) do
     local done = {}
     for _, c in ipairs(held[kind]) do
       if not done[c] then
@@ -1051,9 +1069,9 @@ local function owner_of(goal)
 end
 
 -- The index is versioned: a save from before it, or one with another shape (0.2.24's), is dropped and made again.
-local INDEX_VERSION = 2
+local INDEX_VERSION = 3
 local function current(idx)
-  return idx and idx.version == INDEX_VERSION and idx.by_goal and idx.boxes and idx.claims and idx.lanes and idx or nil
+  return idx and idx.version == INDEX_VERSION and idx.by_goal and idx.boxes and idx.claims and idx.lanes and idx.outlets and idx or nil
 end
 
 -- `owner`: the ledger's owner when the caller knows it (else looked up).
@@ -1088,19 +1106,26 @@ end
 -- touched meanwhile is indexed by the touch and indexed again, replacing its entries, if the cursor reaches it later; one added
 -- meanwhile is reached by the cursor (the ledger is read live). True when the index is whole.
 local BUILD_PER_CALL = 6
-function M.layout_ready(surface)
+-- Goals read per game tick by every caller together (the planners, each build event): past it a call reads none and says not ready, so a
+-- burst of events can't make the whole ledger in one tick. `clock` stands in for game.tick (tests); `force` (layout_index: a caller that
+-- needs it whole now) isn't held to it or counted.
+local BUILD_PER_TICK = 6
+function M.layout_ready(surface, force, clock)
   storage.layout_index = storage.layout_index or {}
   local idx = storage.layout_index[surface]
   if idx and not current(idx) then idx = nil end
   if not idx then
-    idx = {version = INDEX_VERSION, boxes = {}, claims = {}, lanes = {}, by_goal = {}, owners = {}, oi = 1, gi = 1}
+    idx = {version = INDEX_VERSION, boxes = {}, claims = {}, lanes = {}, outlets = {}, by_goal = {}, owners = {}, oi = 1, gi = 1}
     for o in pairs(storage.goals or {}) do idx.owners[#idx.owners + 1] = o end
     table.sort(idx.owners)
     storage.layout_index[surface] = idx
   end
   if not idx.owners then return true end
+  local now = clock or game.tick
+  local work = storage.layout_work
+  if not work or work.tick ~= now then work = {tick = now, n = 0}; storage.layout_work = work end
   local n = 0
-  while n < BUILD_PER_CALL do
+  while n < BUILD_PER_CALL and (force or work.n < BUILD_PER_TICK) do
     local o = idx.owners[idx.oi]
     if o == nil then idx.owners, idx.oi, idx.gi = nil, nil, nil return true end
     local list = (storage.goals[o] or {list = {}}).list
@@ -1109,6 +1134,7 @@ function M.layout_ready(surface)
       idx.oi, idx.gi = idx.oi + 1, 1
     else
       idx.gi, n = idx.gi + 1, n + 1
+      if not force then work.n = work.n + 1 end
       OWNERS[goal] = o
       if goal.surface == surface then
         local key = o .. ":" .. goal.id
@@ -1123,7 +1149,7 @@ end
 -- The index, whole: one built in steps (layout_ready) by the planner before it asks; any other caller that finds it unfinished
 -- finishes it at once.
 function M.layout_index(surface)
-  while not M.layout_ready(surface) do end
+  while not M.layout_ready(surface, true) do end
   return storage.layout_index[surface]
 end
 
@@ -1224,6 +1250,59 @@ function M.part_rebuilt(entity, player_index)
   end
 end
 
+-- Something was built, removed or turned (control.lua's events): the baselines of the tanks whose body or connection tiles it covers are dropped
+-- (fluid_line.outlet_boxes; the entity's own bounding box against those boxes, not a distance between centers). Only the outlets in the
+-- chunks it covers are looked at, from the layout index (`idx.outlets`). While the index is being made (a save from before it, or one with
+-- another version) each event moves it on a few goals and drops every baseline on the surface instead (the epoch), so nothing counts
+-- on a stale one.
+function M.outlet_event(entity)
+  if not (entity and entity.valid) then return end
+  local surface = entity.surface.name
+  local idx = storage.layout_index and storage.layout_index[surface]
+  if not (current(idx) and not idx.owners) then
+    storage.outlet_epoch = storage.outlet_epoch or {}
+    storage.outlet_epoch[surface] = (storage.outlet_epoch[surface] or 0) + 1
+    M.layout_ready(surface)
+    return
+  end
+  local bb = entity.bounding_box
+  local cx0, cy0, cx1, cy1 = chunk_range(bb.left_top.x - 0.5, bb.left_top.y - 0.5, bb.right_bottom.x + 0.5, bb.right_bottom.y + 0.5)
+  local seen = {}
+  for cx = cx0, cx1 do
+    for cy = cy0, cy1 do
+      for _, e in ipairs(idx.outlets[cx .. "," .. cy] or {}) do
+        if not seen[e] then
+          seen[e] = true
+          for _, box in ipairs(e.boxes) do
+            if bb.left_top.x < box.right_bottom.x - 0.05 and box.left_top.x < bb.right_bottom.x - 0.05
+                and bb.left_top.y < box.right_bottom.y - 0.05 and box.left_top.y < bb.right_bottom.y - 0.05 then
+              local owner, id = e.g:match("^(%-?%d+):(.+)$")
+              local goal = owner and M.get(tonumber(owner), id)
+              local F = goal and goal.block and goal.block.fluid and fluid_line.fluids(goal.block)[e.slot]
+              if F and F.outlet then F.outlet.last, F.outlet.dirty = nil, true end
+              break
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+-- A save from before this version: the index is dropped (made again, stepped), and a baseline of the old shape (a number) is dropped
+-- with the tanks marked as needing a new one.
+function M.migrate()
+  storage.layout_index = nil
+  for _, book in pairs(storage.goals or {}) do
+    for _, goal in ipairs(book.list) do
+      local b = goal.block
+      for _, F in ipairs(b and b.fluid and fluid_line.fluids(b) or {}) do
+        if F.outlet and type(F.outlet.last) ~= "table" then F.outlet.last, F.outlet.dirty = nil, true end
+      end
+    end
+  end
+end
+
 function M.part_removed(entity)
   if not (entity and entity.valid) then return end
   for _, book in pairs(storage.goals or {}) do
@@ -1285,7 +1364,7 @@ M.inserter_rate = inserter_rate
 -- unload a machine's output) and, when the rate can't be met, {pump = crafts the pump feeds (if it limits), row = true (a row of
 -- max_row can't), inserter = crafts one inserter unloads, most = the crafts a second that can be asked: the smaller of the two}.
 function M.size_row(n)
-  local by_inserter = n.ins_rate and n.ins_rate / n.out_items or nil
+  local by_inserter = n.ins_rate and n.out_items and n.ins_rate / n.out_items or nil
   local cap = n.full and by_inserter and math.min(n.full, by_inserter) or n.full or by_inserter
   local slots = n.count
   if cap and cap > 0 then slots = math.max(slots, math.ceil(n.crafts_s / cap - 0.001)) end
@@ -1302,13 +1381,73 @@ function M.size_row(n)
   return slots, limit
 end
 
+-- The recipe stages of a plan as a bounded graph with typed edges (docs/plans/fluids-complex.md commit 5): `stages` (the plan's recipes in
+-- order, at most MAX_STAGES), `edges` ({from, to (stage indexes), kind ("item" or "fluid"), name, amount}: what one stage makes
+-- and another takes), `inputs` ({stage, kind, name, amount}: what a stage takes that no stage makes: a pump's fluid, a supplied or
+-- mined item) and `terminals` ({stage, kind, name, amount}: what a stage makes that no stage takes: items go to a chest, a fluid to
+-- a tank). Nil and why when the plan has more stages than that, or a stage whose lists the plan doesn't carry.
+M.MAX_STAGES = 4
+function M.fluid_graph(p)
+  if #p.recipes > M.MAX_STAGES then return nil, #p.recipes .. " recipe stages (at most " .. M.MAX_STAGES .. " are linked)" end
+  local g = {stages = {}, edges = {}, inputs = {}, terminals = {}}
+  local makers = {}
+  for i, e in ipairs(p.recipes) do
+    if not (e.ins and e.outs) then return nil, "the plan has no typed lists for " .. e.recipe end
+    g.stages[i] = {index = i, recipe = e.recipe, machine = e.machine, item = e.item}
+    for _, o in ipairs(e.outs) do makers[o.kind .. ":" .. o.name] = makers[o.kind .. ":" .. o.name] or i end
+  end
+  local taken = {}
+  for i, e in ipairs(p.recipes) do
+    for _, x in ipairs(e.ins) do
+      local from = makers[x.kind .. ":" .. x.name]
+      if from and from ~= i then
+        g.edges[#g.edges + 1] = {from = from, to = i, kind = x.kind, name = x.name, amount = x.amount}
+        taken[x.kind .. ":" .. x.name] = true
+      else
+        g.inputs[#g.inputs + 1] = {stage = i, kind = x.kind, name = x.name, amount = x.amount}
+      end
+    end
+  end
+  for i, e in ipairs(p.recipes) do
+    for _, o in ipairs(e.outs) do
+      if not taken[o.kind .. ":" .. o.name] then g.terminals[#g.terminals + 1] = {stage = i, kind = o.kind, name = o.name, amount = o.amount} end
+    end
+  end
+  return g
+end
+
+-- The graph in words: "stage 1 forge (lava, calcite) -fluid molten-> stage 2 casting -> iron-plate (item)".
+function M.graph_text(g)
+  local parts = {}
+  for _, s in ipairs(g.stages) do parts[#parts + 1] = "stage " .. s.index .. " " .. s.recipe end
+  local links = {}
+  for _, e in ipairs(g.edges) do links[#links + 1] = "stage " .. e.from .. " -" .. e.kind .. " " .. e.name .. "-> stage " .. e.to end
+  local ends = {}
+  for _, t in ipairs(g.terminals) do ends[#ends + 1] = t.name .. " (" .. t.kind .. ", " .. (t.kind == "fluid" and "a tank" or "a chest") .. ")" end
+  return table.concat(parts, ", ") .. (#links > 0 and ("; links: " .. table.concat(links, ", ")) or "") ..
+    (#ends > 0 and ("; ends in " .. table.concat(ends, ", ")) or "")
+end
+
+-- The tank item an outlet is made of: the vanilla one, else the first by name that places a storage tank.
+local function tank_item()
+  local names = {}
+  for name in pairs(prototypes.get_item_filtered{{filter = "place-result", elem_filters = {{filter = "type", type = "storage-tank"}}}}) do names[#names + 1] = name end
+  table.sort(names)
+  for _, n in ipairs(names) do if n == "storage-tank" then return n end end
+  return names[1]
+end
+
 local function fluid_shape(entry, p, goal)
   local function no(why)
     return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
   end
-  if #p.recipes ~= 1 then return no("its fluids come from other recipes or it's one of several (" .. #p.recipes .. " recipes)") end
+  if #p.recipes ~= 1 then
+    local g, why = M.fluid_graph(p)
+    return no("its fluids come from other recipes or it's one of several (" .. #p.recipes .. " recipes: " .. (g and M.graph_text(g) or why) ..
+      "; a machine's fluid output piped into the next machine's input isn't built yet)")
+  end
   local fin = entry.fluid_in or {}
-  if #fin ~= 1 then return no("only one fluid going in is") end
+  if #fin ~= 1 then return no("only one fluid going in is (a second fluid needs a net of its own to its port)") end
   -- Items going in, with the fluid (concrete: water, iron ore, stone bricks): each only with a proven supply, a raw the plan
   -- has as supplied (the base's, or another goal's output chest: M.suppliers, found before the plan is made). What the
   -- engineer happens to hold proves a craft, not a supply, and an item another recipe would make is not a supply either.
@@ -1321,7 +1460,18 @@ local function fluid_shape(entry, p, goal)
     if not proven then return no("no proven supply of " .. it.name .. " (an output chest of another goal, or what the base supplies) to feed it") end
     items[#items + 1] = {item = it.name, amount = it.amount}
   end
-  if entry.fluid_out then return no("fluids coming out aren't") end
+  -- A fluid coming out: one, kept in a tank of its own at the machine's port (a fluid product has no chest); items it also makes
+  -- (byproducts) go through the inserter into the chest as before.
+  local out_fluids = {}
+  for _, o in ipairs(entry.outs or {}) do
+    if o.kind == "fluid" then out_fluids[#out_fluids + 1] = o end
+  end
+  if #out_fluids > 1 then return no("more than one fluid coming out is (each needs a tank of its own at its port)") end
+  local tank
+  if #out_fluids == 1 then
+    tank = tank_item()
+    if not tank then return no("there is no storage tank to keep the " .. out_fluids[1].name .. " in") end
+  end
   if entry.machine_type ~= "assembling-machine" then return no("only an assembling machine is") end
   local src
   for _, r in ipairs(p.raw) do
@@ -1334,7 +1484,7 @@ local function fluid_shape(entry, p, goal)
   -- (From the plan's own entry: the recipe's numbers as the graph has them. The item a craft yields of the goal's item: the rate over
   -- the crafts.)
   local per_craft = entry.crafts and entry.crafts > 0 and entry.rate / entry.crafts or 1
-  local out_items = entry.out_items and entry.out_items > 0 and entry.out_items or per_craft
+  local out_items = entry.out_items and entry.out_items > 0 and entry.out_items or (not tank and per_craft or nil)
   local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
   local crafts_s = entry.rate / 60 / per_craft -- crafts a second the rate takes
   -- The pump: the most fluid a second it moves (every line is asked, one machine or many) against what the crafts take.
@@ -1363,7 +1513,7 @@ local function fluid_shape(entry, p, goal)
   local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
   return "fluid_line", {fluid = fin[1], pump_item = src.pump_item, pump_entity = src.pump_entity, recipe = entry.recipe,
     machine = entry.machine, machine_item = item and item.name or entry.machine, items = #items > 0 and items or nil,
-    count = slots > 1 and slots or nil}
+    count = slots > 1 and slots or nil, tank_item = tank, out_fluid = tank and out_fluids[1].name or nil}
 end
 
 local function executor(entry, p, goal)
@@ -1922,6 +2072,13 @@ function M.add(rec, item, rate, origin, recipe)
       local machine_item = g.machine(entry.category, entry.recipe).item
       if machine_item then parts[#parts + 1] = machine_item end
     end
+    -- (A fluid it makes is kept in a tank: planned, and researched, with the rest.)
+    for _, o in ipairs(entry.outs or {}) do
+      if o.kind == "fluid" and #p.recipes == 1 then
+        local tank = tank_item()
+        if tank then parts[#parts + 1] = tank end
+      end
+    end
   end
   -- One smelting recipe from a mined resource, with burner machines: a line that runs by itself (lines.lua),
   -- its drills feeding the furnaces, instead of a cell the engineer fills by hand. Chosen before the parts are
@@ -2160,12 +2317,23 @@ end
 local function sample(rec, goal)
   -- A line counts once it's built: a furnace the engineer smelted in by hand on its spot isn't the line.
   if goal.line and not (goal.block and goal.block.placed) then return end
-  for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
-    local unit = tostring(m.unit_number)
-    local now = m.products_finished
-    local last = goal.units[unit]
-    if last and now >= last then goal.made = goal.made + (now - last) end
-    goal.units[unit] = now
+  if goal.block and fluid_line.outlet_for(goal.block, goal.item) then
+    -- The product asked for is the fluid in the tanks: counted where it ends up, what each tank gained while it was alone on its machine's
+    -- port (crafts' worth), not the machine's own count of crafts. (A goal for an item whose recipe also makes a fluid counts the item.)
+    local r = prototypes.recipe[goal.recipe]
+    local per = r and plan.makes(r, goal.item) or 1
+    local gain, pending = fluid_line.outlet_gain(rec, goal)
+    -- (A sample the tick's budget couldn't finish isn't published: the rest comes in a later call.)
+    if pending then return end
+    if gain and per > 0 then goal.made = goal.made + gain / per end
+  else
+    for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
+      local unit = tostring(m.unit_number)
+      local now = m.products_finished
+      local last = goal.units[unit]
+      if last and now >= last then goal.made = goal.made + (now - last) end
+      goal.units[unit] = now
+    end
   end
   local s = goal.samples
   s[#s + 1] = {tick = game.tick, made = goal.made}

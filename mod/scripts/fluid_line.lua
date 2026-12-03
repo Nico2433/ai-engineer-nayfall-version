@@ -543,7 +543,19 @@ function M.begin(o)
   local S = {o = o, stage = "shore", ri = 1, bi = 1, cheap = {}, spots = {}, pi = 1, ci = 0, ai = 1, routes = 0, tried = 0,
     work = 0, max_work = 0, steps = 0, phase = 1}
   S.box, S.live = bound_box(o.machine, o.fluid, o.recipe)
-  if not S.box then
+  if o.tank then
+    -- (A fluid the recipe makes: the machine's box for it, and its place among the live boxes; the tank is put at that port.)
+    local rp, proto = prototypes.recipe[o.recipe], prototypes.entity[o.machine]
+    local fl = rp and plan.recipe_fluids(rp)
+    local bound = fl and plan.bind_boxes(plan.proto_boxes(proto), fl)
+    S.out_box = bound and bound.outputs[o.out_fluid]
+    for k, e in ipairs(bound and plan.live_order(bound) or {}) do
+      if e.kind == "output" and e.name == o.out_fluid then S.out_live = k end
+    end
+  end
+  if o.tank and not S.out_box then
+    S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", "the " .. o.machine .. " has no output for " .. o.out_fluid
+  elseif not S.box then
     S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", "the " .. o.machine .. " has no input for " .. o.fluid
   elseif o.branch then
     -- (A branch: no shore and no pump to find; the header's tiles are the places a route may start from, nearest first.)
@@ -927,8 +939,70 @@ local function find_inputs(S, ctx, data, B, parts)
   return out
 end
 
-local function find_parts(S, ctx, data, B)
+-- The tank for a fluid the machine makes (`o.tank`, `o.out_fluid`): put so that its own connection meets the machine's port for that
+-- fluid exactly (its port tile is the machine's target tile, facing each other), on tiles no other part, pipe or fluid entity of anyone's
+-- takes, with the tank's other connections opening onto tiles no fluid entity stands on. Those tiles are kept free (the outlet stays
+-- isolated: what the tank gains is what the machine made). {position, direction, tiles (a set), targets (positions)}; nil when it
+-- fits nowhere (or `S.yield` is set: asked again next call).
+local function find_outlet(S, ctx, P, data, B)
+  local o = S.o
+  for _, oc in ipairs(connections(o.machine, S.out_box, data.m, data.dir)) do
+    local ok_k = key(oc.target.x, oc.target.y)
+    for d = 0, 3 do
+      for _, tc in ipairs(connections(o.tank, 1, {x = 0, y = 0}, d)) do
+        if tc.toward == (oc.toward + 2) % 4 then
+          local cx, cy = oc.target.x - tc.port.x, oc.target.y - tc.port.y -- (its port tile is the machine's target tile)
+          local tw = prototypes.entity[o.tank].tile_width or 3
+          local th = prototypes.entity[o.tank].tile_height or 3
+          if d == 1 or d == 3 then tw, th = th, tw end
+          local function aligned(v, n) return math.abs((v - (n % 2 == 1 and 0.5 or 0)) % 1) < 0.01 or math.abs((v - (n % 2 == 1 and 0.5 or 0)) % 1 - 1) < 0.01 end
+          if aligned(cx, tw) and aligned(cy, th) then
+            local c = {x = cx, y = cy}
+            local tiles, set, fits = footprint_tiles(o.tank, c, d), {}, true
+            for _, t in ipairs(tiles) do
+              local k = t[1] .. "," .. t[2]
+              set[k] = true
+              if B.reserved[k] or k == B.tk or k == P.sk or (B.others[k] and k ~= ok_k) or P.occupied[k] then fits = false end
+            end
+            local targets = {}
+            if fits then
+              for _, tc2 in ipairs(connections(o.tank, 1, c, d)) do
+                if tc2.toward ~= tc.toward or tc2.port.x ~= oc.target.x or tc2.port.y ~= oc.target.y then -- (every connection but the one that meets the machine)
+                  local k = key(tc2.target.x, tc2.target.y)
+                  if data.taken[k] or k == B.tk or k == P.pk or k == P.sk or P.occupied[k] or P.fluidy[k] then fits = false end
+                  targets[#targets + 1] = {x = tc2.target.x, y = tc2.target.y}
+                end
+              end
+            end
+            if fits then
+              if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil end
+              if can_build(S, ctx, o.tank, c, d) and warm_at(S, ctx, o.tank, c, d) then
+                return {position = c, direction = d, tiles = set, targets = targets}
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+local function find_parts(S, ctx, data, B, P)
+  local outlet
+  if S.o.tank then
+    outlet = find_outlet(S, ctx, P, data, B)
+    if not outlet then return nil, false end
+    -- (Its tiles and the tiles its other connections open onto are no other part's.)
+    local base = B
+    B = setmetatable({free = function(k)
+      if outlet.tiles[k] then return false end
+      for _, t in ipairs(outlet.targets) do if key(t.x, t.y) == k then return false end end
+      return base.free(k)
+    end}, {__index = base})
+  end
   local parts, unpowered = find_out_parts(S, ctx, data, B)
+  if parts then parts.outlet = outlet end
   if not parts then return nil, unpowered end
   parts.inputs = find_inputs(S, ctx, data, B, parts)
   if not parts.inputs then return nil, unpowered end
@@ -944,6 +1018,10 @@ local function route_ok(S, ctx, P, B, parts)
   if parts.pole then block[key(parts.pole.x, parts.pole.y)] = true end
   for _, p in ipairs(parts.line or {}) do block[key(p.x, p.y)] = true end
   for _, inp in ipairs(parts.inputs or {}) do block[key(inp.inserter.x, inp.inserter.y)], block[key(inp.chest.x, inp.chest.y)] = true, true end
+  if parts.outlet then
+    for k in pairs(parts.outlet.tiles) do block[k] = true end
+    for _, t in ipairs(parts.outlet.targets) do block[key(t.x, t.y)] = true end
+  end
   local blocked = o.branch and o.branch.blocked or nil
   return function(x, y)
     local k = x .. "," .. y
@@ -1053,6 +1131,7 @@ local function ground_pairs(S, path, jumps)
   return out
 end
 
+local entity_box
 local function publish(S, ctx, P, data, att, path)
   local o = S.o
   local q = S.spots[S.pi].position
@@ -1069,17 +1148,24 @@ local function publish(S, ctx, P, data, att, path)
   for _, inp in ipairs(parts.inputs or {}) do all[#all + 1] = inp.inserter; all[#all + 1] = inp.chest end
   local foot = data.foot
   local x0, y0, x1, y1 = foot.left_top.x, foot.left_top.y, foot.right_bottom.x, foot.right_bottom.y
+  local outlet = parts.outlet
+  if outlet then
+    local tb = entity_box(o.tank, outlet.position, outlet.direction)
+    x0, y0, x1, y1 = math.min(x0, tb.left_top.x), math.min(y0, tb.left_top.y), math.max(x1, tb.right_bottom.x), math.max(y1, tb.right_bottom.y)
+    for _, t in ipairs(outlet.targets) do all[#all + 1] = t end
+  end
   for _, p in ipairs(all) do
     x0, y0 = math.min(x0, p.x - 0.5), math.min(y0, p.y - 0.5)
     x1, y1 = math.max(x1, p.x + 0.5), math.max(y1, p.y + 0.5)
   end
   return {pump = (not pseudo) and {position = q, direction = S.spots[S.pi].direction} or nil, pipes = path, grounds = grounds, machine = {position = data.m, direction = data.dir},
     box = S.box, live = S.live, port = att.T, inserter = {position = parts.inserter, direction = parts.dir}, chest = parts.chest,
-    pole = parts.pole, line = parts.line, inputs = parts.inputs, area = box(x0, y0, x1, y1)}
+    pole = parts.pole, line = parts.line, inputs = parts.inputs, area = box(x0, y0, x1, y1),
+    outlet = outlet and {position = outlet.position, direction = outlet.direction, targets = outlet.targets, box = S.out_box, live = S.out_live} or nil}
 end
 
 local function tile_box(p) return box(p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5) end
-local function entity_box(name, p, dir)
+entity_box = function(name, p, dir)
   local _, w, h = footprint_tiles(name, p, dir or 0)
   return box(p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2)
 end
@@ -1090,6 +1176,11 @@ end
 function M.layout_boxes(L, o)
   local out = {entity_box(o.machine, L.machine.position, L.machine.direction), tile_box(L.inserter.position), tile_box(L.chest)}
   if L.pump then out[#out + 1] = entity_box(o.pump, L.pump.position, L.pump.direction) end
+  if L.outlet then
+    -- (The tank, and the tiles its other connections open onto: nobody's pipe joins an outlet.)
+    out[#out + 1] = entity_box(o.tank, L.outlet.position, L.outlet.direction)
+    for _, t in ipairs(L.outlet.targets or {}) do out[#out + 1] = tile_box(t) end
+  end
   if L.pole then out[#out + 1] = tile_box(L.pole) end
   for _, p in ipairs(L.line or {}) do out[#out + 1] = tile_box(p) end
   for _, inp in ipairs(L.inputs or {}) do
@@ -1156,6 +1247,8 @@ local function fluid_tiles(L, o)
       targets[#targets + 1] = key(c.target.x, c.target.y)
     end
   end
+  -- (The tank's other connections open onto tiles that stay clear of fluid entities, like the machine's.)
+  for _, t in ipairs(L.outlet and L.outlet.targets or {}) do targets[#targets + 1] = key(t.x, t.y) end
   return out, targets
 end
 
@@ -1290,7 +1383,7 @@ local function sites_step(S, ctx, W)
         else
           -- (Each placeability test looks through the reserved boxes: the cost grows with how many there are.)
           W = W - COST.parts * (1 + #o.avoid / 12)
-          local parts, unpowered = find_parts(S, ctx, data, B)
+          local parts, unpowered = find_parts(S, ctx, data, B, P)
           W, S.extra = W - (S.extra or 0), nil
           if S.yield then
             -- (A power line wanted a second search in this call: the candidate is asked again in the next one.)
@@ -1414,6 +1507,9 @@ function M.claims(F, near)
       if inside(c.target) then out[#out + 1] = key(c.target.x, c.target.y) end
     end
   end
+  for _, t in ipairs(F.outlet and F.outlet.targets or {}) do
+    if inside(t) then out[#out + 1] = key(t.x, t.y) end
+  end
   return out
 end
 
@@ -1443,6 +1539,7 @@ local function options(rec, goal, home, avoid)
     o.supply = math.floor(okp and sup or 2.5)
   end
   o.inputs = F.items and #F.items or 0
+  if F.tank_item then o.tank, o.out_fluid = entity_of(F.tank_item), F.out_fluid end
   -- Underground pipes only when the force can make some (an enabled recipe): its entity and reach.
   local ground = ground_item(rec.entity.force)
   local u = ground and ug_proto(entity_of(ground))
@@ -1476,6 +1573,13 @@ local function inputs_of(L, goal, kit)
   return #list > 0 and list or nil
 end
 
+-- The tank of a layout as the block keeps it: {item, entity, position, direction, targets, fluid, box, live}.
+local function outlet_of(L, goal, o)
+  if not L.outlet then return nil end
+  return {item = goal.fluid.tank_item, entity = o.tank, position = L.outlet.position, direction = L.outlet.direction,
+    targets = L.outlet.targets, fluid = o.out_fluid, box = L.outlet.box, live = L.outlet.live}
+end
+
 -- The block for a layout `L` of goal `goal`: what is saved on the goal. `F.units` binds each part to the entity the
 -- engineer builds there (M.bound); an old block has none and trusts what stands at the spot.
 local function block_of(rec, goal, L, home, pipe, o)
@@ -1485,7 +1589,7 @@ local function block_of(rec, goal, L, home, pipe, o)
       direction = L.machine.direction}, recipe = F.recipe, box = L.box, live = L.live, port = L.port,
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
       pole = L.pole, line = L.line, home = {x = home.x, y = home.y}, units = {},
-      inputs = inputs_of(L, goal, kit),
+      inputs = inputs_of(L, goal, kit), outlet = outlet_of(L, goal, o),
       ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or nil, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {F.machine}, recipes = {F.recipe},
     outputs = {{inserter = L.inserter.position, chest = L.chest}}, area = L.area, boxes = M.layout_boxes(L, o), kit = kit}
@@ -1501,7 +1605,7 @@ local function slot_block(goal, L, block, o, k)
       position = L.machine.position, direction = L.machine.direction}, recipe = F1.recipe, box = L.box, live = L.live, port = L.port,
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
       pole = L.pole, line = L.line, home = F1.home, units = F1.units, removed = F1.removed, slot = k,
-      inputs = inputs_of(L, goal, kit),
+      inputs = inputs_of(L, goal, kit), outlet = outlet_of(L, goal, o),
       -- (Its own ground item and entity when it has pairs: the first slot may have none, and then F1.ground is nil.)
       ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or F1.ground, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {F1.machine.entity}, recipes = {F1.recipe},
@@ -1560,7 +1664,7 @@ local function layout_of(sb, first)
   local inputs = {}
   for i, inp in ipairs(F.inputs or {}) do inputs[i] = {inserter = inp.inserter.position, chest = inp.chest} end
   return {pump = first and F.pump or nil, pipes = F.pipes, grounds = F.grounds, machine = F.machine, inserter = F.inserter, chest = F.chest, pole = F.pole,
-    line = F.line, inputs = inputs, area = sb.area}
+    line = F.line, inputs = inputs, area = sb.area, outlet = F.outlet}
 end
 
 -- Starts the search for machine `k` of the row of goal `goal` (whose slot 1 and the slots so far are in `block`): the first
@@ -1643,7 +1747,7 @@ function M.step(rec, goal, home, avoid, C)
   local work = util.take(M.WORK, M.clock)
   if work < 1 then return nil end
   -- (The reservation index is made a few goals a call before anything reads it; a layout already searched waits too.)
-  if C.layout_ready and not C.layout_ready(e.surface.name) then return nil end
+  if C.layout_ready and not C.layout_ready(e.surface.name, M.clock) then return nil end
   local S = goal.fluid_search
   if not S then
     -- (A step each for what a search starts from, so none is long: its state, then other goals' fluid tiles, then the
@@ -1759,6 +1863,7 @@ function M.places(b, surface, force, goal, rec)
     -- (The pump once: the first slot's.)
     if slot == 1 then out[#out + 1] = {F.pump.item, spec(F.pump.entity, F.pump.position, "part", nil, {direction = F.pump.direction})} end
     out[#out + 1] = {F.machine.item, spec(F.machine.entity, F.machine.position, "part", nil, {direction = F.machine.direction, recipe = F.recipe})}
+    if F.outlet then out[#out + 1] = {F.outlet.item, spec(F.outlet.entity, F.outlet.position, "part", nil, {direction = F.outlet.direction})} end
     for _, p in ipairs(F.pipes) do
       if ok(pipe, p, "pipe") then out[#out + 1] = {F.pipe, spec(pipe, p, "pipe")} end
     end
@@ -1845,6 +1950,7 @@ local function part_spot(F, kit, entity)
   local function same(q) return q and math.abs(q.x - p.x) < 0.6 and math.abs(q.y - p.y) < 0.6 end
   if name == F.pump.entity and same(F.pump.position) then return F.pump.position end
   if name == F.machine.entity and same(F.machine.position) then return F.machine.position end
+  if F.outlet and name == F.outlet.entity and same(F.outlet.position) then return F.outlet.position end
   if name == entity_of(F.inserter.item) and same(F.inserter.position) then return F.inserter.position end
   if name == entity_of(kit.chest) and same(F.chest) then return F.chest end
   for _, inp in ipairs(F.inputs or {}) do
@@ -1989,6 +2095,46 @@ function M.port_state(F, pump, m)
   return "split"
 end
 
+-- The fluid box 1 of a tank: what is in it of `fluid` and how much it holds (the prototype's volume; 2.1 has no LuaEntity.fluidbox).
+local function tank_level(tank, fluid)
+  local volume
+  for _, read in ipairs({function() return tank.prototype.fluid_capacity end, function() return tank.prototype.fluidbox_prototypes[1].volume end,
+      function() return tank.get_fluid_capacity and tank.get_fluid_capacity(1) end}) do
+    local ok, v = pcall(read)
+    if ok and type(v) == "number" and v > 0 then volume = v break end
+  end
+  return tank.get_fluid_count(fluid), volume
+end
+M.tank_level = tank_level
+
+-- Whether the tank can't take another craft's worth (a tenth of its volume is left at most).
+function M.tank_full(F, tank)
+  local n, volume = tank_level(tank, F.outlet.fluid)
+  return volume ~= nil and volume - n < math.max(1, volume * 0.001)
+end
+
+-- How the tank stands on the machine's port for the fluid it makes: "ok" (the machine's live output box connects to it, and its
+-- other connections have nothing on them), "shared" (something besides the machine is connected to the tank), "open" (the box's
+-- connection goes nowhere or to something else), "port" (the box has no connection at the planned tile) or nil (no API).
+function M.outlet_state(F, m, tank)
+  local ok, conns = pcall(m.get_fluid_box_pipe_connections, F.outlet.live)
+  if not (ok and conns) then return nil end
+  local linked
+  for _, c in ipairs(conns) do
+    if c.target and c.target.valid and c.target == tank then linked = true end
+  end
+  if not linked then
+    local any = false
+    for _, c in ipairs(conns) do if c.target_position then any = true end end
+    return any and "open" or "port"
+  end
+  local okt, tconns = pcall(tank.get_fluid_box_pipe_connections, 1)
+  for _, c in ipairs(okt and tconns or {}) do
+    if c.target and c.target.valid and c.target ~= m then return "shared", c.target end
+  end
+  return "ok"
+end
+
 -- The parts in the order a sweep looks at them: {entity name, spot, is a pipe, "output " (the label's prefix)}.
 local function parts_of(b, F)
   local pipe = prototypes.item[F.pipe].place_result.name
@@ -1998,6 +2144,7 @@ local function parts_of(b, F)
     parts[#parts + 1] = {F.ground.entity, g.a, false, "underground ", g}
     parts[#parts + 1] = {F.ground.entity, g.b, false, "underground ", g}
   end
+  if F.outlet then parts[#parts + 1] = {F.outlet.entity, F.outlet.position, false, "outlet "} end
   parts[#parts + 1] = {entity_of(b.kit.chest), F.chest, false, "output "}
   parts[#parts + 1] = {entity_of(F.inserter.item), F.inserter.position, false, "output "}
   for _, inp in ipairs(F.inputs or {}) do
@@ -2046,7 +2193,8 @@ M.lane_foreign = lane_foreign
 local function foreign_at_ports(surface, root, name, p, dir)
   for _, i in ipairs(box_ids(name)) do
     for _, c in ipairs(connections(name, i, p, dir)) do
-      for _, ent in ipairs(surface.find_entities_filtered{position = c.target, radius = 0.45, type = FLUID_TYPES}) do
+      -- (The connection's tile as an area: an entity whose body covers it, a tank's, has its center elsewhere.)
+      for _, ent in ipairs(surface.find_entities_filtered{area = {{c.target.x - 0.45, c.target.y - 0.45}, {c.target.x + 0.45, c.target.y + 0.45}}, type = FLUID_TYPES}) do
         local mine = false
         for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, sb.kit, ent) then mine = true end end
         if not mine then return ent end
@@ -2077,7 +2225,7 @@ function M.safe_part(surface, force, b, kind, name, p, gi, slot)
   -- A pipe and a pipe-to-ground replace each other when one is put on the other (fast replace): whatever fluid entity stands at the
   -- spot, of another name, is never destroyed by putting this part there.
   if kind == "pipe" or kind == "ground" then
-    for _, ent in ipairs(surface.find_entities_filtered{position = p, radius = 0.45, type = FLUID_TYPES}) do
+    for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 0.45, p.y - 0.45}, {p.x + 0.45, p.y + 0.45}}, type = FLUID_TYPES}) do
       return false, "a " .. ent.name .. " that isn't this part stands at its spot at " .. serpent.line(util.pos(ent.position))
     end
   end
@@ -2109,13 +2257,30 @@ function M.safe_part(surface, force, b, kind, name, p, gi, slot)
     local function near(q) return q and math.abs(q.x - p.x) < 0.6 and math.abs(q.y - p.y) < 0.6 end
     local dir
     if name == F.machine.entity and near(F.machine.position) then dir = F.machine.direction
-    elseif name == F.pump.entity and near(F.pump.position) then dir = F.pump.direction end
+    elseif name == F.pump.entity and near(F.pump.position) then dir = F.pump.direction
+    elseif F.outlet and name == F.outlet.entity and near(F.outlet.position) then dir = F.outlet.direction end
     if dir then
       local bad = foreign_at_ports(surface, root, name, p, dir)
       if bad then return false, "a " .. bad.name .. " of another network stands at its connection at " .. serpent.line(util.pos(bad.position)) end
     end
   end
   return true
+end
+
+-- A fluid entity that isn't the line's own and that `entity` is connected to (the game's own pipe connections, every box), or nil.
+function M.foreign_connection(b, entity)
+  for i = 1, 16 do
+    local ok, conns = pcall(entity.get_fluid_box_pipe_connections, i)
+    if not ok then break end
+    for _, c in ipairs(conns or {}) do
+      if c.target and c.target.valid then
+        local mine = false
+        for _, sb in ipairs(M.slot_blocks(b)) do if is_ours(sb.fluid, sb.kit, c.target) then mine = true end end
+        if not mine then return c.target end
+      end
+    end
+  end
+  return nil
 end
 
 -- A part a player built by hand (on_built_entity) at a spot of this line: bound to it, and the owner's removal there cleared,
@@ -2137,6 +2302,7 @@ function M.restored(b, entity)
       if entity.name == F.machine.entity and math.abs(F.machine.position.x - q.x) < 0.6 and math.abs(F.machine.position.y - q.y) < 0.6 then planned = F.machine.direction end
       if entity.name == F.pump.entity and math.abs(F.pump.position.x - q.x) < 0.6 and math.abs(F.pump.position.y - q.y) < 0.6 then planned = F.pump.direction end
       if entity.name == entity_of(F.inserter.item) and math.abs(F.inserter.position.x - q.x) < 0.6 and math.abs(F.inserter.position.y - q.y) < 0.6 then planned = F.inserter.direction end
+      if F.outlet and entity.name == F.outlet.entity and math.abs(F.outlet.position.x - q.x) < 0.6 and math.abs(F.outlet.position.y - q.y) < 0.6 then planned = F.outlet.direction end
       for _, g in ipairs(F.grounds or {}) do
         if entity.name == F.ground.entity then
           if math.abs(g.a.x - q.x) < 0.6 and math.abs(g.a.y - q.y) < 0.6 then planned = g.dir_a end
@@ -2160,9 +2326,11 @@ function M.restored(b, entity)
         end
         -- (And the tile its surface side opens onto.)
         if safe and foreign_at_ports(surface, b, entity.name, q, planned or dir) then safe = false end
-      elseif safe and (entity.name == F.machine.entity or entity.name == F.pump.entity) then
+      elseif safe and (entity.name == F.machine.entity or entity.name == F.pump.entity or (F.outlet and entity.name == F.outlet.entity)) then
         if foreign_at_ports(surface, b, entity.name, q, planned or dir) then safe = false end
       end
+      -- (And what the entity is really connected to now, from the game's own connections: something of another network on any of them.)
+      if safe and M.foreign_connection(b, entity) then safe = false end
       if safe then
         F.units[k] = entity.unit_number or 0
         if F.removed then F.removed[k] = nil end
@@ -2215,8 +2383,9 @@ local function verdict(rec, goal, F, b, D)
   local m = find(surface, F.machine.entity, F.machine.position, e.force, F)
   local ins = find(surface, entity_of(F.inserter.item), F.inserter.position, e.force, F)
   local chest = find(surface, entity_of(b.kit.chest), F.chest, e.force, F)
+  local tank = F.outlet and find(surface, F.outlet.entity, F.outlet.position, e.force, F) or nil
   -- (A part the sweep saw is gone now, or changed hands since its slice: the sweep is no verdict: false.)
-  if not (pump and m and ins and chest) then return false end
+  if not (pump and m and ins and chest) or (F.outlet and not tank) then return false end
   for _, g in ipairs(F.grounds or {}) do
     if not (find(surface, F.ground.entity, g.a, e.force, F) and find(surface, F.ground.entity, g.b, e.force, F)) then return false end
   end
@@ -2250,6 +2419,17 @@ local function verdict(rec, goal, F, b, D)
   elseif not state and not M.reaches(pump, m) then
     return "DISCONNECTED", "the pipes from the " .. F.pump.entity .. " don't reach the " .. F.machine.entity .. "'s input at " .. at(F.port), true
   end
+  -- The outlet: the tank on the machine's port for the fluid it makes, and alone there (what it gains is this machine's).
+  if tank then
+    local state, other = M.outlet_state(F, m, tank)
+    if state == "open" or state == "port" then
+      return "DISCONNECTED", "the " .. F.outlet.entity .. " at " .. at(F.outlet.position) .. " isn't connected to the " .. F.machine.entity .. "'s " ..
+        F.outlet.fluid .. " output" .. (state == "port" and ": the machine has no connection there" or ""), true
+    elseif state == "shared" then
+      return "OUTLET_SHARED", "the " .. F.outlet.entity .. " at " .. at(F.outlet.position) .. " is connected to " .. (other and ("a " .. other.name .. " at " .. at(other.position) .. ", besides the ") or "something besides the ") ..
+        F.machine.entity .. ": what it gains isn't only this machine's, so the output isn't counted there", false
+    end
+  end
   if F.pole and not m.is_connected_to_electric_network() then
     return "NO_POWER", "the " .. F.machine.entity .. " has no power", true
   end
@@ -2261,11 +2441,15 @@ local function verdict(rec, goal, F, b, D)
   end
   if st == defines.entity_status.no_fuel then return "NO_FUEL", "the " .. F.machine.entity .. " has no fuel" end
   local inv = chest.get_inventory(defines.inventory.chest)
-  if st == defines.entity_status.full_output or (inv and not inv.can_insert({name = goal.item, count = 1})) then
+  -- (A fluid goal's product isn't an item: the chest holds only byproducts, and the tank is the product's place.)
+  local chest_full = prototypes.item[goal.item] and inv and not inv.can_insert({name = goal.item, count = 1})
+  local tank_full = tank and M.tank_full(F, tank)
+  if st == defines.entity_status.full_output or chest_full or tank_full then
     F.starved_since = nil
     local ifuel = ins.get_fuel_inventory()
     return "OUTPUT_FULL", "the " .. F.machine.entity .. "'s output is full" ..
-      ((inv and not inv.can_insert({name = goal.item, count = 1})) and (": the " .. chest.name .. " at " .. at(F.chest) .. " is full")
+      (tank_full and (": the " .. tank.name .. " at " .. at(F.outlet.position) .. " is full of " .. F.outlet.fluid .. "; nothing empties it (a tank is never flushed), so the line stops until the owner uses or removes some")
+        or chest_full and (": the " .. chest.name .. " at " .. at(F.chest) .. " is full")
         or (ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel) and (": the " .. ins.name .. " has no fuel") or "")
   end
   -- The input side: a chest that can't take its item (full of another: nothing is brought until it's cleared), a burner
@@ -2448,6 +2632,72 @@ function M.built(rec, goal)
   if pending then return nil end
   if code and structural then return false, why, code end
   return true
+end
+
+-- Whether the goal's line ends in tanks (a fluid product).
+function M.has_outlet(b)
+  for _, F in ipairs(b and b.fluid and M.fluids(b) or {}) do
+    if F.outlet then return true end
+  end
+  return false
+end
+
+-- Whether the goal's tanks hold `fluid` (the product asked for).
+function M.outlet_for(b, fluid)
+  for _, F in ipairs(b and b.fluid and M.fluids(b) or {}) do
+    if F.outlet and F.outlet.fluid == fluid then return true end
+  end
+  return false
+end
+
+-- The boxes where something built, turned or removed changes a tank's connections: the tank's body and each tile its other connections open
+-- onto (a pump or a pipe-to-ground turned toward the tank stands on one of them).
+function M.outlet_boxes(F)
+  local o = F.outlet
+  local out = {entity_box(o.entity, o.position, o.direction)}
+  for _, t in ipairs(o.targets or {}) do out[#out + 1] = tile_box(t) end
+  return out
+end
+
+M.OUTLET_COST = 1.5 -- units of the tick's budget a tank's sample takes (two entity lookups and its connections)
+
+-- One tank's gain since its baseline (units; 0 when a baseline is taken now), or nil when it can't be measured: the tank or its machine
+-- is gone, or the tank isn't alone on the machine's port (its baseline is dropped). Baselines are per tank (unit number): another tank
+-- put there starts again. Nothing here empties a tank.
+local function outlet_slot(rec, F)
+  local e = rec.entity
+  local o = F.outlet
+  local tank = find(e.surface, o.entity, o.position, e.force, F)
+  local m = find(e.surface, F.machine.entity, F.machine.position, e.force, F)
+  if not (tank and m) or M.outlet_state(F, m, tank) ~= "ok" then o.last = nil return nil end
+  local n = tank_level(tank, o.fluid)
+  -- (A baseline of the old shape, a number, is none; so is one taken before the surface's index of outlets was made again.)
+  local last = type(o.last) == "table" and o.last or nil
+  local epoch = (storage.outlet_epoch or {})[e.surface.name] or 0
+  if (o.epoch or 0) ~= epoch then o.epoch, o.dirty = epoch, true end
+  o.last = {unit = tank.unit_number, n = n}
+  if o.dirty or not last or last.unit ~= tank.unit_number then o.dirty = nil return 0 end
+  return n > last.n and n - last.n or 0
+end
+
+-- The fluid the goal's tanks gained since the last completed sample (units), a tank a slot of the budget (`util.afford`): a sample
+-- that the tick's budget can't finish is kept (`goal.outlet_sample`, plain data: the slot it is at, what it summed) and goes on in a
+-- later call, and only a finished one is published. Returns gain (nil when some tank couldn't be measured in it: nothing is credited, every
+-- tank's baseline still updated) and whether it is still pending.
+function M.outlet_gain(rec, goal)
+  local st = goal.outlet_sample or {i = 1, total = 0, ok = true}
+  local slots = M.slots(goal)
+  while st.i <= #slots do
+    local F = slots[st.i].block.fluid
+    if F.outlet then
+      if not util.afford(M.OUTLET_COST, M.clock) then goal.outlet_sample = st return nil, true end
+      local g = outlet_slot(rec, F)
+      if g == nil then st.ok = false else st.total = st.total + g end
+    end
+    st.i = st.i + 1
+  end
+  goal.outlet_sample = nil
+  return st.ok and st.total or nil, false
 end
 
 return M

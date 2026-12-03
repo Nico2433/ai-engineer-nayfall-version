@@ -629,6 +629,156 @@ const CASES: Case[] = [
   // A recipe with a fluid and items (concrete: water, iron ore and stone bricks): the items come from other goals' output
   // chests (stand-ins in the ledger with stocked chests), the engineer stocks the machine's input chests from them, concrete
   // comes out into the goal's own chest; with the supply removed the line says what it is short of, and goes on when restored.
+  // Sulfuric acid (docs/plans/fluids-complex.md commit 5): water from a pump and two items (sulfur, iron plates: stand-in suppliers) into a chemical
+  // plant, the acid kept in a tank put on the plant's own output port. The tank is alone there (what it gains is counted), a pipe of anyone's at
+  // its other connection says so and stops the counting, a full tank is the blocker and is never emptied by the engineer, and a rebuilt machine
+  // leaves what it holds alone.
+  { name: "acid", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `for _, r in ipairs({"sulfuric-acid", "chemical-plant", "storage-tank"}) do f.recipes[r].enabled = true end ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 36, math.floor(o.y) + 12}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `local function stock(x, y, item, n) local c = s.create_entity{name = "wooden-chest", position = {math.floor(o.x) + x + 0.5, math.floor(o.y) + y + 0.5}, force = "player"} c.insert{name = item, count = n} return c end ` +
+      `storage.test_sup = {sulfur = stock(-12, 6, "sulfur", 2000), plate = stock(-12, 9, "iron-plate", 2000)} storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
+      `for _, sp in ipairs({{"sulfur", "sulfur", "s1"}, {"plate", "iron-plate", "s2"}}) do local c = storage.test_sup[sp[1]] ` +
+      `table.insert(storage.goals[0].list, {id = sp[3], item = sp[2], origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = c.position.x, y = c.position.y}}}}}) end ` +
+      `for k, v in pairs({["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 40, inserter = 6, ["wooden-chest"] = 6, ["small-electric-pole"] = 30, ["storage-tank"] = 2}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "sulfuric-acid", per_second: 5 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    console.log("  goal:", JSON.stringify(r.result).slice(0, 360));
+    const id = r.result.id as string;
+    let g: any;
+    try {
+      g = await until(w, id);
+    } catch (error) {
+      console.log("  layout at the failure:", await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfuric-acid" then goal = x end end local F = goal.block.fluid ` +
+        `local pipes = {} for _, p in ipairs(F.pipes) do pipes[#pipes + 1] = p.x .. "," .. p.y end ` +
+        `rcon.print(serpent.line({machine = F.machine.position, dir = F.machine.direction, outlet = F.outlet, port = F.port, pipes = pipes, pump = F.pump.position, ins = F.inserter.position, chest = F.chest, pole = F.pole}, {comment = false}))`));
+      throw error;
+    }
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const GOAL = FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfuric-acid" then goal = x end end local F = goal.block.fluid ` +
+      `local function tank_of() return FL.find(s, F.outlet.entity, F.outlet.position, f, F) end `;
+    const st = JSON.parse(lastLine(await lua(w, GOAL + `local m = FL.machine(rec, goal) local tank = tank_of() local n, vol = FL.tank_level(tank, "sulfuric-acid") ` +
+      `local conns = tank.get_fluid_box_pipe_connections(1) local others = 0 for _, c in ipairs(conns) do if c.target and c.target.valid and c.target ~= m then others = others + 1 end end ` +
+      `rcon.print(helpers.table_to_json({tank = tank.name, acid = n, volume = vol, state = FL.outlet_state(F, m, tank), others = others, made = goal.made, units = F.units and F.units[FL.part_key(F.outlet.entity, F.outlet.position)] ~= nil, ` +
+      `measured = goal.tasks[#goal.tasks].measured, targets = #F.outlet.targets, fluid = F.outlet.fluid, chest = F.chest ~= nil}))`)));
+    console.log("  outlet:", JSON.stringify(st));
+    assert.ok(st.tank === "storage-tank" && st.acid > 0 && st.state === "ok" && st.others === 0 && st.units && st.targets === 3 && st.fluid === "sulfuric-acid",
+      `the acid is in a tank alone on the plant's output port, bound to the line: ${JSON.stringify(st)}`);
+    assert.ok(st.made > 0 && st.measured > 0, `the output is counted at the tank: ${JSON.stringify({ made: st.made, measured: st.measured })}`);
+    // Another network's pipe on one of the tank's other connections: said, and nothing is counted while it stands.
+    await lua(w, GOAL + `local t = F.outlet.targets[1] storage.test_pipe = s.create_entity{name = "pipe", position = t, force = f}.unit_number rcon.print(1)`);
+    const shared = JSON.parse(lastLine(await lua(w, GOAL + `local code, why = FL.diagnose(rec, goal, true) local gain = FL.outlet_gain(rec, goal) ` +
+      `rcon.print(helpers.table_to_json({code = code or "none", why = why or "", gain = gain == nil and "nil" or gain}))`)));
+    console.log("  a pipe at the outlet:", JSON.stringify(shared).slice(0, 300));
+    assert.ok(shared.code === "OUTLET_SHARED" && shared.gain === "nil", `a shared outlet is named and not counted: ${JSON.stringify(shared)}`);
+    await lua(w, GOAL + `for _, e in ipairs(s.find_entities_filtered{name = "pipe", position = F.outlet.targets[1], radius = 0.4}) do e.destroy() end rcon.print(1)`);
+    // The machine destroyed and put back: the tank keeps what it held (nothing ever empties it).
+    const n1 = Number(lastLine(await lua(w, GOAL + `local tank = tank_of() local n = FL.tank_level(tank, "sulfuric-acid") FL.machine(rec, goal).destroy() rec.entity.insert{name = "chemical-plant", count = 1} rcon.print(n)`)));
+    await w.server.until("the machine is back", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      return lastLine(await lua(w, GOAL + `rcon.print(FL.machine(rec, goal) ~= nil and "back" or "no")`)) === "back" ? true : null;
+    }, 500);
+    const n2 = Number(lastLine(await lua(w, GOAL + `rcon.print((FL.tank_level(tank_of(), "sulfuric-acid")))`)));
+    console.log(`  tank before the machine was destroyed ${n1}, after it was put back ${n2}`);
+    assert.ok(n2 >= n1, `the tank wasn't emptied by the repair (${n1} -> ${n2})`);
+    // A full tank: the line stops with OUTPUT_FULL naming the tank; the engineer doesn't empty it; the owner drawing some off lets it go on.
+    await lua(w, GOAL + `local tank = tank_of() local n, vol = FL.tank_level(tank, "sulfuric-acid") tank.insert_fluid{name = "sulfuric-acid", amount = vol - n} rcon.print(1)`);
+    const full = await w.server.until("the full tank is said", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({code = goal.fluid_diag and goal.fluid_diag.code or "none", problem = goal.fluid_problem or ""}))`)));
+      return d.code === "OUTPUT_FULL" ? d : null;
+    }, 500);
+    console.log("  full:", JSON.stringify(full).slice(0, 300));
+    assert.match(full.problem, /storage-tank.*is full of sulfuric-acid.*never flushed/, "the full tank is named");
+    const kept = Number(lastLine(await lua(w, GOAL + `rcon.print((FL.tank_level(tank_of(), "sulfuric-acid")))`)));
+    await lua(w, "game.speed = 1");
+    assert.ok(kept > 20000, `a full tank stays full (${kept})`);
+    await lua(w, GOAL + `tank_of().remove_fluid(1, 5000) rcon.print(1)`);
+    await w.server.until("it goes on", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      return lastLine(await lua(w, GOAL + `rcon.print(goal.fluid_diag and goal.fluid_diag.code or "none")`)) !== "OUTPUT_FULL" ? true : null;
+    }, 500);
+    // The product asked for decides what is measured: tanks count only for the fluid they hold.
+    const asked = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({acid = FL.outlet_for(goal.block, "sulfuric-acid"), plate = FL.outlet_for(goal.block, "iron-plate")}))`)));
+    assert.ok(asked.acid === true && asked.plate === false, `a tank counts for its own fluid only: ${JSON.stringify(asked)}`);
+    // A pipe connected to fill the tank and taken away between two samples earns nothing (the events drop the baseline); fluid that
+    // arrives after counts again. (Built and destroyed by script with their events raised, as a player's or a robot's would be.)
+    await w.game.poll(0, {}).catch(() => {});
+    await lua(w, "game.speed = 1");
+    const gains = JSON.parse(lastLine(await lua(w, GOAL + `local U for k, v in pairs(package.loaded) do if k:find("scripts.util") and not k:find("test") then U = v end end FL.outlet_gain(rec, goal) local tank = tank_of() ` +
+      `local pipe = s.create_entity{name = "pipe", position = F.outlet.targets[1], force = f, raise_built = true} pipe.destroy{raise_destroy = true} ` +
+      `tank.insert_fluid{name = "sulfuric-acid", amount = 3000} local g1 = FL.outlet_gain(rec, goal) ` +
+      `tank.insert_fluid{name = "sulfuric-acid", amount = 2000} local g2 = FL.outlet_gain(rec, goal) ` +
+      `rcon.print(helpers.table_to_json({first = g1 or -1, second = g2 or -1}))`)));
+    console.log("  gains after a pipe came and went:", JSON.stringify(gains));
+    assert.ok(gains.first >= 0 && gains.first < 1000 && gains.second >= 1000, `no credit for what a pipe may have put in; credit after: ${JSON.stringify(gains)}`);
+    // A sample the tick's budget can't finish is kept and goes on in a later call; nothing is published meanwhile.
+    const held = JSON.parse(lastLine(await lua(w, GOAL + `local U for k, v in pairs(package.loaded) do if k:find("scripts.util") and not k:find("test") then U = v end end ` +
+      `U.take(1e9, FL.clock) local g, pending = FL.outlet_gain(rec, goal) rcon.print(helpers.table_to_json({gain = g == nil and "nil" or g, pending = pending, kept = goal.outlet_sample ~= nil}))`)));
+    assert.ok(held.pending === true && held.kept === true && held.gain === "nil", `a starved budget defers the sample: ${JSON.stringify(held)}`);
+    await w.game.poll(0, {}).catch(() => {});
+    await lua(w, "game.speed = 20");
+    const finished = await w.server.until("the held sample finishes", 120, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({kept = goal.outlet_sample ~= nil}))`)));
+      return d.kept ? null : d;
+    }, 500);
+    assert.ok(finished, "the deferred sample is finished by the evaluations that follow");
+    await lua(w, "game.speed = 1");
+    // A 0.2.29 save: the baseline is a number, the layout index has the old version. Neither crashes: the baseline is dropped, a
+    // sample takes a new one (no credit for what arrived meanwhile), and the index is made again, a few goals a call, with the outlets in it.
+    const legacy = JSON.parse(lastLine(await lua(w, GOAL + `local tank = tank_of() FL.outlet_gain(rec, goal) F.outlet.last = 1234 F.outlet.epoch = nil ` +
+      `storage.layout_index[s.name] = {version = 2, boxes = {}, claims = {}, lanes = {}, by_goal = {}} ` +
+      `tank.insert_fluid{name = "sulfuric-acid", amount = 500} local g1 = FL.outlet_gain(rec, goal) ` +
+      `local ev = s.create_entity{name = "wooden-chest", position = {F.outlet.position.x + 6.5, F.outlet.position.y + 6.5}, force = f} G.outlet_event(ev) ev.destroy() ` +
+      `local calls = 0 while not (storage.layout_index[s.name] and storage.layout_index[s.name].version == 3 and not storage.layout_index[s.name].owners) and calls < 200 do calls = calls + 1 G.layout_ready(s.name, true) end ` +
+      `local n = 0 for _, list in pairs(storage.layout_index[s.name].outlets) do n = n + #list end ` +
+      `rcon.print(helpers.table_to_json({gain = g1 or -1, calls = calls, entries = n, last_is_table = type(F.outlet.last) == "table"}))`)));
+    console.log("  a 0.2.29 save:", JSON.stringify(legacy));
+    assert.ok(legacy.gain === 0 && legacy.entries >= 1 && legacy.last_is_table, `legacy baseline and index are migrated: ${JSON.stringify(legacy)}`);
+    // Something whose body covers a connection tile of the tank (its center a tile away) drops the baseline, whatever turns or is removed
+    // there later (the event handler is the one the rotate/flip events call).
+    const covered = JSON.parse(lastLine(await lua(w, GOAL + `FL.outlet_gain(rec, goal) local tank = tank_of() local t = F.outlet.targets[1] local m = FL.machine(rec, goal) ` +
+      `local out for _, v in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}}) do if not out then local ft = s.create_entity{name = "storage-tank", position = {t.x + v[1], t.y + v[2]}, force = f} if ft then out = ft end end end ` +
+      `if not out then rcon.print(helpers.table_to_json({placed = false})) return end ` +
+      `local bb = out.bounding_box local covers = (math.abs(out.position.x - t.x) > 0.45 or math.abs(out.position.y - t.y) > 0.45) and t.x > bb.left_top.x and t.x < bb.right_bottom.x and t.y > bb.left_top.y and t.y < bb.right_bottom.y ` +
+      `F.outlet.dirty = nil G.outlet_event(out) local flagged = F.outlet.dirty == true out.destroy() F.outlet.dirty = nil ` +
+      `rcon.print(helpers.table_to_json({placed = true, center_off = covers, flagged = flagged}))`)));
+    console.log("  a tank's tile covered:", JSON.stringify(covered));
+    assert.ok(covered.placed === true && covered.center_off && covered.flagged, `an entity over a connection tile drops the baseline by its body: ${JSON.stringify(covered)}`);
+    // A burst of builds with thirty goals reserved: each event looks at the outlets in its own chunks; far ones cost next to nothing and
+    // drop nothing, a near one does.
+    const burstRaw = (await lua(w, GOAL + `for i = 1, 30 do local g = {id = "bg" .. i, item = "iron-plate", origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, ` +
+      `block = {area = {left_top = {x = 300 + i * 4, y = 300}, right_bottom = {x = 302 + i * 4, y = 302}}}} table.insert(storage.goals[0].list, g) G.touch(g, 0) end ` +
+      `local far = s.create_entity{name = "wooden-chest", position = {F.outlet.position.x + 60.5, F.outlet.position.y + 60.5}, force = f} ` +
+      `local near = s.create_entity{name = "wooden-chest", position = {F.outlet.targets[1].x, F.outlet.targets[1].y}, force = f} ` +
+      `F.outlet.dirty = nil local p = helpers.create_profiler() for _ = 1, 300 do G.outlet_event(far) end p.stop() local after_far = F.outlet.dirty == true ` +
+      `local pn = helpers.create_profiler() for _ = 1, 300 do G.outlet_event(near) end pn.stop() local after_near = F.outlet.dirty == true far.destroy() near.destroy() ` +
+      `rcon.print({"", "BURST ", p, " ", pn}) rcon.print(helpers.table_to_json({after_far = after_far, after_near = after_near}))`));
+    const burst = JSON.parse(lastLine(burstRaw));
+    const burstMs = [...burstRaw.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
+    console.log(`  burst: 300 far events ${burstMs[0]} ms, 300 near ${burstMs[1]} ms, ${JSON.stringify(burst)}`);
+    assert.ok(burst.after_far === false && burst.after_near === true, `a far build drops nothing, a near one does: ${JSON.stringify(burst)}`);
+    assert.ok(burstMs[0]! < 15 && burstMs[1]! < 20, `300 events with thirty goals stay cheap (${burstMs})`);
+    // The free-port guard asks for the connection's tile, not for entity centers: a foreign tank whose body covers a free connection tile of
+    // the machine (its center a tile away) stops the machine being put back there.
+    const guard = JSON.parse(lastLine(await lua(w, GOAL + `local m = FL.machine(rec, goal) local dir = F.machine.direction local pick ` +
+      `for _, i in ipairs(FL.box_ids(F.machine.entity)) do for _, c in ipairs(FL.connections(F.machine.entity, i, F.machine.position, dir)) do ` +
+      `if not pick and #s.find_entities_filtered{area = {{c.target.x - 0.45, c.target.y - 0.45}, {c.target.x + 0.45, c.target.y + 0.45}}} == 0 then ` +
+      `local v = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}} local d = v[c.toward + 1] ` +
+      `local ft = s.create_entity{name = "storage-tank", position = {c.target.x + d[1], c.target.y + d[2]}, force = f} if ft then pick = ft end end end end ` +
+      `if not pick then rcon.print(helpers.table_to_json({placed = false})) return end ` +
+      `m.destroy() local ok, why = FL.safe_part(s, f, goal.block, "part", F.machine.entity, F.machine.position, nil, 1) pick.destroy() ` +
+      `rcon.print(helpers.table_to_json({placed = true, ok = ok, why = why or ""}))`)));
+    console.log("  guard:", JSON.stringify(guard).slice(0, 300));
+    assert.ok(guard.placed === false || (guard.ok === false && /connection/.test(guard.why)), `a foreign tank on a connection tile blocks the machine: ${JSON.stringify(guard)}`);
+    return `sulfuric acid: water + sulfur + iron plates in a chemical plant, kept in a tank alone on its port (${st.acid} units counted there), shared outlet named, repair kept the tank, full tank named and not emptied`;
+  } },
   { name: "concrete", planet: "nauvis", run: async (w) => {
     await lua(w, FL + POND + `for _, r in ipairs({"concrete", "assembling-machine-2"}) do f.recipes[r].enabled = true end ` +
       `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 36, math.floor(o.y) + 12}, 10, 1, true) ` +
@@ -1151,7 +1301,7 @@ const CASES: Case[] = [
     const rebuilt = await lua(w, FL + `local near = {x0 = math.floor(o.x) + 98, y0 = math.floor(o.y) + 58, x1 = math.floor(o.x) + 130, y1 = math.floor(o.y) + 96} local full = #G.fluid_claims(s.name) ` +
       `storage.layout_index[s.name] = {claims = {}, lanes = {}} local g1 = storage.goals[3].list[1] G.touch(g1) local dropped = storage.layout_index[s.name] == nil ` +
       `storage.layout_index[s.name] = {version = 1, claims = {}, lanes = {}, boxes = {}, by_goal = {}} G.touch(g1) local dropped2 = storage.layout_index[s.name] == nil ` +
-      `local calls, worst = 0, 0 local done = false while not done and calls < 200 do calls = calls + 1 local p = helpers.create_profiler() done = G.layout_ready(s.name) p.stop() rcon.print({"", "BUILD ", p}) end ` +
+      `local calls, worst = 0, 0 local done = false while not done and calls < 200 do calls = calls + 1 local p = helpers.create_profiler() done = G.layout_ready(s.name, true) p.stop() rcon.print({"", "BUILD ", p}) end ` +
       `local walk = 0 for _, e in pairs(G.layout_index(s.name).claims) do walk = walk + #e end ` +
       `rcon.print(helpers.table_to_json({dropped = dropped, dropped2 = dropped2, calls = calls, done = done, claims = #G.fluid_claims(s.name), full = full, ` +
       `boxes = #G.areas_near(s.name, {left_top = {x = -3000, y = -3000}, right_bottom = {x = 3000, y = 3000}}), scan = #G.areas_on(s.name)}))`);
@@ -1160,6 +1310,15 @@ const CASES: Case[] = [
     console.log(`  index made again: ${buildTimes.length} calls, worst ${Math.max(...buildTimes).toFixed(2)} ms; ${JSON.stringify(built)}`);
     assert.ok(built.dropped && built.dropped2 && built.done && built.calls > 1 && built.claims === built.full && built.boxes === built.scan && Math.max(...buildTimes) <= 1.5 && built.calls >= 5,
       `an index of an old shape is made again in steps with the same answers (${JSON.stringify(built)})`);
+    // A burst of events during a rebuild: all callers together read at most six goals a tick (the rest of the events only move the surface's
+    // epoch), so a robot build burst can't make the ledger in one tick.
+    const cap = JSON.parse(lastLine(await lua(w, FL + `storage.layout_index[s.name] = {version = 2, boxes = {}, claims = {}, lanes = {}, by_goal = {}} storage.outlet_epoch = storage.outlet_epoch or {} ` +
+      `local e0 = storage.outlet_epoch[s.name] or 0 local ev = s.create_entity{name = "wooden-chest", position = {math.floor(o.x) + 20.5, math.floor(o.y) + 20.5}, force = f} ` +
+      `local p = helpers.create_profiler() for _ = 1, 300 do G.outlet_event(ev) end p.stop() ev.destroy() local idx = storage.layout_index[s.name] local n = 0 for _ in pairs(idx.by_goal) do n = n + 1 end ` +
+      `local goals_here = 0 for _, book in pairs(storage.goals) do for _, g in ipairs(book.list) do if g.surface == s.name and g.status ~= "CANCELLED" then goals_here = goals_here + 1 end end end ` +
+      `rcon.print(helpers.table_to_json({read = n, goals = goals_here, epoch = (storage.outlet_epoch[s.name] or 0) - e0, pending = idx.owners ~= nil}))`)));
+    console.log("  300 events in one tick during a rebuild:", JSON.stringify(cap));
+    assert.ok(cap.goals >= 30 && cap.read <= 6 && cap.epoch === 300 && cap.pending === true, `at most the cap is read in a tick: ${JSON.stringify(cap)}`);
     // A tower built by a script (or a revive, or a robot: the same handler) moves the revision of its surface.
     const towers = await lua(w, FL + `if not prototypes.entity["agricultural-tower"] then rcon.print("none") return end local r0 = G.layout_rev(s.name) ` +
       `local t = s.create_entity{name = "agricultural-tower", position = {math.floor(o.x) + 40.5, math.floor(o.y) + 40.5}, force = f, raise_built = true} local r1 = G.layout_rev(s.name) ` +

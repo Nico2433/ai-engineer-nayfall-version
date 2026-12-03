@@ -1,4 +1,33 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.32
+Date: 03. 12. 2026
+  Changes:
+    - Making the reservation index reads at most 6 goals a game tick for every caller together (the planners and each build, removal or turn event): a call past that reads none and says not ready (an event then only moves the surface's epoch), so a burst of events can't build the whole ledger in one tick. `goals.layout_index` (a caller that needs it whole now) isn't held to it.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.31
+Date: 03. 12. 2026
+  Changes:
+    - Saves from 0.2.29 load: a tank's baseline of the old shape (a number) is dropped and a sample takes a new one; on a configuration change the reservation index is dropped (it is version 3 now, with the tanks in it) and made again a few goals a call.
+    - Build, removal, rotation and flip events (a pump or an underground end turned toward a tank) drop the baseline of the tanks whose body or connection tiles the entity's own bounding box covers, not by the distance between centers.
+    - Those events look only at the tanks in their own chunks, from `idx.outlets` of the layout index (kept when a goal's layout is set, changed or cancelled): no walk of the goals per event. While the index is being made an event moves it on and drops every baseline on the surface (the epoch).
+---------------------------------------------------------------------------------------------------
+Version: 0.2.30
+Date: 03. 12. 2026
+  Changes:
+    - Outpost planner: the electric candidate's pole choice is a call of its own and ranks sites by squared distances kept per site (check1 was 3.5 ms in Fulgora's scrap).
+    - A fluid line's tanks are measured only when the goal's product is that fluid (an item goal whose recipe also makes a fluid counts the item).
+    - Tank baselines are per tank (unit number) and are dropped when something is built or removed beside it (control.lua's built, mined and script-destroy events), when the tank is shared or gone, or its slot can't be measured: a pipe that filled the tank between two samples earns no credit, and no slot's baseline goes stale.
+    - The outlet's sample takes part in the tick's budget (`fluid_line.OUTLET_COST` a tank, `util.afford`): a sample that can't finish is kept on the goal (`outlet_sample`) and goes on later, and only a finished one is published.
+    - The free-port guards ask for the connection's tile as an area (an entity whose body covers it has its center elsewhere), and a part put back by a player is bound only when none of its real pipe connections goes to something that isn't the line's own.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.29
+Date: 03. 12. 2026
+  Changes:
+    - Typed fluid links and outlets (docs/plans/fluids-complex.md, commit 5). `goals.fluid_graph` reads a plan's recipe stages (at most 4) as a graph: stages, edges typed `item` or `fluid` between them, inputs nothing makes, terminals nothing takes (an item ends in a chest, a fluid in a tank); a plan with a chain of machines is refused with the graph in words (`goals.graph_text`) instead of a bare "several recipes".
+    - A recipe with one fluid product is built: a storage tank is put so that its own connection meets the machine's output port for that fluid exactly (`fluid_line.find_outlet`), with the tank's other three connections' tiles reserved and kept clear, so the outlet is alone on the port. The tank is a part of the line like the others (bound by unit number, planned, reserved, claimed, put back when safe, mined by the owner is OWNER_REMOVED). Items the recipe also makes (byproducts) still go through the inserter into the chest.
+    - The output of a fluid goal is counted where it ends up: what the tank gains while it is alone on the machine's port (`fluid_line.outlet_gain`; fluid drawn out is never counted back); something else connected to the tank is OUTLET_SHARED and nothing is counted. A full tank is OUTPUT_FULL naming it. The engineer never empties a tank, and a machine put back leaves it alone.
+    - A fluid goal's product is no longer asked of the chest as an item (a recipe's fluid product has no item).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.28
 Date: 03. 12. 2026
   Changes:
