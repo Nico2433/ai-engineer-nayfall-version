@@ -919,7 +919,7 @@ try {
   });
   assert.deepEqual(list(forge.plan.refused), [], `one stage with a fluid output is built, into a tank (${JSON.stringify(forge.plan.refused)})`);
   const forgeGraph = (forge.plan as any).graph;
-  assert.ok(forgeGraph && forgeGraph.stages.length === 1 && forgeGraph.edges.length === 0 && forgeGraph.terminals.length === 1 &&
+  assert.ok(forgeGraph && list(forgeGraph.stages).length === 1 && list(forgeGraph.edges).length === 0 && list(forgeGraph.terminals).length === 1 &&
     forgeGraph.terminals[0].kind === "fluid" && forgeGraph.terminals[0].name === "molten", `the one stage ends in a fluid terminal (${JSON.stringify(forgeGraph)})`);
   const cast = await game.testPlan({
     fixture: wet({ recipes: [
@@ -929,8 +929,8 @@ try {
     item: "plate", supplied: ["calcite"],
   });
   const castGraph = (cast.plan as any).graph;
-  assert.ok(castGraph && castGraph.stages.length === 2 && castGraph.edges.length === 1 && castGraph.edges[0].kind === "fluid" && castGraph.edges[0].name === "molten" &&
-    castGraph.terminals.length === 1 && castGraph.terminals[0].name === "plate" && castGraph.terminals[0].kind === "item",
+  assert.ok(castGraph && list(castGraph.stages).length === 2 && list(castGraph.edges).length === 1 && castGraph.edges[0].kind === "fluid" && castGraph.edges[0].name === "molten" &&
+    list(castGraph.terminals).length === 1 && castGraph.terminals[0].name === "plate" && castGraph.terminals[0].kind === "item",
     `the graph has a typed fluid link and an item terminal (${JSON.stringify(castGraph)})`);
   assert.ok(list<any>(cast.plan.refused).some((r) => /stage \d (forge|cast), stage \d (forge|cast).*links: stage \d -fluid molten-> stage \d.*ends in plate \(item, a chest\)/.test(r.text)),
     `the chain is refused with its typed graph (${JSON.stringify(cast.plan.refused)})`);

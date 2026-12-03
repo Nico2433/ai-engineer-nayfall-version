@@ -584,28 +584,32 @@ local function choose_poles(surface, force, O, L, wire, avoid)
   for i = 1, #targets do left[i] = true end
   local remaining = #targets
   local prev
+  -- (The distance of each site to the nearest pole chosen so far is kept as poles are chosen, not made again from every pole for every site
+  -- each round; squared distances rank the same as distances, so the choice is the one the ranking always made.)
+  for _, s in ipairs(live) do s.near2 = 1e18 end
+  local wire2 = wire * wire
   while remaining > 0 do
-    local best, bs
+    local best, bn, bl, bd2
     for _, s in ipairs(live) do
       if not bad[s.k] then
         local n = 0
         for _, i in ipairs(s.cov) do if left[i] then n = n + 1 end end
         if n > 0 then
-          local near = 1e9
-          for _, c in ipairs(chosen) do near = math.min(near, util.distance(c, s)) end
-          local linked = (#chosen == 0 or near <= wire) and 1 or 0
-          local d = prev and util.distance(prev, s) or 0
-          -- (Ranked: covers more, in wire reach, shorter wire, then by position.)
-          local score = {n, linked, -d, -s.x, -s.y}
-          if not bs then best, bs = s, score
-          else
-            for i = 1, #score do
-              if score[i] ~= bs[i] then
-                if score[i] > bs[i] then best, bs = s, score end
-                break
-              end
-            end
+          local linked = (#chosen == 0 or s.near2 <= wire2) and 1 or 0
+          local d2 = 0
+          if prev then
+            local dx, dy = prev.x - s.x, prev.y - s.y
+            d2 = dx * dx + dy * dy
           end
+          -- (Ranked: covers more, in wire reach, shorter wire, then by position.)
+          local better = false
+          if not best then better = true
+          elseif n ~= bn then better = n > bn
+          elseif linked ~= bl then better = linked > bl
+          elseif d2 ~= bd2 then better = d2 < bd2
+          elseif s.x ~= best.x then better = s.x < best.x
+          elseif s.y ~= best.y then better = s.y < best.y end
+          if better then best, bn, bl, bd2 = s, n, linked, d2 end
         end
       end
     end
@@ -618,6 +622,11 @@ local function choose_poles(surface, force, O, L, wire, avoid)
       bad[best.k] = true
     else
       chosen[#chosen + 1] = {x = best.x, y = best.y}
+      for _, t in ipairs(live) do
+        local dx, dy = best.x - t.x, best.y - t.y
+        local d2 = dx * dx + dy * dy
+        if d2 < t.near2 then t.near2 = d2 end
+      end
       prev = best
       for _, i in ipairs(best.cov) do
         if left[i] then left[i] = nil; remaining = remaining - 1 end
@@ -967,8 +976,18 @@ local function check(rec, C, O, S, cand)
   local e = rec.entity
   local surface, force = e.surface, e.force
   local L, chosen
-  if S.chk then
-    -- (The second call of an electric candidate: its poles are chosen, the line to the network is next.)
+  if S.chk and S.chk.pre then
+    -- (The second call of an electric candidate: its poles are chosen, the line to the network is the call after.)
+    L, S.chk = S.chk.L, nil
+    local avoid = {L.core}
+    for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
+    local why
+    chosen, why = choose_poles(surface, force, O, L, C.wire_reach() - 0.5, avoid)
+    if not chosen then S.line_why = why; return nil, "line" end
+    S.chk = {L = L, chosen = chosen}
+    return nil, "more"
+  elseif S.chk then
+    -- (The third call of an electric candidate: its poles are chosen, the line to the network is next.)
     L, chosen, S.chk = S.chk.L, S.chk.chosen, nil
   else
     L = assemble(O, cand)
@@ -986,13 +1005,8 @@ local function check(rec, C, O, S, cand)
     if leak then S.leak = leak; return nil, "leak" end
     L.poles, L.line = {}, {}
     if O.mode == "electric" then
-      local wire = C.wire_reach() - 0.5
-      local avoid = {L.core}
-      for _, a in ipairs(S.avoid) do avoid[#avoid + 1] = a end
-      local why
-      chosen, why = choose_poles(surface, force, O, L, wire, avoid)
-      if not chosen then S.line_why = why; return nil, "line" end
-      S.chk = {L = L, chosen = chosen}
+      -- (The parts' checks end this call: choosing the poles is the next.)
+      S.chk = {L = L, pre = true}
       return nil, "more"
     end
   end
