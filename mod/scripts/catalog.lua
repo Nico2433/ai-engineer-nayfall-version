@@ -71,7 +71,7 @@ M.list = {
   },
   {
     name = "goal",
-    short_description = "Sustained production: the game plans, researches, builds and feeds the machines itself. Use it when your owner asks to automate something or keep making it; don't build those machines yourself. You get goal_done or goal_blocked. action add (default with item): item, per_second or per_minute, recipe (one from other_recipes). item mall: machines making buildings into chests. A plant product or seed is farmed by an agricultural tower when one can be used here. status, pause, resume, cancel: a goal by id.",
+    short_description = "Automate / keep making / N per second → goal now. Make N once → not a goal (use give or insert). The game plans, researches, builds and feeds the machines itself; don't build those machines yourself. You get goal_done or goal_blocked. action add (default with item): item, per_second or per_minute, recipe (one from other_recipes). item mall: machines making buildings into chests. A plant product or seed is farmed by an agricultural tower when one can be used here. status, pause, resume, cancel: a goal by id.",
     description = "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25) or per_minute, recipe (only one listed in other_recipes). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y: use the agricultural tower standing there instead of building one. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id.",
     input_schema = object({
       action = {type = "string", enum = {"add", "status", "pause", "resume", "cancel"}},
@@ -153,13 +153,13 @@ M.list = {
   },
   job {
     name = "insert",
-    short_description = "Deliver an item to the building at a position (fuel, inputs, chest). It obtains missing items itself: \"put 20 X in the chest\" is one insert, don't mine or craft first. Big counts are done in batches.",
+    short_description = "Call directly from anywhere; it walks into range and obtains missing items. Don't walk_to, mine or craft first. Deliver an item to the building at a position (fuel, inputs, chest); big counts are done in batches.",
     description = "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby.",
     input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000)}, {"x", "y", "item"}),
   },
   job {
     name = "take",
-    short_description = "Collect items or output from the building at a position (everything if item is omitted). With item and count it waits while a machine is still making the rest: call it right after starting the machine, not a timer.",
+    short_description = "For N items, pass item and count:N once; it waits for production. Without count it collects only what's ready now. Takes items or output from the building at a position (everything if item is omitted).",
     description = "Collect stored items or available output from the building at a position: a given item, or everything from its output/chest if item is omitted. With item and count, it waits while a machine is still making the rest: call it right after starting the machine, not a timer.",
     input_schema = object({x = coordinate(), y = coordinate(), item = item_name(), count = int(1, 10000)}, {"x", "y"}),
   },

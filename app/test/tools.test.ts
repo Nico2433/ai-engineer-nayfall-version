@@ -53,14 +53,51 @@ test("a local model's tool definitions are the mod's short ones, at least 30% sm
   expect(JSON.stringify(CATALOG.claudeTools(true))).not.toContain("short_description");
   expect(JSON.stringify(sent.tools)).not.toContain("Starting a job replaces the current one");
   // The job rule is stated once, in the instructions, naming the job tools.
-  expect(sent.system).toContain("Job tools (walk_to,");
-  expect(sent.system.match(/Job tools \(/g)).toHaveLength(1);
+  expect(sent.system.match(/Use the requested item, not a substitute\./g)).toHaveLength(1);
+  expect(sent.system).not.toContain("Job tools (");
   // The distinctions that prevent wasted calls survive in the short copies.
   const short = (name: string) => sent.tools.find((t: any) => t.name === name).description as string;
   expect(short("give")).toContain("don't mine or craft first");
-  expect(short("insert")).toContain("don't mine or craft first");
-  expect(short("take")).toContain("waits while a machine");
-  expect(short("goal")).toContain("don't build those machines yourself");
+  expect(short("insert")).toContain("walks into range and obtains missing items");
+  expect(short("insert")).toContain("Don't walk_to, mine or craft first");
+  expect(short("take")).toContain("count:N once; it waits for production");
+  expect(short("take")).toContain("only what's ready now");
+  expect(short("goal")).toStartWith("Automate / keep making / N per second");
+  expect(short("goal")).toContain("Make N once → not a goal (use give or insert)");
   expect(short("follow_me")).toContain("come_to_me");
   expect(short("recover_corpse")).toContain("force: only when your owner said");
+});
+
+test("AIE_COMPACT_TOOLS=0 gives a local model the full texts and no local rules; the offer filter stays", async () => {
+  const { Agent } = await import("../src/agent");
+  const { FakeAPI, text } = await import("./fakes");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 32768, think: false };
+  const dir = mkdtempSync(join(tmpdir(), "aie-ctl-"));
+  const run = async () => {
+    const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("ok")] }]);
+    const agent = new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG, { planet: "o", unavailable: ["mine_patch"] });
+    await agent.run("[Your owner says] hi", { say: () => {}, tool: async () => ({ ok: true as const, result: {} }), takeMessages: () => [] }, new AbortController().signal);
+    return api.requests[0]!;
+  };
+  const vars = process["env"];
+  const before = vars["AIE_COMPACT_TOOLS"];
+  try {
+    const compact = await run();
+    vars["AIE_COMPACT_TOOLS"] = "0";
+    const control = await run();
+    const names = (r: Record<string, any>) => r.tools.map((t: any) => t.name);
+    expect(names(control)).not.toContain("mine_patch");
+    expect(names(control)).toEqual(names(compact));
+    expect(JSON.stringify(control.tools)).toBe(JSON.stringify(CATALOG.hiding(new Set(["mine_patch"])).localTools(false)));
+    expect(JSON.stringify(compact.tools).length).toBeLessThan(JSON.stringify(control.tools).length * 0.75);
+    expect(control.system).not.toContain("not a substitute");
+    expect(compact.system).toContain("not a substitute");
+  } finally {
+    if (before === undefined) delete vars["AIE_COMPACT_TOOLS"];
+    else vars["AIE_COMPACT_TOOLS"] = before;
+    rmSync(dir, { recursive: true });
+  }
 });

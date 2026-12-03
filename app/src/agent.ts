@@ -168,12 +168,9 @@ export function localOptions(cheats: boolean): string {
   return lines.length ? `\n\nOptions your owner turned on:\n${lines.join("\n")}` : "";
 }
 
-/** The rule every job tool's full description repeats, said once for a local model (its tool copy is the short one). */
-export function localJobRule(catalog: Catalog): string {
-  const jobs = catalog.jobTools();
-  return jobs.length
-    ? `\n\nJob tools (${jobs.join(", ")}) run over time: you get a job_done or job_failed event when they end, and starting a job replaces the current one.`
-    : "";
+/** What a local model's short tool texts leave out, said once (the job-event rule is already in the system prompt and each job's result). */
+export function localRules(): string {
+  return "\n\nUse the requested item, not a substitute. If it's an import, ask the owner to bring it.";
 }
 
 /** Tokens of conversation a local model needs at least; with less estimated room the app warns at start. */
@@ -467,7 +464,7 @@ function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catal
   return {
     model: local.model,
     max_tokens: output,
-    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats) + (compact ? localJobRule(catalog) : ""),
+    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats) + (compact ? localRules() : ""),
     tools: catalog.localTools(cheats, compact),
     // budget_tokens is required by the format; Ollama ignores it.
     thinking: think ? { type: "enabled" as const, budget_tokens: output - 1024 } : { type: "disabled" as const },
@@ -478,8 +475,8 @@ function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catal
  * Loads a local model and has Ollama read the system prompt and tools, which it keeps cached for the next
  * request. Otherwise the owner's first message waits for both: 78 s for qwen3:4b-instruct beside Factorio.
  */
-export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false): Promise<void> {
-  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog, world, cheats), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
+export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false, compact = true): Promise<void> {
+  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog, world, cheats, compact), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
 }
 
 export type AgentHooks = {
@@ -871,6 +868,11 @@ export class Agent {
     return this.config.provider === "local";
   }
 
+  /** Short tool texts and the local rules. AIE_COMPACT_TOOLS=0 gives a local model the full descriptions (the offer filter stays): the eval's control arm. */
+  private get shortTexts(): boolean {
+    return this.compact && process.env["AIE_COMPACT_TOOLS"] !== "0";
+  }
+
   /** Ids of tools the mod says have nothing to do for this engineer now (poll's `unavailable_tools`), staged until `select`. */
   private staged: readonly string[] = [];
   /** The offer a turn runs with: chosen once between turns, so warm-up, every request and localRoom agree. */
@@ -1043,7 +1045,7 @@ export class Agent {
   warmUp(): Promise<void> | null {
     const local = this.config.provider === "local" ? this.config.local : undefined;
     this.select();
-    return local ? warmUp(this.api, local, this.config.humor, this.offered, this.world, this.shownCheats) : null;
+    return local ? warmUp(this.api, local, this.config.humor, this.offered, this.world, this.shownCheats, this.shortTexts) : null;
   }
 
   /** The summary of what came before the last handoff, fitted to the backend in use ("" when there's none). */
@@ -1505,7 +1507,7 @@ export class Agent {
    * Ollama keeps only the current turn's thinking in the prompt, so it doesn't fill the context.
    */
   private localRequest(local: LocalModel) {
-    const request = localPrefix(local, this.config.humor, this.offered, this.world, this.shownCheats, this.compact);
+    const request = localPrefix(local, this.config.humor, this.offered, this.world, this.shownCheats, this.shortTexts);
     const budget = Math.max(this.localBudget(local) - tokens(this.handoffSummary), MIN_ROOM / 2);
     return { ...request, messages: this.withHandoff(localHistory(this.messages, budget)) };
   }
@@ -1522,7 +1524,7 @@ export class Agent {
   /** The estimated room for the conversation, which can be tiny or negative with a small context and thinking on. */
   localRoom(local = this.local, world = this.world): number {
     if (!local) return Infinity;
-    const request = localPrefix(local, this.config.humor, this.offered, world, this.shownCheats, this.compact);
+    const request = localPrefix(local, this.config.humor, this.offered, world, this.shownCheats, this.shortTexts);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }
 

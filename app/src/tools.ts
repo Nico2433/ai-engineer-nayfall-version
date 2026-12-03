@@ -46,7 +46,7 @@ export class Catalog {
 
   /**
    * The tools for a local model, with the cheats when the owner allowed them. `compact` (provider local only): the mod's
-   * `short_description` where it has one; the job rule is then in the local instructions (`localJobRule`).
+   * `short_description` where it has one; the local rules (`localRules`) go with them.
    */
   localTools(cheats: boolean | undefined, compact = false) {
     return (cheats ? [...this.tools, ...this.cheats] : this.tools).map((tool) =>
