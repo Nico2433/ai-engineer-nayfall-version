@@ -1232,6 +1232,7 @@ local function steam(rec, w)
     end
     spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
     s.plant = spot
+    goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
   end
   if not (spot and spot.boiler) then return nil, "there's no room by the water near " .. serpent.line(util.pos(water)), true end
   local places = {{items[1], spot.offshore_pump}}
@@ -1314,6 +1315,13 @@ function M.place_box(pl)
   local p = pl[2].position
   return {left_top = {x = p.x - hw, y = p.y - hh}, right_bottom = {x = p.x + hw, y = p.y + hh}}
 end
+
+-- The build order's science unit or ore plan (what planned_areas gives) was set, dropped or finished: the surface's layout revision
+-- moves, so a row of machines being checked slot by slot starts its check again with the plan as it is now.
+local function plan_changed(rec)
+  goals.bump(rec.entity.surface.name)
+end
+M.plan_changed = plan_changed
 
 local function planned_areas(s, without_bus)
   local out = {}
@@ -1555,6 +1563,7 @@ local function science_plan(rec, w)
   if not spot then return nil end
   spot.lab = lab.unit_number
   s.science_spot = spot
+  plan_changed(rec)
   return spot
 end
 
@@ -1578,6 +1587,7 @@ local function science(rec, w, goal)
   if not steps then return action, waiting end
   if #steps == 0 then
     s.science_spot = nil
+    plan_changed(rec)
     return nil, "the science assemblers are placed but don't feed the lab", true
   end
   return {kind = "steps", describe = "building a " .. goal.label, goal = goal, args = {steps = steps}}
@@ -1603,6 +1613,7 @@ local function more_science(rec, w)
   if stale and (s.science_replans or 0) < 2 then
     s.science_replans = (s.science_replans or 0) + 1
     s.science_spot = nil
+    plan_changed(rec)
     spot = science_plan(rec, w)
   end
   if not spot or spot.units <= 1 or (w.count.science_units or 0) >= spot.units then return nil end
@@ -3579,6 +3590,7 @@ local function ore_lines(rec, w, limited)
     end
     s.skipped.ore_lines, s.lines_why = nil, nil
     s.ore_plan = plan
+    plan_changed(rec)
     tell(rec, "Setting up ore lines: electric drills putting iron, copper and coal on belts to a smelting area at "
       .. serpent.line(plan.site) .. ". Gathering what they need first.")
   end
@@ -3606,6 +3618,7 @@ local function ore_lines(rec, w, limited)
       return {kind = "steps", args = {steps = steps}, describe = "building the ore lines to the smelting area", fix = "ore_lines", partial = partial}
     end
     plan.done = true
+    plan_changed(rec)
     tell(rec, "The ore lines are built: iron, copper and coal come by belt to the smelting area, plates go into its chests.")
   end
   -- Once ore reaches the furnaces, the drill/furnace pairs on iron and copper come out.

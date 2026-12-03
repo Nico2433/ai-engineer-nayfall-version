@@ -193,6 +193,10 @@ export class Game {
   async tips(surface?: string): Promise<Tip[]> {
     return parseTips(await this.rcon.command("/aie " + JSON.stringify({ op: "tips", app: this.app, ...(surface ? { surface } : {}) })));
   }
+  /** Test-only: player `as` has built `name` at `position` (the engine's on_built_entity can't be raised from a script). */
+  testBuilt(name: string, position: { x: number; y: number }, as: number) {
+    return this.call("test_built", { name, position, as });
+  }
   testMessage(text: string) {
     return this.call("test_message", { text });
   }

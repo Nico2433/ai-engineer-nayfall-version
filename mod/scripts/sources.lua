@@ -104,6 +104,9 @@ end
 -- Whether any entity in `names` is within REACH of `center` on `surface`. A wide search, so the answer is
 -- kept in storage (deterministic) per surface, center tile and `key` for PRESENT_TICKS: decisions made
 -- while waiting don't scan 256 tiles again every time, least of all for something that isn't there.
+-- `M.cold_budget` ({left = n}, set by a caller that answers over several calls): how many wide searches this call may still make;
+-- past it a search raises M.YIELD instead (pcall it): what was found is kept, so the next call goes on from there.
+M.YIELD = {}
 local function seen_near(surface, key, center, count)
   storage.sources_seen = storage.sources_seen or {}
   local seen = storage.sources_seen
@@ -113,6 +116,11 @@ local function seen_near(surface, key, center, count)
   -- (Expired answers are dropped as new ones come in, so the table stays small.)
   for old, v in pairs(seen) do
     if game.tick >= v.till then seen[old] = nil end
+  end
+  local budget = M.cold_budget
+  if budget then
+    if budget.left <= 0 then error(M.YIELD, 0) end
+    budget.left = budget.left - 1
   end
   local found = count() > 0
   seen[k] = {found = found, till = game.tick + PRESENT_TICKS}

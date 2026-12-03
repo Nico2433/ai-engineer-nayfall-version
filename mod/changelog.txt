@@ -1,4 +1,67 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.28
+Date: 03. 12. 2026
+  Changes:
+    - The reservation index is made with a cursor kept in storage (the ledger and the goal in it), at most 6 goals visited a call; no list of the goals is built and no ledger is walked per goal.
+    - Every place that adds or changes a goal tells `goals.touch` its owner (no walk of the ledgers to find it).
+---------------------------------------------------------------------------------------------------
+Version: 0.2.27
+Date: 03. 12. 2026
+  Changes:
+    - A planned give or insert decision no longer walks every recipe of the force (smelted_from): the game's own recipe filter by product, sorted by name; the decision's spikes of 3-5 ms are gone.
+    - The reservation index is versioned (`version` 2): one saved by 0.2.24 or in another shape is dropped and made again, a few goals a call (`goals.layout_ready`, which the fluid planner calls before it reads anything); touches remember the ledger's owner of a goal (no walk of every ledger).
+    - A fluid search starts out of what is reserved round home only, and a layout that clashes at its publication adds what is round it, not the whole surface's reservations; a branch reads round its block.
+    - A tower built by a robot, a script or a revive moves the layout revision too (not only a player's); a new power plant's room does as well.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.26
+Date: 03. 12. 2026
+  Changes:
+    - The outpost kit's chest choice (cell_kit) is made over several calls (`step`): the prototypes' part, then the chests' makeable checks with one wide map search a call (`sources.cold_budget`; a second search raises `sources.YIELD`, what was found is kept in storage). Fulgora's cold load no longer has one 4 ms call.
+    - The build order's science unit and ore plans (set, dropped, finished) move the surface's layout revision (`autopilot.plan_changed`): a row of machines being checked slot by slot starts its check again.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.25
+Date: 03. 12. 2026
+  Changes:
+    - The reservation index by chunk (boxes, fluid claims, pairs' lanes) is updated in place for the goal that changed (`goals.touch(goal)`: its entries removed and added again), not rebuilt for the whole surface after each revision change; it is made whole once, by the first question, in a save from before it. A change and the questions after it cost about a millisecond with thirty goals reserved.
+    - A layout's check reads what others reserve near it only: the goals' boxes from the chunk index (`goals.areas_near`), towers round it, the plans of the build order as before; each call reads them anew and the runtime keeps nothing a decision depends on, so a loaded game decides as one that was not saved (the validation's copy of the keep-out list is gone). An agricultural tower built moves the surface's revision.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.24
+Date: 03. 12. 2026
+  Changes:
+    - The line planner's worst calls are shorter (test:fluid-lines `combined`, idle machine: worst 4.4 and second 4.1 ms before, 2.1-2.7 and 2.0-2.3 after): a spot's surroundings are read in a call of their own, its candidates start in the next; a candidate's parts ask the map at most 8 new questions (and one power line) a call and go on in the next, the answers remembered; the keep-out test of a power-line pole is made by numbers, not by making a box for each tile and area; a step's units are calibrated to what they cost (a step's share is 12 units, about 0.1 ms each).
+    - A pipe or an underground end is never put over another fluid entity standing at its spot (a pipe and a pipe-to-ground replace each other when one is put on the other: a foreign pipe would have been destroyed).
+---------------------------------------------------------------------------------------------------
+Version: 0.2.23
+Date: 03. 12. 2026
+  Changes:
+    - The revision a row's final check keeps is a counter per surface stored in storage (`goals.touch`, `goals.layout_rev`), bumped whenever a reservation is added, changed or removed, of any kind and any owner: a goal added, its block set or cleared, an outpost's boxes, a farm's area, a goal cancelled.
+    - The fluid lines' claimed tiles and pairs' lanes are kept by chunk in storage (`goals.layout_index`, rebuilt in one pass when the revision moved) and asked from there (`goals.claims_near`, `goals.lanes_near`): a layout's check reads the chunks round it, not every line on the surface. The row's final check compares a slot's boxes only with the reservations that touch its area, and reads what others reserve once for a revision.
+    - An underground end the owner builds back (or the engineer puts back) is taken only when the end at its mate's spot is the line's own, bound there by unit number; only the entity being restored is exempt, in the lane check too.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.22
+Date: 03. 12. 2026
+  Changes:
+    - An underground end put back (or built back by its owner) needs the tile its surface connection opens onto clear of another network's fluid entities, as well as its lane and its bound mate; a part the owner builds back is accepted only next to parts that are the line's own and bound by unit number (the owner builds outward from what is bound).
+    - The row's final check is stepped: a slot a call on the shared budget, the layout revision of the surface (`goals.layout_rev`) kept so that a change meanwhile starts the check again, committed in the call where it ends. The claims and lanes of other goals are asked only near the layout (and near each pump spot, which used to read and walk every claim on the surface), and a search step costs more the more boxes are reserved. Measured with thirty reserved goals: the worst call of a row of three 2.8 ms.
+    - Inserter capacity in the sizing: a half turn is ceil(0.5 / rotation_speed) ticks and a round trip twice that (0.014: 72 ticks, 0.833 items a second), times the stack size (1, the prototype's and the force's stack bonus; bulk inserters the force's bulk capacity bonus). Measured in the game: a basic inserter moves about 2% and a fast one 8% more, so the figure never counts on more than it moves. 8 basic inserters carry 6.667 items a second; 6.7 is refused.
+---------------------------------------------------------------------------------------------------
+Version: 0.2.21
+Date: 02. 12. 2026
+  Changes:
+    - A row of machines is reserved as a whole: each slot's boxes join the layout as it is found (the next branch keeps clear of them) and so do its pairs' lanes, and before the row is committed every slot is checked again against what others hold now (areas, fluid tiles, lanes, the map); a clash, or a branch with no room left, plans the row again, a few times at most. Two owners' plans alternate in the test.
+    - A branch keeps its own underground item and entity (it used to read the first slot's, nil when that had no pair).
+    - A machine or pump put back is refused while a fluid entity of another network stands where its connections open; an underground end only while its mate's spot holds the line's own bound end (checked by the place guard right before the entity is created).
+    - A player who builds a part of their own line back as planned (on_built_entity) binds it and clears their removal there, when it is safe (no other network beside a pipe, no foreign endpoint in a pair's lane, nothing foreign on a machine's connections, the planned direction); a neighbour at a spot of the line counts as the line's.
+    - diagnose takes a round-robin first slot for every sweep, not only the fresh ones, and gives the faulty slot; a fault in one machine of a row no longer stops the others' upkeep (fuel, ingredients, output).
+    - RATE_LIMIT asks the pump for every line (one machine too), sizes the unloading against every item a craft yields (byproducts too) and reports the smaller of the pump's and the row's capacity (goals.size_row).
+---------------------------------------------------------------------------------------------------
+Version: 0.2.20
+Date: 02. 12. 2026
+  Changes:
+    - Fluid lines build a row of machines when the rate takes more than one (fluids-complex.md commit 4): the first machine is planned as before, each further one by a branch search that routes from the goal's own header (the pump's pipes and the branches so far) to the new machine's port, out of the whole layout so far. Each branch is a block of its own in `block.row`, sharing the pump, the unit bindings and the owner's removals; the first block's machines, outputs, boxes and area hold every slot. Two owners never share a header: claims keep each line's tiles and neighbours apart, a branch starts only from its own header.
+    - The row is sized before anything is built: machines for the rate, more when one output inserter can't carry a machine's output (inserter_rotation_speed), the pump's pumping_speed against the fluid the crafts take; beyond a row of 8 machines or the pump it is RATE_LIMIT with the most that can be asked, and nothing is placed. A fluid goal's description shows `fluid.machines` and "N of them in a row on one header".
+    - diagnose looks at every slot (a fresh sweep keeps each finished slot's answer, so the others aren't starved) and names the machine: "machine 2 of 2, the assembling-machine-2 at {x, y}: ...". A destroyed branch pipe is put back; one the owner mined is OWNER_REMOVED, left alone, and the first machine goes on. keep_fluid fuels, collects and feeds each machine. The goal's output is measured over a game minute on its own machines only.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.19
 Date: 02. 12. 2026
   Changes:

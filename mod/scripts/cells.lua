@@ -286,12 +286,13 @@ end
 -- Areas a new column must stay out of: the power plant's room and other goals' columns (with their growth
 -- room), and the bus's area unless `without_bus` (columns on the bus go there).
 local TOWER_REACH = 256
-local function keep_out(rec, s, h, without_bus)
+local function keep_out(rec, s, h, without_bus, near)
   local out = {}
   if s.plant and s.plant.room then out[#out + 1] = power.growth_area(s.plant) end
   -- (Goals' columns and lines, and farms' planting areas.)
-  -- (Every owner's, on this surface: their goals' buildings are in the way whoever asked for them.)
-  for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do out[#out + 1] = box end
+  -- (Every owner's, on this surface: their goals' buildings are in the way whoever asked for them. With `near` (a box): only
+  -- those that reach it, from the chunk index.)
+  for _, box in ipairs(near and goals.areas_near(rec.entity.surface.name, near) or goals.areas_on(rec.entity.surface.name)) do out[#out + 1] = box end
   -- (Keep-busy's planned science units and smelting area.)
   for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
   -- (And every other owner's on this surface: their power plant's room and planned areas are in the way as much as ours.)
@@ -307,13 +308,23 @@ local function keep_out(rec, s, h, without_bus)
   end
   -- (Agricultural towers' planting areas, any force's: a building there stops the tower planting.)
   local e = rec.entity
-  for _, box in ipairs(site.tower_areas(e.surface, s.home or e.position, TOWER_REACH)) do out[#out + 1] = box end
+  if near then
+    -- (Towers round the area only: a tower's planting area reaches a few tiles past it.)
+    local cx, cy = (near.left_top.x + near.right_bottom.x) / 2, (near.left_top.y + near.right_bottom.y) / 2
+    local reach = math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) / 2 * 1.5 + 24
+    for _, box in ipairs(site.tower_areas(e.surface, {x = cx, y = cy}, reach)) do out[#out + 1] = box end
+  else
+    for _, box in ipairs(site.tower_areas(e.surface, s.home or e.position, TOWER_REACH)) do out[#out + 1] = box end
+  end
   return out
 end
 M.keep_out = keep_out
 -- The lanes of other goals' underground pipes (fluid_line.step keeps new pairs off them).
-M.fluid_lanes = function(surface) return goals.lanes_on(surface) end
-M.fluid_claims = function(surface) return goals.fluid_claims(surface) end
+M.fluid_lanes = function(surface, near) return goals.lanes_on(surface, nil, near) end
+M.fluid_claims = function(surface, near) return goals.fluid_claims(surface, nil, near) end
+-- A number that moves when any goal's reserved layout on the surface does (a row's final check starts again when it moves).
+M.layout_rev = function(surface) return goals.layout_rev(surface) end
+M.layout_ready = function(surface) return goals.layout_ready(surface) end
 
 -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
 -- keep-out areas; nil if there's no such line.
@@ -328,8 +339,12 @@ local function segment(e, from, to, wire, avoid)
     for dx = -1, 1 do
       for dy = -1, 1 do
         local p = {x = math.floor(tx) + dx + 0.5, y = math.floor(ty) + dy + 0.5}
+        -- (The tile against each keep-out box, by numbers: no box made per test, a long list is looked through for every tile tried.)
         local inside = false
-        for _, k in ipairs(avoid) do if overlaps(box(p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5), k) then inside = true end end
+        local x0, y0, x1, y1 = p.x - 0.5, p.y - 0.5, p.x + 0.5, p.y + 0.5
+        for _, k in ipairs(avoid) do
+          if x0 < k.right_bottom.x and k.left_top.x < x1 and y0 < k.right_bottom.y and k.left_top.y < y1 then inside = true break end
+        end
         if not inside and util.distance(p, last) <= wire and util.can_build(e.surface, e.force, POLE, p, 0) then
           if not best or util.distance(p, {x = tx, y = ty}) < util.distance(best, {x = tx, y = ty}) then best = p end
         end
@@ -676,7 +691,7 @@ local function build_line(rec, w, goal, h)
     else b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h)) end
     if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
     if not b then return nil, why, true, code end
-    goal.block = b
+    goal.block = b goals.touch(goal, rec.owner)
     if belt then
       local fuel_from = L.fuel_drills and (" from " .. L.fuel_drills .. " drills on the " .. L.fuel_resource .. " beside its head")
         or " from a chest at its head that I keep filled"
@@ -815,14 +830,15 @@ local function build_fluid(rec, w, goal, h)
   if not goal.block then
     -- (Stepped: a share of the search a tick, one goal at a time across owners; the claims are read when it starts and
     -- again as the layout is published, and the block is kept in the same tick.)
-    local b, code, why = fluid_line.step(rec, goal, home, function() return keep_out(rec, s, h) end, M)
+    local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
     if code then return nil, why, true, code end
     if not b then return nil, "planning the " .. goal.item .. " fluid line" end
-    goal.block = b
+    goal.block = b goals.touch(goal, rec.owner)
     local F = b.fluid
     h.tell(rec, "Building the " .. goal.item .. " fluid line: " .. (F.pump.entity:find("^[aeiou]") and "an " or "a ") .. F.pump.entity .. " on the " .. F.fluid .. " at " ..
       serpent.line(util.pos(F.pump.position)) .. ", " .. #F.pipes .. " pipe" .. (#F.pipes == 1 and "" or "s") .. " to " .. (F.machine.entity:find("^[aeiou]") and "an " or "a ") ..
-      F.machine.entity .. " making " .. goal.item .. ", its output into a chest.")
+      F.machine.entity .. " making " .. goal.item .. ", its output into a chest" ..
+      (b.row and #b.row > 0 and (", and " .. #b.row .. " more machine" .. (#b.row == 1 and "" or "s") .. " with their own outputs on the same header") or "") .. ".")
   end
   local b = goal.block
   local F = b.fluid
@@ -991,6 +1007,92 @@ local function keep_fluid(rec, w, goal, h)
       h.tell(rec, "The " .. goal.item .. " fluid line: " .. text .. (extra or (code == "MISSING_PART" and "; putting it back." or ".")))
     end
   end
+  -- The upkeep of the line's machines (fuel, inserters' fuel, output carried by hand, input chests): all of them, or all but
+  -- slot `skip`, whose fault is being dealt with. An action, or what it waits for; nothing when there's nothing to do.
+  local function upkeep(skip)
+    local steps = {}
+    -- Each machine of the row in turn (a line of one: just the first): its fuel, its inserters' fuel, its output carried by hand
+    -- while the inserter is out, its input chests stocked. `sg` is the goal as that slot sees it (fluid_line.slots).
+    local function keep_slot(sg)
+      local goal, b = sg, sg.block
+      local F = b.fluid
+      local first = #steps
+      local m = fluid_line.machine(rec, goal)
+      local fi = m and m.prototype.burner_prototype and m.get_fuel_inventory()
+      if fi and fi.is_empty() then
+        local fuel, made, chests = fluid_fuel(e, goal, m.prototype, home)
+        if fuel then
+          local held = e.get_item_count(fuel)
+          if made and held == 0 then
+            local action, waiting, busy = h.get_items(rec, w, {{fuel, FLUID_FUEL}}, goal.item .. " fluid line")
+            if busy then return action, waiting end
+          end
+          local takes, got = chest_takes(chests, fuel, math.max(0, FLUID_FUEL - held))
+          for _, st in ipairs(takes) do steps[#steps + 1] = st end
+          if held + got > 0 then
+            steps[#steps + 1] = {action = "insert", item = fuel, count = math.min(FLUID_FUEL, held + got), x = m.position.x, y = m.position.y}
+          end
+        end
+      end
+      -- A burner inserter with an empty fuel slot is given fuel: the world's first, else any fuel held that burns in it. The output
+      -- inserter, and each input inserter the same way.
+      local function refuel(ins)
+        local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
+        if not (ifuel and ifuel.is_empty()) then return false end
+        local burner = ins.prototype.burner_prototype
+        local pick
+        local world = goals.fuel_item(e.surface, e.force)
+        if reach.burns(burner, world) and e.get_item_count(world) > 0 then pick = world end
+        for _, f in ipairs(pick and {} or reach.fuels()) do
+          if not pick and reach.burns(burner, f.name) and e.get_item_count(f.name) > 0 then pick = f.name end
+        end
+        if pick then
+          steps[#steps + 1] = {action = "insert", item = pick, count = math.min(util.PRIME_FUEL, e.get_item_count(pick)),
+            x = ins.position.x, y = ins.position.y, expect_unit = ins.unit_number}
+          return true
+        end
+        return false
+      end
+      local ins = own(e, prototypes.item[F.inserter.item].place_result.name, F.inserter.position)
+      local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
+      local out_of_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
+      if refuel(ins) then out_of_fuel = false end
+      for _, inp in ipairs(F.inputs or {}) do
+        refuel(own(e, prototypes.item[inp.inserter.item].place_result.name, inp.inserter.position))
+      end
+      -- (The inserter out of fuel: what the machine made goes into the chest by hand, if the chest takes it.)
+      local chest = own(e, prototypes.item[b.kit.chest].place_result.name, F.chest)
+      local out = m and m.get_output_inventory()
+      local made_n = out and out.get_item_count(goal.item) or 0
+      if out_of_fuel and chest and made_n >= FLUID_COLLECT and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then
+        steps[#steps + 1] = {action = "take", item = goal.item, count = made_n, x = m.position.x, y = m.position.y}
+        steps[#steps + 1] = {action = "insert", item = goal.item, count = made_n, x = chest.position.x, y = chest.position.y}
+      end
+      -- The input chests of a recipe taking items besides its fluid are kept stocked (feed_fluid_inputs).
+      if not out_of_fuel or #steps == first then
+        local action, waiting = feed_fluid_inputs(rec, w, goal, h, steps)
+        if action or waiting then return action, waiting end
+      end
+      return nil
+    end
+    for k, sg in ipairs(fluid_line.slots(goal)) do
+      -- (Not the machine the fault is in: the healthy ones are kept going while it is mended.)
+      if k ~= skip then
+        local action, waiting = keep_slot(sg)
+        if action or waiting then return action, waiting end
+      end
+    end
+    if #steps > 0 then
+      return {kind = "steps", describe = "keeping the " .. goal.item .. " fluid line going", args = {steps = steps},
+        info = {label = goal.item .. " fluid line"}}
+    end
+    return nil
+  end
+  -- A fault in one machine of a row leaves the others' upkeep going (a line of one: nothing else to keep).
+  local function others()
+    if not (b.row and #b.row > 0) then return nil end
+    return upkeep(d.slot)
+  end
   if code == "MISSING_PART" then
     -- (The last break, kept: the goal's status says it while it's open, this after it's mended.)
     F.last_break = {text = text, tick = game.tick}
@@ -998,90 +1100,43 @@ local function keep_fluid(rec, w, goal, h)
     if retry and game.tick < retry.at then
       say("; putting it back failed " .. 3 .. " times (" .. tostring(retry.why) .. "), trying again in " ..
         math.ceil((retry.at - game.tick) / 3600) .. " minutes.")
+      local oa, ow = others()
+      if oa or ow then return oa, ow end
       return nil, text .. "; trying again later"
     end
     goal.fluid_retry = nil
     -- (The verdict may be a stale one: a part a player removed since is OWNER_REMOVED, one put back since is nothing. The
     -- line is looked at in full now, and each missing part is checked on its own as the places are made.)
-    local c2, t2, st2, pending = fluid_line.diagnose(rec, goal, "fresh")
-    if pending then return nil, "checking the " .. goal.item .. " fluid line before putting a part back" end
-    goal.fluid_diag = {code = c2, text = t2, structural = st2, tick = game.tick}
+    local c2, t2, st2, pending, slot2 = fluid_line.diagnose(rec, goal, "fresh")
+    if pending then
+      local oa, ow = others()
+      if oa or ow then return oa, ow end
+      return nil, "checking the " .. goal.item .. " fluid line before putting a part back"
+    end
+    goal.fluid_diag = {code = c2, text = t2, structural = st2, slot = slot2, tick = game.tick}
     code, text = c2, t2
     if c2 ~= "MISSING_PART" then
       if c2 and st2 then say() elseif not c2 then F.told = nil end
+      local oa, ow = others()
+      if oa or ow then return oa, ow end
       return nil, c2 and t2 or nil
     end
     say()
     local action, why = build_fluid(rec, w, goal, h)
     if action then return action end
+    local oa, ow = others()
+    if oa or ow then return oa, ow end
     return nil, why or text
   end
   if structural then
     say()
+    local oa, ow = others()
+    if oa or ow then return oa, ow end
     return nil, text
   end
   F.told = nil
-  local steps = {}
-  local m = fluid_line.machine(rec, goal)
-  local fi = m and m.prototype.burner_prototype and m.get_fuel_inventory()
-  if fi and fi.is_empty() then
-    local fuel, made, chests = fluid_fuel(e, goal, m.prototype, home)
-    if fuel then
-      local held = e.get_item_count(fuel)
-      if made and held == 0 then
-        local action, waiting, busy = h.get_items(rec, w, {{fuel, FLUID_FUEL}}, goal.item .. " fluid line")
-        if busy then return action, waiting end
-      end
-      local takes, got = chest_takes(chests, fuel, math.max(0, FLUID_FUEL - held))
-      for _, st in ipairs(takes) do steps[#steps + 1] = st end
-      if held + got > 0 then
-        steps[#steps + 1] = {action = "insert", item = fuel, count = math.min(FLUID_FUEL, held + got), x = m.position.x, y = m.position.y}
-      end
-    end
-  end
-  -- A burner inserter with an empty fuel slot is given fuel: the world's first, else any fuel held that burns in it. The output
-  -- inserter, and each input inserter the same way.
-  local function refuel(ins)
-    local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
-    if not (ifuel and ifuel.is_empty()) then return false end
-    local burner = ins.prototype.burner_prototype
-    local pick
-    local world = goals.fuel_item(e.surface, e.force)
-    if reach.burns(burner, world) and e.get_item_count(world) > 0 then pick = world end
-    for _, f in ipairs(pick and {} or reach.fuels()) do
-      if not pick and reach.burns(burner, f.name) and e.get_item_count(f.name) > 0 then pick = f.name end
-    end
-    if pick then
-      steps[#steps + 1] = {action = "insert", item = pick, count = math.min(util.PRIME_FUEL, e.get_item_count(pick)),
-        x = ins.position.x, y = ins.position.y, expect_unit = ins.unit_number}
-      return true
-    end
-    return false
-  end
-  local ins = own(e, prototypes.item[F.inserter.item].place_result.name, F.inserter.position)
-  local ifuel = ins and ins.prototype.burner_prototype and ins.get_fuel_inventory()
-  local out_of_fuel = ifuel and ifuel.is_empty() and ins.status == defines.entity_status.no_fuel
-  if refuel(ins) then out_of_fuel = false end
-  for _, inp in ipairs(F.inputs or {}) do
-    refuel(own(e, prototypes.item[inp.inserter.item].place_result.name, inp.inserter.position))
-  end
-  -- (The inserter out of fuel: what the machine made goes into the chest by hand, if the chest takes it.)
-  local chest = own(e, prototypes.item[b.kit.chest].place_result.name, F.chest)
-  local out = m and m.get_output_inventory()
-  local made_n = out and out.get_item_count(goal.item) or 0
-  if out_of_fuel and chest and made_n >= FLUID_COLLECT and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then
-    steps[#steps + 1] = {action = "take", item = goal.item, count = made_n, x = m.position.x, y = m.position.y}
-    steps[#steps + 1] = {action = "insert", item = goal.item, count = made_n, x = chest.position.x, y = chest.position.y}
-  end
-  -- The input chests of a recipe taking items besides its fluid are kept stocked (feed_fluid_inputs).
-  if not out_of_fuel or #steps == 0 then
-    local action, waiting = feed_fluid_inputs(rec, w, goal, h, steps)
-    if action or waiting then return action, waiting end
-  end
-  if #steps > 0 then
-    return {kind = "steps", describe = "keeping the " .. goal.item .. " fluid line going", args = {steps = steps},
-      info = {label = goal.item .. " fluid line"}}
-  end
+  local action, waiting = upkeep(nil)
+  if action or waiting then return action, waiting end
   return nil, code and text or nil
 end
 
@@ -1105,7 +1160,7 @@ local function build(rec, w, goal, h)
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
     if not c then return nil, why, true end
     c.kit = goal.kit
-    goal.block = c
+    goal.block = c goals.touch(goal, rec.owner)
     if c.science then
       s.science_lanes = s.science_lanes or {}
       s.science_lanes[c.science.pack] = c.science.lane
@@ -1814,7 +1869,7 @@ function M.decide(rec, w, goal, h)
       local stuck, code
       action, why, stuck, code = build(rec, w, goal, h)
       if stuck then
-        goal.block = nil
+        goal.block = nil goals.touch(goal, rec.owner)
         goals.block(rec, goal, code or "NO_PLACEMENT", why)
         return nil, why
       end
