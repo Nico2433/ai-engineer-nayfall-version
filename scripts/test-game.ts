@@ -897,8 +897,12 @@ try {
   assert.ok(codes(slag).includes("NO_FLUID_INPUT") && !codes(slag).includes("UNKNOWN_CAPABILITY"), `no mixer takes lava (${JSON.stringify(slag.blockers)})`);
   // The one shape fluid lines build (one pumped fluid in, items out, one machine) isn't refused; more machines are.
   assert.deepEqual(list((await wetPlan("soak")).refused), [], "one pumped fluid into one machine is built");
-  const soakMany = list<any>((await game.testPlan({ fixture: wet(), item: "soak", rate: 120 })).plan.refused);
-  assert.match(soakMany[0]?.text ?? "", /takes 2 wet-mixer and a fluid line has one: ask for at most 60\/min/, `more than one machine is refused (${JSON.stringify(soakMany)})`);
+  // A row of machines (commit 4): the rate takes 2 mixers, built as a row on one header; a rate beyond a row's 8 machines is a RATE_LIMIT
+  // refusal naming the most that can be asked, before anything is built.
+  const soakMany = (await game.testPlan({ fixture: wet(), item: "soak", rate: 120 })).plan;
+  assert.deepEqual([list(soakMany.refused), soakMany.recipes[0]?.count], [[], 2], `two machines are built as a row (${JSON.stringify(soakMany.refused)})`);
+  const soakTooMany = list<any>((await game.testPlan({ fixture: wet(), item: "soak", rate: 600 })).plan.refused);
+  assert.ok(soakTooMany[0]?.code === "RATE_LIMIT" && /a row is at most 8 machines.*ask for at most 480\/min/.test(soakTooMany[0]?.text ?? ""), `too many machines for a row: ${JSON.stringify(soakTooMany)}`);
   assert.deepEqual(list<any>(steamed.refused).map((r) => r.recipe), ["boil", "steamed"], "a fluid made by another recipe isn't built yet");
   // Items going in with the fluid: built only with a proven supply (a raw the plan has as supplied: the base's, or an output chest
   // of another goal, which goals.add marks before it plans); an ore that is only minable, or another recipe's product, isn't one.

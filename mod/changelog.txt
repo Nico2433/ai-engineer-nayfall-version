@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.20
+Date: 02. 12. 2026
+  Changes:
+    - Fluid lines build a row of machines when the rate takes more than one (fluids-complex.md commit 4): the first machine is planned as before, each further one by a branch search that routes from the goal's own header (the pump's pipes and the branches so far) to the new machine's port, out of the whole layout so far. Each branch is a block of its own in `block.row`, sharing the pump, the unit bindings and the owner's removals; the first block's machines, outputs, boxes and area hold every slot. Two owners never share a header: claims keep each line's tiles and neighbours apart, a branch starts only from its own header.
+    - The row is sized before anything is built: machines for the rate, more when one output inserter can't carry a machine's output (inserter_rotation_speed), the pump's pumping_speed against the fluid the crafts take; beyond a row of 8 machines or the pump it is RATE_LIMIT with the most that can be asked, and nothing is placed. A fluid goal's description shows `fluid.machines` and "N of them in a row on one header".
+    - diagnose looks at every slot (a fresh sweep keeps each finished slot's answer, so the others aren't starved) and names the machine: "machine 2 of 2, the assembling-machine-2 at {x, y}: ...". A destroyed branch pipe is put back; one the owner mined is OWNER_REMOVED, left alone, and the first machine goes on. keep_fluid fuels, collects and feeds each machine. The goal's output is measured over a game minute on its own machines only.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.19
 Date: 02. 12. 2026
   Changes:

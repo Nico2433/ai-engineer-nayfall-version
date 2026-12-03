@@ -907,9 +907,11 @@ function M.lanes_on(surface, cancelled)
   table.sort(owners)
   for _, o in ipairs(owners) do
     for _, goal in ipairs(storage.goals[o].list) do
-      local F = goal.block and goal.block.fluid
-      if F and F.grounds and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
-        for _, g in ipairs(F.grounds) do out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}} end
+      local b = goal.block
+      if b and b.fluid and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
+        for _, F in ipairs(fluid_line.fluids(b)) do
+          for _, g in ipairs(F.grounds or {}) do out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}} end
+        end
       end
     end
   end
@@ -924,9 +926,11 @@ function M.fluid_claims(surface, cancelled)
   table.sort(owners)
   for _, o in ipairs(owners) do
     for _, goal in ipairs(storage.goals[o].list) do
-      local F = goal.block and goal.block.fluid
-      if F and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
-        for _, k in ipairs(fluid_line.claims(F)) do out[#out + 1] = k end
+      local b = goal.block
+      if b and b.fluid and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
+        for _, F in ipairs(fluid_line.fluids(b)) do
+          for _, k in ipairs(fluid_line.claims(F)) do out[#out + 1] = k end
+        end
       end
     end
   end
@@ -938,8 +942,10 @@ end
 function M.part_placed(rec, entity)
   if not (entity and entity.valid) then return end
   for _, goal in ipairs(ledger(rec.owner).list) do
-    local F = goal.block and goal.block.fluid
-    if F and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then fluid_line.bound(F, goal.block.kit, entity) end
+    local b = goal.block
+    if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
+      for _, F in ipairs(fluid_line.fluids(b)) do fluid_line.bound(F, b.kit, entity) end
+    end
   end
 end
 
@@ -953,16 +959,18 @@ function M.place_guard(rec, guard)
   if not (b and b.fluid) or goal.status == "CANCELLED" then return false, "its goal is gone" end
   if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return false, "its goal is " .. goal.status:lower() end
   local e = rec.entity
-  return fluid_line.safe_part(e.surface, e.force, b, guard.kind, guard.name, {x = guard.x, y = guard.y}, guard.gi)
+  return fluid_line.safe_part(e.surface, e.force, b, guard.kind, guard.name, {x = guard.x, y = guard.y}, guard.gi, guard.slot)
 end
 
 function M.part_removed(entity)
   if not (entity and entity.valid) then return end
   for _, book in pairs(storage.goals or {}) do
     for _, goal in ipairs(book.list) do
-      local F = goal.block and goal.block.fluid
-      if F and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and fluid_line.part_removed(F, goal.block.kit, entity) then
-        goal.evaluated = nil
+      local b = goal.block
+      if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
+        for _, F in ipairs(fluid_line.fluids(b)) do
+          if fluid_line.part_removed(F, b.kit, entity) then goal.evaluated = nil end
+        end
       end
     end
   end
@@ -986,7 +994,18 @@ M.power_sources = power_sources
 -- A recipe with fluids is built only in the one shape fluid_line.lua builds: the plan's only recipe, one fluid
 -- in (no item ingredients), pumped from tiles of it, items out, in one assembling machine. "fluid_line" and
 -- {fluid, pump_item, pump_entity, recipe, machine, machine_item}, or nil and why not.
-local function fluid_shape(entry, p)
+local MAX_ROW = 8 -- machines in one row
+-- Items a second an inserter moves between two chests: its full swings (inserter_rotation_speed is revolutions a tick; a swing
+-- there and back is one) of one item each, plus the stack bonus; the extension isn't counted (it's a small part of a swing).
+local function inserter_rate(name)
+  local proto = prototypes.entity[name]
+  local ok, speed = pcall(function() return proto.inserter_rotation_speed end)
+  if not (ok and speed and speed > 0) then return nil end
+  local okb, bonus = pcall(function() return proto.inserter_stack_size_bonus end)
+  return speed * 60 * (1 + (okb and bonus or 0))
+end
+
+local function fluid_shape(entry, p, goal)
   local function no(why)
     return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
   end
@@ -1012,19 +1031,55 @@ local function fluid_shape(entry, p)
     if r.fluid and r.item == fin[1] then src = r.source end
   end
   if not (src and src.kind == "pump") then return no(fin[1] .. " from anything but a pump on its tiles isn't") end
-  if (entry.count or 1) > 1 then
-    local most = entry.exact and entry.exact > 0 and math.floor(entry.rate / entry.exact * 10) / 10 or nil
-    return no(entry.rate .. "/min of " .. entry.item .. " takes " .. entry.count .. " " .. tostring(entry.machine) ..
-      " and a fluid line has one" .. (most and (": ask for at most " .. most .. "/min") or ""))
+  -- A row of machines: as many as the rate takes, and more when one output inserter can't carry a machine's output; sized to
+  -- the pump, the machine and the inserter before anything is built (RATE_LIMIT says the most that can be asked).
+  local slots = entry.count or 1
+  local recipe = prototypes.recipe[entry.recipe]
+  local per_craft = 1
+  for _, pr in ipairs(recipe and recipe.products or {}) do
+    if pr.name == entry.item then per_craft = math.max(plan.makes(recipe, entry.item), 0.001) end
   end
+  local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
+  local ins_rate = ins and inserter_rate(ins.name)
+  local rate_s = entry.rate / 60
+  -- (What one machine puts out at full speed, and what its inserter carries: the slower of the two, items a second.)
+  local machine_s = entry.exact and entry.exact > 0 and rate_s / entry.exact or nil
+  local cap = machine_s and ins_rate and math.min(machine_s, ins_rate) or machine_s or ins_rate
+  if cap and cap > 0 then slots = math.max(slots, math.ceil(rate_s / cap - 0.001)) end
+  if slots > 1 then
+    local why, most
+    -- The pump: the most fluid a second it moves against what the crafts take (the recipe's fluid a craft, the crafts a second).
+    local pump = src.pump_entity and prototypes.entity[src.pump_entity]
+    local okp, speed = pcall(function() return pump.pumping_speed end)
+    local amount
+    for _, i in ipairs(recipe and recipe.ingredients or {}) do
+      if i.type == "fluid" and i.name == fin[1] then amount = i.amount end
+    end
+    if okp and speed and amount and per_craft > 0 then
+      local by_pump = speed * 60 / amount * per_craft -- items a second the pump can feed
+      if rate_s > by_pump then
+        why, most = "its " .. src.pump_entity .. " pumps " .. speed * 60 .. " " .. fin[1] .. " a second, enough for " .. math.floor(by_pump * 600) / 10 .. "/min", by_pump * 60
+      end
+    end
+    if not why and slots > MAX_ROW then
+      why, most = "a row is at most " .. MAX_ROW .. " machines (" .. slots .. " are needed" .. (ins_rate and cap == ins_rate and ", one inserter carrying " .. math.floor(ins_rate * 100) / 100 .. " items a second" or "") .. ")",
+        cap and MAX_ROW * cap * 60 or nil
+    end
+    if why then
+      return nil, "can't build a row for " .. entry.rate .. "/min of " .. entry.item .. ": " .. why ..
+        (most and ("; ask for at most " .. math.floor(most * 10) / 10 .. "/min") or ""), "RATE_LIMIT"
+    end
+  end
+  entry.count = slots
   local proto = entry.machine and prototypes and prototypes.entity[entry.machine]
   local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
   return "fluid_line", {fluid = fin[1], pump_item = src.pump_item, pump_entity = src.pump_entity, recipe = entry.recipe,
-    machine = entry.machine, machine_item = item and item.name or entry.machine, items = #items > 0 and items or nil}
+    machine = entry.machine, machine_item = item and item.name or entry.machine, items = #items > 0 and items or nil,
+    count = slots > 1 and slots or nil}
 end
 
-local function executor(entry, p)
-  if entry.fluid then return fluid_shape(entry, p) end
+local function executor(entry, p, goal)
+  if entry.fluid then return fluid_shape(entry, p, goal) end
   if entry.machine_type == "furnace" and entry.ingredients ~= 1 then
     return nil, "can't feed a " .. entry.machine .. " the " .. entry.ingredients .. " ingredients of " .. entry.recipe
   end
@@ -1039,8 +1094,8 @@ end
 function M.refusals(p)
   local out = {}
   for _, e in ipairs(p.recipes) do
-    local how, why = executor(e, p)
-    if not how then out[#out + 1] = {recipe = e.recipe, code = "UNKNOWN_CAPABILITY", text = "the engineer " .. why} end
+    local how, why, code = executor(e, p)
+    if not how then out[#out + 1] = {recipe = e.recipe, code = code or "UNKNOWN_CAPABILITY", text = "the engineer " .. why} end
   end
   return out
 end
@@ -1215,8 +1270,8 @@ local function tasks_for(goal, p)
   end
   local blockers = {}
   for _, e in ipairs(p.recipes) do
-    local how, why = executor(e, p)
-    if not how then blockers[#blockers + 1] = {code = "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. why} end
+    local how, why, code = executor(e, p, goal)
+    if not how then blockers[#blockers + 1] = {code = code or "UNKNOWN_CAPABILITY", what = e.recipe, text = "the engineer " .. why} end
     -- (A fluid line: what fluid_line.lua builds, kept on the goal.)
     if how == "fluid_line" then goal.fluid = why end
     add({kind = "BUILD", target = e.recipe, item = e.item, rate = round(e.rate), count = e.count, machine = e.machine, executor = how,
@@ -1786,10 +1841,7 @@ end
 -- doesn't make it go backwards).
 -- The goal's machines making `recipe`: a fluid line's own machine only (this block's), else every cell of it.
 local function goal_machines(rec, goal, recipe)
-  if goal.fluid then
-    local m = fluid_line.machine(rec, goal)
-    return m and {m} or {}
-  end
+  if goal.fluid then return fluid_line.machines(rec, goal) end
   return cells_of(rec, recipe)
 end
 
@@ -1884,7 +1936,7 @@ function M.evaluate(rec, goal)
         goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, tick = game.tick} or nil
         local placed = goal.block and goal.block.placed
         goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
-        t.built = ok and 1 or 0
+        t.built = ok and (goal.fluid.count or 1) or 0
         t.status = ok and "COMPLETE" or (waiting and "BLOCKED" or "AVAILABLE")
         -- (A code, and what's wrong in words beside it.)
         local broken = not waiting and not ok and goal.block and goal.block.placed
@@ -2113,7 +2165,7 @@ function M.describe(goal, full)
       -- (A row fitted to an irregular patch: its partly covered drills, at its edge, run dry first.)
       (fitted and "; fitted to the patch's shape, so its output drops as its edge drills run dry (each was placed with ore for at least 2 game hours)" or "")) or
     L and "by its own drills" or
-    (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ")")) or
+    (goal.fluid and ("by its own pump (" .. (goal.fluid.pump_entity:find("^[aeiou]") and "an " or "a ") .. goal.fluid.pump_entity .. " on " .. goal.fluid.fluid .. ", piped to the " .. goal.fluid.machine .. ((goal.fluid.count or 1) > 1 and (", " .. goal.fluid.count .. " of them in a row on one header") or "") .. ")")) or
     (b and b.bus and "by the main bus") or ((b or goal.no_line) and "by hand (the engineer carries the inputs)") or nil
   d.why_by_hand = not goal.line and goal.no_line or nil
   -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
@@ -2133,7 +2185,8 @@ function M.describe(goal, full)
       local okc, speed = pcall(function() return proto.get_crafting_speed() end)
       local max_crafts = (okc and speed or 1) / r.energy
       d.fluid = {name = goal.fluid.fluid, requested_per_second = units(goal.rate / 60),
-        machine_max_per_second = math.floor(max_crafts * amount * 100 + 0.5) / 100, unit = "units/s"}
+        machine_max_per_second = math.floor(max_crafts * amount * 100 + 0.5) / 100, unit = "units/s",
+        machines = goal.fluid.count and goal.fluid.count > 1 and goal.fluid.count or nil}
     end
   end
   -- A goal asked for per second says the value it was asked, exactly (the minute rate is that times 60).
