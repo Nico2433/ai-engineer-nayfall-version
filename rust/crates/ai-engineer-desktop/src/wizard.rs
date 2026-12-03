@@ -16,7 +16,7 @@ pub enum BrainKind {
     Cli,
 }
 
-pub const STEPS: [&str; 4] = ["Game", "Engineer's brain", "Style", "Start"];
+pub const STEPS: [&str; 4] = ["Game", "Engineer's brain", "Name", "Start"];
 
 #[derive(Clone, Debug)]
 pub struct Wizard {
@@ -179,23 +179,23 @@ fn stepper(ui: &mut egui::Ui, current: usize) {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
             let fill = if done || on { ACCENT } else { RAISED };
             ui.painter().circle_filled(rect.center(), 12.0, fill);
-            centered_text(
-                ui,
-                rect,
-                &if done {
-                    "✓".to_string()
-                } else {
-                    (i + 1).to_string()
-                },
-                if done || on { ON_ACCENT } else { MUTED },
-            );
+            if done {
+                check_mark(ui, rect, ON_ACCENT);
+            } else {
+                centered_text(
+                    ui,
+                    rect,
+                    &(i + 1).to_string(),
+                    if on { ON_ACCENT } else { MUTED },
+                );
+            }
             ui.label(
                 RichText::new(*name)
                     .color(if on { TEXT } else { MUTED })
                     .strong(),
             );
             if i + 1 < STEPS.len() {
-                let (line, _) = ui.allocate_exact_size(Vec2::new(40.0, 24.0), egui::Sense::hover());
+                let (line, _) = ui.allocate_exact_size(Vec2::new(20.0, 24.0), egui::Sense::hover());
                 ui.painter().line_segment(
                     [line.left_center(), line.right_center()],
                     Stroke::new(2.0_f32, if done { ACCENT } else { BORDER }),
@@ -218,16 +218,16 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState, actions: &m
                 .inner_margin(Margin::symmetric(40, 20)),
         )
         .show(ctx, |ui| {
-            egui::ScrollArea::vertical()
+            let out = egui::ScrollArea::vertical()
                 .auto_shrink([false; 2])
                 .show(ui, |ui| {
                     ui.vertical_centered(|ui| {
-                        ui.set_max_width(680.0);
+                        ui.set_max_width(ui.available_width().min(680.0));
                         stepper(ui, w.step);
                     });
                     ui.add_space(10.0);
                     ui.vertical_centered(|ui| {
-                        ui.set_max_width(680.0);
+                        ui.set_max_width(ui.available_width().min(680.0));
                         card(ui, |ui| {
                             ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                                 match w.step {
@@ -298,6 +298,7 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState, actions: &m
                         );
                     });
                 });
+            st.overflow_x = out.content_size.x - out.inner_rect.width();
         });
     let (enter, esc) = ctx.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
     if enter && w.problem(w.step).is_none() {
@@ -356,19 +357,15 @@ fn step_game(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut 
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             label_small(ui, "Host");
-            ui.add(egui::TextEdit::singleline(&mut w.host).desired_width(180.0));
+            ui.add(field(&mut w.host, "", 180.0));
         });
         ui.vertical(|ui| {
             label_small(ui, "Port");
-            ui.add(egui::TextEdit::singleline(&mut w.port).desired_width(80.0));
+            ui.add(field(&mut w.port, "", 80.0));
         });
         ui.vertical(|ui| {
             label_small(ui, "Password");
-            ui.add(
-                egui::TextEdit::singleline(&mut w.password)
-                    .password(true)
-                    .desired_width(220.0),
-            );
+            ui.add(field(&mut w.password, "", 220.0).password(true));
         });
     });
 }
@@ -424,7 +421,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
     match w.brain {
         BrainKind::Local => {
             label_small(ui, "Server address");
-            ui.add(egui::TextEdit::singleline(&mut w.url).desired_width(360.0));
+            ui.add(field(&mut w.url, "", 360.0));
             label_small(ui, "Model");
             let models: Vec<String> = o
                 .providers
@@ -433,11 +430,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
                 .flat_map(|p| p.models.iter().map(|m| m.model.clone()))
                 .collect();
             if models.is_empty() {
-                ui.add(
-                    egui::TextEdit::singleline(&mut w.model)
-                        .hint_text("e.g. qwen3:4b")
-                        .desired_width(260.0),
-                );
+                ui.add(field(&mut w.model, "e.g. qwen3:4b", 260.0));
             } else {
                 egui::ComboBox::from_id_salt("wiz-model")
                     .width(260.0)
@@ -458,9 +451,9 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
                 .add(
                     egui::Label::new(
                         RichText::new(if w.advanced {
-                            "Advanced (context length, thinking) ▴"
+                            "Advanced options (hide)"
                         } else {
-                            "Advanced (context length, thinking) ▾"
+                            "Advanced options (show)"
                         })
                         .color(ACCENT),
                     )
@@ -472,7 +465,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
             }
             if w.advanced {
                 label_small(ui, "Context length (tokens, at least 8192)");
-                ui.add(egui::TextEdit::singleline(&mut w.context).desired_width(100.0));
+                ui.add(field(&mut w.context, "", 100.0));
                 toggle(
                     ui,
                     &mut w.think,
@@ -486,12 +479,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
                 ui,
                 "Anthropic API key (stored in your system's credential store, never shown)",
             );
-            ui.add(
-                egui::TextEdit::singleline(&mut w.claude_key)
-                    .password(true)
-                    .hint_text("sk-ant-…")
-                    .desired_width(360.0),
-            );
+            ui.add(field(&mut w.claude_key, "sk-ant-...", 360.0).password(true));
             label_small(ui, "Model");
             segmented(ui, &mut w.claude_model, &["Sonnet", "Haiku", "Opus"]);
         }
@@ -515,14 +503,18 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
                     "Model (empty: the program's own default)"
                 },
             );
-            ui.add(egui::TextEdit::singleline(&mut w.cli_model).desired_width(260.0));
+            ui.add(field(&mut w.cli_model, "", 260.0));
         }
     }
 }
 
 fn step_style(ui: &mut egui::Ui, w: &mut Wizard) {
-    ui.label(RichText::new("How should it talk?").heading().strong());
-    ui.label(muted("Its name is yours to give, in game, with /ai name <name>. Here you choose its sense of humor."));
+    ui.label(
+        RichText::new("What is your engineer like?")
+            .heading()
+            .strong(),
+    );
+    ui.label(muted("Its name is yours to give: in game, type /ai name <name> (it answers to it from its next turn). Here you choose its sense of humor."));
     segmented(ui, &mut w.humor, &["None", "Dry", "Witty", "Banter"]);
     ui.label(muted(engineer_core::config::HUMOR_LABELS[w.humor.min(3)]));
     let _ = DEFAULT_HUMOR;

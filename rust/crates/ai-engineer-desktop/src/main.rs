@@ -58,7 +58,10 @@ impl App {
             Update::Found(f) => self.view.found = f,
             Update::Factorio(f) => self.view.factorio = f,
             Update::Busy(b) => self.view.busy = b,
-            Update::Release(t) => self.view.update = Some(t),
+            Update::Release(t) => {
+                self.view.update = Some(t);
+                self.view.update_checked = Some(Instant::now());
+            }
             Update::Error(e) => {
                 self.view.error = Some(Banner {
                     time: "now".into(),
@@ -161,6 +164,34 @@ impl eframe::App for App {
     }
 }
 
+fn flag(arg: &str, var: &str) -> bool {
+    std::env::args().any(|a| a == arg)
+        || std::env::var(var).is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
+/// The window's first size: `--size WxH` or `AIE_UI_SIZE=WxH` (never below the 720x480 minimum), else 900x600.
+fn window_size() -> [f32; 2] {
+    let args: Vec<String> = std::env::args().collect();
+    let asked = args
+        .iter()
+        .position(|a| a == "--size")
+        .and_then(|i| args.get(i + 1).cloned())
+        .or_else(|| {
+            args.iter()
+                .find_map(|a| a.strip_prefix("--size=").map(String::from))
+        })
+        .or_else(|| std::env::var("AIE_UI_SIZE").ok());
+    asked
+        .and_then(|s| {
+            let (w, h) = s.split_once(['x', 'X'])?;
+            Some([
+                w.trim().parse::<f32>().ok()?.max(720.0),
+                h.trim().parse::<f32>().ok()?.max(480.0),
+            ])
+        })
+        .unwrap_or([900.0, 600.0])
+}
+
 fn exit_after() -> Option<u64> {
     std::env::var("AIE_UI_EXIT_SECS")
         .ok()
@@ -196,7 +227,7 @@ fn main() -> eframe::Result {
     let viewport = egui::ViewportBuilder::default()
         .with_title(TITLE)
         .with_app_id("ai-engineer")
-        .with_inner_size([900.0, 600.0])
+        .with_inner_size(window_size())
         .with_min_inner_size([720.0, 480.0]);
     let tray_host = live && tray::has_host();
     eframe::run_native(
@@ -209,7 +240,11 @@ fn main() -> eframe::Result {
             theme::apply(&cc.egui_ctx);
             let shared = Arc::new(tray::Shared::default());
             let (view, ui, tx, rx, tray_handle) = match fixture {
-                Some((_, view, ui)) => (view, ui, None, None, None),
+                Some((_, mut view, ui)) => {
+                    // (A fixture has no tray; --tray-host says to draw as if there were one.)
+                    view.tray_host = flag("--tray-host", "AIE_UI_TRAY_HOST");
+                    (view, ui, None, None, None)
+                }
                 None => {
                     let (tx, rx) = worker::spawn(cc.egui_ctx.clone(), opts.clone());
                     let tray_handle = tray::start(shared.clone(), &cc.egui_ctx);

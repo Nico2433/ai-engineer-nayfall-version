@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 13] = [
+pub const SCENARIOS: [&str; 14] = [
     "stopped",
     "running",
     "unpaired",
@@ -21,6 +21,7 @@ pub const SCENARIOS: [&str; 13] = [
     "logs",
     "wizard1",
     "wizard2",
+    "wizard3",
     "wizard4",
 ];
 
@@ -165,6 +166,9 @@ fn running() -> ViewState {
 pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
     let mut ui = UiState::new();
     let mut v = running();
+    v.update = Some("Up to date (0.2.19).".into());
+    v.update_checked =
+        std::time::Instant::now().checked_sub(std::time::Duration::from_secs(12 * 60));
     match name {
         "stopped" => {
             v.stopped();
@@ -186,13 +190,17 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
         "activity" => ui.activity_open = true,
         "model" => ui.page = Page::Model,
         "model-missing-key" => {
+            // The model in use is Claude's and its key isn't set: Start is off and Model & keys says what to do.
             ui.page = Page::Model;
-            v.overview.needs_setup = false;
+            v.stopped();
+            v.activity.clear();
+            let o = &mut v.overview;
+            o.active_profile = "claude-sonnet".into();
+            o.active_provider_id = "claude".into();
+            o.active_provider = "Claude API".into();
+            o.active_model = "sonnet".into();
+            o.server = None;
             ui.provider = "claude".into();
-            v.notice = Some(Notice {
-                ok: false,
-                text: "Claude API needs an API key before it can be chosen.".into(),
-            });
         }
         "claude-key" => {
             ui.page = Page::Model;
@@ -210,7 +218,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             });
         }
         "logs" => ui.page = Page::Logs,
-        "wizard1" | "wizard2" | "wizard4" => {
+        "wizard1" | "wizard2" | "wizard3" | "wizard4" => {
             v.stopped();
             v.overview.needs_setup = true;
             v.overview.configured = false;
@@ -228,6 +236,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             w.step = match name {
                 "wizard1" => 0,
                 "wizard2" => 1,
+                "wizard3" => 2,
                 _ => 3,
             };
             ui.wizard = Some(w);

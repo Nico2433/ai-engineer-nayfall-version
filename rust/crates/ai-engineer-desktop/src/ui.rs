@@ -44,6 +44,8 @@ pub struct UiState {
     /// What the forms were last filled from: they refill when the saved settings change underneath.
     synced_for: String,
     pub copied: bool,
+    /// How far the page's content ran past the window's width last frame (tests: it never should).
+    pub overflow_x: f32,
 }
 
 impl UiState {
@@ -60,6 +62,7 @@ impl UiState {
             confirm: None,
             synced_for: String::new(),
             copied: false,
+            overflow_x: 0.0,
         }
     }
 
@@ -69,6 +72,8 @@ impl UiState {
         if signature == self.synced_for {
             return;
         }
+        // (The first look keeps a provider that was already picked, as a fixture does.)
+        let first = self.synced_for.is_empty() && !self.provider.is_empty();
         self.synced_for = signature;
         if let Some(s) = &o.server {
             self.server = ServerForm {
@@ -85,7 +90,9 @@ impl UiState {
                 password: String::new(),
             };
         }
-        self.provider = o.active_provider_id.clone();
+        if !first {
+            self.provider = o.active_provider_id.clone();
+        }
     }
 }
 
@@ -125,7 +132,7 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState) -> Vec<Acti
                 .inner_margin(Margin::symmetric(24, 14)),
         )
         .show(ctx, |ui| {
-            egui::ScrollArea::vertical()
+            let out = egui::ScrollArea::vertical()
                 .auto_shrink([false; 2])
                 .show(ui, |ui| match st.page {
                     Page::Status => status_page(ui, st, view, &mut actions),
@@ -133,6 +140,7 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState) -> Vec<Acti
                     Page::Settings => settings_page(ui, st, view, &mut actions),
                     Page::Logs => logs_page(ui, view, &mut actions),
                 });
+            st.overflow_x = out.content_size.x - out.inner_rect.width();
         });
     actions
 }
@@ -206,7 +214,12 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
                 egui::Layout::right_to_left(egui::Align::TOP),
                 |ui| match view.run {
                     RunState::Stopped => {
-                        if accent_button(ui, "Start").clicked() {
+                        let ready = view.blocked().is_none();
+                        if ui
+                            .add_enabled_ui(ready, |ui| accent_button(ui, "Start"))
+                            .inner
+                            .clicked()
+                        {
                             if view.overview.needs_setup {
                                 actions.push(Action::DetectGame);
                                 st.wizard = Some(Wizard::new(view));
@@ -226,7 +239,8 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
         ui.separator();
         egui::Grid::new("facts")
             .num_columns(2)
-            .spacing([40.0, 6.0])
+            .min_col_width(200.0)
+            .spacing([24.0, 6.0])
             .show(ui, |ui| {
                 let game = match &view.game {
                     GameLink::Connected { host, port } => {
@@ -252,7 +266,9 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
                 ui.end_row();
                 ui.vertical(|ui| {
                     label_small(ui, "Provider · model");
-                    ui.label(view.model_line());
+                    ui.add(
+                        egui::Label::new(view.model_line()).wrap_mode(egui::TextWrapMode::Extend),
+                    );
                 });
                 ui.vertical(|ui| {
                     label_small(ui, "Doing now");
@@ -314,7 +330,7 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
             ui.label(muted("Changes apply after the current turn ends."));
         });
         provider_model_pickers(ui, st, view, actions);
-        if link(ui, "Need another key or server? Model & keys →").clicked() {
+        if link(ui, "Need another key or server? Model & keys >>").clicked() {
             st.page = Page::Model;
         }
     });
@@ -330,7 +346,7 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
         for line in recent {
             ui.label(RichText::new(line).monospace().small());
         }
-        if link(ui, "See all →").clicked() {
+        if link(ui, "See all >>").clicked() {
             st.page = Page::Logs;
         }
     });
@@ -367,7 +383,7 @@ fn provider_model_pickers(
         ui.vertical(|ui| {
             label_small(ui, "Provider");
             egui::ComboBox::from_id_salt("provider")
-                .width(260.0)
+                .width(220.0)
                 .selected_text(
                     selected
                         .map(provider_label)
@@ -390,17 +406,20 @@ fn provider_model_pickers(
             let current =
                 selected.and_then(|p| p.models.iter().find(|m| m.name == o.active_profile));
             egui::ComboBox::from_id_salt("model")
-                .width(260.0)
+                .width(220.0)
                 .selected_text(
                     current
                         .map(|m| m.label.clone())
-                        .unwrap_or_else(|| "Choose a model".into()),
+                        .unwrap_or_else(|| match selected {
+                            Some(p) if p.unavailable.is_some() => "Needs a key first".into(),
+                            _ => "Choose a model".into(),
+                        }),
                 )
                 .show_ui(ui, |ui| {
                     for m in selected.map(|p| p.models.as_slice()).unwrap_or(&[]) {
                         let in_use = m.name == o.active_profile;
                         let text = if in_use {
-                            format!("{}   ✓ in use", m.label)
+                            format!("{}   (in use)", m.label)
                         } else if !m.saved {
                             format!("{}   (new)", m.label)
                         } else {
@@ -435,6 +454,7 @@ fn key_row(
     input: &mut String,
     open: &mut bool,
     st_confirm: &mut Option<Confirm>,
+    urgent: bool,
     actions: &mut Vec<Action>,
 ) {
     ui.label(RichText::new(label).strong());
@@ -445,21 +465,23 @@ fn key_row(
             OK,
         ),
         KeyState::FromEnvironment => ("Set from an environment variable (never shown)", OK),
+        KeyState::NotSet if urgent => ("Not set: needed to use this model", WARN),
         KeyState::NotSet => ("Not set", MUTED),
     };
     ui.horizontal(|ui| {
         ui.label(RichText::new(text).color(color));
         if state != KeyState::FromEnvironment {
-            if button(
-                ui,
-                if state == KeyState::NotSet {
-                    "Set key…"
-                } else {
-                    "Replace…"
-                },
-            )
-            .clicked()
-            {
+            let label = if state == KeyState::NotSet {
+                "Set key…"
+            } else {
+                "Replace…"
+            };
+            let r = if urgent {
+                accent_button(ui, label)
+            } else {
+                button(ui, label)
+            };
+            if r.clicked() {
                 *open = true;
             }
             if state == KeyState::Saved && slot != Slot::Rcon && button(ui, "Remove").clicked() {
@@ -469,12 +491,7 @@ fn key_row(
     });
     if *open {
         ui.horizontal(|ui| {
-            let edit = ui.add(
-                egui::TextEdit::singleline(input)
-                    .password(true)
-                    .hint_text("Paste the key")
-                    .desired_width(320.0),
-            );
+            let edit = ui.add(field(input, "Paste the key", 200.0).password(true));
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             if (accent_button(ui, "Save key").clicked() || enter) && !input.trim().is_empty() {
                 actions.push(Action::SetKey {
@@ -513,28 +530,25 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
     let o = &view.overview;
     heading(ui, "Model & keys");
     provider_model_pickers(ui, st, view, actions);
-    ui.horizontal_wrapped(|ui| {
-        label_small(ui, "Detected:");
-        for f in &view.found {
-            let chip = format!(
-                "{} {}",
-                f.label,
-                if f.present {
-                    "● found"
-                } else {
-                    "– not found"
-                }
-            );
-            ui.label(
-                RichText::new(chip)
-                    .small()
-                    .color(if f.present { OK } else { MUTED }),
-            );
-        }
+    ui.horizontal(|ui| {
+        label_small(ui, "Detected on this computer:");
         if link(ui, "Refresh").clicked() {
             actions.push(Action::RefreshModels);
         }
     });
+    // (Rows of two: a pill is a layout of its own and doesn't wrap by itself.)
+    for row in view.found.chunks(2) {
+        ui.horizontal(|ui| {
+            for f in row {
+                let word = if f.present { "found" } else { "not found" };
+                chip(
+                    ui,
+                    if f.present { OK } else { MUTED },
+                    &format!("{} {word}", f.label),
+                );
+            }
+        });
+    }
     if let Some(p) = o
         .providers
         .iter()
@@ -559,6 +573,11 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             .unwrap_or(KeyState::NotSet)
     };
     // Claude: its key.
+    let claude_needs_key = key_of(Slot::Anthropic) == KeyState::NotSet
+        && o.providers
+            .iter()
+            .any(|p| p.id == "claude" && p.unavailable.is_some())
+        && (st.provider == "claude" || o.active_provider_id == "claude");
     card(ui, |ui| {
         section_title(ui, "Claude API");
         let mut open = st.claude_key_open;
@@ -573,6 +592,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             &mut input,
             &mut open,
             &mut confirm,
+            claude_needs_key,
             actions,
         );
         (st.claude_key_open, st.claude_key, st.confirm) = (open, input, confirm);
@@ -587,11 +607,11 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
         card(ui, |ui| {
             section_title(ui, title);
             label_small(ui, "Server address");
-            ui.add(egui::TextEdit::singleline(&mut st.server.url).desired_width(360.0));
+            ui.add(field(&mut st.server.url, "", 340.0));
             label_small(ui, "Model");
-            ui.add(egui::TextEdit::singleline(&mut st.server.model).desired_width(260.0));
+            ui.add(field(&mut st.server.model, "", 260.0));
             label_small(ui, "Context length (tokens, at least 8192)");
-            ui.add(egui::TextEdit::singleline(&mut st.server.context).desired_width(100.0));
+            ui.add(field(&mut st.server.context, "", 100.0));
             ui.label(
                 RichText::new(format!(
                     "Server key: {}",
@@ -604,10 +624,12 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
                 .small(),
             );
             ui.add(
-                egui::TextEdit::singleline(&mut st.server.key)
-                    .password(true)
-                    .hint_text("A new key for this address (leave empty to keep as is)")
-                    .desired_width(360.0),
+                field(
+                    &mut st.server.key,
+                    "New key (empty keeps the saved one)",
+                    340.0,
+                )
+                .password(true),
             );
             let mut think = server.think;
             if toggle(
@@ -722,18 +744,16 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 label_small(ui, "Host");
-                ui.add(egui::TextEdit::singleline(&mut st.game.host).desired_width(160.0));
+                ui.add(field(&mut st.game.host, "", 140.0));
             });
             ui.vertical(|ui| {
                 label_small(ui, "Port");
-                ui.add(egui::TextEdit::singleline(&mut st.game.port).desired_width(80.0));
+                ui.add(field(&mut st.game.port, "", 70.0));
             });
             ui.vertical(|ui| {
-                label_small(ui, "RCON password (empty keeps the saved one)");
+                label_small(ui, "RCON password");
                 ui.add(
-                    egui::TextEdit::singleline(&mut st.game.password)
-                        .password(true)
-                        .desired_width(220.0),
+                    field(&mut st.game.password, "empty keeps the saved one", 190.0).password(true),
                 );
             });
         });
@@ -798,7 +818,7 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
             actions.push(Action::SetUpdatePolicy([UpdatePolicy::Auto, UpdatePolicy::Notify, UpdatePolicy::Off][p]));
         }
         ui.horizontal(|ui| {
-            ui.label(muted(format!("Version {}", view.version)));
+            ui.label(muted(format!("Version {} · {}", view.version, view.checked_text())));
             if button(ui, "Check now").clicked() {
                 actions.push(Action::CheckUpdates);
             }

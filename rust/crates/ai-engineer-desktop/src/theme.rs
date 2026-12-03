@@ -14,6 +14,8 @@ pub const OK: Color32 = Color32::from_rgb(0x78, 0xc4, 0x7c);
 pub const WARN: Color32 = Color32::from_rgb(0xeb, 0xc3, 0x4f);
 pub const ERROR: Color32 = Color32::from_rgb(0xee, 0x6a, 0x5e);
 pub const FOCUS: Color32 = Color32::from_rgb(0xff, 0xd9, 0x8a);
+/// Placeholder text: dimmer than values, still readable.
+pub const DIM: Color32 = Color32::from_rgb(0x7d, 0x76, 0x6c);
 pub const ACCENT_BG: Color32 = Color32::from_rgb(0x3a, 0x2a, 0x12);
 
 pub fn apply(ctx: &egui::Context) {
@@ -60,6 +62,8 @@ pub fn apply(ctx: &egui::Context) {
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        // Scrollbars that stay on screen when content overflows (not the fading overlay ones).
+        s.spacing.scroll = egui::style::ScrollStyle::solid();
         s.spacing.button_padding = egui::vec2(12.0, 6.0);
         s.spacing.interact_size.y = 30.0;
         s.text_styles

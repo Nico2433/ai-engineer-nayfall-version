@@ -71,6 +71,8 @@ pub struct ViewState {
     /// Something is being done (a key check, a save): said instead of freezing.
     pub busy: Option<String>,
     pub update: Option<String>,
+    /// When the release check last ran (for "checked N min ago").
+    pub update_checked: Option<std::time::Instant>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -115,6 +117,7 @@ impl ViewState {
             factorio: None,
             busy: None,
             update: None,
+            update_checked: None,
         }
     }
 
@@ -192,6 +195,9 @@ impl ViewState {
 
     /// The sentence under the state: the next thing to do, in words.
     pub fn next_step(&self) -> String {
+        if let Some(why) = self.blocked() {
+            return why;
+        }
         match (&self.run, &self.game, &self.paired) {
             _ if self.overview.needs_setup => "Choose how your engineer thinks, then press Start.".into(),
             (RunState::Stopped, _, _) => "Press Start, then keep this window (or the tray icon) while you play.".into(),
@@ -201,6 +207,32 @@ impl ViewState {
                 None => "Connected. Getting a pairing code from the game...".into(),
             },
             (_, GameLink::Connected { .. }, Some(_)) => "Your engineer is playing in your game. Say hi with /ai.".into(),
+        }
+    }
+
+    /// Why Start can't work yet: the model in use needs a key (or is otherwise unavailable).
+    pub fn blocked(&self) -> Option<String> {
+        let o = &self.overview;
+        if o.needs_setup {
+            return None;
+        }
+        let p = o.providers.iter().find(|p| p.id == o.active_provider_id)?;
+        p.unavailable.as_ref().map(|why| {
+            format!(
+                "{} {why}: set it in Model & keys, then press Start.",
+                p.label
+            )
+        })
+    }
+
+    /// "checked N min ago" for the Settings version line.
+    pub fn checked_text(&self) -> String {
+        match self.update_checked {
+            None => "not checked yet".into(),
+            Some(t) => match t.elapsed().as_secs() / 60 {
+                0 => "checked just now".into(),
+                m => format!("checked {m} min ago"),
+            },
         }
     }
 

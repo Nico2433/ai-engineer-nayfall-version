@@ -58,6 +58,11 @@ fn every_fixture_draws_at_the_minimum_and_the_default_size() {
             // Two frames: the second lays out what the first measured.
             frame(&ctx, &mut st, &view, size, vec![]);
             frame(&ctx, &mut st, &view, size, vec![]);
+            assert!(
+                st.overflow_x <= 1.0,
+                "{name} at {size:?}: content runs {} px past the window's width",
+                st.overflow_x
+            );
         }
     }
     assert!(fixture("no-such-scenario").is_none());
@@ -253,4 +258,62 @@ fn quit_and_refresh_are_keyboard_shortcuts() {
 #[test]
 fn the_window_title_is_stable() {
     assert_eq!(crate::TITLE, "AI Engineer");
+}
+
+/// Every non-ASCII character the UI's code can show has a glyph in the fonts the window loads (egui's defaults lack
+/// some arrows and marks and draw a box instead).
+#[test]
+fn every_symbol_in_the_ui_strings_has_a_glyph() {
+    let ctx = egui::Context::default();
+    let _ = ctx.run(RawInput::default(), |_| {});
+    let sources = [
+        include_str!("ui.rs"),
+        include_str!("wizard.rs"),
+        include_str!("model.rs"),
+        include_str!("widgets.rs"),
+        include_str!("fixtures.rs"),
+        include_str!("worker.rs"),
+        include_str!("main.rs"),
+    ];
+    let mut missing = std::collections::BTreeSet::new();
+    for src in sources {
+        for line in src.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            for c in line.chars().filter(|c| !c.is_ascii()) {
+                for font in [
+                    egui::FontId::proportional(14.0),
+                    egui::FontId::monospace(14.0),
+                ] {
+                    if !ctx.fonts_mut(|f| f.has_glyph(&font, c)) {
+                        missing.insert(c);
+                    }
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "no glyph for: {missing:?}");
+}
+
+#[test]
+fn a_model_that_needs_its_key_blocks_start_and_says_so() {
+    let (blocked, st) = fixture("model-missing-key").unwrap();
+    let (plain, _) = fixture("model").unwrap();
+    assert!(blocked.blocked().unwrap().contains("needs an API key"));
+    assert!(blocked.next_step().contains("Model & keys"));
+    assert!(plain.blocked().is_none());
+    assert_eq!(
+        st.provider, "claude",
+        "the fixture's provider survives the first sync"
+    );
+    // Same page, different pixels: the two are no longer the same state.
+    let (_, st_plain) = fixture("model").unwrap();
+    assert_ne!(st.provider, st_plain.provider);
+}
+
+#[test]
+fn the_update_line_says_when_it_was_last_checked() {
+    let (v, _) = fixture("settings").unwrap();
+    assert_eq!(v.checked_text(), "checked 12 min ago");
+    let mut v = v;
+    v.update_checked = None;
+    assert_eq!(v.checked_text(), "not checked yet");
 }

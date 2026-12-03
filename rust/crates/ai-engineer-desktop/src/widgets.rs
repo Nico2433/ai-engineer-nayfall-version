@@ -50,7 +50,7 @@ pub fn accent_button(ui: &mut Ui, text: &str) -> Response {
     ui.add(
         egui::Button::new(RichText::new(text).color(ON_ACCENT).strong())
             .fill(ACCENT)
-            .min_size(Vec2::new(0.0, 32.0)),
+            .min_size(Vec2::new(90.0, 36.0)),
     )
 }
 
@@ -62,6 +62,40 @@ pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
             .stroke(Stroke::new(1.5_f32, ERROR))
             .min_size(Vec2::new(90.0, 36.0)),
     )
+}
+
+/// A text field the height and padding of the dropdowns, its placeholder dimmer than what is typed.
+pub fn field<'t>(text: &'t mut String, hint: &str, width: f32) -> egui::TextEdit<'t> {
+    egui::TextEdit::singleline(text)
+        .margin(Margin::symmetric(8, 7))
+        .hint_text(RichText::new(hint).color(DIM))
+        .desired_width(width)
+}
+
+/// A small pill: a state dot and a word (the "Detected" row).
+pub fn chip(ui: &mut Ui, color: Color32, text: &str) {
+    egui::Frame::new()
+        .fill(RAISED)
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                dot(ui, color);
+                ui.label(RichText::new(text).small());
+            });
+        });
+}
+
+/// A check mark drawn with two lines (the fonts have no glyph for it).
+pub fn check_mark(ui: &Ui, rect: egui::Rect, color: Color32) {
+    let c = rect.center();
+    let s = Stroke::new(2.0_f32, color);
+    ui.painter()
+        .line_segment([c + Vec2::new(-5.0, 0.0), c + Vec2::new(-1.5, 4.0)], s);
+    ui.painter()
+        .line_segment([c + Vec2::new(-1.5, 4.0), c + Vec2::new(5.5, -4.5)], s);
 }
 
 pub fn button(ui: &mut Ui, text: &str) -> Response {
@@ -104,6 +138,8 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str, hint: &str) -> Response {
                 );
             }
             ui.vertical(|ui| {
+                // (The explanation wraps instead of running past the window.)
+                ui.set_max_width(ui.available_width());
                 ui.label(label);
                 if !hint.is_empty() {
                     label_small(ui, hint);
