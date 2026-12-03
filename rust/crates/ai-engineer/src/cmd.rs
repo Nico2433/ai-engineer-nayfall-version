@@ -106,7 +106,10 @@ fn status(opts: &ConfigOptions, json_out: bool) -> Out {
         return ok(if json_out {
             v.to_string()
         } else {
-            format!("AI Engineer {} · not configured ({path})", engineer_core::VERSION)
+            format!(
+                "AI Engineer {} · not configured ({path})",
+                engineer_core::VERSION
+            )
         });
     };
     let active = engineer_core::profiles::active_name(&config);
@@ -165,10 +168,7 @@ fn model(args: &[&str], opts: &ConfigOptions) -> Out {
                 Picked::Problem(p) => return fail(p),
                 Picked::Models { models, provider } => {
                     let names: Vec<&str> = models.iter().map(|m| m.model.as_str()).collect();
-                    return fail(format!(
-                        "Say which {provider} model: {}.",
-                        names.join(", ")
-                    ));
+                    return fail(format!("Say which {provider} model: {}.", names.join(", ")));
                 }
             };
             let backend = match profiles.prepare_sync(&name) {
@@ -184,7 +184,11 @@ fn model(args: &[&str], opts: &ConfigOptions) -> Out {
     }
 }
 
-fn key(args: &[&str], opts: &ConfigOptions, read_secret: &mut dyn FnMut(&str) -> Option<String>) -> Out {
+fn key(
+    args: &[&str],
+    opts: &ConfigOptions,
+    read_secret: &mut dyn FnMut(&str) -> Option<String>,
+) -> Out {
     let mut config = match need_config(opts) {
         Ok(c) => c,
         Err(e) => return fail(e),
@@ -268,8 +272,7 @@ fn ensure_usable_slots(config: &mut Config, opts: &ConfigOptions) -> Result<(), 
 
 /// `args` (after the program name) when it names a subcommand, else `None`.
 pub fn is_command(args: &[String]) -> bool {
-    args.first()
-        .is_some_and(|a| COMMANDS.contains(&a.as_str()))
+    args.first().is_some_and(|a| COMMANDS.contains(&a.as_str()))
 }
 
 pub async fn run(
@@ -341,9 +344,7 @@ mod tests {
                 .enable_all()
                 .build()
                 .unwrap();
-            rt.block_on(async {
-                run(&args, &self.opts, &mut |_| secret.clone()).await
-            })
+            rt.block_on(async { run(&args, &self.opts, &mut |_| secret.clone()).await })
         }
     }
 
@@ -432,7 +433,10 @@ mod tests {
         assert_eq!(out.code, 0, "{}", out.text);
         let status: serde_json::Value =
             serde_json::from_str(&fx.run(&["status", "--json"], None).text).unwrap();
-        assert!(status["model"].as_str().unwrap().contains("haiku"), "{status}");
+        assert!(
+            status["model"].as_str().unwrap().contains("haiku"),
+            "{status}"
+        );
     }
 
     #[test]

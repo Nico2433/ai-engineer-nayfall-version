@@ -165,6 +165,107 @@ pub fn from_chat(reply: &Value) -> Result<Value, ApiError> {
     }))
 }
 
+/// Chat Completions stream chunks -> the reply a non-streaming call would have returned (then `from_chat`). Only a
+/// finished stream (a `finish_reason` arrived) is a reply; one that ends early fails closed.
+#[derive(Default)]
+pub struct ChatStream {
+    id: Option<Value>,
+    model: Option<Value>,
+    content: String,
+    reasoning: String,
+    reasoning_field: Option<&'static str>,
+    calls: std::collections::BTreeMap<u64, (String, String, String)>,
+    finish: Option<Value>,
+    usage: Option<Value>,
+}
+
+impl ChatStream {
+    pub fn new() -> ChatStream {
+        ChatStream::default()
+    }
+
+    pub fn apply(&mut self, chunk: &Value) -> Result<(), ApiError> {
+        if let Some(e) = chunk.get("error").filter(|e| !e.is_null()) {
+            let message = e["message"]
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| js::stringify(e));
+            return Err(ApiError::Other(format!(
+                "The model server stopped the reply: {message}"
+            )));
+        }
+        if self.id.is_none() {
+            self.id = chunk.get("id").filter(|v| !v.is_null()).cloned();
+        }
+        if self.model.is_none() {
+            self.model = chunk.get("model").filter(|v| !v.is_null()).cloned();
+        }
+        if let Some(u) = chunk.get("usage").filter(|u| u.is_object()) {
+            self.usage = Some(u.clone());
+        }
+        let Some(choice) = chunk["choices"].get(0) else {
+            return Ok(());
+        };
+        let delta = &choice["delta"];
+        if let Some(t) = delta["content"].as_str() {
+            self.content.push_str(t);
+        }
+        for field in ["reasoning_content", "reasoning"] {
+            if let Some(t) = delta[field].as_str() {
+                self.reasoning_field.get_or_insert(field);
+                self.reasoning.push_str(t);
+            }
+        }
+        for call in delta["tool_calls"].as_array().into_iter().flatten() {
+            let slot = self
+                .calls
+                .entry(call["index"].as_u64().unwrap_or(0))
+                .or_default();
+            if let Some(id) = call["id"].as_str().filter(|i| !i.is_empty()) {
+                slot.0 = id.into();
+            }
+            if let Some(n) = call["function"]["name"].as_str() {
+                slot.1.push_str(n);
+            }
+            if let Some(a) = call["function"]["arguments"].as_str() {
+                slot.2.push_str(a);
+            }
+        }
+        if let Some(f) = choice.get("finish_reason").filter(|f| !f.is_null()) {
+            self.finish = Some(f.clone());
+        }
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<Value, ApiError> {
+        let Some(finish) = self.finish else {
+            return Err(ApiError::Connection(
+                "The model server's reply ended before it was complete.".into(),
+            ));
+        };
+        let mut message = serde_json::Map::new();
+        message.insert("content".into(), json!(self.content));
+        if !self.reasoning.is_empty() {
+            message.insert(
+                self.reasoning_field.unwrap_or("reasoning_content").into(),
+                json!(self.reasoning),
+            );
+        }
+        if !self.calls.is_empty() {
+            let calls: Vec<Value> = self
+                .calls
+                .into_values()
+                .map(|(id, name, args)| json!({"id": id, "function": {"name": name, "arguments": args}}))
+                .collect();
+            message.insert("tool_calls".into(), json!(calls));
+        }
+        from_chat(&json!({
+            "id": self.id, "model": self.model, "usage": self.usage,
+            "choices": [{"finish_reason": finish, "message": message}],
+        }))
+    }
+}
+
 /// The agent's `MessagesApi` over `${url}/chat/completions`. `url` includes the API version (".../v1"). HTTP errors are
 /// `ApiError`s the agent reports instead of retrying.
 pub struct OpenAiApi {
@@ -183,7 +284,13 @@ impl OpenAiApi {
     }
 
     async fn post(&self, request: &Value) -> Result<Value, ApiError> {
-        let body = js::stringify(&to_chat(request, self.effort.as_deref()));
+        let mut chat = to_chat(request, self.effort.as_deref());
+        // Streamed, so a long reply isn't one idle connection; a server that ignores this still answers in JSON.
+        if let Some(o) = chat.as_object_mut() {
+            o.insert("stream".into(), json!(true));
+            o.insert("stream_options".into(), json!({"include_usage": true}));
+        }
+        let body = js::stringify(&chat);
         let mut req = crate::http::client()
             .post(format!("{}/chat/completions", self.url))
             .header("content-type", "application/json")
@@ -197,6 +304,16 @@ impl OpenAiApi {
             .await
             .map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
         let status = response.status();
+        let streamed = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("text/event-stream"));
+        if status.is_success() && streamed {
+            let mut stream = ChatStream::new();
+            crate::anthropic::read_sse(response, |chunk| stream.apply(&chunk)).await?;
+            return stream.finish();
+        }
         let text = response
             .text()
             .await

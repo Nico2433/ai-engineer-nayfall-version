@@ -5,7 +5,7 @@ import re, glob, os
 
 M = {
  "agent": ("engineer-core tests/agent.rs", "FakeApi, TestHooks"),
- "cheats-effort": ("(pending: profiles + CLI flags)", "golden requests"),
+ "cheats-effort": ("engineer-core tests/effort.rs (3); CLI parts in milestone 5", "golden requests"),
  "cli-profiles": ("engineer-core tests/profiles.rs (checks); CLI drivers in milestone 5", "unit"),
  "cli": ("(milestone 5: cli driver, mcp, backends, proc)", "fake-cli"),
  "config": ("engineer-core tests/config.rs", "MemStore + temp data dir"),
@@ -34,6 +34,8 @@ NOT = {"config": ["uncaught CredentialError", "eval:planets", "addresses are red
 ONLY = {
  "setup": ["RCON settings", "tool input validation"],
  "detect": ["model lists are read", "raw ids that hold an address", "nothing detected", "a Claude key lists", "a server's unsaved model takes", "nothing the game gets", "pick:", "listing:"],
+
+ "cheats-effort": ["Claude API models: cheats off", "a local or OpenAI-compatible profile's own cheats", "OpenAI-compatible: reasoning_effort"],
  "cli-profiles": ["profile checks", "hand-edited, invalid CLI profile", "machine-wide settings"],
 }
 ALL = ["instance", "profiles-safety", "agent", "runner", "runner-state", "runner-final", "resume", "switch", "switch-safety", "handoff", "handoff-safety", "model-picker", "openai", "tips", "tools", "profiles"]
@@ -55,9 +57,9 @@ for f in sorted(glob.glob("app/test/*.test.ts")):
     det += [f"- [{'x' if q else ' '}] {n}" for n, q in zip(names, p)]
 
 S = ["test-tasks","test-corpse","test-planets","test-planet-goals","test-outposts","test-fluid-lines","test-game","smoke-app","test-autopilot","test-goals","test-pollution","test-bus","test-bus-turned","test-smelter","test-layout-dir","test-grow","test-route","test-stash","test-order","test-cli","test-lines","test-lines-race","test-startup"]
-out = ["# Rust port: test inventory (updated 2026-12-02, after milestone 3)\n",
+out = ["# Rust port: test inventory (updated 2026-12-03, after milestone 4)\n",
  f"Counted with `bun test app`: **{tot} TS tests in {len(glob.glob('app/test/*.test.ts'))} files**. `app/test/fakes.ts`, `fake-cli.ts` and `tool-catalog.ts` are helpers. The `64` in `app/test/codemap.md` is stale.\n",
- f"Port status: **{done} of {tot}** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).\n",
+ f"Port status: **{done} of {tot}** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), the Claude wire goldens in tests/golden.rs (5 + 1 opt-in live), the OpenAI stream fixtures (2), console subcommands (9, in the ai-engineer crate), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).\n",
  "A Rust test keeps the TS test's name in snake_case so the mapping stays greppable.\n",
  "## Unit/integration tests (`app/test/*.test.ts`)\n",
  "| TS file | Tests | Ported | Rust target | Shared fixture / double |", "| --- | ---: | ---: | --- | --- |"] + rows + [f"| **Total** | **{tot}** | **{done}** | | |"]

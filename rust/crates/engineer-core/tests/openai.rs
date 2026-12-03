@@ -157,3 +157,98 @@ async fn an_unreachable_server_is_a_connection_error_and_the_owner_is_told_which
     })
     .await;
 }
+
+fn chunk(delta: Value, finish: Value) -> String {
+    format!(
+        "data: {}\n\n",
+        json!({"id": "c1", "model": "m", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
+    )
+}
+
+fn chat_stream() -> String {
+    [
+        chunk(json!({"role": "assistant", "reasoning_content": "hm é"}), Value::Null),
+        chunk(json!({"content": "Mining "}), Value::Null),
+        chunk(json!({"content": "coal."}), Value::Null),
+        chunk(json!({"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "mine", "arguments": ""}}]}), Value::Null),
+        chunk(json!({"tool_calls": [{"index": 0, "function": {"arguments": "{\"name\":"}}]}), Value::Null),
+        chunk(json!({"tool_calls": [{"index": 0, "function": {"arguments": "\"coal\"}"}}]}), Value::Null),
+        chunk(json!({}), json!("tool_calls")),
+        format!("data: {}\n\n", json!({"id": "c1", "choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 7}})),
+        "data: [DONE]\n\n".to_string(),
+    ]
+    .concat()
+}
+
+fn run_stream(chunks: Vec<Vec<u8>>) -> Result<Value, ApiError> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(local(async move {
+        let server = serve(vec![Reply::sse(chunks)]).await;
+        let api = OpenAiApi::new(&format!("{}/v1", server.url), Some("k"), Some("low"));
+        let r = api.create(&json!({"model": "m", "max_tokens": 10, "messages": [{"role": "user", "content": "hi"}]}), &Signal::new()).await;
+        let body: Value = serde_json::from_str(&server.seen.borrow()[0].body).unwrap();
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["stream_options"], json!({"include_usage": true}));
+        r
+    }))
+}
+
+#[test]
+fn a_chat_stream_assembles_text_reasoning_tool_calls_and_usage_in_any_fragmentation() {
+    let text = chat_stream();
+    let whole = run_stream(vec![text.clone().into_bytes()]).unwrap();
+    assert_eq!(whole["stop_reason"], "tool_use");
+    assert_eq!(
+        whole["content"][0],
+        json!({"type": "thinking", "thinking": "hm é", "signature": ""})
+    );
+    assert_eq!(whole["content"][1]["text"], "Mining coal.");
+    assert_eq!(
+        whole["content"][2],
+        json!({"type": "tool_use", "id": "call_1", "name": "mine", "input": {"name": "coal"}})
+    );
+    assert_eq!(
+        whole["usage"],
+        json!({"input_tokens": 12, "output_tokens": 7})
+    );
+    // One byte per chunk splits multi-byte characters and event boundaries everywhere.
+    let bytes: Vec<Vec<u8>> = text.bytes().map(|b| vec![b]).collect();
+    assert_eq!(run_stream(bytes).unwrap(), whole);
+    let thirds: Vec<Vec<u8>> = text.as_bytes().chunks(7).map(|c| c.to_vec()).collect();
+    assert_eq!(run_stream(thirds).unwrap(), whole);
+}
+
+#[test]
+fn a_chat_stream_that_ends_early_or_breaks_fails_closed() {
+    let text = chat_stream();
+    // Cut before the finish chunk: partial text and a half tool call must not become a reply.
+    let cut = text.find("\"finish_reason\":\"tool_calls\"").unwrap();
+    let early = run_stream(vec![text.as_bytes()[..cut].to_vec()]).unwrap_err();
+    assert!(matches!(early, ApiError::Connection(_)), "{early:?}");
+    assert!(run_stream(vec![]).is_err());
+    let garbage = run_stream(vec![b"data: {nope\n\n".to_vec()]).unwrap_err();
+    assert!(garbage.to_string().contains("JSON"), "{garbage}");
+    let error = run_stream(vec![
+        format!(
+            "data: {}\n\n",
+            json!({"error": {"message": "out of memory"}})
+        )
+        .into_bytes(),
+    ])
+    .unwrap_err();
+    assert!(error.to_string().contains("out of memory"));
+    // A tool call whose streamed arguments aren't JSON is the agent's retryable error.
+    let bad = [
+        chunk(json!({"tool_calls": [{"index": 0, "id": "x", "function": {"name": "mine", "arguments": "{\"na"}}]}), Value::Null),
+        chunk(json!({}), json!("tool_calls")),
+    ]
+    .concat();
+    let e = run_stream(vec![bad.into_bytes()]).unwrap_err();
+    assert!(
+        matches!(e, ApiError::Other(_)) && e.to_string().contains("wasn't valid JSON"),
+        "{e:?}"
+    );
+}

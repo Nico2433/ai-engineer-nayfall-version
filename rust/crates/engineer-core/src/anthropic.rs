@@ -79,7 +79,15 @@ impl MessageBuilder {
                         );
                         block["thinking"] = json!(t);
                     }
-                    "signature_delta" => block["signature"] = delta["signature"].clone(),
+                    // Appended whole, never trimmed or re-encoded: the provider checks these bytes when the block is replayed.
+                    "signature_delta" => {
+                        let t = format!(
+                            "{}{}",
+                            block["signature"].as_str().unwrap_or(""),
+                            delta["signature"].as_str().unwrap_or("")
+                        );
+                        block["signature"] = json!(t);
+                    }
                     "input_json_delta" => self
                         .partial
                         .entry(i)
@@ -157,8 +165,14 @@ impl MessageBuilder {
         Ok(())
     }
 
-    /// The finished message; an error when the stream ended without one.
+    /// The finished message; an error when the stream ended without one or before `message_stop` (it fails closed:
+    /// a cut-off reply is never half used).
     pub fn finish(self) -> Result<Value, ApiError> {
+        if self.message.is_some() && !self.done {
+            return Err(ApiError::Connection(
+                "The model's reply ended before it was complete.".into(),
+            ));
+        }
         let mut m = self
             .message
             .ok_or_else(|| ApiError::Other("The stream ended before a message started".into()))?;
@@ -202,6 +216,31 @@ impl SseDecoder {
         }
         out
     }
+}
+
+/// Feeds every event of an SSE response to `on_event`, whatever its fragmentation (a character split between two chunks
+/// waits for its other bytes). A stream that breaks or isn't JSON is an error.
+pub async fn read_sse(
+    response: reqwest::Response,
+    mut on_event: impl FnMut(Value) -> Result<(), ApiError>,
+) -> Result<(), ApiError> {
+    let mut stream = response.bytes_stream();
+    let mut decoder = SseDecoder::new();
+    let mut pending: Vec<u8> = vec![];
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
+        pending.extend_from_slice(&chunk);
+        let valid = match std::str::from_utf8(&pending) {
+            Ok(_) => pending.len(),
+            Err(e) => e.valid_up_to(),
+        };
+        let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
+        pending.drain(..valid);
+        for event in decoder.push(&text) {
+            on_event(event.map_err(ApiError::Other)?)?;
+        }
+    }
+    Ok(())
 }
 
 /// A Messages API server. `base_url` is the server's address (no `/v1`); the key goes in `x-api-key`.
@@ -271,25 +310,10 @@ impl AnthropicApi {
             let retry = matches!(status.as_u16(), 408 | 409 | 429) || status.as_u16() >= 500;
             return Err((ApiError::from_status(status.as_u16(), &message), retry));
         }
-        let mut stream = response.bytes_stream();
-        let (mut decoder, mut builder) = (SseDecoder::new(), MessageBuilder::new());
-        let mut pending: Vec<u8> = vec![];
-        while let Some(chunk) = stream.next().await {
-            let chunk =
-                chunk.map_err(|e| (ApiError::Connection(e.without_url().to_string()), false))?;
-            pending.extend_from_slice(&chunk);
-            // Only whole UTF-8 sequences are decoded now; a split character waits for its next bytes.
-            let valid = match std::str::from_utf8(&pending) {
-                Ok(_) => pending.len(),
-                Err(e) => e.valid_up_to(),
-            };
-            let text = String::from_utf8_lossy(&pending[..valid]).into_owned();
-            pending.drain(..valid);
-            for event in decoder.push(&text) {
-                let event = event.map_err(|e| (ApiError::Other(e), false))?;
-                builder.apply(&event).map_err(|e| (e, false))?;
-            }
-        }
+        let mut builder = MessageBuilder::new();
+        read_sse(response, |event| builder.apply(&event))
+            .await
+            .map_err(|e| (e, false))?;
         builder.finish().map_err(|e| (e, false))
     }
 

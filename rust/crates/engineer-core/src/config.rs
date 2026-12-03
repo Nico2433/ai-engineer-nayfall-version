@@ -1758,6 +1758,9 @@ pub struct ModelInfo {
     pub long_prompt: Option<Price>,
 }
 
+/// The price table's version (dollars per million tokens as published; bump it with any price or model change).
+pub const PRICES_VERSION: &str = "2026-12-03";
+
 pub const MODEL_INFO: [ModelInfo; 3] = [
     ModelInfo {
         key: "sonnet",

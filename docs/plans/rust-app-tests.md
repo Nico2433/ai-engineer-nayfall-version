@@ -1,8 +1,8 @@
-# Rust port: test inventory (updated 2026-12-02, after milestone 3)
+# Rust port: test inventory (updated 2026-12-03, after milestone 4)
 
 Counted with `bun test app`: **282 TS tests in 25 files**. `app/test/fakes.ts`, `fake-cli.ts` and `tool-catalog.ts` are helpers. The `64` in `app/test/codemap.md` is stale.
 
-Port status: **206 of 282** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).
+Port status: **209 of 282** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), the Claude wire goldens in tests/golden.rs (5 + 1 opt-in live), the OpenAI stream fixtures (2), console subcommands (9, in the ai-engineer crate), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).
 
 A Rust test keeps the TS test's name in snake_case so the mapping stays greppable.
 
@@ -11,7 +11,7 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 | TS file | Tests | Ported | Rust target | Shared fixture / double |
 | --- | ---: | ---: | --- | --- |
 | `agent.test.ts` | 40 | 40 | engineer-core tests/agent.rs | FakeApi, TestHooks |
-| `cheats-effort.test.ts` | 9 | 0 | (pending: profiles + CLI flags) | golden requests |
+| `cheats-effort.test.ts` | 9 | 3 | engineer-core tests/effort.rs (3); CLI parts in milestone 5 | golden requests |
 | `cli-profiles.test.ts` | 12 | 3 | engineer-core tests/profiles.rs (checks); CLI drivers in milestone 5 | unit |
 | `cli.test.ts` | 36 | 0 | (milestone 5: cli driver, mcp, backends, proc) | fake-cli |
 | `config.test.ts` | 31 | 28 | engineer-core tests/config.rs | MemStore + temp data dir |
@@ -35,7 +35,7 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 | `switch.test.ts` | 7 | 7 | engineer-core tests/switch.rs | FakeGame + FakeSwitcher |
 | `tips.test.ts` | 10 | 10 | engineer-core tests/tips.rs | unit |
 | `tools.test.ts` | 3 | 3 | engineer-core tests/tools.rs (catalog from tests/fixtures/tools.json) | tools.json |
-| **Total** | **282** | **206** | | |
+| **Total** | **282** | **209** | | |
 
 ## Parity with the TS app (`rust/crates/engineer-core/tests/parity.rs`)
 
@@ -121,15 +121,15 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 - [x] a running job and a reply that lets it finish suppress the request reminder too
 - [x] the last reply is sent again as a bounded excerpt even when the budget cut its turn, without older tool traffic
 
-### cheats-effort.test.ts (9, ported 0) -> (pending: profiles + CLI flags)
+### cheats-effort.test.ts (9, ported 3) -> engineer-core tests/effort.rs (3); CLI parts in milestone 5
 
-- [ ] Claude API models: cheats off by default, per model when set, and offered only while the map allows them
+- [x] Claude API models: cheats off by default, per model when set, and offered only while the map allows them
 - [ ] a cheat tool is refused unless it's allowed and the latest request is the owner's (runner and agent checks, any backend)
 - [ ] a profile with cheats off tells the mod so (the poll's cheats flag follows the active profile)
-- [ ] a local or OpenAI-compatible profile's own cheats setting still decides, and the profile setting can override
+- [x] a local or OpenAI-compatible profile's own cheats setting still decides, and the profile setting can override
 - [ ] a coding CLI: the cheat tools are on the MCP server only in turns where they're allowed, and the lock-down treats them as game tools
 - [ ] cheats and effort are validated on every stored profile kind
-- [ ] OpenAI-compatible: reasoning_effort is sent only when set
+- [x] OpenAI-compatible: reasoning_effort is sent only when set
 - [ ] coding CLIs: effort goes to the flag each has, and only when set
 - [ ] a CLI profile's effort and cheats reach its driver and agent settings
 
