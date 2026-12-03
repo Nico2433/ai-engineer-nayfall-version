@@ -307,7 +307,7 @@ local function to_burner(goal, why)
   O.no_net, O.route_why = true, why
   goal.trace[#goal.trace + 1] = "electric drills can't be powered (" .. why .. "): trying burner drills fed fuel off a lane"
   O.mode, O.pre, O.search, O.fuel, O.kit, O.poles_from, O.anchors = nil, nil, nil, nil, nil, nil, nil
-  O.kit_belt, O.kit_b, O.kit_tmp, O.kit_ins, O.kit_names, O.kit_i, O.kit_ins_best, O.kit_rate = nil, nil, nil, nil, nil, nil, nil
+  O.kit_belt, O.kit_b, O.kit_tmp, O.kit_ins, O.kit_names, O.kit_i, O.kit_ins_best, O.kit_rate, O.kit_step = nil, nil, nil, nil, nil, nil, nil, nil, nil
   return true
 end
 
@@ -325,7 +325,9 @@ local function kit_stage(rec, goal, C)
   -- (The world's kit, a call to itself: cold it takes 2 ms.)
   local kitb = O.kit_b
   if not kitb then
-    O.kit_b = goals.cell_kit(force, false, ctx)
+    O.kit_step = O.kit_step or {}
+    O.kit_b = goals.cell_kit(force, false, ctx, O.kit_step)
+    if O.kit_b then O.kit_step = nil end
     return "more"
   end
   local kit = O.kit_tmp -- (the kit chosen on an earlier call: the belt and the sizes are the next)

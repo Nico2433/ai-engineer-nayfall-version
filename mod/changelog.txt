@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.26
+Date: 03. 12. 2026
+  Changes:
+    - The outpost kit's chest choice (cell_kit) is made over several calls (`step`): the prototypes' part, then the chests' makeable checks with one wide map search a call (`sources.cold_budget`; a second search raises `sources.YIELD`, what was found is kept in storage). Fulgora's cold load no longer has one 4 ms call.
+    - The build order's science unit and ore plans (set, dropped, finished) move the surface's layout revision (`autopilot.plan_changed`): a row of machines being checked slot by slot starts its check again.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.25
 Date: 03. 12. 2026
   Changes:

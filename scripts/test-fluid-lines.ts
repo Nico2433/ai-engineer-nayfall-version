@@ -1155,16 +1155,20 @@ const CASES: Case[] = [
   // new table, nothing of the runtime's with it) as the check begins, and the row it commits is the same as the one without the copy.
   { name: "row-reload", planet: "nauvis", run: async (w) => {
     await lua(w, FL + POND + `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} rcon.print(1)`);
-    const out = JSON.parse(lastLine(await lua(w, FL + `local avoid = function() return G.areas_on(s.name) end ` +
-      `local function plan(g, reload) local reloaded = false for i = 1, 9000 do FL.clock = (FL.clock or 0) + 1 local S0 = g.fluid_search ` +
+    const out = JSON.parse(lastLine(await lua(w, FL + `local AP for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP = v end end local avoid = function() return G.areas_on(s.name) end ` +
+      `local function plan(g, reload, bump) local reloaded, bumped, before, after = false, false, 0, 0 for i = 1, 9000 do FL.clock = (FL.clock or 0) + 1 local S0 = g.fluid_search ` +
       `if reload and S0 and S0.stage == "validate" and not reloaded then reloaded = true local ok, copy = serpent.load(serpent.dump(S0)) g.fluid_search = copy end ` +
-      `local blk, code, why = FL.step(rec, g, home, avoid, C) if blk then return blk, reloaded end if code then return nil, code .. ": " .. tostring(why) end end return nil, "no end" end ` +
-      `local a, b = fake("rl1"), fake("rl2") a.fluid.count, b.fluid.count = 2, 2 local ba, ra = plan(a, true) local bb, rb = plan(b, false) ` +
+      `if bump and S0 and S0.stage == "validate" and S0.i == 2 and not bumped then bumped = true before = S0.i AP.plan_changed(rec) end ` +
+      `local blk, code, why = FL.step(rec, g, home, avoid, C) if bumped and after == 0 and g.fluid_search then after = g.fluid_search.i end if blk then return blk, reloaded, bumped, after end if code then return nil, code .. ": " .. tostring(why) end end return nil, "no end" end ` +
+      `local a, b, c = fake("rl1"), fake("rl2"), fake("rl3") a.fluid.count, b.fluid.count, c.fluid.count = 2, 2, 2 local ba, ra = plan(a, true) local bb = plan(b, false) local bc, _, bumped, after = plan(c, false, true) ` +
       `local function shape(blk) return blk and serpent.line({blk.fluid.pump, blk.fluid.pipes, blk.fluid.machine, blk.row[1].fluid.machine, blk.row[1].fluid.pipes, blk.boxes, blk.area}, {comment = false, sortkeys = true}) or "none" end ` +
-      `rcon.print(helpers.table_to_json({a = ba ~= nil, b = bb ~= nil, reloaded = ra, same = shape(ba) == shape(bb), why = tostring(ra)}))`)));
-    console.log("  reload mid-validation:", JSON.stringify(out));
+      `rcon.print(helpers.table_to_json({a = ba ~= nil, b = bb ~= nil, c = bc ~= nil, reloaded = ra, same = shape(ba) == shape(bb), bumped = bumped, restarted_at = after}))`)));
+    console.log("  reload / plan change mid-validation:", JSON.stringify(out));
     assert.ok(out.a && out.b && out.reloaded === true && out.same, `the row committed after a reload in the middle of its check is the one without it (${JSON.stringify(out)})`);
-    return "a search copied (a new table, no runtime state) as its final check began commits the same row as one that went on";
+    // A build-order plan changed (autopilot.plan_changed bumps the revision) while slot 2 was next: the check starts again from slot 1
+    // (one step later it is at 2, not 3) and the row still commits.
+    assert.ok(out.c && out.bumped === true && out.restarted_at === 2, `a plan change mid-validation restarts the check (${JSON.stringify(out)})`);
+    return "a search copied (a new table, no runtime state) as its final check began commits the same row as one that went on; a plan change mid-check restarts it";
   } },
 ];
 

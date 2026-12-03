@@ -1367,10 +1367,14 @@ end
 -- where electricity is out of reach (Lignumis: bricks from stone furnaces, burner inserters, wooden chests).
 local VANILLA_KIT = {inserter = "inserter", pole = "small-electric-pole", chest = "wooden-chest", long = "long-handed-inserter"}
 M.VANILLA_KIT = VANILLA_KIT
-function M.cell_kit(force, electric_machines, rctx)
+-- `step` (a table the caller keeps in storage): the kit is made over several calls, nil until done (the prototypes' part first,
+-- then one chest's makeable check a call: cold, each reads recipes), the same answer as without it.
+function M.cell_kit(force, electric_machines, rctx, step)
   if electric_machines then return VANILLA_KIT end
   local inserter, long, chest
   local chests = {}
+  if step and step.chests then inserter, long, chests = step.inserter, step.long, step.chests end
+  if not (step and step.chests) then
   -- (The items placing an inserter or a container, by the game's own filter: a walk over every item read each one's
   -- place_result, 2-5 ms cold.)
   local found = {}
@@ -1394,19 +1398,36 @@ function M.cell_kit(force, electric_machines, rctx)
       end
     end
   end
+  table.sort(chests)
+  if step then
+    step.inserter, step.long, step.chests, step.ranks = inserter, long, chests, {}
+    return nil
+  end
+  end
   -- A chest the engineer can make here first (`rctx`: Fulgora has no wood, but iron from its ruins), then
   -- the vanilla name, then by name.
-  table.sort(chests)
-  local ranks = {}
+  do
+  local ranks = step and step.ranks or {}
   local function rank(name)
     if not ranks[name] then ranks[name] = (rctx and not reach.makeable(rctx, name) and 2 or 0) + (name == "wooden-chest" and 0 or 1) end
     return ranks[name]
+  end
+  if step then
+    -- (One wide map search a call, 1.6 ms cold: a call that runs into a second ends, the answers so far kept in storage.)
+    sources.cold_budget = {left = 1}
+    local ok, err = pcall(function() for _, name in ipairs(chests) do rank(name) end end)
+    sources.cold_budget = nil
+    if not ok then
+      if err ~= sources.YIELD then error(err, 0) end
+      return nil
+    end
   end
   for _, name in ipairs(chests) do
     if not chest or rank(name) < rank(chest) then chest = name end
   end
   if not (inserter and chest) then return VANILLA_KIT end
   return {inserter = inserter, chest = chest, long = long}
+  end
 end
 
 -- The parts a kit puts in every cell, to plan their research and crafting.
