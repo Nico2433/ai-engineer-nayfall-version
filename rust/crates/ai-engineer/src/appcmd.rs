@@ -10,6 +10,7 @@ use engineer_core::instance;
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::settings::*;
 use engineer_core::updater;
+use engineer_core::updater_fs;
 use engineer_core::updates;
 use serde_json::Value;
 use std::time::Duration;
@@ -81,7 +82,7 @@ pub const USAGE: &str = "  ai-engineer run                      (the default: co
   ai-engineer settings cheats <model> <on|off> | think <model> <on|off> | model-effort <model> <low|medium|high>
   ai-engineer settings name           (the engineer's name is set in game: /ai name <name>)
   ai-engineer autostart [status|on|off]   (start with the OS)
-  ai-engineer update [check|apply|rollback|status|policy [auto|notify|off]]
+  ai-engineer update [check|apply|rollback|repair|secure|status|policy [auto|notify|off]]
   ai-engineer logs [path|tail [N]]
   ai-engineer activity [N]            (what happened since the latest run started)
   ai-engineer version";
@@ -221,15 +222,16 @@ pub async fn update(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> O
                 Ok(l) => l,
                 Err(why) => return fail(format!("Can't roll back from here: {why}")),
             };
+            let real = hooks.layout.is_none();
+            if instance::running(hooks.port) {
+                return fail(
+                    "AI Engineer is running: stop it first (`ai-engineer stop`), then roll back.",
+                );
+            }
             match updating::rollback(&layout) {
                 Ok(v) => {
-                    if hooks.layout.is_none() {
-                        let exe = layout
-                            .previous()
-                            .join(updater::exe_name("ai-engineer", updater::current_target()));
-                        if let Err(e) = updater::spawn_switch(&layout, &exe) {
-                            return fail(e);
-                        }
+                    if real && let Err(e) = updater::spawn_switch_for(&layout) {
+                        return fail(e);
                     }
                     ok(format!(
                         "Going back to {v}: it is put in place as soon as this command ends. Start the app again in a few seconds."
@@ -238,14 +240,47 @@ pub async fn update(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> O
                 Err(e) => fail(e),
             }
         }
+        ["repair"] => {
+            let layout = match hooks
+                .layout
+                .clone()
+                .unwrap_or_else(|| updating::layout(opts))
+            {
+                Ok(l) => l,
+                Err(why) => return fail(format!("Can't repair from here: {why}")),
+            };
+            if instance::running(hooks.port) {
+                return fail(
+                    "AI Engineer is running: stop it first (`ai-engineer stop`), then repair.",
+                );
+            }
+            match updater::repair(&layout, updater::current_target()) {
+                Ok(true) => {
+                    ok("An interrupted update was found and the previous version is back in place.")
+                }
+                Ok(false) => ok("Nothing to repair."),
+                Err(e) => fail(e),
+            }
+        }
+        ["secure"] => match std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        {
+            Some(dir) => match updater_fs::secure_install_dir(&dir) {
+                Ok(()) => ok(format!(
+                    "{} is now yours alone to change; self-update can be used from there.",
+                    dir.display()
+                )),
+                Err(e) => fail(e),
+            },
+            None => fail("Can't tell where the app is installed."),
+        },
         ["status"] => {
+            // Read only: it reports an interrupted update, it doesn't act on it (`update repair` does).
             let layout = hooks
                 .layout
                 .clone()
                 .unwrap_or_else(|| updating::layout(opts));
-            if let Ok(l) = &layout {
-                let _ = updater::recover(l);
-            }
             let mut lines = vec![format!("updates: {}", policy.as_str())];
             lines.extend(updating::status(&layout));
             ok(lines.join("\n"))
@@ -262,9 +297,9 @@ pub async fn update(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> O
             }
             None => fail("The policy is auto, notify or off."),
         },
-        _ => {
-            fail("Usage: ai-engineer update [check|apply|rollback|status|policy [auto|notify|off]]")
-        }
+        _ => fail(
+            "Usage: ai-engineer update [check|apply|rollback|repair|secure|status|policy [auto|notify|off]]",
+        ),
     }
 }
 
@@ -436,7 +471,7 @@ async fn apply_update(opts: &ConfigOptions, hooks: &Hooks<'_>, policy: UpdatePol
         return fail(updating::NO_KEY);
     }
     let real = hooks.layout.is_none();
-    if real && instance::running(hooks.port) {
+    if instance::running(hooks.port) {
         return fail("AI Engineer is running: stop it first (`ai-engineer stop`), then update.");
     }
     let release = match &hooks.release {

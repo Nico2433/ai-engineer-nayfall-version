@@ -27,7 +27,7 @@ rust/tools/package.sh x86_64-unknown-linux-gnu
 MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/package.sh    # also signs the manifests
 ```
 
-Per target it writes in `rust/dist/release/`: `manifest-<target>.json` (+ `.minisig` when signed), every file as
+Each run starts from a fresh `rust/dist/release/` (set `KEEP_RELEASE=1` to add one target to an earlier run), and `bundle.json` records the SHA-256 of every file (the updater checks the install against it). Per target it writes in `rust/dist/release/`: `manifest-<target>.json` (+ `.minisig` when signed), every file as
 `<name>-<version>-<target><ext>` and `SHA256SUMS.txt`; and, next to it, `ai-engineer-<version>-<target>.tar.gz|.zip` for people who
 download by hand (console + desktop binaries, README, LICENSE, `bundle.json`).
 
@@ -66,3 +66,24 @@ user can't write.
   (the automated tests do this in memory; do it once with real files too).
 - Windows: run `ai-engineer-desktop.exe` from a folder under your user (not `Program Files`), check `ai-engineer.exe update status`,
   update, and roll back. Windows can't be exercised from this repository's Linux machine.
+
+## 6. Security properties of the updater (and how to rotate the key)
+
+- **Who runs the switch:** a *helper*: a copy of the **installed** release's own `ai-engineer`, hash-checked against `bundle.json`,
+  run from the private update folder. Never an executable that came with the update. It only starts from that folder, only after the
+  app's process has exited **and** no copy of the app answers on its port (otherwise it does nothing), and it verifies with the
+  public key built into the installed release.
+- **Nothing in `pending.json`/`journal.json` is trusted:** the action is a fixed set, the version must be exactly `x.y.z`, and each
+  file is bound to one install folder, platform and installed version; what it points at is verified again (signature, then every
+  file hashed *while it is copied* into place).
+- **Where it writes:** the update folder is private to the user; the install folder must be yours and not writable by group/others
+  (`ai-engineer update secure` makes it so; on Windows it applies the owner-only ACL); links are refused; temporary files are created
+  exclusively; backup, journal and files are flushed before they are relied on; one transaction at a time (a lock file).
+- **Backup and recovery:** `update/previous` is a verified inventory (hashes) of the bundle that was installed; it is checked again
+  before any restore. An interrupted switch leaves launchable programs; `ai-engineer update status` only *reports* it (read-only) and
+  `ai-engineer update repair` (app stopped) or the next switch restores the previous version. A damaged or missing backup never clears
+  the journal.
+- **Key rotation:** a release is verified by the key of the *installed* release. To rotate: build release **N** with the **new**
+  public key in `UPDATE_PUBLIC_KEY` but **sign its manifest with the old key**; installs of N-1 verify it with the old key and become
+  N, which carries the new key; release N+1 is signed with the new key. Keep the old key until N is the oldest version in use you
+  care about.

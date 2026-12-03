@@ -87,6 +87,8 @@ pub struct SelfUpdate {
     pub staged: Option<String>,
     /// The previous bundle kept for a rollback.
     pub previous: Option<String>,
+    /// An update was interrupted and not repaired yet (`ai-engineer update repair`).
+    pub interrupted: bool,
 }
 
 #[derive(Clone, PartialEq)]

@@ -919,6 +919,14 @@ fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
             RichText::new(format!("Ready: {s} is installed when you quit the app.")).color(OK),
         );
     }
+    if su.interrupted {
+        ui.label(
+            RichText::new(
+                "An update was interrupted. Quit the app and run `ai-engineer update repair`.",
+            )
+            .color(WARN),
+        );
+    }
     if let Some(why) = &su.off {
         label_small(ui, &format!("This copy doesn't update itself: {why}"));
     }

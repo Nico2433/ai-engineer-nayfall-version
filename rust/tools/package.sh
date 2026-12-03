@@ -50,6 +50,9 @@ limited() {
 ext_of() { case "$1" in *.exe) echo ".exe" ;; *.md) echo ".md" ;; *) echo "" ;; esac; }
 stem_of() { case "$1" in *.exe) echo "${1%.exe}" ;; *.md) echo "${1%.md}" ;; *) echo "$1" ;; esac; }
 
+# A fresh release folder every run, so nothing from an earlier run (an old .minisig, another version's files) can be attached by
+# mistake. Build both targets in one run (the default); KEEP_RELEASE=1 keeps what is there when you add one target later.
+[ -n "${KEEP_RELEASE:-}" ] || rm -rf "$OUT/release"
 mkdir -p "$OUT/release"
 for T in "${TARGETS[@]}"; do
   echo "== $T $VERSION"
@@ -70,7 +73,17 @@ for T in "${TARGETS[@]}"; do
   done
   cp "$RUST/tools/BUNDLE-README.md" "$B/README.md"
   cp "$ROOT/LICENSE" "$B/LICENSE"
-  printf '{\n  "version": "%s",\n  "target": "%s"\n}\n' "$VERSION" "$T" > "$B/bundle.json"
+  # bundle.json: the installed record the updater checks (version, target, SHA-256 of every file).
+  {
+    printf '{\n  "version": "%s",\n  "target": "%s",\n  "files": {\n' "$VERSION" "$T"
+    first=1
+    for name in "ai-engineer$EXE" "ai-engineer-desktop$EXE" README.md LICENSE; do
+      [ $first -eq 1 ] || printf ',\n'
+      first=0
+      printf '    "%s": "%s"' "$name" "$(sha256sum "$B/$name" | cut -d' ' -f1)"
+    done
+    printf '\n  }\n}\n'
+  } > "$B/bundle.json"
 
   # The release's files and the manifest that lists them (name, SHA-256, size, the asset it is downloaded from).
   M="$OUT/release/manifest-$T.json"
@@ -88,10 +101,10 @@ for T in "${TARGETS[@]}"; do
     done
     printf '\n  ]\n}\n'
   } > "$M"
+  rm -f "$M.minisig"   # never a stale signature next to a new manifest
 
   if [ -n "${MINISIGN_KEY:-}" ]; then
     command -v minisign >/dev/null 2>&1 || { echo "MINISIGN_KEY is set but the minisign program isn't installed" >&2; exit 1; }
-    rm -f "$M.minisig"
     minisign -S -s "$MINISIGN_KEY" -m "$M" -x "$M.minisig" -t "ai-engineer $VERSION $T"
     echo "signed $M"
   else

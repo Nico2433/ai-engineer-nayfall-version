@@ -228,6 +228,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 available: Some("0.2.20".into()),
                 staged: (name == "update-ready").then(|| "update 0.2.20".into()),
                 previous: Some("0.2.18".into()),
+                interrupted: false,
             };
         }
         "wizard1" | "wizard2" | "wizard3" | "wizard4" => {

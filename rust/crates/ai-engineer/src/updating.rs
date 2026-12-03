@@ -46,7 +46,7 @@ pub async fn stage_release<F: Fetcher>(
 
 /// Marks the previous bundle to come back when the app exits.
 pub fn rollback(layout: &InstallLayout) -> Result<String, String> {
-    updater::schedule_rollback(layout)
+    updater::schedule_rollback(layout, updater::current_target())
 }
 
 /// The status page of `update status`, also the Settings line.
@@ -70,7 +70,14 @@ pub fn status(layout: &Result<InstallLayout, String>) -> Vec<String> {
                 None => "previous version kept: none yet".into(),
             });
             if let Some(p) = l.pending() {
-                v.push(format!("waiting to install: {} {}", p.action, p.version));
+                let what = match p.action {
+                    updater::Action::Update => "update",
+                    updater::Action::Rollback => "rollback",
+                };
+                v.push(format!("waiting to install: {what} {}", p.version));
+            }
+            if l.interrupted() {
+                v.push("an interrupted update was found: stop the app and run `ai-engineer update repair`".into());
             }
             if let Ok(t) = std::fs::read_to_string(l.work.join("last-result.txt")) {
                 v.push(format!("last switch: {}", t.trim()));

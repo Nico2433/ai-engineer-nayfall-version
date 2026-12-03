@@ -354,8 +354,14 @@ impl Worker {
                     .is_empty()
                     .then(|| updating::NO_KEY.to_string());
                 su.previous = l.previous_version();
-                su.staged = l.pending().map(|p| format!("{} {}", p.action, p.version));
-                let _ = updater::recover(l);
+                su.staged = l.pending().map(|p| {
+                    let what = match p.action {
+                        updater::Action::Update => "update",
+                        updater::Action::Rollback => "rollback",
+                    };
+                    format!("{what} {}", p.version)
+                });
+                su.interrupted = l.interrupted();
             }
         }
         self.send(Update::SelfUpdate(su.clone()));
