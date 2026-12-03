@@ -324,3 +324,21 @@ fn the_update_line_says_when_it_was_last_checked() {
     v.update_checked = None;
     assert_eq!(v.checked_text(), "not checked yet");
 }
+
+#[test]
+fn the_pending_line_fits_the_sidebar_on_one_line() {
+    let (v, st) = fixture("claude-key").unwrap();
+    let text = format!(">> {}", v.pending_choice(&st.provider).unwrap());
+    let ctx = egui::Context::default();
+    let _ = ctx.run(RawInput::default(), |_| {});
+    let w = ctx.fonts_mut(|f| {
+        f.layout_no_wrap(
+            text.clone(),
+            egui::FontId::proportional(12.0),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
+    });
+    assert!(w <= 150.0, "{text:?} is {w} px wide (the sidebar has 152)");
+}

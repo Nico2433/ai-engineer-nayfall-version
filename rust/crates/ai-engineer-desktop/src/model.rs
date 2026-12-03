@@ -233,8 +233,8 @@ impl ViewState {
         }
         let p = o.providers.iter().find(|p| p.id == picked)?;
         Some(match &p.unavailable {
-            Some(_) => format!("{} (needs a key)", p.label),
-            None => format!("{} (choose a model)", p.label),
+            Some(_) => format!("{}: key needed", p.label),
+            None => format!("{}: pick a model", p.label),
         })
     }
 

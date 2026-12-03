@@ -193,10 +193,13 @@ fn sidebar(ui: &mut Ui, st: &mut UiState, view: &ViewState) {
     }
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
         label_small(ui, &format!("v{}", view.version));
-        ui.label(muted(view.model_line()).small());
+        // (Bottom-up: what is added first is lowest, so the pending choice sits under the model in use.)
         if let Some(p) = view.pending_choice(&st.provider) {
-            ui.label(RichText::new(format!("Pending: {p}")).small().color(WARN));
+            ui.add(
+                egui::Label::new(RichText::new(format!(">> {p}")).small().color(WARN)).truncate(),
+            );
         }
+        ui.add(egui::Label::new(muted(view.model_line()).small()).truncate());
         ui.horizontal(|ui| {
             dot(ui, state_color(view));
             ui.label(RichText::new(view.state_word()).strong());
@@ -748,7 +751,7 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
     egui::CollapsingHeader::new(
         RichText::new(format!("Game connection   {game_summary}")).strong(),
     )
-    .default_open(true)
+    .default_open(!matches!(view.game, GameLink::Connected { .. }))
     .show(ui, |ui| {
         if let Some(f) = &view.factorio {
             card(ui, |ui| {
@@ -835,11 +838,11 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
     });
     ui.add_space(6.0);
     egui::CollapsingHeader::new(RichText::new("App & updates").strong()).default_open(true).show(ui, |ui| {
+        label_small(ui, if view.tray_host { "Closing the window keeps the app running in the tray (Quit is in the tray menu)." } else { "No tray was found here: closing the window minimizes it instead." });
         let mut on = o.start_with_os;
         if toggle(ui, &mut on, "Start with my computer", "Adds the app to your login.").changed() {
             actions.push(Action::SetStartWithOs(on));
         }
-        label_small(ui, if view.tray_host { "Closing the window keeps the app running in the tray (Quit is in the tray menu)." } else { "No tray was found here: closing the window minimizes it instead." });
         label_small(ui, "Updates");
         let mut p = match o.updates {
             UpdatePolicy::Auto => 0,
