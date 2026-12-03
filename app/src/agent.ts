@@ -87,28 +87,40 @@ const PLANET_PACKS: Record<string, string> = { nauvis: embedded(nauvisFile) };
  * generation) and the game's tips for the planet (already fitted, tips.ts fitTips). The same while the planet and
  * mods are: the changing facts (world.lua's status) go in the turn input as a [World] line instead.
  */
-export type WorldFacts = { planet?: string; brief?: string; tips?: readonly Tip[]; patches?: boolean };
+export type WorldFacts = { planet?: string; brief?: string; tips?: readonly Tip[]; unavailable?: readonly string[] };
 
-/** The `world` op's answer as the facts the prompt and the tool offer use: the one decoder main.ts, the runner and the eval share. */
+/**
+ * The `world` op's answer as the facts the prompt and the tool offer use: the one decoder main.ts, the runner and the
+ * eval share. `unavailable` is the mod's `static.unavailable_tools` (ids); a mod from before it only says
+ * `static.patches` (false: no mine_patch). Neither: unknown, so every tool is offered.
+ */
 export function factsOfWorld(
   w: { world: Record<string, any>; brief?: string },
   tips?: readonly Tip[],
 ): WorldFacts {
-  const patches = w.world.static?.patches;
+  const given = w.world.static?.unavailable_tools;
+  const unavailable = Array.isArray(given)
+    ? given.filter((id): id is string => typeof id === "string")
+    : w.world.static?.patches === false
+      ? ["mine_patch"]
+      : undefined;
   return {
     planet: w.world.planet ?? w.world.surface,
     brief: w.brief,
-    patches: typeof patches === "boolean" ? patches : undefined,
+    unavailable,
     ...(tips ? { tips } : {}),
   };
 }
 
-/** Tools offered only where the world has what they need: mine_patch where the planet has ore patches drills can mine
- * (`patches` false hides it; unknown offers it). */
-export const hiddenTools = (facts: WorldFacts | undefined): ReadonlySet<string> => new Set(facts?.patches === false ? ["mine_patch"] : []);
+/**
+ * The ids of the tools a local model isn't offered: the mod's unavailable ones for this world (static) and for this
+ * engineer right now (`now`, poll's). Missing data hides nothing.
+ */
+export const hiddenTools = (facts: WorldFacts | undefined, now: readonly string[] = []): ReadonlySet<string> =>
+  new Set([...(facts?.unavailable ?? []), ...now]);
 
 /** What decides the world notes besides the tips: they're fetched again only when this changes. */
-export const worldKey = (facts: WorldFacts | undefined) => (facts ? `${facts.planet ?? ""}\n${facts.brief ?? ""}\n${facts.patches ?? ""}` : "");
+export const worldKey = (facts: WorldFacts | undefined) => (facts ? `${facts.planet ?? ""}\n${facts.brief ?? ""}\n${(facts.unavailable ?? []).join(",")}` : "");
 
 /**
  * What the system prompt says about the engineer's world: the planet's pack when there is one, the brief
@@ -845,7 +857,13 @@ export class Agent {
 
   /** The catalog as offered to the model here: without the tools this world has no use for (hiddenTools). */
   private get offered(): Catalog {
-    return this.catalog.hiding(hiddenTools(this.facts));
+    return this.catalog.hiding(hiddenTools(this.facts, this.unavailable));
+  }
+
+  /** Ids of tools the mod says have nothing to do for this engineer now (poll's `unavailable_tools`). */
+  private unavailable: readonly string[] = [];
+  setUnavailable(ids: readonly string[] | undefined) {
+    this.unavailable = ids ?? [];
   }
 
   /** The world notes as sent in the system prompt (for warming up a local model). */

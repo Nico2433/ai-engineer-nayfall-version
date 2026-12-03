@@ -364,6 +364,7 @@ export class Runner {
     this.lastTick = poll.tick ?? this.lastTick;
     // Cheat tools are offered only while the map allows them too (admins change it in game).
     this.agent.setMapCheats(poll.cheats_allowed === true);
+    this.agent.setUnavailable(poll.unavailable_tools);
     // Whether a job was running at this poll (a reply that says it will let it finish isn't nudged to act).
     this.agent.jobRunning = poll.busy === true;
     // The mod's build order works without AI turns: show what it does in the terminal too.

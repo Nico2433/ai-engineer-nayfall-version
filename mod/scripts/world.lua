@@ -276,7 +276,9 @@ local function static_facts(surface)
     if not r.needs_fluid and r.ore and #reach.drills(r.category) > 0 then patches = true end
   end
   return {resources = res, nature = nature, fluids = fluids, spoils = spoils(items), planted = planted, scripted = not any,
-    cold = cold or nil, freezing = #freezing > 0 and freezing or nil, patches = patches}
+    cold = cold or nil, freezing = #freezing > 0 and freezing or nil, patches = patches,
+    -- Ids of the tools that can't do anything here (the app doesn't offer them to a local model); missing: unknown.
+    unavailable_tools = (not patches) and {"mine_patch"} or nil}
 end
 
 -- ---------------------------------------------------------------------------------------------------

@@ -864,11 +864,17 @@ test("the last reply is sent again as a bounded excerpt even when the budget cut
   expect(JSON.stringify(tiny)).not.toContain("tool_use");
 });
 
-test("factsOfWorld: one decoder for the connect-time answer, the runner and the eval", async () => {
+test("factsOfWorld: one decoder; the mod's ids, the older mod's patches flag, and unknown", async () => {
   const { factsOfWorld, hiddenTools } = await import("../src/agent");
-  const w = { world: { planet: "obsidiax", surface: "s", static: { patches: false } }, brief: "b" };
-  expect(factsOfWorld(w)).toEqual({ planet: "obsidiax", brief: "b", patches: false });
-  expect([...hiddenTools(factsOfWorld(w))]).toEqual(["mine_patch"]);
-  expect(factsOfWorld({ world: { surface: "nauvis" } }).patches).toBeUndefined();
-  expect(factsOfWorld({ world: { surface: "nauvis", static: { patches: "x" } } }, []).planet).toBe("nauvis");
+  const ids = { world: { planet: "obsidiax", surface: "s", static: { patches: true, unavailable_tools: ["mine_patch"] } }, brief: "b" };
+  expect(factsOfWorld(ids)).toEqual({ planet: "obsidiax", brief: "b", unavailable: ["mine_patch"] });
+  // The ids win over the older flag; an empty list says everything is available.
+  expect(factsOfWorld({ world: { surface: "n", static: { patches: false, unavailable_tools: [] } } }).unavailable).toEqual([]);
+  // A mod from before unavailable_tools: patches false hides mine_patch; true or missing hides nothing (unknown = offered).
+  expect([...hiddenTools(factsOfWorld({ world: { surface: "o", static: { patches: false } } }))]).toEqual(["mine_patch"]);
+  expect(factsOfWorld({ world: { surface: "n", static: { patches: true } } }).unavailable).toBeUndefined();
+  expect(factsOfWorld({ world: { surface: "n" } }).unavailable).toBeUndefined();
+  expect([...hiddenTools(undefined)]).toEqual([]);
+  // The engineer's own ids (poll) join the planet's.
+  expect([...hiddenTools({ unavailable: ["mine_patch"] }, ["recover_corpse"])].sort()).toEqual(["mine_patch", "recover_corpse"]);
 });

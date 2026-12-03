@@ -35,10 +35,14 @@ try {
   await game.testSpawn({ x: 0, y: 0 });
   await poll();
 
+  // No corpse record: the mod says recover_corpse has nothing to do; with one, it doesn't.
+  assert.deepEqual((await game.poll(0)).unavailable_tools, ["recover_corpse"], "no corpse: recover_corpse is unavailable");
+
   // 1. Dies 40 tiles out with 50 bricks (nothing it crafts by itself uses them); respawns and goes back for them.
   await lua(`local c=${engineer} c.teleport({40,0}) c.insert{name="stone-brick",count=50} c.die()`);
   assert.equal(await corpses(), 1, "a corpse with the inventory");
   await game.testSpawn({ x: 0, y: 0 }); // stands in for the respawn (the test owner has no player)
+  assert.equal((await game.poll(0)).unavailable_tools, undefined, "a corpse to go back for: recover_corpse is not listed");
   await until("the safe corpse recovered", 60, async () => events.some((e) => e.kind === "corpse_recovered"));
   assert.equal(await corpses(), 0, "the corpse is gone");
   const chars = await lua('local o={} for _,c in pairs(game.surfaces[1].find_entities_filtered{type="character"}) do o[#o+1]=c.unit_number.."@"..math.floor(c.position.x)..":"..c.get_item_count("stone-brick") end rcon.print(table.concat(o," "))');

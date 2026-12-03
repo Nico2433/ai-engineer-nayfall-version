@@ -67,6 +67,9 @@ export class FakeGame {
   brief: string | undefined;
   /** world.static.patches: whether the planet has ore patches (undefined: not reported). */
   patches: boolean | undefined;
+  /** world.static.unavailable_tools (undefined: not reported, as a mod from before it), and poll's unavailable_tools. */
+  unavailableStatic: string[] | undefined;
+  unavailableNow: string[] | undefined;
   worldStatus: string | undefined;
   /** Poll's world_rev (undefined: no engineer yet). */
   worldRev: number | undefined;
@@ -82,7 +85,7 @@ export class FakeGame {
       this.worldFails--;
       throw new Error("The game didn't answer");
     }
-    return { world: { planet: this.surface, surface: this.surface, ...(this.patches === undefined ? {} : { static: { patches: this.patches } }) }, brief: this.brief, status: this.worldStatus, world_rev: this.worldRev };
+    return { world: { planet: this.surface, surface: this.surface, ...(this.patches === undefined && this.unavailableStatic === undefined ? {} : { static: { ...(this.patches === undefined ? {} : { patches: this.patches }), ...(this.unavailableStatic === undefined ? {} : { unavailable_tools: this.unavailableStatic }) } }) }, brief: this.brief, status: this.worldStatus, world_rev: this.worldRev };
   }
   async tips() {
     this.tipCalls++;
@@ -128,6 +131,7 @@ export class FakeGame {
       name: this.name,
       surface: this.surface,
       world_rev: this.worldRev,
+      ...(this.unavailableNow === undefined ? {} : { unavailable_tools: this.unavailableNow }),
       autopilot: this.autopilot,
       keep_busy_state: this.keepBusyState,
       cheats_allowed: this.cheatsAllowed,
