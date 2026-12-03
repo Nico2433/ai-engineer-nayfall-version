@@ -1047,6 +1047,7 @@ end
 
 function M.touch(goal)
   local surface = goal.surface
+  if not surface then return end -- (a stand-in goal of a test, with no surface: nothing reserved on any)
   storage.layout_revs = storage.layout_revs or {}
   storage.layout_revs[surface] = (storage.layout_revs[surface] or 0) + 1
   local idx = storage.layout_index and storage.layout_index[surface]
