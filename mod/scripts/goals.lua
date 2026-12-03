@@ -277,7 +277,11 @@ local function choose(ctx, item, stack, depth, kind)
   -- (A tile of the fluid with no pump for it: that blocker, unless a recipe does better.)
   if pump and (not best or better(pump, best)) then best = pump end
   if not best then
-    best = {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
+    -- (A fluid a resource gives, with no well of it within reach of home: that is said, apart from a fluid nothing here makes.)
+    local wells = fluid and ctx.g.wells and ctx.g.wells(item)
+    best = wells and {research = {}, blockers = {{code = "NO_WELL", what = item, text = "no " .. wells .. " well within reach of home gives " .. item ..
+        " (no recipe or " .. item .. " tiles do either)"}}, size = 0}
+      or {research = {}, blockers = {{code = "NO_SOURCE", what = item, text = fluid and
       ("no recipe, resource or " .. item .. " tiles near home give " .. item) or ("no recipe or resource makes " .. item)}}, size = 0}
   end
   best.alternatives = #candidates > 1 and candidates or nil
@@ -607,6 +611,11 @@ function M.game_graph(force, surface, center, at_hand)
       found[key] = s
     end
     return found[key] or nil
+  end
+  -- The resource that gives `fluid` (a name), when one does, whether or not a well is here: for the NO_WELL blocker.
+  g.wells = function(fluid)
+    local names = imports.protos().resources[fluid]
+    return names and names[1] or nil
   end
   -- Tiles giving `fluid` (placed by this surface's map generation or near home) and the offshore pumps for
   -- it (reach.pumps_for): {present, candidates, other}.
@@ -1477,7 +1486,14 @@ local function fluid_shape(entry, p, goal)
   for _, r in ipairs(p.raw) do
     if r.fluid and r.item == fin[1] then src = r.source end
   end
-  if not (src and src.kind == "pump") then return no(fin[1] .. " from anything but a pump on its tiles isn't") end
+  local field
+  if src and src.kind == "mine" and src.miner then
+    -- A fluid resource (crude oil): its pumpjack on a well; the wells are looked for when the layout is, and the one chosen must give what the
+    -- crafts take (units a second of the fluid).
+    field = {resource = src.entity}
+    src = {pump_item = (prototypes.entity[src.miner].items_to_place_this or {})[1] and prototypes.entity[src.miner].items_to_place_this[1].name or src.miner, pump_entity = src.miner, kind = "pump"}
+  end
+  if not (src and src.kind == "pump") then return no(fin[1] .. " from anything but a pump on its tiles or a pumpjack on a well isn't") end
   -- A row of machines: as many as the rate takes, and more when one output inserter can't unload a machine's whole output (every
   -- item a craft makes, byproducts too); sized to the pump, the machine and the inserter before anything is built. The pump is
   -- asked of every line, one machine or many. RATE_LIMIT says the most that can be asked: the smaller of the pump's and the row's.
@@ -1489,7 +1505,8 @@ local function fluid_shape(entry, p, goal)
   local crafts_s = entry.rate / 60 / per_craft -- crafts a second the rate takes
   -- The pump: the most fluid a second it moves (every line is asked, one machine or many) against what the crafts take.
   local pump = src.pump_entity and prototypes.entity[src.pump_entity]
-  local okp, speed = pcall(function() return pump.get_pumping_speed("normal") end)
+  local okp, speed = false, nil
+  if not field then okp, speed = pcall(function() return pump.get_pumping_speed("normal") end) end
   local amount = entry.fluid_amount and entry.fluid_amount[fin[1]]
   local slots, limit = M.size_row{count = entry.count or 1, crafts_s = crafts_s, out_items = out_items, max_row = MAX_ROW,
     full = entry.exact and entry.exact > 0 and crafts_s / entry.exact or nil, ins_rate = ins and inserter_rate(ins.name, goal.force and game.forces[goal.force] or game.forces.player) or nil,
@@ -1513,7 +1530,8 @@ local function fluid_shape(entry, p, goal)
   local item = proto and proto.items_to_place_this and proto.items_to_place_this[1]
   return "fluid_line", {fluid = fin[1], pump_item = src.pump_item, pump_entity = src.pump_entity, recipe = entry.recipe,
     machine = entry.machine, machine_item = item and item.name or entry.machine, items = #items > 0 and items or nil,
-    count = slots > 1 and slots or nil, tank_item = tank, out_fluid = tank and out_fluids[1].name or nil}
+    count = slots > 1 and slots or nil, tank_item = tank, out_fluid = tank and out_fluids[1].name or nil,
+    field = field and {resource = field.resource, need = (entry.fluid_amount and entry.fluid_amount[fin[1]] or 0) * crafts_s * slots} or nil}
 end
 
 local function executor(entry, p, goal)
