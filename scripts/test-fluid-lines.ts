@@ -730,6 +730,41 @@ const CASES: Case[] = [
     }, 500);
     assert.ok(finished, "the deferred sample is finished by the evaluations that follow");
     await lua(w, "game.speed = 1");
+    // A 0.2.29 save: the baseline is a number, the layout index has the old version. Neither crashes: the baseline is dropped, a
+    // sample takes a new one (no credit for what arrived meanwhile), and the index is made again, a few goals a call, with the outlets in it.
+    const legacy = JSON.parse(lastLine(await lua(w, GOAL + `local tank = tank_of() FL.outlet_gain(rec, goal) F.outlet.last = 1234 F.outlet.epoch = nil ` +
+      `storage.layout_index[s.name] = {version = 2, boxes = {}, claims = {}, lanes = {}, by_goal = {}} ` +
+      `tank.insert_fluid{name = "sulfuric-acid", amount = 500} local g1 = FL.outlet_gain(rec, goal) ` +
+      `local ev = s.create_entity{name = "wooden-chest", position = {F.outlet.position.x + 6.5, F.outlet.position.y + 6.5}, force = f} G.outlet_event(ev) ev.destroy() ` +
+      `local calls = 0 while not (storage.layout_index[s.name] and storage.layout_index[s.name].version == 3 and not storage.layout_index[s.name].owners) and calls < 200 do calls = calls + 1 G.layout_ready(s.name) end ` +
+      `local n = 0 for _, list in pairs(storage.layout_index[s.name].outlets) do n = n + #list end ` +
+      `rcon.print(helpers.table_to_json({gain = g1 or -1, calls = calls, entries = n, last_is_table = type(F.outlet.last) == "table"}))`)));
+    console.log("  a 0.2.29 save:", JSON.stringify(legacy));
+    assert.ok(legacy.gain === 0 && legacy.entries >= 1 && legacy.last_is_table, `legacy baseline and index are migrated: ${JSON.stringify(legacy)}`);
+    // Something whose body covers a connection tile of the tank (its center a tile away) drops the baseline, whatever turns or is removed
+    // there later (the event handler is the one the rotate/flip events call).
+    const covered = JSON.parse(lastLine(await lua(w, GOAL + `FL.outlet_gain(rec, goal) local tank = tank_of() local t = F.outlet.targets[1] local m = FL.machine(rec, goal) ` +
+      `local out for _, v in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}}) do if not out then local ft = s.create_entity{name = "storage-tank", position = {t.x + v[1], t.y + v[2]}, force = f} if ft then out = ft end end end ` +
+      `if not out then rcon.print(helpers.table_to_json({placed = false})) return end ` +
+      `local bb = out.bounding_box local covers = (math.abs(out.position.x - t.x) > 0.45 or math.abs(out.position.y - t.y) > 0.45) and t.x > bb.left_top.x and t.x < bb.right_bottom.x and t.y > bb.left_top.y and t.y < bb.right_bottom.y ` +
+      `F.outlet.dirty = nil G.outlet_event(out) local flagged = F.outlet.dirty == true out.destroy() F.outlet.dirty = nil ` +
+      `rcon.print(helpers.table_to_json({placed = true, center_off = covers, flagged = flagged}))`)));
+    console.log("  a tank's tile covered:", JSON.stringify(covered));
+    assert.ok(covered.placed === true && covered.center_off && covered.flagged, `an entity over a connection tile drops the baseline by its body: ${JSON.stringify(covered)}`);
+    // A burst of builds with thirty goals reserved: each event looks at the outlets in its own chunks; far ones cost next to nothing and
+    // drop nothing, a near one does.
+    const burstRaw = (await lua(w, GOAL + `for i = 1, 30 do local g = {id = "bg" .. i, item = "iron-plate", origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, ` +
+      `block = {area = {left_top = {x = 300 + i * 4, y = 300}, right_bottom = {x = 302 + i * 4, y = 302}}}} table.insert(storage.goals[0].list, g) G.touch(g, 0) end ` +
+      `local far = s.create_entity{name = "wooden-chest", position = {F.outlet.position.x + 60.5, F.outlet.position.y + 60.5}, force = f} ` +
+      `local near = s.create_entity{name = "wooden-chest", position = {F.outlet.targets[1].x, F.outlet.targets[1].y}, force = f} ` +
+      `F.outlet.dirty = nil local p = helpers.create_profiler() for _ = 1, 300 do G.outlet_event(far) end p.stop() local after_far = F.outlet.dirty == true ` +
+      `local pn = helpers.create_profiler() for _ = 1, 300 do G.outlet_event(near) end pn.stop() local after_near = F.outlet.dirty == true far.destroy() near.destroy() ` +
+      `rcon.print({"", "BURST ", p, " ", pn}) rcon.print(helpers.table_to_json({after_far = after_far, after_near = after_near}))`));
+    const burst = JSON.parse(lastLine(burstRaw));
+    const burstMs = [...burstRaw.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
+    console.log(`  burst: 300 far events ${burstMs[0]} ms, 300 near ${burstMs[1]} ms, ${JSON.stringify(burst)}`);
+    assert.ok(burst.after_far === false && burst.after_near === true, `a far build drops nothing, a near one does: ${JSON.stringify(burst)}`);
+    assert.ok(burstMs[0]! < 6 && burstMs[1]! < 10, `300 events with thirty goals stay cheap (${burstMs})`);
     // The free-port guard asks for the connection's tile, not for entity centers: a foreign tank whose body covers a free connection tile of
     // the machine (its center a tile away) stops the machine being put back there.
     const guard = JSON.parse(lastLine(await lua(w, GOAL + `local m = FL.machine(rec, goal) local dir = F.machine.direction local pick ` +

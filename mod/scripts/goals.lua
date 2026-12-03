@@ -974,7 +974,7 @@ end
 
 -- What a goal reserves, the way add_areas, fluid_claims and lanes_on read it: its boxes, its fluid line's claimed tiles, its pairs' lanes.
 local function goal_parts(goal)
-  local boxes, claims, lanes = {}, {}, {}
+  local boxes, claims, lanes, outlets = {}, {}, {}, {}
   local b = goal.block
   if b and b.boxes then
     for _, box in ipairs(b.boxes) do boxes[#boxes + 1] = box end
@@ -982,7 +982,9 @@ local function goal_parts(goal)
   if goal.farm and goal.farm.area then boxes[#boxes + 1] = goal.farm.area end
   for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do boxes[#boxes + 1] = box end
   if b and b.fluid then
-    for _, F in ipairs(fluid_line.fluids(b)) do
+    for slot, F in ipairs(fluid_line.fluids(b)) do
+      -- (A tank's body and the tiles its connections open onto: what an entity built, turned or removed there changes.)
+      if F.outlet then outlets[#outlets + 1] = {slot = slot, boxes = fluid_line.outlet_boxes(F)} end
       for _, k in ipairs(fluid_line.claims(F)) do
         local x, y = k:match("^(-?%d+),(-?%d+)$")
         claims[#claims + 1] = {x = tonumber(x), y = tonumber(y)}
@@ -992,7 +994,7 @@ local function goal_parts(goal)
       end
     end
   end
-  return boxes, claims, lanes
+  return boxes, claims, lanes, outlets
 end
 
 local function add_entry(index, chunks, c, entry)
@@ -1003,8 +1005,19 @@ local function add_entry(index, chunks, c, entry)
 end
 
 local function index_goal(idx, key, goal)
-  local boxes, claims, lanes = goal_parts(goal)
-  local held = {b = {}, c = {}, l = {}}
+  local boxes, claims, lanes, outlets = goal_parts(goal)
+  local held = {b = {}, c = {}, l = {}, o = {}}
+  for _, out in ipairs(outlets) do
+    local x0, y0, x1, y1 = 1e9, 1e9, -1e9, -1e9
+    for _, bx in ipairs(out.boxes) do
+      x0, y0 = math.min(x0, bx.left_top.x), math.min(y0, bx.left_top.y)
+      x1, y1 = math.max(x1, bx.right_bottom.x), math.max(y1, bx.right_bottom.y)
+    end
+    local cx0, cy0, cx1, cy1 = chunk_range(x0, y0, x1, y1)
+    for cx = cx0, cx1 do
+      for cy = cy0, cy1 do add_entry(idx.outlets, held.o, cx .. "," .. cy, {g = key, slot = out.slot, boxes = out.boxes}) end
+    end
+  end
   for _, box in ipairs(boxes) do
     local cx0, cy0, cx1, cy1 = chunk_range(box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y)
     for cx = cx0, cx1 do
@@ -1029,7 +1042,7 @@ end
 local function unindex_goal(idx, key)
   local held = idx.by_goal[key]
   if not held then return end
-  for kind, index in pairs({b = idx.boxes, c = idx.claims, l = idx.lanes}) do
+  for kind, index in pairs({b = idx.boxes, c = idx.claims, l = idx.lanes, o = idx.outlets}) do
     local done = {}
     for _, c in ipairs(held[kind]) do
       if not done[c] then
@@ -1056,9 +1069,9 @@ local function owner_of(goal)
 end
 
 -- The index is versioned: a save from before it, or one with another shape (0.2.24's), is dropped and made again.
-local INDEX_VERSION = 2
+local INDEX_VERSION = 3
 local function current(idx)
-  return idx and idx.version == INDEX_VERSION and idx.by_goal and idx.boxes and idx.claims and idx.lanes and idx or nil
+  return idx and idx.version == INDEX_VERSION and idx.by_goal and idx.boxes and idx.claims and idx.lanes and idx.outlets and idx or nil
 end
 
 -- `owner`: the ledger's owner when the caller knows it (else looked up).
@@ -1098,7 +1111,7 @@ function M.layout_ready(surface)
   local idx = storage.layout_index[surface]
   if idx and not current(idx) then idx = nil end
   if not idx then
-    idx = {version = INDEX_VERSION, boxes = {}, claims = {}, lanes = {}, by_goal = {}, owners = {}, oi = 1, gi = 1}
+    idx = {version = INDEX_VERSION, boxes = {}, claims = {}, lanes = {}, outlets = {}, by_goal = {}, owners = {}, oi = 1, gi = 1}
     for o in pairs(storage.goals or {}) do idx.owners[#idx.owners + 1] = o end
     table.sort(idx.owners)
     storage.layout_index[surface] = idx
@@ -1229,13 +1242,55 @@ function M.part_rebuilt(entity, player_index)
   end
 end
 
--- Something was built or removed (control.lua's events): the baselines of tanks it is beside are dropped (fluid_line.outlet_touched).
+-- Something was built, removed or turned (control.lua's events): the baselines of the tanks whose body or connection tiles it covers are dropped
+-- (fluid_line.outlet_boxes; the entity's own bounding box against those boxes, not a distance between centers). Only the outlets in the
+-- chunks it covers are looked at, from the layout index (`idx.outlets`). While the index is being made (a save from before it, or one with
+-- another version) each event moves it on a few goals and drops every baseline on the surface instead (the epoch), so nothing counts
+-- on a stale one.
 function M.outlet_event(entity)
-  if not (storage.outlets and entity and entity.valid) then return end
+  if not (entity and entity.valid) then return end
+  local surface = entity.surface.name
+  local idx = storage.layout_index and storage.layout_index[surface]
+  if not (current(idx) and not idx.owners) then
+    storage.outlet_epoch = storage.outlet_epoch or {}
+    storage.outlet_epoch[surface] = (storage.outlet_epoch[surface] or 0) + 1
+    M.layout_ready(surface)
+    return
+  end
+  local bb = entity.bounding_box
+  local cx0, cy0, cx1, cy1 = chunk_range(bb.left_top.x - 0.5, bb.left_top.y - 0.5, bb.right_bottom.x + 0.5, bb.right_bottom.y + 0.5)
+  local seen = {}
+  for cx = cx0, cx1 do
+    for cy = cy0, cy1 do
+      for _, e in ipairs(idx.outlets[cx .. "," .. cy] or {}) do
+        if not seen[e] then
+          seen[e] = true
+          for _, box in ipairs(e.boxes) do
+            if bb.left_top.x < box.right_bottom.x - 0.05 and box.left_top.x < bb.right_bottom.x - 0.05
+                and bb.left_top.y < box.right_bottom.y - 0.05 and box.left_top.y < bb.right_bottom.y - 0.05 then
+              local owner, id = e.g:match("^(%-?%d+):(.+)$")
+              local goal = owner and M.get(tonumber(owner), id)
+              local F = goal and goal.block and goal.block.fluid and fluid_line.fluids(goal.block)[e.slot]
+              if F and F.outlet then F.outlet.last, F.outlet.dirty = nil, true end
+              break
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+-- A save from before this version: the index is dropped (made again, stepped), and a baseline of the old shape (a number) is dropped
+-- with the tanks marked as needing a new one.
+function M.migrate()
+  storage.layout_index = nil
   for _, book in pairs(storage.goals or {}) do
     for _, goal in ipairs(book.list) do
       local b = goal.block
-      if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then fluid_line.outlet_touched(b, entity) end
+      for _, F in ipairs(b and b.fluid and fluid_line.fluids(b) or {}) do
+        if F.outlet and type(F.outlet.last) ~= "table" then F.outlet.last, F.outlet.dirty = nil, true end
+      end
     end
   end
 end

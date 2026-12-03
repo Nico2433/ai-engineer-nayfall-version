@@ -1576,7 +1576,6 @@ end
 -- The tank of a layout as the block keeps it: {item, entity, position, direction, targets, fluid, box, live}.
 local function outlet_of(L, goal, o)
   if not L.outlet then return nil end
-  storage.outlets = true -- (some goal has a tank: build and remove events are watched for what they do beside it)
   return {item = goal.fluid.tank_item, entity = o.tank, position = L.outlet.position, direction = L.outlet.direction,
     targets = L.outlet.targets, fluid = o.out_fluid, box = L.outlet.box, live = L.outlet.live}
 end
@@ -2651,16 +2650,13 @@ function M.outlet_for(b, fluid)
   return false
 end
 
--- Something was built or removed beside the goal's tanks (control.lua's events): a baseline taken before it is no baseline (a pipe
--- connected to fill the tank and removed again between two samples earns nothing): the next sample only takes a new one.
-function M.outlet_touched(b, entity)
-  local p = entity.position
-  for _, F in ipairs(b and b.fluid and M.fluids(b) or {}) do
-    local o = F.outlet
-    if o and math.abs(o.position.x - p.x) <= 4 and math.abs(o.position.y - p.y) <= 4 then
-      o.last, o.dirty = nil, true
-    end
-  end
+-- The boxes where something built, turned or removed changes a tank's connections: the tank's body and each tile its other connections open
+-- onto (a pump or a pipe-to-ground turned toward the tank stands on one of them).
+function M.outlet_boxes(F)
+  local o = F.outlet
+  local out = {entity_box(o.entity, o.position, o.direction)}
+  for _, t in ipairs(o.targets or {}) do out[#out + 1] = tile_box(t) end
+  return out
 end
 
 M.OUTLET_COST = 1.5 -- units of the tick's budget a tank's sample takes (two entity lookups and its connections)
@@ -2675,7 +2671,10 @@ local function outlet_slot(rec, F)
   local m = find(e.surface, F.machine.entity, F.machine.position, e.force, F)
   if not (tank and m) or M.outlet_state(F, m, tank) ~= "ok" then o.last = nil return nil end
   local n = tank_level(tank, o.fluid)
-  local last = o.last
+  -- (A baseline of the old shape, a number, is none; so is one taken before the surface's index of outlets was made again.)
+  local last = type(o.last) == "table" and o.last or nil
+  local epoch = (storage.outlet_epoch or {})[e.surface.name] or 0
+  if (o.epoch or 0) ~= epoch then o.epoch, o.dirty = epoch, true end
   o.last = {unit = tank.unit_number, n = n}
   if o.dirty or not last or last.unit ~= tank.unit_number then o.dirty = nil return 0 end
   return n > last.n and n - last.n or 0

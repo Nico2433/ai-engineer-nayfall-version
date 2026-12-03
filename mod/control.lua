@@ -46,6 +46,7 @@ script.on_init(init_storage)
 script.on_configuration_changed(function()
   init_storage()
   gui.migrate()
+  goals.migrate()
   -- Prototypes may have changed: cached world facts and fuels are worked out again.
   world.reset()
   storage.fuel_for = {}
@@ -273,6 +274,8 @@ script.on_event(defines.events.on_built_entity, function(event)
 end)
 script.on_event({defines.events.on_robot_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
 script.on_event(defines.events.script_raised_destroy, function(event) goals.outlet_event(event.entity) end)
+-- A pump or an underground end turned toward a tank changes what is connected to it.
+script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity}, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   compat.removed(event.entity.unit_number)
   goals.part_removed(event.entity)

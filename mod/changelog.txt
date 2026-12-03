@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.31
+Date: 03. 12. 2026
+  Changes:
+    - Saves from 0.2.29 load: a tank's baseline of the old shape (a number) is dropped and a sample takes a new one; on a configuration change the reservation index is dropped (it is version 3 now, with the tanks in it) and made again a few goals a call.
+    - Build, removal, rotation and flip events (a pump or an underground end turned toward a tank) drop the baseline of the tanks whose body or connection tiles the entity's own bounding box covers, not by the distance between centers.
+    - Those events look only at the tanks in their own chunks, from `idx.outlets` of the layout index (kept when a goal's layout is set, changed or cancelled): no walk of the goals per event. While the index is being made an event moves it on and drops every baseline on the surface (the epoch).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.30
 Date: 03. 12. 2026
   Changes:
