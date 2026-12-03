@@ -291,6 +291,38 @@ local function choose(ctx, item, stack, depth, kind)
   return best
 end
 
+-- The entry of recipe `name` (making `item`, of `kind`) in ctx.made, made when it is not there yet.
+local function made_entry(ctx, name, item, kind)
+  local entry = ctx.made[name]
+  if entry then return entry end
+  local r = ctx.g.recipe(name)
+  -- (Its fluids, for the executor: the fluid ingredients' names, how many item ingredients, any fluid product.)
+  local fluid_in, items_in, fluid_out, items_list = {}, 0, false, {}
+  -- (The recipe as the graph has it, real or a test's: what each fluid takes a craft and what a craft yields in items, byproducts
+  -- too, for sizing a row against the pump and one inserter.)
+  local fluid_amount, out_items = {}, 0
+  -- (Typed: every ingredient and product as {name, kind, amount}, for the stage graph.)
+  local ins, outs = {}, {}
+  for _, i in ipairs(r.ingredients) do
+    ins[#ins + 1] = {name = i.name, kind = i.type == "fluid" and "fluid" or "item", amount = i.amount}
+    if i.type == "fluid" then fluid_in[#fluid_in + 1] = i.name; fluid_amount[i.name] = i.amount
+    else items_in = items_in + 1; items_list[#items_list + 1] = {name = i.name, amount = i.amount} end
+  end
+  for _, p in ipairs(r.products) do
+    outs[#outs + 1] = {name = p.name, kind = p.type == "fluid" and "fluid" or "item",
+      amount = (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1)}
+    if p.type == "fluid" then fluid_out = true
+    else out_items = out_items + (p.amount or (((p.amount_min or 1) + (p.amount_max or 1)) / 2)) * (p.probability or 1) end
+  end
+  entry = {recipe = name, item = item, kind = kind == "fluid" and "fluid" or nil, rate = 0, crafts = 0, category = r.category,
+    energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients,
+    fluid_in = #fluid_in > 0 and fluid_in or nil, items_in = items_in, items_list = items_list, fluid_out = fluid_out or nil,
+    fluid_amount = fluid_amount, out_items = out_items, ins = ins, outs = outs}
+  ctx.made[name] = entry
+  ctx.made_order[#ctx.made_order + 1] = name
+  return entry
+end
+
 -- Adds what it takes to make `rate` per minute of `item` (`kind` "fluid" for a fluid) along the chosen
 -- recipes: ctx.made (recipes, upstream first) and ctx.raw (supplies, keyed like choose's memo).
 local function expand(ctx, item, rate, stack, kind)
@@ -309,33 +341,8 @@ local function expand(ctx, item, rate, stack, kind)
   stack[key] = true
   for _, i in ipairs(r.ingredients) do expand(ctx, i.name, crafts * i.amount, stack, i.type) end
   stack[key] = nil
-  local entry = ctx.made[o.recipe]
-  if not entry then
-    -- (Its fluids, for the executor: the fluid ingredients' names, how many item ingredients, any fluid product.)
-    local fluid_in, items_in, fluid_out, items_list = {}, 0, false, {}
-    -- (The recipe as the graph has it, real or a test's: what each fluid takes a craft and what a craft yields in items, byproducts
-    -- too, for sizing a row against the pump and one inserter.)
-    local fluid_amount, out_items = {}, 0
-    -- (Typed: every ingredient and product as {name, kind, amount}, for the stage graph.)
-    local ins, outs = {}, {}
-    for _, i in ipairs(r.ingredients) do
-      ins[#ins + 1] = {name = i.name, kind = i.type == "fluid" and "fluid" or "item", amount = i.amount}
-      if i.type == "fluid" then fluid_in[#fluid_in + 1] = i.name; fluid_amount[i.name] = i.amount
-      else items_in = items_in + 1; items_list[#items_list + 1] = {name = i.name, amount = i.amount} end
-    end
-    for _, p in ipairs(r.products) do
-      outs[#outs + 1] = {name = p.name, kind = p.type == "fluid" and "fluid" or "item",
-        amount = (p.amount or ((p.amount_min or 1) + (p.amount_max or 1)) / 2) * (p.probability or 1)}
-      if p.type == "fluid" then fluid_out = true
-      else out_items = out_items + (p.amount or (((p.amount_min or 1) + (p.amount_max or 1)) / 2)) * (p.probability or 1) end
-    end
-    entry = {recipe = o.recipe, item = item, kind = kind == "fluid" and "fluid" or nil, rate = 0, crafts = 0, category = r.category,
-      energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients, alternatives = o.alternatives,
-      fluid_in = #fluid_in > 0 and fluid_in or nil, items_in = items_in, items_list = items_list, fluid_out = fluid_out or nil,
-      fluid_amount = fluid_amount, out_items = out_items, ins = ins, outs = outs}
-    ctx.made[o.recipe] = entry
-    ctx.made_order[#ctx.made_order + 1] = o.recipe
-  end
+  local entry = made_entry(ctx, o.recipe, item, kind)
+  entry.alternatives = entry.alternatives or o.alternatives
   entry.rate, entry.crafts = entry.rate + rate, entry.crafts + crafts
 end
 
@@ -372,6 +379,200 @@ end
 
 local function round(x) return math.floor(x * 10 + 0.5) / 10 end
 
+-- Co-products of fluid recipes (docs/plans/fluids-complex.md commit 7): a recipe that makes fluids beside the one asked for (advanced oil
+-- processing: heavy and light oil beside petroleum gas) makes them in the same crafts, so they have to go somewhere or the machine stops.
+-- Every fluid some recipe of the plan makes must be taken by one that uses it. A fluid nothing uses is given a consumer from the recipes
+-- that take it and make only fluids the plan already has (cracking: heavy into light, light into petroleum gas), the crafts of the
+-- recipes that can change solved so that every fluid balances to nothing (what is made is what is used: a tank holds a startup, not a surplus),
+-- and the water they take is a raw like any other. With no consumer, or no solution, the goal is refused before anything is built:
+-- NO_OUTLET, "No sustainable outlet for <fluid>: X units/s surplus"; a ring of recipes feeding each other is UNSUPPORTED_LOOP.
+-- Rates are per minute inside, like the entries'.
+local BALANCE_MAX = 4 -- recipes added to take co-products
+local function net_per_craft(e)
+  local n = {}
+  for _, o in ipairs(e.outs or {}) do if o.kind == "fluid" then n[o.name] = (n[o.name] or 0) + o.amount end end
+  for _, i in ipairs(e.ins or {}) do if i.kind == "fluid" then n[i.name] = (n[i.name] or 0) - i.amount end end
+  return n
+end
+
+-- Solves A x = b (n by n, Gauss with partial pivoting); nil when singular.
+local function solve_linear(A, b)
+  local n = #b
+  for c = 1, n do
+    local best = c
+    for r = c + 1, n do if math.abs(A[r][c]) > math.abs(A[best][c]) then best = r end end
+    if math.abs(A[best][c]) < 1e-9 then return nil end
+    A[c], A[best], b[c], b[best] = A[best], A[c], b[best], b[c]
+    for r = c + 1, n do
+      local f = A[r][c] / A[c][c]
+      for k = c, n do A[r][k] = A[r][k] - f * A[c][k] end
+      b[r] = b[r] - f * b[c]
+    end
+  end
+  local x = {}
+  for r = n, 1, -1 do
+    local sum = b[r]
+    for k = r + 1, n do sum = sum - A[r][k] * x[k] end
+    x[r] = sum / A[r][r]
+  end
+  return x
+end
+
+local function balance_coproducts(ctx, goal_item, goal_rate, research, seen, blockers)
+  local g = ctx.g
+  local function entries() local out = {} for _, name in ipairs(ctx.made_order) do out[#out + 1] = ctx.made[name] end return out end
+  local function totals()
+    local made, used = {}, {}
+    for _, e in ipairs(entries()) do
+      for _, o in ipairs(e.outs or {}) do if o.kind == "fluid" then made[o.name] = (made[o.name] or 0) + o.amount * e.crafts end end
+      for _, i in ipairs(e.ins or {}) do if i.kind == "fluid" then used[i.name] = (used[i.name] or 0) + i.amount * e.crafts end end
+    end
+    return made, used
+  end
+  local made, used = totals()
+  local surplus, names = {}, {}
+  for f, m in pairs(made) do
+    if f ~= goal_item and m - (used[f] or 0) > 1e-6 then surplus[f] = m - (used[f] or 0); names[#names + 1] = f end
+  end
+  if #names == 0 then return end
+  table.sort(names)
+  local function no_outlet(f)
+    blockers[#blockers + 1] = {code = "NO_OUTLET", what = f, text = "No sustainable outlet for " .. f .. ": " .. util.per_s(surplus[f] or 0) ..
+      " units/s surplus (nothing the engineer can build takes it and makes only fluids this goal uses)"}
+  end
+  -- The producers of the surplus (their crafts can change) and the recipes added to take it.
+  local unknown, added = {}, {}
+  for _, e in ipairs(entries()) do
+    for _, o in ipairs(e.outs or {}) do
+      if o.kind == "fluid" and surplus[o.name] then unknown[e.recipe] = true end
+    end
+  end
+  -- Consumers, one at a time, for every fluid some recipe makes that no recipe takes.
+  local function fluids_in_plan()
+    local set = {}
+    for _, e in ipairs(entries()) do
+      for _, o in ipairs(e.outs or {}) do if o.kind == "fluid" then set[o.name] = true end end
+      for _, i in ipairs(e.ins or {}) do if i.kind == "fluid" then set[i.name] = true end end
+    end
+    return set
+  end
+  for _ = 1, BALANCE_MAX + #names do
+    local m2, u2 = totals()
+    local todo
+    local list = {}
+    for f in pairs(m2) do list[#list + 1] = f end
+    table.sort(list)
+    for _, f in ipairs(list) do
+      if not todo and f ~= goal_item then
+        local taken = false
+        for _, e in ipairs(entries()) do for _, i in ipairs(e.ins or {}) do if i.kind == "fluid" and i.name == f then taken = true end end end
+        if not taken then todo = f end
+      end
+    end
+    if not todo then break end
+    if #added >= BALANCE_MAX then no_outlet(todo) return end
+    local present = fluids_in_plan()
+    local pick
+    for _, name in ipairs(g.consumers and g.consumers(todo) or {}) do
+      if not pick and not ctx.made[name] then
+        local r = g.recipe(name)
+        local ok, fluid_out = true, false
+        for _, pr in ipairs(r.products) do
+          if pr.type ~= "fluid" or not present[pr.name] or pr.name == todo then ok = false else fluid_out = true end
+        end
+        local unlock = ok and fluid_out and not g.enabled(name) and unlock_research(g, name) or nil
+        if ok and fluid_out and (g.enabled(name) or (unlock and #unlock.blockers == 0)) then pick = name end
+      end
+    end
+    if not pick then no_outlet(todo) return end
+    local r = g.recipe(pick)
+    local first = r.products[1]
+    local entry = made_entry(ctx, pick, first.name, "fluid")
+    added[#added + 1] = pick
+    unknown[pick] = true
+    if not g.enabled(pick) then
+      local u = unlock_research(g, pick)
+      append_unique(research, seen, u.research)
+    end
+  end
+  -- A ring of recipes feeding each other isn't a layout of one isolated net per edge.
+  local list = entries()
+  local maker = {}
+  for _, e in ipairs(list) do for _, o in ipairs(e.outs or {}) do if o.kind == "fluid" then maker[o.name] = maker[o.name] or {}; table.insert(maker[o.name], e.recipe) end end end
+  local state = {}
+  local function visit(name)
+    if state[name] == 1 then return true end
+    if state[name] == 2 then return false end
+    state[name] = 1
+    for _, i in ipairs(ctx.made[name].ins or {}) do
+      if i.kind == "fluid" then for _, from in ipairs(maker[i.name] or {}) do if from ~= name and visit(from) then return true end end end
+    end
+    state[name] = 2
+    return false
+  end
+  for _, e in ipairs(list) do
+    if visit(e.recipe) then
+      blockers[#blockers + 1] = {code = "UNSUPPORTED_LOOP", what = e.recipe, text = "its fluids go round in a ring of recipes (" .. e.recipe ..
+        " among them), which isn't built (one isolated net from each output to one input)"}
+      return
+    end
+  end
+  -- The crafts that balance: one equation for every fluid the changeable recipes make (made minus used is nothing), one unknown for each.
+  local cols, eqs = {}, {}
+  for _, e in ipairs(list) do if unknown[e.recipe] then cols[#cols + 1] = e end end
+  local eset = {}
+  for _, e in ipairs(cols) do for _, o in ipairs(e.outs or {}) do if o.kind == "fluid" and not eset[o.name] then eset[o.name] = true; eqs[#eqs + 1] = o.name end end end
+  table.sort(eqs)
+  if #eqs ~= #cols then
+    blockers[#blockers + 1] = {code = "UNSUPPORTED_LOOP", what = cols[1] and cols[1].recipe or goal_item, text = #cols .. " recipes take up " .. #eqs ..
+      " co-product fluids: the balance isn't one crafts count for each, which isn't built"}
+    return
+  end
+  local A, b = {}, {}
+  for r, f in ipairs(eqs) do
+    A[r] = {}
+    for c, e in ipairs(cols) do A[r][c] = net_per_craft(e)[f] or 0 end
+    local fixed = 0
+    for _, e in ipairs(list) do if not unknown[e.recipe] then fixed = fixed + (net_per_craft(e)[f] or 0) * e.crafts end end
+    -- (The fluid the goal asks for is what is left over: its rate.)
+    b[r] = -fixed + (f == goal_item and goal_rate or 0)
+  end
+  local x = solve_linear(A, b)
+  local bad = not x
+  for _, v in ipairs(x or {}) do if v < -1e-6 then bad = true end end
+  if bad then no_outlet(names[1]) return end
+  for c, e in ipairs(cols) do
+    e.crafts = math.max(0, x[c])
+    local first = (g.recipe(e.recipe).products[1])
+    local makes = plan.makes(g.recipe(e.recipe), e.item)
+    e.rate = e.crafts * math.max(makes, 0)
+  end
+  -- What the recipes now take of fluids nothing in the plan makes: water for the refinery and the crackers, the crude oil: raws, resized.
+  made, used = totals()
+  local rawsets = {}
+  for f, u in pairs(used) do
+    if not made[f] then
+      local key = "fluid:" .. f
+      if not ctx.raw[key] then expand(ctx, f, 0, {}, "fluid") end
+      rawsets[key] = u
+      -- (What the added recipes need to have: the source of each raw fluid, its research and blockers.)
+      local o = choose(ctx, f, {}, 0, "fluid")
+      append_unique(research, seen, o.research)
+      local listed = {}
+      for _, bl in ipairs(blockers) do listed[bl.code .. ":" .. bl.what] = true end
+      for _, bl in ipairs(o.blockers) do
+        if not listed[bl.code .. ":" .. bl.what] then blockers[#blockers + 1] = bl end
+      end
+    end
+  end
+  for key, u in pairs(rawsets) do ctx.raw[key].rate = u end
+  ctx.flows = {}
+  local all = {}
+  for f in pairs(fluids_in_plan()) do all[#all + 1] = f end
+  table.sort(all)
+  for _, f in ipairs(all) do ctx.flows[#ctx.flows + 1] = {fluid = f, made = made[f] or 0, used = used[f] or 0} end
+end
+
 -- Plans `rate` per minute of `item`: {recipes (upstream first, with machine counts), raw, research
 -- (prerequisites first), blockers, trace}. `opts.recipe` picks the target's recipe; `opts.supplied` are
 -- items taken as given; `opts.parts` are items to build with (their research is planned too).
@@ -389,6 +590,8 @@ function M.resolve(g, item, rate, opts)
   local trace = {}
   if top.recipe then
     expand(ctx, item, rate, {}, kind)
+    -- (The fluids its recipes make beside it: taken, or the goal refused.)
+    balance_coproducts(ctx, item, rate, research, seen, blockers)
   elseif not top.blockers[1] and top.source and (top.source.kind == "gather" or top.source.kind == "chop") and g.rctx then
     -- Only by hand here (ruins, rocks, plants, trees): which, and what research by doing would automate it.
     -- (Plants are "harvested from existing", the rest "collected by hand".)
@@ -435,6 +638,12 @@ function M.resolve(g, item, rate, opts)
     recipes[#recipes + 1] = e
     trace[#trace + 1] = e.item .. ": recipe " .. name .. (e.alternatives and (" (of " .. table.concat(e.alternatives, ", ") .. ")") or "") ..
       ", " .. util.rate_text(e.rate) .. (e.count and (" in " .. e.count .. " " .. e.machine) or "")
+  end
+  -- (The fluids that are made and used inside the plan: what a craft of each recipe makes beside the item asked for goes to the recipes that take it.)
+  for _, fl in ipairs(ctx.flows or {}) do
+    if fl.made > 0 and fl.used > 0 then
+      trace[#trace + 1] = fl.fluid .. ": " .. util.per_s(fl.made) .. " units/s made, " .. util.per_s(fl.used) .. " used"
+    end
   end
   for _, part in ipairs(opts.parts or {}) do
     local o = unlock_item(ctx, part)
@@ -485,7 +694,7 @@ function M.resolve(g, item, rate, opts)
   end
   for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
   return {item = item, rate = rate, recipe = top.recipe, alternatives = top.alternatives, recipes = recipes, raw = raw,
-    research = research, blockers = blockers, trace = trace, ask_owner = ask_owner}
+    research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows}
 end
 
 -- The loaded game's recipes and technologies, for one force on one surface. Raw sources are what this
@@ -539,6 +748,15 @@ function M.game_graph(force, surface, center, at_hand)
         if p.name == item and (p.type == "fluid") == (want == "fluid") then makes = true end
       end
       if makes then out[#out + 1] = r.name end
+    end
+    table.sort(out)
+    return out
+  end
+  -- (The recipes taking `fluid` as an ingredient, by name: for a fluid some recipe makes that nothing in the plan uses.)
+  g.consumers = function(fluid)
+    local out = {}
+    for name, r in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-fluid", elem_filters = {{filter = "name", name = fluid}}}}) do
+      if not r.hidden then out[#out + 1] = name end
     end
     table.sort(out)
     return out
@@ -802,6 +1020,14 @@ function M.fixture_graph(f)
     kind = function(name) return only_fluids[name] and "fluid" or "item" end,
     producers = function(item, kind) return producers[(kind == "fluid" and "fluid:" or "") .. item] or {} end,
     recipe = function(name) return recipes[name] end,
+    consumers = function(fluid)
+      local out = {}
+      for name, r in pairs(recipes) do
+        for _, i in ipairs(r.ingredients) do if i.type == "fluid" and i.name == fluid then out[#out + 1] = name; break end end
+      end
+      table.sort(out)
+      return out
+    end,
     enabled = function(name) return recipes[name].enabled end,
     surface_ok = function(name) return not wrong[name], "wrong surface" end,
     unlocks = function(name)

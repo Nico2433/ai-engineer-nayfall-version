@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.37
+Date: 03. 12. 2026
+  Changes:
+    - Co-products of fluid recipes (docs/plans/fluids-complex.md, commit 7, the plan): a recipe that makes fluids beside the one asked for (advanced oil processing: heavy and light oil beside petroleum gas) makes them in the same crafts, so `balance_coproducts` gives every fluid some recipe of the plan makes a consumer from the recipes that take it and make only fluids the plan already has (cracking: heavy into light, light into petroleum gas), solves the crafts so every fluid balances to nothing (the goal's own fluid left over is its rate), and sizes the raws they take (the water of the refinery and both crackers, the crude oil). `goals.resolve` answers the balance in `flows` and the trace ("heavy-oil: 0.32 units/s made, 0.32 used"). A fluid with no consumer or no solution is refused before anything is built: NO_OUTLET, "No sustainable outlet for <fluid>: X units/s surplus"; a ring of recipes is UNSUPPORTED_LOOP. The graphs gain `consumers(fluid)`.
+    - The planner's recipe entry is made in one place (`made_entry`), shared by the plan and the balance.
+    - Gleba and Fulgora (test:planets): a plastic goal never plans crude oil mined or imported where there is none (Gleba names the crude oil it lacks).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.36
 Date: 03. 12. 2026
   Changes:
