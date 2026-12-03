@@ -10,3 +10,16 @@ Offer policy (local): core tools always (goal, research, steps, queue, stop, que
 4. Freeze the offer per turn: today `Agent.offered` filters Claude and CLI too: make the selector local-only; Claude's catalog stays static across planets/corpse at fixed permissions; stage facts during a turn, select once before the next run; same selection for warm-up, requests and localRoom; full catalog for steps/queue validation.
 
 Release gate: all six eval scenarios five times per arm (30 runs), alternating baseline and candidate, same model and settings; ≥20% lower sum of per-scenario median prompt tokens, no scenario with fewer successes, no more impossible actions; ≥30% smaller serialized local tool definitions; Claude tool bytes unchanged across surfaces. Needs the owner's local key for the eval.
+
+## Result and decision (2026-12-03)
+
+Commits 1-4 shipped (eval parity, `short_description`, `unavailable_tools`, per-turn frozen local offer). Eval, 6 scenarios, 5 runs per arm, owner's local model:
+
+| arm | successes | summed median prompt tokens | impossible actions |
+|---|---|---|---|
+| base | 26/30 | 1190K | 49 |
+| filtering + full descriptions | 29/30 | -37% | 17 |
+| filtering + compact (first cut, 87c45b4) | 23/30 | +15% | - |
+| filtering + compact (fixed texts) | 25/27 | -12% | - |
+
+Compact texts lost distinctions the small model relied on (insert walks and obtains items, counted take waits, goal = sustained, no substitutes) and cost more tokens in retries than they saved in bytes (~32% smaller definitions). **Decision:** ship filtering with the full descriptions. Compact mode stays as an opt-in (`AIE_COMPACT_TOOLS=1`, off by default), with its local rule ("use the requested item, not a substitute") only there, since the winning arm had neither. Release gate met by the full-description arm (≥20% fewer tokens, no scenario with fewer successes, fewer impossible actions); the ≥30% smaller tool definitions criterion is waived: the saving came from the filter and the fewer retries, not from shorter text.

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { byPriority, completion, isGreeting, roomWarning, worldKey, type Agent, type AgentHooks, type WorldFacts } from "./agent";
+import { byPriority, completion, factsOfWorld, isGreeting, roomWarning, worldKey, type Agent, type AgentHooks, type WorldFacts } from "./agent";
 import type { Game, ModelsPayload, Poll, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
@@ -364,6 +364,7 @@ export class Runner {
     this.lastTick = poll.tick ?? this.lastTick;
     // Cheat tools are offered only while the map allows them too (admins change it in game).
     this.agent.setMapCheats(poll.cheats_allowed === true);
+    this.agent.setUnavailable(poll.unavailable_tools);
     // Whether a job was running at this poll (a reply that says it will let it finish isn't nudged to act).
     this.agent.jobRunning = poll.busy === true;
     // The mod's build order works without AI turns: show what it does in the terminal too.
@@ -687,12 +688,16 @@ export class Runner {
   private async fetchWorld(): Promise<boolean> {
     const w = await this.game.world().catch(() => null);
     if (!w) return false;
-    const facts = { planet: w.world.planet ?? w.world.surface, brief: w.brief, patches: typeof w.world.static?.patches === "boolean" ? w.world.static.patches : undefined };
+    const facts = factsOfWorld(w);
     if (worldKey(facts) !== worldKey(this.pendingWorld ?? undefined) && worldKey(facts) !== this.agent.worldKey) {
       const tips = await this.game.tips().catch(() => []);
       const next = { ...facts, tips: fitTips(tips) };
       if (this.turn) this.pendingWorld = next;
-      else this.agent.setWorld(next);
+      else {
+        this.agent.setWorld(next);
+        // Newer facts than anything staged during a turn: the older ones must not be applied after them.
+        this.pendingWorld = null;
+      }
     } else if (this.pendingWorld && worldKey(facts) === this.agent.worldKey) {
       // Back where the prompt already is before the turn ended: nothing to apply.
       this.pendingWorld = null;
@@ -814,6 +819,7 @@ export class Runner {
         this.awaiting = this.awaiting && { ...this.awaiting, resumed: true };
         this.saveState();
       }
+      this.agent.setOwnerTurn(this.ownerAskedLast);
       const turn = resume
         ? this.agent.resume(hooks, abort.signal)
         : this.agent.run(input, hooks, abort.signal, { spoken: messages, done: events.flatMap((e) => (e.done ? [e.done] : [])) });

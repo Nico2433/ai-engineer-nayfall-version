@@ -87,14 +87,40 @@ const PLANET_PACKS: Record<string, string> = { nauvis: embedded(nauvisFile) };
  * generation) and the game's tips for the planet (already fitted, tips.ts fitTips). The same while the planet and
  * mods are: the changing facts (world.lua's status) go in the turn input as a [World] line instead.
  */
-export type WorldFacts = { planet?: string; brief?: string; tips?: readonly Tip[]; patches?: boolean };
+export type WorldFacts = { planet?: string; brief?: string; tips?: readonly Tip[]; unavailable?: readonly string[] };
 
-/** Tools offered only where the world has what they need: mine_patch where the planet has ore patches drills can mine
- * (`patches` false hides it; unknown offers it). */
-export const hiddenTools = (facts: WorldFacts | undefined): ReadonlySet<string> => new Set(facts?.patches === false ? ["mine_patch"] : []);
+/**
+ * The `world` op's answer as the facts the prompt and the tool offer use: the one decoder main.ts, the runner and the
+ * eval share. `unavailable` is the mod's `static.unavailable_tools` (ids); a mod from before it only says
+ * `static.patches` (false: no mine_patch). Neither: unknown, so every tool is offered.
+ */
+export function factsOfWorld(
+  w: { world: Record<string, any>; brief?: string },
+  tips?: readonly Tip[],
+): WorldFacts {
+  const given = w.world.static?.unavailable_tools;
+  const unavailable = Array.isArray(given)
+    ? given.filter((id): id is string => typeof id === "string")
+    : w.world.static?.patches === false
+      ? ["mine_patch"]
+      : undefined;
+  return {
+    planet: w.world.planet ?? w.world.surface,
+    brief: w.brief,
+    unavailable,
+    ...(tips ? { tips } : {}),
+  };
+}
+
+/**
+ * The ids of the tools a local model isn't offered: the mod's unavailable ones for this world (static) and for this
+ * engineer right now (`now`, poll's). Missing data hides nothing.
+ */
+export const hiddenTools = (facts: WorldFacts | undefined, now: readonly string[] = []): ReadonlySet<string> =>
+  new Set([...(facts?.unavailable ?? []), ...now]);
 
 /** What decides the world notes besides the tips: they're fetched again only when this changes. */
-export const worldKey = (facts: WorldFacts | undefined) => (facts ? `${facts.planet ?? ""}\n${facts.brief ?? ""}\n${facts.patches ?? ""}` : "");
+export const worldKey = (facts: WorldFacts | undefined) => (facts ? `${facts.planet ?? ""}\n${facts.brief ?? ""}\n${(facts.unavailable ?? []).join(",")}` : "");
 
 /**
  * What the system prompt says about the engineer's world: the planet's pack when there is one, the brief
@@ -140,6 +166,11 @@ export function localOptions(cheats: boolean): string {
       "- Cheats are on: cheat_items puts any item in your inventory and run_lua runs any Lua in the game. Use them freely for your owner's requests (e.g. cheat_items, then give). Get exact item names from the items tool first (e.g. items with search 'weapon' to list the weapons). They only work on your owner's requests: if another player asks for something, gather it the normal way.",
     );
   return lines.length ? `\n\nOptions your owner turned on:\n${lines.join("\n")}` : "";
+}
+
+/** What a local model's short tool texts leave out, said once (the job-event rule is already in the system prompt and each job's result). */
+export function localRules(): string {
+  return "\n\nUse the requested item, not a substitute. If it's an import, ask the owner to bring it.";
 }
 
 /** Tokens of conversation a local model needs at least; with less estimated room the app warns at start. */
@@ -426,15 +457,15 @@ export function localHistory(messages: readonly MessageParam[], budget: number):
 }
 
 /** A local request without its messages: the same for every request, so Ollama can reuse it from its cache. */
-function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false) {
+function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false, compact = false) {
   const think = local.think !== false;
   // Room for the reasoning too; it can run to a few thousand tokens.
   const output = Math.min(8192, Math.floor((local.context * (think ? 3 : 1)) / 8));
   return {
     model: local.model,
     max_tokens: output,
-    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats),
-    tools: catalog.localTools(cheats),
+    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats) + (compact ? localRules() : ""),
+    tools: catalog.localTools(cheats, compact),
     // budget_tokens is required by the format; Ollama ignores it.
     thinking: think ? { type: "enabled" as const, budget_tokens: output - 1024 } : { type: "disabled" as const },
   };
@@ -444,8 +475,8 @@ function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catal
  * Loads a local model and has Ollama read the system prompt and tools, which it keeps cached for the next
  * request. Otherwise the owner's first message waits for both: 78 s for qwen3:4b-instruct beside Factorio.
  */
-export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false): Promise<void> {
-  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog, world, cheats), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
+export async function warmUp(api: MessagesAPI, local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false, compact = false): Promise<void> {
+  await api.beta.messages.stream({ ...localPrefix(local, humor, catalog, world, cheats, compact), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }).finalMessage();
 }
 
 export type AgentHooks = {
@@ -764,6 +795,7 @@ export class Agent {
     private cli?: CliDriver,
   ) {
     this.facts = world;
+    this.select();
     this.format = formatOf(config);
     this.world = this.fitNotes(world);
     mkdirSync(directory, { recursive: true });
@@ -821,9 +853,51 @@ export class Agent {
   /** The world facts they were made from. */
   private facts: WorldFacts | undefined;
 
-  /** The catalog as offered to the model here: without the tools this world has no use for (hiddenTools). */
+  /**
+   * The catalog as offered to the model: for a small local model (provider local) without the tools the mod says can't
+   * do anything here, as chosen when the turn started (`select`); Claude, the coding CLIs and OpenAI-compatible
+   * models always get it whole, so their prompt prefix never moves with the planet or a corpse. The full catalog
+   * still validates every call (steps, queue).
+   */
   private get offered(): Catalog {
-    return this.catalog.hiding(hiddenTools(this.facts));
+    return this.compact ? this.catalog.hiding(this.hidden) : this.catalog;
+  }
+
+  /** Whether this is a small local model: short tool descriptions and the filtered offer. */
+  private get compact(): boolean {
+    return this.config.provider === "local";
+  }
+
+  /** Short tool texts and the local rules: opt-in (AIE_COMPACT_TOOLS=1). The eval (docs/plans/tool-filtering.md) found full descriptions with the offer filter better. */
+  private get shortTexts(): boolean {
+    return this.compact && process.env["AIE_COMPACT_TOOLS"] === "1";
+  }
+
+  /** Ids of tools the mod says have nothing to do for this engineer now (poll's `unavailable_tools`), staged until `select`. */
+  private staged: readonly string[] = [];
+  /** The offer a turn runs with: chosen once between turns, so warm-up, every request and localRoom agree. */
+  private hidden: ReadonlySet<string> = new Set();
+  private shownCheats = false;
+  private inTurn = false;
+
+  /** Facts that arrive during a turn wait here; between turns they take effect at once. */
+  setUnavailable(ids: readonly string[] | undefined) {
+    this.staged = ids ?? [];
+    if (!this.inTurn) this.select();
+  }
+
+  /** Chooses what a local model is offered from the latest facts (not called during a turn). Authorization of a call is never frozen. */
+  private select() {
+    this.hidden = hiddenTools(this.facts, this.staged);
+    // Cheats are shown only on the owner's turns (the runner refuses them otherwise; that check stays live).
+    this.shownCheats = this.cheats && this.ownerTurn;
+  }
+
+  /** Whether the next turn answers the owner (the runner, before each turn); a guest's turn isn't shown the cheat tools. */
+  private ownerTurn = true;
+  setOwnerTurn(owner: boolean) {
+    this.ownerTurn = owner;
+    if (!this.inTurn) this.select();
   }
 
   /** The world notes as sent in the system prompt (for warming up a local model). */
@@ -858,6 +932,7 @@ export class Agent {
    */
   setWorld(facts: WorldFacts) {
     this.facts = facts;
+    this.select();
     const notes = this.fitNotes(facts);
     if (notes === this.world) return;
     this.world = notes;
@@ -969,7 +1044,8 @@ export class Agent {
   /** Loads a model on this computer's server and caches its prompt and tools (warmUp); null for Claude and OpenAI-compatible APIs. */
   warmUp(): Promise<void> | null {
     const local = this.config.provider === "local" ? this.config.local : undefined;
-    return local ? warmUp(this.api, local, this.config.humor, this.offered, this.world, this.cheats) : null;
+    this.select();
+    return local ? warmUp(this.api, local, this.config.humor, this.offered, this.world, this.shownCheats, this.shortTexts) : null;
   }
 
   /** The summary of what came before the last handoff, fitted to the backend in use ("" when there's none). */
@@ -1017,6 +1093,18 @@ export class Agent {
   }
 
   private async turn(input: string, hooks: AgentHooks, signal: AbortSignal, record: TurnRecord, appended: boolean): Promise<void> {
+    // The offer is chosen here, once, and stays through the turn (facts arriving meanwhile wait for the next one).
+    this.select();
+    this.inTurn = true;
+    try {
+      return await this.runTurn(input, hooks, signal, record, appended);
+    } finally {
+      this.inTurn = false;
+      this.select();
+    }
+  }
+
+  private async runTurn(input: string, hooks: AgentHooks, signal: AbortSignal, record: TurnRecord, appended: boolean): Promise<void> {
     const turnStart = appended ? this.messages.length - 1 : this.messages.length;
     for (const text of record.spoken ?? []) this.spoken.push({ at: turnStart, text });
     for (const text of record.done ?? []) this.done.push({ at: turnStart, text });
@@ -1348,6 +1436,7 @@ export class Agent {
   /** Sets what the map allows (the runner, from every poll). */
   setMapCheats(allowed: boolean) {
     this.mapCheats = allowed;
+    if (!this.inTurn) this.select();
   }
 
   /**
@@ -1418,7 +1507,7 @@ export class Agent {
    * Ollama keeps only the current turn's thinking in the prompt, so it doesn't fill the context.
    */
   private localRequest(local: LocalModel) {
-    const request = localPrefix(local, this.config.humor, this.offered, this.world, this.cheats);
+    const request = localPrefix(local, this.config.humor, this.offered, this.world, this.shownCheats, this.shortTexts);
     const budget = Math.max(this.localBudget(local) - tokens(this.handoffSummary), MIN_ROOM / 2);
     return { ...request, messages: this.withHandoff(localHistory(this.messages, budget)) };
   }
@@ -1435,7 +1524,7 @@ export class Agent {
   /** The estimated room for the conversation, which can be tiny or negative with a small context and thinking on. */
   localRoom(local = this.local, world = this.world): number {
     if (!local) return Infinity;
-    const request = localPrefix(local, this.config.humor, this.offered, world, this.cheats);
+    const request = localPrefix(local, this.config.humor, this.offered, world, this.shownCheats, this.shortTexts);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }
 
@@ -1448,7 +1537,7 @@ export class Agent {
   private save() {
     const saved: SavedConversation = {
       format: this.format,
-      fingerprint: promptFingerprint(this.config.humor, this.offered, this.world),
+      fingerprint: promptFingerprint(this.config.humor, this.catalog, this.world),
       messages: this.messages,
       ...(this.handoff.length ? { handoff: this.handoff } : {}),
       spoken: this.spoken,

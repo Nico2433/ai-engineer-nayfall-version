@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 type Field = Record<string, unknown>;
 export type Schema = { type: "object"; properties: Record<string, Field>; required?: string[]; additionalProperties: false };
 /** One tool as the mod's `tools` op describes it (mod/scripts/catalog.lua). */
-export type ToolDef = { name: string; description: string; input_schema: Schema; job?: boolean; cheat?: boolean };
+export type ToolDef = { name: string; description: string; short_description?: string; input_schema: Schema; job?: boolean; cheat?: boolean };
 
 /** The same value with object keys sorted, so the JSON sent to the model is identical byte for byte every time. */
 function canonical<T>(value: T): T {
@@ -44,9 +44,19 @@ export class Catalog {
     return (cheats ? [...this.tools, ...this.cheats] : this.tools).map((tool) => ({ ...forModel(tool), eager_input_streaming: true }));
   }
 
-  /** The tools for a local model, with the cheats when the owner allowed them. */
-  localTools(cheats: boolean | undefined) {
-    return (cheats ? [...this.tools, ...this.cheats] : this.tools).map(forModel);
+  /**
+   * The tools for a local model, with the cheats when the owner allowed them. `compact` (provider local only): the mod's
+   * `short_description` where it has one; the local rules (`localRules`) go with them.
+   */
+  localTools(cheats: boolean | undefined, compact = false) {
+    return (cheats ? [...this.tools, ...this.cheats] : this.tools).map((tool) =>
+      forModel(compact && tool.short_description ? { ...tool, description: tool.short_description } : tool),
+    );
+  }
+
+  /** The tools that start a job, in the mod's order. */
+  jobTools(): string[] {
+    return this.tools.filter((t) => t.job).map((t) => t.name);
   }
 
   /** This catalog without the tools named (not offered to the model; the full one still validates a call). */

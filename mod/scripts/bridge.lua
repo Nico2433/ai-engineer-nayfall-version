@@ -510,13 +510,16 @@ ops.poll = function(req)
     world_rev = world.rev(e.force, e.surface)
   end
   local ks, kr = autopilot.keep_busy_state(owner, rec)
+  -- Tools with nothing to do right now, by id (the app hides them from a local model between turns): recover_corpse
+  -- when this engineer has no corpse record. With no engineer there is nothing to say (unknown: offered).
+  local unavailable = rec and rec.entity and rec.entity.valid and not rec.corpse and {"recover_corpse"} or nil
   -- The app's models (protocol 6): whether it has published them for this pairing (it does again when not:
   -- a new pairing, a reloaded save), and the owner's request until the app acknowledges its id.
   local m = (storage.models or {})[req.app]
   local request = m and m.request
   return {models_known = (m and m.catalog) and true or nil, pairing = pairing_of(req.app),
     model_request = request and {id = request.id, name = request.name} or nil,
-    paired = true, world_rev = world_rev, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
+    paired = true, world_rev = world_rev, unavailable_tools = unavailable, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(owner) or nil, name = rec and rec.name or nil,
     surface = rec and rec.entity and rec.entity.valid and rec.entity.surface.name or nil,

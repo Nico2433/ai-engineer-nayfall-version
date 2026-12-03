@@ -48,6 +48,8 @@ export type Poll = {
   surface?: string;
   /** Revision of the world facts (mod/scripts/world.lua) for the engineer's force and surface: changes when `world`'s status may have changed, and the runner asks `world` again. */
   world_rev?: number;
+  /** Ids of tools with nothing to do for this engineer right now (recover_corpse with no corpse). Missing: unknown, or a mod from before. */
+  unavailable_tools?: string[];
   /** Keep-busy's build order (run by the mod) still has work to do. */
   autopilot?: boolean;
   /** Keep-busy off Nauvis (its general route): working, waiting (with a reason), needs_owner (an import asked

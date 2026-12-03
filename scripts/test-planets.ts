@@ -397,6 +397,7 @@ async function checkWorld(name: PlanetName, world: Awaited<ReturnType<typeof sta
       `local pr = helpers.create_profiler() local q = W.profile(f, s, c) W.brief(q) W.status(q) pr.stop() rcon.print({"", pr})`,
   );
   const st = p.static, dy = p.dynamic;
+  assert.deepEqual(st.unavailable_tools ?? [], st.patches ? [] : ["mine_patch"], "static: mine_patch is unavailable exactly where no drillable patch is placed");
   // The static tiles' fluids, from the prototypes.
   const staticTiles = arr<{ fluid: string; tiles: string[] }>(st.fluids).flatMap((x) => arr<string>(x.tiles).map((t) => [t, x.fluid]));
   const tileFluid = JSON.parse(await world.lua(

@@ -863,3 +863,66 @@ test("the last reply is sent again as a bounded excerpt even when the budget cut
   const tiny = localHistory(messages, 1);
   expect(JSON.stringify(tiny)).not.toContain("tool_use");
 });
+
+test("factsOfWorld: one decoder; the mod's ids, the older mod's patches flag, and unknown", async () => {
+  const { factsOfWorld, hiddenTools } = await import("../src/agent");
+  const ids = { world: { planet: "obsidiax", surface: "s", static: { patches: true, unavailable_tools: ["mine_patch"] } }, brief: "b" };
+  expect(factsOfWorld(ids)).toEqual({ planet: "obsidiax", brief: "b", unavailable: ["mine_patch"] });
+  // The ids win over the older flag; an empty list says everything is available.
+  expect(factsOfWorld({ world: { surface: "n", static: { patches: false, unavailable_tools: [] } } }).unavailable).toEqual([]);
+  // A mod from before unavailable_tools: patches false hides mine_patch; true or missing hides nothing (unknown = offered).
+  expect([...hiddenTools(factsOfWorld({ world: { surface: "o", static: { patches: false } } }))]).toEqual(["mine_patch"]);
+  expect(factsOfWorld({ world: { surface: "n", static: { patches: true } } }).unavailable).toBeUndefined();
+  expect(factsOfWorld({ world: { surface: "n" } }).unavailable).toBeUndefined();
+  expect([...hiddenTools(undefined)]).toEqual([]);
+  // The engineer's own ids (poll) join the planet's.
+  expect([...hiddenTools({ unavailable: ["mine_patch"] }, ["recover_corpse"])].sort()).toEqual(["mine_patch", "recover_corpse"]);
+});
+
+test("the local offer is chosen once per turn; Claude and the CLI keep the whole catalog; authorization stays live", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-offer-"));
+  try {
+    const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 32768, think: false, cheats: true };
+    const names = (request: Record<string, any>) => request.tools.map((t: any) => t.name) as string[];
+    const hooks = (during: () => void) => ({
+      say: () => {},
+      tool: async () => {
+        during();
+        return { ok: true as const, result: {} };
+      },
+      takeMessages: () => [] as string[],
+    });
+    const api = new FakeAPI([
+      { stop_reason: "tool_use", content: [call("t1", "observe")] },
+      { stop_reason: "tool_use", content: [call("t2", "cheat_items", { item: "iron-plate" })] },
+      { stop_reason: "end_turn", content: [text("done")] },
+      { stop_reason: "end_turn", content: [text("again")] },
+    ]);
+    const agent = new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG, { planet: "nauvis", unavailable: ["mine_patch"] });
+    agent.setMapCheats(true);
+    agent.setUnavailable(["recover_corpse"]);
+    // Facts arriving mid-turn (a corpse appears, cheats are switched off on the map) change nothing in this turn's requests.
+    await agent.run("[Your owner says] hi", hooks(() => { agent.setUnavailable([]); agent.setMapCheats(false); }), new AbortController().signal);
+    // Offered all turn (frozen), but the call is refused: the map said no meanwhile (authorization is live).
+    expect(JSON.stringify(api.requests[2]!.messages)).toContain("Unknown tool cheat_items");
+    for (const request of api.requests.slice(0, 3)) {
+      expect(names(request)).not.toContain("mine_patch");
+      expect(names(request)).not.toContain("recover_corpse");
+      expect(names(request)).toContain("run_lua");
+    }
+    expect(names(api.requests[0]!)).toEqual(names(api.requests[2]!));
+    // The next turn takes the staged facts.
+    await agent.run("[Your owner says] again", hooks(() => {}), new AbortController().signal);
+    expect(names(api.requests[3]!)).toContain("recover_corpse");
+    expect(names(api.requests[3]!)).not.toContain("mine_patch");
+    expect(names(api.requests[3]!)).not.toContain("run_lua");
+    // Claude: the whole catalog, whatever the planet or corpse say.
+    const apiC = new FakeAPI([{ stop_reason: "end_turn", content: [text("hi")] }]);
+    const claude = new Agent(apiC.asAPI(), { model: "opus", effort: "medium" }, dir, "s3", CATALOG, { planet: "obsidiax", unavailable: ["mine_patch"] });
+    claude.setUnavailable(["recover_corpse"]);
+    await claude.run("[Your owner says] hi", hooks(() => {}), new AbortController().signal);
+    expect(names(apiC.requests[0]!)).toEqual(CATALOG.tools.map((t) => t.name));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
