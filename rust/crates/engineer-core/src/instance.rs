@@ -15,6 +15,24 @@ pub const GREETING: &str = "ai-engineer";
 pub struct InstanceGuard {
     stop: Arc<AtomicBool>,
     addr: SocketAddr,
+    /// Another copy of the app (the console's `stop`) asked this one to stop, with the right token.
+    requested: Arc<AtomicBool>,
+}
+
+impl InstanceGuard {
+    /// The port this copy holds.
+    pub fn port(&self) -> u16 {
+        self.addr.port()
+    }
+
+    pub fn stop_requested(&self) -> bool {
+        self.requested.load(Ordering::SeqCst)
+    }
+
+    /// The flag itself, for a task that watches it while the guard stays where it is.
+    pub fn requested_flag(&self) -> Arc<AtomicBool> {
+        self.requested.clone()
+    }
 }
 
 impl Drop for InstanceGuard {
@@ -42,12 +60,20 @@ impl std::fmt::Debug for InstanceGuard {
 }
 
 pub fn claim_instance(port: u16) -> Claim {
+    claim_instance_with(port, None)
+}
+
+/// `claim_instance`, and a connection that says `stop <token>` (the token only this user can read, from a file in the app's
+/// data folder) after the greeting makes `stop_requested` true.
+pub fn claim_instance_with(port: u16, stop_token: Option<String>) -> Claim {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     match TcpListener::bind(addr) {
         Ok(listener) => {
             let addr = listener.local_addr().unwrap_or(addr);
             let stop = Arc::new(AtomicBool::new(false));
             let flag = stop.clone();
+            let requested = Arc::new(AtomicBool::new(false));
+            let asked = requested.clone();
             std::thread::spawn(move || {
                 for conn in listener.incoming() {
                     if flag.load(Ordering::SeqCst) {
@@ -55,10 +81,25 @@ pub fn claim_instance(port: u16) -> Claim {
                     }
                     if let Ok(mut c) = conn {
                         let _ = c.write_all(format!("{GREETING}\n").as_bytes());
+                        let Some(token) = &stop_token else { continue };
+                        // (A copy that only wanted the greeting says nothing and is let go after a moment.)
+                        let _ = c.set_read_timeout(Some(Duration::from_millis(300)));
+                        let mut buf = [0u8; 256];
+                        if let Ok(n) = c.read(&mut buf)
+                            && String::from_utf8_lossy(&buf[..n]).trim_end()
+                                == format!("stop {token}")
+                        {
+                            asked.store(true, Ordering::SeqCst);
+                            let _ = c.write_all(b"stopping\n");
+                        }
                     }
                 }
             });
-            Claim::Held(InstanceGuard { stop, addr })
+            Claim::Held(InstanceGuard {
+                stop,
+                addr,
+                requested,
+            })
         }
         // Something else may own the port; only a greeting proves it's another copy of the app.
         Err(_) => {
@@ -82,4 +123,31 @@ fn greets(port: u16) -> bool {
         Ok(n) => String::from_utf8_lossy(&buf[..n]).starts_with(GREETING),
         Err(_) => false,
     }
+}
+
+/// Asks the running copy on `port` to stop. Ok(false): no copy of the app is running there.
+pub fn request_stop(port: u16, token: &str) -> Result<bool, String> {
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(1)) else {
+        return Ok(false);
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut buf = [0u8; 64];
+    let n = s.read(&mut buf).unwrap_or(0);
+    if !String::from_utf8_lossy(&buf[..n]).starts_with(GREETING) {
+        return Ok(false);
+    }
+    s.write_all(format!("stop {token}\n").as_bytes())
+        .map_err(|e| e.to_string())?;
+    let n = s.read(&mut buf).unwrap_or(0);
+    if String::from_utf8_lossy(&buf[..n]).starts_with("stopping") {
+        Ok(true)
+    } else {
+        Err("The running copy didn't accept the request (it was started by another user, or by the Bun app).".into())
+    }
+}
+
+/// Whether a copy of the app answers on `port`.
+pub fn running(port: u16) -> bool {
+    greets(port)
 }

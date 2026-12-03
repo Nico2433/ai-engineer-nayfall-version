@@ -1,0 +1,458 @@
+//! The settings both front ends change (console subcommands now, the desktop window later): behaviour (humor, effort,
+//! cheats and think per model) in config.json, and the app's own (start with the OS, update policy) in
+//! `app-settings.json` beside it. Each change is a pure function on the settings; saving is the caller's.
+use crate::catalog::{Profile, list_profiles};
+use crate::config::*;
+use crate::credentials::Env;
+use crate::profiles::{legacy_block, materialize, same_model};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// A setting that belongs to one model.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Flag {
+    Cheats(bool),
+    /// Whether a local or OpenAI-compatible server's model reasons (servers that only toggle it).
+    Think(bool),
+    /// OpenAI-compatible servers and coding CLIs: low, medium or high.
+    Effort(String),
+}
+
+/// 0 (all business) to 3 (constant banter).
+pub fn set_humor(config: &mut Config, level: i64) -> Result<(), String> {
+    if !(0..=3).contains(&level) {
+        return Err("Humor is a number from 0 (all business) to 3 (constant banter).".into());
+    }
+    config.humor = Some(level);
+    Ok(())
+}
+
+/// How much the Claude models and the coding CLIs reason by default.
+pub fn set_effort(config: &mut Config, value: &str) -> Result<(), String> {
+    if !is_effort(value) {
+        return Err("Effort is low, medium or high.".into());
+    }
+    config.effort = value.into();
+    Ok(())
+}
+
+/// Sets `flag` on the model called `profile`, wherever that model keeps it (the Claude map, a stored profile and the block
+/// in use, a coding CLI's profile). Errors say what can't be set on that kind of model.
+pub fn set_profile_flag(
+    config: &mut Config,
+    env: &Env,
+    profile: &str,
+    flag: Flag,
+) -> Result<String, String> {
+    let found = list_profiles(config, env)
+        .into_iter()
+        .find(|p| p.name() == profile)
+        .ok_or_else(|| {
+            format!(
+                "There's no model called \"{profile}\". Choose one of: {}.",
+                list_profiles(config, env)
+                    .iter()
+                    .map(|p| p.name().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+    if let Flag::Effort(e) = &flag
+        && !is_effort(e)
+    {
+        return Err("Effort is low, medium or high.".into());
+    }
+    match (found, flag) {
+        (Profile::Claude { name, .. }, Flag::Cheats(on)) => {
+            config.profile_cheats.get_or_insert_with(Default::default).insert(name, on);
+        }
+        (Profile::Claude { .. }, _) => return Err("A Claude model's effort is the general one (`settings effort`), and it has no think switch.".into()),
+        (Profile::Cli { profile, .. }, Flag::Cheats(on)) => {
+            let p = config.cli_profiles.iter_mut().flatten().find(|p| p.name == profile.name).ok_or("That coding CLI profile isn't saved yet: choose it first.")?;
+            p.cheats = Some(on);
+        }
+        (Profile::Cli { profile, .. }, Flag::Effort(e)) => {
+            let p = config.cli_profiles.iter_mut().flatten().find(|p| p.name == profile.name).ok_or("That coding CLI profile isn't saved yet: choose it first.")?;
+            p.effort = Some(e);
+        }
+        (Profile::Cli { .. }, Flag::Think(_)) => return Err("A coding CLI has no think switch (its effort is `effort`).".into()),
+        (Profile::Stored { profile, .. }, flag) => {
+            if matches!(flag, Flag::Effort(_)) && profile.backend != Backend::Openai {
+                return Err("Local servers only toggle reasoning (`think`); effort is for OpenAI-compatible servers.".into());
+            }
+            materialize(config);
+            let backend = profile.backend;
+            let at = config.profiles.iter().flatten().position(|p| p.name == profile.name).ok_or("That model isn't saved yet: choose it first.")?;
+            let in_use = legacy_block(config, backend).is_some_and(|b| same_model(&config.profiles.as_ref().unwrap()[at], &b));
+            {
+                let p = &mut config.profiles.as_mut().unwrap()[at];
+                match &flag {
+                    Flag::Cheats(on) => p.cheats = Some(*on),
+                    Flag::Think(on) => p.think = *on,
+                    Flag::Effort(e) => p.effort = Some(e.clone()),
+                }
+            }
+            // The settings in use win over their stored copy: the block changes too.
+            if in_use {
+                let block = if backend == Backend::Local { config.local.as_mut() } else { config.openai.as_mut() };
+                if let Some(b) = block {
+                    match flag {
+                        Flag::Cheats(on) => b.cheats = Some(on),
+                        Flag::Think(on) => b.think = Some(on),
+                        Flag::Effort(e) => b.effort = Some(e),
+                    }
+                }
+            }
+        }
+    }
+    Ok(format!("{profile}: saved."))
+}
+
+/// What `settings show` prints: no secret, no address.
+pub fn behaviour_lines(config: &Config, env: &Env) -> Vec<String> {
+    let humor = config.humor.unwrap_or(DEFAULT_HUMOR).clamp(0, 3);
+    let mut lines = vec![
+        format!(
+            "humor: {humor} ({})",
+            HUMOR_LABELS[humor as usize].split(':').next().unwrap_or("")
+        ),
+        format!("effort: {}", config.effort),
+    ];
+    let onoff = |b: Option<bool>| if b == Some(true) { "on" } else { "off" };
+    for p in list_profiles(config, env) {
+        let detail = match &p {
+            Profile::Claude { cheats, .. } => format!("cheats {}", onoff(*cheats)),
+            Profile::Stored { profile, .. } => {
+                let effort = profile
+                    .effort
+                    .as_ref()
+                    .map(|e| format!(", effort {e}"))
+                    .unwrap_or_default();
+                format!(
+                    "cheats {}, think {}{effort}",
+                    onoff(profile.cheats),
+                    if profile.think { "on" } else { "off" }
+                )
+            }
+            Profile::Cli { profile, .. } => {
+                let effort = profile
+                    .effort
+                    .as_ref()
+                    .map(|e| format!(", effort {e}"))
+                    .unwrap_or_default();
+                format!("cheats {}{effort}", onoff(profile.cheats))
+            }
+        };
+        lines.push(format!("{}: {detail}", p.name()));
+    }
+    lines
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The app's own settings
+
+/// How updates are handled: installed on their own, announced, or not looked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdatePolicy {
+    Auto,
+    #[default]
+    Notify,
+    Off,
+}
+
+impl UpdatePolicy {
+    pub fn parse(s: &str) -> Option<UpdatePolicy> {
+        match s.to_lowercase().as_str() {
+            "auto" | "automatic" => Some(UpdatePolicy::Auto),
+            "notify" | "tell" => Some(UpdatePolicy::Notify),
+            "off" | "never" => Some(UpdatePolicy::Off),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UpdatePolicy::Auto => "auto",
+            UpdatePolicy::Notify => "notify",
+            UpdatePolicy::Off => "off",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AppSettings {
+    #[serde(default)]
+    pub updates: UpdatePolicy,
+    #[serde(default, rename = "startWithOs")]
+    pub start_with_os: bool,
+}
+
+pub fn app_settings_path(options: &ConfigOptions) -> PathBuf {
+    options.dir(false).join("app-settings.json")
+}
+
+/// The app's settings (the defaults when there's no file or it can't be read).
+pub fn load_app_settings(options: &ConfigOptions) -> AppSettings {
+    std::fs::read_to_string(app_settings_path(options))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_app_settings(options: &ConfigOptions, settings: &AppSettings) -> Result<(), String> {
+    let path = app_settings_path(options);
+    let dir = options.dir(true);
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(
+        &tmp,
+        serde_json::to_string_pretty(settings).map_err(|e| e.to_string())? + "\n",
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Start with the OS: our own XDG autostart entry on Linux, the Run key on Windows. Never both this and a systemd user
+// service (the app would start twice).
+
+pub const AUTOSTART_NAME: &str = "ai-engineer";
+
+/// Where this user's configuration lives (`XDG_CONFIG_HOME`, else `~/.config`), for Linux's autostart and service files.
+pub fn xdg_config_home(home: &Path, xdg: Option<&str>) -> PathBuf {
+    match xdg {
+        Some(x) if !x.is_empty() && Path::new(x).is_absolute() => PathBuf::from(x),
+        _ => home.join(".config"),
+    }
+}
+
+fn desktop_entry(exe: &Path) -> String {
+    // (Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped.)
+    let quoted: String = exe
+        .to_string_lossy()
+        .chars()
+        .flat_map(|c| {
+            if matches!(c, '\\' | '"' | '`' | '$') {
+                vec!['\\', c]
+            } else {
+                vec![c]
+            }
+        })
+        .collect();
+    format!(
+        "[Desktop Entry]\nType=Application\nName=AI Engineer\nComment=Your Factorio AI engineer\nExec=\"{quoted}\"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+/// The systemd user service that would start the app too, if one exists.
+pub fn systemd_service_path(config_home: &Path) -> PathBuf {
+    config_home
+        .join("systemd")
+        .join("user")
+        .join("ai-engineer.service")
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Autostart {
+    Enabled,
+    Disabled,
+}
+
+/// Linux: the autostart entry in `config_home/autostart`. Refuses when the systemd user service exists.
+pub fn linux_autostart_set(config_home: &Path, exe: &Path, on: bool) -> Result<Autostart, String> {
+    let file = config_home
+        .join("autostart")
+        .join(format!("{AUTOSTART_NAME}.desktop"));
+    if !on {
+        match std::fs::remove_file(&file) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Couldn't remove {}: {e}", file.display())),
+        }
+        return Ok(Autostart::Disabled);
+    }
+    let service = systemd_service_path(config_home);
+    if service.exists() {
+        return Err(format!(
+            "A systemd user service for the app exists ({}): it already starts the app at login, and a second start would run two copies. Not added.",
+            service.display()
+        ));
+    }
+    if !exe.is_absolute() {
+        return Err("The app's own path isn't known; can't add it to the login start.".into());
+    }
+    std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&file, desktop_entry(exe))
+        .map_err(|e| format!("Couldn't write {}: {e}", file.display()))?;
+    Ok(Autostart::Enabled)
+}
+
+pub fn linux_autostart_state(config_home: &Path) -> Autostart {
+    if config_home
+        .join("autostart")
+        .join(format!("{AUTOSTART_NAME}.desktop"))
+        .exists()
+    {
+        Autostart::Enabled
+    } else {
+        Autostart::Disabled
+    }
+}
+
+/// This user's configuration folder: under `options.os_home` when a test names one, else the real one.
+#[cfg(target_os = "linux")]
+fn os_config_home(options: &ConfigOptions) -> PathBuf {
+    match &options.os_home {
+        Some(h) => h.join(".config"),
+        None => xdg_config_home(
+            &crate::config::home_dir(),
+            std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
+        ),
+    }
+}
+
+/// Start with the OS for this machine: the XDG entry, or the registry's Run key. Not supported elsewhere.
+pub fn set_start_with_os(options: &ConfigOptions, on: bool) -> Result<Autostart, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    {
+        linux_autostart_set(&os_config_home(options), &exe, on)
+    }
+    #[cfg(windows)]
+    {
+        let _ = options;
+        windows_run_key::set(&exe, on)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = (options, on, exe);
+        Err("Start with the OS isn't supported on this system.".into())
+    }
+}
+
+pub fn start_with_os_state(options: &ConfigOptions) -> Autostart {
+    #[cfg(target_os = "linux")]
+    {
+        linux_autostart_state(&os_config_home(options))
+    }
+    #[cfg(windows)]
+    {
+        let _ = options;
+        windows_run_key::state()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = options;
+        Autostart::Disabled
+    }
+}
+
+/// `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value "AI Engineer": this user's, no administrator needed.
+#[cfg(windows)]
+mod windows_run_key {
+    use super::Autostart;
+    use std::path::Path;
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
+        RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegQueryValueExW, RegSetValueExW,
+    };
+    use windows::core::{PCWSTR, w};
+
+    const NAME: PCWSTR = w!("AI Engineer");
+    const KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+
+    fn open(access: windows::Win32::System::Registry::REG_SAM_FLAGS) -> Result<HKEY, String> {
+        let mut key = HKEY::default();
+        unsafe {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                KEY,
+                None,
+                PCWSTR::null(),
+                REG_OPTION_NON_VOLATILE,
+                access,
+                None,
+                &mut key,
+                None,
+            )
+        }
+        .ok()
+        .map_err(|e| e.to_string())?;
+        Ok(key)
+    }
+
+    pub fn set(exe: &Path, on: bool) -> Result<Autostart, String> {
+        let key = open(KEY_SET_VALUE)?;
+        let result = if on {
+            // A quoted path (spaces in "Program Files"), as a null-terminated UTF-16 string.
+            let value: Vec<u16> = format!("\"{}\"", exe.display())
+                .encode_utf16()
+                .chain([0])
+                .collect();
+            let bytes =
+                unsafe { std::slice::from_raw_parts(value.as_ptr() as *const u8, value.len() * 2) };
+            unsafe { RegSetValueExW(key, NAME, None, REG_SZ, Some(bytes)) }
+                .ok()
+                .map(|_| Autostart::Enabled)
+                .map_err(|e| e.to_string())
+        } else {
+            let r = unsafe { RegDeleteValueW(key, NAME) };
+            if r == ERROR_FILE_NOT_FOUND || r.is_ok() {
+                Ok(Autostart::Disabled)
+            } else {
+                Err(windows::core::Error::from(r).to_string())
+            }
+        };
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        result
+    }
+
+    pub fn state() -> Autostart {
+        let Ok(key) = open(KEY_QUERY_VALUE) else {
+            return Autostart::Disabled;
+        };
+        let found = unsafe { RegQueryValueExW(key, NAME, None, None, None, None) }.is_ok();
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        if found {
+            Autostart::Enabled
+        } else {
+            Autostart::Disabled
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// `stop`: the token a second copy of the app needs to ask the running one to stop (a file only this user can read)
+
+pub fn stop_token_path(options: &ConfigOptions) -> PathBuf {
+    options.dir(false).join("stop-token")
+}
+
+/// Makes a new token for this run and keeps it where only this user can read it.
+pub fn make_stop_token(options: &ConfigOptions) -> Result<String, String> {
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let dir = options.dir(true);
+    crate::cli::proc::make_private(&dir).map_err(|e| e.to_string())?;
+    crate::cli::proc::write_private(&stop_token_path(options), &token)
+        .map_err(|e| e.to_string())?;
+    Ok(token)
+}
+
+pub fn read_stop_token(options: &ConfigOptions) -> Option<String> {
+    std::fs::read_to_string(stop_token_path(options))
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}

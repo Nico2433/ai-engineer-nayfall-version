@@ -125,12 +125,12 @@ pub fn label_of(backend: Backend, model: &str) -> String {
     )
 }
 
-fn same_model(a: &StoredProfile, b: &StoredProfile) -> bool {
+pub fn same_model(a: &StoredProfile, b: &StoredProfile) -> bool {
     a.backend == b.backend && trim_url(&a.url) == trim_url(&b.url) && a.model == b.model
 }
 
 /// The local or OpenAI-compatible block in use as a profile's fields (no name yet).
-fn legacy_block(config: &Config, backend: Backend) -> Option<StoredProfile> {
+pub fn legacy_block(config: &Config, backend: Backend) -> Option<StoredProfile> {
     let block = if backend == Backend::Local {
         config.local.as_ref()
     } else {

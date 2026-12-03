@@ -1,12 +1,15 @@
 //! Console front end (milestone 2): single instance, settings and credentials, `--setup`, `--check`.
 //! The runner, agent and providers arrive in later milestones.
+mod appcmd;
+#[cfg(test)]
+mod appcmd_tests;
 mod cmd;
 mod host;
 mod session;
 
 use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
-use engineer_core::instance::{Claim, PORT, claim_instance};
+use engineer_core::instance::{Claim, PORT};
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::setup::{Host, run_setup};
 use host::ConsoleHost;
@@ -18,12 +21,15 @@ fn log(line: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() % 86400)
         .unwrap_or(0);
-    println!(
+    let text = format!(
         "[{:02}:{:02}:{:02}] {line}",
         now / 3600,
         now / 60 % 60,
         now % 60
     );
+    println!("{text}");
+    // The same line goes to the log file (`ai-engineer logs`, `activity`): it holds nothing the owner doesn't see here.
+    engineer_core::applog::append(&ConfigOptions::default(), &text);
 }
 
 fn options() -> ConfigOptions {
@@ -35,7 +41,11 @@ fn options() -> ConfigOptions {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `run` is the default: connect, pair and play.
+    if args == ["run"] {
+        args.clear();
+    }
     if cmd::is_command(&args) {
         let mut secret = |prompt: &str| -> Option<String> {
             if std::io::stdin().is_terminal() {
@@ -75,10 +85,13 @@ async fn main() {
         engineer_core::cli::proc::kill_all();
         std::process::exit(130);
     });
+    engineer_core::applog::session_start(&ConfigOptions::default());
     let setup = args.iter().any(|a| a == "--setup");
     let check_rcon = args.iter().any(|a| a == "--check-rcon");
     let mut host = ConsoleHost::new();
-    let _guard = match claim_instance(PORT) {
+    // The token a later `ai-engineer stop` needs to ask this copy to stop (a file only this user can read).
+    let stop_token = engineer_core::settings::make_stop_token(&ConfigOptions::default()).ok();
+    let _guard = match engineer_core::instance::claim_instance_with(PORT, stop_token) {
         Claim::Other => {
             println!(
                 "AI Engineer is already running in another window. Use that one, or close it first."
@@ -86,7 +99,18 @@ async fn main() {
             host.read_line("Press Enter to close.");
             std::process::exit(1);
         }
-        Claim::Held(g) => Some(g),
+        Claim::Held(g) => {
+            let asked = g.requested_flag();
+            tokio::spawn(async move {
+                while !asked.load(std::sync::atomic::Ordering::SeqCst) {
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+                log("Stopped by `ai-engineer stop`.");
+                engineer_core::cli::proc::kill_all();
+                std::process::exit(0);
+            });
+            Some(g)
+        }
         Claim::Foreign => None,
     };
 

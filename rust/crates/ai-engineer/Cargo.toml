@@ -12,3 +12,4 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "signal"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rpassword = "7"
+async-trait = "0.1"

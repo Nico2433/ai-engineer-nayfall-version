@@ -65,3 +65,13 @@ Code: `rust/` workspace (toolchain pinned to 1.100.1 in `rust/rust-toolchain.tom
 - MCP: Host, Origin, path, token and method are judged from the head alone; at most 4 connections at once; one deadline (30 s) for the whole request; body cap 4 MiB checked before reading it.
 - Secrets: setup reads keys and the RCON password through `Host::read_secret` (no echo on a terminal); CLI failure texts have the run's known secret values (token, local key, key-like environment values) removed before truncation.
 - `which` returns absolute paths; OpenCode's setup lists models and signs in with the app-owned home (`opencode_models`, `opencode_signed_in`); on Windows private folders are created with a protected owner-only ACL (`D:P(A;OICI;FA;;;OW)`), compile-checked only.
+
+## Console parity, second pass (2026-12-03)
+
+Core modules both front ends call: `settings` (behaviour: humor, effort, cheats/think/effort per model, wherever each kind of model keeps them; app settings in `app-settings.json`: update policy, start with the OS; autostart), `updates` (read-only check of the latest GitHub release of `Nico2433/ai-engineer`; `apply` says the updater isn't built), `applog` (`logs/ai-engineer.log`, rotated at 1 MiB; activity = the latest run's lines), `instance` (a `stop <token>` request, the token in a user-only file).
+
+Console: `settings [show|humor|effort|cheats|think|model-effort|name]`, `autostart [status|on|off]`, `update [check|apply|policy]`, `logs [path|tail N]`, `activity [N]`, `pair [--wait N]`, `stop`, `run` (the default), `version`; `status` says whether a copy is running.
+
+- Start with the OS: Linux writes our own `~/.config/autostart/ai-engineer.desktop` (under `XDG_CONFIG_HOME` when set) and refuses when `~/.config/systemd/user/ai-engineer.service` exists; Windows writes `HKCU\...\Run\"AI Engineer"` (compile-checked, not run). Tests use a temp home (`ConfigOptions::os_home`).
+- The engineer's **name** is the owner's, set in game with `/ai name`: the mod keeps it, so `settings name` only says that.
+- `update check` hits GitHub only when the policy isn't `off`; tests inject the release (no network, no download).

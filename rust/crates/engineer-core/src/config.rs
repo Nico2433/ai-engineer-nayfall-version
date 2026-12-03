@@ -407,6 +407,8 @@ pub struct ConfigOptions {
     pub data_dir: Option<PathBuf>,
     /// Overrides the PATH the coding CLIs are looked for on (tests); default the process's.
     pub cli_path: Option<String>,
+    /// Overrides the user's home for the start-with-the-OS files (tests); default the real one.
+    pub os_home: Option<PathBuf>,
 }
 
 impl ConfigOptions {

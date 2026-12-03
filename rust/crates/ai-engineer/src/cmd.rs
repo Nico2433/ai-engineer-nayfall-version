@@ -12,14 +12,14 @@ pub struct Out {
     pub text: String,
 }
 
-fn ok(text: impl Into<String>) -> Out {
+pub(crate) fn ok(text: impl Into<String>) -> Out {
     Out {
         code: 0,
         text: text.into(),
     }
 }
 
-fn fail(text: impl Into<String>) -> Out {
+pub(crate) fn fail(text: impl Into<String>) -> Out {
     Out {
         code: 1,
         text: text.into(),
@@ -28,7 +28,7 @@ fn fail(text: impl Into<String>) -> Out {
 
 pub const COMMANDS: [&str; 6] = ["status", "model", "key", "rcon", "config", "cli"];
 
-const USAGE: &str = "Usage:
+const USAGE_HEAD: &str = "Usage:
   ai-engineer status [--json]
   ai-engineer config path
   ai-engineer model list
@@ -39,6 +39,10 @@ const USAGE: &str = "Usage:
   ai-engineer rcon check
   ai-engineer cli status              (which coding CLIs are installed and usable: path, version, policy)
 Providers for keys: claude, openai, local, rcon.";
+
+fn usage() -> String {
+    format!("{USAGE_HEAD}\n{}", crate::appcmd::USAGE)
+}
 
 fn slot_of(name: &str) -> Option<Slot> {
     match name.to_lowercase().as_str() {
@@ -70,7 +74,7 @@ fn load_plain(opts: &ConfigOptions) -> Result<Option<Config>, String> {
     .map_err(|e| e.to_string())
 }
 
-fn need_config(opts: &ConfigOptions) -> Result<Config, String> {
+pub(crate) fn need_config(opts: &ConfigOptions) -> Result<Config, String> {
     load_plain(opts)?.ok_or_else(|| {
         format!(
             "No settings in {}. Run ai-engineer once in a terminal (or with --setup) first.",
@@ -96,14 +100,15 @@ fn key_states(config: &Config) -> Vec<(Slot, &'static str)> {
         .collect()
 }
 
-fn status(opts: &ConfigOptions, json_out: bool) -> Out {
+fn status(opts: &ConfigOptions, json_out: bool, port: u16) -> Out {
+    let running = engineer_core::instance::running(port);
     let config = match load_plain(opts) {
         Ok(c) => c,
         Err(e) => return fail(e),
     };
     let path = config_path(opts).display().to_string();
     let Some(config) = config else {
-        let v = json!({"version": engineer_core::VERSION, "configured": false, "configPath": path});
+        let v = json!({"version": engineer_core::VERSION, "configured": false, "configPath": path, "running": running});
         return ok(if json_out {
             v.to_string()
         } else {
@@ -127,6 +132,7 @@ fn status(opts: &ConfigOptions, json_out: bool) -> Out {
         return ok(json!({
             "version": engineer_core::VERSION,
             "configured": true,
+            "running": running,
             "configPath": path,
             "provider": config.provider,
             "model": config.model,
@@ -140,6 +146,7 @@ fn status(opts: &ConfigOptions, json_out: bool) -> Out {
     }
     let mut lines = vec![
         format!("AI Engineer {}", engineer_core::VERSION),
+        format!("Running: {}", if running { "yes" } else { "no" }),
         format!("Settings: {path}"),
         format!("Active model: {active}"),
     ];
@@ -181,7 +188,7 @@ fn model(args: &[&str], opts: &ConfigOptions) -> Out {
                 Err(e) => fail(e),
             }
         }
-        _ => fail(USAGE),
+        _ => fail(usage()),
     }
 }
 
@@ -232,7 +239,7 @@ fn key(
                 Err(e) => fail(e.to_string()),
             }
         }
-        _ => fail(USAGE),
+        _ => fail(usage()),
     }
 }
 
@@ -305,7 +312,10 @@ fn cli_status(path: Option<&str>) -> Out {
 
 /// `args` (after the program name) when it names a subcommand, else `None`.
 pub fn is_command(args: &[String]) -> bool {
-    args.first().is_some_and(|a| COMMANDS.contains(&a.as_str()))
+    args.first().is_some_and(|a| {
+        COMMANDS.contains(&a.as_str())
+            || (crate::appcmd::COMMANDS.contains(&a.as_str()) && a != "run")
+    })
 }
 
 pub async fn run(
@@ -313,21 +323,39 @@ pub async fn run(
     opts: &ConfigOptions,
     read_secret: &mut dyn FnMut(&str) -> Option<String>,
 ) -> Out {
+    run_with(args, opts, read_secret, &crate::appcmd::Hooks::default()).await
+}
+
+pub async fn run_with(
+    args: &[String],
+    opts: &ConfigOptions,
+    read_secret: &mut dyn FnMut(&str) -> Option<String>,
+    hooks: &crate::appcmd::Hooks<'_>,
+) -> Out {
+    use crate::appcmd as app;
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
-        ["status"] => status(opts, false),
-        ["status", "--json"] => status(opts, true),
+        ["status"] => status(opts, false, hooks.port),
+        ["status", "--json"] => status(opts, true, hooks.port),
         ["config", "path"] => ok(config_path(opts).display().to_string()),
         ["model", rest @ ..] => model(rest, opts),
         ["key", rest @ ..] => key(rest, opts, read_secret),
         ["rcon", "check"] => rcon_check(opts).await,
         ["cli", "status"] => cli_status(None),
-        _ => fail(USAGE),
+        ["settings", rest @ ..] => app::settings(rest, opts),
+        ["autostart", rest @ ..] => app::autostart(rest, opts),
+        ["update", rest @ ..] => app::update(rest, opts, hooks).await,
+        ["logs", rest @ ..] => app::logs(rest, opts),
+        ["activity", rest @ ..] => app::activity(rest, opts),
+        ["pair", rest @ ..] => app::pair(rest, opts, hooks).await,
+        ["stop"] => app::stop(opts, hooks),
+        ["version"] => ok(format!("ai-engineer {}", engineer_core::VERSION)),
+        _ => fail(usage()),
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use engineer_core::store::SecretStore;
     use std::sync::{Arc, Mutex};

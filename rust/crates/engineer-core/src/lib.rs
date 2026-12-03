@@ -2,6 +2,7 @@
 pub mod agent;
 pub mod anthropic;
 pub mod api;
+pub mod applog;
 pub mod catalog;
 pub mod cli;
 pub mod config;
@@ -17,11 +18,13 @@ pub mod profiles;
 pub mod prompt;
 pub mod rcon;
 pub mod runner;
+pub mod settings;
 pub mod setup;
 pub mod spikes;
 pub mod store;
 pub mod tips;
 pub mod tools;
+pub mod updates;
 
 /// Crate version, shared by both front ends.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

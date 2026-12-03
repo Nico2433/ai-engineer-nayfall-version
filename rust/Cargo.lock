@@ -62,6 +62,7 @@ dependencies = [
 name = "ai-engineer"
 version = "0.2.19"
 dependencies = [
+ "async-trait",
  "chrono",
  "engineer-core",
  "rpassword",

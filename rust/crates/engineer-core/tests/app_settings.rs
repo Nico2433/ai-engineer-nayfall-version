@@ -1,0 +1,316 @@
+//! Behaviour and app settings, start with the OS, updates (read-only), the log file and stopping a running copy.
+mod common;
+use common::*;
+use engineer_core::applog;
+use engineer_core::config::*;
+use engineer_core::credentials::Env;
+use engineer_core::instance::{Claim, claim_instance_with, request_stop, running};
+use engineer_core::settings::*;
+use engineer_core::updates::*;
+use serde_json::{Value, json};
+
+fn config() -> Config {
+    serde_json::from_value(json!({
+        "provider": "local",
+        "local": {"url": "http://127.0.0.1:9999", "model": "qwen3:4b", "context": 32768, "think": true},
+        "openai": {"url": "https://api.openai.com/v1", "model": "gpt-5-mini", "context": 128000, "think": false},
+        "apiKey": "", "model": "sonnet", "effort": "medium", "humor": 2,
+        "rcon": {"host": "127.0.0.1", "port": 27015, "password": "x"}, "appId": "a",
+        "cliProfiles": [{"name": "codex", "backend": "codex"}],
+    }))
+    .unwrap()
+}
+
+fn keyed() -> Env {
+    Env::default().with("AI_ENGINEER_ANTHROPIC_API_KEY", "k")
+}
+
+#[test]
+fn humor_and_effort_take_only_their_values() {
+    let mut c = config();
+    set_humor(&mut c, 0).unwrap();
+    assert_eq!(c.humor, Some(0));
+    assert!(set_humor(&mut c, 4).is_err() && set_humor(&mut c, -1).is_err());
+    set_effort(&mut c, "high").unwrap();
+    assert_eq!(c.effort, "high");
+    assert!(set_effort(&mut c, "max").is_err());
+    assert_eq!(c.effort, "high");
+}
+
+#[test]
+fn cheats_and_think_go_where_each_kind_of_model_keeps_them() {
+    let env = keyed();
+    let mut c = config();
+    // A Claude model: the per-model map; it has no think switch and takes the general effort.
+    set_profile_flag(&mut c, &env, "claude-opus", Flag::Cheats(true)).unwrap();
+    assert!(c.profile_cheats.as_ref().unwrap()["claude-opus"]);
+    assert!(set_profile_flag(&mut c, &env, "claude-opus", Flag::Think(true)).is_err());
+    assert!(set_profile_flag(&mut c, &env, "claude-opus", Flag::Effort("low".into())).is_err());
+    // A coding CLI: its profile.
+    set_profile_flag(&mut c, &env, "codex", Flag::Cheats(true)).unwrap();
+    set_profile_flag(&mut c, &env, "codex", Flag::Effort("low".into())).unwrap();
+    let p = &c.cli_profiles.as_ref().unwrap()[0];
+    assert_eq!((p.cheats, p.effort.as_deref()), (Some(true), Some("low")));
+    assert!(set_profile_flag(&mut c, &env, "codex", Flag::Think(false)).is_err());
+    // The local model in use: the stored profile and the block in use change together.
+    set_profile_flag(&mut c, &env, "local-qwen3-4b", Flag::Think(false)).unwrap();
+    set_profile_flag(&mut c, &env, "local-qwen3-4b", Flag::Cheats(true)).unwrap();
+    assert_eq!(
+        (
+            c.local.as_ref().unwrap().think,
+            c.local.as_ref().unwrap().cheats
+        ),
+        (Some(false), Some(true))
+    );
+    let stored = c
+        .profiles
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|p| p.name == "local-qwen3-4b")
+        .unwrap();
+    assert_eq!((stored.think, stored.cheats), (false, Some(true)));
+    // Local servers only toggle reasoning; an OpenAI-compatible one takes an effort.
+    assert!(set_profile_flag(&mut c, &env, "local-qwen3-4b", Flag::Effort("low".into())).is_err());
+    set_profile_flag(
+        &mut c,
+        &env,
+        "openai-gpt-5-mini",
+        Flag::Effort("high".into()),
+    )
+    .unwrap();
+    assert_eq!(c.openai.as_ref().unwrap().effort.as_deref(), Some("high"));
+    assert!(
+        set_profile_flag(&mut c, &env, "nope", Flag::Cheats(true))
+            .unwrap_err()
+            .contains("no model called")
+    );
+    assert!(set_profile_flag(&mut c, &env, "codex", Flag::Effort("max".into())).is_err());
+    let shown = behaviour_lines(&c, &env).join("\n");
+    assert!(
+        shown.contains("claude-opus: cheats on")
+            && shown.contains("local-qwen3-4b: cheats on, think off"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_saved_change_comes_back_after_a_reload_without_secrets() {
+    let fx = Fx::filled();
+    fx.write(&migrated());
+    let opts = fx.opts();
+    let mut c = load_config(&ConfigOptions {
+        read_only: true,
+        slots: Some(vec![]),
+        lenient: true,
+        ..opts.clone()
+    })
+    .unwrap()
+    .unwrap();
+    set_humor(&mut c, 3).unwrap();
+    set_profile_flag(&mut c, &opts.env(), "local-qwen", Flag::Cheats(true)).unwrap();
+    let previous = Some(c.clone());
+    save_config(
+        &mut c,
+        &SaveOptions {
+            config: opts.clone(),
+            previous,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let disk = fx.disk_json();
+    assert_eq!(disk["humor"], 3);
+    expect_secret_free(&fx.on_disk(), &[]);
+    let again = load_config(&opts).unwrap().unwrap();
+    assert_eq!(again.humor, Some(3));
+}
+
+#[test]
+fn the_apps_own_settings_default_and_round_trip() {
+    let fx = Fx::new();
+    let o = fx.opts();
+    assert_eq!(
+        load_app_settings(&o),
+        AppSettings {
+            updates: UpdatePolicy::Notify,
+            start_with_os: false
+        }
+    );
+    save_app_settings(
+        &o,
+        &AppSettings {
+            updates: UpdatePolicy::Off,
+            start_with_os: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        load_app_settings(&o),
+        AppSettings {
+            updates: UpdatePolicy::Off,
+            start_with_os: true
+        }
+    );
+    // A damaged file is the defaults, not a crash.
+    std::fs::write(app_settings_path(&o), "{nope").unwrap();
+    assert_eq!(load_app_settings(&o).updates, UpdatePolicy::Notify);
+    assert_eq!(UpdatePolicy::parse("Auto"), Some(UpdatePolicy::Auto));
+    assert_eq!(UpdatePolicy::parse("sometimes"), None);
+}
+
+#[test]
+fn start_with_the_os_is_our_own_xdg_entry_never_next_to_a_systemd_service() {
+    let home = TempDir::new("xdg");
+    let exe = std::path::Path::new("/opt/ai engineer/ai-engineer");
+    assert_eq!(linux_autostart_state(home.path()), Autostart::Disabled);
+    assert_eq!(
+        linux_autostart_set(home.path(), exe, true).unwrap(),
+        Autostart::Enabled
+    );
+    let file = home.join("autostart/ai-engineer.desktop");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("Exec=\"/opt/ai engineer/ai-engineer\"") && text.contains("Type=Application"),
+        "{text}"
+    );
+    assert_eq!(linux_autostart_state(home.path()), Autostart::Enabled);
+    assert_eq!(
+        linux_autostart_set(home.path(), exe, false).unwrap(),
+        Autostart::Disabled
+    );
+    assert!(!file.exists());
+    // Off again when it is already off is fine.
+    assert_eq!(
+        linux_autostart_set(home.path(), exe, false).unwrap(),
+        Autostart::Disabled
+    );
+    // A systemd user service already starts the app: no second start.
+    let service = systemd_service_path(home.path());
+    std::fs::create_dir_all(service.parent().unwrap()).unwrap();
+    std::fs::write(&service, "[Service]\n").unwrap();
+    let e = linux_autostart_set(home.path(), exe, true).unwrap_err();
+    assert!(e.contains("systemd") && !file.exists(), "{e}");
+    // A relative program path can't be started at login.
+    std::fs::remove_file(&service).unwrap();
+    assert!(linux_autostart_set(home.path(), std::path::Path::new("ai-engineer"), true).is_err());
+    // XDG_CONFIG_HOME wins over ~/.config when it's absolute.
+    assert_eq!(
+        xdg_config_home(home.path(), Some("/x/cfg")),
+        std::path::PathBuf::from("/x/cfg")
+    );
+    assert_eq!(
+        xdg_config_home(home.path(), Some("rel")),
+        home.path().join(".config")
+    );
+    assert_eq!(
+        xdg_config_home(home.path(), None),
+        home.path().join(".config")
+    );
+}
+
+#[test]
+fn update_versions_compare_and_drafts_and_prereleases_are_never_offered() {
+    assert_eq!(parse_version("v1.2.3"), Some([1, 2, 3]));
+    assert_eq!(parse_version("0.2.19-beta.1"), Some([0, 2, 19]));
+    assert_eq!(parse_version("1.2"), None);
+    assert_eq!(parse_version("nightly"), None);
+    let rel = |tag: &str, extra: Value| {
+        let mut v = json!({"tag_name": tag, "html_url": "https://github.com/Nico2433/ai-engineer/releases/tag/x"});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    assert!(check(&rel("v0.3.0", json!({})), "0.2.19").unwrap().newer);
+    assert!(!check(&rel("v0.2.19", json!({})), "0.2.19").unwrap().newer);
+    assert!(!check(&rel("v0.2.0", json!({})), "0.2.19").unwrap().newer);
+    assert!(
+        !check(&rel("v9.0.0", json!({"prerelease": true})), "0.2.19")
+            .unwrap()
+            .newer
+    );
+    assert!(
+        !check(&rel("v9.0.0", json!({"draft": true})), "0.2.19")
+            .unwrap()
+            .newer
+    );
+    assert!(check(&rel("whatever", json!({})), "0.2.19").is_err());
+    assert!(check(&json!({}), "0.2.19").is_err());
+    // A link that isn't GitHub's is dropped.
+    assert_eq!(
+        check(
+            &rel("v1.0.0", json!({"html_url": "http://evil.example/x"})),
+            "0.2.19"
+        )
+        .unwrap()
+        .url,
+        ""
+    );
+    assert!(
+        valid_repo(UPDATE_REPO)
+            && !valid_repo("a/b/c")
+            && !valid_repo("../x")
+            && !valid_repo("a b/c")
+    );
+    assert_eq!(
+        releases_url("o/r"),
+        "https://api.github.com/repos/o/r/releases/latest"
+    );
+    let info = check(&rel("v1.0.0", json!({})), "0.2.19").unwrap();
+    assert!(
+        apply_message(Some(&info)).contains("https://github.com/Nico2433")
+            && apply_message(None).contains("isn't built yet")
+    );
+}
+
+#[test]
+fn the_log_file_rotates_tails_and_tells_the_latest_runs_activity() {
+    let fx = Fx::new();
+    let o = fx.opts();
+    assert!(applog::tail(&o, 5).is_empty() && applog::activity(&o, 5).is_empty());
+    applog::append(&o, "old run line");
+    applog::session_start(&o);
+    applog::append(&o, "a line\nwith a break");
+    applog::append(&o, "second");
+    assert_eq!(applog::tail(&o, 2), ["a line with a break", "second"]);
+    assert_eq!(applog::activity(&o, 10), ["a line with a break", "second"]);
+    assert_eq!(applog::activity(&o, 1), ["second"]);
+    #[cfg(unix)]
+    assert_eq!(mode(&applog::log_path(&o)), 0o600);
+    // Rotation: past the limit the file moves to .1 and a new one starts; the tail reads across both.
+    let big = "x".repeat(1000);
+    for _ in 0..(applog::MAX_BYTES / 1000 + 5) {
+        applog::append(&o, &big);
+    }
+    applog::append(&o, "after rotation");
+    assert!(applog::log_dir(&o).join("ai-engineer.log.1").exists());
+    assert_eq!(applog::tail(&o, 1), ["after rotation"]);
+    assert!(std::fs::metadata(applog::log_path(&o)).unwrap().len() < applog::MAX_BYTES + 2000);
+}
+
+#[test]
+fn a_second_copy_stops_the_running_one_only_with_its_token() {
+    let fx = Fx::new();
+    let o = fx.opts();
+    let token = make_stop_token(&o).unwrap();
+    assert_eq!(read_stop_token(&o).as_deref(), Some(token.as_str()));
+    #[cfg(unix)]
+    assert_eq!(mode(&stop_token_path(&o)), 0o600);
+    let Claim::Held(guard) = claim_instance_with(0, Some(token.clone())) else {
+        panic!("no claim")
+    };
+    let port = guard.port();
+    assert!(running(port));
+    assert!(request_stop(port, "wrong-token").is_err());
+    assert!(!guard.stop_requested());
+    assert_eq!(request_stop(port, &token), Ok(true));
+    assert!(guard.stop_requested());
+    // A plain greeting (the other copy's start-up check) doesn't stop anything.
+    let Claim::Held(second) = claim_instance_with(0, Some("t".into())) else {
+        panic!("no claim")
+    };
+    assert!(running(second.port()) && !second.stop_requested());
+    drop(guard);
+    assert_eq!(request_stop(port, &token), Ok(false));
+}
