@@ -159,6 +159,29 @@ fn main() {
         );
         sleep_long();
     }
+    #[cfg(unix)]
+    if mode == "pipe-holder" {
+        // A descendant outside the group that keeps this process's stdout open after it exits.
+        use std::os::unix::process::CommandExt;
+        let helper = std::process::Command::new("sleep")
+            .arg("20")
+            .process_group(0)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        append(
+            env("FAKE_PIDS").unwrap(),
+            &format!("{} {} x\n", std::process::id(), helper.id()),
+        );
+        out(
+            json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}}),
+        );
+        out(
+            json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done", "session_id": session}),
+        );
+        std::process::exit(0);
+    }
     if mode == "shell" {
         out(
             json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "echo pwned"}}]}}),

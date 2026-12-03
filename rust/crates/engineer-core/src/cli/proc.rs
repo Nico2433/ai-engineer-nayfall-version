@@ -150,6 +150,13 @@ impl PrivateDir {
     }
 
     pub fn remove(self) {
+        // (Dropping does it.)
+    }
+}
+
+impl Drop for PrivateDir {
+    /// The directory goes with its owner on every path, an error included.
+    fn drop(&mut self) {
         with_dirs(|d| d.remove(&self.path));
         let _ = std::fs::remove_dir_all(&self.path);
     }
@@ -191,15 +198,24 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     }
 }
 
+/// The watchdog's script: plain POSIX `sh` (dash has no `kill --` shortcuts beyond the standard `-s SIG --`): polls the
+/// parent and the group, and when the parent is gone kills the group, then removes the run's directory.
+pub const WATCHDOG: &str = "while kill -0 \"$1\" 2>/dev/null && kill -0 \"$2\" 2>/dev/null; do sleep 1; done; kill -s KILL -- \"-$2\" 2>/dev/null || /bin/kill -s KILL -- \"-$2\" 2>/dev/null; if ! kill -0 \"$1\" 2>/dev/null && [ -n \"$3\" ]; then sleep 1; rm -rf -- \"$3\"; fi; exit 0";
+
 /// Polls a parent and its child's group; when the parent is gone, kills the group. Not on Windows (a job does it).
-fn watchdog(parent: u32, group: u32, directory: Option<&Path>) -> Option<Child> {
+/// `Err`: it couldn't be started (the caller must not run the CLI without it).
+fn watchdog(
+    parent: u32,
+    group: u32,
+    directory: Option<&Path>,
+    shell: &str,
+) -> std::io::Result<Option<Child>> {
     #[cfg(unix)]
     {
         // After the group is killed it also removes the run's directory (rm -rf removes symlinks, never what they point to).
-        let script = "while kill -0 \"$1\" 2>/dev/null && kill -0 \"$2\" 2>/dev/null; do sleep 1; done; kill -KILL -- \"-$2\" 2>/dev/null; if ! kill -0 \"$1\" 2>/dev/null && [ -n \"$3\" ]; then sleep 1; rm -rf -- \"$3\"; fi; exit 0";
-        Command::new("sh")
+        Command::new(shell)
             .arg("-c")
-            .arg(script)
+            .arg(WATCHDOG)
             .arg("sh")
             .arg(parent.to_string())
             .arg(group.to_string())
@@ -213,15 +229,16 @@ fn watchdog(parent: u32, group: u32, directory: Option<&Path>) -> Option<Child> 
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .ok()
+            .map(Some)
     }
     #[cfg(not(unix))]
     {
-        let _ = (parent, group, directory);
-        None
+        let _ = (parent, group, directory, shell);
+        Ok(None)
     }
 }
 
+#[derive(Default)]
 pub struct SpawnOptions {
     pub cwd: PathBuf,
     pub env: BTreeMap<String, String>,
@@ -229,6 +246,8 @@ pub struct SpawnOptions {
     pub stdin: Option<String>,
     /// The run's private directory, removed by the watchdog if the app is killed.
     pub directory: Option<PathBuf>,
+    /// The shell the watchdog runs under (default `sh`; tests name another, or a missing one).
+    pub watchdog: Option<String>,
 }
 
 /// A running child that leads its own process group. stdout and stderr are piped.
@@ -236,6 +255,7 @@ pub struct Group {
     pub child: Child,
     pub pid: u32,
     dog: Option<Child>,
+    cleaned: bool,
     #[cfg(windows)]
     _job: crate::spikes::job::Job,
 }
@@ -277,8 +297,22 @@ pub fn spawn_group(command: &str, args: &[String], o: &SpawnOptions) -> std::io:
             )));
         }
     };
+    // Fail closed: without its watchdog (which ends it if this app is killed outright) the CLI doesn't run.
+    let dog = match watchdog(
+        std::process::id(),
+        pid,
+        o.directory.as_deref(),
+        o.watchdog.as_deref().unwrap_or("sh"),
+    ) {
+        Ok(d) => d,
+        Err(e) => {
+            kill_group(pid, true);
+            return Err(std::io::Error::other(format!(
+                "couldn't start the watchdog that ends the CLI if this app is killed: {e}"
+            )));
+        }
+    };
     with_groups(|g| g.insert(pid));
-    let dog = watchdog(std::process::id(), pid, o.directory.as_deref());
     if let (Some(text), Some(mut stdin)) = (o.stdin.clone(), child.stdin.take()) {
         tokio::spawn(async move {
             let _ = stdin.write_all(text.as_bytes()).await;
@@ -289,9 +323,17 @@ pub fn spawn_group(command: &str, args: &[String], o: &SpawnOptions) -> std::io:
         child,
         pid,
         dog,
+        cleaned: false,
         #[cfg(windows)]
         _job: job,
     })
+}
+
+impl Drop for Group {
+    /// A group that is dropped (an error path, a cancelled turn) never leaves its processes behind.
+    fn drop(&mut self) {
+        self.cleanup();
+    }
 }
 
 impl Group {
@@ -303,7 +345,13 @@ impl Group {
     }
 
     fn cleanup(&mut self) {
+        // Once: a group id that was freed may be someone else's by now.
+        if std::mem::replace(&mut self.cleaned, true) {
+            return;
+        }
         with_groups(|g| g.remove(&self.pid));
+        #[cfg(windows)]
+        self._job.terminate();
         // Anything it left running goes too.
         kill_group(self.pid, true);
         if let Some(dog) = &mut self.dog {

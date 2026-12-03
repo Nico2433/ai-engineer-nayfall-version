@@ -156,6 +156,7 @@ pub async fn codex_catalog(
             env: env.clone(),
             stdin: None,
             directory: None,
+            watchdog: None,
         },
     ) {
         Ok(r) => r,
@@ -427,6 +428,7 @@ impl CliDriver {
                 env,
                 stdin: plan.stdin.clone(),
                 directory: Some(dir.path.clone()),
+                watchdog: None,
             },
         ) {
             Ok(g) => g,
@@ -486,6 +488,9 @@ impl CliDriver {
         let (mut out_chunk, mut err_chunk) = ([0u8; 8192], [0u8; 4096]);
         let mut timed_out = false;
         let mut stop_sent = false;
+        // Once the CLI has exited its group is killed; a descendant that somehow still holds a pipe open must not hold
+        // the turn up: the pipes get this long to drain.
+        let mut drain_until: Option<tokio::time::Instant> = None;
         let timer = tokio::time::sleep(turn);
         tokio::pin!(timer);
         while out_open || err_open || exit.is_none() {
@@ -513,7 +518,14 @@ impl CliDriver {
                     }
                     _ => err_open = false,
                 },
-                code = group.exited(), if exit.is_none() => exit = Some(code),
+                code = group.exited(), if exit.is_none() => {
+                    exit = Some(code);
+                    drain_until = Some(tokio::time::Instant::now() + Duration::from_secs(2));
+                },
+                _ = tokio::time::sleep_until(drain_until.unwrap_or_else(tokio::time::Instant::now)), if drain_until.is_some() && (out_open || err_open) => {
+                    out_open = false;
+                    err_open = false;
+                },
                 _ = run.signal.cancelled(), if !stop_sent => {
                     stop_sent = true;
                     stop_pid(pid, Duration::from_secs(2));

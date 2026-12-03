@@ -142,3 +142,40 @@ async fn the_app_being_killed_outright_no_handler_can_run_still_ends_the_cli_the
     // The watchdog also removes the run's directory.
     assert!(until(|| !Path::new(&run_dir).exists(), 15000).await);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_descendant_holding_the_pipe_open_does_not_hold_the_turn_up() {
+    local(async {
+        let (dir, root) = (TempDir::new("pipe"), TempDir::new("pipe-root"));
+        let file = dir.join("pids");
+        std::fs::write(&file, "").unwrap();
+        let d = CliDriver::new(
+            CliKind::ClaudeCode,
+            CliOptions {
+                command: Some(FAKE.into()),
+                root: Some(root.path().into()),
+                extra_env: [
+                    ("FAKE_MODE".to_string(), "pipe-holder".to_string()),
+                    ("FAKE_PIDS".to_string(), file.to_string_lossy().into_owned()),
+                ]
+                .into(),
+                ..Default::default()
+            },
+        );
+        let started = std::time::Instant::now();
+        let out = d
+            .run(run_of(&Quiet, &Signal::new(), "pipe-1"))
+            .await
+            .unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the turn waited for the pipe: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(out.texts, ["done"]);
+        if let Some((_, helper, _)) = pids(&file) {
+            kill_group(helper, true);
+        }
+    })
+    .await;
+}

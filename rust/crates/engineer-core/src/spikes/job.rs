@@ -27,6 +27,13 @@ impl Job {
         }
     }
 
+    /// Ends every process in the job at once (also what closing the last handle does).
+    pub fn terminate(&self) {
+        unsafe {
+            let _ = windows::Win32::System::JobObjects::TerminateJobObject(self.0, 1);
+        }
+    }
+
     /// Assign an already created (suspended) process by handle.
     pub fn assign(&self, process: HANDLE) -> windows::core::Result<()> {
         unsafe { AssignProcessToJobObject(self.0, process) }
