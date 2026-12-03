@@ -76,3 +76,10 @@ Console: `settings [show|humor|effort|cheats|think|model-effort|name]`, `autosta
 - The engineer's **name** is the owner's, set in game with `/ai name`: the mod keeps it, so `settings name` only says that.
 - `update check` hits GitHub only when the policy isn't `off`; tests inject the release (no network, no download).
 - Smoke with a coding CLI as the engineer (`SMOKE_CLI=codex|claude-code bun scripts/smoke-cli.ts`, run under `systemd-run -p MemoryMax=4G` and only with no other Factorio test server): the Rust app pairs with a disposable Factorio server and a message gets a reply through the real CLI on the owner's login. Codex passed once; Claude Code failed once at "a reply through the CLI" (not diagnosed: the app log wasn't kept) and then passed twice with `SMOKE_DEBUG=1`.
+
+## M6 notes: desktop window
+
+- Crate `ai-engineer-desktop` (egui/eframe, glow): sidebar (Status, Model & keys, Settings, Logs), 4-step wizard, tray (ksni / tray-icon), core on its own thread talking over channels, single-instance `show` request.
+- Renders on X11 under Xvfb (software GL, with or without `LIBGL_ALWAYS_SOFTWARE=1`) with a clean environment. Without a window manager the window still maps and the process exits cleanly.
+- Fixtures: `--fixture <name>` or `AIE_UI_FIXTURE=<name>` (+ `AIE_UI_EXIT_SECS=<n>` to close by itself). Scenarios: stopped, running, unpaired, error, activity, model, model-missing-key, claude-key, settings, logs, wizard1, wizard2, wizard4. No core, tray or network behind them.
+- Capture: `python3 .opencode/skills/linux-native-qa/scripts/capture-x11.py --title "AI Engineer" --output <png> -- rust/target/debug/ai-engineer-desktop --fixture <name>` (the script cleans the environment, so use the argument, not the variable).
