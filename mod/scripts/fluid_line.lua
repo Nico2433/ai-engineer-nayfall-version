@@ -2056,6 +2056,13 @@ function M.safe_part(surface, force, b, kind, name, p, gi, slot)
   if present then return true end
   if F.removed and F.removed[k] then return false, "the owner removed it" end
   if foreign then return false, "another " .. name .. " that isn't the line's stands there" end
+  -- A pipe and a pipe-to-ground replace each other when one is put on the other (fast replace): whatever fluid entity stands at the
+  -- spot, of another name, is never destroyed by putting this part there.
+  if kind == "pipe" or kind == "ground" then
+    for _, ent in ipairs(surface.find_entities_filtered{position = p, radius = 0.45, type = FLUID_TYPES}) do
+      return false, "a " .. ent.name .. " that isn't this part stands at its spot at " .. serpent.line(util.pos(ent.position))
+    end
+  end
   if kind == "ground" then
     local g = F.grounds and F.grounds[gi]
     if not g then return false, "its pair is gone from the plan" end

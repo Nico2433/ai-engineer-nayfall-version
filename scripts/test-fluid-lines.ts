@@ -396,7 +396,7 @@ const CASES: Case[] = [
     // A foreign endpoint in the lane: its tile made land first (oil there).
     await lua(w, GOAL + `local gr = F.grounds[1] local mid = {x = math.floor((gr.a.x + gr.b.x) / 2) + 0.5, y = math.floor((gr.a.y + gr.b.y) / 2) + 0.5} local LAND = s.get_tile(rec.entity.position).name ` +
       `s.set_tiles({{name = LAND, position = {math.floor(mid.x), math.floor(mid.y)}}}) ` +
-      `storage.test_foreign = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f}.unit_number rcon.print(1)`);
+      `storage.test_foreign = (function() local e = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f} e.destructible = false return e.unit_number end)() rcon.print(1)`);
     const stolen = await w.server.until("the stolen mate is said", 90, async () => {
       await w.game.poll(0, {}).catch(() => {});
       await lua(w, "game.speed = 20");
@@ -780,7 +780,7 @@ const CASES: Case[] = [
     // (b) A pipe and the pair's end destroyed, a foreign endpoint in the lane: the pipe comes back, the end doesn't.
     await lua(w, GOAL + `local gr = F.grounds[1] local mid = {x = math.floor((gr.a.x + gr.b.x) / 2) + 0.5, y = math.floor((gr.a.y + gr.b.y) / 2) + 0.5} local LAND = s.get_tile(rec.entity.position).name ` +
       `s.set_tiles({{name = LAND, position = {math.floor(mid.x), math.floor(mid.y)}}}) ` +
-      `storage.test_foreign = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f}.unit_number ` +
+      `storage.test_foreign = (function() local e = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f} e.destructible = false return e.unit_number end)() ` +
       `pipe_at(F.pipes[3]).destroy() s.find_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4}[1].destroy() rcon.print(1)`);
     await adv(1800);
     const b = JSON.parse(lastLine(await lua(w, GOAL + `local gr = F.grounds[1] rcon.print(helpers.table_to_json({pipe = pipe_at(F.pipes[3]) ~= nil, end_back = s.count_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4} > 0, ` +
@@ -794,7 +794,7 @@ const CASES: Case[] = [
     // (c) A pipe destroyed with another network's pipe beside its tile: not put back.
     const c = JSON.parse(lastLine(await lua(w, GOAL + `local p = F.pipes[4] local spot for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do local q = {x = p.x + d[1], y = p.y + d[2]} ` +
       `local own = false for _, pp in ipairs(F.pipes) do if pp.x == q.x and pp.y == q.y then own = true end end if not own and not spot and s.can_place_entity{name = "pipe", position = q, force = f} then spot = q end end ` +
-      `if not spot then rcon.print(helpers.table_to_json({none = true})) return end storage.test_foreign2 = s.create_entity{name = "pipe", position = spot, force = f}.unit_number pipe_at(p).destroy() rcon.print(helpers.table_to_json({spot = spot}))`)));
+      `if not spot then rcon.print(helpers.table_to_json({none = true})) return end local fe = s.create_entity{name = "pipe", position = spot, force = f} fe.destructible = false storage.test_foreign2 = fe.unit_number pipe_at(p).destroy() rcon.print(helpers.table_to_json({spot = spot}))`)));
     if (!c.none) {
       await adv(1200);
       const still = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({back = pipe_at(F.pipes[4]) ~= nil}))`)));
@@ -824,7 +824,7 @@ const CASES: Case[] = [
     assert.equal(await queue(), "queued", "the end's place step passes the check when queued");
     await lua(w, GOAL + `local gr = F.grounds[1] local mid = {x = math.floor((gr.a.x + gr.b.x) / 2) + 0.5, y = math.floor((gr.a.y + gr.b.y) / 2) + 0.5} local LAND = s.get_tile(rec.entity.position).name ` +
       `s.set_tiles({{name = LAND, position = {math.floor(mid.x), math.floor(mid.y)}}}) ` +
-      `storage.test_foreign = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f}.unit_number game.tick_paused = false rcon.print(1)`);
+      `storage.test_foreign = (function() local e = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f} e.destructible = false return e.unit_number end)() game.tick_paused = false rcon.print(1)`);
     await idle();
     assert.equal(await endAt(), 0, "a foreign endpoint added before the job runs: the end is not built");
     await lua(w, GOAL + `for _, e in pairs(s.find_entities_filtered{name = "pipe-to-ground", force = f}) do if e.unit_number == storage.test_foreign then e.destroy() end end rcon.print(1)`);
@@ -947,6 +947,10 @@ const CASES: Case[] = [
       `local tp = FL.connections(name, FL.box_ids(name)[1], gr.a, gr.dir_a)[1].target local ok1 = FL.safe_part(s, f, b, "ground", name, gr.a, 1, 2) ` +
       `local fp = s.create_entity{name = "pipe", position = tp, force = f} local ok2, why2 = FL.safe_part(s, f, b, "ground", name, gr.a, 1, 2) fp.destroy() local ok3 = FL.safe_part(s, f, b, "ground", name, gr.a, 1, 2) ` +
       `rcon.print(helpers.table_to_json({ok1 = ok1, ok2 = ok2, why = why2 or "", ok3 = ok3}))`)));
+    // A foreign pipe on the spot of an end isn't replaced by the end (a pipe and a pipe-to-ground replace each other).
+    const onspot = JSON.parse(lastLine(await lua(w, FL + `local g = storage.test_goals[1] local b = g.block local gr = b.row[1].fluid.grounds[1] local fp = s.create_entity{name = "pipe", position = gr.a, force = f} ` +
+      `local ok, why = FL.safe_part(s, f, b, "ground", "pipe-to-ground", gr.a, 1, 2) fp.destroy() rcon.print(helpers.table_to_json({ok = ok, why = why or ""}))`)));
+    assert.ok(onspot.ok === false && /stands at its spot/.test(onspot.why), `an end isn't put over a foreign pipe (${JSON.stringify(onspot)})`);
     assert.ok(surface.ok1 === true && surface.ok2 === false && /surface connection/.test(surface.why) && surface.ok3 === true, `a foreign pipe on an end's surface side blocks its repair (${JSON.stringify(surface)})`);
     // An end the owner builds back is taken only when the other end of its pair is the line's own, bound: an unbound entity at the mate's spot
     // is foreign, whatever its name and place; bound, it is the mate and the end is taken.
