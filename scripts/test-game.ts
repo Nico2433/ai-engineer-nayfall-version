@@ -951,6 +951,46 @@ try {
   const tooDeep = JSON.parse((await lua(`__ai-engineer__ local G for k, v in pairs(package.loaded) do if k:find("scripts.goals") then G = v end end local p = {recipes = {}} ` +
     `for i = 1, 5 do p.recipes[i] = {recipe = "r" .. i, ins = {}, outs = {}} end local g, why = G.fluid_graph(p) rcon.print(helpers.table_to_json({g = g ~= nil, why = why}))`)).trim().split("\n").pop()!);
   assert.ok(tooDeep.g === false && /at most 4/.test(tooDeep.why), `five stages are too many (${JSON.stringify(tooDeep)})`);
+  // Co-products (commit 7): advanced oil processing makes heavy and light oil beside petroleum gas in the same crafts. The plan gives each a consumer
+  // (cracking: heavy into light, light into petroleum gas), solves the crafts so every fluid balances to nothing, and sizes the water the crackers take.
+  const oily = (more: Record<string, unknown> = {}, cracks = true) => wet({
+    recipes: [
+      { name: "adv", ingredients: [["crude", 100, "fluid"], ["water", 50, "fluid"]], products: [["heavy", 25, "fluid"], ["light", 45, "fluid"], ["gas", 55, "fluid"]], category: "oilc", energy: 5, enabled: true },
+      { name: "hcrack", ingredients: [["water", 30, "fluid"], ["heavy", 40, "fluid"]], products: [["light", 30, "fluid"]], category: "chem", energy: 2, enabled: cracks },
+      { name: "lcrack", ingredients: [["water", 30, "fluid"], ["light", 30, "fluid"]], products: [["gas", 20, "fluid"]], category: "chem", energy: 2, enabled: cracks },
+      { name: "plast", ingredients: [["gas", 20, "fluid"], ["coal", 1]], products: [["plastic", 2]], category: "chem", energy: 1, enabled: true },
+    ],
+    sources: ["coal"], fluid_sources: ["crude"], fluids: ["water", "crude", "heavy", "light", "gas"], tiles: ["water"], pumps: [{ name: "pump" }], imports: {},
+    machines: { oilc: { name: "refinery", inputs: ["*", "*"], outputs: ["*", "*", "*"] }, chem: { name: "chem-plant", inputs: ["*", "*"], outputs: ["*", "*"] } },
+    ...more,
+  });
+  const oilPlan = async (more: Record<string, unknown> = {}, cracks = true, rate = 120) => (await game.testPlan({ fixture: oily(more, cracks), item: "plastic", rate, supplied: ["coal"] })).plan as any;
+  const advPlan = await oilPlan();
+  const byRecipe = (plan: any, name: string) => list<any>(plan.recipes).find((r) => r.recipe === name);
+  // 1 plastic craft a second asks 20 gas a second: r = 20 / 97.5 refinery crafts a second (12.31 a minute), a third of the light from the heavy.
+  const crafts = ["adv", "hcrack", "lcrack", "plast"].map((n) => byRecipe(advPlan, n)?.crafts);
+  assert.deepEqual(codes(advPlan), [], `the plan has no blocker (${JSON.stringify(advPlan.blockers)})`);
+  assert.ok(crafts.every((c) => typeof c === "number") && Math.abs(crafts[0]! - 12.3077) < 0.01 && Math.abs(crafts[1]! - 7.6923) < 0.01 && Math.abs(crafts[2]! - 26.1538) < 0.01 && Math.abs(crafts[3]! - 60) < 0.01,
+    `refinery, both crackers and the plant are sized to balance: ${JSON.stringify(crafts)}`);
+  for (const f of list<any>(advPlan.flows).filter((x) => ["heavy", "light", "gas"].includes(x.fluid))) {
+    assert.ok(Math.abs(f.made - f.used) < 0.001 * Math.max(1, f.made), `${f.fluid} made is used: ${JSON.stringify(f)}`);
+  }
+  const waterRaw = list<any>(advPlan.raw).find((r) => r.item === "water");
+  assert.ok(waterRaw && Math.abs(waterRaw.rate / 60 - 27.18) < 0.05, `the water the refinery and both crackers take is sized (${JSON.stringify(waterRaw)})`);
+  // No cracking recipe to be had: the heavy oil has nowhere to go; refused before anything is built, naming the fluid and the surplus a second.
+  const stuck = await oilPlan({}, false);
+  const stuckText = list<any>(stuck.blockers).map((b) => b.text).join(" | ");
+  assert.ok(codes(stuck).includes("NO_OUTLET") && /No sustainable outlet for heavy: 9\.09 units\/s surplus/.test(stuckText), `heavy oil with no cracker is refused with its surplus (${stuckText})`);
+  // A recipe that turns the co-product into what the refinery takes is a ring: refused.
+  const ring = await oilPlan({ recipes: [
+    { name: "adv", ingredients: [["crude", 100, "fluid"], ["water", 50, "fluid"]], products: [["heavy", 25, "fluid"], ["gas", 55, "fluid"]], category: "oilc", energy: 5, enabled: true },
+    { name: "back", ingredients: [["heavy", 25, "fluid"]], products: [["crude", 25, "fluid"]], category: "chem", energy: 1, enabled: true },
+    { name: "plast", ingredients: [["gas", 20, "fluid"], ["coal", 1]], products: [["plastic", 2]], category: "chem", energy: 1, enabled: true },
+  ] });
+  assert.ok(codes(ring).includes("UNSUPPORTED_LOOP"), `a ring of recipes is refused (${JSON.stringify(ring.blockers)})`);
+  // The machines aren't built yet: refused by name (a fluid made by two recipes feeding one machine, a second fluid input).
+  assert.ok(list<any>(advPlan.refused).length > 0, "the executor refuses what it can't pipe yet, by name");
+
   // The pump is asked of every line, one machine too: a real offshore pump moves 1200 units a second, a recipe taking 2000 a craft
   // at a craft a second is over it (RATE_LIMIT with the most that can be asked: 1200/2000 of a craft a second, 36/min), half of that is not.
   const gulp = (rate: number) => game.testPlan({ fixture: wet({ recipes: [{ name: "gulp", ingredients: [["water", 2000, "fluid"]], products: [["gulp", 1]], category: "mixing", enabled: true }], pumps: [{ name: "offshore-pump" }] }), item: "gulp", rate });

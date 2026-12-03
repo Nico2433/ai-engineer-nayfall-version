@@ -532,6 +532,23 @@ async function checkNoFuel(name: PlanetName, world: Awaited<ReturnType<typeof st
 // D2: what can't be had on the planet is asked of the owner (NEEDS_IMPORT, ask_owner). A gear goal (a goal's
 // own item is never the import): on Lignumis, no iron, it asks for iron plates from Nauvis; every other case
 // gives iron some way (ore, stromatolites, bacteria, rock plants, scrap), so it never asks for plates.
+// Oil products where there is no crude oil (docs/plans/fluids-complex.md commit 7): a plastic goal on Gleba is blocked by what its own route lacks (the biochamber's
+// fuel: a fluid is never imported, and never a Nauvis oil fallback), never planned from crude oil mined or asked of the owner. On Fulgora
+// (heavy oil shores, no crude) it is planned from what the planet gives or blocked naming what it lacks, again with no crude oil in it.
+async function checkOil(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
+  const r = (await world.game.tool("goal", { item: "plastic-bar", per_second: 0.2 })) as any;
+  const goal = r.ok ? r.result : r;
+  const text = JSON.stringify(goal);
+  const trace = String(((await world.lua(`__ai-engineer__ local g = storage.goals[0] and storage.goals[0].list[1] rcon.print(g and serpent.line(g.trace, {comment = false}):sub(1, 3000) or "none")`)) as string));
+  assert.ok(!/crude-oil: [\d.]+\/s mined from crude-oil/.test(trace) && !/NEEDS_IMPORT: needs (crude-oil|petroleum-gas)/.test(text), `no crude oil mined or imported for plastic on ${name} (${trace.slice(0, 300)})`);
+  if (name === "gleba" || name === "gleba-reborn") {
+    // (Gleba makes plastic its own way, through the biochamber: blocked there by what it names, never by crude oil from elsewhere.)
+    assert.ok(goal.status === "BLOCKED" && /NO_FUEL|UNKNOWN_CAPABILITY|NO_WELL|NO_SOURCE/.test(goal.reason), `plastic on Gleba is blocked by something it names (${text})`);
+  }
+  if (goal.id) await world.game.tool("goal", { action: "cancel", id: goal.id });
+  return `plastic goal on ${name}: ${goal.status}${goal.reason ? ` (${String(goal.reason).slice(0, 220)})` : ""}`;
+}
+
 async function checkImports(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
   const item = "iron-gear-wheel";
   const started = performance.now();
@@ -1931,6 +1948,7 @@ for (const name of names) {
     console.log(`  ${await checkFuel(name, world)}`);
     if (name === "fulgora" || name === "fulgora-ext") console.log(`  ${await checkNoFuel(name, world)}`);
     console.log(`  ${await checkImports(name, world)}`);
+    if (/^(gleba|gleba-reborn|fulgora|fulgora-ext)$/.test(name)) console.log(`  ${await checkOil(name, world)}`);
     if (name === "lignumis") console.log(`  ${await checkBurnerPlan(world)}`);
     console.log(`  ${await checkRev(world)}`);
     console.log(`  ${await checkModded(name, world)}`);
