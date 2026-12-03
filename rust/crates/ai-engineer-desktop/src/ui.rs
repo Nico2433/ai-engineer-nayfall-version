@@ -172,18 +172,17 @@ fn sidebar(ui: &mut Ui, st: &mut UiState, view: &ViewState) {
         (Page::Logs, "Logs"),
     ] {
         let on = st.page == page;
-        let b = egui::Button::new(
-            RichText::new(label)
-                .color(if on { TEXT } else { MUTED })
-                .strong(),
-        )
-        .fill(if on { ACCENT_BG } else { PANEL })
-        .stroke(Stroke::new(
-            if on { 1.0_f32 } else { 0.0_f32 },
-            if on { ACCENT } else { PANEL },
-        ))
-        .min_size(Vec2::new(ui.available_width(), 34.0));
-        let r = ui.add(b);
+        let look = Look {
+            fill: if on { ACCENT_BG } else { PANEL },
+            hover: if on { ACCENT_BG } else { HOVER_FILL },
+            press: if on { ACCENT_BG } else { BG },
+            edge: if on { ACCENT } else { PANEL },
+            edge_hover: ACCENT,
+            edge_width: 1.0,
+            text: if on { TEXT } else { MUTED },
+            radius: 6,
+        };
+        let r = styled_button(ui, label, Vec2::new(ui.available_width(), 34.0), &look);
         r.widget_info(|| {
             egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label)
         });
@@ -356,6 +355,7 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
             st.page = Page::Logs;
         }
     });
+    r.header_response.clone().hand();
     if r.header_response.clicked() {
         st.activity_open = !st.activity_open;
     }
@@ -397,15 +397,19 @@ fn provider_model_pickers(
                 )
                 .show_ui(ui, |ui| {
                     for p in &o.providers {
-                        let r = ui.add_enabled(
-                            p.unavailable.is_none(),
-                            egui::Button::selectable(st.provider == p.id, provider_label(p)),
-                        );
+                        let r = ui
+                            .add_enabled(
+                                p.unavailable.is_none(),
+                                egui::Button::selectable(st.provider == p.id, provider_label(p)),
+                            )
+                            .hand();
                         if r.clicked() {
                             st.provider = p.id.clone();
                         }
                     }
-                });
+                })
+                .response
+                .hand();
         });
         ui.vertical(|ui| {
             label_small(ui, "Model");
@@ -431,7 +435,7 @@ fn provider_model_pickers(
                         } else {
                             m.label.clone()
                         };
-                        if ui.selectable_label(in_use, text).clicked() && !in_use {
+                        if ui.selectable_label(in_use, text).hand().clicked() && !in_use {
                             actions.push(Action::ChooseModel(m.name.clone()));
                         }
                     }
@@ -439,7 +443,9 @@ fn provider_model_pickers(
                     if link(ui, "↻ Refresh list").clicked() {
                         actions.push(Action::RefreshModels);
                     }
-                });
+                })
+                .response
+                .hand();
         });
     });
     if let Some(p) = selected
@@ -801,7 +807,9 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
                     .filter(|p| !p.trim().is_empty()),
             });
         }
-    });
+    })
+    .header_response
+    .hand();
     ui.add_space(6.0);
     let summary = format!(
         "Humor: {} · Effort: {}",
@@ -835,7 +843,7 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
                 actions.push(Action::SetThink(think));
             }
         }
-    });
+    }).header_response.hand();
     ui.add_space(6.0);
     egui::CollapsingHeader::new(RichText::new("App & updates").strong()).default_open(true).show(ui, |ui| {
         label_small(ui, if view.tray_host { "Closing the window keeps the app running in the tray (Quit is in the tray menu)." } else { "No tray was found here: closing the window minimizes it instead." });
@@ -867,7 +875,7 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
             actions.push(Action::DetectGame);
             st.wizard = Some(Wizard::new(view));
         }
-    });
+    }).header_response.hand();
     notice_line(ui, view);
 }
 

@@ -13,6 +13,17 @@ pub struct Shared {
     pub toggle: AtomicBool,
     /// The app is running (so the menu says Stop).
     pub running: AtomicBool,
+    /// The current window's context, so the tray can wake it (None while the window is closed to the tray).
+    pub ctx: std::sync::Mutex<Option<egui::Context>>,
+}
+
+impl Shared {
+    #[cfg(target_os = "linux")]
+    pub fn repaint(&self) {
+        if let Some(c) = &*self.ctx.lock().unwrap() {
+            c.request_repaint();
+        }
+    }
 }
 
 /// Whether anything can show a tray icon here.
@@ -40,7 +51,8 @@ pub struct Tray {
 pub fn start(shared: Arc<Shared>, ctx: &egui::Context) -> Option<Tray> {
     #[cfg(target_os = "linux")]
     {
-        linux::spawn(shared, ctx);
+        let _ = ctx;
+        linux::spawn(shared);
         None
     }
     #[cfg(windows)]
@@ -70,7 +82,6 @@ mod linux {
 
     pub struct AieTray {
         shared: Arc<Shared>,
-        ctx: egui::Context,
     }
 
     impl KsniTray for AieTray {
@@ -80,12 +91,17 @@ mod linux {
         fn title(&self) -> String {
             "AI Engineer".into()
         }
-        fn icon_name(&self) -> String {
-            "applications-games".into()
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            let (width, height, data) = crate::icon::tray_argb();
+            vec![ksni::Icon {
+                width,
+                height,
+                data,
+            }]
         }
         fn activate(&mut self, _x: i32, _y: i32) {
             self.shared.show.store(true, Ordering::SeqCst);
-            self.ctx.request_repaint();
+            self.shared.repaint();
         }
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
             let running = self.shared.running.load(Ordering::SeqCst);
@@ -94,7 +110,7 @@ mod linux {
                     label: label.into(),
                     activate: Box::new(move |t: &mut AieTray| {
                         f(t);
-                        t.ctx.request_repaint();
+                        t.shared.repaint();
                     }),
                     ..Default::default()
                 }
@@ -122,11 +138,8 @@ mod linux {
             .unwrap_or(false)
     }
 
-    pub fn spawn(shared: Arc<Shared>, ctx: &egui::Context) {
-        let tray = AieTray {
-            shared,
-            ctx: ctx.clone(),
-        };
+    pub fn spawn(shared: Arc<Shared>) {
+        let tray = AieTray { shared };
         match ksni::blocking::TrayMethods::spawn(tray) {
             // The handle stays for the life of the process.
             Ok(handle) => std::mem::forget(handle),
@@ -149,23 +162,10 @@ mod windows_tray {
         quit: MenuItem,
     }
 
-    /// A 32x32 orange square with a dark "A": drawn here, no image file to ship.
+    /// The tile icon (black gear on white), which reads on light and dark taskbars.
     fn icon() -> Option<Icon> {
-        let mut rgba = Vec::with_capacity(32 * 32 * 4);
-        for y in 0..32i32 {
-            for x in 0..32i32 {
-                let letter = (8..24).contains(&y)
-                    && ((x - 16).abs() <= (y - 8) / 2 + 1 && (x - 16).abs() >= (y - 8) / 2 - 1
-                        || (y == 18 && (x - 16).abs() <= 5));
-                let c: [u8; 4] = if letter {
-                    [0x1a, 0x12, 0x06, 0xff]
-                } else {
-                    [0xf0, 0xa0, 0x30, 0xff]
-                };
-                rgba.extend_from_slice(&c);
-            }
-        }
-        Icon::from_rgba(rgba, 32, 32).ok()
+        let (rgba, w, h) = crate::icon::tray_rgba();
+        Icon::from_rgba(rgba, w, h).ok()
     }
 
     impl WindowsTray {

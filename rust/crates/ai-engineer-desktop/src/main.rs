@@ -2,6 +2,7 @@
 //! The window title is always "AI Engineer". `AIE_UI_FIXTURE=<scenario>` renders a synthetic state with no core, game, tray or
 //! network behind it (see fixtures.rs); `AIE_UI_EXIT_SECS=<n>` closes the window after n seconds (for scripted starts).
 mod fixtures;
+mod icon;
 mod model;
 mod theme;
 mod tray;
@@ -23,7 +24,7 @@ use worker::Update;
 
 pub const TITLE: &str = "AI Engineer";
 
-struct App {
+struct Persist {
     view: ViewState,
     ui: ui::UiState,
     tx: Option<UnboundedSender<Action>>,
@@ -37,9 +38,13 @@ struct App {
     wizard_offered: bool,
     started: Instant,
     exit_after: Option<u64>,
+    /// The window was closed to the tray (the core and the tray keep running; the window is made again on Show).
+    hidden: bool,
+    /// The app is ending: no window is made again.
+    done: bool,
 }
 
-impl App {
+impl Persist {
     /// What the core tells the window changes the view; this is the one place that decides how.
     fn apply(&mut self, update: Update) {
         match update {
@@ -108,10 +113,76 @@ impl App {
         }
         let _ = ctx;
     }
+
+    /// While no window exists: keep the view current, answer the tray's Start/Stop. True when a window is wanted.
+    fn tick_hidden(&mut self) -> bool {
+        self.drain();
+        self.shared
+            .running
+            .store(self.view.run != RunState::Stopped, Ordering::SeqCst);
+        let mut show = self.shared.show.swap(false, Ordering::SeqCst)
+            || self.guard.as_ref().is_some_and(|g| g.take_show_request());
+        if self.shared.toggle.swap(false, Ordering::SeqCst) {
+            if self.view.run != RunState::Stopped {
+                self.send(Action::Stop);
+            } else if self.view.overview.needs_setup {
+                self.ui.wizard = Some(wizard::Wizard::new(&self.view));
+                self.send(Action::DetectGame);
+                show = true;
+            } else {
+                self.send(Action::Start);
+            }
+        }
+        show
+    }
 }
 
-impl eframe::App for App {
+/// What the window's close button does.
+#[derive(Debug, PartialEq)]
+enum CloseRequest {
+    /// Close and end the app (a fixture has nothing to keep running).
+    Proceed,
+    /// Close the native window, keep the core and the tray, make a window again on Show.
+    ToTray,
+    /// Hide the window where hiding works (Windows).
+    HideInPlace,
+    /// No tray: minimize.
+    Minimize,
+}
+
+/// Wayland can't hide a window, so on Linux the window really closes; Windows hides it (its tray needs the event loop).
+fn close_request(fixture: bool, tray_host: bool, windows: bool) -> CloseRequest {
+    match (fixture, tray_host, windows) {
+        (true, _, _) => CloseRequest::Proceed,
+        (_, false, _) => CloseRequest::Minimize,
+        (_, true, true) => CloseRequest::HideInPlace,
+        (_, true, false) => CloseRequest::ToTray,
+    }
+}
+
+/// The eframe side of one window: runs `Persist.update`, and hands the state back when the window is dropped.
+struct Window {
+    p: Option<Persist>,
+    slot: std::rc::Rc<std::cell::RefCell<Option<Persist>>>,
+}
+
+impl eframe::App for Window {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(p) = &mut self.p {
+            *p.shared.ctx.lock().unwrap() = Some(ctx.clone());
+            p.update(ctx);
+        }
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        *self.slot.borrow_mut() = self.p.take();
+    }
+}
+
+impl Persist {
+    fn update(&mut self, ctx: &egui::Context) {
         if std::env::var("AIE_UI_TRACE").is_ok() {
             eprintln!("frame at {:?}", self.started.elapsed());
         }
@@ -127,6 +198,7 @@ impl eframe::App for App {
                 .exit_after
                 .is_some_and(|s| self.started.elapsed().as_secs() >= s);
         if quitting {
+            self.done = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         let asked_to_show = self.shared.show.swap(false, Ordering::SeqCst)
@@ -149,14 +221,21 @@ impl eframe::App for App {
                 self.send(Action::Stop);
             }
         }
-        // The close button: hide to the tray when there is one, minimize when there isn't. A fixture just closes.
-        if ctx.input(|i| i.viewport().close_requested()) && !quitting && !self.fixture {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(if self.tray_host {
-                egui::ViewportCommand::Visible(false)
-            } else {
-                egui::ViewportCommand::Minimized(true)
-            });
+        // The close button: to the tray when there is one, minimize when there isn't. A fixture just closes.
+        if ctx.input(|i| i.viewport().close_requested()) && !quitting {
+            match close_request(self.fixture, self.tray_host, cfg!(windows)) {
+                CloseRequest::Proceed => self.done = true,
+                // The native window really closes (Wayland can't hide one); the core and the tray go on.
+                CloseRequest::ToTray => self.hidden = true,
+                CloseRequest::HideInPlace => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                }
+                CloseRequest::Minimize => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+            }
         }
         theme::apply(ctx);
         let actions = ui::show(ctx, &mut self.ui, &self.view);
@@ -193,6 +272,14 @@ fn window_size() -> [f32; 2] {
         .unwrap_or([900.0, 600.0])
 }
 
+/// The single-instance port (`AIE_UI_PORT` is for scripted tests next to a running copy).
+fn port() -> u16 {
+    std::env::var("AIE_UI_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(PORT)
+}
+
 fn exit_after() -> Option<u64> {
     std::env::var("AIE_UI_EXIT_SECS")
         .ok()
@@ -206,15 +293,24 @@ fn main() -> eframe::Result {
     // One window per computer: a second start asks the first to show itself, then ends.
     let mut guard = None;
     if live {
+        // A copy already running wrote the token this user's second start must show: ask it before making a new token
+        // (a new one would overwrite the file the running copy's token is read from).
+        let running_token = engineer_core::settings::read_stop_token(&opts);
+        if running_token
+            .as_deref()
+            .is_some_and(|t| engineer_core::instance::request_show(port(), t).unwrap_or(false))
+        {
+            return Ok(());
+        }
         let token = engineer_core::settings::make_stop_token(&opts).ok();
-        match engineer_core::instance::claim_instance_with(PORT, token.clone()) {
+        match engineer_core::instance::claim_instance_with(port(), token.clone()) {
             Claim::Other => {
                 // The token is the one the running copy wrote for this user.
                 let shown = token
                     .as_deref()
                     .and_then(|_| engineer_core::settings::read_stop_token(&opts))
                     .is_some_and(|t| {
-                        engineer_core::instance::request_show(PORT, &t).unwrap_or(false)
+                        engineer_core::instance::request_show(port(), &t).unwrap_or(false)
                     });
                 if !shown {
                     eprintln!("AI Engineer is already running (in the console or another window).");
@@ -225,54 +321,93 @@ fn main() -> eframe::Result {
             Claim::Foreign => {}
         }
     }
-    let viewport = egui::ViewportBuilder::default()
-        .with_title(TITLE)
-        .with_app_id("ai-engineer")
-        .with_inner_size(window_size())
-        .with_min_inner_size([720.0, 480.0]);
-    let tray_host = live && tray::has_host();
-    let result = eframe::run_native(
-        TITLE,
-        eframe::NativeOptions {
-            viewport,
-            ..Default::default()
-        },
-        Box::new(move |cc| {
-            theme::apply(&cc.egui_ctx);
-            let shared = Arc::new(tray::Shared::default());
-            let (view, ui, tx, rx, tray_handle) = match fixture {
-                Some((_, mut view, ui)) => {
-                    // (A fixture has no tray; --tray-host says to draw as if there were one.)
-                    view.tray_host = flag("--tray-host", "AIE_UI_TRAY_HOST");
-                    (view, ui, None, None, None)
+    let tray_host = live && (tray::has_host() || flag("--tray-host", "AIE_UI_TRAY_HOST"));
+    let slot: std::rc::Rc<std::cell::RefCell<Option<Persist>>> = Default::default();
+    let mut fixture = fixture;
+    let mut guard = guard;
+    let mut result;
+    loop {
+        let viewport = egui::ViewportBuilder::default()
+            .with_title(TITLE)
+            .with_app_id("ai-engineer")
+            .with_icon(icon::window())
+            .with_inner_size(window_size())
+            .with_min_inner_size([720.0, 480.0]);
+        let (fx, gd, slot2, opts) = (fixture.take(), guard.take(), slot.clone(), opts.clone());
+        result = eframe::run_native(
+            TITLE,
+            eframe::NativeOptions {
+                viewport,
+                ..Default::default()
+            },
+            Box::new(move |cc| {
+                theme::apply(&cc.egui_ctx);
+                if let Some(mut p) = slot2.borrow_mut().take() {
+                    // A window made again after a close to the tray: the same core, tray and state.
+                    p.hidden = false;
+                    p.started = Instant::now();
+                    return Ok(Box::new(Window {
+                        p: Some(p),
+                        slot: slot2.clone(),
+                    }));
                 }
-                None => {
-                    let (tx, rx) = worker::spawn(cc.egui_ctx.clone(), opts.clone());
-                    let tray_handle = tray::start(shared.clone(), &cc.egui_ctx);
-                    let overview = ai_engineer::commands::overview(&opts, &Default::default())
-                        .unwrap_or_else(|_| fixtures::empty_overview());
-                    let mut view = ViewState::new(engineer_core::VERSION, overview);
-                    view.tray_host = tray_host;
-                    (view, ui::UiState::new(), Some(tx), Some(rx), tray_handle)
-                }
-            };
-            let fixture_mode = tx.is_none();
-            Ok(Box::new(App {
-                view,
-                ui,
-                tx,
-                rx,
-                shared,
-                tray: tray_handle,
-                guard,
-                tray_host,
-                fixture: fixture_mode,
-                wizard_offered: false,
-                started: Instant::now(),
-                exit_after: exit_after(),
-            }))
-        }),
-    );
+                let shared = Arc::new(tray::Shared::default());
+                *shared.ctx.lock().unwrap() = Some(cc.egui_ctx.clone());
+                let (view, ui, tx, rx, tray_handle) = match fx {
+                    Some((_, mut view, ui)) => {
+                        // (A fixture has no tray; --tray-host says to draw as if there were one.)
+                        view.tray_host = flag("--tray-host", "AIE_UI_TRAY_HOST");
+                        (view, ui, None, None, None)
+                    }
+                    None => {
+                        let (tx, rx) = worker::spawn(cc.egui_ctx.clone(), opts.clone());
+                        let tray_handle = tray::start(shared.clone(), &cc.egui_ctx);
+                        let overview = ai_engineer::commands::overview(&opts, &Default::default())
+                            .unwrap_or_else(|_| fixtures::empty_overview());
+                        let mut view = ViewState::new(engineer_core::VERSION, overview);
+                        view.tray_host = tray_host;
+                        (view, ui::UiState::new(), Some(tx), Some(rx), tray_handle)
+                    }
+                };
+                let fixture_mode = tx.is_none();
+                Ok(Box::new(Window {
+                    p: Some(Persist {
+                        view,
+                        ui,
+                        tx,
+                        rx,
+                        shared,
+                        tray: tray_handle,
+                        guard: gd,
+                        tray_host,
+                        fixture: fixture_mode,
+                        wizard_offered: false,
+                        started: Instant::now(),
+                        exit_after: exit_after(),
+                        hidden: false,
+                        done: false,
+                    }),
+                    slot: slot2.clone(),
+                }))
+            }),
+        );
+        // Closed to the tray: wait, with the core and the tray running, until a window is asked for (or Quit).
+        let Some(mut p) = slot.borrow_mut().take() else {
+            break;
+        };
+        if !(p.hidden && !p.done && result.is_ok()) {
+            break;
+        }
+        let mut quit = false;
+        while !quit && !p.tick_hidden() {
+            quit = p.shared.quit.load(Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        if quit {
+            break;
+        }
+        *slot.borrow_mut() = Some(p);
+    }
     // An update (or rollback) waiting is put in place by the staged copy once this process has ended.
     if live {
         engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());

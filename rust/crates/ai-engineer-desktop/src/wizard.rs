@@ -267,16 +267,15 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState, actions: &m
                                             let label =
                                                 if last { "Save and start" } else { "Next" };
                                             if ui
-                                                .add_enabled(
-                                                    ok,
-                                                    egui::Button::new(
-                                                        RichText::new(label)
-                                                            .color(ON_ACCENT)
-                                                            .strong(),
+                                                .add_enabled_ui(ok, |ui| {
+                                                    styled_button(
+                                                        ui,
+                                                        label,
+                                                        Vec2::new(110.0, 32.0),
+                                                        &accent_look(),
                                                     )
-                                                    .fill(ACCENT)
-                                                    .min_size(Vec2::new(110.0, 32.0)),
-                                                )
+                                                })
+                                                .inner
                                                 .clicked()
                                             {
                                                 if last {
@@ -442,11 +441,13 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
                     })
                     .show_ui(ui, |ui| {
                         for m in &models {
-                            if ui.selectable_label(&w.model == m, m).clicked() {
+                            if ui.selectable_label(&w.model == m, m).hand().clicked() {
                                 w.model = m.clone();
                             }
                         }
-                    });
+                    })
+                    .response
+                    .hand();
             }
             if ui
                 .add(
@@ -460,6 +461,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
                     )
                     .sense(egui::Sense::click()),
                 )
+                .hand()
                 .clicked()
             {
                 w.advanced = !w.advanced;
@@ -491,11 +493,17 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
                 .selected_text(Wizard::cli_kinds()[w.cli_kind].label())
                 .show_ui(ui, |ui| {
                     for (i, k) in Wizard::cli_kinds().iter().enumerate() {
-                        if ui.selectable_label(w.cli_kind == i, k.label()).clicked() {
+                        if ui
+                            .selectable_label(w.cli_kind == i, k.label())
+                            .hand()
+                            .clicked()
+                        {
                             w.cli_kind = i;
                         }
                     }
-                });
+                })
+                .response
+                .hand();
             label_small(
                 ui,
                 if Wizard::cli_kinds()[w.cli_kind] == CliKind::OpenCode {

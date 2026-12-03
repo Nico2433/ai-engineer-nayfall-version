@@ -229,7 +229,10 @@ pub fn xdg_config_home(home: &Path, xdg: Option<&str>) -> PathBuf {
     }
 }
 
-fn desktop_entry(exe: &Path) -> String {
+/// The app icon (256 px), written next to the autostart entry so its `Icon=` can be an absolute path.
+const ICON_PNG: &[u8] = include_bytes!("../../ai-engineer-desktop/assets/png/icon-256.png");
+
+fn desktop_entry(exe: &Path, icon: &Path) -> String {
     // (Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped.)
     let quoted: String = exe
         .to_string_lossy()
@@ -242,8 +245,9 @@ fn desktop_entry(exe: &Path) -> String {
             }
         })
         .collect();
+    let icon = icon.to_string_lossy().replace('\n', "");
     format!(
-        "[Desktop Entry]\nType=Application\nName=AI Engineer\nComment=Your Factorio AI engineer\nExec=\"{quoted}\"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=AI Engineer\nComment=Your Factorio AI engineer\nIcon={icon}\nExec=\"{quoted}\"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     )
 }
 
@@ -272,6 +276,7 @@ pub fn linux_autostart_set(config_home: &Path, exe: &Path, on: bool) -> Result<A
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("Couldn't remove {}: {e}", file.display())),
         }
+        let _ = std::fs::remove_file(file.with_extension("png"));
         return Ok(Autostart::Disabled);
     }
     let service = systemd_service_path(config_home);
@@ -285,8 +290,21 @@ pub fn linux_autostart_set(config_home: &Path, exe: &Path, on: bool) -> Result<A
         return Err("The app's own path isn't known; can't add it to the login start.".into());
     }
     std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&file, desktop_entry(exe))
-        .map_err(|e| format!("Couldn't write {}: {e}", file.display()))?;
+    let icon = file.with_extension("png");
+    // (The icon is a nicety: the entry works without it.)
+    let icon_ok = std::fs::write(&icon, ICON_PNG).is_ok();
+    let entry = desktop_entry(exe, &icon);
+    let entry = if icon_ok {
+        entry
+    } else {
+        entry
+            .lines()
+            .filter(|l| !l.starts_with("Icon="))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    };
+    std::fs::write(&file, entry).map_err(|e| format!("Couldn't write {}: {e}", file.display()))?;
     Ok(Autostart::Enabled)
 }
 

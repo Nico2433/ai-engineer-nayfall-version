@@ -6,6 +6,21 @@ use eframe::egui::{
     WidgetInfo, WidgetType,
 };
 
+/// The pointing-hand cursor over something clickable that is enabled (a disabled one keeps the arrow).
+pub trait Hand {
+    fn hand(self) -> Self;
+}
+
+impl Hand for Response {
+    fn hand(self) -> Self {
+        if self.enabled() {
+            self.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            self
+        }
+    }
+}
+
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .fill(PANEL)
@@ -46,22 +61,100 @@ pub fn dot(ui: &mut Ui, color: Color32) {
     ui.painter().circle_filled(rect.center(), 5.0, color);
 }
 
+/// How one of our own buttons looks in its states.
+pub struct Look {
+    pub fill: Color32,
+    pub hover: Color32,
+    pub press: Color32,
+    pub edge: Color32,
+    pub edge_hover: Color32,
+    pub edge_width: f32,
+    pub text: Color32,
+    pub radius: u8,
+}
+
+/// A button drawn here (egui's own can't change its fill on hover once a fill is set): lighter fill and accent edge on
+/// hover, darker on press, the pointing hand, the focus ring. A disabled one is dimmed, with no hover and no hand.
+pub fn styled_button(ui: &mut Ui, text: &str, min: Vec2, look: &Look) -> Response {
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        egui::FontId::proportional(13.5),
+        Color32::WHITE,
+    );
+    let pad = ui.spacing().button_padding;
+    let size = Vec2::new(
+        (galley.size().x + 2.0 * pad.x).max(min.x),
+        (galley.size().y + 2.0 * pad.y).max(min.y),
+    );
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), text));
+    let enabled = ui.is_enabled();
+    let down = enabled && r.is_pointer_button_down_on();
+    let hot = enabled && r.hovered();
+    let dim = |c: Color32| if enabled { c } else { c.linear_multiply(0.4) };
+    let (fill, edge) = if down {
+        (look.press, look.edge_hover)
+    } else if hot {
+        (look.hover, look.edge_hover)
+    } else {
+        (look.fill, look.edge)
+    };
+    let radius = CornerRadius::same(look.radius);
+    ui.painter().rect(
+        rect,
+        radius,
+        dim(fill),
+        Stroke::new(look.edge_width, dim(edge)),
+        egui::StrokeKind::Inside,
+    );
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        egui::FontId::proportional(13.5),
+        dim(look.text),
+    );
+    let at = rect.center() - galley.size() / 2.0;
+    ui.painter().galley(at, galley, look.text);
+    if r.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(look.radius.saturating_add(2)),
+            Stroke::new(2.0_f32, FOCUS),
+            egui::StrokeKind::Outside,
+        );
+    }
+    r.hand()
+}
+
+pub fn accent_look() -> Look {
+    Look {
+        fill: ACCENT,
+        hover: ACCENT_HOVER,
+        press: ACCENT_PRESS,
+        edge: ACCENT,
+        edge_hover: FOCUS,
+        edge_width: 1.0,
+        text: ON_ACCENT,
+        radius: 6,
+    }
+}
+
 pub fn accent_button(ui: &mut Ui, text: &str) -> Response {
-    ui.add(
-        egui::Button::new(RichText::new(text).color(ON_ACCENT).strong())
-            .fill(ACCENT)
-            .min_size(Vec2::new(90.0, 36.0)),
-    )
+    styled_button(ui, text, Vec2::new(90.0, 36.0), &accent_look())
 }
 
 /// Outlined red: Stop can't be hit by accident while still being easy to find.
 pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
-    ui.add(
-        egui::Button::new(RichText::new(text).color(ERROR).strong())
-            .fill(BG)
-            .stroke(Stroke::new(1.5_f32, ERROR))
-            .min_size(Vec2::new(90.0, 36.0)),
-    )
+    let look = Look {
+        fill: BG,
+        hover: DANGER_HOVER,
+        press: DANGER_PRESS,
+        edge: ERROR,
+        edge_hover: ERROR,
+        edge_width: 1.5,
+        text: ERROR,
+        radius: 6,
+    };
+    styled_button(ui, text, Vec2::new(90.0, 36.0), &look)
 }
 
 /// A text field the height and padding of the dropdowns, its placeholder dimmer than what is typed.
@@ -100,10 +193,27 @@ pub fn check_mark(ui: &Ui, rect: egui::Rect, color: Color32) {
 
 pub fn button(ui: &mut Ui, text: &str) -> Response {
     ui.add(egui::Button::new(text).min_size(Vec2::new(0.0, 30.0)))
+        .hand()
 }
 
 pub fn link(ui: &mut Ui, text: &str) -> Response {
-    ui.add(egui::Label::new(RichText::new(text).color(ACCENT)).sense(Sense::click()))
+    let r = ui.add(egui::Label::new(RichText::new(text).color(ACCENT)).sense(Sense::click()));
+    if r.hovered() || r.is_pointer_button_down_on() {
+        let y = r.rect.bottom() - 1.0;
+        ui.painter().hline(
+            r.rect.x_range(),
+            y,
+            Stroke::new(
+                1.0_f32,
+                if r.is_pointer_button_down_on() {
+                    WARN
+                } else {
+                    ACCENT
+                },
+            ),
+        );
+    }
+    r.hand()
 }
 
 /// An on/off switch with its label and an optional explanation under it.
@@ -112,18 +222,27 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str, hint: &str) -> Response {
         .horizontal(|ui| {
             let size = Vec2::new(40.0, 22.0);
             let (rect, mut r) = ui.allocate_exact_size(size, Sense::click());
+            r = r.hand();
             if r.clicked() {
                 *on = !*on;
                 r.mark_changed();
             }
             r.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, *on, label));
             let t = ui.ctx().animate_bool_responsive(r.id, *on);
-            let fill = if *on { ACCENT } else { RAISED };
+            let lift = r.is_pointer_button_down_on();
+            let fill = match (*on, r.hovered(), lift) {
+                (true, _, true) => ACCENT_PRESS,
+                (true, true, _) => ACCENT_HOVER,
+                (true, _, _) => ACCENT,
+                (false, _, true) => PANEL,
+                (false, true, _) => HOVER_FILL,
+                _ => RAISED,
+            };
             ui.painter().rect(
                 rect,
                 CornerRadius::same(11),
                 fill,
-                Stroke::new(1.0_f32, if *on { ACCENT } else { BORDER }),
+                Stroke::new(1.0_f32, if *on || r.hovered() { ACCENT } else { BORDER }),
                 egui::StrokeKind::Inside,
             );
             let knob = egui::pos2(rect.left() + 11.0 + t * (size.x - 22.0), rect.center().y);
@@ -159,16 +278,17 @@ pub fn segmented(ui: &mut Ui, current: &mut usize, labels: &[&str]) -> bool {
         ui.spacing_mut().item_spacing.x = 0.0;
         for (i, text) in labels.iter().enumerate() {
             let on = *current == i;
-            let b = egui::Button::new(
-                RichText::new(*text)
-                    .color(if on { ON_ACCENT } else { TEXT })
-                    .strong(),
-            )
-            .fill(if on { ACCENT } else { RAISED })
-            .stroke(Stroke::new(1.0_f32, if on { ACCENT } else { BORDER }))
-            .corner_radius(CornerRadius::same(0))
-            .min_size(Vec2::new(86.0, 32.0));
-            let r = ui.add(b);
+            let look = Look {
+                fill: if on { ACCENT } else { RAISED },
+                hover: if on { ACCENT } else { HOVER_FILL },
+                press: if on { ACCENT } else { PANEL },
+                edge: if on { ACCENT } else { BORDER },
+                edge_hover: ACCENT,
+                edge_width: 1.0,
+                text: if on { ON_ACCENT } else { TEXT },
+                radius: 0,
+            };
+            let r = styled_button(ui, text, Vec2::new(86.0, 32.0), &look);
             r.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, *text));
             if r.clicked() && !on {
                 *current = i;
@@ -214,6 +334,20 @@ pub fn choice(ui: &mut Ui, selected: bool, title: &str, detail: &str) -> Respons
         inner.response.id.with("choice"),
         Sense::click(),
     );
+    let r = r.hand();
+    if r.hovered() {
+        let (w, c) = if r.is_pointer_button_down_on() {
+            (1.5_f32, WARN)
+        } else {
+            (1.5_f32, ACCENT)
+        };
+        ui.painter().rect_stroke(
+            inner.response.rect,
+            CornerRadius::same(8),
+            Stroke::new(w, c),
+            egui::StrokeKind::Inside,
+        );
+    }
     r.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, selected, title));
     if r.has_focus() {
         ui.painter().rect_stroke(

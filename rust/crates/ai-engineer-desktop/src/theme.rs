@@ -16,6 +16,11 @@ pub const ERROR: Color32 = Color32::from_rgb(0xee, 0x6a, 0x5e);
 pub const FOCUS: Color32 = Color32::from_rgb(0xff, 0xd9, 0x8a);
 /// Placeholder text: dimmer than values, still readable.
 pub const DIM: Color32 = Color32::from_rgb(0x7d, 0x76, 0x6c);
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xf7, 0xb8, 0x5a);
+pub const ACCENT_PRESS: Color32 = Color32::from_rgb(0xc9, 0x82, 0x1c);
+pub const DANGER_HOVER: Color32 = Color32::from_rgb(0x3a, 0x1f, 0x1c);
+pub const DANGER_PRESS: Color32 = Color32::from_rgb(0x24, 0x10, 0x0e);
+pub const HOVER_FILL: Color32 = Color32::from_rgb(0x36, 0x32, 0x2e);
 pub const ACCENT_BG: Color32 = Color32::from_rgb(0x3a, 0x2a, 0x12);
 
 pub fn apply(ctx: &egui::Context) {
@@ -49,9 +54,9 @@ pub fn apply(ctx: &egui::Context) {
     v.widgets.inactive.weak_bg_fill = RAISED;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
-    v.widgets.hovered.bg_fill = Color32::from_rgb(0x36, 0x32, 0x2e);
+    v.widgets.hovered.bg_fill = HOVER_FILL;
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x36, 0x32, 0x2e);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, MUTED);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT);
     v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, TEXT);
     v.widgets.active.bg_fill = ACCENT_BG;
     v.widgets.active.weak_bg_fill = ACCENT_BG;
