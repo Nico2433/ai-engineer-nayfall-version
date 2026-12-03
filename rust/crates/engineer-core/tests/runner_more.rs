@@ -327,6 +327,7 @@ async fn a_state_write_failing_after_the_turn_started_aborts_and_drains_it_no_to
                 log: Some(Rc::new(move |l| l2.borrow_mut().push(l.to_string()))),
                 store: Some(Box::new(SharedStore(store.clone()))),
                 profiles: None,
+                on_status: None,
             },
         );
         r.tick().await.unwrap();
