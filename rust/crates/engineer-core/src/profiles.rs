@@ -37,8 +37,7 @@ pub fn model_alias(model: &str) -> String {
     let no_query = QUERY.replace(&no_host, "").into_owned();
     let last = no_query
         .split(['/', '\\'])
-        .filter(|s| !s.is_empty())
-        .next_back()
+        .rfind(|s| !s.is_empty())
         .unwrap_or("");
     let plain = AT.replace(last, "").into_owned();
     let plain = ODD.replace_all(&plain, "-").into_owned();

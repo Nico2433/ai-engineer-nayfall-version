@@ -24,7 +24,7 @@ fn log(line: &str) {
 
 fn options() -> ConfigOptions {
     ConfigOptions {
-        warn: Some(std::sync::Arc::new(|l| log(l))),
+        warn: Some(std::sync::Arc::new(log)),
         ..Default::default()
     }
 }

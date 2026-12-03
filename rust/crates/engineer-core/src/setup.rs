@@ -194,25 +194,22 @@ pub fn keep_option(
             label: label.into(),
         });
     }
-    if env_authorized(previous, slot, endpoint) {
-        if let Some(e) = &from_env {
-            if value.is_none() || value.as_ref() == Some(e) {
-                return Some(KeepOption {
-                    change: Some(Change::Env),
-                    value: Some(e.clone()),
-                    label: format!("using {}", slot.env_var()),
-                });
-            }
-        }
+    if env_authorized(previous, slot, endpoint)
+        && let Some(e) = &from_env
+        && (value.is_none() || value.as_ref() == Some(e))
+    {
+        return Some(KeepOption {
+            change: Some(Change::Env),
+            value: Some(e.clone()),
+            label: format!("using {}", slot.env_var()),
+        });
     }
-    if same {
-        if let Some(v) = value {
-            return Some(KeepOption {
-                change: Some(Change::Value(v.clone())),
-                value: Some(v),
-                label: "the saved one".into(),
-            });
-        }
+    if same && let Some(v) = value {
+        return Some(KeepOption {
+            change: Some(Change::Value(v.clone())),
+            value: Some(v),
+            label: "the saved one".into(),
+        });
     }
     None
 }
@@ -299,6 +296,7 @@ fn ask_secret_host(
 }
 
 /// Asks for a slot's credential and records the decision in `changes`; the second value is the one to use this run.
+#[allow(clippy::too_many_arguments)]
 fn ask_key(
     host: &mut dyn Host,
     env: &Env,
@@ -310,11 +308,11 @@ fn ask_key(
     changes: &mut Changes,
 ) -> (KeyChoice, Option<String>) {
     let offer = keep_option(previous, slot, endpoint, env);
-    if offer.is_none() {
-        if let Some(confirmed) = confirm_env_host(host, previous, slot, endpoint, env) {
-            changes.insert(slot, Change::Env);
-            return (KeyChoice::Keep, Some(confirmed));
-        }
+    if offer.is_none()
+        && let Some(confirmed) = confirm_env_host(host, previous, slot, endpoint, env)
+    {
+        changes.insert(slot, Change::Env);
+        return (KeyChoice::Keep, Some(confirmed));
     }
     let choice = ask_secret_host(
         host,
@@ -625,12 +623,13 @@ fn ask_cli(host: &mut dyn Host, kind: CliKind, previous: Option<&Config>) -> Cli
                 host.say("That model name or address can't be used; run --setup again.");
             }
         } else {
-            if choice == "3" {
-                if let Some(path) = &found {
-                    if !host.opencode_signed_in(path) {
-                        host.say("OpenCode isn't signed in; only the models that need no login are listed.");
-                    }
-                }
+            if choice == "3"
+                && let Some(path) = &found
+                && !host.opencode_signed_in(path)
+            {
+                host.say(
+                    "OpenCode isn't signed in; only the models that need no login are listed.",
+                );
             }
             let models = found
                 .as_ref()
@@ -1200,37 +1199,36 @@ fn ask_rcon(
         changes.insert(Slot::Rcon, Change::Value(existing.password.clone()));
         return existing;
     }
-    if let (Some(path), Some(ini)) = (&path, &ini) {
-        if ask(
+    if let (Some(path), Some(ini)) = (&path, &ini)
+        && ask(
             host,
             "Turn on RCON in Factorio's settings for you? [Y/n] ",
             "y",
         )
         .to_lowercase()
         .starts_with('y')
-        {
-            while host.factorio_running() {
-                ask(
-                    host,
-                    "Close Factorio completely first (it overwrites its settings when it exits), then press Enter.",
-                    "",
-                );
-            }
-            let rcon = RconSettings {
-                host: "127.0.0.1".into(),
-                port: 27015,
-                password: uuid::Uuid::new_v4().to_string().replace('-', ""),
-            };
-            let backup = format!("{}.ai-engineer-backup", path.display());
-            let _ = std::fs::copy(path, &backup);
-            let _ = std::fs::write(
-                path,
-                write_rcon(ini, &format!("{}:{}", rcon.host, rcon.port), &rcon.password),
+    {
+        while host.factorio_running() {
+            ask(
+                host,
+                "Close Factorio completely first (it overwrites its settings when it exits), then press Enter.",
+                "",
             );
-            host.say(&format!("Done (backup saved as {backup})."));
-            changes.insert(Slot::Rcon, Change::Value(rcon.password.clone()));
-            return rcon;
         }
+        let rcon = RconSettings {
+            host: "127.0.0.1".into(),
+            port: 27015,
+            password: uuid::Uuid::new_v4().to_string().replace('-', ""),
+        };
+        let backup = format!("{}.ai-engineer-backup", path.display());
+        let _ = std::fs::copy(path, &backup);
+        let _ = std::fs::write(
+            path,
+            write_rcon(ini, &format!("{}:{}", rcon.host, rcon.port), &rcon.password),
+        );
+        host.say(&format!("Done (backup saved as {backup})."));
+        changes.insert(Slot::Rcon, Change::Value(rcon.password.clone()));
+        return rcon;
     }
     let start = previous.cloned().unwrap_or(RconSettings {
         host: "127.0.0.1".into(),
@@ -1421,9 +1419,9 @@ pub fn run_setup(
     let mut save = options.clone();
     save.previous = previous.clone();
     save.changes = changes;
-    save.allow_fallback = Some(std::sync::Arc::new(|slot| {
-        ask_fallback(&mut **cell.borrow_mut(), slot, windows)
-    }));
+    #[allow(clippy::arc_with_non_send_sync)]
+    let consent = std::sync::Arc::new(|slot| ask_fallback(&mut **cell.borrow_mut(), slot, windows));
+    save.allow_fallback = Some(consent);
     save_config(&mut config, &save)?;
     cell.borrow_mut().say(if previous.is_some() {
         "\nSettings saved.\n"

@@ -300,16 +300,14 @@ impl Credentials {
                 ..Default::default()
             };
         }
-        if env {
-            if let Some(v) = self.from_env(slot) {
-                return Resolved {
-                    value: Some(v),
-                    from: Some(From::Env),
-                    store_error,
-                    file_error,
-                    ..Default::default()
-                };
-            }
+        if env && let Some(v) = self.from_env(slot) {
+            return Resolved {
+                value: Some(v),
+                from: Some(From::Env),
+                store_error,
+                file_error,
+                ..Default::default()
+            };
         }
         if let Some(f) = file.filter(|f| !f.is_empty()) {
             return Resolved {

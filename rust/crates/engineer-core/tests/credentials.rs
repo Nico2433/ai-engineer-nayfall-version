@@ -129,7 +129,7 @@ fn credentials_json_a_different_value_is_a_conflict_and_only_a_missing_file_is_e
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(&creds.file, "{}").unwrap();
-        std::fs::set_permissions(&creds.file, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&creds.file, std::fs::Permissions::from_mode(0o0)).unwrap();
         // Root reads anything: only check when the mode really blocks us.
         if std::fs::read(&creds.file).is_err() {
             assert!(creds.read_file().unwrap_err().contains("can't be read"));

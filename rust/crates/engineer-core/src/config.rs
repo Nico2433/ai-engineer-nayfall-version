@@ -753,10 +753,10 @@ pub fn check_cli_profile(value: &Value) -> Result<CliProfile, String> {
                 && !m.trim().chars().any(char::is_whitespace) => {}
         Some(_) => return Err("its model isn't a model name".into()),
     }
-    if let Some(v) = p.get("allowManagedPolicy") {
-        if *v != Value::Bool(true) {
-            return Err("its allowManagedPolicy isn't true".into());
-        }
+    if let Some(v) = p.get("allowManagedPolicy")
+        && *v != Value::Bool(true)
+    {
+        return Err("its allowManagedPolicy isn't true".into());
     }
     let mut profile = CliProfile {
         name: name.into(),
@@ -1119,10 +1119,10 @@ fn sanitized(config: &Config, plain: &HashMap<Slot, String>) -> Result<Value, St
     if !plain.contains_key(&Slot::Anthropic) {
         obj.remove("apiKey");
     }
-    if !plain.contains_key(&Slot::Rcon) {
-        if let Some(r) = obj.get_mut("rcon").and_then(Value::as_object_mut) {
-            r.remove("password");
-        }
+    if !plain.contains_key(&Slot::Rcon)
+        && let Some(r) = obj.get_mut("rcon").and_then(Value::as_object_mut)
+    {
+        r.remove("password");
     }
     Ok(value)
 }
@@ -1532,12 +1532,11 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
             }
         }
         for slot in SLOTS {
-            if let Some(v) = secret_of(&d.config, slot) {
-                if !options.changes.contains_key(&slot)
-                    && endpoint_of(&d.config, slot) == endpoint_of(config, slot)
-                {
-                    plain.insert(slot, v);
-                }
+            if let Some(v) = secret_of(&d.config, slot)
+                && !options.changes.contains_key(&slot)
+                && endpoint_of(&d.config, slot) == endpoint_of(config, slot)
+            {
+                plain.insert(slot, v);
             }
         }
     }
@@ -1551,15 +1550,16 @@ pub fn save_config(config: &mut Config, options: &SaveOptions<'_>) -> Result<(),
             .and_then(|p| p.credentials.as_ref())
             .and_then(|c| c.get(&slot))
             .cloned();
-        if let (Some(old), Some(prev)) = (&old, previous) {
-            if old.source == Source::Saved && !prev.app_id.is_empty() {
-                replaced.push(credential_name(
-                    &prev.app_id,
-                    slot,
-                    &old.endpoint,
-                    old.id.as_deref(),
-                ));
-            }
+        if let (Some(old), Some(prev)) = (&old, previous)
+            && old.source == Source::Saved
+            && !prev.app_id.is_empty()
+        {
+            replaced.push(credential_name(
+                &prev.app_id,
+                slot,
+                &old.endpoint,
+                old.id.as_deref(),
+            ));
         }
         let Some(endpoint) = endpoint else {
             if matches!(change, Change::Value(_)) {

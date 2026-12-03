@@ -1,0 +1,198 @@
+//! RCON client against fake TCP servers (the TS suite has no RCON tests; these pin the wire behaviour of rcon.ts).
+use engineer_core::rcon::{Rcon, RconOptions, encode};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+async fn read_packet(s: &mut TcpStream) -> Option<(i32, i32, String)> {
+    let mut size = [0u8; 4];
+    s.read_exact(&mut size).await.ok()?;
+    let size = i32::from_le_bytes(size) as usize;
+    let mut rest = vec![0u8; size];
+    s.read_exact(&mut rest).await.ok()?;
+    let id = i32::from_le_bytes(rest[0..4].try_into().unwrap());
+    let kind = i32::from_le_bytes(rest[4..8].try_into().unwrap());
+    assert_eq!(&rest[size - 2..], &[0, 0], "packets end with two NULs");
+    Some((
+        id,
+        kind,
+        String::from_utf8(rest[8..size - 2].to_vec()).unwrap(),
+    ))
+}
+
+/// A server that authenticates with `password` the way Factorio does (an empty type-0 packet, then type 2) and then
+/// answers each command through `answer(id, body) -> bytes to write`.
+async fn server(
+    password: &'static str,
+    mut answer: impl FnMut(i32, &str) -> Vec<Vec<u8>> + Send + 'static,
+) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        while let Some((id, kind, body)) = read_packet(&mut s).await {
+            if kind == 3 {
+                if body == password {
+                    s.write_all(&encode(id, 0, "")).await.unwrap();
+                    s.write_all(&encode(id, 2, "")).await.unwrap();
+                } else {
+                    s.write_all(&encode(-1, 2, "")).await.unwrap();
+                }
+            } else {
+                for chunk in answer(id, &body) {
+                    s.write_all(&chunk).await.unwrap();
+                    s.flush().await.unwrap();
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }
+        }
+    });
+    port
+}
+
+fn rcon(port: u16, password: &str, timeout_ms: u64) -> Rcon {
+    let mut o = RconOptions::new("127.0.0.1", port, password);
+    o.timeout = Duration::from_millis(timeout_ms);
+    Rcon::new(o)
+}
+
+#[test]
+fn packets_are_size_id_type_body_and_two_nuls() {
+    let p = encode(7, 2, "hi");
+    assert_eq!(p, [12, 0, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0, b'h', b'i', 0, 0]);
+}
+
+#[tokio::test]
+async fn authenticates_skipping_the_empty_response_then_runs_commands_in_order() {
+    let port = server("pw", |id, body| {
+        vec![encode(id, 0, &format!("echo {body} #{id}"))]
+    })
+    .await;
+    let mut r = rcon(port, "pw", 2000);
+    assert!(!r.connected());
+    r.connect().await.unwrap();
+    assert!(r.connected());
+    // The auth packet was id 1: the first command is id 2.
+    assert_eq!(r.command("/aie one").await.unwrap(), "echo /aie one #2");
+    assert_eq!(r.command("/aie two").await.unwrap(), "echo /aie two #3");
+}
+
+#[tokio::test]
+async fn a_wrong_password_is_rejected_and_the_connection_dropped() {
+    let port = server("right", |id, _| vec![encode(id, 0, "x")]).await;
+    let mut r = rcon(port, "wrong", 2000);
+    let e = r.connect().await.unwrap_err();
+    assert_eq!(e.0, "Factorio rejected the RCON password");
+    assert!(!r.connected());
+    assert_eq!(r.command("x").await.unwrap_err().0, "RCON is not connected");
+}
+
+#[tokio::test]
+async fn fragmented_replies_and_two_packets_in_one_write_are_reassembled() {
+    let port = server("pw", |id, body| {
+        let big = encode(id, 0, &format!("{body}:{}", "é".repeat(3000)));
+        // One byte at a time for the first 20 bytes, then the rest.
+        let mut parts: Vec<Vec<u8>> = big[..20].iter().map(|b| vec![*b]).collect();
+        parts.push(big[20..].to_vec());
+        parts
+    })
+    .await;
+    let mut r = rcon(port, "pw", 5000);
+    r.connect().await.unwrap();
+    let reply = r.command("abc").await.unwrap();
+    assert_eq!(reply, format!("abc:{}", "é".repeat(3000)));
+}
+
+#[tokio::test]
+async fn a_reply_with_another_id_is_dropped_and_the_right_one_still_counts() {
+    // The server first sends a stale answer (a command that timed out earlier), then the real one in the same write.
+    let port = server("pw", |id, _| {
+        let mut both = encode(id + 100, 0, "stale");
+        both.extend(encode(id, 0, "fresh"));
+        vec![both]
+    })
+    .await;
+    let mut r = rcon(port, "pw", 2000);
+    r.connect().await.unwrap();
+    assert_eq!(r.command("x").await.unwrap(), "fresh");
+}
+
+#[tokio::test]
+async fn a_command_that_gets_no_answer_times_out_and_the_late_reply_is_ignored() {
+    let mut calls = 0;
+    let port = server("pw", move |id, _| {
+        calls += 1;
+        if calls == 1 {
+            Vec::new()
+        } else {
+            // Answer the abandoned command first (id - 1), then this one.
+            let mut both = encode(id - 1, 0, "late");
+            both.extend(encode(id, 0, "second"));
+            vec![both]
+        }
+    })
+    .await;
+    let mut r = rcon(port, "pw", 150);
+    r.connect().await.unwrap();
+    assert_eq!(
+        r.command("one").await.unwrap_err().0,
+        "Factorio didn't answer in time"
+    );
+    assert!(r.connected());
+    assert_eq!(r.command("two").await.unwrap(), "second");
+}
+
+#[tokio::test]
+async fn the_server_closing_mid_command_is_an_error_and_disconnects() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let (id, _, _) = read_packet(&mut s).await.unwrap();
+        s.write_all(&encode(id, 2, "")).await.unwrap();
+        let _ = read_packet(&mut s).await;
+        // dropped: closed
+    });
+    let mut r = rcon(port, "pw", 2000);
+    r.connect().await.unwrap();
+    assert_eq!(
+        r.command("x").await.unwrap_err().0,
+        "Factorio closed the RCON connection"
+    );
+    assert!(!r.connected());
+}
+
+#[tokio::test]
+async fn connecting_to_a_closed_port_fails() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    assert!(rcon(port, "pw", 500).connect().await.is_err());
+}
+
+#[tokio::test]
+async fn close_then_reconnect_authenticates_again() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = listener.accept().await.unwrap();
+            while let Some((id, kind, body)) = read_packet(&mut s).await {
+                if kind == 3 {
+                    s.write_all(&encode(id, 2, "")).await.unwrap();
+                } else {
+                    s.write_all(&encode(id, 0, &body.to_uppercase()))
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+    });
+    let mut r = rcon(port, "pw", 2000);
+    r.connect().await.unwrap();
+    assert_eq!(r.command("abc").await.unwrap(), "ABC");
+    r.close();
+    assert!(!r.connected());
+    r.connect().await.unwrap();
+    assert_eq!(r.command("def").await.unwrap(), "DEF");
+}
