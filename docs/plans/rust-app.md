@@ -13,6 +13,12 @@ Size: about 6,700 lines of TypeScript (agent 1,448; config + credentials 1,289; 
 - Updates: GitHub Releases of this fork; a minisign-signed manifest (embedded public key) + SHA-256 of the GUI+CLI bundle; staged, switched on exit, previous kept; downgrade/tamper rejected; disabled for package-managed installs.
 - Steam Flatpak: the helper runs on the host; config.ini discovery covers Flatpak Steam paths.
 
+## Console parity (owner, 2026-12-03)
+
+The console binary does everything the desktop UI does, for environments without a UI: start/stop/status, pairing code, provider and model listing and choice, keys set/replace/remove (never echoed), game connection and RCON check, behaviour settings (name, humor, cheats, effort/think), app settings (start with the OS, updates: check/apply/policy, version), logs (tail, path), recent activity. Both front ends call the same core commands; a UI feature isn't done until its console command exists and is tested. Interactive `--setup` stays; plus non-interactive subcommands (e.g. `ai-engineer model set <provider> [model]`, `ai-engineer key set <provider>` reading the key from stdin/tty, `ai-engineer status --json`).
+
+Provider SDKs: per the Rust SDK research (Anthropic and OpenAI): use the most suitable recommended crate, keeping thinking signatures and unknown fields lossless.
+
 ## Milestones (estimate: 14-23 person-weeks for one engineer; agent time differs)
 1. Freeze a Bun reference; map every TS test to a Rust test or shared fixture; spike tray, keyring interop and Windows Job Objects first.
 2. Settings, console setup, profiles, credentials, single instance, persistence, RCON. Bun → Rust → Bun on a disposable install keeps pairing, profile, keys, histories.
