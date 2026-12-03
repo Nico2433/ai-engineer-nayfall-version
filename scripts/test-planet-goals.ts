@@ -299,9 +299,9 @@ function handMined(log: string[]) {
 }
 const beltLine = (beltOpts: { tol?: number; patch?: [number, number, number, number]; fitted?: boolean; skipped?: boolean; partial?: boolean; low?: [number, number]; built?: boolean } = {}) => async ({ world, created, final, log }: After) => {
   const { lua, server } = world;
-  const item = created.item as string, rate = created.per_minute as number;
+  const item = created.item as string, rate = Math.round((created.target_per_second as number) * 60); // (the goal's rate a minute, the unit this test measures in)
   assert.match(created.fed ?? "", /^by its own drills on a belt \(/, `planned as a belt line: ${created.fed}`);
-  assert.match(created.fed ?? "", /, [\d.]+ [\w-]+\/min in all/, `fed says the fuel a minute: ${created.fed}`);
+  assert.match(created.fed ?? "", /, [\d.]+ [\w-]+\/s in all/, `fed says the fuel a second: ${created.fed}`);
   const read = async () => JSON.parse(await lua(beltState(created.id, item))) as any;
   // The site search's worst case, run on a copy of the goal: every layout and (with fuel drills) every feeder checked
   // in full, none taken, call by call (belt_line.step, one call a tick in play), each call timed by the profiler.
@@ -488,7 +488,7 @@ const RUNS: Run[] = [
     expect: (g) => {
       if (!/fuel from its own coal drills/.test(g.created.fed ?? "")) return `wanted fuel drills planned, got ${g.created.fed} | ${g.created.why_by_hand}`;
       if (g.status !== "BLOCKED") return `wanted BLOCKED, got ${g.status} ${g.reason}`;
-      if (!/NO_FUEL_SITE/.test(g.reason) || !/more than the [\d.]+\/min the engineer can keep in by hand: ask for at most \d+\/min/.test(g.reason)
+      if (!/NO_FUEL_SITE/.test(g.reason) || !/more than the [\d.]+\/s the engineer can keep in by hand: ask for at most [\d.]+\/s/.test(g.reason)
           || !/no coal patch within 20 tiles of a belt line's head/.test(g.reason)) return `wanted NO_FUEL_SITE naming the limit and the reach, got ${g.reason}`;
       return null;
     } },

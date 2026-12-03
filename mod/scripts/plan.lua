@@ -398,14 +398,14 @@ local function build_lines(ctx)
     else
       text = "a " .. category .. " machine"
     end
-    text = text .. " making " .. entry.item .. " (" .. round(entry.rate) .. "/min" .. (recipe.name ~= entry.item and (", recipe " .. recipe.name) or "") ..
+    text = text .. " making " .. entry.item .. " (" .. util.rate_text(entry.rate) .. (recipe.name ~= entry.item and (", recipe " .. recipe.name) or "") ..
       (ctx.force.recipes[name].enabled and "" or (", recipe not unlocked yet" ..
         (ctx.unlocks and ctx.unlocks[name] and (": research " .. ctx.unlocks[name]) or ""))) .. ")"
     lines[#lines + 1] = text
   end
   for _, item in ipairs(ctx.raw_order) do
     local rate = ctx.raw[item]
-    local text = round(rate) .. "/min " .. item .. ": "
+    local text = util.rate_text(rate) .. " " .. item .. ": "
     -- (The resource this planet really has near home first: not the first one by name, which may be on another planet.)
     local resource = resource_for(item, ctx.here and ctx.here.present)
     -- (`ctx.here.raw`: what this surface says instead: an import, rock plants, nothing near home.)
@@ -578,7 +578,8 @@ function M.run(rec, args, here)
   ctx.here = here
   ctx.made, ctx.made_order, ctx.raw, ctx.raw_order = {}, {}, {}, {}
   local tech, item, goal = resolve(ctx, args.goal)
-  local rate = args.per_minute or DEFAULT_RATE
+  -- (Asked in items a second, or per minute: kept per minute inside.)
+  local rate = args.per_second and args.per_second * 60 or args.per_minute or DEFAULT_RATE
   local path = tech and research_path(tech) or {}
 
   -- Science packs the path needs, in total.
@@ -657,7 +658,7 @@ function M.run(rec, args, here)
     research[#research + 1] = research_line(t)
   end
   return {goal = goal, next = next_text, research = #research > 0 and research or nil,
-    science_packs = #pack_lines > 0 and pack_lines or nil, per_minute = rate,
+    science_packs = #pack_lines > 0 and pack_lines or nil, per_second = util.per_s(rate),
     build = build_lines(ctx), labs = lab_count(e)}
 end
 

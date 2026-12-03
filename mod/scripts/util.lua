@@ -406,6 +406,11 @@ function M.take(n, clock)
   b.used = b.used + got
   return got
 end
+-- A rate kept per minute, said per second (the owner's and the model's unit): `per_s` the number with three significant digits
+-- (0.0167, 0.2, 1.5), `rate_text` "0.2/s".
+function M.per_s(per_minute) return tonumber(string.format("%.3g", per_minute / 60)) end
+function M.rate_text(per_minute) return M.per_s(per_minute) .. "/s" end
+
 -- Takes `n` units or none; whether it did.
 function M.afford(n, clock)
   local b = budget(clock)

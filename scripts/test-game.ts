@@ -902,7 +902,7 @@ try {
   const soakMany = (await game.testPlan({ fixture: wet(), item: "soak", rate: 120 })).plan;
   assert.deepEqual([list(soakMany.refused), soakMany.recipes[0]?.count], [[], 2], `two machines are built as a row (${JSON.stringify(soakMany.refused)})`);
   const soakTooMany = list<any>((await game.testPlan({ fixture: wet(), item: "soak", rate: 600 })).plan.refused);
-  assert.ok(soakTooMany[0]?.code === "RATE_LIMIT" && /a row is at most 8 machines.*ask for at most 480\/min/.test(soakTooMany[0]?.text ?? ""), `too many machines for a row: ${JSON.stringify(soakTooMany)}`);
+  assert.ok(soakTooMany[0]?.code === "RATE_LIMIT" && /a row is at most 8 machines.*ask for at most 8\/s/.test(soakTooMany[0]?.text ?? ""), `too many machines for a row: ${JSON.stringify(soakTooMany)}`);
   // A fluid made by another recipe is a link of a chain (commit 6): boil's steam piped into the machine that makes steamed: built, from its first stage.
   const steamedSmall = (await game.testPlan({ fixture: wet(), item: "steamed", rate: 6 })).plan;
   assert.deepEqual(list<any>(steamedSmall.refused), [], `a chain of fluid links is built (${JSON.stringify(steamedSmall.refused)})`);
@@ -955,7 +955,7 @@ try {
   // at a craft a second is over it (RATE_LIMIT with the most that can be asked: 1200/2000 of a craft a second, 36/min), half of that is not.
   const gulp = (rate: number) => game.testPlan({ fixture: wet({ recipes: [{ name: "gulp", ingredients: [["water", 2000, "fluid"]], products: [["gulp", 1]], category: "mixing", enabled: true }], pumps: [{ name: "offshore-pump" }] }), item: "gulp", rate });
   const gulpOver = list<any>((await gulp(60)).plan.refused);
-  assert.ok(gulpOver[0]?.code === "RATE_LIMIT" && /offshore-pump pumps 1200 water a second, enough for 36\/min.*ask for at most 36\/min/.test(gulpOver[0]?.text ?? ""), `one machine over the pump: ${JSON.stringify(gulpOver)}`);
+  assert.ok(gulpOver[0]?.code === "RATE_LIMIT" && /offshore-pump pumps 1200 water a second, enough for 0\.6\/s.*ask for at most 0\.6\/s/.test(gulpOver[0]?.text ?? ""), `one machine over the pump: ${JSON.stringify(gulpOver)}`);
   assert.deepEqual(list((await gulp(30)).plan.refused), [], "within the pump: built");
   // The row's size from numbers: byproducts count against the one inserter (3 items a craft, an inserter of 0.84 items a second
   // unloads 0.28 crafts a second: 4 machines for 1 craft a second where the main product alone (1 item) would take 2 at 0.84/s);
@@ -1093,12 +1093,20 @@ try {
   const added = await tool("goal", { item: "electronic-circuit", per_minute: 15 });
   // Adding answers briefly (next step, research needed); the whole task list is in goal status.
   assert.ok(added.research_needed >= 1 && added.next, "the add result is short but says what's next");
+  // Every rate the owner and the model are told is per second (the input per_minute is still accepted): nothing in a goal's answers says per minute.
+  const noMinutes = (what: string, v: unknown) => {
+    const text = JSON.stringify(v);
+    assert.ok(!/\/min\b|per_minute|per minute|a minute\)/.test(text), `${what} says nothing per minute: ${text.slice(0, 400)}`);
+    assert.ok(/\/s\b|per_second/.test(text), `${what} says its rates per second: ${text.slice(0, 300)}`);
+  };
+  noMinutes("goal add", added);
   const circuits = await tool("goal", { action: "status", id: added.id });
+  noMinutes("goal status", circuits);
   console.log("goal circuits:", JSON.stringify(circuits, null, 1));
   assert.equal(circuits.status, "ACTIVE");
   assert.ok(circuits.tasks.some((t: string) => /research automation/.test(t)), "assemblers need automation research");
   assert.ok(circuits.tasks.some((t: string) => /making copper-cable/.test(t)) && circuits.tasks.some((t: string) => /making electronic-circuit/.test(t)));
-  assert.match(circuits.tasks.at(-1), /check 15\/min of electronic-circuit/, "done only when the output is measured");
+  assert.match(circuits.tasks.at(-1), /check 0\.25\/s of electronic-circuit/, "done only when the output is measured");
   const again = await tool("goal", { item: "electronic-circuit", per_minute: 15 });
   assert.ok(again.id === circuits.id && again.already_planned, "asking again doesn't duplicate the goal");
   assert.equal((await tool("goal", { action: "cancel", id: circuits.id })).status, "CANCELLED");

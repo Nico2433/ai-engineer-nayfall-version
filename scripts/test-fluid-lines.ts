@@ -81,7 +81,11 @@ async function until(world: World, id: string, stop: (g: any) => boolean = (g) =
   try {
     while (true) {
       const p = (await game.poll(after, { buildAfter })) as any;
-      for (const it of p.items ?? []) after = Math.max(after, it.id);
+      for (const it of p.items ?? []) {
+        after = Math.max(after, it.id);
+        // (What the owner and the model are told says rates per second: no event, news or chat line per minute.)
+        assert.ok(!/\/min\b|per minute/.test(JSON.stringify(it)), `an event says a rate per minute: ${JSON.stringify(it).slice(0, 300)}`);
+      }
       for (const l of p.build_log ?? []) {
         buildAfter = Math.max(buildAfter, l.n);
         console.log(`  build: ${l.text}`);
@@ -1058,7 +1062,8 @@ const CASES: Case[] = [
   { name: "rate", planet: "nauvis", run: async (w) => {
     const r = (await w.game.tool("goal", { item: "iron-gear-wheel", per_second: 0.02 })) as any;
     assert.ok(r.ok, JSON.stringify(r));
-    assert.deepEqual([r.result.per_minute, r.result.per_second], [1.2, 0.02], `kept as 1.2 a minute and reported as 0.02 a second: ${JSON.stringify(r.result).slice(0, 200)}`);
+    assert.equal(r.result.per_second, 0.02, `reported as asked, 0.02 a second: ${JSON.stringify(r.result).slice(0, 200)}`);
+    assert.ok(r.result.per_minute === undefined && !/\/min\b/.test(JSON.stringify(r.result)), `nothing per minute in the answer: ${JSON.stringify(r.result).slice(0, 300)}`);
     const st = (await w.game.tool("goal", { action: "status", id: r.result.id })) as any;
     assert.equal(st.result.per_second, 0.02, "the status says it the same");
     const both = (await w.game.tool("goal", { item: "iron-gear-wheel", per_second: 0.5, per_minute: 30 })) as any;
@@ -1170,7 +1175,7 @@ const CASES: Case[] = [
     assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
     const d = r.result;
     console.log(`  goal: ${JSON.stringify(d).slice(0, 400)}`);
-    assert.equal(d.per_minute, 12, "0.2 items a second is 12 a minute");
+    assert.equal(d.target_per_second, 0.2, "0.2 items a second, said as asked");
     assert.deepEqual([d.fluid?.name, d.fluid?.unit, d.fluid?.requested_per_second], ["heavy-oil", "units/s", 4], `the fluid rate in units/s: ${JSON.stringify(d.fluid)}`);
     const g = await until(w, d.id);
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);

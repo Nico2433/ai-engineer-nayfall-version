@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.35
+Date: 03. 12. 2026
+  Changes:
+    - Every rate the owner and the model are told is per second (items, or units of a fluid): the `goal` and `plan` results (no `per_minute` field: `per_second` and `target_per_second`), the tasks of a goal ("supply 0.25/s coal", "build 1 oil-refinery making petroleum-gas (2/s)", "check 0.25/s of electronic-circuit ..., now 0.24/s"), the plan's lines and traces, the RATE_LIMIT and belt-line blockers ("ask for at most 8/s"; fuel burns in coal/s), keep-busy's chat lines and goal summaries. Rates are still kept per minute inside the goals (saves are unchanged) and converted where they are said (`util.rate_text`, `util.per_s`).
+    - `goal`, `plan` and `mine_patch` accept `per_second` first and `per_minute` still; the catalog says per_second first (the cached prompt changes once: schemas and descriptions).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.34
 Date: 03. 12. 2026
   Changes:

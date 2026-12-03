@@ -16,3 +16,4 @@ The relay's language does not affect the game. Lua in the mod does: every line r
 - In game: `F4` → `show-time-usage` shows per-mod script time each tick.
 - `/measured-command <lua>` times a single command.
 - Compare UPS on the same save before and after a change; record the numbers in the pull request.
+- **Changing the catalog or a prompt changes the cache once.** 0.2.35 moved the tool schemas' and descriptions' rates to items a second (`per_second` first in `plan`, `goal`, `mine_patch`): the provider's prompt cache misses on the first request after the update, then hits again.

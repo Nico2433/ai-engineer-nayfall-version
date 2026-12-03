@@ -434,7 +434,7 @@ function M.resolve(g, item, rate, opts)
     end
     recipes[#recipes + 1] = e
     trace[#trace + 1] = e.item .. ": recipe " .. name .. (e.alternatives and (" (of " .. table.concat(e.alternatives, ", ") .. ")") or "") ..
-      ", " .. round(e.rate) .. "/min" .. (e.count and (" in " .. e.count .. " " .. e.machine) or "")
+      ", " .. util.rate_text(e.rate) .. (e.count and (" in " .. e.count .. " " .. e.machine) or "")
   end
   for _, part in ipairs(opts.parts or {}) do
     local o = unlock_item(ctx, part)
@@ -445,7 +445,7 @@ function M.resolve(g, item, rate, opts)
   for _, key in ipairs(ctx.raw_order) do
     local r = ctx.raw[key]
     raw[#raw + 1] = r
-    trace[#trace + 1] = r.item .. ": " .. round(r.rate) .. "/min " .. (r.supplied and "from the base" or
+    trace[#trace + 1] = r.item .. ": " .. util.rate_text(r.rate) .. " " .. (r.supplied and "from the base" or
       (r.source and r.source.text) or "with no source")
   end
   for _, t in ipairs(research) do trace[#trace + 1] = "research " .. t end
@@ -1565,25 +1565,25 @@ fluid_stage = function(entry, p, goal, chain)
   -- A line fed from a well is one machine on one pumpjack: a row's branches would each look for a well of their own (a row shares a
   -- header of one pump), so more machines than one are refused before anything is built.
   if field and slots > 1 then
-    return nil, "can't build a row of " .. slots .. " " .. entry.machine .. "s fed from " .. field.resource .. " wells for " .. entry.rate .. "/min of " .. entry.item ..
+    return nil, "can't build a row of " .. slots .. " " .. entry.machine .. "s fed from " .. field.resource .. " wells for " .. util.rate_text(entry.rate) .. " of " .. entry.item ..
       ": a pumpjack feeds one machine, and a row on a header of several pumpjacks isn't built yet; ask for the rate one " .. entry.machine .. " makes", "RATE_LIMIT"
   end
   if limit then
     local why = {}
     if limit.pump and src.pump_entity then
       why[#why + 1] = "its " .. src.pump_entity .. " pumps " .. speed * 60 .. " " .. fin[1] .. " a second, enough for " ..
-        math.floor(limit.pump * per_craft * 600) / 10 .. "/min"
+        math.floor(limit.pump * per_craft * 1000 + 0.5) / 1000 .. "/s"
     end
     if limit.row then
       why[#why + 1] = "a row is at most " .. MAX_ROW .. " machines (" .. slots .. " are needed" ..
         (limit.inserter and (", one inserter unloading " .. math.floor(limit.inserter * out_items * 100) / 100 .. " items a second of the " ..
           math.floor(out_items * 100) / 100 .. " each craft makes") or "") .. ")"
     end
-    return nil, "can't build " .. (slots > 1 and "a row" or "a line") .. " for " .. entry.rate .. "/min of " .. entry.item .. ": " .. table.concat(why, ", and ") ..
-      "; ask for at most " .. math.floor(limit.most * per_craft * 600) / 10 .. "/min", "RATE_LIMIT"
+    return nil, "can't build " .. (slots > 1 and "a row" or "a line") .. " for " .. util.rate_text(entry.rate) .. " of " .. entry.item .. ": " .. table.concat(why, ", and ") ..
+      "; ask for at most " .. math.floor(limit.most * per_craft * 1000 + 0.5) / 1000 .. "/s", "RATE_LIMIT"
   end
   if (chain.link_to or chain.link_from) and slots > 1 then
-    return nil, "can't build a chain for " .. entry.rate .. "/min of " .. entry.item .. ": the " .. entry.machine .. " stage needs " .. slots ..
+    return nil, "can't build a chain for " .. util.rate_text(entry.rate) .. " of " .. entry.item .. ": the " .. entry.machine .. " stage needs " .. slots ..
       " machines and a stage of several machines isn't built in a chain yet", "RATE_LIMIT"
   end
   entry.count = slots
@@ -2430,7 +2430,7 @@ end
 local function done(task) return task.status == "COMPLETE" end
 
 -- A rate a minute as items a second (what the owner is shown), three significant digits: 8.2/min is 0.137/s.
-local function per_s(per_minute) return tonumber(string.format("%.3g", per_minute / 60)) end
+local per_s = util.per_s
 M.per_second = per_s
 
 -- "output verified: 0.137/s measured over a minute; target 0.167/s; fed by hand (the engineer carries the inputs)": what a
@@ -2688,7 +2688,7 @@ local function task_line(t)
   local what
   if t.kind == "RESEARCH" then what = "research " .. t.target
   elseif t.kind == "POWER" then what = "power: an electric network"
-  elseif t.kind == "SUPPLY" then what = "supply " .. t.rate .. "/min " .. t.target .. " (" .. tostring(t.text) .. ")"
+  elseif t.kind == "SUPPLY" then what = "supply " .. util.rate_text(t.rate) .. " " .. t.target .. " (" .. tostring(t.text) .. ")"
   elseif t.kind == "BUILD" and t.executor == "outpost" then
     what = "build the " .. t.target .. " outpost: drills, a belt and a chest" .. (t.built and t.built > 0 and (", " .. t.built .. " drills built") or "")
   elseif t.kind == "VERIFY" and t.outpost then
@@ -2699,16 +2699,16 @@ local function task_line(t)
   elseif t.kind == "VERIFY" and t.farm then
     what = "check " .. t.target .. " reaches the farm's chest" .. (t.measured and (", " .. t.measured .. " so far") or "")
   elseif t.kind == "BUILD" then
-    what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. t.rate .. "/min" ..
+    what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. util.rate_text(t.rate) ..
       (t.drills and (", fed by " .. t.drills .. " drills on the ore") or (t.executor == "fluid_line" or t.executor == "fluid_stage") and ", fed by its own pump"
         or t.executor and ", fed by the engineer" or ", can't build these yet") .. ")" .. (t.built and t.built > 0 and (", " .. t.built .. " built") or "")
   elseif t.target == "mall" then what = "check every mall item comes out" .. (t.measured and (", " .. t.measured .. " so far") or "")
-  else what = "check " .. t.rate .. "/min of " .. t.target .. " for a minute" .. (t.measured and (", now " .. t.measured .. "/min") or "") end
+  else what = "check " .. util.rate_text(t.rate) .. " of " .. t.target .. " for a minute" .. (t.measured and (", now " .. util.rate_text(t.measured)) or "") end
   return "[" .. t.status:lower() .. "] " .. what .. (t.reason and (" (" .. t.reason .. (t.detail and (": " .. t.detail) or "") .. ")") or "")
 end
 
 function M.describe(goal, full)
-  local d = {id = goal.id, item = goal.item, per_minute = goal.rate, status = goal.status, origin = goal.origin:lower(), reason = goal.reason,
+  local d = {id = goal.id, item = goal.item, status = goal.status, origin = goal.origin:lower(), reason = goal.reason,
     ask_owner = goal.status == "BLOCKED" and goal.ask_owner or nil}
   local nxt
   for _, t in ipairs(goal.tasks) do

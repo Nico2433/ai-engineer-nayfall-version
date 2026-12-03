@@ -57,17 +57,17 @@ M.list = {
   },
   {
     name = "plan",
-    description = "Plan an item or technology and report the next step, from the game's tech tree and recipes: the technologies to research in order (prerequisites first), the science packs they take, and the machines to build for them. goal: a technology or an item; without it, the next science pack you can't make yet, then the rocket silo. per_minute: how many of each science pack (and the goal item) to plan machines for, default 10. Use it when autopilot has nothing left it can do.",
-    input_schema = object({goal = item_name(), per_minute = int(1, 1000)}),
+    description = "Plan an item or technology and report the next step, from the game's tech tree and recipes: the technologies to research in order (prerequisites first), the science packs they take, and the machines to build for them. goal: a technology or an item; without it, the next science pack you can't make yet, then the rocket silo. per_second: how many items a second of each science pack (and the goal item) to plan machines for, default 0.167 (per_minute is accepted too). Use it when autopilot has nothing left it can do.",
+    input_schema = object({goal = item_name(), per_second = {type = "number", minimum = 0.02, maximum = 20}, per_minute = int(1, 1000)}),
   },
   {
     name = "goal",
-    description = "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_minute (default 15) or per_second, recipe (only one listed in other_recipes). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y: use the agricultural tower standing there instead of building one. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id.",
+    description = "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25) or per_minute, recipe (only one listed in other_recipes). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y: use the agricultural tower standing there instead of building one. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id.",
     input_schema = object({
       action = {type = "string", enum = {"add", "status", "pause", "resume", "cancel"}},
       item = item_name(),
-      per_minute = int(1, 600),
       per_second = {type = "number", minimum = 0.02, maximum = 10},
+      per_minute = int(1, 600),
       recipe = item_name(),
       id = {type = "string", minLength = 1, maxLength = 20},
       x = coordinate(),

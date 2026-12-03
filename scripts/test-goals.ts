@@ -67,8 +67,8 @@ try {
   const status = await tool("goal", { action: "status", id: goal.id });
   console.log("status:", JSON.stringify(status, null, 1));
   assert.equal(status.status, "COMPLETE");
-  const measured = Number(String(status.tasks.at(-1)).match(/now ([\d.]+)\/min/)?.[1]);
-  assert.ok(measured >= 12, `measured ${measured}/min`);
+  const measured = Number(String(status.tasks.at(-1)).match(/now ([\d.]+)\/s/)?.[1]) * 60;
+  assert.ok(measured >= 12, `measured ${measured}/min (a second ${measured / 60})`);
   // The machines are the engineer's, on power, and the circuits collect in the chest.
   const built = JSON.parse(
     await lua(

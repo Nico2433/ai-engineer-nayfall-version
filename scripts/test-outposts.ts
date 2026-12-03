@@ -90,7 +90,11 @@ async function until(world: World, id: string, stop: (g: any) => boolean = (g) =
   try {
     while (true) {
       const p = (await game.poll(after, { buildAfter })) as any;
-      for (const it of p.items ?? []) after = Math.max(after, it.id);
+      for (const it of p.items ?? []) {
+        after = Math.max(after, it.id);
+        // (What the owner and the model are told says rates per second: no event, news or chat line per minute.)
+        assert.ok(!/\/min\b|per minute/.test(JSON.stringify(it)), `an event says a rate per minute: ${JSON.stringify(it).slice(0, 300)}`);
+      }
       for (const l of p.build_log ?? []) {
         buildAfter = Math.max(buildAfter, l.n);
         console.log(`  build: ${l.text}`);

@@ -4822,7 +4822,7 @@ local function autonomous(rec, w)
     local ok, goal
     if item == "mall" then ok, goal = pcall(goals.add_mall, rec, "AUTONOMOUS")
     else ok, goal = pcall(goals.add, rec, item, AUTO_RATE, "AUTONOMOUS") end
-    if ok and goal.status == "ACTIVE" then tell(rec, "Next: automating " .. item .. " (" .. AUTO_RATE .. "/min).")
+    if ok and goal.status == "ACTIVE" then tell(rec, "Next: automating " .. item .. " (" .. util.rate_text(AUTO_RATE) .. ").")
     elseif ok then tell(rec, "Can't automate " .. item .. " yet: " .. tostring(goal.reason) .. ".") end
   end
   return goal_work(rec, w, "AUTONOMOUS", true)
@@ -5008,7 +5008,7 @@ function M.carry_out(rec, w, intent)
       local ok, added = pcall(goals.add, rec, intent.pack, M.GENERAL_RATE, "AUTONOMOUS")
       if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added) end
       goal = added
-      if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. M.GENERAL_RATE .. "/min) for " .. intent.tech .. ".") end
+      if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(M.GENERAL_RATE) .. ") for " .. intent.tech .. ".") end
     end
     if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
       return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
@@ -5098,7 +5098,7 @@ function M.progress_of(rec, intent)
       for _, t in ipairs(g.tasks or {}) do
         if t.kind == "VERIFY" and t.measured then measured = t.measured end
       end
-      return "goal " .. g.id .. " " .. g.status:lower() .. (measured and (", " .. measured .. "/min measured") or "")
+      return "goal " .. g.id .. " " .. g.status:lower() .. (measured and (", " .. util.rate_text(measured) .. " measured") or "")
     end
   end
   if tech and force.current_research and force.current_research.name == tech.name then
