@@ -1,0 +1,68 @@
+# Releasing the Rust app (packaging, signing, updates)
+
+Nothing here publishes anything by itself. The app refuses every update until the owner has done step 1.
+
+## 1. Create the update keys (owner, once)
+
+The app verifies a minisign signature on each release's manifest with a public key built into the binary
+(`UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs`). In the source it is **empty on purpose**: an app built like
+that refuses all updates ("no update key built in").
+
+```sh
+minisign -G -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # asks for a password: use one
+```
+
+- Keep the **secret key** and its password offline/safe (a password manager, not the repository, not CI logs). Whoever has it can
+  push an update to every installed app.
+- Put the **public key** (the second line of `ai-engineer-update.pub`, the base64 text) into `UPDATE_PUBLIC_KEY`, commit, release.
+- Losing the key means no more updates for installed apps (they'd need a manual reinstall with a new key). Rotating the key is the
+  same: ship a release signed with the old key that carries the new public key.
+- Tests use a throwaway key pair generated in memory; no private key is ever in the repository.
+
+## 2. Build the bundles
+
+```sh
+rust/tools/package.sh                       # both targets, into rust/dist (memory-capped, -j 2, lowest priority)
+rust/tools/package.sh x86_64-unknown-linux-gnu
+MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/package.sh    # also signs the manifests
+```
+
+Per target it writes in `rust/dist/release/`: `manifest-<target>.json` (+ `.minisig` when signed), every file as
+`<name>-<version>-<target><ext>` and `SHA256SUMS.txt`; and, next to it, `ai-engineer-<version>-<target>.tar.gz|.zip` for people who
+download by hand (console + desktop binaries, README, LICENSE, `bundle.json`).
+
+The manifest lists, for each file: name, SHA-256, size, and the release asset it is downloaded from, plus `version`, `target` and
+`min_version` (the oldest installed version that may update straight to this one; older ones are told to download by hand).
+
+## 3. Publish a GitHub release (owner)
+
+Create release `v<version>` in `Nico2433/ai-engineer` and attach **every file of `rust/dist/release/`**: the manifest and its
+`.minisig` for each target, and the files it names. Not a draft, not a pre-release (the app ignores those). The app only trusts
+asset URLs under `https://github.com/Nico2433/ai-engineer/releases/download/`.
+
+## 4. What the app does with it
+
+`ai-engineer update check|apply|rollback|status|policy` and Settings > App & updates:
+
+1. read GitHub's latest release (read-only), download `manifest-<target>.json` and its `.minisig`;
+2. verify the signature with the built-in key, then the target, the version (**never a downgrade or the same one**), `min_version`;
+3. download each listed file (HTTPS, GitHub hosts only, size capped), check size and SHA-256, stage in
+   `<config folder>/updates/staging/<version>`;
+4. when the app has exited, the **staged** copy (not the running one) runs in updater mode, re-checks signature and checksums, copies
+   the current bundle to `updates/previous`, and replaces the files one by one (each through a temporary name and a rename); the
+   marker `bundle.json` moves last. An interrupted switch leaves launchable programs, and the next look (`update status`, or the next
+   switch) puts the previous version back whole;
+5. `update rollback` puts `previous` back the same way.
+
+Policy: `auto` downloads and checks in the background (installs when the app is quit), `notify` only tells, `off` looks at nothing.
+
+**Disabled** (with the reason said): installs managed by a package manager or an installer (system folders such as `/usr`, `/opt`,
+`/nix/store`, `Program Files`), builds that aren't a bundle (no `bundle.json` next to the binary, e.g. `cargo run`), and folders the
+user can't write.
+
+## 5. Drills before the first real release
+
+- Build, sign with a **test** key, put that test public key into a local build, serve a fake release and update from an older bundle
+  (the automated tests do this in memory; do it once with real files too).
+- Windows: run `ai-engineer-desktop.exe` from a folder under your user (not `Program Files`), check `ai-engineer.exe update status`,
+  update, and roll back. Windows can't be exercised from this repository's Linux machine.

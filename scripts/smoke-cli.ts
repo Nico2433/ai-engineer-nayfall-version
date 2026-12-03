@@ -16,7 +16,7 @@ import { ROOT, startServer } from "./factorio";
 const vars = process.env;
 const kind = vars.SMOKE_CLI ?? "codex";
 if (!["codex", "claude-code"].includes(kind)) throw new Error("SMOKE_CLI is codex or claude-code");
-const bin = vars.RUST_APP_BIN ?? join(ROOT, "rust", "target", "debug", "ai-engineer");
+const bin = vars.AIE_APP_BIN ?? vars.RUST_APP_BIN ?? join(ROOT, "rust", "target", "debug", "ai-engineer");
 if (!existsSync(bin)) {
   console.log(`SMOKE TEST SKIPPED: no Rust binary at ${bin} (cargo build -p ai-engineer in rust/).`);
   process.exit(0);

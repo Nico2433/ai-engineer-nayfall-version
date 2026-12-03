@@ -6,10 +6,16 @@
 //   bun run eval:planets                       every scenario
 //   PLANET=nauvis,obsidiax bun run eval:planets
 //   SCENARIO=nauvis-iron MINUTES=10 TURNS=20 bun run eval:planets
+//   AIE_APP=rust bun run eval:planets         the Rust app (rust/target/debug/ai-engineer, or AIE_APP_BIN; build it first) plays
+//                                             instead of the in-process TypeScript agent. Success is still read from the game;
+//                                             what the model said and its tool calls are not observable from outside, so the
+//                                             scenarios that check them (asking the owner) can't pass in this mode.
 //
 // Results: one JSON line per scenario in .local/eval/results.jsonl, conversations in .local/eval/<time>/, and a
 // markdown table at the end.
-import { appendFileSync, mkdirSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, type MessagesAPI, type WorldFacts } from "../app/src/agent";
@@ -131,6 +137,8 @@ const local = loaded.local;
   }
 }
 
+const RUST = process.env.AIE_APP === "rust";
+const RUST_BIN = process.env.AIE_APP_BIN ?? join(ROOT, "rust", "target", "debug", process.platform === "win32" ? "ai-engineer.exe" : "ai-engineer");
 const MINUTES = Number(process.env.MINUTES ?? 15);
 const TURNS = Number(process.env.TURNS ?? 30);
 /** Real seconds with no turn, job, crafting or reminder due before the deadline before the model counts as stopped. */
@@ -190,6 +198,7 @@ async function run(s: Scenario): Promise<Result> {
   console.log(`\n=== ${s.id} (${s.planet}): "${s.message}"`);
   const { server, lua } = await startPlanet(s.planet, { app: `eval-${s.id}` });
   const started = performance.now();
+  if (RUST) return runRust(s, server, lua, started);
   const usage = { prompt: 0, completion: 0, requests: 0 };
   const stopAll = new AbortController();
   let turns = 0;
@@ -308,6 +317,105 @@ async function run(s: Scenario): Promise<Result> {
   };
   appendFileSync(join(evalDir, "results.jsonl"), JSON.stringify(result) + "\n");
   console.log(`  -> ${result.success ? "SUCCESS" : "FAILED"} (${result.why}; stopped: ${result.stopped})`);
+  return result;
+}
+
+/** The same scenario with the Rust app as the engineer: it runs as its own process (own temporary home, no keyring) on the
+ * planet's world, paired as the test owner; the check reads the game. Its replies and tool calls aren't visible from here. */
+async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlanet>>["server"], lua: Lua, started: number): Promise<Result> {
+  const appId = `eval-${s.id}`;
+  const home = mkdtempSync(join(tmpdir(), "aie-eval-rust-"));
+  let output = "";
+  let stopped = "time";
+  let check: Check = { ok: false, why: "not checked" };
+  let child: ReturnType<typeof spawn> | undefined;
+  const tick0 = Number(await lua("rcon.print(game.tick)").catch(() => "0"));
+  try {
+    const options = (server.rcon as any).options as { port: number; password: string };
+    writeFileSync(
+      join(home, "config.json"),
+      JSON.stringify({
+        provider: "local",
+        local: { url: local.url, model: local.model, context: local.context, think: local.think, ...(local.apiKey ? { apiKey: local.apiKey } : {}) },
+        apiKey: "",
+        model: "sonnet",
+        effort: "medium",
+        humor: 1,
+        rcon: { host: "127.0.0.1", port: options.port, password: options.password },
+        appId,
+      }),
+      { mode: 0o600 },
+    );
+    const appEnv: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(AI_ENGINEER_|ANTHROPIC_|OPENAI_|LLAMA_|OLLAMA_)/.test(k)) appEnv[k] = v;
+    Object.assign(appEnv, { AI_ENGINEER_HOME: home, AI_ENGINEER_NO_KEYRING: "1" });
+    child = spawn(RUST_BIN, [], { env: appEnv, stdio: ["ignore", "pipe", "pipe"], cwd: ROOT });
+    const take = (c: Buffer) => (output = (output + c.toString().replace(/\r/g, "")).slice(-200000));
+    child.stdout!.on("data", take);
+    child.stderr!.on("data", take);
+    // startPlanet already made the test owner's engineer for this app id; the app pairs with it.
+    let paired = false;
+    for (let i = 0; i < 180 && !paired; i++) {
+      paired = /Paired with/.test(output);
+      if (!paired && child.exitCode !== null) throw new Error("the Rust app exited");
+      if (!paired) await Bun.sleep(500);
+    }
+    if (!paired) throw new Error("the Rust app didn't pair (the pairing path with a test owner is untested in this mode)");
+    await new Game(server.rcon, appId).testMessage(s.message);
+    const deadline = started + MINUTES * 60_000;
+    let quietSince = performance.now();
+    let seenLen = output.length;
+    while (true) {
+      await Bun.sleep(2000);
+      const now = performance.now();
+      if (output.length !== seenLen) {
+        seenLen = output.length;
+        quietSince = now;
+      }
+      if (!s.final) {
+        check = await s.check({ lua, replies: [], calls: [], events: [] });
+        if (check.ok) {
+          stopped = "success";
+          break;
+        }
+      }
+      if (now > deadline) break;
+      if (now - quietSince > QUIET * 1000) {
+        stopped = "quiet";
+        break;
+      }
+    }
+    check = await s.check({ lua, replies: [], calls: [], events: [] });
+  } catch (error) {
+    stopped = `error: ${error instanceof Error ? error.message : String(error)}`;
+    console.error(stopped);
+  } finally {
+    child?.kill("SIGTERM");
+    rmSync(home, { recursive: true, force: true });
+  }
+  const ticks = Number(await lua("rcon.print(game.tick)").catch(() => String(tick0))) - tick0;
+  await server.stop().catch(() => {});
+  const result: Result = {
+    at: new Date().toISOString(),
+    scenario: s.id,
+    planet: s.planet,
+    model: `${local.model} (rust app)`,
+    success: check.ok,
+    why: check.why,
+    stopped,
+    turns: (output.match(/turn took/g) ?? []).length,
+    requests: 0,
+    tool_calls: 0,
+    tool_errors: 0,
+    errors: [],
+    impossible: [],
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    real_seconds: Math.round((performance.now() - started) / 1000),
+    game_minutes: Math.round((ticks / 3600) * 10) / 10,
+  };
+  appendFileSync(join(evalDir, "results.jsonl"), JSON.stringify(result) + "\n");
+  console.log(`  -> ${result.success ? "SUCCESS" : "FAILED"} (${result.why}; stopped: ${result.stopped}) [rust app]`);
   return result;
 }
 

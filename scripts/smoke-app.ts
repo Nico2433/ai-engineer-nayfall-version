@@ -1,6 +1,6 @@
 // End-to-end smoke test of the real app (app/src/main.ts) against a disposable test server.
 // Usage: bun run smoke:app            the Bun app
-//        bun run smoke:rust           the Rust app instead (RUST_APP=1 or --rust; RUST_APP_BIN, default
+//        bun run smoke:rust           the Rust app instead (AIE_APP=rust, RUST_APP=1 or --rust; AIE_APP_BIN or RUST_APP_BIN, default
 //                                     rust/target/debug/ai-engineer: build it first with `cargo build -p ai-engineer`)
 // Either needs port 47613 free (one copy of the app per computer): if another copy is running the test is skipped.
 //
@@ -24,8 +24,8 @@ import { join } from "node:path";
 import { ROOT, startServer } from "./factorio";
 
 const vars = process.env;
-const rust = vars.RUST_APP === "1" || process.argv.includes("--rust");
-const rustBin = vars.RUST_APP_BIN ?? join(ROOT, "rust", "target", "debug", process.platform === "win32" ? "ai-engineer.exe" : "ai-engineer");
+const rust = vars.RUST_APP === "1" || vars.AIE_APP === "rust" || process.argv.includes("--rust");
+const rustBin = vars.AIE_APP_BIN ?? vars.RUST_APP_BIN ?? join(ROOT, "rust", "target", "debug", process.platform === "win32" ? "ai-engineer.exe" : "ai-engineer");
 
 // One copy of the app per computer: its port answers with a greeting while another copy runs.
 const running = await new Promise<boolean>((resolve) => {

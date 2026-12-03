@@ -12,6 +12,26 @@
 // OpenCode needs no login: it runs with one of its free models (OPENCODE_MODEL picks another), and, when the owner's
 // local server answers at LOCAL_URL (default http://127.0.0.1:8080/v1; its key is read the way the app does and never
 // printed), once more as a local provider. A few small requests per CLI count against the owner's subscription. Prints only fixed pass/fail lines.
+// AIE_APP=rust runs the Rust app's real-CLI checks instead: the engine crate's `cli_real` tests (the driver's flags, folders and
+// cleanup against the real program) and `smoke-cli` (the Rust binary end to end), per CLI in CLI=claude-code,codex (default
+// both). The battery above (tool inventory, canary files, resumed session) belongs to the TypeScript driver and has no Rust
+// twin in this mode; the Rust driver's own tests cover its parts. Build limits apply (memory cap, -j 2, one at a time).
+if (process.env.AIE_APP === "rust") {
+  const { spawnSync } = await import("node:child_process");
+  const rustDir = new URL("../rust/", import.meta.url).pathname;
+  const kinds = (process.env.CLI ?? "claude-code,codex").split(",").map((k) => k.trim()).filter((k) => ["claude-code", "codex"].includes(k));
+  const limit = process.platform === "linux" ? ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0", "nice", "-n", "19"] : [];
+  const cargo = [...limit, "cargo", "test", "-p", "engineer-core", "--test", "cli_real", "-j", "2", "--", "--ignored", "--test-threads=1"];
+  let failed = 0;
+  for (const kind of kinds) {
+    const childEnv = { ...process.env, AIE_REAL_CLI: kind, SMOKE_CLI: kind };
+    console.log(`\n== Rust: cli_real (${kind})`);
+    if (spawnSync(cargo[0]!, cargo.slice(1), { cwd: rustDir, env: childEnv, stdio: "inherit" }).status !== 0) failed++;
+    console.log(`\n== Rust: smoke-cli (${kind})`);
+    if (spawnSync("bun", [new URL("./smoke-cli.ts", import.meta.url).pathname], { env: childEnv, stdio: "inherit" }).status !== 0) failed++;
+  }
+  process.exit(failed ? 1 : 0);
+}
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
