@@ -1014,7 +1014,7 @@ tools.goal = function(rec, args)
     -- (PAUSED_BY_OWNER, an outpost whose part the owner took away: only an explicit resume puts it back.)
     goal.status, goal.paused_from, goal.reason, goal.evaluated = goal.paused_from or "ACTIVE", nil, nil, nil
   elseif action == "cancel" then
-    goal.status = "CANCELLED" goals.touch(goal)
+    goal.status = "CANCELLED" goals.touch(goal, rec.owner)
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)
   end

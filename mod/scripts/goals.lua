@@ -844,7 +844,7 @@ function M.add_custom(rec, goal)
     t.parent, t.status = goal.id, "AVAILABLE"
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal)
+  M.touch(goal, rec.owner)
   return goal
 end
 
@@ -1083,41 +1083,40 @@ function M.layout_rev(surface)
   return (storage.layout_revs or {})[surface] or 0
 end
 
--- Makes the index of `surface` over several calls: `idx.pending` ({owner, id} of each goal still to be read, plain data) is worked
--- off BUILD_PER_CALL goals a call. A goal touched meanwhile is indexed by the touch (the build reads it again, replacing its
--- entries). True when the index is whole.
+-- Makes the index of `surface` over several calls with a cursor kept in storage (`idx.owners` the ledgers' owners, sorted, `idx.oi` the
+-- ledger being read, `idx.gi` the next goal in it): at most BUILD_PER_CALL goals are visited a call, no list of them is made. A goal
+-- touched meanwhile is indexed by the touch and indexed again, replacing its entries, if the cursor reaches it later; one added
+-- meanwhile is reached by the cursor (the ledger is read live). True when the index is whole.
 local BUILD_PER_CALL = 6
 function M.layout_ready(surface)
   storage.layout_index = storage.layout_index or {}
   local idx = storage.layout_index[surface]
   if idx and not current(idx) then idx = nil end
   if not idx then
-    idx = {version = INDEX_VERSION, boxes = {}, claims = {}, lanes = {}, by_goal = {}, pending = {}, at = 1}
-    local owners = {}
-    for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
-    table.sort(owners)
-    for _, o in ipairs(owners) do
-      for _, goal in ipairs(storage.goals[o].list) do
-        if goal.surface == surface and goal.status ~= "CANCELLED" then idx.pending[#idx.pending + 1] = {o = o, id = goal.id} end
-      end
-    end
+    idx = {version = INDEX_VERSION, boxes = {}, claims = {}, lanes = {}, by_goal = {}, owners = {}, oi = 1, gi = 1}
+    for o in pairs(storage.goals or {}) do idx.owners[#idx.owners + 1] = o end
+    table.sort(idx.owners)
     storage.layout_index[surface] = idx
   end
-  if not idx.pending then return true end
+  if not idx.owners then return true end
   local n = 0
-  while idx.at <= #idx.pending and n < BUILD_PER_CALL do
-    local p = idx.pending[idx.at]
-    idx.at, n = idx.at + 1, n + 1
-    for _, goal in ipairs((storage.goals[p.o] or {list = {}}).list) do
-      if goal.id == p.id and goal.surface == surface then
-        local key = p.o .. ":" .. goal.id
+  while n < BUILD_PER_CALL do
+    local o = idx.owners[idx.oi]
+    if o == nil then idx.owners, idx.oi, idx.gi = nil, nil, nil return true end
+    local list = (storage.goals[o] or {list = {}}).list
+    local goal = list[idx.gi]
+    if not goal then
+      idx.oi, idx.gi = idx.oi + 1, 1
+    else
+      idx.gi, n = idx.gi + 1, n + 1
+      OWNERS[goal] = o
+      if goal.surface == surface then
+        local key = o .. ":" .. goal.id
         unindex_goal(idx, key)
         if goal.status ~= "CANCELLED" then index_goal(idx, key, goal) end
-        break
       end
     end
   end
-  if idx.at > #idx.pending then idx.pending, idx.at = nil, nil return true end
   return false
 end
 
@@ -1739,7 +1738,7 @@ local function add_farm(rec, book, key, rate, origin, farm)
     t.parent, t.status = goal.id, "AVAILABLE"
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal)
+  M.touch(goal, rec.owner)
   return goal, false
 end
 
@@ -1806,7 +1805,7 @@ function M.add_farm_at(rec, item, at, rate, origin)
       -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
       -- cancelled, as a blocked goal asked for again is.)
       local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
-      if stale and o == rec.owner then goal.status = "CANCELLED" M.touch(goal) end
+      if stale and o == rec.owner then goal.status = "CANCELLED" M.touch(goal, o) end
       if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
           and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
         if o ~= rec.owner then
@@ -1878,7 +1877,7 @@ function M.add(rec, item, rate, origin, recipe)
   end
   for _, goal in ipairs(book.list) do
     -- A blocked goal is planned again: the world may have changed since.
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal) end
+    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.owner) end
     if goal.key == key and goal.status ~= "CANCELLED" then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
@@ -1946,7 +1945,7 @@ function M.add(rec, item, rate, origin, recipe)
       -- A blocked farm of the same product here is planned again: this one replaces it.
       for _, goal in ipairs(book.list) do
         if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
-          goal.status = "CANCELLED" M.touch(goal)
+          goal.status = "CANCELLED" M.touch(goal, rec.owner)
         end
       end
       return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
@@ -2037,7 +2036,7 @@ function M.add(rec, item, rate, origin, recipe)
     goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal)
+  M.touch(goal, rec.owner)
   return goal, false
 end
 
@@ -2048,7 +2047,7 @@ function M.add_mall(rec, origin)
   local key = "mall:" .. e.surface.name
   local book = ledger(rec.owner)
   for _, goal in ipairs(book.list) do
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal) end
+    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.owner) end
     if goal.key == key and goal.status ~= "CANCELLED" then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
@@ -2091,7 +2090,7 @@ function M.add_mall(rec, origin)
     goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal)
+  M.touch(goal, rec.owner)
   return goal, false
 end
 
@@ -2431,7 +2430,7 @@ end
 -- Forget keep-busy's blocked goals, so turning it on again tries them again.
 function M.retry_blocked(rec)
   for _, goal in ipairs(ledger(rec.owner).list) do
-    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal) end
+    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.owner) end
   end
 end
 

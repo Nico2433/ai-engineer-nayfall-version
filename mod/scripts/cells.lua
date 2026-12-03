@@ -691,7 +691,7 @@ local function build_line(rec, w, goal, h)
     else b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h)) end
     if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
     if not b then return nil, why, true, code end
-    goal.block = b goals.touch(goal)
+    goal.block = b goals.touch(goal, rec.owner)
     if belt then
       local fuel_from = L.fuel_drills and (" from " .. L.fuel_drills .. " drills on the " .. L.fuel_resource .. " beside its head")
         or " from a chest at its head that I keep filled"
@@ -833,7 +833,7 @@ local function build_fluid(rec, w, goal, h)
     local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
     if code then return nil, why, true, code end
     if not b then return nil, "planning the " .. goal.item .. " fluid line" end
-    goal.block = b goals.touch(goal)
+    goal.block = b goals.touch(goal, rec.owner)
     local F = b.fluid
     h.tell(rec, "Building the " .. goal.item .. " fluid line: " .. (F.pump.entity:find("^[aeiou]") and "an " or "a ") .. F.pump.entity .. " on the " .. F.fluid .. " at " ..
       serpent.line(util.pos(F.pump.position)) .. ", " .. #F.pipes .. " pipe" .. (#F.pipes == 1 and "" or "s") .. " to " .. (F.machine.entity:find("^[aeiou]") and "an " or "a ") ..
@@ -1160,7 +1160,7 @@ local function build(rec, w, goal, h)
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
     if not c then return nil, why, true end
     c.kit = goal.kit
-    goal.block = c goals.touch(goal)
+    goal.block = c goals.touch(goal, rec.owner)
     if c.science then
       s.science_lanes = s.science_lanes or {}
       s.science_lanes[c.science.pack] = c.science.lane
@@ -1869,7 +1869,7 @@ function M.decide(rec, w, goal, h)
       local stuck, code
       action, why, stuck, code = build(rec, w, goal, h)
       if stuck then
-        goal.block = nil goals.touch(goal)
+        goal.block = nil goals.touch(goal, rec.owner)
         goals.block(rec, goal, code or "NO_PLACEMENT", why)
         return nil, why
       end

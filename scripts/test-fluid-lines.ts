@@ -1138,7 +1138,7 @@ const CASES: Case[] = [
       `local box = {left_top = {x = math.floor(o.x) + 98, y = math.floor(o.y) + 58}, right_bottom = {x = math.floor(o.x) + 130, y = math.floor(o.y) + 96}} ` +
       `local near = {x0 = math.floor(o.x) + 98, y0 = math.floor(o.y) + 58, x1 = math.floor(o.x) + 130, y1 = math.floor(o.y) + 96} local full = #G.fluid_claims(s.name) local rev0 = G.layout_rev(s.name) ` +
       `for i = 1, 24 do local g = list[(math.floor((i + 1) / 2) * 7) % #list + 1] local cancel = i % 2 == 1 g.status = cancel and "CANCELLED" or "ACTIVE" ` +
-      `local p = helpers.create_profiler() G.touch(g) local c = #G.claims_near(s.name, near) local b = #G.areas_near(s.name, box) local l = #G.lanes_near(s.name, near) p.stop() rcon.print({"", "MAINT ", i, " ", p}) ` +
+      `local p = helpers.create_profiler() G.touch(g, 3) local c = #G.claims_near(s.name, near) local b = #G.areas_near(s.name, box) local l = #G.lanes_near(s.name, near) p.stop() rcon.print({"", "MAINT ", i, " ", p}) ` +
       `local scan = #G.areas_on(s.name) local idx_boxes = 0 for _, e in pairs(G.layout_index(s.name).by_goal) do idx_boxes = idx_boxes + #e.b end ` +
       `if i % 2 == 0 and #G.fluid_claims(s.name) ~= full then ok = false bad = "claims " .. #G.fluid_claims(s.name) .. " of " .. full end end ` +
       `rcon.print(helpers.table_to_json({ok = ok, bad = bad, rev = G.layout_rev(s.name) - rev0}))`);
@@ -1158,7 +1158,7 @@ const CASES: Case[] = [
     const buildTimes = [...rebuilt.matchAll(/BUILD Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
     const built = JSON.parse(lastLine(rebuilt));
     console.log(`  index made again: ${buildTimes.length} calls, worst ${Math.max(...buildTimes).toFixed(2)} ms; ${JSON.stringify(built)}`);
-    assert.ok(built.dropped && built.dropped2 && built.done && built.calls > 1 && built.claims === built.full && built.boxes === built.scan && Math.max(...buildTimes) <= 1.5,
+    assert.ok(built.dropped && built.dropped2 && built.done && built.calls > 1 && built.claims === built.full && built.boxes === built.scan && Math.max(...buildTimes) <= 1.5 && built.calls >= 5,
       `an index of an old shape is made again in steps with the same answers (${JSON.stringify(built)})`);
     // A tower built by a script (or a revive, or a robot: the same handler) moves the revision of its surface.
     const towers = await lua(w, FL + `if not prototypes.entity["agricultural-tower"] then rcon.print("none") return end local r0 = G.layout_rev(s.name) ` +

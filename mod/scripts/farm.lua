@@ -452,7 +452,7 @@ function M.decide(rec, w, goal, h, C)
       return nil, why
     end
     F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
-    goals.touch(goal)
+    goals.touch(goal, rec.owner)
     if s.existing then
       -- What runs by itself and what doesn't, said plainly.
       h.tell(rec, "Farming " .. goal.item .. " with the " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ": " .. s.cells ..

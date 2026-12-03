@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.28
+Date: 03. 12. 2026
+  Changes:
+    - The reservation index is made with a cursor kept in storage (the ledger and the goal in it), at most 6 goals visited a call; no list of the goals is built and no ledger is walked per goal.
+    - Every place that adds or changes a goal tells `goals.touch` its owner (no walk of the ledgers to find it).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.27
 Date: 03. 12. 2026
   Changes:
