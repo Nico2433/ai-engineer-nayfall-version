@@ -559,7 +559,7 @@ function M.begin(o)
     S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", "the " .. o.machine .. " has no output for " .. made
   elseif o.field and S.box then
     -- (A fluid resource: the wells are looked for, one radius a call, and one chosen; its pumpjack spots are the pump spots.)
-    S.stage, S.fi, S.wells, S.wi = "field", 1, {}, 1
+    S.stage, S.fi = "field", 1
   elseif not S.box then
     S.stage, S.code, S.why = "fail", "NO_FLUID_SITE", "the " .. o.machine .. " has no input for " .. o.fluid
   elseif o.link_in then
@@ -1435,7 +1435,10 @@ end
 -- (a drill of anyone's stands on it, or another goal reserved the ground), or what its yield gives against what the line needs. The first
 -- free one that gives enough is the field; else the line fails with a distinct code before anything is built: NO_WELL (none within
 -- reach), FOREIGN_WELL (all taken), LOW_YIELD (the best free one gives too little: what it gives, and what can be asked of it).
-local FIELD_RADII = {24, 48, 96, 160, 256}
+local FIELD_CELL = 32 -- side of a scan area (tiles)
+local FIELD_RINGS = {1, 2, 3, 5, 8} -- rings of areas round the home's own, in areas: 32, 64, 96, 160 and 256 tiles
+local FIELD_RADII = {}
+for i, r in ipairs(FIELD_RINGS) do FIELD_RADII[i] = r * FIELD_CELL end
 M.FIELD_RADII = FIELD_RADII
 
 -- Units a second a drill `drill` (an entity name) takes from a fluid well `res` (an entity) now: the recipe's amount a cycle, the well's
@@ -1450,54 +1453,95 @@ function M.well_rate(drill, res)
   return per_cycle * (res.amount / normal) * (dp.mining_speed or 1) / math.max(props and props.mining_time or 1, 0.01)
 end
 
+-- The areas of ring `i`, nearest the home's first (ties by x, y): the 32-tile areas whose own distance (in areas) from the home's is more
+-- than the ring before's and at most this one's (the first ring's from 0).
+local function field_cells(o, i)
+  local hx, hy = math.floor(o.home.x / FIELD_CELL), math.floor(o.home.y / FIELD_CELL)
+  local lo, hi = FIELD_RINGS[i - 1] or -1, FIELD_RINGS[i] -- (the first ring takes the home's own area too)
+  local list = {}
+  for gx = hx - hi, hx + hi do
+    for gy = hy - hi, hy + hi do
+      local d = math.max(math.abs(gx - hx), math.abs(gy - hy))
+      if d > lo and d <= hi then
+        local cx, cy = (gx + 0.5) * FIELD_CELL, (gy + 0.5) * FIELD_CELL
+        list[#list + 1] = {gx, gy, (cx - o.home.x) ^ 2 + (cy - o.home.y) ^ 2}
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a[3] ~= b[3] then return a[3] < b[3] end
+    if a[1] ~= b[1] then return a[1] < b[1] end
+    return a[2] < b[2]
+  end)
+  return list
+end
+
+-- Stage "field", a call a step of it, every well within reach looked at before the line fails: ring by ring (nearest first), a ring's areas
+-- one after another (a budgeted area a call, so an empty map isn't asked all at once, and no result is cut by a limit), then the wells found
+-- there, nearest first, one a call: taken (a drill of anyone's stands on it, or another goal reserved the ground), no room for the pumpjack,
+-- or its yield against what the crafts take. The first free one that gives enough is the field. With no ring left: LOW_YIELD (some free well
+-- was looked at: what the best gives), else NO_FLUID_SITE (free, no room), else FOREIGN_WELL (all taken), else NO_WELL.
 local function field_step(S, ctx, W)
   local o = S.o
   local F = o.field
-  if S.wi == 1 and not S.wells_done then
-    -- (The next radius: nothing found yet.)
-    local r = FIELD_RADII[S.fi]
-    if not r then
-      fail(S, "NO_WELL", "no " .. F.resource .. " well within " .. FIELD_RADII[#FIELD_RADII] .. " tiles of home for a " .. o.pump .. " to mine")
+  local ring = FIELD_RINGS[S.fi]
+  if not ring then
+    local reach = FIELD_RADII[#FIELD_RADII]
+    if (S.best or 0) > 0 then
+      fail(S, "LOW_YIELD", "the best free " .. F.resource .. " well within " .. reach .. " tiles of home gives " .. math.floor(S.best * 100) / 100 .. " " .. o.fluid .. " a second with a " ..
+        o.pump .. " and the line needs " .. math.floor(F.need * 100) / 100 .. "; ask for at most " .. math.floor(S.best / F.need * 1000) / 10 .. "% of that")
+    elseif (S.nospot or 0) > 0 then
+      fail(S, "NO_FLUID_SITE", "no room for a " .. o.pump .. " on any free " .. F.resource .. " well within " .. reach .. " tiles of home (" .. S.nospot .. " free)")
+    elseif (S.taken or 0) > 0 then
+      fail(S, "FOREIGN_WELL", "every " .. F.resource .. " well within " .. reach .. " tiles of home is taken: a drill or another goal's ground is on it (" .. S.taken .. " wells)")
+    else
+      fail(S, "NO_WELL", "no " .. F.resource .. " well within " .. reach .. " tiles of home for a " .. o.pump .. " to mine")
+    end
+    return W
+  end
+  if not S.fcells then
+    S.fcells, S.fc, S.wells, S.wi, S.fphase = field_cells(o, S.fi), 1, {}, 1, "scan"
+  end
+  if S.fphase == "scan" then
+    local c = S.fcells[S.fc]
+    if not c then
+      table.sort(S.wells, function(a, b)
+        local da, db = (a.x - o.home.x) ^ 2 + (a.y - o.home.y) ^ 2, (b.x - o.home.x) ^ 2 + (b.y - o.home.y) ^ 2
+        if da ~= db then return da < db end
+        if a.x ~= b.x then return a.x < b.x end
+        return a.y < b.y
+      end)
+      S.fphase, S.wi = "eval", 1
       return W
     end
     W = W - COST.field
-    local list = ctx.surface.find_entities_filtered{name = F.resource, position = o.home, radius = r, limit = 60}
-    if #list == 0 then
-      S.fi = S.fi + 1
-      return W
+    S.fc = S.fc + 1
+    local x0, y0 = c[1] * FIELD_CELL, c[2] * FIELD_CELL
+    for _, w in ipairs(ctx.surface.find_entities_filtered{area = {{x0, y0}, {x0 + FIELD_CELL, y0 + FIELD_CELL}}, name = F.resource}) do
+      S.wells[#S.wells + 1] = {x = w.position.x, y = w.position.y, amount = w.amount}
     end
-    for _, w in ipairs(list) do S.wells[#S.wells + 1] = {x = w.position.x, y = w.position.y, amount = w.amount} end
-    table.sort(S.wells, function(a, b)
-      local da, db = (a.x - o.home.x) ^ 2 + (a.y - o.home.y) ^ 2, (b.x - o.home.x) ^ 2 + (b.y - o.home.y) ^ 2
-      if da ~= db then return da < db end
-      if a.x ~= b.x then return a.x < b.x end
-      return a.y < b.y
-    end)
-    S.wells_done, S.taken, S.best = true, 0, 0
     return W
   end
   local w = S.wells[S.wi]
   if not w then
-    if S.taken == #S.wells then
-      fail(S, "FOREIGN_WELL", "every " .. F.resource .. " well within " .. FIELD_RADII[S.fi] .. " tiles of home is taken: a drill or another goal's ground is on it (" .. #S.wells .. " wells)")
-    else
-      local most = S.best
-      fail(S, "LOW_YIELD", "the best free " .. F.resource .. " well gives " .. math.floor(most * 100) / 100 .. " " .. o.fluid .. " a second with a " .. o.pump ..
-        " and the line needs " .. math.floor(F.need * 100) / 100 .. "; ask for at most " .. math.floor(most / F.need * 1000) / 10 .. "% of that")
-    end
+    S.fi, S.fcells = S.fi + 1, nil
     return W
   end
   W = W - COST.well
   S.wi = S.wi + 1
   local at = {x = w.x, y = w.y}
-  local taken = #ctx.surface.find_entities_filtered{position = at, radius = 1.6, type = "mining-drill"} > 0 or inside_any(at, o.avoid)
-  if taken then S.taken = S.taken + 1 return W end
-  -- (A well's yield: its amount now; the drill's rate on the entity itself, read once more for the one chosen.)
+  if #ctx.surface.find_entities_filtered{position = at, radius = 1.6, type = "mining-drill"} > 0 or inside_any(at, o.avoid) then
+    S.taken = (S.taken or 0) + 1
+    return W
+  end
+  -- (A well's yield: its amount now; the drill's rate on the entity itself.)
   local res = ctx.surface.find_entities_filtered{name = F.resource, position = at, radius = 0.6, limit = 1}[1]
-  if not res then S.taken = S.taken + 1 return W end
+  if not res then S.taken = (S.taken or 0) + 1 return W end
   local rate = M.well_rate(o.pump, res)
-  if rate > S.best then S.best = rate end
-  if rate < F.need * (F.margin or 1) then return W end
+  if rate < F.need * (F.margin or 1) then
+    if rate > (S.best or 0) then S.best = rate end
+    return W
+  end
   -- (The pumpjack's spots on it: each direction it can stand in, warm, out of the reserved boxes.)
   local spots = {}
   for dir = 0, 3 do
@@ -1508,7 +1552,7 @@ local function field_step(S, ctx, W)
     end
   end
   if #spots == 0 then
-    S.taken = S.taken + 1
+    S.nospot = (S.nospot or 0) + 1
     return W
   end
   S.field, S.spots = {x = w.x, y = w.y, amount = w.amount, rate = rate}, spots
@@ -1804,16 +1848,18 @@ local function block_of(rec, goal, L, home, pipe, o)
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
       pole = L.pole, line = L.line, home = {x = home.x, y = home.y}, units = {}, pump_pole = L.pump_pole, pump_line = L.pump_line,
       field = F.field and {resource = F.field.resource, need = F.field.need, margin = F.field.margin, x = L.field and L.field.x, y = L.field and L.field.y} or nil,
-      inputs = inputs_of(L, goal, kit), outlet = outlet_of(L, goal, o), link_out = L.link_out, stage = goal.fluid.stages and 1 or nil, final = goal.fluid.stages and false or nil,
+      inputs = inputs_of(L, goal, kit), outlet = outlet_of(L, goal, o), link_out = L.link_out, stage = goal.fluid.stages and 1 or nil,
       ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or nil, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {F.machine}, recipes = {F.recipe},
     outputs = not goal.fluid.stages and {{inserter = L.inserter.position, chest = L.chest}} or {}, area = L.area, boxes = M.layout_boxes(L, o), kit = kit}
+  -- (`final` false, not nil, for a stage that isn't the last: `x and false or nil` is nil, and only a stage that says so is counted as the product's.)
+  if goal.fluid.stages then b.fluid.final = false end
   return b
 end
 
 -- The block of one further machine of a row (slot `k`) from its branch layout `L`: a block of its own, sharing slot 1's pump
 -- record, unit bindings and owner removals, so everything that works on one block works on it.
-local function slot_block(goal, L, block, o, k)
+local function slot_block_of(goal, L, block, o, k)
   local F1, kit = block.fluid, goal.kit
   F1.removed = F1.removed or {}
   -- (A stage of a chain: its own machine, recipe and fluid, the pipe it is fed by from the stage before, and the one it feeds.)
@@ -1823,7 +1869,7 @@ local function slot_block(goal, L, block, o, k)
       entity = st and st.machine or F1.machine.entity,
       position = L.machine.position, direction = L.machine.direction}, recipe = st and st.recipe or F1.recipe, box = L.box, live = L.live, port = L.port,
       feed = st and {from = k - 1, x = L.link_in.x, y = L.link_in.y, live = upstream.link_out.live, fluid = st.fluid} or nil,
-      link_out = L.link_out, stage = st and k or nil, final = st and (st.link_out == nil) or nil,
+      link_out = L.link_out, stage = st and k or nil,
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
       pole = L.pole, line = L.line, home = F1.home, units = F1.units, removed = F1.removed, slot = k,
       inputs = inputs_of(L, goal, kit, st and st.items or nil), outlet = outlet_of(L, goal, o, st),
@@ -1831,6 +1877,14 @@ local function slot_block(goal, L, block, o, k)
       ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or F1.ground, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {st and st.machine or F1.machine.entity}, recipes = {st and st.recipe or F1.recipe},
     outputs = (not st or st.link_out == nil) and {{inserter = L.inserter.position, chest = L.chest}} or {}, area = L.area, boxes = M.layout_boxes(L, o), kit = kit}
+end
+
+local function slot_block(goal, L, block, o, k)
+  local sb = slot_block_of(goal, L, block, o, k)
+  local st = o.link_in and goal.fluid.stages[k - 1] or nil
+  -- (`final` is false or true, never nil, for a stage of a chain: a stage that isn't the last must not be counted as the product's.)
+  if st then sb.fluid.final = st.link_out == nil end
+  return sb
 end
 
 M.slot_block = slot_block -- (tests build a slot from a layout by script)
@@ -2233,9 +2287,9 @@ function M.machines(rec, goal)
   local all = goal.block and goal.block.fluid and M.fluids(goal.block) or {}
   -- (A chain's output is its last stage's: what the others make is no product of the goal's.)
   local chain = false
-  for _, F in ipairs(all) do if F.final == false then chain = true end end
+  for _, F in ipairs(all) do if F.stage ~= nil then chain = true end end
   for _, F in ipairs(all) do
-    if not chain or F.final then
+    if not chain or F.final == true then
       local m = find(e.surface, F.machine.entity, F.machine.position, e.force, F)
       if m then out[#out + 1] = m end
     end
@@ -2313,6 +2367,8 @@ function M.part_removed(F, kit, entity)
   return true
 end
 
+M.LOW_SAMPLES = 3 -- verdicts in a row a well's yield is under the line's need before it is said
+
 -- A fluid-starved machine is said so only after this long (a pump and pipes fill up after a rebuild).
 M.STARVED_GRACE = 600
 
@@ -2385,7 +2441,17 @@ function M.port_state(F, pump, m, pbox)
     return a ~= nil and a == b
   end
   if pbox then
-    -- (A link: the upstream machine's other boxes must not be on the same pipes: the net is alone between the two ports.)
+    -- (A link: no other port of the machine this feeds is on the same pipes either.)
+    for i = 1, 16 do
+      local okd, mine = pcall(m.get_fluid_box_pipe_connections, i)
+      if not okd then break end
+      if i ~= live then
+        for _, c in ipairs(mine or {}) do
+          if fed(c) then return "shared" end
+        end
+      end
+    end
+    -- (And the upstream machine's other boxes must not be on the same pipes: the net is alone between the two ports.)
     for i = 1, 16 do
       local okc, others = pcall(pump.get_fluid_box_pipe_connections, i)
       if not okc then break end
@@ -2684,6 +2750,10 @@ local function verdict(rec, goal, F, b, D)
     return "FOREIGN_PART", "the " .. D.foreign[1] .. " at " .. at(D.foreign[2]) .. " isn't the one the engineer built there; " ..
       "the line is down until it's cleared or the goal is cancelled", true
   end
+  if D.tap then
+    return "EDGE_SHARED", "the pipe at " .. at(D.tap[1][2]) .. " of the " .. F.fluid .. " net is connected to a " .. D.tap[2].name .. " at " .. at(D.tap[2].position) ..
+      " that isn't the line's: the net isn't alone", true
+  end
   if D.first and D.first[5] then
     -- (An underground end destroyed: put back only where its lane is still safe.)
     local foreign = lane_foreign(surface, F, D.first[5], M.fluids((goal.slot_of or goal).block))
@@ -2723,7 +2793,9 @@ local function verdict(rec, goal, F, b, D)
     end
     local rate = M.well_rate(F.pump.entity, target)
     F.field.rate = rate
-    F.field.low = (F.field.need and rate < F.field.need * 0.97) or nil
+    -- (Low for LOW_SAMPLES verdicts in a row: a well that declines is said so whether or not the machine has run dry yet.)
+    if F.field.need and rate < F.field.need * 0.97 then F.field.low_n = (F.field.low_n or 0) + 1 else F.field.low_n = nil end
+    F.field.low = (F.field.low_n or 0) >= M.LOW_SAMPLES or nil
   end
   if src ~= F.fluid then
     return "WRONG_FLUID", "the " .. F.pump.entity .. " at " .. at(F.pump.position) .. " pumps " .. tostring(src or "nothing") .. ", not " .. F.fluid, true
@@ -2836,6 +2908,12 @@ local function verdict(rec, goal, F, b, D)
   else
     F.starved_since = nil
   end
+  -- A well that no longer gives what the line needs, though nothing has run dry yet (the machines' buffers last a while): said, the
+  -- line going on at what the well gives.
+  if F.field and F.field.low then
+    return "LOW_YIELD", "the " .. F.field.resource .. " well under the " .. F.pump.entity .. " now gives " .. math.floor((F.field.rate or 0) * 100) / 100 .. " " ..
+      F.fluid .. " a second, and the line needs " .. math.floor(F.field.need * 100) / 100 .. ": the " .. F.machine.entity .. " runs at what the well gives"
+  end
   return nil
 end
 
@@ -2904,6 +2982,13 @@ local function diagnose_one(rec, goal, mode, depth)
     local ent, foreign = find(surface, part[1], part[2], e.force, F)
     if ent then
       if F.removed then F.removed[k] = nil end
+      -- (A pipe of a chain's net: what it is really connected to, from the game's own connections, must be the line's: a pipe of anyone's
+      -- joining the net midway isn't seen by comparing the ends' segments.)
+      if part[3] and F.stage and not D.tap then
+        -- (The line's whole block, not this slot's: its neighbours may be another slot's parts.)
+        local other = M.foreign_connection((goal.slot_of or goal).block, ent)
+        if other then D.tap = {part, other} end
+      end
     else
       if part[3] then D.pipes_gone = D.pipes_gone + 1 end
       if foreign then D.foreign = D.foreign or part

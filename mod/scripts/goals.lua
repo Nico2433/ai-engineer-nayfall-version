@@ -1562,6 +1562,12 @@ fluid_stage = function(entry, p, goal, chain)
   local slots, limit = M.size_row{count = entry.count or 1, crafts_s = crafts_s, out_items = out_items, max_row = MAX_ROW,
     full = entry.exact and entry.exact > 0 and crafts_s / entry.exact or nil, ins_rate = ins and inserter_rate(ins.name, goal.force and game.forces[goal.force] or game.forces.player) or nil,
     pump_crafts = okp and speed and amount and amount > 0 and speed * 60 / amount or nil}
+  -- A line fed from a well is one machine on one pumpjack: a row's branches would each look for a well of their own (a row shares a
+  -- header of one pump), so more machines than one are refused before anything is built.
+  if field and slots > 1 then
+    return nil, "can't build a row of " .. slots .. " " .. entry.machine .. "s fed from " .. field.resource .. " wells for " .. entry.rate .. "/min of " .. entry.item ..
+      ": a pumpjack feeds one machine, and a row on a header of several pumpjacks isn't built yet; ask for the rate one " .. entry.machine .. " makes", "RATE_LIMIT"
+  end
   if limit then
     local why = {}
     if limit.pump and src.pump_entity then

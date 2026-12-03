@@ -145,6 +145,17 @@ const CHANNEL_FIXTURE = `local WATER for name, t in pairs(prototypes.tile) do if
 
 type Case = { name: string; planet: PlanetName; run: (w: World) => Promise<string> };
 
+/** A fluid-field fixture: a flat grass field, power, recipes, parts for the engineer, and (amount > 0) a well at (30, 14); `extra` is Lua run before the parts are given. */
+const FIELD_SETUP = (amount: number, extra = "") => FL + `for _, r in ipairs({"oil-refinery", "basic-oil-processing", "pumpjack", "storage-tank", "small-electric-pole", "inserter", "wooden-chest", "pipe"}) do f.recipes[r].enabled = true end ` +
+  `for _, x in pairs(s.find_entities_filtered{area = {{o.x + 10, o.y - 40}, {o.x + 90, o.y + 40}}}) do if x.type ~= "character" then x.destroy() end end ` +
+  `local t = {} for x = 10, 90 do for y = -40, 40 do t[#t + 1] = {name = "grass-1", position = {math.floor(o.x) + x, math.floor(o.y) + y}} end end s.set_tiles(t) ` +
+  `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
+  `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+  `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+  `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
+  (amount > 0 ? `storage.test_well = s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = ${amount}, force = "neutral"} ` : ``) +
+  extra + `for k, v in pairs({pumpjack = 2, ["oil-refinery"] = 1, ["storage-tank"] = 2, pipe = 80, inserter = 6, ["wooden-chest"] = 6, ["small-electric-pole"] = 40}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`;
+
 const CASES: Case[] = [
   // The stepper on an open pond, a dense lattice of walls round it, and walled solid (nothing fits: the blocker is
   // named, never a hang). Every call timed.
@@ -784,18 +795,9 @@ const CASES: Case[] = [
   // gets its own pole and line, the refinery runs on what the well gives. Failures are named before anything is built: no well, every well
   // taken (a drill on it, or another owner's goal reserved the ground), a well that gives too little.
   { name: "field", planet: "nauvis", run: async (w) => {
-    const SETUP = (amount: number, extra = "") => FL + `for _, r in ipairs({"oil-refinery", "basic-oil-processing", "pumpjack", "storage-tank", "small-electric-pole", "inserter", "wooden-chest", "pipe"}) do f.recipes[r].enabled = true end ` +
-      `for _, x in pairs(s.find_entities_filtered{area = {{o.x + 10, o.y - 40}, {o.x + 90, o.y + 40}}}) do if x.type ~= "character" then x.destroy() end end ` +
-      `local t = {} for x = 10, 90 do for y = -40, 40 do t[#t + 1] = {name = "grass-1", position = {math.floor(o.x) + x, math.floor(o.y) + y}} end end s.set_tiles(t) ` +
-      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
-      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
-      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
-      `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
-      (amount > 0 ? `storage.test_well = s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = ${amount}, force = "neutral"} ` : ``) +
-      extra + `for k, v in pairs({pumpjack = 2, ["oil-refinery"] = 1, ["storage-tank"] = 2, pipe = 80, inserter = 6, ["wooden-chest"] = 6, ["small-electric-pole"] = 40}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`;
-    const blocked = async (setup: string) => {
+    const blocked = async (setup: string, per_second = 4) => {
       await lua(w, setup.startsWith("__ai-engineer__") ? setup : FL + setup);
-      const r = (await w.game.tool("goal", { item: "petroleum-gas", per_second: 4 })) as any;
+      const r = (await w.game.tool("goal", { item: "petroleum-gas", per_second })) as any;
       assert.ok(r.ok, `goal: ${JSON.stringify(r).slice(0, 300)}`);
       const g = await until(w, r.result.id as string);
       if (g.status === "BLOCKED") console.log("  trace:", await lua(w, FL + `local gl = storage.goals[0].list[#storage.goals[0].list] rcon.print(serpent.line(gl.trace, {comment = false}):sub(1, 900))`));
@@ -803,7 +805,7 @@ const CASES: Case[] = [
       return g;
     };
     // No well within reach.
-    const none = await blocked(SETUP(0));
+    const none = await blocked(FIELD_SETUP(0));
     console.log("  no well:", none.status, String(none.reason).slice(0, 200));
     assert.ok(none.status === "BLOCKED" && /NO_WELL/.test(none.reason), `no well is named: ${none.status} ${none.reason}`);
     // A well that gives too little (13%: 1.3 units a second against about 9 needed).
@@ -811,6 +813,11 @@ const CASES: Case[] = [
       `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 40000, force = "neutral"} rcon.print(1)`);
     console.log("  low yield:", low.status, String(low.reason).slice(0, 260));
     assert.ok(low.status === "BLOCKED" && /LOW_YIELD/.test(low.reason) && /needs/.test(low.reason), `a poor well is named with what it gives: ${low.reason}`);
+    // A rate that takes two refineries from a well: refused before building (a row's branches would each look for a well; one pumpjack feeds one machine).
+    const rows = await blocked(`local stale = s.find_entities_filtered{name = "crude-oil"} for _, x in ipairs(stale) do x.destroy() end ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 900000, force = "neutral"} rcon.print(1)`, 14);
+    console.log("  field row:", rows.status, String(rows.reason).slice(0, 260));
+    assert.ok(rows.status === "BLOCKED" && /RATE_LIMIT/.test(rows.reason) && /a pumpjack feeds one machine/.test(rows.reason), `a field-fed row is refused: ${rows.reason}`);
     // The only well taken by someone's drill, then by another owner's goal.
     const taken = await blocked(`local stale = s.find_entities_filtered{name = "crude-oil"} for _, x in ipairs(stale) do x.destroy() end ` +
       `local well = s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 300000, force = "neutral"} ` +
@@ -848,6 +855,27 @@ const CASES: Case[] = [
     assert.ok(declined.low && declined.rate < 2, `a declining well is seen: ${JSON.stringify(declined)}`);
     return `crude oil: no well, taken, reserved and poor wells named before building; a good well mined by a pumpjack (own pole and line) into a refinery, petroleum gas counted at its tank (${st.gas} units), the decline seen`;
   } },
+  // The wells of every ring are looked at before the line fails or chooses: sixty-five taken wells (a drill of someone's on each) and a weak one
+  // lie nearer than the good one, none of them is chosen, and the choice is the good well.
+  { name: "field-rings", planet: "nauvis", run: async (w) => {
+    await lua(w, FIELD_SETUP(0, `storage.test_o = {x = math.floor(o.x), y = math.floor(o.y)} ` +
+      `for gx = 0, 8 do for gy = 0, 7 do local well = s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 14.5 + gx * 4, math.floor(o.y) - 30.5 + gy * 4}, amount = 300000, force = "neutral"} ` +
+      `if well then s.create_entity{name = "pumpjack", position = well.position, force = "enemy"} end end end ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 40000, force = "neutral"} ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 62.5, math.floor(o.y) + 14.5}, amount = 300000, force = "neutral"} `));
+    const wells = Number(lastLine(await lua(w, FL + `rcon.print(s.count_entities_filtered{name = "crude-oil"})`)));
+    assert.ok(wells >= 65, `the fixture has more wells than a search page (${wells})`);
+    const r = (await w.game.tool("goal", { item: "petroleum-gas", per_second: 4 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    const g = await until(w, r.result.id as string);
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const at = JSON.parse(lastLine(await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "petroleum-gas" and x.status ~= "CANCELLED" then goal = x end end local F = goal.block.fluid ` +
+      `rcon.print(helpers.table_to_json({x = F.field.x, y = F.field.y, ox = storage.test_o.x, oy = storage.test_o.y, pump = F.pump.position.x}))`)));
+    console.log("  chosen well:", JSON.stringify(at));
+    assert.ok(Math.abs(at.x - (at.ox + 62.5)) < 0.1 && Math.abs(at.y - (at.oy + 14.5)) < 0.1, `the one good well, beyond the taken and the weak, is the field: ${JSON.stringify(at)}`);
+    return `${wells} wells: the taken ones and the weak one passed over, the good well further out chosen and mined`;
+  } },
+
   // Plastic from crude oil, one unpinned goal (commit 6): a pumpjack on a well -> an oil refinery (basic oil processing) -> a chemical plant (plastic
   // bar, with coal from a supplier's chest), the refinery's petroleum gas piped to the plant's port on a net of its own, measured at the plant's chest.
   { name: "plastic", planet: "nauvis", run: async (w) => {
@@ -894,6 +922,33 @@ const CASES: Case[] = [
     assert.ok(st.stages === 2 && st.jack === "pumpjack" && st.on_well === "crude-oil" && st.refinery === "oil-refinery" && st.ref_recipe === "basic-oil-processing" && st.ref_made > 0 &&
       st.plant === "chemical-plant" && st.plant_recipe === "plastic-bar" && st.plant_made > 0 && st.plastic > 0 && st.tanks === 0 && st.feed, `pumpjack -> refinery -> chemical plant, plastic made, no tank: ${JSON.stringify(st)}`);
     assert.ok(st.made > 0 && st.measured > 0 && st.shared === "ok", `measured at the plant, the link alone: ${JSON.stringify({ made: st.made, measured: st.measured, shared: st.shared })}`);
+    // Only the last stage's machines are the product's: what the refinery crafts is no plastic, whatever its own count says.
+    const finals = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({f1 = Fs[1].final == false, f2 = Fs[2].final == true, machines = #FL.machines(rec, goal), name = FL.machines(rec, goal)[1].name}))`)));
+    assert.ok(finals.f1 && finals.f2 && finals.machines === 1 && finals.name === "chemical-plant", `only the last stage is counted: ${JSON.stringify(finals)}`);
+    // A pipe of someone else's joining the link midway: said by the sweep of its real connections (not by comparing the ends).
+    await lua(w, GOAL + `local mine = {} for _, p in ipairs(Fs[2].pipes) do mine[p.x .. "," .. p.y] = true end local made ` +
+      `for i = 2, #Fs[2].pipes - 1 do local p = Fs[2].pipes[i] for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do local q = {x = p.x + v[1], y = p.y + v[2]} ` +
+      `if not made and not mine[q.x .. "," .. q.y] then made = s.create_entity{name = "pipe", position = q, force = f} end end end ` +
+      `storage.test_tap = made and made.valid and {x = made.position.x, y = made.position.y} or false rcon.print(1)`);
+    // (A tick or two for the game to join the new pipe to its neighbours.)
+    await lua(w, "game.speed = 20");
+    await Bun.sleep(1500);
+    await lua(w, "game.speed = 1");
+    const tap = JSON.parse(lastLine(await lua(w, GOAL + `local code, why = FL.diagnose(rec, goal, true) local made = storage.test_tap if made then for _, e in ipairs(s.find_entities_filtered{name = "pipe", position = made, radius = 0.4}) do e.destroy() end end ` +
+      `rcon.print(helpers.table_to_json({made = made ~= false and made ~= nil, code = code or "none", why = why or ""}))`)));
+    console.log("  a pipe on the link:", JSON.stringify(tap).slice(0, 300));
+    assert.ok(tap.made && tap.code === "EDGE_SHARED", `a foreign pipe on the link's net is named: ${JSON.stringify(tap)}`);
+    // The well declines (5% yield): said after a few verdicts, whether or not the machines have run dry.
+    await lua(w, GOAL + `s.find_entities_filtered{name = "crude-oil"}[1].amount = 15000 rcon.print(1)`);
+    const low = await w.server.until("the decline is said", 300, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({low = Fs[1].field.low == true, problem = goal.fluid_problem or "", n = Fs[1].field.low_n or 0}))`)));
+      return d.low && /LOW_YIELD/.test(d.problem) ? d : null;
+    }, 500);
+    console.log("  declined:", JSON.stringify(low).slice(0, 300));
+    assert.ok(low.n >= 3, `a sustained low yield is said: ${JSON.stringify(low)}`);
+    await lua(w, "game.speed = 1");
     return `plastic from crude oil by one goal: a pumpjack on a well, a refinery, a chemical plant on a link of its own (${st.plastic} plastic bars in the chest, measured ${st.measured}/min)`;
   } },
   { name: "concrete", planet: "nauvis", run: async (w) => {

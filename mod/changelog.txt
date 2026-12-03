@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.34
+Date: 03. 12. 2026
+  Changes:
+    - A chain's stages that aren't the last say so (`F.final` false: it was nil, and the refinery's crafts were counted as plastic); only the last stage's machines are the product's.
+    - The well search looks at every well within reach before it fails or chooses: ring by ring, a ring's 32-tile areas one budgeted area a call (no entity limit, no radius skipped), the wells found nearest first, one a call. The first free well that gives enough is the field; with none left the line fails with LOW_YIELD (some free well was looked at), NO_FLUID_SITE, FOREIGN_WELL or NO_WELL.
+    - A line fed from a well is one machine: a rate that takes several machines is RATE_LIMIT before building (a row's branches would each look for a well of their own).
+    - A chain's pipes are checked in the sweep against their real connections (the game's own, every box): a pipe or machine of anyone's joining the net midway is EDGE_SHARED; the link also checks that no other port of the machine it feeds is on its pipes.
+    - A well's yield under the line's need for three verdicts in a row is LOW_YIELD whether or not the machines have run dry.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.33
 Date: 03. 12. 2026
   Changes:
