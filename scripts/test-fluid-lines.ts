@@ -866,14 +866,20 @@ const CASES: Case[] = [
     assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
     console.log("  goal:", JSON.stringify(r.result).slice(0, 400));
     const id = r.result.id as string;
+    // The chain planned call by call (the same stepped search the engineer runs, each call timed): the wells, the pumpjack's pole, the refinery,
+    // the link, the plant, the final check of every stage.
+    await lua(w, FL + `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.pause_until = game.tick + 100000000 rcon.print(1)`);
+    const planned = await planWith(w, "", `(function() for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then return x end end end)()`, "chain: pumpjack, refinery, plant", 200);
+    await lua(w, FL + `for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then G.touch(x, 0) end end rec.auto.pause_until = nil FL.clock = nil rcon.print(1)`);
+    console.log("  chain planned:", planned.calls, "calls, worst", planned.worst.toFixed(2), "ms");
     let g: any;
     try {
       g = await until(w, id);
     } catch (error) {
       console.log("  at the failure:", await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then goal = x end end ` +
         `local b = goal.block local out = {} if b then for i, F in ipairs(FL.fluids(b)) do local m = FL.find(s, F.machine.entity, F.machine.position, f, F) local inv = {} for _, inp in ipairs(F.inputs or {}) do local c = s.find_entities_filtered{type = "container", position = inp.chest, radius = 0.4}[1] inv[#inv + 1] = {item = inp.item, n = c and c.get_item_count(inp.item) or -1} end local pn = 0 for _, p in ipairs(F.pipes) do pn = pn + s.count_entities_filtered{name = "pipe", position = p, radius = 0.4} end out[#out + 1] = {i = i, m = F.machine.entity, at = F.machine.position, stage = F.stage, link_out = F.link_out, pipes = #F.pipes, built_pipes = pn, status = m and m.status, inputs = inv, made = m and m.products_finished} end end ` +
-        `local code, why = FL.diagnose(rec, goal, true) local S = goal.fluid_search local ss = S and {stage = S.stage, code = S.code, why = S.why, row = S.row and S.row.k, i = S.i} or false ` +
-        `rcon.print(serpent.line({stages = out, code = code, why = why, problem = goal.fluid_problem, search = ss, status = goal.status, diag = goal.fluid_diag, held_coal = rec.entity.get_item_count("coal")}, {comment = false}):sub(1, 1800))`));
+        `local code, why = FL.diagnose(rec, goal, true) local S = goal.fluid_search local ss = S and {stage = S.stage, code = S.code, why = S.why, row = S.row and S.row.k, i = S.i} or false local pl = {} for _, pp in ipairs(FL.places(b, s, f, goal, rec)) do if s.count_entities_filtered{name = prototypes.item[pp[1]].place_result.name, position = pp[2].position, radius = 0.4} == 0 then pl[#pl + 1] = pp[1] .. "@" .. pp[2].position.x .. "," .. pp[2].position.y end end pl.inv = rec.entity.get_item_count("small-electric-pole") .. "p" .. rec.entity.get_item_count("pipe") .. "i" local bt = {FL.built(rec, goal)} bt[2] = bt[2] and tostring(bt[2]):sub(1, 200) or nil ` +
+        `rcon.print(serpent.line({stages = out, code = code, why = why, problem = goal.fluid_problem, search = ss, status = goal.status, places = pl, built = bt, diag = goal.fluid_diag, row_fresh = b and b.row_fresh ~= nil, placed = b and b.placed, tasks = (function() local t = {} for _, x in ipairs(goal.tasks) do t[#t + 1] = x.kind .. ":" .. tostring(x.status) end return t end)(), fresh1 = b and b.fluid.fresh, fresh2 = b and b.row and b.row[1].fluid.fresh, held_coal = rec.entity.get_item_count("coal")}, {comment = false}):sub(1, 1800))`));
       throw error;
     }
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);

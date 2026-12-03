@@ -2867,11 +2867,20 @@ local function diagnose_one(rec, goal, mode, depth)
   local e = rec.entity
   local surface = e.surface
   local unbudgeted = mode == true
-  if mode == "fresh" and not F.fresh then F.sweep, F.fresh = nil, true end
+  -- A fresh request (`F.fresh_at`, the tick it was made) throws away a sweep begun before it, and is answered by any verdict completed since,
+  -- by this call or an ordinary one's: the two share one sweep, and neither may keep restarting the other's.
+  if mode == "fresh" then
+    local v = F.verdict
+    if F.fresh_at and v and (v.tick or 0) >= F.fresh_at then
+      F.fresh_at = nil
+      return v.code, v.why, v.structural
+    end
+    if not F.fresh_at then F.sweep, F.fresh_at = nil, game.tick end
+  end
   local function wait()
     local v = F.verdict
     -- (The stored verdict stands for an ordinary sweep whatever a fresh one is doing: only a fresh sweep must wait for its own answer.)
-    if v and (mode ~= "fresh" or not F.fresh) then return v.code, v.why, v.structural end
+    if v and (mode ~= "fresh" or (F.fresh_at and (v.tick or 0) >= F.fresh_at) or not F.fresh_at) then return v.code, v.why, v.structural end
     return nil, nil, nil, true
   end
   local D = F.sweep
@@ -2910,11 +2919,11 @@ local function diagnose_one(rec, goal, mode, depth)
   if code == false then
     if unbudgeted and (depth or 0) < 2 then return diagnose_one(rec, goal, true, (depth or 0) + 1) end
     local v = F.verdict
-    if v and (mode ~= "fresh" or not F.fresh) then return v.code, v.why, v.structural end
+    if v and (mode ~= "fresh" or (F.fresh_at and (v.tick or 0) >= F.fresh_at) or not F.fresh_at) then return v.code, v.why, v.structural end
     return nil, nil, nil, true
   end
-  F.fresh = nil
-  F.verdict = {code = code, why = why, structural = structural}
+  F.verdict = {code = code, why = why, structural = structural, tick = game.tick}
+  if mode == "fresh" then F.fresh_at = nil end
   return code, why, structural
 end
 
