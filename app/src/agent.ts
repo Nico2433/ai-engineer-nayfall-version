@@ -156,6 +156,14 @@ export function localOptions(cheats: boolean): string {
   return lines.length ? `\n\nOptions your owner turned on:\n${lines.join("\n")}` : "";
 }
 
+/** The rule every job tool's full description repeats, said once for a local model (its tool copy is the short one). */
+export function localJobRule(catalog: Catalog): string {
+  const jobs = catalog.jobTools();
+  return jobs.length
+    ? `\n\nJob tools (${jobs.join(", ")}) run over time: you get a job_done or job_failed event when they end, and starting a job replaces the current one.`
+    : "";
+}
+
 /** Tokens of conversation a local model needs at least; with less estimated room the app warns at start. */
 export const MIN_ROOM = 4000;
 
@@ -447,7 +455,7 @@ function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catal
   return {
     model: local.model,
     max_tokens: output,
-    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats),
+    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats) + localJobRule(catalog),
     tools: catalog.localTools(cheats),
     // budget_tokens is required by the format; Ollama ignores it.
     thinking: think ? { type: "enabled" as const, budget_tokens: output - 1024 } : { type: "disabled" as const },

@@ -35,3 +35,32 @@ test("job and cheat flags come from the mod's catalog", () => {
   // The model never sees the flags.
   expect(JSON.stringify(CATALOG.localTools(true))).not.toContain('"job"');
 });
+
+test("a local model's tool definitions are the mod's short ones, at least 30% smaller; Claude's are untouched", async () => {
+  const { warmUp } = await import("../src/agent");
+  const { FakeAPI, text } = await import("./fakes");
+  const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 32768, think: false };
+  const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("ok")] }]);
+  await warmUp(api.asAPI(), local, undefined, CATALOG);
+  const sent = api.requests[0]!;
+  const bytes = (tools: unknown) => JSON.stringify(tools).length;
+  const full = bytes(CATALOG.claudeTools().map(({ eager_input_streaming, ...t }) => t));
+  expect(bytes(sent.tools)).toBeLessThanOrEqual(full * 0.7);
+  // Names, schemas and order are unchanged; no short_description leaks into any request.
+  expect(sent.tools.map((t: any) => t.name)).toEqual(CATALOG.tools.map((t) => t.name));
+  expect(sent.tools.map((t: any) => t.input_schema)).toEqual(CATALOG.tools.map((t) => t.input_schema));
+  expect(JSON.stringify(sent.tools)).not.toContain("short_description");
+  expect(JSON.stringify(CATALOG.claudeTools(true))).not.toContain("short_description");
+  expect(JSON.stringify(sent.tools)).not.toContain("Starting a job replaces the current one");
+  // The job rule is stated once, in the instructions, naming the job tools.
+  expect(sent.system).toContain("Job tools (walk_to,");
+  expect(sent.system.match(/Job tools \(/g)).toHaveLength(1);
+  // The distinctions that prevent wasted calls survive in the short copies.
+  const short = (name: string) => sent.tools.find((t: any) => t.name === name).description as string;
+  expect(short("give")).toContain("don't mine or craft first");
+  expect(short("insert")).toContain("don't mine or craft first");
+  expect(short("take")).toContain("waits while a machine");
+  expect(short("goal")).toContain("don't build those machines yourself");
+  expect(short("follow_me")).toContain("come_to_me");
+  expect(short("recover_corpse")).toContain("force: only when your owner said");
+});
