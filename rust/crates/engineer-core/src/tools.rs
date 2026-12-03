@@ -1,0 +1,159 @@
+//! The mod's tool catalog and input validation (port of app/src/tools.ts).
+use crate::js;
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+
+/// The tools the mod offers, as it described them when the app connected.
+#[derive(Clone, Debug)]
+pub struct Catalog {
+    /// Tools for every model (no cheats), in the mod's order.
+    pub tools: Vec<Value>,
+    pub cheats: Vec<Value>,
+    /// Tools that start a job in the game. Only one job runs at a time.
+    pub job_names: HashSet<String>,
+    pub cheat_names: HashSet<String>,
+    /// Jobs a `steps` job can chain, from the steps schema.
+    pub step_actions: Vec<String>,
+}
+
+fn for_model(t: &Value) -> Value {
+    json!({"name": t["name"], "description": t["description"], "input_schema": t["input_schema"]})
+}
+
+fn name_of(t: &Value) -> &str {
+    t["name"].as_str().unwrap_or("")
+}
+
+impl Catalog {
+    pub fn new(defs: &[Value]) -> Catalog {
+        let all: Vec<Value> = defs.iter().map(js::canonical).collect();
+        let flag = |t: &Value, k: &str| t.get(k).is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
+        let tools: Vec<Value> = all.iter().filter(|t| !flag(t, "cheat")).cloned().collect();
+        let cheats: Vec<Value> = all.iter().filter(|t| flag(t, "cheat")).cloned().collect();
+        let job_names = all.iter().filter(|t| flag(t, "job")).map(|t| name_of(t).to_string()).collect();
+        let cheat_names = cheats.iter().map(|t| name_of(t).to_string()).collect();
+        let step_actions = all
+            .iter()
+            .find(|t| name_of(t) == "steps")
+            .and_then(|t| t["input_schema"]["properties"]["steps"]["items"]["properties"]["action"]["enum"].as_array().cloned())
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        Catalog { tools, cheats, job_names, cheat_names, step_actions }
+    }
+
+    /// The non-cheat tools for Claude, with eager input streaming.
+    pub fn claude_tools(&self, cheats: bool) -> Vec<Value> {
+        self.offered(cheats)
+            .map(|t| {
+                let mut v = for_model(t);
+                v["eager_input_streaming"] = Value::Bool(true);
+                v
+            })
+            .collect()
+    }
+
+    /// The tools for a local model, with the cheats when the owner allowed them.
+    pub fn local_tools(&self, cheats: bool) -> Vec<Value> {
+        self.offered(cheats).map(for_model).collect()
+    }
+
+    fn offered(&self, cheats: bool) -> impl Iterator<Item = &Value> {
+        self.tools.iter().chain(if cheats { self.cheats.iter() } else { [].iter() })
+    }
+
+    /// This catalog without the tools named (not offered to the model; the full one still validates a call).
+    pub fn hiding(&self, names: &HashSet<String>) -> Catalog {
+        if names.is_empty() {
+            return self.clone();
+        }
+        let mut view = self.clone();
+        view.tools.retain(|t| !names.contains(name_of(t)));
+        view
+    }
+
+    pub fn find(&self, name: &str) -> Option<&Value> {
+        self.tools.iter().find(|t| name_of(t) == name).or_else(|| self.cheats.iter().find(|t| name_of(t) == name))
+    }
+
+    /// Check tool input against its schema (types, required, bounds). Returns an error or None.
+    pub fn validate(&self, name: &str, input: &Value) -> Option<String> {
+        let Some(tool) = self.find(name) else { return Some(format!("Unknown tool {name}")) };
+        let Some(values) = input.as_object() else { return Some("Input must be an object".into()) };
+        let schema = &tool["input_schema"];
+        if let Some(required) = schema["required"].as_array() {
+            for key in required.iter().filter_map(Value::as_str) {
+                if values.get(key).is_none() {
+                    return Some(format!("Missing {key}"));
+                }
+            }
+        }
+        for (key, value) in values {
+            let Some(field) = schema["properties"].get(key) else { return Some(format!("Unknown argument {key}")) };
+            match field["type"].as_str().unwrap_or("") {
+                "array" => {
+                    let Some(list) = value.as_array() else { return Some(format!("{key} must be a list")) };
+                    let (min, max) = (field.get("minItems").and_then(Value::as_f64), field.get("maxItems").and_then(Value::as_f64));
+                    if min.is_some_and(|m| (list.len() as f64) < m) || max.is_some_and(|m| (list.len() as f64) > m) {
+                        return Some(format!("{key} must have {} to {} entries", js::show(field.get("minItems")), js::show(field.get("maxItems"))));
+                    }
+                    // Each step is checked against the schema of the tool it names.
+                    for (i, step) in list.iter().enumerate() {
+                        let Some(step) = step.as_object() else { return Some(format!("step {} must be an object", i + 1)) };
+                        let action = step.get("action").and_then(Value::as_str);
+                        let listed = action.is_some_and(|a| self.step_actions.iter().any(|s| s == a));
+                        if !listed {
+                            return Some(format!("step {}: action must be one of {}", i + 1, self.step_actions.join(", ")));
+                        }
+                        let action = action.unwrap();
+                        let rest: Map<String, Value> = step.iter().filter(|(k, _)| *k != "action").map(|(k, v)| (k.clone(), v.clone())).collect();
+                        if let Some(invalid) = self.validate(action, &Value::Object(rest)) {
+                            return Some(format!("step {} ({action}): {invalid}", i + 1));
+                        }
+                    }
+                }
+                "string" => {
+                    let max = field.get("maxLength").and_then(Value::as_f64).unwrap_or(100.0);
+                    let Some(s) = value.as_str().filter(|s| js::len(s) >= 1) else { return Some(format!("{key} must be a text")) };
+                    if js::len(s) as f64 > max {
+                        return Some(format!("{key} must be at most {} characters", js::show(field.get("maxLength").or(Some(&json!(100))))));
+                    }
+                }
+                "object" => {
+                    if !value.is_object() {
+                        return Some(format!("{key} must be an object"));
+                    }
+                }
+                "boolean" => {
+                    if !value.is_boolean() {
+                        return Some(format!("{key} must be true or false"));
+                    }
+                }
+                kind => {
+                    let Some(n) = value.as_f64().filter(|f| f.is_finite()) else { return Some(format!("{key} must be a number")) };
+                    if kind == "integer" && !js::is_integer(value) {
+                        return Some(format!("{key} must be a whole number"));
+                    }
+                    if field.get("minimum").and_then(Value::as_f64).is_some_and(|m| n < m) {
+                        return Some(format!("{key} is too small"));
+                    }
+                    if field.get("maximum").and_then(Value::as_f64).is_some_and(|m| n > m) {
+                        return Some(format!("{key} is too large"));
+                    }
+                }
+            }
+        }
+        // A queued task's arguments are checked now against the tool it will run, not when its turn comes.
+        if name == "queue" {
+            if let Some(tool) = values.get("tool").and_then(Value::as_str) {
+                if !self.job_names.contains(tool) || tool == "follow_me" {
+                    return Some(format!("tool: {tool} isn't a job tool that can be queued"));
+                }
+                let args = values.get("args").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
+                if let Some(invalid) = self.validate(tool, &args) {
+                    return Some(format!("args for {tool}: {invalid}"));
+                }
+            }
+        }
+        None
+    }
+}
