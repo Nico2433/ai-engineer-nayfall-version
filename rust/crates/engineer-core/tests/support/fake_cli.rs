@@ -121,6 +121,15 @@ fn main() {
     if mode == "resume-missing" && flag("--resume").is_some() {
         missing();
     }
+    if mode == "leak" {
+        // Padding first, so a cut at the log's limit would fall in the middle of the secret.
+        eprintln!(
+            "{}{}",
+            "x ".repeat(190),
+            env("AIE_TEST_SECRET").unwrap_or_default()
+        );
+        std::process::exit(3);
+    }
     if mode == "crash" {
         eprintln!("boom: Not logged in. Please run /login");
         std::process::exit(3);

@@ -2,6 +2,7 @@
 use engineer_core::config::{ANTHROPIC_ENDPOINT, CliKind};
 use engineer_core::setup::{Host, KeyCheck, ModelsError, factorio_config_path_default};
 use serde_json::Value;
+use std::io::IsTerminal;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -74,6 +75,16 @@ impl Host for ConsoleHost {
             }
             Ok(_) => line.trim_end_matches(['\r', '\n']).to_string(),
         }
+    }
+
+    fn read_secret(&mut self, question: &str) -> String {
+        // On a terminal the key is read without echo; piped input (scripts) is read as a line.
+        if std::io::stdin().is_terminal()
+            && let Ok(secret) = rpassword::prompt_password(question)
+        {
+            return secret;
+        }
+        self.read_line(question)
     }
 
     fn say(&mut self, line: &str) {

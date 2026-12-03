@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 struct Script {
     answers: VecDeque<String>,
     questions: Vec<String>,
+    /// Questions asked through the hidden reader (keys, the RCON password): never through `read_line`.
+    secret_questions: Vec<String>,
     said: Vec<String>,
     ini: Option<PathBuf>,
     models: VecDeque<Result<Vec<String>, ()>>, // Err = key needed
@@ -32,6 +34,11 @@ impl Host for Scripted {
             s.questions.len() < 200,
             "setup asked more than 200 questions: the scripted answers are misaligned; last: {q}"
         );
+        s.answers.pop_front().unwrap_or_default()
+    }
+    fn read_secret(&mut self, q: &str) -> String {
+        let mut s = self.0.lock().unwrap();
+        s.secret_questions.push(q.to_string());
         s.answers.pop_front().unwrap_or_default()
     }
     fn say(&mut self, line: &str) {
@@ -155,7 +162,17 @@ fn first_run_with_a_local_model_asks_in_order_and_saves_secret_free_settings() {
         q.iter()
             .any(|x| x.starts_with("Model server address [http://localhost:11434]"))
     );
-    assert!(q.last().unwrap().starts_with("Password"));
+    // The RCON password is asked through the hidden reader, never as a plain line.
+    assert!(
+        script
+            .lock()
+            .unwrap()
+            .secret_questions
+            .last()
+            .unwrap()
+            .starts_with("Password")
+    );
+    assert!(q.iter().all(|x| !x.starts_with("Password")));
     // On disk: no secrets, the RCON password in the store under a generation, bound to its endpoint.
     expect_secret_free(&fx.on_disk(), &["pw-rcon"]);
     let disk = fx.disk_json();
@@ -197,16 +214,26 @@ fn first_run_with_claude_checks_the_key_and_enter_through_a_second_run_keeps_eve
     let kept = run_setup(&mut h2, Some(&saved), &save_options(&fx)).unwrap();
     assert_eq!(fx.on_disk(), first);
     assert_eq!(kept.api_key, KEY);
-    let q = script2.lock().unwrap().questions.clone();
+    // Keys and the password go through the hidden reader (a plain line would echo them), and nothing shows them.
+    let (q, hidden) = {
+        let s = script2.lock().unwrap();
+        (s.questions.clone(), s.secret_questions.clone())
+    };
     assert!(
-        q.iter()
+        hidden
+            .iter()
             .any(|x| x == "Anthropic API key [Enter keeps the saved one]: ")
     );
     assert!(
-        q.iter()
+        hidden
+            .iter()
             .any(|x| x == "Password [Enter keeps the saved one]: ")
     );
-    assert!(q.iter().all(|x| !x.contains(KEY)));
+    assert!(
+        q.iter()
+            .all(|x| !x.contains("API key") && !x.starts_with("Password") && !x.contains(KEY))
+    );
+    assert!(hidden.iter().all(|x| !x.contains(KEY)));
 }
 
 #[test]

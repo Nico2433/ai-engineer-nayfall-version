@@ -59,6 +59,41 @@ impl std::fmt::Display for CliError {
 
 impl std::error::Error for CliError {}
 
+/// Removes the actual secret values the run knows (the MCP token, a local server's key, any key-like variable of the run's
+/// environment) from `text`, longest first. Done before anything is truncated, so a cut can't leave half of one.
+pub fn scrub(text: &str, secrets: &[String]) -> String {
+    let mut sorted: Vec<&String> = secrets.iter().filter(|s| s.chars().count() >= 4).collect();
+    sorted.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let mut out = text.to_string();
+    for s in sorted {
+        out = out.replace(s.as_str(), "…");
+    }
+    out
+}
+
+/// The secret values of a run: its token, its local key, and every environment value whose name says it is one.
+pub fn secret_values(
+    env: &BTreeMap<String, String>,
+    token: &str,
+    local_key: Option<&str>,
+) -> Vec<String> {
+    static NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL").unwrap());
+    let mut out: Vec<String> = env
+        .iter()
+        .filter(|(k, v)| NAME.is_match(k) && !v.is_empty())
+        .map(|(_, v)| v.clone())
+        .collect();
+    out.push(token.to_string());
+    out.extend(local_key.map(String::from));
+    out
+}
+
+/// `redact`, after the known secret values are removed.
+pub fn redact_with(text: &str, max: usize, secrets: &[String]) -> String {
+    redact(&scrub(text, secrets), max)
+}
+
 /// Text safe for the log: no long token-like strings or bearer values, the owner's home as ~, bounded.
 pub fn redact(text: &str, max: usize) -> String {
     static BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Bearer\s+\S+").unwrap());
@@ -409,6 +444,7 @@ impl CliDriver {
         extra.insert(TOKEN_ENV.to_string(), mcp.token.clone());
         let base_env = self.options.env.clone().unwrap_or_else(process_env);
         let env = child_env(&base_env, &home_s, plan.keyring, &extra);
+        let env_for_secrets = env.clone();
         let command = self
             .options
             .command
@@ -449,7 +485,12 @@ impl CliDriver {
         // The run's tool server is polled alongside the watch and goes with it.
         let serving = mcp.serve(run.game);
         tokio::pin!(serving);
-        let watching = self.watch(run, group, started, session);
+        let secrets = secret_values(
+            &env_for_secrets,
+            &mcp.token,
+            self.options.local.as_ref().and_then(|l| l.key.as_deref()),
+        );
+        let watching = self.watch(run, group, started, session, secrets);
         tokio::pin!(watching);
         tokio::select! {
             _ = &mut serving => unreachable!("the tool server never finishes"),
@@ -463,6 +504,7 @@ impl CliDriver {
         mut group: Group,
         started: Instant,
         session: Option<String>,
+        secrets: Vec<String>,
     ) -> Result<CliOutcome, CliError> {
         let pid = group.pid;
         let mut stdout = group.child.stdout.take().unwrap();
@@ -560,7 +602,7 @@ impl CliDriver {
         let label = self.label();
         let fail = |message: String, fresh: bool, chat: Option<String>| -> CliError {
             CliError {
-                message: redact(&message, 500),
+                message: redact_with(&message, 500, &secrets),
                 fresh: fresh && chat.is_none(),
                 session: w.any.then(|| w.session_id.clone()).flatten(),
                 chat,
@@ -589,7 +631,8 @@ impl CliDriver {
             Some((Some(e), _)) => Some(e.clone()),
             Some((None, _)) => None,
             None if code != Some(0) => {
-                let lines: Vec<&str> = stderr_tail.trim().split('\n').collect();
+                let cleaned = scrub(&stderr_tail, &secrets);
+                let lines: Vec<&str> = cleaned.trim().split('\n').collect();
                 let last: String = lines[lines.len().saturating_sub(3)..].join(" ");
                 let short = js::slice(&last, 0, Some(400));
                 Some(if short.is_empty() {
@@ -613,7 +656,10 @@ impl CliDriver {
             let chat =
                 (limited && self.kind == CliKind::OpenCode).then(|| RATE_LIMIT_CHAT.to_string());
             return Err(fail(
-                format!("{label} failed: {}{hint}", redact(&failure, 400)),
+                format!(
+                    "{label} failed: {}{hint}",
+                    redact_with(&failure, 400, &secrets)
+                ),
                 !w.any,
                 chat,
             ));

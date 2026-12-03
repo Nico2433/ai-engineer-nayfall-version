@@ -1909,3 +1909,31 @@ async fn mcp_serves_a_few_connections_at_once_and_a_request_has_one_whole_deadli
     })
     .await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failure_text_never_holds_the_runs_secret_values_even_cut_at_the_limit() {
+    local(async {
+        let dir = TempDir::new("leak");
+        let secret = "pass-phrase-12";
+        let e = driver(
+            dir.path(),
+            &[("FAKE_MODE", "leak"), ("AIE_TEST_SECRET", secret)],
+            |_| {},
+        )
+        .run(run_of(&Game::new(), &Signal::new()))
+        .await
+        .unwrap_err();
+        assert!(!e.message.contains(secret), "{e}");
+        assert!(!e.message.contains("pass-ph"), "a piece of the secret: {e}");
+        assert!(e.message.contains("failed"), "{e}");
+        // The helper itself: longest value first, short ones left alone.
+        assert_eq!(
+            scrub(
+                "a super-secret-key and a",
+                &["super-secret-key".into(), "a".into()]
+            ),
+            "a … and a"
+        );
+    })
+    .await;
+}

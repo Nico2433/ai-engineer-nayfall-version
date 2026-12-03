@@ -25,6 +25,11 @@ pub enum KeyCheck {
 pub trait Host {
     /// One line typed by the owner after `question` (empty at end of input).
     fn read_line(&mut self, question: &str) -> String;
+    /// A secret (an API key, the RCON password) typed by the owner: never echoed where the host can avoid it. Hosts that
+    /// can't hide input fall back to a plain line.
+    fn read_secret(&mut self, question: &str) -> String {
+        self.read_line(question)
+    }
     fn say(&mut self, line: &str);
     /// A command on the PATH.
     fn which(&self, command: &str) -> Option<String>;
@@ -292,7 +297,9 @@ fn ask_secret_host(
     keep: Option<&str>,
     removable: bool,
 ) -> KeyChoice {
-    ask_secret(question, keep, removable, &mut |q| ask(host, q, ""))
+    ask_secret(question, keep, removable, &mut |q| {
+        host.read_secret(q).trim().to_string()
+    })
 }
 
 /// Asks for a slot's credential and records the decision in `changes`; the second value is the one to use this run.
