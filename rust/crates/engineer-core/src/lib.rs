@@ -24,6 +24,7 @@ pub mod spikes;
 pub mod store;
 pub mod tips;
 pub mod tools;
+pub mod updater;
 pub mod updates;
 
 /// Crate version, shared by both front ends.
