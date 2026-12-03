@@ -166,6 +166,7 @@ async fn run(sc: &Value) -> Value {
                 log: Some(Rc::new(move |l| l2.borrow_mut().push(l.to_string()))),
                 store: Some(Box::new(FileStore(dir.join("s.state")))),
                 profiles: switcher.clone().map(|s| s as Rc<dyn ProfileSwitcher>),
+                on_status: None,
             },
         )
     };

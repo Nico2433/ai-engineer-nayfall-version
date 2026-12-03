@@ -91,6 +91,7 @@ fn setup(start_cfg: AgentConfig, first: Vec<Value>, saved: Option<Value>) -> S {
             log: Some(Rc::new(move |l| l2.borrow_mut().push(l.to_string()))),
             store: Some(Box::new(SharedStore(store.clone()))),
             profiles: Some(switcher.clone()),
+            on_status: None,
         },
     );
     S {
