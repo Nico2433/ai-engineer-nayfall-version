@@ -10,7 +10,6 @@ use engineer_core::instance;
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::settings::*;
 use engineer_core::updater;
-use engineer_core::updater_fs;
 use engineer_core::updates;
 use serde_json::Value;
 use std::time::Duration;
@@ -254,19 +253,25 @@ pub async fn update(args: &[&str], opts: &ConfigOptions, hooks: &Hooks<'_>) -> O
                     "AI Engineer is running: stop it first (`ai-engineer stop`), then repair.",
                 );
             }
-            match updater::repair(&layout, updater::current_target()) {
-                Ok(true) => {
-                    ok("An interrupted update was found and the previous version is back in place.")
-                }
-                Ok(false) => ok("Nothing to repair."),
-                Err(e) => fail(e),
+            if !layout.interrupted() {
+                return ok("Nothing to repair.");
             }
+            // The repair is done by a helper from the verified backup once this command has ended (the programs in the
+            // install may be half replaced, and on Windows they can't be replaced while this one runs).
+            if hooks.layout.is_none()
+                && let Err(e) = updater::spawn_repair(&layout)
+            {
+                return fail(e);
+            }
+            ok(
+                "An interrupted update was found: the previous version is put back as soon as this command ends. Start the app again in a few seconds.",
+            )
         }
         ["secure"] => match std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         {
-            Some(dir) => match updater_fs::secure_install_dir(&dir) {
+            Some(dir) => match updater::secure_bundle(&dir) {
                 Ok(()) => ok(format!(
                     "{} is now yours alone to change; self-update can be used from there.",
                     dir.display()

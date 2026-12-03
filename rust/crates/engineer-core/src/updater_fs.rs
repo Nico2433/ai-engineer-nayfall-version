@@ -199,31 +199,29 @@ pub fn private_dir(path: &Path, root: &Path) -> Result<(), String> {
         .map_err(|e| format!("The update folder can't be made private: {e}"))
 }
 
-/// The install folder is the user's and nobody else can change what is in it. Unix: owned by this user, no group/world write.
-/// Windows: the folder has the protected owner-only ACL (`ai-engineer update secure` sets it).
-pub fn trusted_install_dir(dir: &Path) -> Result<(), String> {
+/// `dir` and every folder above it belong to this user (or root) and nobody else can add, remove or rename anything in them
+/// (a sticky, root-owned folder like /tmp is fine). Unix only: on Windows the user's profile folders are the user's by default
+/// and the folders the updater writes into carry the owner-only ACL (`verify_private_dir`).
+pub fn trusted_chain(dir: &Path) -> Result<(), String> {
     plain_dir(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let m = std::fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
         // SAFETY: geteuid has no preconditions.
-        if m.uid() != unsafe { libc::geteuid() } {
+        let me = unsafe { libc::geteuid() };
+        let m = std::fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
+        if m.uid() != me {
             return Err(format!("{} isn't owned by you.", dir.display()));
         }
         if m.permissions().mode() & 0o022 != 0 {
-            return Err(format!(
-                "{} can be changed by other users (run `ai-engineer update secure`).",
-                dir.display()
-            ));
+            return Err(format!("{} can be changed by other users.", dir.display()));
         }
-        // The folders above it can't be swapped by others either (a sticky, root-owned one like /tmp is fine).
         let mut up = dir.parent();
         while let Some(p) = up {
             if let Ok(pm) = std::fs::symlink_metadata(p) {
                 let mode = pm.permissions().mode();
                 let sticky = mode & 0o1000 != 0;
-                let ours_or_root = pm.uid() == 0 || pm.uid() == unsafe { libc::geteuid() };
+                let ours_or_root = pm.uid() == 0 || pm.uid() == me;
                 if !ours_or_root || (mode & 0o022 != 0 && !sticky) {
                     return Err(format!("{} can be changed by other users.", p.display()));
                 }
@@ -231,6 +229,15 @@ pub fn trusted_install_dir(dir: &Path) -> Result<(), String> {
             up = p.parent();
         }
     }
+    Ok(())
+}
+
+/// The install folder is the user's and nobody else can change what is in it, nor swap it from above. Windows: it also has the
+/// protected owner-only ACL (`ai-engineer update secure` sets it).
+pub fn trusted_install_dir(dir: &Path) -> Result<(), String> {
+    trusted_chain(dir).map_err(|e| {
+        format!("{e} (run `ai-engineer update secure` on the install folder if it is yours)")
+    })?;
     #[cfg(windows)]
     {
         proc::verify_private_dir(dir)
@@ -302,49 +309,84 @@ pub fn wait_gone_ms(pid: u32, ms: u64) -> bool {
     true
 }
 
-/// One update transaction at a time: a lock file made exclusively, holding the owner's pid. A lock whose owner is gone is taken over.
-pub struct TxLock(PathBuf);
+/// One update transaction at a time: an exclusive lock the operating system holds on `work/lock` for as long as the value
+/// lives (flock on Unix, LockFileEx on Windows). It goes when the process does, however it ends, so there is no stale lock to
+/// guess about and nothing to take over.
+#[derive(Debug)]
+pub struct TxLock {
+    _file: File,
+}
+
+fn busy() -> String {
+    "Another update is in progress: try again when it has finished.".to_string()
+}
 
 impl TxLock {
     pub fn take(work: &Path) -> Result<TxLock, String> {
         let path = work.join("lock");
-        for attempt in 0..2 {
-            match create_new(&path, false) {
-                Ok(mut f) => {
-                    let _ = f.write_all(std::process::id().to_string().as_bytes());
-                    let _ = f.sync_all();
-                    return Ok(TxLock(path));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt == 0 => {
-                    let owner = read_small(&path, 32)
-                        .ok()
-                        .and_then(|b| String::from_utf8(b).ok())
-                        .and_then(|s| s.trim().parse::<u32>().ok());
-                    match owner {
-                        Some(pid) if pid != std::process::id() && pid_alive(pid) => {
-                            return Err(
-                                "Another update is in progress: try again when it has finished."
-                                    .into(),
-                            );
-                        }
-                        Some(pid) if pid == std::process::id() => {
-                            return Err("Another update is in progress in this program.".into());
-                        }
-                        // Left by a process that is gone (or unreadable): taken over.
-                        _ => {
-                            let _ = std::fs::remove_file(&path);
-                        }
-                    }
-                }
-                Err(e) => return Err(format!("The update lock can't be taken: {e}")),
-            }
+        if let Ok(m) = std::fs::symlink_metadata(&path)
+            && (is_link(&m) || !m.is_file())
+        {
+            return Err(format!(
+                "{} isn't a regular file (links are refused).",
+                path.display()
+            ));
         }
-        Err("Another update is in progress: try again when it has finished.".into())
+        let mut o = OpenOptions::new();
+        o.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut file = o
+            .open(&path)
+            .map_err(|e| format!("The update lock can't be opened: {e}"))?;
+        lock_exclusive(&file)?;
+        // (For whoever looks: the owner's pid. The lock is the OS's, not this text.)
+        let _ = file.set_len(0);
+        let _ = file.write_all(std::process::id().to_string().as_bytes());
+        Ok(TxLock { _file: file })
     }
 }
 
-impl Drop for TxLock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+#[cfg(unix)]
+fn lock_exclusive(file: &File) -> Result<(), String> {
+    use std::os::unix::io::AsRawFd;
+    // SAFETY: the descriptor is open for the life of `file`.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(());
+    }
+    match std::io::Error::last_os_error().raw_os_error() {
+        Some(libc::EWOULDBLOCK) => Err(busy()),
+        Some(e) => Err(format!("The update lock can't be taken (error {e}).")),
+        None => Err(busy()),
+    }
+}
+
+#[cfg(windows)]
+fn lock_exclusive(file: &File) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::{ERROR_LOCK_VIOLATION, HANDLE};
+    use windows::Win32::Storage::FileSystem::{
+        LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
+    };
+    use windows::Win32::System::IO::OVERLAPPED;
+    let mut overlapped = OVERLAPPED::default();
+    // SAFETY: the handle is open for the life of `file`; the one byte locked is released when the handle closes.
+    let r = unsafe {
+        LockFileEx(
+            HANDLE(file.as_raw_handle()),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            None,
+            1,
+            0,
+            &mut overlapped,
+        )
+    };
+    match r {
+        Ok(()) => Ok(()),
+        Err(e) if e.code() == ERROR_LOCK_VIOLATION.to_hresult() => Err(busy()),
+        Err(e) => Err(format!("The update lock can't be taken: {e}")),
     }
 }

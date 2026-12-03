@@ -87,3 +87,21 @@ user can't write.
   public key in `UPDATE_PUBLIC_KEY` but **sign its manifest with the old key**; installs of N-1 verify it with the old key and become
   N, which carries the new key; release N+1 is signed with the new key. Keep the old key until N is the oldest version in use you
   care about.
+
+### Round 2 of the review (what changed)
+
+- **Windows ACL:** a folder counts as private only if its owner is the current user, its DACL is protected, and it has exactly one
+  entry: an *allow* with full control for the current user's SID (the ACL is now written with that SID, not "Owner Rights").
+  Compiled for Windows but only run there by the owner (see step 5).
+- **Helper path:** `verify()` also requires the settings folder and every folder above it to be the user's (or root's) and not
+  writable by group/others (sticky root-owned like `/tmp` is fine), as for the install folder, and the helper is hashed again right
+  before it is started. (On Windows the profile folders are the user's by default; the folders the updater makes carry the ACL above.)
+- **Lock:** an exclusive lock held by the operating system (flock / LockFileEx) on `lock` for the whole transaction. It goes when the
+  process does, however it ends; no stale-lock guessing.
+- **Identity:** everything the updater keeps for an install (backup, pending, journal, helper, staging) is under
+  `updates/<id>` where `id` = hash of the canonical install folder + target; `pending`, `journal` and the backup carry it and it is
+  checked before rollback, repair and restore.
+- **`update secure`:** refuses system/package-managed folders and folders without a valid `bundle.json` *before* changing any
+  permission.
+- **`update repair`:** done by a helper taken from the verified backup (not the install, which may be half replaced; not the bundle at
+  all), started when the console command ends, through the same path as a switch, so it works on Windows too.

@@ -205,9 +205,46 @@ mod windows_acl {
     use windows::Win32::Storage::FileSystem::CreateDirectoryW;
     use windows::core::PCWSTR;
 
-    /// "D:P(A;OICI;FA;;;OW)": a protected DACL (inheritance off) with one entry: allow Owner Rights full access, to the
-    /// folder and (inherited) to what is in it.
-    const OWNER_ONLY: &str = "D:P(A;OICI;FA;;;OW)";
+    /// The current user's SID: the TOKEN_USER buffer (the SID points into it) and the SID as a string.
+    fn current_user() -> Result<(Vec<u8>, String), String> {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+        use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        use windows::core::PWSTR;
+        // SAFETY: the token handle is opened for query and closed; the buffer is sized by the first call and only read after
+        // the second succeeds; the string from ConvertSidToStringSidW is copied and freed.
+        unsafe {
+            let mut token = HANDLE::default();
+            OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)
+                .map_err(|e| e.to_string())?;
+            let mut len = 0u32;
+            let _ = GetTokenInformation(token, TokenUser, None, 0, &mut len);
+            let mut buf = vec![0u8; len as usize];
+            let got = GetTokenInformation(
+                token,
+                TokenUser,
+                Some(buf.as_mut_ptr() as *mut std::ffi::c_void),
+                len,
+                &mut len,
+            );
+            let _ = CloseHandle(token);
+            got.map_err(|e| e.to_string())?;
+            let user = &*(buf.as_ptr() as *const TOKEN_USER);
+            let mut text = PWSTR::null();
+            ConvertSidToStringSidW(user.User.Sid, &mut text).map_err(|e| e.to_string())?;
+            let s = text.to_string().map_err(|e| e.to_string());
+            let _ = LocalFree(Some(HLOCAL(text.0 as *mut std::ffi::c_void)));
+            Ok((buf, s?))
+        }
+    }
+
+    /// "D:P(A;OICI;FA;;;<user SID>)": a protected DACL (inheritance off) with one entry: allow the current user full access,
+    /// to the folder and (inherited) to what is in it.
+    fn user_sddl() -> std::io::Result<String> {
+        let (_, sid) = current_user().map_err(std::io::Error::other)?;
+        Ok(format!("D:P(A;OICI;FA;;;{sid})"))
+    }
 
     /// Re-applies the protected owner-only ACL to an existing folder.
     pub fn apply_private_acl(path: &Path) -> std::io::Result<()> {
@@ -217,7 +254,7 @@ mod windows_acl {
             PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
         };
         let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
-        let sddl: Vec<u16> = OWNER_ONLY.encode_utf16().chain([0]).collect();
+        let sddl: Vec<u16> = user_sddl()?.encode_utf16().chain([0]).collect();
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         unsafe {
             let mut descriptor = PSECURITY_DESCRIPTOR::default();
@@ -259,55 +296,90 @@ mod windows_acl {
         }
     }
 
-    /// Reads the folder's DACL back and requires it protected with exactly one entry.
+    /// Reads the folder's security back and requires: the owner is the current user, the DACL is protected (no inheritance), and
+    /// it has exactly one entry: an *allow* for the current user's SID with full control. Nothing else.
     pub fn verify_owner_only(path: &Path) -> Result<(), String> {
         use windows::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
         use windows::Win32::Security::{
-            ACL, ACL_SIZE_INFORMATION, AclSizeInformation, DACL_SECURITY_INFORMATION,
-            GetAclInformation, GetSecurityDescriptorControl, SE_DACL_PROTECTED,
+            ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
+            DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation,
+            GetSecurityDescriptorControl, OWNER_SECURITY_INFORMATION, PSID, SE_DACL_PROTECTED,
+        };
+        use windows::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
+        let (user_buf, _) = current_user()?;
+        // SAFETY: user_buf holds a TOKEN_USER filled by GetTokenInformation and outlives every use of its SID.
+        let user_sid = unsafe {
+            (*(user_buf.as_ptr() as *const windows::Win32::Security::TOKEN_USER))
+                .User
+                .Sid
         };
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: the out-pointers are valid for the calls; what GetNamedSecurityInfoW returns points into `descriptor`, which is
+        // freed once, after the last read.
         unsafe {
+            let mut owner = PSID::default();
             let mut acl: *mut ACL = std::ptr::null_mut();
             let mut descriptor = PSECURITY_DESCRIPTOR::default();
             let r = GetNamedSecurityInfoW(
                 PCWSTR(wide.as_ptr()),
                 SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION,
-                None,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                Some(&mut owner),
                 None,
                 Some(&mut acl),
                 None,
                 &mut descriptor,
             );
-            if r.is_err() || acl.is_null() {
-                return Err("its ACL can't be read".into());
+            if r.is_err() || acl.is_null() || owner.0.is_null() {
+                return Err("its owner and ACL can't be read".into());
             }
-            let mut control = 0u16;
-            let mut revision = 0u32;
-            let protected = GetSecurityDescriptorControl(descriptor, &mut control, &mut revision)
-                .is_ok()
-                && (control & SE_DACL_PROTECTED.0) != 0;
-            let mut info = ACL_SIZE_INFORMATION::default();
-            let sized = GetAclInformation(
-                acl,
-                &mut info as *mut _ as *mut std::ffi::c_void,
-                std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
-                AclSizeInformation,
-            )
-            .is_ok();
-            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
-            if protected && sized && info.AceCount == 1 {
+            let verdict = (|| -> Result<(), String> {
+                if EqualSid(owner, user_sid).is_err() {
+                    return Err("its owner isn't the current user".into());
+                }
+                let mut control = 0u16;
+                let mut revision = 0u32;
+                let protected =
+                    GetSecurityDescriptorControl(descriptor, &mut control, &mut revision).is_ok()
+                        && (control & SE_DACL_PROTECTED.0) != 0;
+                if !protected {
+                    return Err("its ACL isn't protected from inheritance".into());
+                }
+                let mut info = ACL_SIZE_INFORMATION::default();
+                GetAclInformation(
+                    acl,
+                    &mut info as *mut _ as *mut std::ffi::c_void,
+                    std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+                    AclSizeInformation,
+                )
+                .map_err(|_| "its ACL can't be measured".to_string())?;
+                if info.AceCount != 1 {
+                    return Err("its ACL doesn't have exactly one entry".into());
+                }
+                let mut ace: *mut std::ffi::c_void = std::ptr::null_mut();
+                GetAce(acl, 0, &mut ace).map_err(|_| "its entry can't be read".to_string())?;
+                let ace = ace as *const ACCESS_ALLOWED_ACE;
+                // ACCESS_ALLOWED_ACE_TYPE is 0: an allow entry (not a deny, not an audit).
+                if (*ace).Header.AceType != 0 {
+                    return Err("its entry isn't an allow entry".into());
+                }
+                if (*ace).Mask != FILE_ALL_ACCESS.0 {
+                    return Err("its entry isn't full control".into());
+                }
+                let ace_sid = PSID(std::ptr::addr_of!((*ace).SidStart) as *mut std::ffi::c_void);
+                if EqualSid(ace_sid, user_sid).is_err() {
+                    return Err("its entry isn't for the current user".into());
+                }
                 Ok(())
-            } else {
-                Err("its ACL isn't the protected owner-only one".into())
-            }
+            })();
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+            verdict
         }
     }
 
     pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
         let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
-        let sddl: Vec<u16> = OWNER_ONLY.encode_utf16().chain([0]).collect();
+        let sddl: Vec<u16> = user_sddl()?.encode_utf16().chain([0]).collect();
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         unsafe {
             let mut descriptor = PSECURITY_DESCRIPTOR::default();

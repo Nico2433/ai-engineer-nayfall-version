@@ -30,20 +30,21 @@ fn record(dir: &std::path::Path, version: &str, body: &str) -> Marker {
 fn setup(tag: &str, with_previous: bool) -> (ConfigOptions, InstallLayout) {
     let root = std::env::temp_dir().join(format!("aie-updating-{tag}-{}", uuid::Uuid::new_v4()));
     let bundle = root.join("bundle");
-    let work = root.join("work");
     std::fs::create_dir_all(&bundle).unwrap();
     record(&bundle, engineer_core::VERSION, "new");
+    let layout = InstallLayout::new(bundle, root.join("updates"));
     if with_previous {
-        let prev = work.join("previous");
+        let prev = layout.previous();
         std::fs::create_dir_all(&prev).unwrap();
         record(&prev, "0.1.0", "old");
+        std::fs::write(prev.join("identity"), &layout.id).unwrap();
     }
     let opts = ConfigOptions {
         data_dir: Some(root.join("data")),
         warn: Some(std::sync::Arc::new(|_| {})),
         ..Default::default()
     };
-    (opts, InstallLayout::new(bundle, work))
+    (opts, layout)
 }
 
 fn run(opts: &ConfigOptions, args: &[&str], hooks: &Hooks<'_>) -> Out {
