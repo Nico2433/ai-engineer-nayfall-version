@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, MIN_ROOM } from "../src/agent";
+import { Agent, GIVE_NUDGE, HAND_OVER_NUDGE, INSERT_NUDGE, MIN_ROOM, localJobRule } from "../src/agent";
 import type { LocalModel } from "../src/config";
 import type { Tip } from "../src/tips";
 import { readFileSync } from "node:fs";
@@ -758,7 +758,10 @@ test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has 
   for (const nudge of [INSERT_NUDGE, HAND_OVER_NUDGE, GIVE_NUDGE, "Autopilot is on.", "Your personality"]) expect(obsidiax).toContain(JSON.stringify(nudge).slice(1, -1));
   expect(obsidiaxIdle).toContain("idle: autopilot mode is on");
   expect(obsidiaxIdle).toContain("Your personality");
-  for (const request of [obsidiax, obsidiaxIdle]) {
+  // The local request is whole-text checked (its tools are filtered: no mine_patch here). Claude's tool list is static
+  // (docs/plans/tool-filtering.md): only its prompt and messages are checked, and its tools are the same on every planet.
+  const sansTools = (request: string) => JSON.stringify(JSON.parse(request).map(({ tools, ...rest }: any) => rest));
+  for (const request of [obsidiax, sansTools(obsidiaxIdle)]) {
     expect(request).not.toContain("On Nauvis:");
     expect(request).not.toMatch(/build (a |the )?drills?|drill|coal|steam|boiler|offshore|chop|trees? for wood|wood from trees|biter|furnace|\blab\b|\bore\b|-ore\b|iron|keep_clear|power plant/i);
   }
@@ -766,6 +769,11 @@ test("off Nauvis the request carries no Nauvis playbook; on Nauvis the pack has 
   expect(nauvis).toContain("On Nauvis:");
   expect(nauvis).toContain("mine_patch");
   expect(obsidiax).not.toContain("mine_patch");
+  // Claude's catalog doesn't move with the planet.
+  const claudeTools = (request: string) => JSON.stringify(JSON.parse(request)[0].tools);
+  const nauvisIdle = await idle("nauvis", "Standard start: mine iron-ore, copper-ore, coal and stone from patches.", true);
+  expect(claudeTools(obsidiaxIdle)).toBe(claudeTools(nauvisIdle));
+  expect(claudeTools(obsidiaxIdle)).toContain("mine_patch");
   expect(nauvis).toContain("Free coal loop");
   expect(nauvis).toContain("offshore_pump, boiler and steam_engine");
 });
@@ -908,7 +916,7 @@ test("a model sent plain requests (local or OpenAI-compatible) with little room 
       expect(none.worldText).not.toContain("Tips for this planet");
       expect(none.worldText).toContain("This world:\n- Planet lignumis");
     }
-    // Both providers send the same notes in the system prompt.
+    // Both providers send the same notes in the system prompt; only the small local model's carries the job rule its short tool texts leave out.
     const systems = [];
     for (const provider of ["local", "openai"] as const) {
       const api = new FakeAPI([{ stop_reason: "end_turn", content: [text("Hi!")] }]);
@@ -917,7 +925,7 @@ test("a model sent plain requests (local or OpenAI-compatible) with little room 
       expect(api.requests[0]!.system).toContain(agent.worldText);
       systems.push(api.requests[0]!.system);
     }
-    expect(systems[0]).toBe(systems[1]);
+    expect(systems[0]).toBe(systems[1] + localJobRule(CATALOG));
   } finally {
     rmSync(dir, { recursive: true });
   }

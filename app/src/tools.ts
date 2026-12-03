@@ -44,9 +44,14 @@ export class Catalog {
     return (cheats ? [...this.tools, ...this.cheats] : this.tools).map((tool) => ({ ...forModel(tool), eager_input_streaming: true }));
   }
 
-  /** The tools for a local model, with the cheats when the owner allowed them: the mod's `short_description` where it has one (the job rule is in the local instructions, `localJobRule`). */
-  localTools(cheats: boolean | undefined) {
-    return (cheats ? [...this.tools, ...this.cheats] : this.tools).map((tool) => forModel({ ...tool, description: tool.short_description ?? tool.description }));
+  /**
+   * The tools for a local model, with the cheats when the owner allowed them. `compact` (provider local only): the mod's
+   * `short_description` where it has one; the job rule is then in the local instructions (`localJobRule`).
+   */
+  localTools(cheats: boolean | undefined, compact = false) {
+    return (cheats ? [...this.tools, ...this.cheats] : this.tools).map((tool) =>
+      forModel(compact && tool.short_description ? { ...tool, description: tool.short_description } : tool),
+    );
   }
 
   /** The tools that start a job, in the mod's order. */

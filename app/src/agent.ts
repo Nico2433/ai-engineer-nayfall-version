@@ -460,15 +460,15 @@ export function localHistory(messages: readonly MessageParam[], budget: number):
 }
 
 /** A local request without its messages: the same for every request, so Ollama can reuse it from its cache. */
-function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false) {
+function localPrefix(local: LocalModel, humor: Humor | undefined, catalog: Catalog, world = "", cheats = false, compact = true) {
   const think = local.think !== false;
   // Room for the reasoning too; it can run to a few thousand tokens.
   const output = Math.min(8192, Math.floor((local.context * (think ? 3 : 1)) / 8));
   return {
     model: local.model,
     max_tokens: output,
-    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats) + localJobRule(catalog),
-    tools: catalog.localTools(cheats),
+    system: SYSTEM_PROMPT + world + personality(humor) + localOptions(cheats) + (compact ? localJobRule(catalog) : ""),
+    tools: catalog.localTools(cheats, compact),
     // budget_tokens is required by the format; Ollama ignores it.
     thinking: think ? { type: "enabled" as const, budget_tokens: output - 1024 } : { type: "disabled" as const },
   };
@@ -798,6 +798,7 @@ export class Agent {
     private cli?: CliDriver,
   ) {
     this.facts = world;
+    this.select();
     this.format = formatOf(config);
     this.world = this.fitNotes(world);
     mkdirSync(directory, { recursive: true });
@@ -855,15 +856,38 @@ export class Agent {
   /** The world facts they were made from. */
   private facts: WorldFacts | undefined;
 
-  /** The catalog as offered to the model here: without the tools this world has no use for (hiddenTools). */
+  /**
+   * The catalog as offered to the model: for a small local model (provider local) without the tools the mod says can't
+   * do anything here, as chosen when the turn started (`select`); Claude, the coding CLIs and OpenAI-compatible
+   * models always get it whole, so their prompt prefix never moves with the planet or a corpse. The full catalog
+   * still validates every call (steps, queue).
+   */
   private get offered(): Catalog {
-    return this.catalog.hiding(hiddenTools(this.facts, this.unavailable));
+    return this.compact ? this.catalog.hiding(this.hidden) : this.catalog;
   }
 
-  /** Ids of tools the mod says have nothing to do for this engineer now (poll's `unavailable_tools`). */
-  private unavailable: readonly string[] = [];
+  /** Whether this is a small local model: short tool descriptions and the filtered offer. */
+  private get compact(): boolean {
+    return this.config.provider === "local";
+  }
+
+  /** Ids of tools the mod says have nothing to do for this engineer now (poll's `unavailable_tools`), staged until `select`. */
+  private staged: readonly string[] = [];
+  /** The offer a turn runs with: chosen once between turns, so warm-up, every request and localRoom agree. */
+  private hidden: ReadonlySet<string> = new Set();
+  private shownCheats = false;
+  private inTurn = false;
+
+  /** Facts that arrive during a turn wait here; between turns they take effect at once. */
   setUnavailable(ids: readonly string[] | undefined) {
-    this.unavailable = ids ?? [];
+    this.staged = ids ?? [];
+    if (!this.inTurn) this.select();
+  }
+
+  /** Chooses what a local model is offered from the latest facts (not called during a turn). Authorization of a call is never frozen. */
+  private select() {
+    this.hidden = hiddenTools(this.facts, this.staged);
+    this.shownCheats = this.cheats;
   }
 
   /** The world notes as sent in the system prompt (for warming up a local model). */
@@ -898,6 +922,7 @@ export class Agent {
    */
   setWorld(facts: WorldFacts) {
     this.facts = facts;
+    this.select();
     const notes = this.fitNotes(facts);
     if (notes === this.world) return;
     this.world = notes;
@@ -1009,7 +1034,8 @@ export class Agent {
   /** Loads a model on this computer's server and caches its prompt and tools (warmUp); null for Claude and OpenAI-compatible APIs. */
   warmUp(): Promise<void> | null {
     const local = this.config.provider === "local" ? this.config.local : undefined;
-    return local ? warmUp(this.api, local, this.config.humor, this.offered, this.world, this.cheats) : null;
+    this.select();
+    return local ? warmUp(this.api, local, this.config.humor, this.offered, this.world, this.shownCheats) : null;
   }
 
   /** The summary of what came before the last handoff, fitted to the backend in use ("" when there's none). */
@@ -1057,6 +1083,18 @@ export class Agent {
   }
 
   private async turn(input: string, hooks: AgentHooks, signal: AbortSignal, record: TurnRecord, appended: boolean): Promise<void> {
+    // The offer is chosen here, once, and stays through the turn (facts arriving meanwhile wait for the next one).
+    this.select();
+    this.inTurn = true;
+    try {
+      return await this.runTurn(input, hooks, signal, record, appended);
+    } finally {
+      this.inTurn = false;
+      this.select();
+    }
+  }
+
+  private async runTurn(input: string, hooks: AgentHooks, signal: AbortSignal, record: TurnRecord, appended: boolean): Promise<void> {
     const turnStart = appended ? this.messages.length - 1 : this.messages.length;
     for (const text of record.spoken ?? []) this.spoken.push({ at: turnStart, text });
     for (const text of record.done ?? []) this.done.push({ at: turnStart, text });
@@ -1388,6 +1426,7 @@ export class Agent {
   /** Sets what the map allows (the runner, from every poll). */
   setMapCheats(allowed: boolean) {
     this.mapCheats = allowed;
+    if (!this.inTurn) this.select();
   }
 
   /**
@@ -1458,7 +1497,7 @@ export class Agent {
    * Ollama keeps only the current turn's thinking in the prompt, so it doesn't fill the context.
    */
   private localRequest(local: LocalModel) {
-    const request = localPrefix(local, this.config.humor, this.offered, this.world, this.cheats);
+    const request = localPrefix(local, this.config.humor, this.offered, this.world, this.shownCheats, this.compact);
     const budget = Math.max(this.localBudget(local) - tokens(this.handoffSummary), MIN_ROOM / 2);
     return { ...request, messages: this.withHandoff(localHistory(this.messages, budget)) };
   }
@@ -1475,7 +1514,7 @@ export class Agent {
   /** The estimated room for the conversation, which can be tiny or negative with a small context and thinking on. */
   localRoom(local = this.local, world = this.world): number {
     if (!local) return Infinity;
-    const request = localPrefix(local, this.config.humor, this.offered, world, this.cheats);
+    const request = localPrefix(local, this.config.humor, this.offered, world, this.shownCheats, this.compact);
     return local.context - request.max_tokens - tokens(request.system) - tokens(JSON.stringify(request.tools));
   }
 
@@ -1488,7 +1527,7 @@ export class Agent {
   private save() {
     const saved: SavedConversation = {
       format: this.format,
-      fingerprint: promptFingerprint(this.config.humor, this.offered, this.world),
+      fingerprint: promptFingerprint(this.config.humor, this.catalog, this.world),
       messages: this.messages,
       ...(this.handoff.length ? { handoff: this.handoff } : {}),
       spoken: this.spoken,
