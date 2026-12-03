@@ -1,0 +1,1724 @@
+//! The agent: prompts, persistent history, model requests and tool rounds (port of app/src/agent.ts). Messages stay
+//! `serde_json::Value`s in Anthropic's format, exactly as the TS app holds them, so the requests and the conversation
+//! file come out byte for byte. Lengths use UTF-16 units where the TS uses `.length`.
+use crate::api::{ApiError, MessagesApi, Signal};
+use crate::config::*;
+use crate::js;
+use crate::prompt::*;
+use crate::tips::Tip;
+use crate::tools::Catalog;
+use async_trait::async_trait;
+use indexmap::IndexMap;
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::LazyLock;
+
+/// Compiles a regex written with JavaScript's ASCII `\b`, `\w`, `\d`.
+fn jsre(pattern: &str, ignore_case: bool) -> Regex {
+    let p = pattern.replace("\\b", "(?-u:\\b)").replace("\\w", "[A-Za-z0-9_]").replace("\\d", "[0-9]");
+    regex::RegexBuilder::new(&p).case_insensitive(ignore_case).build().unwrap_or_else(|e| panic!("{pattern}: {e}"))
+}
+
+macro_rules! rx {
+    ($p:expr) => {{
+        static R: LazyLock<Regex> = LazyLock::new(|| jsre($p, false));
+        &*R
+    }};
+    ($p:expr, i) => {{
+        static R: LazyLock<Regex> = LazyLock::new(|| jsre($p, true));
+        &*R
+    }};
+}
+
+/// What the agent reads of the settings: `provider` is "cli" for a coding CLI (profiles.ts; never in config.json).
+#[derive(Clone, Debug, Default)]
+pub struct AgentConfig {
+    pub provider: Option<String>,
+    pub model: String,
+    pub effort: String,
+    pub local: Option<LocalModel>,
+    pub openai: Option<LocalModel>,
+    pub humor: Option<i64>,
+    /// The profile's own cheats setting (any backend); a local or OpenAI-compatible one's block says the same.
+    pub cheats: Option<bool>,
+}
+
+impl AgentConfig {
+    pub fn from_config(c: &Config) -> AgentConfig {
+        AgentConfig {
+            provider: c.provider.clone(),
+            model: c.model.clone(),
+            effort: c.effort.clone(),
+            local: c.local.clone(),
+            openai: c.openai.clone(),
+            humor: c.humor,
+            cheats: None,
+        }
+    }
+}
+
+/// A coding CLI that plays the engineer instead of the API (milestone 5): only its identity is known here.
+pub trait CliHandle {
+    fn kind(&self) -> &str;
+}
+
+pub type ToolOutcome = Result<ToolResult, String>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolResult {
+    Ok(Value),
+    Err(String),
+}
+
+#[async_trait(?Send)]
+pub trait Hooks {
+    /// A reply for the owner (final), or a short progress note.
+    async fn say(&self, text: &str, progress: bool);
+    /// Err: the call itself failed (not a tool failure, which is `ToolResult::Err`).
+    async fn tool(&self, name: &str, input: &Value) -> ToolOutcome;
+    /// Messages that arrived while the turn was running, labelled with who said them.
+    fn take_messages(&self) -> Vec<String>;
+    /// Estimated dollars spent on each response.
+    fn cost(&self, _dollars: f64) {}
+    /// How long each response took, and how many tokens it wrote.
+    fn timing(&self, _seconds: f64, _output_tokens: u64) {}
+}
+
+#[derive(Debug)]
+pub enum AgentError {
+    Api(ApiError),
+    Other(String),
+}
+
+impl std::fmt::Display for AgentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AgentError::Api(e) => e.fmt(f),
+            AgentError::Other(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for AgentError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Claude,
+    Plain,
+}
+
+impl Format {
+    fn as_str(self) -> &'static str {
+        match self {
+            Format::Claude => "claude",
+            Format::Plain => "plain",
+        }
+    }
+}
+
+pub fn format_of(provider: Option<&str>) -> Format {
+    match provider {
+        Some("local") | Some("openai") | Some("cli") => Format::Plain,
+        _ => Format::Claude,
+    }
+}
+
+/// One line of a handed-off conversation: who asked what, what the engineer said, what got done.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HandoffEntry {
+    /// "request" | "reply" | "done"
+    pub kind: String,
+    pub text: String,
+}
+
+impl HandoffEntry {
+    fn new(kind: &str, text: String) -> HandoffEntry {
+        HandoffEntry { kind: kind.into(), text }
+    }
+    fn to_value(&self) -> Value {
+        json!({"kind": self.kind, "text": self.text})
+    }
+}
+
+/// A player's message as the runner labelled it, and the index of the history message that carries it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spoken {
+    pub at: usize,
+    pub text: String,
+}
+
+impl Spoken {
+    fn to_value(&self) -> Value {
+        json!({"at": self.at, "text": self.text})
+    }
+}
+
+/// What the runner knows a turn's input holds, from the game's own data.
+#[derive(Clone, Debug, Default)]
+pub struct TurnRecord {
+    pub spoken: Vec<String>,
+    pub done: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Constants and text helpers
+
+/// Tokens of conversation a local model needs at least.
+pub const MIN_ROOM: i64 = 4000;
+/// Conversation size (input tokens) at which the API summarizes it.
+pub const COMPACT_AT: i64 = 80_000;
+const MAX_SAME_CALLS: usize = 2;
+pub const MAX_SAME_FAILURES: usize = 3;
+const MAX_NUDGES: usize = 3;
+pub const REPLY_EXCERPT: usize = 600;
+const ENTRY_CHARS: usize = 200;
+const HANDOFF_ENTRIES: usize = 60;
+const DONE_SHOWN: usize = 12;
+const HANDOFF_CHARS: i64 = 6000;
+const LOCAL_HANDOFF_CHARS: i64 = 4500;
+const MIN_HANDOFF_CHARS: i64 = 600;
+const CURRENT: &str = "[Current request: act on this]\n";
+
+pub const NUDGE: &str = "[App] You said what you'll do but called no tool, so nothing happened in the game. Call the tool for the first step now (one job), with at most one short sentence.";
+pub const GIVE_NUDGE: &str = "[App] You said you gave your owner something, but you never called give, so it's still in your inventory. Call give now, with at most one short sentence.";
+pub const REQUEST_NUDGE: &str = "[App] That was a request, but you only replied, so nothing happened in the game. Start it now: call the tool for the first step, with at most one short sentence.";
+pub const INSERT_NUDGE: &str = "[App] You said you put items into a building or chest, but you never called insert, so nothing went in. Call insert with the requested item and count; report its result.";
+pub const HAND_OVER_NUDGE: &str = "[App] Your owner asked you to give them something, and it isn't in their inventory yet. Call give with the requested item and count, even if you don't have them yet; report its result.";
+
+pub fn give_count_nudge(given: f64, item: &str) -> String {
+    format!("[App] Your give handed over only {} {item}, not what you said. Tell your owner the real number in one short sentence (and, if you can, get the rest and give it).", js::show(Some(&json!(given))))
+}
+
+/// A rough token count for local context budgeting (JSON-heavy text runs about 3 characters a token).
+pub fn tokens(text: &str) -> i64 {
+    (js::len(text) as f64 / 3.0).ceil() as i64
+}
+
+/// `JSON.stringify(message, replacer)` where the replacer drops thinking blocks (an array element becomes `null`).
+fn without_thinking(v: &Value) -> Value {
+    let is_thinking = |v: &Value| matches!(v.get("type").and_then(Value::as_str), Some("thinking") | Some("redacted_thinking"));
+    match v {
+        Value::Array(a) => Value::Array(a.iter().map(|e| if is_thinking(e) { Value::Null } else { without_thinking(e) }).collect()),
+        Value::Object(o) => Value::Object(o.iter().filter(|(_, e)| !is_thinking(e)).map(|(k, e)| (k.clone(), without_thinking(e))).collect()),
+        other => other.clone(),
+    }
+}
+
+fn message_tokens(message: &Value) -> i64 {
+    tokens(&js::stringify(&without_thinking(message)))
+}
+
+pub fn blocks_of(message: &Value) -> Vec<Value> {
+    match &message["content"] {
+        Value::String(s) => vec![json!({"type": "text", "text": s})],
+        Value::Array(a) => a.clone(),
+        _ => vec![],
+    }
+}
+
+fn is_user(m: &Value) -> bool {
+    m["role"] == "user"
+}
+
+fn text_of(b: &Value) -> Option<&str> {
+    (b["type"] == "text").then(|| b["text"].as_str()).flatten()
+}
+
+/// Some local models always reason, and with thinking off Ollama returns that reasoning as reply text ending in
+/// `</think>`. Keep only what follows it.
+pub fn without_reasoning(content: &[Value]) -> Vec<Value> {
+    content
+        .iter()
+        .flat_map(|b| {
+            let Some(text) = text_of(b).filter(|t| t.contains("</think>")) else { return vec![b.clone()] };
+            let at = text.rfind("</think>").unwrap() + "</think>".len();
+            let kept = text[at..].trim();
+            if kept.is_empty() {
+                vec![]
+            } else {
+                let mut nb = b.clone();
+                nb["text"] = json!(kept);
+                vec![nb]
+            }
+        })
+        .collect()
+}
+
+/// Small local models can loop, repeating the same lines. Keep each paragraph once.
+pub fn without_repeats(content: &[Value]) -> Vec<Value> {
+    content
+        .iter()
+        .flat_map(|b| {
+            let Some(text) = text_of(b) else { return vec![b.clone()] };
+            let mut seen = HashSet::new();
+            let kept: Vec<&str> = rx!(r"\n\s*\n")
+                .split(text)
+                .filter(|p| {
+                    let key = p.trim().to_lowercase();
+                    !key.is_empty() && seen.insert(key)
+                })
+                .collect();
+            if kept.is_empty() {
+                vec![]
+            } else {
+                let mut nb = b.clone();
+                nb["text"] = json!(kept.join("\n\n"));
+                vec![nb]
+            }
+        })
+        .collect()
+}
+
+/// Small local models sometimes write a tool's name as their reply instead of calling it. For a tool that needs no
+/// arguments, that's an unambiguous call: make it one.
+pub fn text_tool_call(content: &[Value], catalog: &Catalog) -> Vec<Value> {
+    if content.iter().any(|b| b["type"] == "tool_use") {
+        return content.to_vec();
+    }
+    let texts: Vec<&Value> = content.iter().filter(|b| b["type"] == "text").collect();
+    if texts.len() != 1 {
+        return content.to_vec();
+    }
+    let name: String = texts[0]["text"].as_str().unwrap_or("").trim().chars().filter(|c| !"`.!()".contains(*c)).collect();
+    let tool = catalog.tools.iter().find(|t| t["name"] == name.as_str() && t["input_schema"]["required"].as_array().is_none_or(|r| r.is_empty()));
+    if tool.is_none() {
+        return content.to_vec();
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    content
+        .iter()
+        .map(|b| if b["type"] == "text" { json!({"type": "tool_use", "id": format!("toolu_text_{now}"), "name": name, "input": {}}) } else { b.clone() })
+        .collect()
+}
+
+/// An error text with numbers, coordinates and quoted names dropped.
+pub fn error_class(text: &str) -> String {
+    let a = rx!(r"\{[^}]*\}").replace_all(text, "{}").into_owned();
+    let b = rx!(r"-?\d+(\.\d+)?").replace_all(&a, "#").into_owned();
+    let c = rx!(r"\s+").replace_all(&b, " ").into_owned();
+    js::slice(&c, 0, Some(120))
+}
+
+/// Counts a failure of `name`; the guidance to add to its result once it has failed MAX_SAME_FAILURES times the same way.
+pub fn failure_guard(counts: &mut HashMap<String, usize>, name: &str, error: &str) -> Option<String> {
+    let key = format!("{name} {}", error_class(error));
+    let n = counts.entry(key).or_insert(0);
+    *n += 1;
+    (*n >= MAX_SAME_FAILURES).then(|| format!(" [{name} has failed this same way {n} times this turn, whatever you aimed it at. Stop doing this: try something different (another tool, another approach), or tell your owner what is blocking you.]"))
+}
+
+fn straight(s: &str) -> String {
+    s.replace(['‘', '’'], "'")
+}
+
+fn is_speaker_line(line: &str) -> bool {
+    rx!(r"^\[(Your owner says|Player .+ says)\]").is_match(line)
+}
+
+fn spoken_lines(input: &str) -> Vec<&str> {
+    input.split('\n').filter(|l| is_speaker_line(l)).collect()
+}
+
+fn strip_label(line: &str) -> String {
+    straight(&rx!(r"^\[[^\]]+\]").replace(line, ""))
+}
+
+fn asks_for_action(input: &str) -> bool {
+    let action = rx!(r"\b(collect|get|gather|mine|chop|cut|make|craft|build|place|put|insert|give|bring|fetch|go|set ?up|smelt|take|follow|fuel|fill|empty|pick|move|clear|find|explore|start|fix|feed|come|walk|stand|head|return|keep)(s|es|ing|ting|ed)?\b|\b(making|taking|giving|placing|coming|mining|moving|storing)\b|\bover here\b", i);
+    let not_doing = rx!(r"\b(not doing|aren't doing|isn't doing|not moving|standing still|still waiting|nothing (is )?happening|are you stuck|you're stuck)\b", i);
+    spoken_lines(input).iter().any(|line| {
+        let t = strip_label(line);
+        action.is_match(&t) || not_doing.is_match(&t)
+    })
+}
+
+fn announces_action(text: &str, catalog: &Catalog) -> bool {
+    rx!(r"\b(I'll|I will|I'm going to|I am going to|let me)\b", i).is_match(text)
+        || rx!(r"^\W*(coming|following|heading|walking|on my way|omw)\b", i).is_match(text.trim())
+        || catalog.tools.iter().any(|t| {
+            let bare: String = text.trim().chars().filter(|c| !"`.!".contains(*c)).collect();
+            t["name"] == bare.as_str()
+        })
+}
+
+/// A reply that says the running job will be left to finish.
+pub fn lets_job_finish(text: &str) -> bool {
+    rx!(r"\b(let (it|that|the (job|mining|crafting|build|goal)) (finish|run|complete|go on|continue)|(wait|waiting) (for|until) (it|that|the (job|mining|crafting|build|goal))|once (it|that|the job) (finishes|is done|completes)|(it|that)'s (already )?(running|in progress))\b", i).is_match(text)
+}
+
+/// A reply that asks the owner a real choice.
+pub fn asks_owner(text: &str) -> bool {
+    rx!(r"\b(would you (like|prefer|rather)|do you want|which (one|would you|do you|should)|let me know (what|which)|or would you|shall I|should I)\b", i).is_match(text)
+        || rx!(r"\bor\b[^.!?]*\?", i).is_match(text)
+}
+
+fn starts_goal(input: &Value) -> bool {
+    let action = input.get("action").filter(|a| !a.is_null());
+    let resolved = match action {
+        Some(a) => a.as_str().map(String::from),
+        None => Some(if input.get("item").is_some_and(|i| !i.is_null() && i != &json!("") && i != &json!(0) && i != &json!(false)) { "add" } else { "status" }.to_string()),
+    };
+    matches!(resolved.as_deref(), Some("add") | Some("resume"))
+}
+
+fn claims_inserted(text: &str) -> bool {
+    rx!(r"\b(filled|put|placed|inserted|stored|added|loaded)\b[^.]*\b(in|into|inside)\b[^.]*\b(chest|box|furnace|drill|machine|lab)\b", i).is_match(text)
+        || rx!(r"\bfilled (the |a |your )?[\w-]*\s*(chest|box|furnace)", i).is_match(text)
+}
+
+fn claims_given(text: &str) -> bool {
+    rx!(r"\b(gave|given|handed)\b[^.?!]{0,40}\byou\b|\b(here you go|here (are|is) your|in your inventory|you now have|you('ve| have) got)\b", i).is_match(text)
+}
+
+/// The last finished give in some text: `"given":N,"item":"x"`.
+fn last_give(text: &str) -> Option<(f64, String)> {
+    let m = rx!(r#""given":(\d+)"#).captures_iter(text).last()?;
+    let at = m.get(0).unwrap().start();
+    let open = text[..at].rfind('{')?;
+    let close = text[at..].find('}').map(|c| at + c + 1).unwrap_or(text.len());
+    let result = &text[open..close];
+    let item = rx!(r#""item":"([^"]+)""#).captures(result).map(|c| c[1].to_string()).unwrap_or_else(|| "items".into());
+    Some((m[1].parse::<f64>().unwrap_or(0.0), item))
+}
+
+fn numbers_in(text: &str) -> Vec<f64> {
+    rx!(r"\b(\d+)\b").captures_iter(text).filter_map(|m| m[1].parse::<f64>().ok()).collect()
+}
+
+/// A message that's only a greeting or thanks.
+pub fn is_greeting(message: &str) -> bool {
+    rx!(
+        r"^\[[^\]]+\]\s*((ok(ay)?|alright|cool|nice|great|awesome|perfect|good job|well done|good|yes|yep)[,!. ]*)?(hi|hello|hey|hiya|yo|howdy|greetings|good (morning|afternoon|evening)|thanks|thank you|thx|ty|cheers|ok(ay)?|cool|nice|great|awesome|perfect|good job|well done)( again| so much| a lot| there| engineer| buddy| friend)?\s*[!.?]*\s*$",
+        i
+    )
+    .is_match(&straight(message))
+}
+
+fn asks_for_items(input: &str) -> bool {
+    spoken_lines(input).iter().any(|line| {
+        rx!(r"\b(give|bring|get|fetch|hand|grab)\b[^.?!]*\b(me|us)\b|\bcan i (get|have)\b|\b(didn'?t|don'?t|did not|do not|haven'?t|never|still)\b[^.?!]*\b(get|got|have|received?)\b", i).is_match(&strip_label(line))
+    })
+}
+
+/// A turn starts with an input (owner message or events), never with tool results or a nudge.
+fn starts_turn(m: &Value) -> bool {
+    is_user(m)
+        && match &m["content"] {
+            Value::String(_) => true,
+            Value::Array(a) => a.iter().all(|b| b["type"] == "text" && !b["text"].as_str().unwrap_or("").starts_with("[App]")),
+            _ => false,
+        }
+}
+
+/// The newest whole turns that fit in `budget` tokens, and always the current turn.
+pub fn recent_turns(messages: &[Value], budget: i64) -> Vec<Value> {
+    let mut start = messages.len();
+    let mut used = 0;
+    for i in (0..messages.len()).rev() {
+        used += message_tokens(&messages[i]);
+        if used > budget && start < messages.len() {
+            break;
+        }
+        if starts_turn(&messages[i]) {
+            start = i;
+        }
+    }
+    messages[start..].to_vec()
+}
+
+fn owner_turn(m: &Value) -> bool {
+    starts_turn(m) && blocks_of(m).iter().any(|b| text_of(b).is_some_and(|t| rx!(r"^\[(Your owner says|Player .+ says|Setting)\]").is_match(t)))
+}
+
+/// The text of the newest talk-only reply (no tool call), cut to REPLY_EXCERPT characters.
+fn last_reply_excerpt(messages: &[Value]) -> Option<String> {
+    for m in messages.iter().rev() {
+        if m["role"] != "assistant" {
+            continue;
+        }
+        let blocks = blocks_of(m);
+        if blocks.iter().any(|b| b["type"] == "tool_use") {
+            continue;
+        }
+        let said = blocks.iter().map(|b| text_of(b).unwrap_or("")).collect::<Vec<_>>().join(" ");
+        let said = said.trim();
+        if !said.is_empty() {
+            return Some(if js::len(said) > REPLY_EXCERPT { format!("{}…", js::slice(said, 0, Some(REPLY_EXCERPT as isize - 1))) } else { said.to_string() });
+        }
+    }
+    None
+}
+
+/// What a local model is sent: the turns since the owner's last two requests (within `budget` tokens), with earlier
+/// talk-only replies and nudges left out; the current turn is sent whole.
+pub fn local_history(messages: &[Value], budget: i64) -> Vec<Value> {
+    let recent = recent_turns(messages, budget);
+    let owners: Vec<usize> = recent.iter().enumerate().filter(|(_, m)| owner_turn(m)).map(|(i, _)| i).collect();
+    let mut current = recent.len().saturating_sub(1);
+    while current > 0 && !starts_turn(&recent[current]) {
+        current -= 1;
+    }
+    let from = if owners.len() >= 2 { owners[owners.len() - 2] } else { 0 };
+    let mut out: Vec<Value> = vec![];
+    for (i, message) in recent.iter().enumerate() {
+        if i < from {
+            continue;
+        }
+        let blocks = blocks_of(message);
+        if i < current {
+            if message["role"] == "assistant" && !blocks.iter().any(|b| b["type"] == "tool_use") {
+                continue;
+            }
+            if is_user(message) && blocks.iter().all(|b| text_of(b).is_some_and(|t| t.starts_with("[App]"))) {
+                continue;
+            }
+        }
+        // The current turn is the owner's: what they last saw from the engineer comes first, as a bounded excerpt.
+        if i == current && owner_turn(message) && out.last().is_some_and(is_user) {
+            let upto = messages.len() - (recent.len() - current);
+            if let Some(excerpt) = last_reply_excerpt(&messages[..upto]) {
+                out.push(json!({"role": "assistant", "content": [{"type": "text", "text": excerpt}]}));
+            }
+        }
+        // Leaving out a reply puts two user messages next to each other: send them as one.
+        if out.last().is_some_and(|p| p["role"] == message["role"]) {
+            let last = out.last_mut().unwrap();
+            let mut merged = blocks_of(last);
+            merged.extend(blocks);
+            last["content"] = Value::Array(merged);
+        } else {
+            out.push(json!({"role": message["role"], "content": blocks}));
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Conversation files, handoff
+
+fn tool_ids(blocks: &[Value]) -> Vec<&Value> {
+    blocks.iter().filter(|b| b["type"] == "tool_use").map(|b| &b["id"]).collect()
+}
+
+/// Tool calls and results pair exactly: every call id is unique and answered once, in the very next message, which
+/// answers nothing else; no result without its call.
+fn pairs_exact(messages: &[Value]) -> bool {
+    let mut ids: HashSet<String> = HashSet::new();
+    for (i, message) in messages.iter().enumerate() {
+        let blocks = blocks_of(message);
+        let calls: Vec<&Value> = blocks.iter().filter(|b| b["type"] == "tool_use").collect();
+        let results: Vec<&Value> = blocks.iter().filter(|b| b["type"] == "tool_result").collect();
+        if is_user(message) && !calls.is_empty() {
+            return false;
+        }
+        if message["role"] == "assistant" && !results.is_empty() {
+            return false;
+        }
+        for call in &calls {
+            let Some(id) = call["id"].as_str() else { return false };
+            if !ids.insert(id.to_string()) {
+                return false;
+            }
+        }
+        if !calls.is_empty() && !messages.get(i + 1).is_some_and(is_user) {
+            return false;
+        }
+        if is_user(message) {
+            let expected: Vec<Value> = match i.checked_sub(1).map(|p| &messages[p]) {
+                Some(prev) if prev["role"] == "assistant" => tool_ids(&blocks_of(prev)).into_iter().cloned().collect::<Vec<_>>(),
+                _ => vec![],
+            };
+            let answered: Vec<&Value> = results.iter().map(|r| &r["tool_use_id"]).collect();
+            let unique: HashSet<String> = answered.iter().map(|v| v.to_string()).collect();
+            if unique.len() != answered.len() || answered.len() != expected.len() {
+                return false;
+            }
+            if !expected.iter().all(|id| answered.contains(&id)) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn supported(to: Format, from: Option<Format>, block: &Value) -> bool {
+    let claude_id = |v: &Value| v.as_str().is_some_and(|s| rx!(r"^[a-zA-Z0-9_-]+$").is_match(s)) || (!v.is_string() && rx!(r"^[a-zA-Z0-9_-]+$").is_match(&js::show(Some(v))));
+    let signed = block["signature"].as_str().is_some_and(|s| !s.is_empty());
+    match block["type"].as_str().unwrap_or("") {
+        "text" => block["text"].is_string(),
+        "tool_use" => to != Format::Claude || claude_id(&block["id"]),
+        "tool_result" => to != Format::Claude || claude_id(&block["tool_use_id"]),
+        // Claude replays only its own signed thinking; a plain backend only its own (unsigned) reasoning.
+        "thinking" => {
+            if to == Format::Claude {
+                from != Some(Format::Plain) && signed
+            } else {
+                from == Some(Format::Plain) || (from.is_none() && !signed)
+            }
+        }
+        "redacted_thinking" => to == Format::Claude && from != Some(Format::Plain) && block["data"].as_str().is_some_and(|d| !d.is_empty()),
+        "compaction" => to == Format::Claude && from != Some(Format::Plain),
+        _ => to == Format::Claude && from == Some(Format::Claude),
+    }
+}
+
+fn results_lead(blocks: &[Value]) -> bool {
+    match blocks.iter().position(|b| b["type"] != "tool_result") {
+        None => true,
+        Some(first) => blocks[first..].iter().all(|b| b["type"] != "tool_result"),
+    }
+}
+
+/// Whether a history written by `from` (None: unknown) can be sent to a `to` backend as it is.
+pub fn accepts(to: Format, from: Option<Format>, messages: &[Value]) -> bool {
+    pairs_exact(messages)
+        && messages.iter().all(|m| blocks_of(m).iter().all(|b| supported(to, from, b)))
+        && (to != Format::Claude || messages.iter().all(|m| results_lead(&blocks_of(m))))
+}
+
+fn clip(text: &str) -> String {
+    let one = rx!(r"\s+").replace_all(text, " ").trim().to_string();
+    if js::len(&one) > ENTRY_CHARS {
+        format!("{}…", js::slice(&one, 0, Some(ENTRY_CHARS as isize - 1)))
+    } else {
+        one
+    }
+}
+
+fn speaker_re() -> &'static Regex {
+    rx!(r"^\[(Your owner says|Player ([^\]\n]{1,60}) says)\] ?(?s:(.*))$")
+}
+
+fn request_entry(labelled: &str) -> Option<HandoffEntry> {
+    let said = speaker_re().captures(labelled)?;
+    let body = said.get(3).map(|m| m.as_str()).unwrap_or("");
+    if body.trim().is_empty() {
+        return None;
+    }
+    let who = said.get(2).map(|p| format!("Player {}", p.as_str())).unwrap_or_else(|| "Your owner".into());
+    Some(HandoffEntry::new("request", clip(&format!("{who}: {body}"))))
+}
+
+/// A finished job or goal as the runner records it from the game's event data: its name only, bounded.
+pub fn completion(kind: &str, data: &Value) -> Option<String> {
+    let name = |v: &Value, max: usize| -> Option<String> {
+        let s = v.as_str()?;
+        Regex::new(&format!(r"^[A-Za-z0-9_.-]{{1,{max}}}$")).unwrap().is_match(s).then(|| s.to_string())
+    };
+    match kind {
+        "job_done" => name(&data["job"], 40).map(|j| format!("job_done: {j}")),
+        "goal_done" => {
+            let goal = name(&data["goal"], 40)?;
+            let item = name(&data["item"], 80).map(|i| format!(" ({i})")).unwrap_or_default();
+            Some(format!("goal_done: {goal}{item}"))
+        }
+        _ => None,
+    }
+}
+
+/// Requests in a history saved before `spoken` was kept, read only where the app's own boundaries make the speaker certain.
+fn legacy_requests(text: &str) -> Vec<HandoffEntry> {
+    let labels = rx!(r"\[(?:Your owner says|Player [^\]\n]{1,60} says)\]").find_iter(text).count();
+    if labels > 1 || text.split(CURRENT.trim()).count() > 2 {
+        return vec![];
+    }
+    if let Some(mid) = rx!(r"^\[New message(?:: the current request)?\] (\[(?s:.*))$").captures(text) {
+        return request_entry(&mid[1]).into_iter().collect();
+    }
+    let parts: Vec<&str> = text.split("\n\n").collect();
+    let start;
+    if let Some(marked) = parts.iter().rposition(|p| p.starts_with(CURRENT)) {
+        let mut s = marked;
+        while s > 0 && speaker_re().is_match(parts[s - 1]) {
+            s -= 1;
+        }
+        start = s;
+    } else if speaker_re().is_match(parts[0]) {
+        start = 0;
+    } else {
+        return vec![];
+    }
+    let region: Vec<String> = parts[start..].iter().map(|p| p.strip_prefix(CURRENT).unwrap_or(p).to_string()).collect();
+    if region.iter().filter(|p| speaker_re().is_match(p)).count() != 1 {
+        return vec![];
+    }
+    request_entry(&region.join("\n\n")).into_iter().collect()
+}
+
+/// A history as handoff lines, oldest first: the players' requests with who made them, the engineer's replies, and the
+/// jobs and goals that finished. Never reasoning, observations, tool calls or results.
+pub fn handoff_entries(messages: &[Value], spoken: Option<&[Spoken]>, spoken_from: Option<usize>, done: &[Spoken]) -> Vec<HandoffEntry> {
+    let spoken_from = spoken_from.unwrap_or(if spoken.is_some() { 0 } else { messages.len() });
+    let mut out = vec![];
+    for (i, message) in messages.iter().enumerate() {
+        if i >= spoken_from {
+            for s in spoken.unwrap_or(&[]) {
+                if s.at == i {
+                    out.extend(request_entry(&s.text));
+                }
+            }
+            for d in done {
+                if d.at == i {
+                    out.push(HandoffEntry::new("done", clip(&d.text)));
+                }
+            }
+        }
+        for block in blocks_of(message) {
+            let Some(text) = text_of(&block) else { continue };
+            if message["role"] == "assistant" {
+                if !text.trim().is_empty() {
+                    out.push(HandoffEntry::new("reply", clip(text)));
+                }
+                continue;
+            }
+            if text.starts_with("[App]") || text.starts_with("[Prior conversation]") {
+                continue;
+            }
+            if i < spoken_from {
+                out.extend(legacy_requests(text));
+            }
+        }
+    }
+    out
+}
+
+/// The handoff as the text a new backend gets before the conversation, marked as a prior conversation, within `chars`
+/// (the oldest lines go first). The same lines always give the same text.
+pub fn handoff_text(entries: &[HandoffEntry], chars: i64) -> String {
+    let render = |list: &[HandoffEntry]| -> String {
+        let last_done = list.iter().rposition(|e| e.kind == "done").map(|i| i as isize).unwrap_or(-1);
+        let section = |title: &str, items: Vec<&HandoffEntry>| -> Vec<String> {
+            if items.is_empty() {
+                vec![]
+            } else {
+                std::iter::once(format!("{title}:")).chain(items.iter().map(|e| format!("- {}", e.text))).collect()
+            }
+        };
+        let open: Vec<&HandoffEntry> = list.iter().enumerate().filter(|(i, e)| e.kind == "request" && *i as isize > last_done).map(|(_, e)| e).collect();
+        let mut lines = vec!["[Prior conversation] Your owner switched you to another AI model. This is the app's summary of the conversation before that, not new requests; the game may have changed since, so check it before relying on this.".to_string()];
+        lines.extend(section("Requests", list.iter().enumerate().filter(|(i, e)| e.kind == "request" && *i as isize <= last_done).map(|(_, e)| e).collect()));
+        lines.extend(section("What you said", list.iter().filter(|e| e.kind == "reply").collect()));
+        let finished: Vec<&HandoffEntry> = list.iter().filter(|e| e.kind == "done").collect();
+        lines.extend(section("Finished", finished[finished.len().saturating_sub(DONE_SHOWN)..].to_vec()));
+        lines.extend(section("Asked after the last finished job (may still be open)", open));
+        lines.join("\n")
+    };
+    let mut list: Vec<HandoffEntry> = entries[entries.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
+    let mut text = render(&list);
+    while !list.is_empty() && js::len(&text) as i64 > chars {
+        // Older replies go before any request; then the oldest line.
+        let reply = list.iter().position(|e| e.kind == "reply");
+        let drop = match reply {
+            Some(r) if r < list.len() - 1 => r,
+            _ => 0,
+        };
+        list.remove(drop);
+        text = render(&list);
+    }
+    if list.is_empty() {
+        String::new()
+    } else {
+        text
+    }
+}
+
+/// What `Agent::snapshot` keeps.
+#[derive(Clone)]
+pub struct AgentSnapshot {
+    api: Rc<dyn MessagesApi>,
+    config: AgentConfig,
+    cli: Option<Rc<dyn CliHandle>>,
+    cli_sessions: IndexMap<String, String>,
+    format: Option<Format>,
+    world: String,
+    handoff: Vec<HandoffEntry>,
+    spoken: Vec<Spoken>,
+    done: Vec<Spoken>,
+    spoken_from: usize,
+    messages: Vec<Value>,
+}
+
+struct State {
+    api: Rc<dyn MessagesApi>,
+    config: AgentConfig,
+    cli: Option<Rc<dyn CliHandle>>,
+    messages: Vec<Value>,
+    format: Option<Format>,
+    handoff: Vec<HandoffEntry>,
+    spoken: Vec<Spoken>,
+    done: Vec<Spoken>,
+    spoken_from: usize,
+    hand_over: bool,
+    cli_sessions: IndexMap<String, String>,
+    world: String,
+    facts: Option<WorldFacts>,
+}
+
+pub struct Agent {
+    st: RefCell<State>,
+    file: PathBuf,
+    key: String,
+    pub catalog: Catalog,
+    /// The app stopped in the middle of a turn last time (tool calls were left unanswered).
+    pub interrupted: bool,
+    /// Whether the engineer had a job running at the last poll (set by the runner).
+    pub job_running: Cell<bool>,
+    map_cheats: Cell<bool>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SwitchOutcome {
+    Reused,
+    Summarized,
+}
+
+fn prefix_value(p: &Prefix) -> Value {
+    json!({"model": p.model, "max_tokens": p.max_tokens, "system": p.system, "tools": p.tools, "thinking": p.thinking})
+}
+
+struct Prefix {
+    model: String,
+    max_tokens: i64,
+    system: String,
+    tools: Vec<Value>,
+    thinking: Value,
+}
+
+/// A local request without its messages: the same for every request, so Ollama can reuse it from its cache.
+fn local_prefix(local: &LocalModel, humor: Option<i64>, catalog: &Catalog, world: &str, cheats: bool) -> Prefix {
+    let think = local.think != Some(false);
+    let context = local.context.unwrap_or(LOCAL_CONTEXT);
+    // Room for the reasoning too; it can run to a few thousand tokens.
+    let output = 8192.min(context * if think { 3 } else { 1 } / 8);
+    Prefix {
+        model: local.model.clone().unwrap_or_default(),
+        max_tokens: output,
+        system: format!("{}{world}{}{}", SYSTEM_PROMPT.as_str(), personality(humor), local_options(cheats)),
+        tools: catalog.local_tools(cheats),
+        // budget_tokens is required by the format; Ollama ignores it.
+        thinking: if think { json!({"type": "enabled", "budget_tokens": output - 1024}) } else { json!({"type": "disabled"}) },
+    }
+}
+
+/// Identifies the system prompt (with the chosen personality) and tools. Thinking blocks are bound to the exact prompt
+/// and tools they were made with.
+pub fn prompt_fingerprint(humor: Option<i64>, catalog: &Catalog, world: &str) -> String {
+    let head = format!("{}{world}{}", SYSTEM_PROMPT.as_str(), personality(humor));
+    js::digest16(&[&head, &js::stringify(&Value::Array(catalog.claude_tools(false)))])
+}
+
+impl Agent {
+    pub fn new(api: Rc<dyn MessagesApi>, config: AgentConfig, directory: &std::path::Path, session: &str, catalog: Catalog, world: Option<WorldFacts>, cli: Option<Rc<dyn CliHandle>>) -> Result<Agent, String> {
+        std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+        let key: String = session.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+        let file = directory.join(format!("{key}.json"));
+        let mut agent = Agent {
+            st: RefCell::new(State {
+                api,
+                format: Some(format_of(config.provider.as_deref())),
+                config: config.clone(),
+                cli,
+                messages: vec![],
+                handoff: vec![],
+                spoken: vec![],
+                done: vec![],
+                spoken_from: 0,
+                hand_over: false,
+                cli_sessions: IndexMap::new(),
+                world: String::new(),
+                facts: world.clone(),
+            }),
+            file,
+            key,
+            catalog,
+            interrupted: false,
+            job_running: Cell::new(false),
+            map_cheats: Cell::new(false),
+        };
+        let notes = agent.fit_notes(world.as_ref());
+        agent.st.borrow_mut().world = notes;
+        if agent.file.exists() {
+            if let Some(saved) = std::fs::read_to_string(&agent.file).ok().and_then(|t| js::parse(&t).ok()) {
+                agent.load(saved, &config)?;
+            }
+        }
+        agent.interrupted = agent.repair()?;
+        // Settings changed since it was saved (setup, a hand edit) to a backend that can't take this history.
+        let (messages, format) = {
+            let s = agent.st.borrow();
+            (s.messages.clone(), s.format)
+        };
+        if !messages.is_empty() && !accepts(format_of(config.provider.as_deref()), format, &messages) {
+            agent.hand_off(format_of(config.provider.as_deref()));
+            agent.write_hand_off(&messages)?;
+        } else if messages.is_empty() {
+            agent.st.borrow_mut().format = Some(format_of(config.provider.as_deref()));
+        }
+        Ok(agent)
+    }
+
+    fn load(&self, saved: Value, config: &AgentConfig) -> Result<(), String> {
+        let (fingerprint, messages, object) = match &saved {
+            Value::Array(a) => (None, a.clone(), None),
+            Value::Object(o) => match o.get("messages").and_then(Value::as_array) {
+                Some(m) => (o.get("fingerprint").and_then(Value::as_str).map(String::from), m.clone(), Some(o)),
+                None => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        let mut s = self.st.borrow_mut();
+        s.messages = messages;
+        // Files from before the tag: unknown, so every block is checked against the backend in use.
+        s.format = match object.and_then(|o| o.get("format")).and_then(Value::as_str) {
+            Some("claude") => Some(Format::Claude),
+            Some("plain") => Some(Format::Plain),
+            _ => None,
+        };
+        if let Some(o) = object {
+            if let Some(h) = o.get("handoff").and_then(Value::as_array) {
+                s.handoff = h.iter().filter_map(|e| Some(HandoffEntry { kind: e["kind"].as_str()?.into(), text: e["text"].as_str()?.into() })).collect();
+            }
+            if let Some(c) = o.get("cliSessions").and_then(Value::as_object) {
+                s.cli_sessions = c.iter().filter_map(|(k, v)| v.as_str().filter(|v| !v.is_empty()).map(|v| (k.clone(), v.to_string()))).collect();
+            }
+        }
+        let spoken_of = |v: &Value| -> Vec<Spoken> {
+            v.as_array()
+                .map(|a| a.iter().filter_map(|x| Some(Spoken { at: usize::try_from(x.get("at").filter(|a| js::is_integer(a))?.as_f64()? as i64).ok()?, text: x.get("text")?.as_str()?.into() })).collect())
+                .unwrap_or_default()
+        };
+        match object.and_then(|o| o.get("spoken")).filter(|v| v.is_array()) {
+            Some(sp) => {
+                s.spoken = spoken_of(sp);
+                s.spoken_from = object.and_then(|o| o.get("spokenFrom")).filter(|v| js::is_integer(v)).and_then(Value::as_f64).map(|f| f as usize).unwrap_or(0);
+                if let Some(d) = object.and_then(|o| o.get("done")).filter(|v| v.is_array()) {
+                    s.done = spoken_of(d);
+                }
+            }
+            None => s.spoken_from = s.messages.len(),
+        }
+        let stale = fingerprint.as_deref() != Some(prompt_fingerprint(config.humor, &self.catalog, &s.world).as_str());
+        let has = !s.messages.is_empty();
+        drop(s);
+        if stale && has {
+            self.forget_thinking();
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    /// After an update changed the system prompt or tools, the saved thinking can no longer be replayed. Remove it once,
+    /// keeping every message and its text and tool calls. A message that is only thinking keeps its blocks.
+    fn forget_thinking(&self) {
+        for message in self.st.borrow_mut().messages.iter_mut() {
+            if message["role"] != "assistant" {
+                continue;
+            }
+            let Some(content) = message["content"].as_array() else { continue };
+            let kept: Vec<Value> = content.iter().filter(|b| b["type"] != "thinking" && b["type"] != "redacted_thinking").cloned().collect();
+            if !kept.is_empty() {
+                message["content"] = Value::Array(kept);
+            }
+        }
+    }
+
+    fn facts(&self) -> Option<WorldFacts> {
+        self.st.borrow().facts.clone()
+    }
+
+    /// The catalog as offered to the model here: without the tools this world has no use for.
+    fn offered(&self) -> Catalog {
+        self.catalog.hiding(&hidden_tools(self.facts().as_ref()))
+    }
+
+    /// The world notes as sent in the system prompt (for warming up a local model).
+    pub fn world_text(&self) -> String {
+        self.st.borrow().world.clone()
+    }
+
+    /// worldKey of the facts in the system prompt: the runner fetches tips again only when it changes.
+    pub fn world_key(&self) -> String {
+        world_key(self.st.borrow().facts.as_ref())
+    }
+
+    /// The notes for `facts`. A local model needs MIN_ROOM for the conversation: while the notes leave less, the tips go
+    /// first (last ones first); the planet's pack and the brief stay.
+    fn fit_notes(&self, facts: Option<&WorldFacts>) -> String {
+        let mut notes = world_notes(facts);
+        let Some(local) = self.local() else { return notes };
+        let Some(facts) = facts.filter(|f| f.tips.as_ref().is_some_and(|t| !t.is_empty())) else { return notes };
+        let mut tips: Vec<Tip> = facts.tips.clone().unwrap();
+        while !tips.is_empty() && self.local_room_with(&local, &notes) < MIN_ROOM {
+            tips.pop();
+            notes = world_notes(Some(&WorldFacts { tips: Some(tips.clone()), ..facts.clone() }));
+        }
+        notes
+    }
+
+    /// Sets what the system prompt says about the engineer's world (on pairing, and when it changes planet or the mods
+    /// change). A change invalidates saved thinking like an app update does: removed once, as on load.
+    pub fn set_world(&self, facts: WorldFacts) -> Result<(), String> {
+        self.st.borrow_mut().facts = Some(facts.clone());
+        let notes = self.fit_notes(Some(&facts));
+        if notes == self.st.borrow().world {
+            return Ok(());
+        }
+        self.st.borrow_mut().world = notes;
+        if !self.st.borrow().messages.is_empty() {
+            self.forget_thinking();
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    pub fn history(&self) -> Vec<Value> {
+        self.st.borrow().messages.clone()
+    }
+
+    pub fn history_len(&self) -> usize {
+        self.st.borrow().messages.len()
+    }
+
+    /// Start a new conversation (the owner cleared the chat). Only call between turns.
+    pub fn reset(&self) -> Result<(), String> {
+        {
+            let mut s = self.st.borrow_mut();
+            s.messages.clear();
+            s.handoff.clear();
+            s.spoken.clear();
+            s.done.clear();
+            s.spoken_from = 0;
+            s.hand_over = false;
+            // The CLIs' own sessions, with their private homes, go with the conversation.
+            s.cli_sessions.clear();
+            s.format = Some(format_of(s.config.provider.as_deref()));
+        }
+        self.save()
+    }
+
+    /// Continues the conversation on another backend (only between turns): the history as it is when the new backend
+    /// takes its blocks and tool pairs, else a summary of it and a fresh history. The world notes are fitted to the new
+    /// backend's context. One conversation per session, whichever model speaks.
+    pub fn switch_backend(&self, api: Rc<dyn MessagesApi>, config: AgentConfig, cli: Option<Rc<dyn CliHandle>>) -> Result<SwitchOutcome, String> {
+        // A call left unanswered gets its result first (appended, as on load; valid for either backend).
+        self.repair()?;
+        let before = self.snapshot();
+        let result = (|| -> Result<SwitchOutcome, String> {
+            // Everything is prepared in memory first; the conversation is written once, at the end.
+            let to = format_of(config.provider.as_deref());
+            let mut outcome = SwitchOutcome::Reused;
+            let old = self.st.borrow().messages.clone();
+            let format = self.st.borrow().format;
+            if !old.is_empty() && !accepts(to, format, &old) {
+                self.hand_off(to);
+                outcome = SwitchOutcome::Summarized;
+            }
+            if self.st.borrow().messages.is_empty() {
+                self.st.borrow_mut().format = Some(to);
+            }
+            {
+                let mut s = self.st.borrow_mut();
+                s.api = api;
+                s.config = config;
+                s.cli = cli;
+            }
+            let facts = self.facts();
+            let notes = self.fit_notes(facts.as_ref());
+            if notes != self.st.borrow().world {
+                self.st.borrow_mut().world = notes;
+                if !self.st.borrow().messages.is_empty() {
+                    self.forget_thinking();
+                }
+            }
+            if outcome == SwitchOutcome::Summarized {
+                self.write_hand_off(&old)?;
+            } else {
+                self.save()?;
+            }
+            Ok(outcome)
+        })();
+        if result.is_err() {
+            // The history couldn't be written: everything stays as it was, on the old backend.
+            let _ = self.restore(before, false);
+        }
+        result
+    }
+
+    /// Everything a switch changes, to undo it.
+    pub fn snapshot(&self) -> AgentSnapshot {
+        let s = self.st.borrow();
+        AgentSnapshot {
+            api: s.api.clone(),
+            config: s.config.clone(),
+            cli: s.cli.clone(),
+            cli_sessions: s.cli_sessions.clone(),
+            format: s.format,
+            world: s.world.clone(),
+            handoff: s.handoff.clone(),
+            spoken: s.spoken.clone(),
+            done: s.done.clone(),
+            spoken_from: s.spoken_from,
+            messages: s.messages.clone(),
+        }
+    }
+
+    /// Undoes a switch (the runner, when saving the new active profile failed): the old backend and history, written
+    /// back when `write` (the history file had already been switched).
+    pub fn restore(&self, state: AgentSnapshot, write: bool) -> Result<(), String> {
+        {
+            let mut s = self.st.borrow_mut();
+            s.api = state.api;
+            s.config = state.config;
+            s.cli = state.cli;
+            s.cli_sessions = state.cli_sessions;
+            s.format = state.format;
+            s.world = state.world;
+            s.handoff = state.handoff;
+            s.spoken = state.spoken;
+            s.done = state.done;
+            s.spoken_from = state.spoken_from;
+            s.messages = state.messages;
+        }
+        if write {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    /// Replaces the history with handoff lines for a backend that can't take it (in memory: write_hand_off saves it).
+    fn hand_off(&self, to: Format) {
+        let mut s = self.st.borrow_mut();
+        let mut all = s.handoff.clone();
+        all.extend(handoff_entries(&s.messages, Some(&s.spoken), Some(s.spoken_from), &s.done));
+        s.handoff = all[all.len().saturating_sub(HANDOFF_ENTRIES)..].to_vec();
+        s.messages.clear();
+        s.spoken.clear();
+        s.done.clear();
+        s.spoken_from = 0;
+        s.format = Some(to);
+    }
+
+    /// Writes a handoff: the old history next to the conversation (the last one handed over), then the conversation, once.
+    fn write_hand_off(&self, old: &[Value]) -> Result<(), String> {
+        let name = self.file.display().to_string();
+        let prev = format!("{}.prev.json", name.strip_suffix(".json").unwrap_or(&name));
+        std::fs::write(&prev, js::stringify(&Value::Array(old.to_vec()))).map_err(|e| e.to_string())?;
+        self.save()
+    }
+
+    /// The summary of what came before the last handoff, fitted to the backend in use ("" when there's none).
+    pub fn handoff_summary(&self) -> String {
+        let handoff = self.st.borrow().handoff.clone();
+        if handoff.is_empty() {
+            return String::new();
+        }
+        let chars = match self.local() {
+            Some(local) => MIN_HANDOFF_CHARS.max(LOCAL_HANDOFF_CHARS.min(self.local_room_with(&local, &self.world_text()) / 4 * 3)),
+            None => HANDOFF_CHARS,
+        };
+        handoff_text(&handoff, chars)
+    }
+
+    /// The history as sent: the handoff summary first, when there is one.
+    fn with_handoff(&self, messages: Vec<Value>) -> Vec<Value> {
+        let summary = self.handoff_summary();
+        if summary.is_empty() {
+            return messages;
+        }
+        let block = json!({"type": "text", "text": summary});
+        match messages.first() {
+            Some(first) if is_user(first) => {
+                let mut content = vec![block];
+                content.extend(blocks_of(first));
+                let mut out = vec![json!({"role": "user", "content": content})];
+                out.extend(messages[1..].iter().cloned());
+                out
+            }
+            _ => {
+                let mut out = vec![json!({"role": "user", "content": [block]})];
+                out.extend(messages);
+                out
+            }
+        }
+    }
+
+    pub async fn run(&self, input: &str, hooks: &dyn Hooks, signal: &Signal, record: TurnRecord) -> Result<(), AgentError> {
+        self.turn(input, hooks, signal, record, false).await
+    }
+
+    /// The input of a turn cut off before its first response: the history ends with it, alone (one text block).
+    pub fn unanswered(&self) -> Option<String> {
+        let s = self.st.borrow();
+        let last = s.messages.last()?;
+        let content = last["content"].as_array().filter(|c| c.len() == 1)?;
+        if !is_user(last) {
+            return None;
+        }
+        text_of(&content[0]).filter(|t| !t.starts_with("[App]")).map(String::from)
+    }
+
+    /// Runs the turn whose input is already the history's last message (`unanswered`), without appending it again.
+    pub async fn resume(&self, hooks: &dyn Hooks, signal: &Signal) -> Result<(), AgentError> {
+        let input = self.unanswered().ok_or_else(|| AgentError::Other("There's no unanswered input to resume.".into()))?;
+        self.turn(&input, hooks, signal, TurnRecord::default(), true).await
+    }
+
+    fn push_tool_error(results: &mut Vec<Value>, id: &Value, content: String) {
+        results.push(json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": content}));
+    }
+
+    async fn turn(&self, input: &str, hooks: &dyn Hooks, signal: &Signal, record: TurnRecord, appended: bool) -> Result<(), AgentError> {
+        let other = |e: String| AgentError::Other(e);
+        let turn_start = if appended { self.history_len() - 1 } else { self.history_len() };
+        {
+            let mut s = self.st.borrow_mut();
+            for text in &record.spoken {
+                s.spoken.push(Spoken { at: turn_start, text: text.clone() });
+            }
+            for text in &record.done {
+                s.done.push(Spoken { at: turn_start, text: text.clone() });
+            }
+        }
+        if !appended {
+            self.append(json!({"role": "user", "content": [{"type": "text", "text": input}]})).map_err(other)?;
+        }
+        if self.st.borrow().cli.is_some() {
+            return Err(AgentError::Other("Coding CLI backends arrive with the Rust CLI drivers (milestone 5).".into()));
+        }
+        let mut json_retries = 0;
+        let mut nudged = false;
+        let mut nudges = 0;
+        // This turn's failed calls (tool and input) with their errors, and how often one was repeated anyway.
+        let mut failed: HashMap<String, String> = HashMap::new();
+        let mut failure_counts: HashMap<String, usize> = HashMap::new();
+        // Calls that worked, by tool and input.
+        let mut succeeded: HashMap<String, usize> = HashMap::new();
+        let mut repeats = 0;
+        // Whether the owner got anything this turn: a give job finished (alone or as a steps job's step) or was started.
+        let mut gave = input.contains("\"given\":");
+        let mut inserted = input.contains("\"inserted\":");
+        // Something will wake the AI later (a reminder, crafting or an active goal), so "I'll wait for it" is fine.
+        let mut waking = false;
+        // A request that so far got only words.
+        let mut unanswered = asks_for_action(input);
+        // Only thanks or a greeting: "I gave you 9 plates" is about earlier, not a claim to check.
+        let spoken = spoken_lines(input);
+        let greeting = !spoken.is_empty() && spoken.iter().all(|l| is_greeting(l));
+        // The latest give that finished, from this turn's events or tool results.
+        let mut given = last_give(input);
+        // An owner's "give me ..." stays open across turns until a give job runs.
+        if !spoken.is_empty() && !greeting {
+            if asks_for_items(input) {
+                self.st.borrow_mut().hand_over = true;
+            } else if asks_for_action(input) {
+                self.st.borrow_mut().hand_over = false;
+            }
+        }
+        loop {
+            if signal.aborted() {
+                return Ok(());
+            }
+            let started = std::time::Instant::now();
+            let request = self.request();
+            let api = self.st.borrow().api.clone();
+            let reply = tokio::select! {
+                r = api.create(&request, signal) => r,
+                _ = signal.cancelled() => Err(ApiError::Other("aborted".into())),
+            };
+            let mut message = match reply {
+                Ok(m) => m,
+                Err(error) => {
+                    if signal.aborted() {
+                        return Ok(());
+                    }
+                    // A tool input that isn't valid JSON rejects the stream before anything was appended.
+                    let retry = !error.is_api() && {
+                        json_retries += 1;
+                        json_retries - 1 < 2
+                    };
+                    if retry {
+                        continue;
+                    }
+                    return Err(AgentError::Api(error));
+                }
+            };
+            json_retries = 0;
+            let usage_tokens = message["usage"]["output_tokens"].as_u64().unwrap_or(0);
+            hooks.timing(started.elapsed().as_secs_f64(), usage_tokens);
+            let is_local = self.local().is_some();
+            if is_local {
+                let content: Vec<Value> = message["content"].as_array().cloned().unwrap_or_default();
+                message["content"] = Value::Array(text_tool_call(&without_repeats(&without_reasoning(&content)), &self.catalog));
+            } else {
+                let config = self.st.borrow().config.clone();
+                hooks.cost(cost_of(message["model"].as_str().unwrap_or(""), &config.model, message.get("usage")));
+            }
+            if message["stop_reason"] == "refusal" {
+                hooks.say("Sorry, I can't help with that one.", false).await;
+                return Ok(());
+            }
+            let content: Vec<Value> = message["content"].as_array().cloned().unwrap_or_default();
+            // Appended whole and never edited: thinking, compaction and fallback blocks included.
+            self.append(json!({"role": "assistant", "content": content})).map_err(other)?;
+            let tool_uses: Vec<&Value> = content.iter().filter(|b| b["type"] == "tool_use").collect();
+            for block in &content {
+                // A local model's thinking is its full raw reasoning, far too long for the chat window.
+                if block["type"] == "thinking" && !is_local {
+                    if let Some(t) = block["thinking"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+                        hooks.say(t, true).await;
+                    }
+                }
+                if let Some(t) = text_of(block).map(str::trim).filter(|t| !t.is_empty()) {
+                    hooks.say(t, !tool_uses.is_empty()).await;
+                }
+            }
+            if tool_uses.is_empty() {
+                // Out of reply space before any text or tool call: say so, not nothing.
+                let spoke = content.iter().any(|b| text_of(b).is_some_and(|t| !t.trim().is_empty()));
+                if !spoke && message["stop_reason"] == "max_tokens" {
+                    hooks.say("I ran out of room while thinking and didn't get to act. Try a simpler request.", false).await;
+                }
+                // Small local models often describe their plan and stop there, every turn. Remind them once to act.
+                let said = straight(&content.iter().map(|b| text_of(b).unwrap_or("")).collect::<Vec<_>>().join(" "));
+                // They also claim to have handed items over after only gathering them.
+                let counts = numbers_in(&said);
+                let overclaimed = given.as_ref().is_some_and(|(g, _)| claims_given(&said) && !counts.contains(g) && counts.iter().any(|n| n > g));
+                // A job is running and the reply says it will be left to finish: neither nudge applies.
+                let lets_finish = self.job_running.get() && lets_job_finish(&said);
+                let hand_over = self.st.borrow().hand_over;
+                let nudge: Option<String> = if greeting {
+                    None
+                } else if overclaimed {
+                    let (g, item) = given.clone().unwrap();
+                    Some(give_count_nudge(g, &item))
+                } else if claims_given(&said) && !gave {
+                    Some(GIVE_NUDGE.into())
+                } else if hand_over && !gave && !said.contains('?') {
+                    Some(HAND_OVER_NUDGE.into())
+                } else if claims_inserted(&said) && !inserted {
+                    Some(INSERT_NUDGE.into())
+                } else if announces_action(&said, &self.catalog) && !waking && !asks_owner(&said) && !lets_finish {
+                    Some(NUDGE.into())
+                } else if unanswered && !said.contains('?') && !asks_owner(&said) && !lets_finish {
+                    Some(REQUEST_NUDGE.into())
+                } else {
+                    None
+                };
+                // One nudge per reply streak without a tool call, a few per turn.
+                if is_local && !nudged && nudges < MAX_NUDGES && !signal.aborted() {
+                    if let Some(nudge) = nudge {
+                        nudged = true;
+                        nudges += 1;
+                        self.append(json!({"role": "user", "content": [{"type": "text", "text": nudge}]})).map_err(other)?;
+                        continue;
+                    }
+                }
+                return Ok(());
+            }
+            unanswered = false;
+            nudged = false;
+            let mut results: Vec<Value> = vec![];
+            let mut job_started = false;
+            for block in tool_uses {
+                let name = block["name"].as_str().unwrap_or("");
+                let id = &block["id"];
+                let tool_input = block.get("input").cloned().unwrap_or(Value::Null);
+                if job_started && self.catalog.job_names.contains(name) {
+                    Self::push_tool_error(&mut results, id, "Not started: you already started a job in this response, and only one runs at a time. Start this one after its job_done.".into());
+                    continue;
+                }
+                // A call that failed fails the same way again within a turn.
+                let key = format!("{name} {}", stringify_input(&tool_input));
+                if !self.catalog.job_names.contains(name) && succeeded.get(&key).copied().unwrap_or(0) >= MAX_SAME_CALLS {
+                    Self::push_tool_error(&mut results, id, format!("You already called {name} with these arguments {MAX_SAME_CALLS} times this turn, and nothing has changed since: its result is above. Act on it (start a job, queue work) or reply to your owner."));
+                    repeats += 1;
+                    continue;
+                }
+                if let Some(before) = failed.get(&key) {
+                    Self::push_tool_error(&mut results, id, format!("You already tried exactly this and it failed: {before} Don't repeat it: try something different, or tell your owner what's blocking you."));
+                    repeats += 1;
+                    continue;
+                }
+                let mut result = self.run_tool(block, &message, hooks, signal).await;
+                // "Bring me 20 iron ore": small models mine it, get told to call give over 10, and go off adding goals
+                // instead. With the owner waiting for items, the give runs in its place.
+                let is_error = result.get("is_error").is_some_and(|e| e == &Value::Bool(true));
+                let content_text = result["content"].as_str().unwrap_or("").to_string();
+                if name == "mine" && is_error && self.st.borrow().hand_over && rx!(r"^Not more than \d+ ").is_match(&content_text) && tool_input["name"].is_string() {
+                    let mut give_input = Map::new();
+                    give_input.insert("item".into(), tool_input["name"].clone());
+                    if let Some(c) = tool_input.get("count") {
+                        give_input.insert("count".into(), c.clone());
+                    }
+                    let mut give_block = block.clone();
+                    give_block["name"] = json!("give");
+                    give_block["input"] = Value::Object(give_input);
+                    let give = self.run_tool(&give_block, &message, hooks, signal).await;
+                    let give_text = match &give["content"] {
+                        Value::String(s) => s.clone(),
+                        other => js::stringify(other),
+                    };
+                    let mut merged = give.clone();
+                    merged["content"] = json!(format!("That's more than you mine by hand, so you called give instead: {give_text}"));
+                    result = merged;
+                    if !give.get("is_error").is_some_and(|e| e == &Value::Bool(true)) {
+                        gave = true;
+                    }
+                    self.st.borrow_mut().hand_over = false;
+                }
+                let is_error = result.get("is_error").is_some_and(|e| e == &Value::Bool(true));
+                // A stop changes what can work (a refusal for being busy): earlier failures are asked again.
+                if name == "stop" && !is_error {
+                    failed.clear();
+                }
+                if is_error && result["content"].is_string() {
+                    let text = result["content"].as_str().unwrap().to_string();
+                    failed.insert(key.clone(), text.clone());
+                    if let Some(more) = failure_guard(&mut failure_counts, name, &text) {
+                        result["content"] = json!(format!("{text}{more}"));
+                    }
+                } else if !is_error {
+                    *succeeded.entry(key.clone()).or_insert(0) += 1;
+                }
+                if self.catalog.job_names.contains(name) && !is_error {
+                    job_started = true;
+                }
+                let input_text = stringify_input(&tool_input);
+                let gives = name == "give" || (name == "steps" && input_text.contains("\"action\":\"give\""));
+                if gives && !is_error {
+                    gave = true;
+                }
+                // Tried, even if refused: its error says what's missing, and nudging it to retry would loop.
+                if gives {
+                    self.st.borrow_mut().hand_over = false;
+                }
+                let inserts = name == "insert" || (name == "steps" && input_text.contains("\"action\":\"insert\""));
+                if inserts && !is_error {
+                    inserted = true;
+                }
+                if let Some(text) = result["content"].as_str() {
+                    given = last_give(text).or(given);
+                }
+                if (name == "remind_me" || name == "craft") && !is_error {
+                    waking = true;
+                }
+                // A goal that was started or resumed runs on its own and reports with goal_done or goal_blocked.
+                let active = rx!(r#""status":"ACTIVE""#).is_match(&match &result["content"] {
+                    Value::String(s) => s.clone(),
+                    Value::Null => "undefined".into(),
+                    other => js::stringify(other),
+                });
+                if ((name == "goal" && starts_goal(&tool_input)) || name == "mine_patch") && !is_error && active {
+                    waking = true;
+                }
+                results.push(result);
+            }
+            let news = hooks.take_messages();
+            {
+                let at = self.history_len();
+                let mut s = self.st.borrow_mut();
+                for text in &news {
+                    s.spoken.push(Spoken { at, text: text.clone() });
+                }
+            }
+            // Owner first in priority: their latest is the current request, other players' come before it.
+            let ordered = by_priority(&news);
+            for (i, text) in ordered.iter().enumerate() {
+                let label = if i == ordered.len() - 1 { "[New message: the current request]" } else { "[New message]" };
+                results.push(json!({"type": "text", "text": format!("{label} {text}")}));
+            }
+            self.append(json!({"role": "user", "content": results})).map_err(other)?;
+            // A started job ends the turn: the job's event wakes the AI.
+            if job_started && news.is_empty() {
+                return Ok(());
+            }
+            // Still repeating after being told twice: end the turn rather than loop on.
+            if repeats >= 3 && news.is_empty() {
+                return Ok(());
+            }
+            // A local model's turn is always sent whole: one that has filled most of its context ends here.
+            if let Some(local) = self.local() {
+                let used: i64 = self.st.borrow().messages[turn_start..].iter().map(message_tokens).sum();
+                if used as f64 > self.local_budget(&local) as f64 * 0.8 {
+                    let text = if self.local_room() < MIN_ROOM {
+                        "My context filled up before I finished: my model has too little context for my instructions. Ask your owner to raise it (see the app's terminal). What should I do next?"
+                    } else {
+                        "This took so many steps that my context filled up before I finished, so I stopped. What should I do next?"
+                    };
+                    hooks.say(text, false).await;
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    async fn run_tool(&self, block: &Value, message: &Value, hooks: &dyn Hooks, signal: &Signal) -> Value {
+        let id = &block["id"];
+        let name = block["name"].as_str().unwrap_or("");
+        let error = |content: String| json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": content});
+        if signal.aborted() {
+            return error("Stopped by your owner before this ran.".into());
+        }
+        if message["stop_reason"] == "max_tokens" {
+            return error("Your tool call was cut off; try again with less text.".into());
+        }
+        if self.catalog.cheat_names.contains(name) && !self.cheats() {
+            return error(format!("Unknown tool {name}"));
+        }
+        let input = block.get("input").cloned().unwrap_or(Value::Null);
+        if let Some(invalid) = self.catalog.validate(name, &input) {
+            return error(format!("Invalid input: {invalid}"));
+        }
+        match hooks.tool(name, &input).await {
+            Ok(ToolResult::Ok(result)) => {
+                let r = if result.is_null() { json!({}) } else { result };
+                json!({"type": "tool_result", "tool_use_id": id, "content": js::stringify(&r)})
+            }
+            Ok(ToolResult::Err(e)) => error(e),
+            Err(caught) => error(format!("The game didn't respond: {caught}")),
+        }
+    }
+
+    /// The model sent plain requests (no Anthropic extensions), when the owner chose one instead of Claude.
+    pub fn local(&self) -> Option<LocalModel> {
+        let s = self.st.borrow();
+        match s.config.provider.as_deref() {
+            Some("local") => s.config.local.clone(),
+            Some("openai") => s.config.openai.clone(),
+            _ => None,
+        }
+    }
+
+    pub fn provider(&self) -> Option<String> {
+        self.st.borrow().config.provider.clone()
+    }
+
+    pub fn config(&self) -> AgentConfig {
+        self.st.borrow().config.clone()
+    }
+
+    /// Sets what the map allows (the runner, from every poll).
+    pub fn set_map_cheats(&self, allowed: bool) {
+        self.map_cheats.set(allowed);
+    }
+
+    /// The cheat tools are offered only when the app's settings and the map's setting both allow them.
+    pub fn cheats(&self) -> bool {
+        self.cheats_setting() && self.map_cheats.get()
+    }
+
+    /// The active profile's own setting (off unless the owner turned cheats on for it in setup).
+    pub fn cheats_setting(&self) -> bool {
+        let own = self.st.borrow().config.cheats;
+        own.or_else(|| self.local().and_then(|l| l.cheats)).unwrap_or(false)
+    }
+
+    /// Every response costs the owner money: Claude, or an OpenAI-compatible API with a key.
+    pub fn paid(&self) -> bool {
+        let s = self.st.borrow();
+        match s.config.provider.as_deref() {
+            Some("openai") => s.config.openai.as_ref().and_then(|o| o.api_key.as_ref()).is_some_and(|k| !k.is_empty()),
+            p => p != Some("local") && s.cli.is_none(),
+        }
+    }
+
+    /// A coding CLI plays the engineer.
+    pub fn uses_cli(&self) -> bool {
+        self.st.borrow().cli.is_some()
+    }
+
+    /// Automatic turns are limited per owner message: paid models and coding CLIs.
+    pub fn metered(&self) -> bool {
+        self.paid() || self.uses_cli()
+    }
+
+    /// Each coding CLI's session for this conversation (kept so its context carries from turn to turn).
+    pub fn cli_session(&self, kind: &str) -> Option<String> {
+        self.st.borrow().cli_sessions.get(kind).cloned()
+    }
+
+    pub fn set_cli_session(&self, kind: &str, session: &str) -> Result<(), String> {
+        self.st.borrow_mut().cli_sessions.insert(kind.into(), session.into());
+        self.save()
+    }
+
+    /// The request the next response is asked for (what the provider receives).
+    pub fn request(&self) -> Value {
+        if let Some(local) = self.local() {
+            return self.local_request(&local);
+        }
+        let (config, world) = {
+            let s = self.st.borrow();
+            (s.config.clone(), s.world.clone())
+        };
+        let model = model_info(&config.model);
+        let mut betas = vec!["compact-2026-01-12", "thinking-binding-controls-2026-08-01"];
+        if model.updates {
+            betas.push("thinking-display-updates-2026-08-18");
+        }
+        if model.fallback {
+            betas.push("server-side-fallback-2026-07-01");
+        }
+        let mut thinking = Map::new();
+        thinking.insert("type".into(), json!("adaptive"));
+        if model.updates {
+            thinking.insert("display".into(), json!("updates"));
+        }
+        thinking.insert("block_binding".into(), json!({"prefix_mismatch_behavior": "drop_block"}));
+        let mut request = Map::new();
+        request.insert("model".into(), json!(model.id));
+        request.insert("max_tokens".into(), json!(32000));
+        // The tools and system prompt never change, so they're cached for an hour.
+        request.insert(
+            "system".into(),
+            json!([{"type": "text", "text": format!("{}{world}{}{}", SYSTEM_PROMPT.as_str(), personality(config.humor), local_options(self.cheats())), "cache_control": {"type": "ephemeral", "ttl": "1h"}}]),
+        );
+        request.insert("tools".into(), Value::Array(self.offered().claude_tools(self.cheats())));
+        request.insert("messages".into(), Value::Array(self.with_handoff(self.history())));
+        request.insert("thinking".into(), Value::Object(thinking));
+        request.insert("output_config".into(), json!({"effort": config.effort}));
+        // The growing conversation uses the default 5-minute cache (it must come after the 1-hour one).
+        request.insert("cache_control".into(), json!({"type": "ephemeral"}));
+        // Every request resends the whole conversation, so summarize it well before the 150K default.
+        request.insert("context_management".into(), json!({"edits": [{"type": "compact_20260112", "trigger": {"type": "input_tokens", "value": COMPACT_AT}}]}));
+        if model.fallback {
+            request.insert("fallbacks".into(), json!("default"));
+        }
+        request.insert("betas".into(), json!(betas));
+        Value::Object(request)
+    }
+
+    /// A plain request: no caching, betas or compaction. Thinking is the player's choice (`local.think`).
+    fn local_request(&self, local: &LocalModel) -> Value {
+        let (humor, world) = {
+            let s = self.st.borrow();
+            (s.config.humor, s.world.clone())
+        };
+        let mut request = prefix_value(&local_prefix(local, humor, &self.offered(), &world, self.cheats()));
+        let budget = (self.local_budget(local) - tokens(&self.handoff_summary())).max(MIN_ROOM / 2);
+        let history = self.with_handoff(local_history(&self.history(), budget));
+        request["messages"] = Value::Array(history);
+        request
+    }
+
+    /// Loads a local model on this computer's server and caches its prompt and tools; None for other backends.
+    pub fn warm_up_request(&self) -> Option<Value> {
+        let local = if self.provider().as_deref() == Some("local") { self.local() } else { None }?;
+        let (humor, world) = {
+            let s = self.st.borrow();
+            (s.config.humor, s.world.clone())
+        };
+        let mut request = prefix_value(&local_prefix(&local, humor, &self.offered(), &world, self.cheats()));
+        request["max_tokens"] = json!(1);
+        request["messages"] = json!([{"role": "user", "content": "hi"}]);
+        Some(request)
+    }
+
+    pub async fn warm_up(&self) -> Option<Result<(), ApiError>> {
+        let request = self.warm_up_request()?;
+        let api = self.st.borrow().api.clone();
+        Some(api.create(&request, &Signal::new()).await.map(|_| ()))
+    }
+
+    /// The tokens a local model has for the conversation, never under MIN_ROOM.
+    fn local_budget(&self, local: &LocalModel) -> i64 {
+        self.local_room_with(local, &self.world_text()).max(MIN_ROOM)
+    }
+
+    /// The estimated room for the conversation, which can be tiny or negative with a small context and thinking on.
+    pub fn local_room(&self) -> i64 {
+        match self.local() {
+            Some(l) => self.local_room_with(&l, &self.world_text()),
+            None => i64::MAX,
+        }
+    }
+
+    pub fn local_room_with(&self, local: &LocalModel, world: &str) -> i64 {
+        let humor = self.st.borrow().config.humor;
+        let p = local_prefix(local, humor, &self.offered(), world, self.cheats());
+        local.context.unwrap_or(LOCAL_CONTEXT) - p.max_tokens - tokens(&p.system) - tokens(&js::stringify(&Value::Array(p.tools)))
+    }
+
+    fn append(&self, message: Value) -> Result<(), String> {
+        {
+            let mut s = self.st.borrow_mut();
+            let assistant = message["role"] == "assistant";
+            s.messages.push(message);
+            if assistant {
+                s.format = Some(format_of(s.config.provider.as_deref()));
+            }
+        }
+        self.save()
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let s = self.st.borrow();
+        let mut saved = Map::new();
+        if let Some(f) = s.format {
+            saved.insert("format".into(), json!(f.as_str()));
+        }
+        saved.insert("fingerprint".into(), json!(prompt_fingerprint(s.config.humor, &self.offered_for(&s), &s.world)));
+        saved.insert("messages".into(), Value::Array(s.messages.clone()));
+        if !s.handoff.is_empty() {
+            saved.insert("handoff".into(), Value::Array(s.handoff.iter().map(HandoffEntry::to_value).collect()));
+        }
+        saved.insert("spoken".into(), Value::Array(s.spoken.iter().map(Spoken::to_value).collect()));
+        if !s.done.is_empty() {
+            saved.insert("done".into(), Value::Array(s.done.iter().map(Spoken::to_value).collect()));
+        }
+        if s.spoken_from != 0 {
+            saved.insert("spokenFrom".into(), json!(s.spoken_from));
+        }
+        if !s.cli_sessions.is_empty() {
+            saved.insert("cliSessions".into(), Value::Object(s.cli_sessions.iter().map(|(k, v)| (k.clone(), json!(v))).collect()));
+        }
+        let text = js::stringify(&Value::Object(saved));
+        drop(s);
+        let tmp = PathBuf::from(format!("{}.tmp", self.file.display()));
+        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &self.file).map_err(|e| e.to_string())
+    }
+
+    fn offered_for(&self, s: &State) -> Catalog {
+        self.catalog.hiding(&hidden_tools(s.facts.as_ref()))
+    }
+
+    /// A turn cut short (stop, crash) can leave tool calls without results, which the API rejects. Answer them by
+    /// appending, never by editing earlier messages.
+    pub fn repair(&self) -> Result<bool, String> {
+        let pending: Vec<Value> = {
+            let s = self.st.borrow();
+            let Some(last) = s.messages.last().filter(|m| m["role"] == "assistant") else { return Ok(false) };
+            let Some(content) = last["content"].as_array() else { return Ok(false) };
+            content.iter().filter(|b| b["type"] == "tool_use").map(|b| b["id"].clone()).collect()
+        };
+        if pending.is_empty() {
+            return Ok(false);
+        }
+        let results: Vec<Value> = pending.iter().map(|id| json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": "Interrupted."})).collect();
+        self.append(json!({"role": "user", "content": results}))?;
+        Ok(true)
+    }
+
+    /// The conversation's name for the coding CLIs' private homes (its saved file's name).
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn file(&self) -> &std::path::Path {
+        &self.file
+    }
+}
+
+/// `JSON.stringify(input)` of a tool call's input; a missing one prints as `undefined`.
+fn stringify_input(v: &Value) -> String {
+    if v.is_null() {
+        "undefined".into()
+    } else {
+        js::stringify(v)
+    }
+}

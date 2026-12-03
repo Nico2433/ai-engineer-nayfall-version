@@ -1,10 +1,13 @@
 //! Shared core of the helper: settings, credentials, single instance, RCON.
+pub mod agent;
+pub mod api;
 pub mod config;
 pub mod credentials;
 pub mod detect;
 pub mod instance;
 pub mod js;
 pub mod profiles;
+pub mod prompt;
 pub mod rcon;
 pub mod tips;
 pub mod tools;
