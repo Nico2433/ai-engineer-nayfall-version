@@ -1747,7 +1747,7 @@ function M.step(rec, goal, home, avoid, C)
   local work = util.take(M.WORK, M.clock)
   if work < 1 then return nil end
   -- (The reservation index is made a few goals a call before anything reads it; a layout already searched waits too.)
-  if C.layout_ready and not C.layout_ready(e.surface.name) then return nil end
+  if C.layout_ready and not C.layout_ready(e.surface.name, M.clock) then return nil end
   local S = goal.fluid_search
   if not S then
     -- (A step each for what a search starts from, so none is long: its state, then other goals' fluid tiles, then the

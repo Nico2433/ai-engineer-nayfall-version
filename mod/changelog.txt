@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.32
+Date: 03. 12. 2026
+  Changes:
+    - Making the reservation index reads at most 6 goals a game tick for every caller together (the planners and each build, removal or turn event): a call past that reads none and says not ready (an event then only moves the surface's epoch), so a burst of events can't build the whole ledger in one tick. `goals.layout_index` (a caller that needs it whole now) isn't held to it.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.31
 Date: 03. 12. 2026
   Changes:

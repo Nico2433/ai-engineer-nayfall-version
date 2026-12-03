@@ -736,7 +736,7 @@ const CASES: Case[] = [
       `storage.layout_index[s.name] = {version = 2, boxes = {}, claims = {}, lanes = {}, by_goal = {}} ` +
       `tank.insert_fluid{name = "sulfuric-acid", amount = 500} local g1 = FL.outlet_gain(rec, goal) ` +
       `local ev = s.create_entity{name = "wooden-chest", position = {F.outlet.position.x + 6.5, F.outlet.position.y + 6.5}, force = f} G.outlet_event(ev) ev.destroy() ` +
-      `local calls = 0 while not (storage.layout_index[s.name] and storage.layout_index[s.name].version == 3 and not storage.layout_index[s.name].owners) and calls < 200 do calls = calls + 1 G.layout_ready(s.name) end ` +
+      `local calls = 0 while not (storage.layout_index[s.name] and storage.layout_index[s.name].version == 3 and not storage.layout_index[s.name].owners) and calls < 200 do calls = calls + 1 G.layout_ready(s.name, true) end ` +
       `local n = 0 for _, list in pairs(storage.layout_index[s.name].outlets) do n = n + #list end ` +
       `rcon.print(helpers.table_to_json({gain = g1 or -1, calls = calls, entries = n, last_is_table = type(F.outlet.last) == "table"}))`)));
     console.log("  a 0.2.29 save:", JSON.stringify(legacy));
@@ -1301,7 +1301,7 @@ const CASES: Case[] = [
     const rebuilt = await lua(w, FL + `local near = {x0 = math.floor(o.x) + 98, y0 = math.floor(o.y) + 58, x1 = math.floor(o.x) + 130, y1 = math.floor(o.y) + 96} local full = #G.fluid_claims(s.name) ` +
       `storage.layout_index[s.name] = {claims = {}, lanes = {}} local g1 = storage.goals[3].list[1] G.touch(g1) local dropped = storage.layout_index[s.name] == nil ` +
       `storage.layout_index[s.name] = {version = 1, claims = {}, lanes = {}, boxes = {}, by_goal = {}} G.touch(g1) local dropped2 = storage.layout_index[s.name] == nil ` +
-      `local calls, worst = 0, 0 local done = false while not done and calls < 200 do calls = calls + 1 local p = helpers.create_profiler() done = G.layout_ready(s.name) p.stop() rcon.print({"", "BUILD ", p}) end ` +
+      `local calls, worst = 0, 0 local done = false while not done and calls < 200 do calls = calls + 1 local p = helpers.create_profiler() done = G.layout_ready(s.name, true) p.stop() rcon.print({"", "BUILD ", p}) end ` +
       `local walk = 0 for _, e in pairs(G.layout_index(s.name).claims) do walk = walk + #e end ` +
       `rcon.print(helpers.table_to_json({dropped = dropped, dropped2 = dropped2, calls = calls, done = done, claims = #G.fluid_claims(s.name), full = full, ` +
       `boxes = #G.areas_near(s.name, {left_top = {x = -3000, y = -3000}, right_bottom = {x = 3000, y = 3000}}), scan = #G.areas_on(s.name)}))`);
@@ -1310,6 +1310,15 @@ const CASES: Case[] = [
     console.log(`  index made again: ${buildTimes.length} calls, worst ${Math.max(...buildTimes).toFixed(2)} ms; ${JSON.stringify(built)}`);
     assert.ok(built.dropped && built.dropped2 && built.done && built.calls > 1 && built.claims === built.full && built.boxes === built.scan && Math.max(...buildTimes) <= 1.5 && built.calls >= 5,
       `an index of an old shape is made again in steps with the same answers (${JSON.stringify(built)})`);
+    // A burst of events during a rebuild: all callers together read at most six goals a tick (the rest of the events only move the surface's
+    // epoch), so a robot build burst can't make the ledger in one tick.
+    const cap = JSON.parse(lastLine(await lua(w, FL + `storage.layout_index[s.name] = {version = 2, boxes = {}, claims = {}, lanes = {}, by_goal = {}} storage.outlet_epoch = storage.outlet_epoch or {} ` +
+      `local e0 = storage.outlet_epoch[s.name] or 0 local ev = s.create_entity{name = "wooden-chest", position = {math.floor(o.x) + 20.5, math.floor(o.y) + 20.5}, force = f} ` +
+      `local p = helpers.create_profiler() for _ = 1, 300 do G.outlet_event(ev) end p.stop() ev.destroy() local idx = storage.layout_index[s.name] local n = 0 for _ in pairs(idx.by_goal) do n = n + 1 end ` +
+      `local goals_here = 0 for _, book in pairs(storage.goals) do for _, g in ipairs(book.list) do if g.surface == s.name and g.status ~= "CANCELLED" then goals_here = goals_here + 1 end end end ` +
+      `rcon.print(helpers.table_to_json({read = n, goals = goals_here, epoch = (storage.outlet_epoch[s.name] or 0) - e0, pending = idx.owners ~= nil}))`)));
+    console.log("  300 events in one tick during a rebuild:", JSON.stringify(cap));
+    assert.ok(cap.goals >= 30 && cap.read <= 6 && cap.epoch === 300 && cap.pending === true, `at most the cap is read in a tick: ${JSON.stringify(cap)}`);
     // A tower built by a script (or a revive, or a robot: the same handler) moves the revision of its surface.
     const towers = await lua(w, FL + `if not prototypes.entity["agricultural-tower"] then rcon.print("none") return end local r0 = G.layout_rev(s.name) ` +
       `local t = s.create_entity{name = "agricultural-tower", position = {math.floor(o.x) + 40.5, math.floor(o.y) + 40.5}, force = f, raise_built = true} local r1 = G.layout_rev(s.name) ` +

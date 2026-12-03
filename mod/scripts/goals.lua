@@ -1106,7 +1106,11 @@ end
 -- touched meanwhile is indexed by the touch and indexed again, replacing its entries, if the cursor reaches it later; one added
 -- meanwhile is reached by the cursor (the ledger is read live). True when the index is whole.
 local BUILD_PER_CALL = 6
-function M.layout_ready(surface)
+-- Goals read per game tick by every caller together (the planners, each build event): past it a call reads none and says not ready, so a
+-- burst of events can't make the whole ledger in one tick. `clock` stands in for game.tick (tests); `force` (layout_index: a caller that
+-- needs it whole now) isn't held to it or counted.
+local BUILD_PER_TICK = 6
+function M.layout_ready(surface, force, clock)
   storage.layout_index = storage.layout_index or {}
   local idx = storage.layout_index[surface]
   if idx and not current(idx) then idx = nil end
@@ -1117,8 +1121,11 @@ function M.layout_ready(surface)
     storage.layout_index[surface] = idx
   end
   if not idx.owners then return true end
+  local now = clock or game.tick
+  local work = storage.layout_work
+  if not work or work.tick ~= now then work = {tick = now, n = 0}; storage.layout_work = work end
   local n = 0
-  while n < BUILD_PER_CALL do
+  while n < BUILD_PER_CALL and (force or work.n < BUILD_PER_TICK) do
     local o = idx.owners[idx.oi]
     if o == nil then idx.owners, idx.oi, idx.gi = nil, nil, nil return true end
     local list = (storage.goals[o] or {list = {}}).list
@@ -1127,6 +1134,7 @@ function M.layout_ready(surface)
       idx.oi, idx.gi = idx.oi + 1, 1
     else
       idx.gi, n = idx.gi + 1, n + 1
+      if not force then work.n = work.n + 1 end
       OWNERS[goal] = o
       if goal.surface == surface then
         local key = o .. ":" .. goal.id
@@ -1141,7 +1149,7 @@ end
 -- The index, whole: one built in steps (layout_ready) by the planner before it asks; any other caller that finds it unfinished
 -- finishes it at once.
 function M.layout_index(surface)
-  while not M.layout_ready(surface) do end
+  while not M.layout_ready(surface, true) do end
   return storage.layout_index[surface]
 end
 

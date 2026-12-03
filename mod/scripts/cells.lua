@@ -324,7 +324,7 @@ M.fluid_lanes = function(surface, near) return goals.lanes_on(surface, nil, near
 M.fluid_claims = function(surface, near) return goals.fluid_claims(surface, nil, near) end
 -- A number that moves when any goal's reserved layout on the surface does (a row's final check starts again when it moves).
 M.layout_rev = function(surface) return goals.layout_rev(surface) end
-M.layout_ready = function(surface) return goals.layout_ready(surface) end
+M.layout_ready = function(surface, clock) return goals.layout_ready(surface, false, clock) end
 
 -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
 -- keep-out areas; nil if there's no such line.
