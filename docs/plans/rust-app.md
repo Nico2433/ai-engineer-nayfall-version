@@ -19,7 +19,7 @@ Size: about 6,700 lines of TypeScript (agent 1,448; config + credentials 1,289; 
 3. Runner and agent, local model first: same game effects, provider input bytes and persisted state on scripted traces (UTF-16 length semantics, ordering); small-model smoke and planet evals against the Bun baseline.
 4. Claude and OpenAI adapters, pricing, effort, retries, cancellation; golden requests and fragmented SSE fixtures.
 5. CLI drivers and MCP with all lockdowns; Windows Job Object assigned before resume; Linux watchdog.
-6. Desktop UI with the same setup validation and write transactions as --setup; start/stop, profiles, credentials, RCON, pairing, login startup, updates; tested on Windows, KDE/GNOME Wayland, X11, Steam Flatpak.
+6. Desktop UI (design A + C's wizard and next-step lines + B's tray menu; collapsible recent activity; no theme selector in v1; mockups in docs/design/rust-app/; UI tested by the designer agent) with the same setup validation and write transactions as --setup; start/stop, profiles, credentials, RCON, pairing, login startup, updates; tested on Windows, KDE/GNOME Wayland, X11, Steam Flatpak.
 7. Packaging, signing, update and rollback drills; smoke/eval/test-cli drive the Rust binary; opt-in beta before switching the default.
 
 Builds: pinned toolchain and Cargo.lock; local builds CPU-limited (`cargo build -j 4`, `CARGO_BUILD_JOBS`); Windows cross-built from Linux (x86_64-pc-windows-gnu, MinGW) and tested on native Windows; GUI deps out of core builds.
