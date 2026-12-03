@@ -26,7 +26,7 @@ fn fail(text: impl Into<String>) -> Out {
     }
 }
 
-pub const COMMANDS: [&str; 5] = ["status", "model", "key", "rcon", "config"];
+pub const COMMANDS: [&str; 6] = ["status", "model", "key", "rcon", "config", "cli"];
 
 const USAGE: &str = "Usage:
   ai-engineer status [--json]
@@ -37,6 +37,7 @@ const USAGE: &str = "Usage:
   ai-engineer key set <provider>      (the key is read from the terminal without echo, or from stdin)
   ai-engineer key remove <provider>
   ai-engineer rcon check
+  ai-engineer cli status              (which coding CLIs are installed and usable: path, version, policy)
 Providers for keys: claude, openai, local, rcon.";
 
 fn slot_of(name: &str) -> Option<Slot> {
@@ -270,6 +271,38 @@ fn ensure_usable_slots(config: &mut Config, opts: &ConfigOptions) -> Result<(), 
     .map_err(|e| e.to_string())
 }
 
+/// Each coding CLI as the app would use it: its path and version, or why it isn't usable. Starts nothing but `--version`.
+fn cli_status(path: Option<&str>) -> Out {
+    use engineer_core::cli::resolve::{ResolveOptions, resolve_cli};
+    let lines: Vec<String> = CLI_KINDS
+        .iter()
+        .map(|k| {
+            let o = ResolveOptions {
+                path: path.map(String::from),
+                ..Default::default()
+            };
+            match resolve_cli(*k, &o) {
+                Ok(r) => {
+                    let notes = if r.warnings.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", r.warnings.join(" "))
+                    };
+                    format!(
+                        "{}: {} {} at {}{notes}",
+                        k.as_str(),
+                        k.label(),
+                        r.version,
+                        r.path
+                    )
+                }
+                Err(e) => format!("{}: not usable: {e}", k.as_str()),
+            }
+        })
+        .collect();
+    ok(lines.join("\n"))
+}
+
 /// `args` (after the program name) when it names a subcommand, else `None`.
 pub fn is_command(args: &[String]) -> bool {
     args.first().is_some_and(|a| COMMANDS.contains(&a.as_str()))
@@ -288,6 +321,7 @@ pub async fn run(
         ["model", rest @ ..] => model(rest, opts),
         ["key", rest @ ..] => key(rest, opts, read_secret),
         ["rcon", "check"] => rcon_check(opts).await,
+        ["cli", "status"] => cli_status(None),
         _ => fail(USAGE),
     }
 }
@@ -437,6 +471,45 @@ mod tests {
             status["model"].as_str().unwrap().contains("haiku"),
             "{status}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cli_status_lists_each_cli_with_its_version_or_why_it_cant_be_used() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = Fx::new("cli", None);
+        std::fs::write(
+            fx.dir.join("claude"),
+            "#!/bin/sh\necho \"2.1.332 (Claude Code)\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(
+            fx.dir.join("claude"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        std::fs::write(
+            fx.dir.join("codex"),
+            "#!/bin/sh\necho \"codex-cli 0.9.0\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(fx.dir.join("codex"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        let out = cli_status(Some(&fx.dir.to_string_lossy()));
+        assert_eq!(out.code, 0);
+        let lines: Vec<&str> = out.text.lines().collect();
+        assert!(
+            lines[0].starts_with("claude-code: Claude Code 2.1.332 at "),
+            "{}",
+            out.text
+        );
+        assert!(
+            lines[1].contains("not usable") && lines[1].contains("older"),
+            "{}",
+            out.text
+        );
+        assert!(lines[2].contains("isn't installed"), "{}", out.text);
+        assert!(is_command(&["cli".to_string(), "status".to_string()]));
     }
 
     #[test]

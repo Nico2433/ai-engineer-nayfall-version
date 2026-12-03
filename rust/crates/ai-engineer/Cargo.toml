@@ -9,6 +9,6 @@ publish.workspace = true
 engineer-core = { path = "../engineer-core" }
 ureq = { version = "3", features = ["json"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "signal"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rpassword = "7"

@@ -1,8 +1,8 @@
-# Rust port: test inventory (updated 2026-12-03, after milestone 4)
+# Rust port: test inventory (updated 2026-12-03, after milestone 5)
 
 Counted with `bun test app`: **282 TS tests in 25 files**. `app/test/fakes.ts`, `fake-cli.ts` and `tool-catalog.ts` are helpers. The `64` in `app/test/codemap.md` is stale.
 
-Port status: **209 of 282** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), the Claude wire goldens in tests/golden.rs (5 + 1 opt-in live), the OpenAI stream fixtures (2), console subcommands (9, in the ai-engineer crate), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).
+Port status: **245 of 282** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), the Claude wire goldens in tests/golden.rs (5 + 1 opt-in live), the OpenAI stream fixtures (2), console subcommands (10, in the ai-engineer crate), the CLI drivers' extra tests (the MCP batch/host checks, tests/cli_real.rs opt-in), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).
 
 A Rust test keeps the TS test's name in snake_case so the mapping stays greppable.
 
@@ -13,7 +13,7 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 | `agent.test.ts` | 40 | 40 | engineer-core tests/agent.rs | FakeApi, TestHooks |
 | `cheats-effort.test.ts` | 9 | 3 | engineer-core tests/effort.rs (3); CLI parts in milestone 5 | golden requests |
 | `cli-profiles.test.ts` | 12 | 3 | engineer-core tests/profiles.rs (checks); CLI drivers in milestone 5 | unit |
-| `cli.test.ts` | 36 | 0 | (milestone 5: cli driver, mcp, backends, proc) | fake-cli |
+| `cli.test.ts` | 36 | 36 | engineer-core tests/cli.rs + tests/cli_exit.rs (fake CLI: tests/support/fake_cli.rs); real CLIs opt-in in tests/cli_real.rs | fake-cli |
 | `config.test.ts` | 31 | 28 | engineer-core tests/config.rs | MemStore + temp data dir |
 | `credentials.test.ts` | 11 | 10 | engineer-core tests/credentials.rs | MemStore; Secret Service in tests/interop.rs |
 | `detect.test.ts` | 20 | 8 | engineer-core tests/profiles.rs + tests/catalog.rs (saved settings); detection pending | unit |
@@ -35,7 +35,7 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 | `switch.test.ts` | 7 | 7 | engineer-core tests/switch.rs | FakeGame + FakeSwitcher |
 | `tips.test.ts` | 10 | 10 | engineer-core tests/tips.rs | unit |
 | `tools.test.ts` | 3 | 3 | engineer-core tests/tools.rs (catalog from tests/fixtures/tools.json) | tools.json |
-| **Total** | **282** | **209** | | |
+| **Total** | **282** | **245** | | |
 
 ## Parity with the TS app (`rust/crates/engineer-core/tests/parity.rs`)
 
@@ -148,44 +148,44 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 - [ ] OpenCode through a local server: validated profile, the key from the credential store only for the same address
 - [ ] a rate-limited free OpenCode model is said plainly in the game, other failures with a fixed message
 
-### cli.test.ts (36, ported 0) -> (milestone 5: cli driver, mcp, backends, proc)
+### cli.test.ts (36, ported 36) -> engineer-core tests/cli.rs + tests/cli_exit.rs (fake CLI: tests/support/fake_cli.rs); real CLIs opt-in in tests/cli_real.rs
 
-- [ ] MCP: a missing, wrong or revoked token is refused; a foreign Origin or path is not served
-- [ ] MCP: lists exactly the leased tools and runs a call through the lease
-- [ ] MCP: a failing tool is an error result, not a crashed server
-- [ ] Claude Code is started with no built-in tools, only our MCP config, no settings files and the game server allowed
-- [ ] a resumed Claude Code run names its session; Codex and OpenCode too
-- [ ] Codex is started with the user's config ignored, a read-only sandbox, no approvals and its shell and other tools off
-- [ ] OpenCode gets a static config (nothing from the game), an agent file read as text, the prompt on stdin, a private home
-- [ ] OpenCode with a local server: the config holds only the address and model id; the key travels in an environment variable
-- [ ] the CLI's environment is an allowlist plus a private home: nothing else of the owner's gets through
-- [ ] only the CLI's login is linked into its private home, and a refreshed token goes back to the real file
-- [ ] a run's home is private: the CLI's HOME and XDG variables point into it, with nothing but the login linked
-- [ ] redact: tokens, bearer values and the owner's home are removed and the text is bounded
-- [ ] stale run directories of dead apps are removed (links not followed); live apps' and unmarked ones stay
-- [ ] stream parsing: Claude Code
-- [ ] stream parsing: Codex
-- [ ] stream parsing: OpenCode
-- [ ] a run: the tool call reaches the game, words become progress then the reply, nothing is left behind
-- [ ] a run: the run directory is 0700 and holds only the CLI's own per-run files; the conversation's folders are 0700
-- [ ] Stop kills the CLI and the helper it started, and a revoked lease serves nothing
-- [ ] the app exiting kills the CLI's whole group (killAll, as the exit hooks do)
-- [ ] the app being killed outright (no handler can run) still ends the CLI: the watchdog
-- [ ] a CLI that uses a tool of its own is stopped and the run fails
-- [ ] a CLI whose own account of its tools has anything but the game's is an alarm: stopped, the run fails
-- [ ] a CLI that fails says why, with a pointer to its login when that's the problem
-- [ ] a run that takes too long is stopped
-- [ ] a resume the CLI can't find starts over once, with the summary
-- [ ] the agent: a CLI turn's tool call goes through the game hook, the session is kept per conversation and resumed after a restart
-- [ ] the agent: a CLI starting its first session after a switch is told the earlier conversation as a summary
-- [ ] the agent: tools are checked like a model's calls (bad input refused, one job per turn, cheats never offered)
-- [ ] the agent: messages that arrive during a CLI turn ride along with the next tool result
-- [ ] a conversation's private home is kept between turns, so the CLI's own session really resumes (no restart), and is deleted with the conversation
-- [ ] the agent: clearing the chat deletes the CLI's homes
-- [ ] a CLI isn't started in or under a folder with project configuration or instructions (the owner's own home counts only for its files)
-- [ ] a run refuses to start under project configuration
-- [ ] version policy: tested majors accepted, newer warned, older or unreadable refused
-- [ ] resolveCli: absolute path and version from the program itself; administrator policy refuses unless allowed
+- [x] MCP: a missing, wrong or revoked token is refused; a foreign Origin or path is not served
+- [x] MCP: lists exactly the leased tools and runs a call through the lease
+- [x] MCP: a failing tool is an error result, not a crashed server
+- [x] Claude Code is started with no built-in tools, only our MCP config, no settings files and the game server allowed
+- [x] a resumed Claude Code run names its session; Codex and OpenCode too
+- [x] Codex is started with the user's config ignored, a read-only sandbox, no approvals and its shell and other tools off
+- [x] OpenCode gets a static config (nothing from the game), an agent file read as text, the prompt on stdin, a private home
+- [x] OpenCode with a local server: the config holds only the address and model id; the key travels in an environment variable
+- [x] the CLI's environment is an allowlist plus a private home: nothing else of the owner's gets through
+- [x] only the CLI's login is linked into its private home, and a refreshed token goes back to the real file
+- [x] a run's home is private: the CLI's HOME and XDG variables point into it, with nothing but the login linked
+- [x] redact: tokens, bearer values and the owner's home are removed and the text is bounded
+- [x] stale run directories of dead apps are removed (links not followed); live apps' and unmarked ones stay
+- [x] stream parsing: Claude Code
+- [x] stream parsing: Codex
+- [x] stream parsing: OpenCode
+- [x] a run: the tool call reaches the game, words become progress then the reply, nothing is left behind
+- [x] a run: the run directory is 0700 and holds only the CLI's own per-run files; the conversation's folders are 0700
+- [x] Stop kills the CLI and the helper it started, and a revoked lease serves nothing
+- [x] the app exiting kills the CLI's whole group (killAll, as the exit hooks do)
+- [x] the app being killed outright (no handler can run) still ends the CLI: the watchdog
+- [x] a CLI that uses a tool of its own is stopped and the run fails
+- [x] a CLI whose own account of its tools has anything but the game's is an alarm: stopped, the run fails
+- [x] a CLI that fails says why, with a pointer to its login when that's the problem
+- [x] a run that takes too long is stopped
+- [x] a resume the CLI can't find starts over once, with the summary
+- [x] the agent: a CLI turn's tool call goes through the game hook, the session is kept per conversation and resumed after a restart
+- [x] the agent: a CLI starting its first session after a switch is told the earlier conversation as a summary
+- [x] the agent: tools are checked like a model's calls (bad input refused, one job per turn, cheats never offered)
+- [x] the agent: messages that arrive during a CLI turn ride along with the next tool result
+- [x] a conversation's private home is kept between turns, so the CLI's own session really resumes (no restart), and is deleted with the conversation
+- [x] the agent: clearing the chat deletes the CLI's homes
+- [x] a CLI isn't started in or under a folder with project configuration or instructions (the owner's own home counts only for its files)
+- [x] a run refuses to start under project configuration
+- [x] version policy: tested majors accepted, newer warned, older or unreadable refused
+- [x] resolveCli: absolute path and version from the program itself; administrator policy refuses unless allowed
 
 ### config.test.ts (31, ported 28) -> engineer-core tests/config.rs
 

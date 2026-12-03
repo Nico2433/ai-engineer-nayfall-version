@@ -54,6 +54,27 @@ async fn main() {
         }
         std::process::exit(out.code);
     }
+    // Coding CLIs (children of this app) end with it: on a panic, Ctrl-C or SIGTERM, and a crash leaves a watchdog to
+    // do it. Run directories an earlier app left behind are removed.
+    engineer_core::cli::proc::install_panic_hook();
+    engineer_core::cli::proc::remove_stale(&std::env::temp_dir());
+    tokio::spawn(async {
+        #[cfg(unix)]
+        {
+            let mut term =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = async { match term.as_mut() { Some(t) => { t.recv().await; } None => std::future::pending::<()>().await } } => {}
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+        engineer_core::cli::proc::kill_all();
+        std::process::exit(130);
+    });
     let setup = args.iter().any(|a| a == "--setup");
     let check_rcon = args.iter().any(|a| a == "--check-rcon");
     let mut host = ConsoleHost::new();
