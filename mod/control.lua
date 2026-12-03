@@ -258,6 +258,11 @@ end, died_filters)
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
 -- A part of a goal's fluid line mined by a player or robot is the owner's choice: not put back (goals.part_removed).
 -- (The engineer's own pickups aren't these events: it has no player.)
+-- A player who puts a part of their own fluid line back where it was (same item, as planned, safe) restores it: it is bound to the
+-- line and the removal they made is cleared (goals.part_rebuilt).
+script.on_event(defines.events.on_built_entity, function(event)
+  if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
+end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   compat.removed(event.entity.unit_number)
   goals.part_removed(event.entity)

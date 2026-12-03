@@ -962,6 +962,20 @@ function M.place_guard(rec, guard)
   return fluid_line.safe_part(e.surface, e.force, b, guard.kind, guard.name, {x = guard.x, y = guard.y}, guard.gi, guard.slot)
 end
 
+-- A part a player built by hand (control.lua's on_built_entity): when it is the same part as one of that player's own fluid
+-- lines has at that spot (a mined or lost one put back as planned, and safe: fluid_line.restored), it is bound to the line
+-- and the owner's removal there is cleared. Only the owner's own goals: another player's building is nobody's part.
+function M.part_rebuilt(entity, player_index)
+  if not (entity and entity.valid and player_index) then return end
+  local book = storage.goals and storage.goals[player_index]
+  for _, goal in ipairs(book and book.list or {}) do
+    local b = goal.block
+    if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and fluid_line.restored(b, entity) then
+      goal.evaluated = nil
+    end
+  end
+end
+
 function M.part_removed(entity)
   if not (entity and entity.valid) then return end
   for _, book in pairs(storage.goals or {}) do
@@ -1005,6 +1019,30 @@ local function inserter_rate(name)
   return speed * 60 * (1 + (okb and bonus or 0))
 end
 
+-- How many machines a row takes, and what limits it, from numbers (crafts a second): `count` the machines the rate takes at full
+-- speed, `crafts_s` the crafts it needs, `full` the crafts a second one machine makes at full speed, `out_items` all the items a
+-- craft yields (byproducts too: what one inserter must unload), `ins_rate` items a second one inserter moves, `pump_crafts` the
+-- crafts a second the pump feeds, `max_row` machines at most. Returns the machines (more than `count` when an inserter can't
+-- unload a machine's output) and, when the rate can't be met, {pump = crafts the pump feeds (if it limits), row = true (a row of
+-- max_row can't), inserter = crafts one inserter unloads, most = the crafts a second that can be asked: the smaller of the two}.
+function M.size_row(n)
+  local by_inserter = n.ins_rate and n.ins_rate / n.out_items or nil
+  local cap = n.full and by_inserter and math.min(n.full, by_inserter) or n.full or by_inserter
+  local slots = n.count
+  if cap and cap > 0 then slots = math.max(slots, math.ceil(n.crafts_s / cap - 0.001)) end
+  local limit
+  if n.pump_crafts and n.crafts_s > n.pump_crafts then limit = {pump = n.pump_crafts, most = n.pump_crafts} end
+  if slots > n.max_row then
+    limit = limit or {}
+    limit.row = true
+    limit.inserter = by_inserter and cap == by_inserter and by_inserter or nil
+    local row_crafts = cap and n.max_row * cap or nil
+    if row_crafts then limit.most = limit.most and math.min(limit.most, row_crafts) or row_crafts end
+    limit.most = limit.most or n.crafts_s
+  end
+  return slots, limit
+end
+
 local function fluid_shape(entry, p, goal)
   local function no(why)
     return nil, "can't build the pumps and pipes " .. entry.recipe .. " needs yet: " .. why .. "; building that isn't supported yet"
@@ -1031,44 +1069,44 @@ local function fluid_shape(entry, p, goal)
     if r.fluid and r.item == fin[1] then src = r.source end
   end
   if not (src and src.kind == "pump") then return no(fin[1] .. " from anything but a pump on its tiles isn't") end
-  -- A row of machines: as many as the rate takes, and more when one output inserter can't carry a machine's output; sized to
-  -- the pump, the machine and the inserter before anything is built (RATE_LIMIT says the most that can be asked).
-  local slots = entry.count or 1
+  -- A row of machines: as many as the rate takes, and more when one output inserter can't unload a machine's whole output (every
+  -- item a craft makes, byproducts too); sized to the pump, the machine and the inserter before anything is built. The pump is
+  -- asked of every line, one machine or many. RATE_LIMIT says the most that can be asked: the smaller of the pump's and the row's.
   local recipe = prototypes.recipe[entry.recipe]
-  local per_craft = 1
+  local per_craft, out_items = 1, 0
   for _, pr in ipairs(recipe and recipe.products or {}) do
-    if pr.name == entry.item then per_craft = math.max(plan.makes(recipe, entry.item), 0.001) end
+    if pr.type ~= "fluid" then
+      local n = (pr.amount or (((pr.amount_min or 1) + (pr.amount_max or 1)) / 2)) * (pr.probability or 1)
+      out_items = out_items + n
+      if pr.name == entry.item then per_craft = math.max(plan.makes(recipe, entry.item), 0.001) end
+    end
   end
+  if out_items <= 0 then out_items = per_craft end
   local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
-  local ins_rate = ins and inserter_rate(ins.name)
-  local rate_s = entry.rate / 60
-  -- (What one machine puts out at full speed, and what its inserter carries: the slower of the two, items a second.)
-  local machine_s = entry.exact and entry.exact > 0 and rate_s / entry.exact or nil
-  local cap = machine_s and ins_rate and math.min(machine_s, ins_rate) or machine_s or ins_rate
-  if cap and cap > 0 then slots = math.max(slots, math.ceil(rate_s / cap - 0.001)) end
-  if slots > 1 then
-    local why, most
-    -- The pump: the most fluid a second it moves against what the crafts take (the recipe's fluid a craft, the crafts a second).
-    local pump = src.pump_entity and prototypes.entity[src.pump_entity]
-    local okp, speed = pcall(function() return pump.pumping_speed end)
-    local amount
-    for _, i in ipairs(recipe and recipe.ingredients or {}) do
-      if i.type == "fluid" and i.name == fin[1] then amount = i.amount end
+  local crafts_s = entry.rate / 60 / per_craft -- crafts a second the rate takes
+  -- The pump: the most fluid a second it moves (every line is asked, one machine or many) against what the crafts take.
+  local pump = src.pump_entity and prototypes.entity[src.pump_entity]
+  local okp, speed = pcall(function() return pump.pumping_speed end)
+  local amount
+  for _, i in ipairs(recipe and recipe.ingredients or {}) do
+    if i.type == "fluid" and i.name == fin[1] then amount = i.amount end
+  end
+  local slots, limit = M.size_row{count = entry.count or 1, crafts_s = crafts_s, out_items = out_items, max_row = MAX_ROW,
+    full = entry.exact and entry.exact > 0 and crafts_s / entry.exact or nil, ins_rate = ins and inserter_rate(ins.name) or nil,
+    pump_crafts = okp and speed and amount and amount > 0 and speed * 60 / amount or nil}
+  if limit then
+    local why = {}
+    if limit.pump then
+      why[#why + 1] = "its " .. src.pump_entity .. " pumps " .. speed * 60 .. " " .. fin[1] .. " a second, enough for " ..
+        math.floor(limit.pump * per_craft * 600) / 10 .. "/min"
     end
-    if okp and speed and amount and per_craft > 0 then
-      local by_pump = speed * 60 / amount * per_craft -- items a second the pump can feed
-      if rate_s > by_pump then
-        why, most = "its " .. src.pump_entity .. " pumps " .. speed * 60 .. " " .. fin[1] .. " a second, enough for " .. math.floor(by_pump * 600) / 10 .. "/min", by_pump * 60
-      end
+    if limit.row then
+      why[#why + 1] = "a row is at most " .. MAX_ROW .. " machines (" .. slots .. " are needed" ..
+        (limit.inserter and (", one inserter unloading " .. math.floor(limit.inserter * out_items * 100) / 100 .. " items a second of the " ..
+          math.floor(out_items * 100) / 100 .. " each craft makes") or "") .. ")"
     end
-    if not why and slots > MAX_ROW then
-      why, most = "a row is at most " .. MAX_ROW .. " machines (" .. slots .. " are needed" .. (ins_rate and cap == ins_rate and ", one inserter carrying " .. math.floor(ins_rate * 100) / 100 .. " items a second" or "") .. ")",
-        cap and MAX_ROW * cap * 60 or nil
-    end
-    if why then
-      return nil, "can't build a row for " .. entry.rate .. "/min of " .. entry.item .. ": " .. why ..
-        (most and ("; ask for at most " .. math.floor(most * 10) / 10 .. "/min") or ""), "RATE_LIMIT"
-    end
+    return nil, "can't build " .. (slots > 1 and "a row" or "a line") .. " for " .. entry.rate .. "/min of " .. entry.item .. ": " .. table.concat(why, ", and ") ..
+      "; ask for at most " .. math.floor(limit.most * per_craft * 600) / 10 .. "/min", "RATE_LIMIT"
   end
   entry.count = slots
   local proto = entry.machine and prototypes and prototypes.entity[entry.machine]
@@ -1928,12 +1966,12 @@ function M.evaluate(rec, goal)
       for _, d in ipairs(t.depends or {}) do if by_id[d] and not done(by_id[d]) then waiting = true end end
       -- What's wrong with the line (fluid_line.diagnose), once per evaluation: kept on the goal (`fluid_diag`,
       -- which cells.keep_fluid acts on), its structural half deciding BUILD, the rest said while it's placed.
-      local code, why, structural, pending = fluid_line.diagnose(rec, goal)
+      local code, why, structural, pending, slot = fluid_line.diagnose(rec, goal)
       -- (Pending: no sweep has been made yet and the tick's budget had none to give: nothing is said, nothing changes.)
       if not pending then
         local ok = not (code and structural)
         -- (Nothing before the layout is chosen: a stale "not laid out yet" must not be said once it is.)
-        goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, tick = game.tick} or nil
+        goal.fluid_diag = code ~= "NOT_PLACED" and {code = code, text = why, structural = structural, slot = slot, tick = game.tick} or nil
         local placed = goal.block and goal.block.placed
         goal.fluid_problem = placed and code and (code .. ": " .. why) or nil
         t.built = ok and (goal.fluid.count or 1) or 0

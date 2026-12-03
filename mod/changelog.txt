@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.21
+Date: 02. 12. 2026
+  Changes:
+    - A row of machines is reserved as a whole: each slot's boxes join the layout as it is found (the next branch keeps clear of them) and so do its pairs' lanes, and before the row is committed every slot is checked again against what others hold now (areas, fluid tiles, lanes, the map); a clash, or a branch with no room left, plans the row again, a few times at most. Two owners' plans alternate in the test.
+    - A branch keeps its own underground item and entity (it used to read the first slot's, nil when that had no pair).
+    - A machine or pump put back is refused while a fluid entity of another network stands where its connections open; an underground end only while its mate's spot holds the line's own bound end (checked by the place guard right before the entity is created).
+    - A player who builds a part of their own line back as planned (on_built_entity) binds it and clears their removal there, when it is safe (no other network beside a pipe, no foreign endpoint in a pair's lane, nothing foreign on a machine's connections, the planned direction); a neighbour at a spot of the line counts as the line's.
+    - diagnose takes a round-robin first slot for every sweep, not only the fresh ones, and gives the faulty slot; a fault in one machine of a row no longer stops the others' upkeep (fuel, ingredients, output).
+    - RATE_LIMIT asks the pump for every line (one machine too), sizes the unloading against every item a craft yields (byproducts too) and reports the smaller of the pump's and the row's capacity (goals.size_row).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.20
 Date: 02. 12. 2026
   Changes:

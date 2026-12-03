@@ -744,6 +744,18 @@ ops.test_model = function(req)
   return {answer = M.choose_model(tonumber(req.as) or -1, req.name)}
 end
 
+-- Test-only stand-in for the engine's on_built_entity (it can't be raised from a script): player `as` has just built the entity
+-- `name` at `position`; the handler control.lua registers does exactly this (goals.part_rebuilt).
+ops.test_built = function(req)
+  test_world("test_built")
+  local surface = named_surface(req.surface) or game.surfaces[1]
+  local at = req.position
+  local ent = surface.find_entities_filtered{name = req.name, position = at, radius = 0.6}[1]
+  if not ent then util.fail("No " .. tostring(req.name) .. " there") end
+  goals.part_rebuilt(ent, tonumber(req.as) or -1)
+  return {}
+end
+
 -- Test-only: a player removed from the game (control.lua's on_player_removed, for the app data).
 ops.test_player_removed = function(req)
   test_world("test_player_removed")

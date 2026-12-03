@@ -917,6 +917,28 @@ try {
     item: "molten", supplied: ["calcite"],
   });
   assert.ok(list<any>(forge.plan.refused).some((r) => r.recipe === "forge" && /fluids coming out/.test(r.text)), `fluid outputs are refused (${JSON.stringify(forge.plan.refused)})`);
+  // The pump is asked of every line, one machine too: a real offshore pump moves 1200 units a second, a recipe taking 2000 a craft
+  // at a craft a second is over it (RATE_LIMIT with the most that can be asked: 1200/2000 of a craft a second, 36/min), half of that is not.
+  const gulp = (rate: number) => game.testPlan({ fixture: wet({ recipes: [{ name: "gulp", ingredients: [["water", 2000, "fluid"]], products: [["gulp", 1]], category: "mixing", enabled: true }], pumps: [{ name: "offshore-pump" }] }), item: "gulp", rate });
+  const gulpOver = list<any>((await gulp(60)).plan.refused);
+  assert.ok(gulpOver[0]?.code === "RATE_LIMIT" && /offshore-pump pumps 1200 water a second, enough for 36\/min.*ask for at most 36\/min/.test(gulpOver[0]?.text ?? ""), `one machine over the pump: ${JSON.stringify(gulpOver)}`);
+  assert.deepEqual(list((await gulp(30)).plan.refused), [], "within the pump: built");
+  // The row's size from numbers: byproducts count against the one inserter (3 items a craft, an inserter of 0.84 items a second
+  // unloads 0.28 crafts a second: 4 machines for 1 craft a second where the main product alone (1 item) would take 2 at 0.84/s);
+  // beyond max_row or the pump the most is the smaller of the two.
+  const size = JSON.parse(
+    (await lua(
+      `__ai-engineer__ local G for k, v in pairs(package.loaded) do if k:find("scripts.goals") then G = v end end ` +
+        `local a, la = G.size_row{count = 1, crafts_s = 1, out_items = 3, max_row = 8, full = 1, ins_rate = 0.84, pump_crafts = 100} ` +
+        `local b = G.size_row{count = 1, crafts_s = 1, out_items = 1, max_row = 8, full = 1, ins_rate = 0.84, pump_crafts = 100} ` +
+        `local c, lc = G.size_row{count = 1, crafts_s = 4, out_items = 3, max_row = 8, full = 1, ins_rate = 0.84, pump_crafts = 2} ` +
+        `local d, ld = G.size_row{count = 1, crafts_s = 5, out_items = 1, max_row = 8, full = 1, pump_crafts = 100} ` +
+        `rcon.print(helpers.table_to_json({a = a, la = la or false, b = b, c = c, most_c = lc and lc.most, pump_c = lc and lc.pump, row_c = lc and lc.row or false, d = d, ld = ld or false}))`,
+    ).then((x) => x.split("\n").pop()!)),
+  );
+  assert.deepEqual([size.a, size.la, size.b], [4, false, 2], `all items a craft makes are unloaded (${JSON.stringify(size)})`);
+  assert.ok(size.c === 15 && size.row_c === true && size.pump_c === 2 && size.most_c === 2, `pump 2/s against a row of 8: the smaller is asked (${JSON.stringify(size)})`);
+  assert.ok(size.d === 5 && size.ld === false, `5 machines under 8 are fine (${JSON.stringify(size)})`);
   const rinse = await wetPlan("rinse");
   assert.deepEqual(codes(rinse), ["NO_FLUID_INPUT"], `a box filtered to steam doesn't take water (${JSON.stringify(rinse.blockers)})`);
   const etch = await wetPlan("etch");

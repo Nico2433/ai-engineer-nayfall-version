@@ -1199,6 +1199,7 @@ local function sites_step(S, ctx, W)
       S.phase, S.pi, S.ci, S.ai, S.tried, S.att = 2, 1, 0, 1, 0, nil
       S.surface_routes, S.routes = S.routes, 0
       S.lanes = ctx.lanes and ctx.lanes() or {}
+      for _, lane in ipairs(o.branch and o.branch.lanes or {}) do S.lanes[#S.lanes + 1] = lane end
       S.pc, R.cur = nil, nil
       pump = S.spots[S.pi]
     end
@@ -1443,10 +1444,14 @@ local function slot_block(goal, L, block, o, k)
       position = L.machine.position, direction = L.machine.direction}, recipe = F1.recipe, box = L.box, live = L.live, port = L.port,
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
       pole = L.pole, line = L.line, home = F1.home, units = F1.units, removed = F1.removed, slot = k,
-      inputs = inputs_of(L, goal, kit), ground = F1.ground, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
+      inputs = inputs_of(L, goal, kit),
+      -- (Its own ground item and entity when it has pairs: the first slot may have none, and then F1.ground is nil.)
+      ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or F1.ground, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {F1.machine.entity}, recipes = {F1.recipe},
     outputs = {{inserter = L.inserter.position, chest = L.chest}}, area = L.area, boxes = M.layout_boxes(L, o), kit = kit}
 end
+
+M.slot_block = slot_block -- (tests build a slot from a layout by script)
 
 -- The tiles a branch may start its route from: the header (the pump's pipes and the branches so far), nearest the first
 -- machine's port first, at most BRANCH_STARTS of them; and the tiles it may never take: every machine's connection targets
@@ -1474,6 +1479,11 @@ local function branch_options(block, o)
   for i = 1, math.min(BRANCH_STARTS, #tiles) do starts[i] = tiles[i] end
   local header = {}
   for k in pairs(seen) do header[k] = true end
+  -- (The pairs' lanes the layout has so far: a compatible end of a new pair on one of their lines would steal a mate.)
+  local lanes = {}
+  for _, F in ipairs(M.fluids(block)) do
+    for _, g in ipairs(F.grounds or {}) do lanes[#lanes + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}} end
+  end
   local blocked = {}
   local function targets(F)
     for _, i in ipairs(box_ids(F.machine.entity)) do
@@ -1484,7 +1494,27 @@ local function branch_options(block, o)
   for _, rb in ipairs(block.row or {}) do targets(rb.fluid) end
   -- (Each machine's own input port tile is where its header connects: only the other slots' routes avoid them, and a route
   -- to a port ends on it by being the target: the tile is let through for the machine it is the port of, by B.)
-  return starts, blocked, header
+  return starts, blocked, header, lanes
+end
+
+-- A layout as publish_clash reads it, from a slot's block (what the block keeps is the same parts under other names).
+local function layout_of(sb, first)
+  local F = sb.fluid
+  local inputs = {}
+  for i, inp in ipairs(F.inputs or {}) do inputs[i] = {inserter = inp.inserter.position, chest = inp.chest} end
+  return {pump = first and F.pump or nil, pipes = F.pipes, grounds = F.grounds, machine = F.machine, inserter = F.inserter, chest = F.chest, pole = F.pole,
+    line = F.line, inputs = inputs, area = sb.area}
+end
+
+-- Whether the row `block` (every slot) can't be committed now: any slot overlaps what others reserved (`fresh` boxes), has a
+-- fluid tile of theirs on or beside its own, a pair with a compatible end of theirs on its line, or a fluid entity of someone
+-- else on the map beside it: publish_clash for each slot, against the claims, lanes and map as they are.
+local function row_clash(o, ctx, block, fresh)
+  local S = {o = o}
+  for i, sb in ipairs(M.slot_blocks(block)) do
+    if publish_clash(S, ctx, layout_of(sb, i == 1), fresh) then return true end
+  end
+  return false
 end
 
 -- Starts the search for machine `k` of the row of goal `goal` (whose slot 1 and the slots so far are in `block`): the first
@@ -1496,8 +1526,8 @@ local function start_branch(rec, goal, home, avoid, block, k)
   local list = {table.unpack(o.avoid or {})}
   for _, bx in ipairs(block.boxes) do list[#list + 1] = bx end
   o.avoid = list
-  local starts, blocked, header = branch_options(block, o)
-  o.branch = {starts = starts, blocked = blocked, header = header}
+  local starts, blocked, header, lanes = branch_options(block, o)
+  o.branch = {starts = starts, blocked = blocked, header = header, lanes = lanes}
   local S = M.begin(o)
   S.prep = 1
   S.row = {block = block, k = k}
@@ -1514,7 +1544,6 @@ local function finish_row(block)
     block.machines[#block.machines + 1] = rb.machines[1]
     block.recipes[#block.recipes + 1] = rb.recipes[1]
     block.outputs[#block.outputs + 1] = rb.outputs[1]
-    for _, bx in ipairs(rb.boxes) do block.boxes[#block.boxes + 1] = bx end
     x0, y0 = math.min(x0, rb.area.left_top.x), math.min(y0, rb.area.left_top.y)
     x1, y1 = math.max(x1, rb.area.right_bottom.x), math.max(y1, rb.area.right_bottom.y)
   end
@@ -1570,6 +1599,13 @@ function M.step(rec, goal, home, avoid, C)
   M.advance(S, ctx, work)
   if S.stage == "fail" then
     goal.fluid_search = nil
+    -- (A branch that finds no room: what the first machines were planned beside may be taken since, by another goal committed in
+    -- the meantime. The whole row is planned again, with what is reserved now, a few times before it is given up.)
+    if S.row and (goal.row_retries or 0) < 4 then
+      goal.row_retries = (goal.row_retries or 0) + 1
+      return nil
+    end
+    goal.row_retries = nil
     return nil, S.code, S.row and ("machine " .. S.row.k .. " of " .. (goal.fluid.count or 1) .. " in the row: " .. S.why) or S.why
   end
   if S.stage ~= "done" then return nil end
@@ -1580,12 +1616,28 @@ function M.step(rec, goal, home, avoid, C)
     -- One more machine of the row found: its block joins the first one's; the next branch is searched, or the row is whole.
     local block = S.row.block
     block.row = block.row or {}
-    block.row[#block.row + 1] = slot_block(goal, S.result, block, S.o, S.row.k)
+    local sb = slot_block(goal, S.result, block, S.o, S.row.k)
+    block.row[#block.row + 1] = sb
+    -- (The boxes of the slot join the layout's at once: the next branch keeps clear of them, and what is reserved is the whole row.)
+    for _, bx in ipairs(sb.boxes) do block.boxes[#block.boxes + 1] = bx end
     if S.row.k < count then return start_branch(rec, goal, home, avoid, block, S.row.k + 1) end
+    -- The whole row against what others hold now (their areas, fluid tiles, pairs' lanes, the map): all or nothing; a clash
+    -- plans the row again from the start, a few times at most.
+    local fresh = type(avoid) == "function" and avoid() or avoid
+    if row_clash(S.o, ctx, block, fresh) then
+      goal.row_retries = (goal.row_retries or 0) + 1
+      if goal.row_retries > 4 then
+        goal.row_retries = nil
+        return nil, "NO_FLUID_SITE", "the room for the row of " .. count .. " " .. goal.fluid.machine .. " was taken by other goals each time it was planned"
+      end
+      return nil
+    end
+    goal.row_retries = nil
     return finish_row(block)
   end
   local block = block_of(rec, goal, S.result, home, pipe, S.o)
   if count > 1 then return start_branch(rec, goal, home, avoid, block, 2) end
+  goal.row_retries = nil
   return block
 end
 
@@ -1904,6 +1956,21 @@ end
 
 M.lane_foreign = lane_foreign
 
+-- A fluid entity standing on a tile where `name` at `p` (direction `dir`, 0-3) would connect (any box) that isn't a part of the
+-- line `root` (any slot's): the entity, or nil.
+local function foreign_at_ports(surface, root, name, p, dir)
+  for _, i in ipairs(box_ids(name)) do
+    for _, c in ipairs(connections(name, i, p, dir)) do
+      for _, ent in ipairs(surface.find_entities_filtered{position = c.target, radius = 0.45, type = FLUID_TYPES}) do
+        local mine = false
+        for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, sb.kit, ent) then mine = true end end
+        if not mine then return ent end
+      end
+    end
+  end
+  return nil
+end
+
 -- Whether the part `name` at `p` (kind "pipe", "ground" (with `gi`, the pair's index) or any other) may be put there now:
 -- nothing the owner removed (F.removed, either end of a pair), no other entity of its name standing there, an
 -- underground end not while a compatible endpoint of someone else is on its line, a surface pipe not beside a fluid
@@ -1930,14 +1997,82 @@ function M.safe_part(surface, force, b, kind, name, p, gi, slot)
     end
     local other = lane_foreign(surface, F, g, all)
     if other then return false, "a " .. other.name .. " of someone else stands in its lane at " .. serpent.line(util.pos(other.position)) end
+    -- (Its mate: the one standing there must be the line's own, bound by unit number: a pair put back never pairs with another.)
+    local mate = (math.abs(p.x - g.a.x) < 0.6 and math.abs(p.y - g.a.y) < 0.6) and g.b or g.a
+    local present_mate, foreign_mate = find(surface, F.ground.entity, mate, force, F)
+    if foreign_mate and not present_mate then return false, "its mate's spot holds a " .. F.ground.entity .. " that isn't the line's" end
   elseif kind == "pipe" then
     for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = FLUID_TYPES}) do
       local mine = false
       for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, sb.kit, ent) then mine = true end end
       if not mine then return false, "a " .. ent.name .. " of another network stands beside it at " .. serpent.line(util.pos(ent.position)) end
     end
+  else
+    -- A machine or the pump put back: the tiles its live connections open onto (every box) hold no fluid entity of another network
+    -- (it would join it the moment the part stands).
+    local function near(q) return q and math.abs(q.x - p.x) < 0.6 and math.abs(q.y - p.y) < 0.6 end
+    local dir
+    if name == F.machine.entity and near(F.machine.position) then dir = F.machine.direction
+    elseif name == F.pump.entity and near(F.pump.position) then dir = F.pump.direction end
+    if dir then
+      local bad = foreign_at_ports(surface, root, name, p, dir)
+      if bad then return false, "a " .. bad.name .. " of another network stands at its connection at " .. serpent.line(util.pos(bad.position)) end
+    end
   end
   return true
+end
+
+-- A part a player built by hand (on_built_entity) at a spot of this line: bound to it, and the owner's removal there cleared,
+-- when it stands as planned (direction) and is safe as the engineer's own would be: a pipe with no other network's beside it,
+-- a pair's end with no foreign endpoint on its line and no foreign entity in its mate's spot, a machine or pump with nothing
+-- foreign on its connections. True when it was bound. The same item put back where a part was mined or lost is that part.
+function M.restored(b, entity)
+  if not (entity and entity.valid) then return false end
+  local surface = entity.surface
+  local all = M.fluids(b)
+  for _, sb in ipairs(M.slot_blocks(b)) do
+    local F, kit = sb.fluid, sb.kit
+    local q = F.units and part_spot(F, kit, entity)
+    if q then
+      local k = M.part_key(entity.name, q)
+      if F.units[k] == entity.unit_number then return false end
+      local dir = math.floor(entity.direction / 4) % 4
+      local planned
+      if entity.name == F.machine.entity and math.abs(F.machine.position.x - q.x) < 0.6 and math.abs(F.machine.position.y - q.y) < 0.6 then planned = F.machine.direction end
+      if entity.name == F.pump.entity and math.abs(F.pump.position.x - q.x) < 0.6 and math.abs(F.pump.position.y - q.y) < 0.6 then planned = F.pump.direction end
+      if entity.name == entity_of(F.inserter.item) and math.abs(F.inserter.position.x - q.x) < 0.6 and math.abs(F.inserter.position.y - q.y) < 0.6 then planned = F.inserter.direction end
+      for _, g in ipairs(F.grounds or {}) do
+        if entity.name == F.ground.entity then
+          if math.abs(g.a.x - q.x) < 0.6 and math.abs(g.a.y - q.y) < 0.6 then planned = g.dir_a end
+          if math.abs(g.b.x - q.x) < 0.6 and math.abs(g.b.y - q.y) < 0.6 then planned = g.dir_b end
+        end
+      end
+      local safe = planned == nil or planned == dir
+      if safe and entity.name == prototypes.item[F.pipe].place_result.name then
+        for _, ent in ipairs(surface.find_entities_filtered{area = {{q.x - 1.4, q.y - 1.4}, {q.x + 1.4, q.y + 1.4}}, type = FLUID_TYPES}) do
+          -- (A neighbour at a spot of the line is the line's, bound or not yet: the owner is putting it back too; one there that
+          -- isn't the line's is flagged on its own spot.)
+          local mine = ent == entity
+          for _, sb2 in ipairs(M.slot_blocks(b)) do if not mine and part_spot(sb2.fluid, sb2.kit, ent) then mine = true end end
+          if not mine then safe = false end
+        end
+      elseif safe and F.ground and entity.name == F.ground.entity then
+        for _, g in ipairs(F.grounds or {}) do
+          if (math.abs(g.a.x - q.x) < 0.6 and math.abs(g.a.y - q.y) < 0.6) or (math.abs(g.b.x - q.x) < 0.6 and math.abs(g.b.y - q.y) < 0.6) then
+            if lane_foreign(surface, F, g, all) then safe = false end
+          end
+        end
+      elseif safe and (entity.name == F.machine.entity or entity.name == F.pump.entity) then
+        if foreign_at_ports(surface, b, entity.name, q, planned or dir) then safe = false end
+      end
+      if safe then
+        F.units[k] = entity.unit_number or 0
+        if F.removed then F.removed[k] = nil end
+        return true
+      end
+    end
+  end
+  return false
 end
 
 -- The entity at the far end of an endpoint's underground connection, or nil.
@@ -2165,6 +2300,7 @@ function M.diagnose(rec, goal, mode, depth)
   local b = goal.block
   if not (b and b.fluid and b.row and #b.row > 0) then return diagnose_one(rec, goal, mode, depth) end
   local slots = M.slots(goal)
+  local n = #slots
   -- A fresh sweep of the whole line: each slot's own, begun by the first call and carried on by the following ones; a slot
   -- that is done keeps its answer (`b.row_fresh`) so it isn't swept again while the others finish (they would starve).
   local kept
@@ -2172,15 +2308,22 @@ function M.diagnose(rec, goal, mode, depth)
     kept = b.row_fresh or {}
     b.row_fresh = kept
   end
+  -- Whoever is asked first takes the tick's budget: the first slot is a different one each call (`b.diag_cursor`, kept with
+  -- the block, for the ordinary sweeps as for the fresh ones), so none is left behind a slot that always has work.
+  local start = b.diag_cursor or 1
+  if start > n then start = 1 end
+  b.diag_cursor = start % n + 1
   local results, pending = {}, false
-  for k, sg in ipairs(slots) do
+  for i = 0, n - 1 do
+    local k = (start - 1 + i) % n + 1
+    local sg = slots[k]
     local r = kept and kept[k]
     if not r then
       local code, why, st, wait = diagnose_one(rec, sg, mode, depth)
       if wait then pending = true
       else
         local F = sg.block.fluid
-        r = {code = code, why = code and ("machine " .. k .. " of " .. #slots .. ", the " .. F.machine.entity .. " at " ..
+        r = {code = code, why = code and ("machine " .. k .. " of " .. n .. ", the " .. F.machine.entity .. " at " ..
           serpent.line(util.pos(F.machine.position)) .. ": " .. tostring(why)) or nil, structural = st}
         if kept then kept[k] = r end
       end
@@ -2188,13 +2331,14 @@ function M.diagnose(rec, goal, mode, depth)
     results[k] = r
   end
   if kept and not pending then b.row_fresh = nil end
-  local first_other
-  for _, r in ipairs(results) do
-    if r and r.code and r.structural then return r.code, r.why, true end
-    if r and r.code and not first_other then first_other = r end
+  local first_other, first_k
+  for k = 1, n do
+    local r = results[k]
+    if r and r.code and r.structural then return r.code, r.why, true, nil, k end
+    if r and r.code and not first_other then first_other, first_k = r, k end
   end
   if pending then return nil, nil, nil, true end
-  if first_other then return first_other.code, first_other.why, false end
+  if first_other then return first_other.code, first_other.why, false, nil, first_k end
   return nil
 end
 
