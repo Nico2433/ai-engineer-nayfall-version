@@ -14,6 +14,12 @@ pub struct ConsoleHost {
     agent: ureq::Agent,
 }
 
+impl Default for ConsoleHost {
+    fn default() -> Self {
+        ConsoleHost::new()
+    }
+}
+
 impl ConsoleHost {
     pub fn new() -> ConsoleHost {
         let agent: ureq::Agent = ureq::Agent::config_builder()
