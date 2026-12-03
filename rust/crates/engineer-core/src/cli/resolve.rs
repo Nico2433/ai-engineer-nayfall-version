@@ -121,7 +121,7 @@ fn is_executable(path: &Path) -> bool {
 
 /// Runs a program to completion with a clean environment, returning its exit code and stdout+stderr; None when it
 /// couldn't be started or took longer than `limit` (then it's killed).
-fn run_quiet(
+pub fn run_quiet(
     program: &Path,
     args: &[&str],
     env: &BTreeMap<String, String>,

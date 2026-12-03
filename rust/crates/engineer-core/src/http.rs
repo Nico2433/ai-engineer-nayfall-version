@@ -17,3 +17,13 @@ pub fn client() -> reqwest::Client {
         })
         .clone()
 }
+
+/// A client that follows no redirect (a credentialed request is refused, not forwarded).
+pub fn no_redirect_client() -> reqwest::Client {
+    let _ = client(); // installs the crypto provider
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(8))
+        .build()
+        .expect("an HTTP client")
+}

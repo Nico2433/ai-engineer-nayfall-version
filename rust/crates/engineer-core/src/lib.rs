@@ -11,6 +11,7 @@ pub mod game;
 pub mod http;
 pub mod instance;
 pub mod js;
+pub mod modsettings;
 pub mod openai;
 pub mod profiles;
 pub mod prompt;

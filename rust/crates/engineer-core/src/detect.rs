@@ -1,7 +1,36 @@
-//! The pure parts of app/src/detect.ts (the model lists a server or a coding CLI reports). Provider discovery and the
-//! background catalog come with the runner.
-use crate::config::trim_url;
+//! What the owner can choose from without running --setup (port of app/src/detect.ts): the installed coding CLIs
+//! (version-gated as cli/resolve does), the configured servers' models, and OpenCode's. The slow part (programs, HTTP)
+//! runs in the background into a cache (`ModelCatalog`), never in the runner's tick; `catalog::choices_found` is the
+//! pure part that merges config and cache.
+use crate::cli::backends::{child_env, process_env};
+use crate::cli::resolve::{parse_version, run_quiet, version_verdict, which};
+use crate::config::*;
+use crate::profiles::materialize;
+use crate::setup::managed_settings;
+use async_trait::async_trait;
+use indexmap::IndexMap;
 use serde_json::Value;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::Duration;
+use tokio::sync::Notify;
+
+/// How long a detection stands before the next catalog read starts another in the background.
+pub const DETECT_TTL_MS: u64 = 10 * 60 * 1000;
+
+/// What a background look found. `unavailable` says why a coding CLI isn't offered (shown in the terminal).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Detection {
+    /// A coding CLI found and accepted (by `CliKind::as_str`): its selectable model ids (empty: only its own default).
+    pub cli: IndexMap<String, Vec<String>>,
+    pub unavailable: IndexMap<String, String>,
+    /// Models of each configured server: "<backend> <address>" -> ids; absent when it couldn't be asked.
+    pub endpoints: IndexMap<String, Vec<String>>,
+    /// Servers whose key is missing: "<backend> <address>".
+    pub keyless: Vec<String>,
+}
 
 /// The longest model list taken from one provider.
 pub const MAX_PER_PROVIDER: usize = 60;
@@ -73,4 +102,297 @@ pub fn parse_codex_models(text: &str) -> Vec<String> {
         }
         .into_iter(),
     )
+}
+
+fn endpoint_key(backend: Backend, url: &str) -> String {
+    format!("{} {}", backend.as_str(), trim_url(url))
+}
+
+/// Dependencies of the background look, replaceable in tests.
+#[async_trait(?Send)]
+pub trait DetectDeps {
+    /// Err: the look itself failed (the cache keeps its earlier result).
+    fn which(&self, command: &str) -> Result<Option<String>, String>;
+    /// Runs a program (own home, short timeout) and returns its output, or None when it failed.
+    async fn run(&self, path: &str, args: &[&str], kind: CliKind) -> Option<String>;
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String>;
+    /// A stored profile's key: Err(Credential) when the settings expect one that can't be read.
+    async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError>;
+    fn exists(&self, path: &str) -> bool {
+        Path::new(path).exists()
+    }
+}
+
+/// Looks at the machine: which coding CLIs are installed and accepted (their version, the administrator's policy), what
+/// models each offers, and what each configured server lists. Everything that fails is just absent.
+pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection, String> {
+    let mut found = Detection::default();
+    let mut copy = config.clone();
+    materialize(&mut copy);
+    let stored: Vec<StoredProfile> = copy.profiles.clone().unwrap_or_default();
+
+    // Servers first (OpenCode's list adds the local ones).
+    let mut done: Vec<String> = vec![];
+    for p in &stored {
+        let key = endpoint_key(p.backend, &p.url);
+        if done.contains(&key) {
+            continue;
+        }
+        done.push(key.clone());
+        let secret = match deps.key(config, p).await {
+            Ok(s) => s,
+            Err(ConfigError::Credential { .. }) => {
+                found.keyless.push(key);
+                continue;
+            }
+            Err(_) => continue,
+        };
+        if p.backend == Backend::Openai && secret.is_none() {
+            found.keyless.push(key);
+            continue;
+        }
+        if let Ok(body) = deps
+            .fetch_json(&models_url(&p.url), secret.as_deref())
+            .await
+        {
+            let ids = parse_model_list(&body);
+            if !ids.is_empty() {
+                found.endpoints.insert(key, ids);
+            }
+        }
+    }
+
+    for kind in CLI_KINDS {
+        let Some(path) = deps.which(kind.command())? else {
+            continue;
+        };
+        let output = deps.run(&path, &["--version"], kind).await;
+        let verdict = version_verdict(kind, output.as_deref().and_then(parse_version));
+        if let Some(why) = verdict.refuse {
+            found.unavailable.insert(kind.as_str().into(), why);
+            continue;
+        }
+        let exists = |p: &str| deps.exists(p);
+        let managed = managed_settings(kind, &exists);
+        // (A detected model is never offered under an administrator's policy, even when a saved profile allowed it: the
+        // allowance is that profile's, not extended to the ones made here.)
+        if !managed.is_empty() {
+            found.unavailable.insert(
+                kind.as_str().into(),
+                format!("{} has machine-wide settings ({}); only a profile with \"allowManagedPolicy\" in config.json uses it (README \"Option D\").", kind.label(), managed.join(", ")),
+            );
+            continue;
+        }
+        let ids = match kind {
+            CliKind::ClaudeCode => CLAUDE_CODE_MODELS.iter().map(|s| s.to_string()).collect(),
+            CliKind::Codex => parse_codex_models(
+                &deps
+                    .run(&path, &["debug", "models"], kind)
+                    .await
+                    .unwrap_or_default(),
+            ),
+            CliKind::OpenCode => {
+                let text = deps
+                    .run(&path, &["models", "--standalone"], kind)
+                    .await
+                    .unwrap_or_default();
+                let mut ids: Vec<String> = text
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| opencode_id(l))
+                    .collect();
+                ids.truncate(MAX_PER_PROVIDER);
+                ids
+            }
+        };
+        found.cli.insert(kind.as_str().into(), ids);
+    }
+    Ok(found)
+}
+
+/// `^[\w.-]+\/\S+$` (ASCII word characters, as JavaScript's \w).
+fn opencode_id(line: &str) -> bool {
+    let Some((head, tail)) = line.split_once('/') else {
+        return false;
+    };
+    !head.is_empty()
+        && head
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        && !tail.is_empty()
+        && !tail.chars().any(|c| c.is_whitespace())
+}
+
+/// Where the catalog gets its detection from (`Profiles`); `maybe_refresh` starts a look in the background if one is due.
+pub trait DetectionSource {
+    fn snapshot(&self) -> Rc<Detection>;
+    fn maybe_refresh(&self) {}
+}
+
+/// A fixed detection (tests).
+impl DetectionSource for Detection {
+    fn snapshot(&self) -> Rc<Detection> {
+        Rc::new(self.clone())
+    }
+}
+
+/// The cached detection: `snapshot()` never waits; `refresh()` looks again (once at a time) and `stale()` says a look is
+/// due. A new look replaces the cache only when it ends, so a slow program or server never holds anything up.
+pub struct ModelCatalog {
+    config: Config,
+    deps: Rc<dyn DetectDeps>,
+    now: Box<dyn Fn() -> u64>,
+    found: RefCell<Rc<Detection>>,
+    at: Cell<u64>,
+    running: Cell<bool>,
+    done: Notify,
+}
+
+impl ModelCatalog {
+    pub fn new(
+        config: Config,
+        deps: Rc<dyn DetectDeps>,
+        now: Box<dyn Fn() -> u64>,
+    ) -> Rc<ModelCatalog> {
+        Rc::new(ModelCatalog {
+            config,
+            deps,
+            now,
+            found: RefCell::new(Rc::new(Detection::default())),
+            at: Cell::new(0),
+            running: Cell::new(false),
+            done: Notify::new(),
+        })
+    }
+
+    pub fn with_clock(config: Config, deps: Rc<dyn DetectDeps>) -> Rc<ModelCatalog> {
+        ModelCatalog::new(
+            config,
+            deps,
+            Box::new(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0)
+            }),
+        )
+    }
+
+    pub fn stale(&self) -> bool {
+        !self.running.get() && (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS
+    }
+
+    /// Starts a look unless one is running; resolves when it ends (never fails).
+    pub async fn refresh(&self) {
+        if self.running.get() {
+            while self.running.get() {
+                let waiting = self.done.notified();
+                if !self.running.get() {
+                    break;
+                }
+                waiting.await;
+            }
+            return;
+        }
+        self.running.set(true);
+        if let Ok(found) = detect(&self.config, self.deps.as_ref()).await {
+            *self.found.borrow_mut() = Rc::new(found);
+        }
+        self.at.set((self.now)());
+        self.running.set(false);
+        self.done.notify_waiters();
+    }
+}
+
+impl DetectionSource for Rc<ModelCatalog> {
+    fn snapshot(&self) -> Rc<Detection> {
+        self.found.borrow().clone()
+    }
+    /// A look in the background when one is due; returns at once.
+    fn maybe_refresh(&self) {
+        if self.stale() {
+            let me = self.clone();
+            tokio::task::spawn_local(async move { me.refresh().await });
+        }
+    }
+}
+
+/// The real machine: programs on the PATH (run with a clean environment in a throwaway home), HTTP without redirects (a
+/// key goes only to the address it is bound to, never to wherever an answer points).
+pub struct RealDeps {
+    pub options: ConfigOptions,
+    /// OpenCode's own home (its app-owned login): the environment and folder `opencode models` runs in.
+    #[allow(clippy::type_complexity)]
+    pub opencode_env: Option<Box<dyn Fn() -> (BTreeMap<String, String>, std::path::PathBuf)>>,
+}
+
+#[async_trait(?Send)]
+impl DetectDeps for RealDeps {
+    fn which(&self, command: &str) -> Result<Option<String>, String> {
+        Ok(which(command, &std::env::var("PATH").unwrap_or_default())
+            .map(|p| p.to_string_lossy().into_owned()))
+    }
+
+    async fn run(&self, path: &str, args: &[&str], kind: CliKind) -> Option<String> {
+        let (env, cwd, limit, scratch) = match (&self.opencode_env, kind, args.first()) {
+            (Some(f), CliKind::OpenCode, Some(&"models")) => {
+                let (vars, cwd) = f();
+                (vars, cwd, 60, None)
+            }
+            _ => {
+                let scratch =
+                    std::env::temp_dir().join(format!("aie-det-{}", uuid::Uuid::new_v4().simple()));
+                std::fs::create_dir_all(&scratch).ok()?;
+                (
+                    child_env(
+                        &process_env(),
+                        &scratch.to_string_lossy(),
+                        false,
+                        &BTreeMap::new(),
+                    ),
+                    scratch.clone(),
+                    20,
+                    Some(scratch),
+                )
+            }
+        };
+        let (path, args): (std::path::PathBuf, Vec<String>) =
+            (path.into(), args.iter().map(|s| s.to_string()).collect());
+        let ran = tokio::task::spawn_blocking(move || {
+            let a: Vec<&str> = args.iter().map(String::as_str).collect();
+            run_quiet(&path, &a, &env, &cwd, Duration::from_secs(limit))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(s) = scratch {
+            let _ = std::fs::remove_dir_all(s);
+        }
+        // (Only a program that succeeded: its words, as cli/resolve reads --version; a failed one's stderr is no version.)
+        match ran {
+            Some((0, text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String> {
+        let client = crate::http::no_redirect_client();
+        let mut req = client.get(url).timeout(Duration::from_secs(8));
+        if let Some(k) = key {
+            req = req.header("authorization", format!("Bearer {k}"));
+        }
+        let response = req.send().await.map_err(|e| e.without_url().to_string())?;
+        if !response.status().is_success() {
+            return Err(response.status().as_u16().to_string());
+        }
+        response.json::<Value>().await.map_err(|e| e.to_string())
+    }
+
+    async fn key(&self, config: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
+        let profile = crate::catalog::Profile::Stored {
+            label: String::new(),
+            profile: p.clone(),
+        };
+        crate::catalog::profile_key(config, &profile, &self.options)
+    }
 }
