@@ -482,6 +482,8 @@ pub type Log = Rc<dyn Fn(&str)>;
 #[derive(Default)]
 pub struct RunnerOptions {
     pub log: Option<Log>,
+    /// Told the engineer's status as it changes ("Thinking...", what it is doing): the desktop window's "doing now".
+    pub on_status: Option<Log>,
     pub store: Option<Box<dyn StateStore>>,
     pub profiles: Option<Rc<dyn ProfileSwitcher>>,
 }
@@ -490,6 +492,7 @@ pub struct Runner {
     game: Rc<dyn Game>,
     agent: Rc<Agent>,
     log: Log,
+    on_status: Option<Log>,
     store: Option<Box<dyn StateStore>>,
     profiles: Option<Rc<dyn ProfileSwitcher>>,
     inner: RefCell<Inner>,
@@ -584,6 +587,7 @@ impl Runner {
             game,
             agent,
             log: options.log.unwrap_or_else(|| Rc::new(|_| {})),
+            on_status: options.on_status,
             store: options.store,
             profiles: options.profiles,
             play_start: std::time::Instant::now(),
@@ -1683,6 +1687,9 @@ impl Runner {
             return Ok(());
         }
         self.inner.borrow_mut().last_status = Some(text.clone());
+        if let Some(f) = &self.on_status {
+            f(base);
+        }
         self.game.status(&text).await
     }
 }

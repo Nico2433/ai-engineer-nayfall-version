@@ -15,11 +15,23 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-pub fn log(line: &str) {
-    println!("[{}] {line}", chrono::Local::now().format("%H:%M:%S"));
-}
+pub use crate::events::log;
+use crate::events::{Event, emit};
 
 /// The state the terminal and the sessions share.
+/// Why a session ended: the connection was lost (try again), or it can't go on without the owner.
+#[derive(Debug)]
+pub enum Ended {
+    Lost(String),
+    Fatal(String),
+}
+
+impl From<String> for Ended {
+    fn from(e: String) -> Ended {
+        Ended::Lost(e)
+    }
+}
+
 pub struct Shell {
     pub config: Config,
     pub profiles: Rc<Profiles>,
@@ -117,22 +129,25 @@ impl Shell {
     }
 }
 
-async fn connect(config: &Config) -> Rcon {
+/// Connects to the game's RCON, waiting for it to open. Err: the password was rejected (nothing to wait for).
+async fn connect(config: &Config) -> Result<Rcon, String> {
     let r = config.rcon.as_ref().expect("settings have RCON");
     let mut warned = false;
+    emit(Event::Connecting);
     loop {
         let mut rcon = Rcon::new(RconOptions::new(&r.host, r.port as u16, &r.password));
         match rcon.connect().await {
             Ok(()) => {
                 log(&format!("Connected to Factorio at {}:{}", r.host, r.port));
-                return rcon;
+                emit(Event::Connected {
+                    host: r.host.clone(),
+                    port: r.port,
+                });
+                return Ok(rcon);
             }
             Err(e) => {
                 if e.0.to_lowercase().contains("password") {
-                    log(
-                        "Factorio rejected the RCON password. Restart the app with --setup and enter the right one.",
-                    );
-                    std::process::exit(1);
+                    return Err("Factorio rejected the RCON password. Restart the app with --setup and enter the right one.".into());
                 }
                 if !warned {
                     log(
@@ -146,14 +161,14 @@ async fn connect(config: &Config) -> Rcon {
     }
 }
 
-async fn pair(game: &RconGame) -> Result<Value, String> {
+/// Pairs with the game. Err(Fatal): a mod of another protocol (it won't fix itself by trying again).
+async fn pair(game: &RconGame) -> Result<Value, Ended> {
     let mut issued: Option<std::time::Instant> = None;
     loop {
-        let hello = game.hello().await?;
+        let hello = game.hello().await.map_err(Ended::Lost)?;
         // A mismatch won't fix itself by reconnecting: stop instead of retrying.
         if let Some(m) = protocol_mismatch(&hello) {
-            log(&m);
-            std::process::exit(1);
+            return Err(Ended::Fatal(m));
         }
         if hello["paired"] == true {
             return Ok(hello);
@@ -167,17 +182,15 @@ async fn pair(game: &RconGame) -> Result<Value, String> {
                     * 7919
                     + std::process::id() as u64)
                     % 900000;
-            game.pair(&code.to_string()).await?;
+            game.pair(&code.to_string()).await.map_err(Ended::Lost)?;
             issued = Some(std::time::Instant::now());
-            println!(
-                "\n  In Factorio, type:   /ai-pair {code}   (an admin, like the game's host, can type just /ai-pair)\n"
-            );
+            emit(Event::PairingCode(code.to_string()));
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 
-async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Result<(), String> {
+async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Result<(), Ended> {
     let config = &shell.config;
     let game = Rc::new(RconGame::new(rcon, &config.app_id));
     let hello = pair(&game).await?;
@@ -186,6 +199,10 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
         "Paired with {} (save {session_id}). Say hi with /ai in game.",
         hello["owner"].as_str().unwrap_or("the owner")
     ));
+    emit(Event::Paired {
+        owner: hello["owner"].as_str().unwrap_or("the owner").to_string(),
+        save: session_id.clone(),
+    });
     // The tools come from the mod, so the model sees exactly what this mod version can do.
     let catalog = engineer_core::tools::Catalog::new(&game.tools().await?);
     // The engineer's planet: its advice pack, what this world offers and the game's tips for it.
@@ -245,6 +262,7 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
         agent.clone(),
         RunnerOptions {
             log: Some(Rc::new(log)),
+            on_status: Some(Rc::new(|s: &str| emit(Event::Doing(s.to_string())))),
             store: Some(Box::new(FileStore(state))),
             profiles: Some(switcher),
         },
@@ -283,15 +301,16 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
         *shell.queued_model.borrow_mut() = Some(p);
     }
     *shell.runner.borrow_mut() = None;
-    result
+    result.map_err(Ended::Lost)
 }
 
-/// Runs until the process is stopped: connect, pair, poll; reconnect when the game connection drops.
-pub async fn run_forever(
+/// Runs until the process is stopped: connect, pair, poll; reconnect when the game connection drops. Returns only for a
+/// reason that needs the owner (the message): a rejected RCON password, a mod of another protocol.
+pub async fn run_until_fatal(
     shell: Rc<Shell>,
     options: ConfigOptions,
     commands: Option<tokio::sync::mpsc::UnboundedReceiver<String>>,
-) -> ! {
+) -> String {
     if let Some(mut rx) = commands {
         let s = shell.clone();
         tokio::task::spawn_local(async move {
@@ -301,10 +320,29 @@ pub async fn run_forever(
         });
     }
     loop {
-        let rcon = connect(&shell.config).await;
-        if let Err(e) = session(&shell, rcon, &options).await {
-            log(&format!("Lost the game connection: {e}"));
-            tokio::time::sleep(Duration::from_secs(2)).await;
+        let rcon = match connect(&shell.config).await {
+            Ok(r) => r,
+            Err(fatal) => return fatal,
+        };
+        match session(&shell, rcon, &options).await {
+            Ok(()) => {}
+            Err(Ended::Fatal(m)) => return m,
+            Err(Ended::Lost(e)) => {
+                log(&format!("Lost the game connection: {e}"));
+                emit(Event::Disconnected(e));
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
         }
     }
+}
+
+/// The console's run: as `run_until_fatal`, and a fatal reason ends the process.
+pub async fn run_forever(
+    shell: Rc<Shell>,
+    options: ConfigOptions,
+    commands: Option<tokio::sync::mpsc::UnboundedReceiver<String>>,
+) -> ! {
+    let why = run_until_fatal(shell, options, commands).await;
+    log(&why);
+    std::process::exit(1);
 }

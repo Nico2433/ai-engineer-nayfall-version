@@ -5,6 +5,14 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+name = "ai_engineer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ai-engineer"
+path = "src/main.rs"
+
 [dependencies]
 engineer-core = { path = "../engineer-core" }
 ureq = { version = "3", features = ["json"] }

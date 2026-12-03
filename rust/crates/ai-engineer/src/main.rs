@@ -1,36 +1,16 @@
 //! Console front end (milestone 2): single instance, settings and credentials, `--setup`, `--check`.
 //! The runner, agent and providers arrive in later milestones.
-mod appcmd;
-#[cfg(test)]
-mod appcmd_tests;
-mod cmd;
-mod host;
-mod session;
-
+use ai_engineer::host::ConsoleHost;
+use ai_engineer::session::Shell;
+use ai_engineer::{cmd, session};
 use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
 use engineer_core::instance::{Claim, PORT};
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::setup::{Host, run_setup};
-use host::ConsoleHost;
-use session::Shell;
 use std::io::IsTerminal;
 
-fn log(line: &str) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() % 86400)
-        .unwrap_or(0);
-    let text = format!(
-        "[{:02}:{:02}:{:02}] {line}",
-        now / 3600,
-        now / 60 % 60,
-        now % 60
-    );
-    println!("{text}");
-    // The same line goes to the log file (`ai-engineer logs`, `activity`): it holds nothing the owner doesn't see here.
-    engineer_core::applog::append(&ConfigOptions::default(), &text);
-}
+use ai_engineer::events::log;
 
 fn options() -> ConfigOptions {
     ConfigOptions {
