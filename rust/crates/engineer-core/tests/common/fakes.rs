@@ -167,17 +167,25 @@ pub struct GameState {
 
 pub struct FakeGame {
     pub s: RefCell<GameState>,
+    /// A status ending with this waits until `open_status()`.
+    pub status_hold: RefCell<Option<String>>,
+    pub status_gate: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl FakeGame {
     pub fn new() -> Rc<FakeGame> {
-        Rc::new(FakeGame { s: RefCell::new(GameState { pairing: 1, ..Default::default() }) })
+        Rc::new(FakeGame { s: RefCell::new(GameState { pairing: 1, ..Default::default() }), status_hold: RefCell::new(None), status_gate: RefCell::new(None) })
     }
     pub fn push(&self, kind: &str, data: Value) {
         let mut s = self.s.borrow_mut();
         s.seq += 1;
         let item = PollItem { id: s.seq, kind: kind.into(), data, tick: s.tick };
         s.queue.push(item);
+    }
+    pub fn open_status(&self) {
+        if let Some(tx) = self.status_gate.borrow_mut().take() {
+            let _ = tx.send(());
+        }
     }
     pub fn said(&self) -> Vec<(String, bool)> {
         self.s.borrow().said.clone()
@@ -266,6 +274,12 @@ impl Game for FakeGame {
         Ok(())
     }
     async fn status(&self, text: &str) -> Result<(), String> {
+        let hold = self.status_hold.borrow().as_ref().is_some_and(|h| text.ends_with(h.as_str()));
+        if hold {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            *self.status_gate.borrow_mut() = Some(tx);
+            let _ = rx.await;
+        }
         let mut s = self.s.borrow_mut();
         if let Some(e) = &s.fail_status {
             return Err(e.clone());
@@ -394,6 +408,9 @@ pub struct FakeSwitcher {
     pub fail_commit: Cell<bool>,
     pub catalog: RefCell<Option<Vec<CatalogEntry>>>,
     pub active: RefCell<Option<String>>,
+    /// `prepare` of this name waits until `open_gate()`.
+    pub gate_name: RefCell<Option<String>>,
+    pub gate_tx: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl FakeSwitcher {
@@ -408,11 +425,18 @@ impl FakeSwitcher {
             fail_commit: Cell::new(false),
             catalog: RefCell::new(None),
             active: RefCell::new(None),
+            gate_name: RefCell::new(None),
+            gate_tx: RefCell::new(None),
         })
     }
     /// The scripted API a name hands out (made on first use).
     pub fn api(&self, name: &str) -> Rc<FakeApi> {
         self.apis.borrow_mut().entry(name.to_string()).or_insert_with(|| FakeApi::new(vec![])).clone()
+    }
+    pub fn open_gate(&self) {
+        if let Some(tx) = self.gate_tx.borrow_mut().take() {
+            let _ = tx.send(());
+        }
     }
     pub fn prepared(&self) -> Vec<String> {
         self.prepared.borrow().clone()
@@ -426,6 +450,11 @@ impl FakeSwitcher {
 impl ProfileSwitcher for FakeSwitcher {
     async fn prepare(&self, name: &str) -> Result<Backend, String> {
         self.prepared.borrow_mut().push(name.to_string());
+        if self.gate_name.borrow().as_deref() == Some(name) {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            *self.gate_tx.borrow_mut() = Some(tx);
+            let _ = rx.await;
+        }
         let settings = self.settings.borrow().get(name).cloned();
         if self.fail_prepare.get() || settings.is_none() {
             return Err(format!("no key for {name}"));
