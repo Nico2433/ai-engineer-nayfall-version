@@ -818,10 +818,13 @@ const CASES: Case[] = [
     }, 400);
     const endAt = async (ground = "F.grounds[1].b") => Number(lastLine(await lua(w, GOAL + `rcon.print(s.count_entities_filtered{name = F.ground.entity, position = ${ground}, radius = 0.4})`)));
     await lua(w, GOAL + `s.find_entities_filtered{name = F.ground.entity, position = F.grounds[1].b, radius = 0.4}[1].destroy() rcon.print(1)`);
+    // (Ticks held while the job is queued and the foreign endpoint added: with the host busy the two RCON calls can be many ticks
+    // apart, and the job would build the end between them: the guard is only tested when the endpoint is there before it runs.)
+    await lua(w, "game.tick_paused = true rcon.print(1)");
     assert.equal(await queue(), "queued", "the end's place step passes the check when queued");
     await lua(w, GOAL + `local gr = F.grounds[1] local mid = {x = math.floor((gr.a.x + gr.b.x) / 2) + 0.5, y = math.floor((gr.a.y + gr.b.y) / 2) + 0.5} local LAND = s.get_tile(rec.entity.position).name ` +
       `s.set_tiles({{name = LAND, position = {math.floor(mid.x), math.floor(mid.y)}}}) ` +
-      `storage.test_foreign = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f}.unit_number rcon.print(1)`);
+      `storage.test_foreign = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f}.unit_number game.tick_paused = false rcon.print(1)`);
     await idle();
     assert.equal(await endAt(), 0, "a foreign endpoint added before the job runs: the end is not built");
     await lua(w, GOAL + `for _, e in pairs(s.find_entities_filtered{name = "pipe-to-ground", force = f}) do if e.unit_number == storage.test_foreign then e.destroy() end end rcon.print(1)`);

@@ -48,7 +48,9 @@ if (useModel) {
   try {
     const r = await fetch(`${URL_}/v1/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
     if (r.ok) model = String(((await r.json()) as any)?.data?.[0]?.id ?? "");
-    if (!model) console.log("(the local server listed no model: the model part is skipped)");
+    // (A 401/403: the server wants a key this script can't read, as when the owner's key binding is the environment's only;
+    // the in-game and terminal lists don't depend on it, only the reply check does.)
+    if (!model) console.log(`(the local server listed no model${r.ok ? "" : ` (HTTP ${r.status}: it may need a key this script can't read)`}: the model part is skipped)`);
   } catch {
     console.log("(no local server reachable: the model part is skipped)");
   }
@@ -123,15 +125,21 @@ try {
     const answer = String((await aie("test_model", { as: 0 })).answer ?? "");
     return /\(active\)/.test(answer) ? answer : null;
   });
-  const profile = /^\s+(\S+): .*\(active\)/m.exec(listed)?.[1];
-  assert.ok(profile && profile.startsWith("local-"), "the active profile is listed in game");
-  ok("/ai model in game: profile listed: yes (active)");
+  // Protocol 6: the list is grouped by provider ("Local server (local)", then "  <model>: <label> (active)"), the models shown by
+  // their short id, never by profile name or address. The active entry sits under the local server's heading.
+  const lines = listed.split("\n");
+  const at = lines.findIndex((l) => /^\s+\S+: .*\(active\)/.test(l));
+  const profile = /^\s+(\S+): /.exec(lines[at] ?? "")?.[1];
+  const heading = lines.slice(0, at).reverse().find((l) => /^\S/.test(l));
+  assert.ok(profile && /^Local server \(local\)$/.test(heading ?? ""), "the active model is listed in game, under its provider");
+  assert.ok(!/https?:|:\/\/|127\.0\.0\.1/.test(listed), "no address in the game's list");
+  ok("/ai model in game: grouped by provider, the active model listed: yes (active)");
 
-  // The terminal's `model` lists it too.
+  // The terminal's `model` lists it too, under its provider, the active one starred.
   step = "the terminal's model list";
   app.stdin!.write("model\n");
-  await seen(new RegExp(`\\*\\s+${profile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`), "the terminal's model list", 15);
-  ok("`model` on the terminal: profile listed: yes (marked active)");
+  await seen(new RegExp(`Local server\\s+\\(model local <model>\\)[\\s\\S]*?\\*\\s+${profile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`), "the terminal's model list", 15);
+  ok("`model` on the terminal: grouped, the active model listed: yes (marked active)");
 
   // A message, and the model's reply.
   if (model) {
