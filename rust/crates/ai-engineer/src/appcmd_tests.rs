@@ -1,0 +1,403 @@
+//! Tests of the subcommands in appcmd.rs (settings, autostart, update, logs, activity, pair, stop), through `run_with`.
+use crate::appcmd::{Hooks, Pairing, pair_flow};
+use crate::cmd::{Out, run_with};
+use async_trait::async_trait;
+use engineer_core::applog;
+use engineer_core::config::*;
+use engineer_core::instance::{Claim, claim_instance_with};
+use engineer_core::store::SecretStore;
+use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Default)]
+struct Mem(Mutex<HashMap<String, String>>);
+impl SecretStore for Mem {
+    fn get(&self, n: &str) -> Result<Option<String>, String> {
+        Ok(self.0.lock().unwrap().get(n).cloned())
+    }
+    fn set(&self, n: &str, v: &str) -> Result<(), String> {
+        self.0.lock().unwrap().insert(n.into(), v.into());
+        Ok(())
+    }
+    fn delete(&self, n: &str) -> Result<bool, String> {
+        Ok(self.0.lock().unwrap().remove(n).is_some())
+    }
+}
+
+struct Fx {
+    dir: std::path::PathBuf,
+    opts: ConfigOptions,
+}
+
+impl Fx {
+    fn new(tag: &str, config: Option<&str>) -> Fx {
+        let dir = std::env::temp_dir().join(format!("aie-appcmd-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        if let Some(c) = config {
+            std::fs::write(dir.join("config.json"), c).unwrap();
+        }
+        let opts = ConfigOptions {
+            store: Some(Arc::new(Mem::default())),
+            env: Some(engineer_core::credentials::Env::default()),
+            warn: Some(Arc::new(|_| {})),
+            data_dir: Some(dir.clone()),
+            // Start-with-the-OS files go under here, never the real home.
+            os_home: Some(dir.join("home")),
+            ..Default::default()
+        };
+        Fx { dir, opts }
+    }
+
+    fn run(&self, args: &[&str], hooks: &Hooks<'_>) -> Out {
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async { run_with(&args, &self.opts, &mut |_| None, hooks).await })
+    }
+
+    fn go(&self, args: &[&str]) -> Out {
+        self.run(args, &Hooks::default())
+    }
+}
+
+impl Drop for Fx {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+const CONFIG: &str = r#"{"provider":"local","local":{"url":"http://127.0.0.1:9999","model":"qwen3:4b","context":32768,"think":true},"model":"sonnet","effort":"medium","humor":2,"rcon":{"host":"127.0.0.1","port":27015},"appId":"app"}"#;
+
+#[test]
+fn settings_show_and_change_behaviour_and_it_stays_saved() {
+    let fx = Fx::new("settings", Some(CONFIG));
+    let shown = fx.go(&["settings"]);
+    assert_eq!(shown.code, 0, "{}", shown.text);
+    assert!(
+        shown.text.contains("humor: 2")
+            && shown.text.contains("effort: medium")
+            && shown.text.contains("local-qwen3-4b: cheats off, think on"),
+        "{}",
+        shown.text
+    );
+    assert!(!shown.text.contains("127.0.0.1"));
+    assert_eq!(fx.go(&["settings", "humor", "0"]).code, 0);
+    assert_eq!(fx.go(&["settings", "effort", "high"]).code, 0);
+    assert_eq!(
+        fx.go(&["settings", "cheats", "local-qwen3-4b", "on"]).code,
+        0
+    );
+    assert_eq!(
+        fx.go(&["settings", "think", "local-qwen3-4b", "off"]).code,
+        0
+    );
+    let after = fx.go(&["settings", "show"]).text;
+    assert!(
+        after.contains("humor: 0")
+            && after.contains("effort: high")
+            && after.contains("local-qwen3-4b: cheats on, think off"),
+        "{after}"
+    );
+    let disk = std::fs::read_to_string(fx.dir.join("config.json")).unwrap();
+    assert!(
+        disk.contains("\"humor\": 0") || disk.contains("\"humor\":0"),
+        "{disk}"
+    );
+    // Wrong values are refused and change nothing.
+    assert_eq!(fx.go(&["settings", "humor", "9"]).code, 1);
+    assert_eq!(fx.go(&["settings", "humor", "lots"]).code, 1);
+    assert_eq!(fx.go(&["settings", "effort", "max"]).code, 1);
+    assert_eq!(
+        fx.go(&["settings", "cheats", "local-qwen3-4b", "maybe"])
+            .code,
+        1
+    );
+    let unknown = fx.go(&["settings", "cheats", "nope", "on"]);
+    assert!(
+        unknown.code == 1 && unknown.text.contains("no model called"),
+        "{}",
+        unknown.text
+    );
+    assert!(fx.go(&["settings", "name"]).text.contains("/ai name"));
+    assert!(fx.go(&["settings", "humor", "3"]).text.contains("humor: 3"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn autostart_adds_and_removes_our_own_entry_under_the_test_home() {
+    let fx = Fx::new("autostart", Some(CONFIG));
+    assert!(fx.go(&["autostart"]).text.contains("off"));
+    let on = fx.go(&["autostart", "on"]);
+    assert_eq!(on.code, 0, "{}", on.text);
+    let entry = fx.dir.join("home/.config/autostart/ai-engineer.desktop");
+    assert!(entry.exists());
+    assert!(fx.go(&["autostart", "status"]).text.contains("on"));
+    assert!(fx.go(&["settings"]).text.contains("start with the OS: on"));
+    assert_eq!(fx.go(&["autostart", "off"]).code, 0);
+    assert!(!entry.exists());
+    assert_eq!(fx.go(&["autostart", "sometimes"]).code, 1);
+    // A systemd user service for the app: refused, nothing written.
+    let service = fx.dir.join("home/.config/systemd/user/ai-engineer.service");
+    std::fs::create_dir_all(service.parent().unwrap()).unwrap();
+    std::fs::write(&service, "").unwrap();
+    let refused = fx.go(&["autostart", "on"]);
+    assert!(
+        refused.code == 1 && refused.text.contains("systemd") && !entry.exists(),
+        "{}",
+        refused.text
+    );
+}
+
+fn release(tag: &str) -> Hooks<'static> {
+    Hooks {
+        release: Some(Ok(
+            json!({"tag_name": tag, "html_url": "https://github.com/Nico2433/ai-engineer/releases/tag/x"}),
+        )),
+        ..Hooks::default()
+    }
+}
+
+#[test]
+fn update_check_reads_the_release_apply_says_it_isnt_built_and_the_policy_is_kept() {
+    let fx = Fx::new("update", None);
+    let newer = fx.run(&["update", "check"], &release("v99.0.0"));
+    assert!(
+        newer.code == 0
+            && newer.text.contains("99.0.0 is available")
+            && newer.text.contains("https://github.com/"),
+        "{}",
+        newer.text
+    );
+    assert!(
+        fx.run(&["update"], &release("v0.0.1"))
+            .text
+            .contains("Up to date")
+    );
+    let failed = fx.run(
+        &["update", "check"],
+        &Hooks {
+            release: Some(Err("GitHub answered 403.".into())),
+            ..Hooks::default()
+        },
+    );
+    assert!(
+        failed.code == 1 && failed.text.contains("403"),
+        "{}",
+        failed.text
+    );
+    // From a build that isn't an installed bundle, apply says why it can't.
+    let apply = fx.run(&["update", "apply"], &release("v99.0.0"));
+    assert!(
+        apply.code == 1 && apply.text.contains("Can't update from here"),
+        "{}",
+        apply.text
+    );
+    assert!(fx.go(&["update", "policy"]).text.contains("notify"));
+    assert_eq!(fx.go(&["update", "policy", "auto"]).code, 0);
+    assert!(fx.go(&["update", "policy"]).text.contains("auto"));
+    assert_eq!(fx.go(&["update", "policy", "sometimes"]).code, 1);
+    // With updates off nothing is looked up (the hook has no release: a lookup would go to the network).
+    fx.go(&["update", "policy", "off"]);
+    let off = fx.go(&["update", "check"]);
+    assert!(
+        off.code == 0 && off.text.contains("Updates are off"),
+        "{}",
+        off.text
+    );
+}
+
+#[test]
+fn logs_and_activity_read_the_log_file() {
+    let fx = Fx::new("logs", None);
+    assert!(
+        fx.go(&["logs", "path"])
+            .text
+            .ends_with("logs/ai-engineer.log")
+            || fx
+                .go(&["logs", "path"])
+                .text
+                .ends_with("logs\\ai-engineer.log")
+    );
+    assert_eq!(fx.go(&["activity"]).text, "Nothing yet in this run.");
+    applog::append(&fx.opts, "before");
+    applog::session_start(&fx.opts);
+    for i in 1..=30 {
+        applog::append(&fx.opts, &format!("line {i}"));
+    }
+    let tail = fx.go(&["logs", "tail", "3"]).text;
+    assert_eq!(tail, "line 28\nline 29\nline 30");
+    assert_eq!(fx.go(&["logs"]).text.lines().count(), 32);
+    let activity = fx.go(&["activity", "2"]).text;
+    assert_eq!(activity, "line 29\nline 30");
+    assert_eq!(fx.go(&["activity"]).text.lines().count(), 20);
+    assert_eq!(fx.go(&["logs", "tail", "0"]).code, 1);
+    assert_eq!(fx.go(&["activity", "x"]).code, 1);
+}
+
+#[test]
+fn stop_asks_the_running_copy_with_its_token_and_says_so_when_nothing_runs() {
+    let fx = Fx::new("stop", None);
+    // Nothing running: said plainly, not an error.
+    let nothing = fx.run(
+        &["stop"],
+        &Hooks {
+            port: 1,
+            ..Hooks::default()
+        },
+    );
+    assert!(
+        nothing.code == 0 && nothing.text.contains("isn't running"),
+        "{}",
+        nothing.text
+    );
+    let token = engineer_core::settings::make_stop_token(&fx.opts).unwrap();
+    let Claim::Held(guard) = claim_instance_with(0, Some(token)) else {
+        panic!("no claim")
+    };
+    let hooks = Hooks {
+        port: guard.port(),
+        ..Hooks::default()
+    };
+    let status = fx.run(&["status", "--json"], &hooks);
+    assert_eq!(
+        serde_json::from_str::<Value>(&status.text).unwrap()["running"],
+        true
+    );
+    let stopped = fx.run(&["stop"], &hooks);
+    assert!(
+        stopped.code == 0 && stopped.text.contains("Asked"),
+        "{}",
+        stopped.text
+    );
+    assert!(guard.stop_requested());
+    // A copy that left no token for this user can't be asked: told to stop it by hand.
+    std::fs::remove_file(engineer_core::settings::stop_token_path(&fx.opts)).unwrap();
+    let no_token = fx.run(&["stop"], &hooks);
+    assert!(
+        no_token.code == 1 && no_token.text.contains("stop it yourself"),
+        "{}",
+        no_token.text
+    );
+}
+
+struct Game {
+    hellos: RefCell<Vec<Value>>,
+    paired_codes: RefCell<Vec<String>>,
+    polls: Cell<usize>,
+}
+
+impl Game {
+    fn new(hellos: Vec<Value>) -> Game {
+        Game {
+            hellos: RefCell::new(hellos),
+            paired_codes: RefCell::default(),
+            polls: Cell::new(0),
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl Pairing for Game {
+    async fn hello(&self) -> Result<Value, String> {
+        self.polls.set(self.polls.get() + 1);
+        let mut h = self.hellos.borrow_mut();
+        if h.len() > 1 {
+            Ok(h.remove(0))
+        } else {
+            h.first().cloned().ok_or_else(|| "no answer".to_string())
+        }
+    }
+    async fn pair(&self, code: &str) -> Result<Value, String> {
+        self.paired_codes.borrow_mut().push(code.to_string());
+        Ok(json!({}))
+    }
+}
+
+fn hello(paired: bool) -> Value {
+    json!({"protocol": engineer_core::game::PROTOCOL, "paired": paired, "owner": "Alex", "session": "save-1"})
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn pairing_says_who_it_is_paired_with_or_the_code_to_type_and_can_wait_for_it() {
+    let tick = Duration::from_millis(5);
+    let mut next = || "123456".to_string();
+    // Already paired: nothing new is issued.
+    let g = Game::new(vec![hello(true)]);
+    let out = pair_flow(&g, Duration::ZERO, tick, &mut next).await;
+    assert!(
+        out.code == 0 && out.text == "Paired with Alex (save save-1).",
+        "{}",
+        out.text
+    );
+    assert!(g.paired_codes.borrow().is_empty());
+    // Not paired: a code is registered and told, without waiting.
+    let g = Game::new(vec![hello(false)]);
+    let out = pair_flow(&g, Duration::ZERO, tick, &mut next).await;
+    assert!(
+        out.code == 0 && out.text.contains("/ai-pair 123456"),
+        "{}",
+        out.text
+    );
+    assert_eq!(*g.paired_codes.borrow(), ["123456"]);
+    // Waiting: pairs when the owner types it.
+    let g = Game::new(vec![hello(false), hello(false), hello(false), hello(true)]);
+    let out = pair_flow(&g, Duration::from_secs(5), tick, &mut next).await;
+    assert!(
+        out.code == 0 && out.text.starts_with("Paired with Alex"),
+        "{}",
+        out.text
+    );
+    // Waiting, never paired: says the code again, exit 1.
+    let g = Game::new(vec![hello(false)]);
+    let out = pair_flow(&g, Duration::from_millis(60), tick, &mut next).await;
+    assert!(
+        out.code == 1 && out.text.contains("Still not paired") && out.text.contains("123456"),
+        "{}",
+        out.text
+    );
+    // A mod of another protocol, and a game that doesn't answer.
+    let g = Game::new(vec![
+        json!({"protocol": engineer_core::game::PROTOCOL - 1, "paired": false}),
+    ]);
+    let out = pair_flow(&g, Duration::ZERO, tick, &mut next).await;
+    assert!(
+        out.code == 1 && out.text.contains("Update the mod"),
+        "{}",
+        out.text
+    );
+    assert!(g.paired_codes.borrow().is_empty());
+    let out = pair_flow(&Game::new(vec![]), Duration::ZERO, tick, &mut next).await;
+    assert!(
+        out.code == 1 && out.text.contains("didn't answer"),
+        "{}",
+        out.text
+    );
+}
+
+#[test]
+fn the_pair_command_takes_a_wait_in_seconds_and_nothing_else() {
+    let fx = Fx::new("pairargs", Some(CONFIG));
+    assert_eq!(fx.go(&["pair", "--wait", "soon"]).code, 1);
+    assert_eq!(fx.go(&["pair", "--wait", "99999"]).code, 1);
+    assert_eq!(fx.go(&["pair", "now"]).code, 1);
+    let g = Game::new(vec![hello(true)]);
+    let out = fx.run(
+        &["pair"],
+        &Hooks {
+            pairing: Some(&g),
+            ..Hooks::default()
+        },
+    );
+    assert!(
+        out.code == 0 && out.text.contains("Paired with Alex"),
+        "{}",
+        out.text
+    );
+    assert!(fx.go(&["version"]).text.starts_with("ai-engineer "));
+}

@@ -1,0 +1,24 @@
+[package]
+name = "ai-engineer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "ai_engineer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ai-engineer"
+path = "src/main.rs"
+
+[dependencies]
+engineer-core = { path = "../engineer-core" }
+ureq = { version = "3", features = ["json"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "signal"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rpassword = "7"
+async-trait = "0.1"
+uuid = { version = "1", features = ["v4"] }

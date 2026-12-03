@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+members = ["crates/engineer-core", "crates/ai-engineer", "crates/ai-engineer-desktop"]
+
+[workspace.package]
+version = "0.2.19"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[profile.release]
+lto = "thin"
+strip = true

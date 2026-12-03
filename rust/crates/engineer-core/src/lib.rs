@@ -1,0 +1,32 @@
+//! Shared core of the helper: settings, credentials, single instance, RCON.
+pub mod agent;
+pub mod anthropic;
+pub mod api;
+pub mod applog;
+pub mod catalog;
+pub mod cli;
+pub mod config;
+pub mod credentials;
+pub mod detect;
+pub mod game;
+pub mod http;
+pub mod instance;
+pub mod js;
+pub mod modsettings;
+pub mod openai;
+pub mod profiles;
+pub mod prompt;
+pub mod rcon;
+pub mod runner;
+pub mod settings;
+pub mod setup;
+pub mod spikes;
+pub mod store;
+pub mod tips;
+pub mod tools;
+pub mod updater;
+pub mod updater_fs;
+pub mod updates;
+
+/// Crate version, shared by both front ends.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,0 +1,312 @@
+//! Synthetic states for `AIE_UI_FIXTURE=<scenario>`: the window renders one of them with no core behind it (no config, no
+//! game, no tray, no network), so what is on screen is the same on every run. For tests and for @pilot's captures.
+use crate::model::*;
+use crate::ui::UiState;
+use crate::wizard::Wizard;
+use ai_engineer::commands::{KeyState, ModelView, Overview, ProviderView, ServerView};
+use engineer_core::config::Backend;
+use engineer_core::credentials::Slot;
+use engineer_core::settings::UpdatePolicy;
+
+pub const SCENARIOS: [&str; 16] = [
+    "stopped",
+    "running",
+    "unpaired",
+    "error",
+    "activity",
+    "model",
+    "model-missing-key",
+    "claude-key",
+    "settings",
+    "logs",
+    "wizard1",
+    "wizard2",
+    "wizard3",
+    "wizard4",
+    "update",
+    "update-ready",
+];
+
+fn model(name: &str, model: &str, saved: bool) -> ModelView {
+    ModelView {
+        name: name.into(),
+        model: model.into(),
+        label: model.into(),
+        saved,
+    }
+}
+
+/// The overview of an install that has no settings yet (the window's first frame, before the core answers).
+pub fn empty_overview() -> Overview {
+    let mut o = overview();
+    o.configured = false;
+    o.needs_setup = true;
+    o.active_profile.clear();
+    o.active_provider_id.clear();
+    o.active_provider.clear();
+    o.active_model.clear();
+    o.providers = vec![ProviderView {
+        id: "claude".into(),
+        label: "Claude API".into(),
+        models: vec![],
+        unavailable: Some("needs an API key".into()),
+    }];
+    o.keys = vec![];
+    o.game = None;
+    o.server = None;
+    o.cheats = None;
+    o.think = None;
+    o
+}
+
+fn overview() -> Overview {
+    Overview {
+        configured: true,
+        config_path: "/fixture/config.json".into(),
+        needs_setup: false,
+        active_profile: "local-qwen3-4b".into(),
+        active_provider_id: "local".into(),
+        active_provider: "Local server".into(),
+        active_model: "qwen3:4b".into(),
+        providers: vec![
+            ProviderView {
+                id: "claude".into(),
+                label: "Claude API".into(),
+                models: vec![],
+                unavailable: Some("needs an API key".into()),
+            },
+            ProviderView {
+                id: "local".into(),
+                label: "Local server".into(),
+                models: vec![
+                    model("local-qwen3-4b", "qwen3:4b", true),
+                    model("local-qwen3-8b", "qwen3:8b", false),
+                    model("local-llama3-2-3b", "llama3.2:3b", false),
+                ],
+                unavailable: None,
+            },
+            ProviderView {
+                id: "codex".into(),
+                label: "Codex".into(),
+                models: vec![model("codex", "default", false)],
+                unavailable: None,
+            },
+            ProviderView {
+                id: "opencode".into(),
+                label: "OpenCode".into(),
+                models: vec![],
+                unavailable: Some(
+                    "OpenCode 1.0.0 is older than the ones tested (2.4.x): update it.".into(),
+                ),
+            },
+        ],
+        keys: vec![
+            (Slot::Anthropic, KeyState::NotSet),
+            (Slot::Openai, KeyState::NotSet),
+            (Slot::Local, KeyState::NotSet),
+            (Slot::Rcon, KeyState::Saved),
+        ],
+        game: Some(("127.0.0.1".into(), 27015)),
+        humor: 2,
+        effort: "medium".into(),
+        cheats: Some(false),
+        think: Some(true),
+        server: Some(ServerView {
+            backend: Backend::Local,
+            url: "http://127.0.0.1:11434".into(),
+            model: "qwen3:4b".into(),
+            context: 16384,
+            think: true,
+        }),
+        updates: UpdatePolicy::Notify,
+        start_with_os: false,
+    }
+}
+
+fn running() -> ViewState {
+    let mut v = ViewState::new("0.2.19", overview());
+    v.run = RunState::Running;
+    v.game = GameLink::Connected {
+        host: "127.0.0.1".into(),
+        port: 27015,
+    };
+    v.paired = Some("nico_f".into());
+    v.doing = Some("Mining iron ore near (120, -45)".into());
+    v.logs = (1..=12)
+        .map(|i| format!("[11:{:02}:{:02}] line {i} of the log", 30 + i, i * 3))
+        .collect();
+    v.activity = vec![
+        "[11:40:02] owner: mine some iron".into(),
+        "[11:40:09] engineer: On it. Mining iron ore.".into(),
+        "[11:41:15] job done: mine iron-ore x50".into(),
+        "[11:41:20] engineer: Done, 50 iron ore in my inventory.".into(),
+        "[11:42:01] owner: now build a furnace".into(),
+        "[11:42:06] engineer: Placing a stone furnace.".into(),
+    ];
+    v.found = vec![
+        Found {
+            label: "Ollama".into(),
+            present: true,
+        },
+        Found {
+            label: "llama-server".into(),
+            present: false,
+        },
+        Found {
+            label: "Codex".into(),
+            present: true,
+        },
+        Found {
+            label: "OpenCode".into(),
+            present: false,
+        },
+    ];
+    v
+}
+
+/// The state and the page of a scenario (None: no such scenario).
+pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
+    let mut ui = UiState::new();
+    let mut v = running();
+    v.update = Some("Up to date (0.2.19).".into());
+    v.update_checked =
+        std::time::Instant::now().checked_sub(std::time::Duration::from_secs(12 * 60));
+    match name {
+        "stopped" => {
+            v.stopped();
+            v.activity.clear();
+        }
+        "running" => {}
+        "unpaired" => {
+            v.paired = None;
+            v.run = RunState::Starting;
+            v.pairing_code = Some("482913".into());
+            v.doing = None;
+        }
+        "error" => {
+            v.error = Some(Banner {
+                time: "11:42".into(),
+                text: "The model server didn't answer. Retrying every 5 s.".into(),
+            });
+        }
+        "activity" => ui.activity_open = true,
+        "model" => ui.page = Page::Model,
+        "model-missing-key" => {
+            // The model in use is Claude's and its key isn't set: Start is off and Model & keys says what to do.
+            ui.page = Page::Model;
+            v.stopped();
+            v.activity.clear();
+            let o = &mut v.overview;
+            o.active_profile = "claude-sonnet".into();
+            o.active_provider_id = "claude".into();
+            o.active_provider = "Claude API".into();
+            o.active_model = "sonnet".into();
+            o.server = None;
+            ui.provider = "claude".into();
+        }
+        "claude-key" => {
+            ui.page = Page::Model;
+            ui.claude_key_open = true;
+            ui.provider = "claude".into();
+        }
+        "settings" => {
+            ui.page = Page::Settings;
+            v.factorio = Some(FactorioFound {
+                source: "Steam · Flatpak".into(),
+                path: "~/.var/app/com.valvesoftware.Steam/.factorio/config/config.ini".into(),
+                host: "127.0.0.1".into(),
+                port: 27015,
+                password: "fixture".into(),
+            });
+        }
+        "logs" => ui.page = Page::Logs,
+        // A newer release is offered and this copy can install it; and the same once it is downloaded and checked.
+        "update" | "update-ready" => {
+            ui.page = Page::Settings;
+            v.self_update = SelfUpdate {
+                off: None,
+                available: Some("0.2.20".into()),
+                staged: (name == "update-ready").then(|| "update 0.2.20".into()),
+                previous: Some("0.2.18".into()),
+                interrupted: false,
+            };
+        }
+        "wizard1" | "wizard2" | "wizard3" | "wizard4" => {
+            v.stopped();
+            v.overview.needs_setup = true;
+            v.overview.configured = false;
+            v.overview.active_profile.clear();
+            v.factorio = Some(FactorioFound {
+                source: "Steam · Flatpak".into(),
+                path: "~/.var/app/com.valvesoftware.Steam/.factorio/config/config.ini".into(),
+                host: "127.0.0.1".into(),
+                port: 27015,
+                password: "fixture-password".into(),
+            });
+            let mut w = Wizard::new(&v);
+            w.password = "fixture-password".into();
+            w.model = "qwen3:4b".into();
+            w.step = match name {
+                "wizard1" => 0,
+                "wizard2" => 1,
+                "wizard3" => 2,
+                _ => 3,
+            };
+            ui.wizard = Some(w);
+        }
+        _ => return None,
+    }
+    Some((v, ui))
+}
+
+/// The scenario named by `--fixture <name>` or `AIE_UI_FIXTURE`, if any (the argument is for launchers that clean the
+/// environment, like @pilot's capture script).
+pub fn from_env() -> Option<(String, ViewState, UiState)> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let from_arg = args
+        .iter()
+        .position(|a| a == "--fixture")
+        .and_then(|i| args.get(i + 1).cloned())
+        .or_else(|| {
+            args.iter()
+                .find_map(|a| a.strip_prefix("--fixture=").map(String::from))
+        });
+    let name = from_arg
+        .or_else(|| std::env::var("AIE_UI_FIXTURE").ok())
+        .filter(|n| !n.is_empty())?;
+    let (v, ui) = fixture(&name).unwrap_or_else(|| {
+        eprintln!(
+            "AIE_UI_FIXTURE={name}: no such scenario (one of: {})",
+            SCENARIOS.join(", ")
+        );
+        std::process::exit(2)
+    });
+    let mut ui = ui;
+    if let Some(page) = arg_value("--page", "AIE_UI_PAGE") {
+        ui.page = match page.as_str() {
+            "status" => Page::Status,
+            "model" => Page::Model,
+            "settings" => Page::Settings,
+            "logs" => Page::Logs,
+            other => {
+                eprintln!("--page {other}: one of status, model, settings, logs");
+                std::process::exit(2)
+            }
+        };
+    }
+    Some((name, v, ui))
+}
+
+/// `--name value`, `--name=value`, or the environment variable.
+fn arg_value(arg: &str, var: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    args.iter()
+        .position(|a| a == arg)
+        .and_then(|i| args.get(i + 1).cloned())
+        .or_else(|| {
+            args.iter()
+                .find_map(|a| a.strip_prefix(&format!("{arg}=")).map(String::from))
+        })
+        .or_else(|| std::env::var(var).ok())
+        .filter(|v| !v.is_empty())
+}

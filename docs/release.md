@@ -1,0 +1,122 @@
+# Releasing the Rust app (packaging, signing, updates)
+
+Nothing here publishes anything by itself. The app refuses every update until the owner has done step 1.
+
+## 1. Create the update keys (owner, once)
+
+The app verifies a minisign signature on each release's manifest with a public key built into the binary
+(`UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs`). In the source it is **empty on purpose**: an app built like
+that refuses all updates ("no update key built in").
+
+```sh
+minisign -G -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # asks for a password: use one
+```
+
+- Keep the **secret key** and its password offline/safe (a password manager, not the repository, not CI logs). Whoever has it can
+  push an update to every installed app.
+- Put the **public key** (the second line of `ai-engineer-update.pub`, the base64 text) into `UPDATE_PUBLIC_KEY`, commit, release.
+- Losing the key means no more updates for installed apps (they'd need a manual reinstall with a new key). Rotating the key is the
+  same: ship a release signed with the old key that carries the new public key.
+- Tests use a throwaway key pair generated in memory; no private key is ever in the repository.
+
+## 2. Build the bundles
+
+```sh
+rust/tools/package.sh                       # both targets, into rust/dist (memory-capped, -j 2, lowest priority)
+rust/tools/package.sh x86_64-unknown-linux-gnu
+MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/package.sh    # also signs the manifests
+```
+
+Each run starts from a fresh `rust/dist/release/` (set `KEEP_RELEASE=1` to add one target to an earlier run), and `bundle.json` records the SHA-256 of every file (the updater checks the install against it). Per target it writes in `rust/dist/release/`: `manifest-<target>.json` (+ `.minisig` when signed), every file as
+`<name>-<version>-<target><ext>` and `SHA256SUMS.txt`; and, next to it, `ai-engineer-<version>-<target>.tar.gz|.zip` for people who
+download by hand (console + desktop binaries, README, LICENSE, `bundle.json`).
+
+The manifest lists, for each file: name, SHA-256, size, and the release asset it is downloaded from, plus `version`, `target` and
+`min_version` (the oldest installed version that may update straight to this one; older ones are told to download by hand).
+
+## 3. Publish a GitHub release (owner)
+
+Create release `v<version>` in `Nico2433/ai-engineer` and attach **every file of `rust/dist/release/`**: the manifest and its
+`.minisig` for each target, and the files it names. Not a draft, not a pre-release (the app ignores those). The app only trusts
+asset URLs under `https://github.com/Nico2433/ai-engineer/releases/download/`.
+
+## 4. What the app does with it
+
+`ai-engineer update check|apply|rollback|status|policy` and Settings > App & updates:
+
+1. read GitHub's latest release (read-only), download `manifest-<target>.json` and its `.minisig`;
+2. verify the signature with the built-in key, then the target, the version (**never a downgrade or the same one**), `min_version`;
+3. download each listed file (HTTPS, GitHub hosts only, size capped), check size and SHA-256, stage in
+   `<config folder>/updates/staging/<version>`;
+4. when the app has exited, the **staged** copy (not the running one) runs in updater mode, re-checks signature and checksums, copies
+   the current bundle to `updates/previous`, and replaces the files one by one (each through a temporary name and a rename); the
+   marker `bundle.json` moves last. An interrupted switch leaves launchable programs, and the next look (`update status`, or the next
+   switch) puts the previous version back whole;
+5. `update rollback` puts `previous` back the same way.
+
+Policy: `auto` downloads and checks in the background (installs when the app is quit), `notify` only tells, `off` looks at nothing.
+
+**Disabled** (with the reason said): installs managed by a package manager or an installer (system folders such as `/usr`, `/opt`,
+`/nix/store`, `Program Files`), builds that aren't a bundle (no `bundle.json` next to the binary, e.g. `cargo run`), and folders the
+user can't write.
+
+## 5. Drills before the first real release
+
+- Build, sign with a **test** key, put that test public key into a local build, serve a fake release and update from an older bundle
+  (the automated tests do this in memory; do it once with real files too).
+- Windows: run `ai-engineer-desktop.exe` from a folder under your user (not `Program Files`), check `ai-engineer.exe update status`,
+  update, and roll back. Windows can't be exercised from this repository's Linux machine.
+
+## 6. Security properties of the updater (and how to rotate the key)
+
+- **Who runs the switch:** a *helper*: a copy of the **installed** release's own `ai-engineer`, hash-checked against `bundle.json`,
+  run from the private update folder. Never an executable that came with the update. It only starts from that folder, only after the
+  app's process has exited **and** no copy of the app answers on its port (otherwise it does nothing), and it verifies with the
+  public key built into the installed release.
+- **Nothing in `pending.json`/`journal.json` is trusted:** the action is a fixed set, the version must be exactly `x.y.z`, and each
+  file is bound to one install folder, platform and installed version; what it points at is verified again (signature, then every
+  file hashed *while it is copied* into place).
+- **Where it writes:** the update folder is private to the user; the install folder must be yours and not writable by group/others
+  (`ai-engineer update secure` makes it so; on Windows it applies the owner-only ACL); links are refused; temporary files are created
+  exclusively; backup, journal and files are flushed before they are relied on; one transaction at a time (a lock file).
+- **Backup and recovery:** `update/previous` is a verified inventory (hashes) of the bundle that was installed; it is checked again
+  before any restore. An interrupted switch leaves launchable programs; `ai-engineer update status` only *reports* it (read-only) and
+  `ai-engineer update repair` (app stopped) or the next switch restores the previous version. A damaged or missing backup never clears
+  the journal.
+- **Key rotation:** a release is verified by the key of the *installed* release. To rotate: build release **N** with the **new**
+  public key in `UPDATE_PUBLIC_KEY` but **sign its manifest with the old key**; installs of N-1 verify it with the old key and become
+  N, which carries the new key; release N+1 is signed with the new key. Keep the old key until N is the oldest version in use you
+  care about.
+
+### Round 2 of the review (what changed)
+
+- **Windows ACL:** a folder counts as private only if its owner is the current user, its DACL is protected, and it has exactly one
+  entry: an *allow* with full control for the current user's SID (the ACL is now written with that SID, not "Owner Rights").
+  Compiled for Windows but only run there by the owner (see step 5).
+- **Helper path:** `verify()` also requires the settings folder and every folder above it to be the user's (or root's) and not
+  writable by group/others (sticky root-owned like `/tmp` is fine), as for the install folder, and the helper is hashed again right
+  before it is started. (On Windows the profile folders are the user's by default; the folders the updater makes carry the ACL above.)
+- **Lock:** an exclusive lock held by the operating system (flock / LockFileEx) on `lock` for the whole transaction. It goes when the
+  process does, however it ends; no stale-lock guessing.
+- **Identity:** everything the updater keeps for an install (backup, pending, journal, helper, staging) is under
+  `updates/<id>` where `id` = hash of the canonical install folder + target; `pending`, `journal` and the backup carry it and it is
+  checked before rollback, repair and restore.
+- **`update secure`:** refuses system/package-managed folders and folders without a valid `bundle.json` *before* changing any
+  permission.
+- **`update repair`:** done by a helper taken from the verified backup (not the install, which may be half replaced; not the bundle at
+  all), started when the console command ends, through the same path as a switch, so it works on Windows too.
+
+### Round 3 (the whole chain)
+
+- Every path the updater trusts (the install folder, the settings folder, the helper's) must be absolute and canonical (no link, no
+  `..`); a relative `AI_ENGINEER_HOME` is resolved to its absolute path first, and when it can't be resolved self-update is refused.
+- **Unix:** every folder from the path up to `/` must be the user's or root's and not group/world writable (sticky root-owned like
+  `/tmp` is fine). A folder whose metadata can't be read is **untrusted**, never skipped.
+- **Windows:** for every folder up to the drive root, the owner must be the current user, SYSTEM, Administrators or TrustedInstaller,
+  and no other SID may hold an *allow* with DELETE, WRITE_DAC, WRITE_OWNER, FILE_DELETE_CHILD or generic write/all (nor
+  FILE_ADD_SUBDIRECTORY when inherited by subfolders). Entries that are inherit-only don't apply to the folder itself; CREATOR OWNER
+  means the (already checked) owner. FILE_ADD_SUBDIRECTORY on *this folder only* is not counted: the stock `C:\` entry for
+  Authenticated Users has it, it can't replace or remove an existing folder, and counting it would disable self-update on every
+  default Windows. If the ACL can't be read or contains an entry kind the check doesn't understand, self-update is refused with
+  that reason (a manual update still works). The evaluation (`acl_problem`) is unit-tested with synthetic ACEs; reading the real ACL
+  is Windows-only code that has only been compiled here.

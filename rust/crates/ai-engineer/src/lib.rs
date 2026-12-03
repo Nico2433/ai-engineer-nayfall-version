@@ -1,0 +1,15 @@
+//! The AI Engineer app's front-end layer: the console's subcommands and run loop, and what the desktop window shares with
+//! them (events, commands). The core is `engineer-core`.
+pub mod appcmd;
+#[cfg(test)]
+mod appcmd_tests;
+pub mod cmd;
+pub mod commands;
+#[cfg(test)]
+mod commands_tests;
+pub mod events;
+pub mod host;
+pub mod session;
+pub mod updating;
+#[cfg(test)]
+mod updating_tests;

@@ -1,0 +1,332 @@
+//! Parity with the TS app: scripted traces (fixtures made by rust/tools/gen-traces.ts from the TS runner and agent) must
+//! give the same ordered game effects, the same provider request bytes (prompt, tools, history), the same OpenAI
+//! translation and the same persisted bytes (conversation, previous history, runner state).
+mod common;
+use common::TempDir;
+use common::fakes::*;
+use engineer_core::agent::*;
+use engineer_core::config::LocalModel;
+use engineer_core::js;
+use engineer_core::openai::to_chat;
+use engineer_core::prompt::WorldFacts;
+use engineer_core::runner::*;
+use engineer_core::tips::Tip;
+use serde_json::{Map, Value, json};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn local_model(v: &Value) -> LocalModel {
+    LocalModel {
+        url: v["url"].as_str().map(String::from),
+        model: v["model"].as_str().map(String::from),
+        context: v["context"].as_i64(),
+        think: v["think"].as_bool(),
+        api_key: v["apiKey"].as_str().map(String::from),
+        cheats: v["cheats"].as_bool(),
+        effort: v["effort"].as_str().map(String::from),
+        ..Default::default()
+    }
+}
+
+fn agent_config(v: &Value) -> AgentConfig {
+    AgentConfig {
+        provider: v["provider"].as_str().map(String::from),
+        model: v["model"].as_str().unwrap_or("sonnet").into(),
+        effort: v["effort"].as_str().unwrap_or("medium").into(),
+        local: v.get("local").filter(|l| l.is_object()).map(local_model),
+        openai: v.get("openai").filter(|l| l.is_object()).map(local_model),
+        humor: v["humor"].as_i64(),
+        cheats: v["cheats"].as_bool(),
+    }
+}
+
+fn tips_of(v: &Value) -> Vec<Tip> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|t| Tip {
+                    id: t["id"].as_str().unwrap().into(),
+                    title: t["title"].as_str().unwrap().into(),
+                    text: t["text"].as_str().unwrap().into(),
+                    indent: t["indent"].as_i64().unwrap(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn set_game(game: &FakeGame, key: &str, v: &Value) {
+    let mut s = game.s.borrow_mut();
+    let string = || v.as_str().map(String::from);
+    match key {
+        "surface" => s.surface = string(),
+        "brief" => s.brief = string(),
+        "patches" => s.patches = v.as_bool(),
+        "worldStatus" => s.world_status = string(),
+        "worldRev" => s.world_rev = v.as_i64(),
+        "tipList" => s.tip_list = tips_of(v),
+        "cheatsAllowed" => s.cheats_allowed = v.as_bool().unwrap_or(false),
+        "name" => s.name = string(),
+        "keepBusy" => s.keep_busy = v.as_bool().unwrap_or(false),
+        "autopilot" => s.autopilot = v.as_bool().unwrap_or(false),
+        "busy" => s.busy = v.as_bool().unwrap_or(false),
+        "tick" => s.tick = v.as_i64().unwrap_or(0),
+        "keepBusyState" => s.keep_busy_state = string(),
+        other => panic!("scenario sets an unknown game field {other}"),
+    }
+}
+
+fn normalize(text: &str) -> String {
+    let a = regex::Regex::new(r"\(\d+ tokens, \d+\.\d+/s\)")
+        .unwrap()
+        .replace_all(text, "(N tokens, R/s)")
+        .into_owned();
+    let b = regex::Regex::new(r"\d+\.\d+s")
+        .unwrap()
+        .replace_all(&a, "Ns")
+        .into_owned();
+    regex::Regex::new(r"toolu_text_\d+")
+        .unwrap()
+        .replace_all(&b, "toolu_text_N")
+        .into_owned()
+}
+
+fn read(dir: &TempDir, f: &str) -> Value {
+    std::fs::read_to_string(dir.join(f))
+        .map(Value::String)
+        .unwrap_or(Value::Null)
+}
+
+async fn run(sc: &Value) -> Value {
+    let dir = TempDir::new("parity");
+    let game = FakeGame::new();
+    for (k, v) in sc["game"].as_object().cloned().unwrap_or_default() {
+        set_game(&game, &k, &v);
+    }
+    // Tool results: per tool, the results in order (the last repeats).
+    for (name, list) in sc["tools"].as_object().cloned().unwrap_or_default() {
+        let queue: Rc<RefCell<Vec<Value>>> =
+            Rc::new(RefCell::new(list.as_array().unwrap().clone()));
+        game.on_tool(&name, move |_| {
+            let r = {
+                let mut q = queue.borrow_mut();
+                if q.len() > 1 {
+                    q.remove(0)
+                } else {
+                    q[0].clone()
+                }
+            };
+            Box::pin(async move {
+                if r["ok"] == true {
+                    ToolResult::Ok(r["result"].clone())
+                } else {
+                    ToolResult::Err(r["error"].as_str().unwrap().into())
+                }
+            })
+        });
+    }
+    let start = FakeApi::new(sc["model"].as_array().unwrap().clone());
+    let profiles = sc["profiles"].as_object().cloned();
+    let switcher = profiles.as_ref().map(|p| {
+        let sw = FakeSwitcher::new(
+            p.iter()
+                .map(|(k, v)| (k.as_str(), agent_config(&v["config"])))
+                .collect(),
+        );
+        for (name, v) in p {
+            sw.api(name)
+                .responses
+                .borrow_mut()
+                .extend(v["model"].as_array().cloned().unwrap_or_default());
+        }
+        sw
+    });
+    let logs: Rc<RefCell<Vec<String>>> = Default::default();
+    let world: Option<WorldFacts> = None;
+    let mut active = agent_config(&sc["config"]);
+    let make = |active: &AgentConfig, logs: &Rc<RefCell<Vec<String>>>| {
+        let agent = Rc::new(
+            Agent::new(
+                start.clone(),
+                active.clone(),
+                dir.path(),
+                "s",
+                catalog(),
+                world.clone(),
+                None,
+            )
+            .unwrap(),
+        );
+        let l2 = logs.clone();
+
+        Runner::new(
+            game.clone(),
+            agent,
+            RunnerOptions {
+                log: Some(Rc::new(move |l| l2.borrow_mut().push(l.to_string()))),
+                store: Some(Box::new(FileStore(dir.join("s.state")))),
+                profiles: switcher.clone().map(|s| s as Rc<dyn ProfileSwitcher>),
+                on_status: None,
+            },
+        )
+    };
+    let mut runner = make(&active, &logs);
+    for step in sc["steps"].as_array().unwrap() {
+        if step["tick"] == true {
+            runner.tick().await.unwrap();
+        } else if step["idle"] == true {
+            runner.idle().await;
+        } else if let Some(p) = step.get("push") {
+            game.push(
+                p["kind"].as_str().unwrap(),
+                p.get("data").cloned().unwrap_or(json!({})),
+            );
+        } else if let Some(set) = step.get("set") {
+            for (k, v) in set.as_object().unwrap() {
+                set_game(&game, k, v);
+            }
+        } else if let Some(name) = step["switch"].as_str() {
+            runner.request_profile(name, None);
+            active = agent_config(&sc["profiles"][name]["config"]);
+        } else if step["restart"] == true {
+            runner.shutdown().await.unwrap();
+            runner = make(&active, &logs);
+        } else if step["close"] == true {
+            runner.shutdown().await.unwrap();
+        } else if let Some(ms) = step["sleep"].as_u64() {
+            sleep(ms).await;
+        }
+    }
+    let mut requests = Map::new();
+    requests.insert(
+        "start".into(),
+        Value::Array(start.requests.borrow().clone()),
+    );
+    let mut bodies = Map::new();
+    let mut openai = |name: &str, cfg: &AgentConfig, reqs: Vec<Value>| {
+        if cfg.provider.as_deref() == Some("openai") {
+            let effort = cfg.openai.as_ref().and_then(|o| o.effort.clone());
+            bodies.insert(
+                name.into(),
+                Value::Array(reqs.iter().map(|r| to_chat(r, effort.as_deref())).collect()),
+            );
+        }
+    };
+    openai(
+        "start",
+        &agent_config(&sc["config"]),
+        start.requests.borrow().clone(),
+    );
+    if let (Some(sw), Some(p)) = (&switcher, &profiles) {
+        for name in p.keys() {
+            let reqs = sw.api(name).requests.borrow().clone();
+            requests.insert(name.clone(), Value::Array(reqs.clone()));
+            openai(name, &agent_config(&p[name]["config"]), reqs);
+        }
+    }
+    let s = game.s.borrow();
+    let mut out = Map::new();
+    out.insert(
+        "said".into(),
+        Value::Array(s.said.iter().map(|(t, p)| json!([t, p])).collect()),
+    );
+    out.insert("statuses".into(), json!(s.statuses));
+    out.insert(
+        "calls".into(),
+        Value::Array(
+            s.calls
+                .iter()
+                .map(|(n, a)| json!({"name": n, "args": a}))
+                .collect(),
+        ),
+    );
+    out.insert("logged".into(), json!(s.logged));
+    out.insert("thinking".into(), json!(s.thinking));
+    out.insert("cheatsSent".into(), json!(s.cheats_sent));
+    out.insert("worldCalls".into(), json!(s.world_calls));
+    out.insert("tipCalls".into(), json!(s.tip_calls));
+    out.insert("requests".into(), Value::Object(requests));
+    out.insert("openaiBodies".into(), Value::Object(bodies));
+    out.insert("conversation".into(), read(&dir, "s.json"));
+    out.insert("previous".into(), read(&dir, "s.prev.json"));
+    out.insert("state".into(), read(&dir, "s.state"));
+    js::parse(&normalize(&js::stringify(&Value::Object(out)))).unwrap()
+}
+
+async fn check(name: &str) {
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/traces/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let fixture = js::parse(&text).unwrap();
+    let got = run(&fixture["scenario"]).await;
+    let expected = &fixture["expected"];
+    // Each part separately, as bytes (key order included), so a failure names what differs.
+    for key in [
+        "said",
+        "statuses",
+        "calls",
+        "logged",
+        "thinking",
+        "cheatsSent",
+        "worldCalls",
+        "tipCalls",
+        "state",
+        "conversation",
+        "previous",
+        "openaiBodies",
+        "requests",
+    ] {
+        let (g, e) = (js::stringify(&got[key]), js::stringify(&expected[key]));
+        if g != e {
+            let at = g
+                .bytes()
+                .zip(e.bytes())
+                .position(|(a, b)| a != b)
+                .unwrap_or(g.len().min(e.len()));
+            let ctx = |s: &str| {
+                js::slice(
+                    s,
+                    at.saturating_sub(120) as isize,
+                    Some((at + 160) as isize),
+                )
+            };
+            panic!(
+                "{name}: `{key}` differs at byte {at}\n rust: …{}\n  ts : …{}",
+                ctx(&g),
+                ctx(&e)
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn trace_claude_basic() {
+    local(check("claude_basic")).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn trace_claude_events() {
+    local(check("claude_events")).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn trace_local_flow() {
+    local(check("local_flow")).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn trace_openai_flow() {
+    local(check("openai_flow")).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn trace_switch_handoff() {
+    local(check("switch_handoff")).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn trace_restart_state() {
+    local(check("restart_state")).await;
+}

@@ -1,0 +1,1056 @@
+//! The models the owner can choose from and switching between them (port of the parts of app/src/profiles.ts and
+//! app/src/detect.ts that work on the saved settings: provider discovery on the machine and the coding CLIs arrive with
+//! the CLI milestone). `Profiles` builds the runner's `ProfileSwitcher`.
+use crate::agent::{AgentConfig, format_of};
+use crate::anthropic::AnthropicApi;
+use crate::api::MessagesApi;
+use crate::config::*;
+use crate::credentials::{Env, Slot};
+use crate::detect::Detection;
+use crate::openai::OpenAiApi;
+use crate::profiles::{
+    active_name, attach, claude_name, is_claude, label_of, materialize, model_alias, safe_model,
+    slug, token_like, unique_name,
+};
+use crate::runner::{Backend as Ready, CatalogEntry, ProfileSwitcher};
+use async_trait::async_trait;
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
+
+/// A profile the owner can run: a Claude model, a stored local/OpenAI-compatible model, or a coding CLI.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Profile {
+    Claude {
+        name: String,
+        label: String,
+        model: String,
+        cheats: Option<bool>,
+    },
+    Stored {
+        profile: StoredProfile,
+        label: String,
+    },
+    Cli {
+        profile: CliProfile,
+        label: String,
+    },
+}
+
+impl Profile {
+    pub fn name(&self) -> &str {
+        match self {
+            Profile::Claude { name, .. } => name,
+            Profile::Stored { profile, .. } => &profile.name,
+            Profile::Cli { profile, .. } => &profile.name,
+        }
+    }
+    pub fn label(&self) -> &str {
+        match self {
+            Profile::Claude { label, .. }
+            | Profile::Stored { label, .. }
+            | Profile::Cli { label, .. } => label,
+        }
+    }
+}
+
+fn claude_keyed(config: &Config, env: &Env) -> bool {
+    if secret_of(config, Slot::Anthropic).is_some() {
+        return true;
+    }
+    if let Some(b) = config
+        .credentials
+        .as_ref()
+        .and_then(|c| c.get(&Slot::Anthropic))
+    {
+        return b.source != Source::None && b.endpoint == ANTHROPIC_ENDPOINT;
+    }
+    env.get(Slot::Anthropic.env_var())
+        .is_some_and(|v| !v.is_empty())
+}
+
+/// Every profile, in a stable order: the Claude models (only with a Claude key, or the active one), then the stored and
+/// in-use local and OpenAI-compatible models, then the coding CLIs. Doesn't change `config` and reads no key.
+pub fn list_profiles(config: &Config, env: &Env) -> Vec<Profile> {
+    let mut copy = config.clone();
+    materialize(&mut copy);
+    let mut out: Vec<Profile> = MODEL_INFO
+        .iter()
+        .filter(|m| claude_keyed(config, env) || (is_claude(config) && config.model == m.key))
+        .map(|m| {
+            let name = claude_name(m.key);
+            let label = regex::Regex::new(r" \(.*\)$")
+                .unwrap()
+                .replace(m.label, "")
+                .into_owned();
+            Profile::Claude {
+                cheats: config
+                    .profile_cheats
+                    .as_ref()
+                    .and_then(|c| c.get(&name))
+                    .copied(),
+                name,
+                label,
+                model: m.key.into(),
+            }
+        })
+        .collect();
+    out.extend(copy.profiles.iter().flatten().map(|p| Profile::Stored {
+        label: label_of(p.backend, &p.model),
+        profile: p.clone(),
+    }));
+    out.extend(config.cli_profiles.iter().flatten().map(|p| Profile::Cli {
+        label: crate::profiles::cli_label(p),
+        profile: p.clone(),
+    }));
+    out
+}
+
+/// What the owner sees of a model: its profile, its provider and its own name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub profile: Profile,
+    pub provider: String,
+    pub provider_label: String,
+    /// The short id typed after the provider (`/ai model codex gpt-5`).
+    pub model: String,
+    pub model_label: String,
+    pub saved: bool,
+}
+
+const PROVIDER_ORDER: [&str; 4] = ["claude", "claude-code", "codex", "opencode"];
+
+fn shown_model(id: &str) -> String {
+    if token_like(id) {
+        safe_model(id).label
+    } else {
+        model_alias(id)
+    }
+}
+
+fn endpoint_key(backend: Backend, url: &str) -> String {
+    format!("{} {}", backend.as_str(), trim_url(url))
+}
+
+/// The saved models only (nothing detected).
+pub fn choices(config: &Config, env: &Env) -> Vec<Choice> {
+    choices_found(config, env, &Detection::default())
+}
+
+/// Every model the owner can choose, grouped by provider: the saved profiles first (always, found or not), then the
+/// detected ones not saved yet (named as saving them would name them, so choosing one makes exactly that profile).
+/// Doesn't change `config` and reads no key.
+pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choice> {
+    let saved = list_profiles(config, env);
+    let mut copy = config.clone();
+    materialize(&mut copy);
+    let stored: Vec<StoredProfile> = copy.profiles.clone().unwrap_or_default();
+    // Servers in order of first appearance: local, local-2, openai…
+    let mut servers: Vec<String> = vec![];
+    let mut server_of = |backend: Backend, url: &str| {
+        let key = endpoint_key(backend, url);
+        if !servers.contains(&key) {
+            servers.push(key.clone());
+        }
+        key
+    };
+    // (The server in use is the first of its kind: local, then local-2…)
+    for backend in [Backend::Local, Backend::Openai] {
+        let block = if backend == Backend::Local {
+            config.local.as_ref()
+        } else {
+            config.openai.as_ref()
+        };
+        if let (Some(url), true) = (
+            endpoint_of(config, backend.slot()),
+            block.is_some_and(|b| b.model.as_ref().is_some_and(|m| !m.is_empty())),
+        ) {
+            server_of(backend, &url);
+        }
+    }
+    for p in &stored {
+        server_of(p.backend, &p.url);
+    }
+    for key in found.endpoints.keys() {
+        if !servers.contains(key) {
+            servers.push(key.clone());
+        }
+    }
+    let server_id = |key: &str| -> (String, String) {
+        let backend = key.split(' ').next().unwrap_or("");
+        let same: Vec<&String> = servers
+            .iter()
+            .filter(|s| s.starts_with(&format!("{backend} ")))
+            .collect();
+        let n = same
+            .iter()
+            .position(|s| s.as_str() == key)
+            .map(|i| i + 1)
+            .unwrap_or(1);
+        let id = if n > 1 {
+            format!("{backend}-{n}")
+        } else {
+            backend.to_string()
+        };
+        let label = format!(
+            "{}{}",
+            if backend == "local" {
+                "Local server"
+            } else {
+                "OpenAI-compatible API"
+            },
+            if n > 1 {
+                format!(" {n}")
+            } else {
+                String::new()
+            }
+        );
+        (id, label)
+    };
+    let mut out: Vec<Choice> = vec![];
+    for p in &saved {
+        match p {
+            Profile::Claude { model, label, .. } => out.push(Choice {
+                profile: p.clone(),
+                provider: "claude".into(),
+                provider_label: "Claude API".into(),
+                model: model.clone(),
+                model_label: label.clone(),
+                saved: true,
+            }),
+            Profile::Cli { profile, .. } => {
+                let (key, label) = match &profile.model {
+                    Some(m) => {
+                        let s = safe_model(m);
+                        (s.key, s.label)
+                    }
+                    None => ("default".to_string(), "default".to_string()),
+                };
+                out.push(Choice {
+                    profile: p.clone(),
+                    provider: profile.backend.as_str().into(),
+                    provider_label: profile.backend.label().into(),
+                    model: key,
+                    model_label: label,
+                    saved: true,
+                });
+            }
+            Profile::Stored { profile, .. } => {
+                let key = endpoint_key(profile.backend, &profile.url);
+                let (id, label) = server_id(&key);
+                let shown = shown_model(&profile.model);
+                out.push(Choice {
+                    profile: p.clone(),
+                    provider: id,
+                    provider_label: label,
+                    model: shown.clone(),
+                    model_label: shown,
+                    saved: true,
+                });
+            }
+        }
+    }
+    let mut taken: HashSet<String> = saved.iter().map(|p| p.name().to_string()).collect();
+    taken.extend(MODEL_INFO.iter().map(|m| format!("claude-{}", m.key)));
+
+    // Detected, not saved: a coding CLI's models.
+    let has_cli = |kind: CliKind, model: &Option<String>, local: &Option<String>| {
+        saved.iter().any(|p| match p {
+            Profile::Cli { profile, .. } => {
+                profile.backend == kind
+                    && &profile.model == model
+                    && &profile.opencode_local.as_ref().map(|l| l.url.clone()) == local
+            }
+            _ => false,
+        })
+    };
+    struct Offer {
+        model: Option<String>,
+        local: Option<String>,
+        label: String,
+    }
+    for kind in CLI_KINDS {
+        let Some(ids) = found.cli.get(kind.as_str()) else {
+            continue;
+        };
+        let mut offers: Vec<Offer> = vec![];
+        if kind != CliKind::OpenCode {
+            offers.push(Offer {
+                model: None,
+                local: None,
+                label: "default".into(),
+            });
+        }
+        for id in ids {
+            offers.push(Offer {
+                model: Some(id.clone()),
+                local: None,
+                label: safe_model(id).label,
+            });
+        }
+        if kind == CliKind::OpenCode {
+            // The configured local servers, through OpenCode's own `local` provider.
+            for (key, models) in &found.endpoints {
+                let Some(address) = key.strip_prefix("local ") else {
+                    continue;
+                };
+                let base = if address.ends_with("/v1") {
+                    address.to_string()
+                } else {
+                    format!("{address}/v1")
+                };
+                for id in models {
+                    offers.push(Offer {
+                        model: Some(format!("local/{id}")),
+                        local: Some(base.clone()),
+                        label: format!("{} (local server)", shown_model(id)),
+                    });
+                }
+            }
+        }
+        for o in offers {
+            if has_cli(kind, &o.model, &o.local) {
+                continue;
+            }
+            let safe = o.model.as_ref().map(|m| {
+                safe_model(if o.local.is_some() {
+                    &m["local/".len()..]
+                } else {
+                    m
+                })
+            });
+            let base = format!(
+                "{}{}",
+                kind.as_str(),
+                safe.as_ref()
+                    .map(|s| format!(
+                        "-{}{}",
+                        if o.local.is_some() { "local-" } else { "" },
+                        slug(&s.key)
+                    ))
+                    .unwrap_or_default()
+            );
+            let name = unique_name(&base, &mut taken.clone());
+            let mut candidate = serde_json::json!({"name": name, "backend": kind.as_str()});
+            if let Some(m) = &o.model {
+                candidate["model"] = serde_json::json!(m);
+            }
+            if let Some(l) = &o.local {
+                candidate["opencodeLocal"] = serde_json::json!({"url": l});
+            }
+            // (Only a profile config.json would accept is advertised; allowManagedPolicy is never added: a CLI with
+            // machine-wide settings isn't offered at all, see detect.)
+            let Ok(profile) = check_cli_profile(&candidate) else {
+                continue;
+            };
+            taken.insert(profile.name.clone());
+            out.push(Choice {
+                provider: kind.as_str().into(),
+                provider_label: kind.label().into(),
+                model: safe.map(|s| s.key).unwrap_or_else(|| "default".into()),
+                model_label: o.label,
+                saved: false,
+                profile: Profile::Cli {
+                    label: crate::profiles::cli_label(&profile),
+                    profile,
+                },
+            });
+        }
+    }
+
+    // Detected, not saved: a configured server's models, on that server's settings (context, thinking, key binding).
+    for key in &servers {
+        let Some(ids) = found.endpoints.get(key) else {
+            continue;
+        };
+        let Some(template) = stored
+            .iter()
+            .find(|p| &endpoint_key(p.backend, &p.url) == key)
+        else {
+            continue;
+        };
+        let (id, label) = server_id(key);
+        for model in ids {
+            if stored
+                .iter()
+                .any(|p| &endpoint_key(p.backend, &p.url) == key && &p.model == model)
+            {
+                continue;
+            }
+            let safe = safe_model(model);
+            let base = format!(
+                "{}-{}",
+                template.backend.as_str(),
+                slug(&if token_like(model) {
+                    safe.key
+                } else {
+                    model_alias(model)
+                })
+            );
+            let mut profile = template.clone();
+            profile.name = unique_name(&base, &mut taken.clone());
+            profile.model = model.clone();
+            profile.cheats = None;
+            let Ok(profile) = check_profile(&serde_json::to_value(&profile).unwrap_or_default())
+            else {
+                continue;
+            };
+            taken.insert(profile.name.clone());
+            let shown = shown_model(model);
+            out.push(Choice {
+                provider: id.clone(),
+                provider_label: label.clone(),
+                model: shown.clone(),
+                model_label: shown,
+                saved: false,
+                profile: Profile::Stored {
+                    label: label_of(profile.backend, &profile.model),
+                    profile,
+                },
+            });
+        }
+    }
+
+    let rank = |c: &Choice| {
+        PROVIDER_ORDER
+            .iter()
+            .position(|p| *p == c.provider)
+            .unwrap_or(
+                PROVIDER_ORDER.len()
+                    + if c.provider.starts_with("local") {
+                        0
+                    } else {
+                        1
+                    },
+            )
+    };
+    let mut indexed: Vec<(usize, Choice)> = out.into_iter().enumerate().collect();
+    indexed.sort_by(|(ia, a), (ib, b)| {
+        rank(a).cmp(&rank(b)).then_with(|| {
+            if a.provider == b.provider {
+                ia.cmp(ib)
+            } else {
+                a.provider.cmp(&b.provider)
+            }
+        })
+    });
+    indexed.into_iter().map(|(_, c)| c).collect()
+}
+
+/// The providers of a choice list, in order: id and label.
+pub fn providers_of(list: &[Choice]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    for c in list {
+        if !out.iter().any(|(id, _)| *id == c.provider) {
+            out.push((c.provider.clone(), c.provider_label.clone()));
+        }
+    }
+    out
+}
+
+pub fn public_choice(c: &Choice) -> CatalogEntry {
+    CatalogEntry {
+        name: c.profile.name().into(),
+        label: c.profile.label().into(),
+        provider: Some(c.provider.clone()),
+        provider_label: Some(c.provider_label.clone()),
+        model: Some(c.model.clone()),
+        model_label: Some(c.model_label.clone()),
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Picked {
+    Name(String),
+    Models {
+        models: Vec<Choice>,
+        provider: String,
+    },
+    Problem(String),
+}
+
+/// What `/ai model <provider> [model]` (and the terminal's) means: a profile name, else a provider and optionally a model
+/// of it (its short id or label, any case).
+pub fn pick(list: &[Choice], words: &[&str]) -> Picked {
+    let words: Vec<&str> = words
+        .iter()
+        .map(|w| w.trim())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let Some((first, rest)) = words.split_first() else {
+        return Picked::Problem("Say which model.".into());
+    };
+    let want = first.to_lowercase();
+    let providers = providers_of(list);
+    let provider = providers
+        .iter()
+        .find(|(id, label)| id.to_lowercase() == want || label.to_lowercase() == want);
+    // A provider's id wins over a profile of the same name.
+    if provider.is_none()
+        && rest.is_empty()
+        && let Some(c) = list
+            .iter()
+            .find(|c| c.profile.name().to_lowercase() == want)
+    {
+        return Picked::Name(c.profile.name().into());
+    }
+    let Some((pid, plabel)) = provider else {
+        return Picked::Problem(format!(
+            "There's no provider or model called \"{first}\". Choose a provider: {}.",
+            providers
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    };
+    let inside: Vec<Choice> = list
+        .iter()
+        .filter(|c| &c.provider == pid)
+        .cloned()
+        .collect();
+    if rest.is_empty() {
+        return if inside.len() == 1 {
+            Picked::Name(inside[0].profile.name().into())
+        } else {
+            Picked::Models {
+                models: inside,
+                provider: pid.clone(),
+            }
+        };
+    }
+    let text = rest.join(" ").to_lowercase();
+    match inside.iter().find(|c| {
+        c.model.to_lowercase() == text
+            || c.model_label.to_lowercase() == text
+            || c.profile.name().to_lowercase() == text
+    }) {
+        Some(c) => Picked::Name(c.profile.name().into()),
+        None => Picked::Problem(format!(
+            "{plabel} has no model called \"{}\". Its models: {}.",
+            rest.join(" "),
+            inside
+                .iter()
+                .map(|c| c.model.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// The terminal's (and `model`'s) listing: models grouped under their providers, `*` the active one.
+pub fn listing(list: &[Choice], active: &str, pending: Option<&str>) -> Vec<String> {
+    listing_found(list, active, pending, &Detection::default())
+}
+
+/// The listing with a note on each unavailable CLI and each server whose key is missing.
+pub fn listing_found(
+    list: &[Choice],
+    active: &str,
+    pending: Option<&str>,
+    found: &Detection,
+) -> Vec<String> {
+    let mut lines = vec![];
+    for (id, label) in providers_of(list) {
+        lines.push(format!("{label}  (model {id} <model>)"));
+        for c in list.iter().filter(|x| x.provider == id) {
+            lines.push(format!(
+                "  {} {:<28} {}{}{}",
+                if c.profile.name() == active { "*" } else { " " },
+                c.model,
+                c.model_label,
+                if c.saved {
+                    ""
+                } else {
+                    "  (not saved yet: choosing it saves it)"
+                },
+                if Some(c.profile.name()) == pending {
+                    "  (switching to it)"
+                } else {
+                    ""
+                }
+            ));
+        }
+    }
+    for (kind, why) in &found.unavailable {
+        let label = CliKind::parse(kind)
+            .map(|k| k.label())
+            .unwrap_or(kind.as_str());
+        lines.push(format!("{label} isn't offered: {why}"));
+    }
+    for key in &found.keyless {
+        lines.push(format!(
+            "{} needs its key to list its models: set its key with --setup.",
+            if key.starts_with("openai") {
+                "An OpenAI-compatible server"
+            } else {
+                "A local server"
+            }
+        ));
+    }
+    lines
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Keys, backends, activation
+
+fn binding_of(config: &Config, p: &StoredProfile) -> Option<Binding> {
+    if Some(trim_url(&p.url)) == endpoint_of(config, p.backend.slot()) {
+        config
+            .credentials
+            .as_ref()
+            .and_then(|c| c.get(&p.backend.slot()))
+            .cloned()
+    } else {
+        p.credential.clone()
+    }
+}
+
+/// The settings with `p` as its backend's block and binding: what the credentials module resolves a key from.
+fn as_active(config: &Config, p: &StoredProfile, api_key: Option<&str>) -> Config {
+    let block = LocalModel {
+        url: Some(trim_url(&p.url)),
+        model: Some(p.model.clone()),
+        context: Some(p.context),
+        think: Some(p.think),
+        cheats: p.cheats,
+        effort: p.effort.clone(),
+        api_key: api_key.map(String::from),
+        ..Default::default()
+    };
+    let mut next = config.clone();
+    let mut credentials = next.credentials.take().unwrap_or_default();
+    match binding_of(config, p) {
+        Some(b) => {
+            credentials.insert(p.backend.slot(), b);
+        }
+        None => {
+            credentials.shift_remove(&p.backend.slot());
+        }
+    }
+    next.credentials = Some(credentials);
+    next.provider = Some(p.backend.as_str().into());
+    match p.backend {
+        Backend::Local => next.local = Some(block),
+        Backend::Openai => next.openai = Some(block),
+    }
+    next
+}
+
+/// A profile's key: the one in memory when it's the active one's, else read now from the credentials module under its
+/// endpoint's binding. Errors when the settings expect one that can't be read, or Claude has none. `None`: no key.
+pub fn profile_key(
+    config: &Config,
+    p: &Profile,
+    options: &ConfigOptions,
+) -> Result<Option<String>, ConfigError> {
+    match p {
+        // A coding CLI is on its own login (or none); only OpenCode through a local server may need that server's key,
+        // read from the credential store when it's the same address the local model's key is bound to.
+        Profile::Cli { profile, .. } => {
+            let Some(local) = profile
+                .opencode_local
+                .as_ref()
+                .filter(|_| profile.backend == CliKind::OpenCode)
+            else {
+                return Ok(None);
+            };
+            let same = |a: &str| trim_url(a).trim_end_matches("/v1").to_string();
+            match endpoint_of(config, Slot::Local) {
+                Some(e) if same(&e) == same(&local.url) => {}
+                _ => return Ok(None),
+            }
+            if let Some(k) = secret_of(config, Slot::Local) {
+                return Ok(Some(k));
+            }
+            let found = resolve_credential(config, Slot::Local, options);
+            match found.missing {
+                Some(m) => Err(ConfigError::credential(Slot::Local, &m)),
+                None => Ok(found.value),
+            }
+        }
+        Profile::Claude { .. } => {
+            let key = match secret_of(config, Slot::Anthropic) {
+                Some(k) => Some(k),
+                None => resolve_credential(config, Slot::Anthropic, options).value,
+            };
+            key.map(Some)
+                .ok_or_else(|| ConfigError::credential(Slot::Anthropic, "none was given"))
+        }
+        Profile::Stored { profile, .. } => {
+            let slot = profile.backend.slot();
+            if endpoint_of(config, slot).as_deref() == Some(trim_url(&profile.url).as_str())
+                && let Some(k) = secret_of(config, slot)
+            {
+                return Ok(Some(k));
+            }
+            let found = resolve_credential(&as_active(config, profile, None), slot, options);
+            match found.missing {
+                Some(m) => Err(ConfigError::credential(slot, &m)),
+                None => Ok(found.value),
+            }
+        }
+    }
+}
+
+/// For a coding CLI there's no Messages API: the agent never calls it.
+struct NoApi;
+
+#[async_trait(?Send)]
+impl MessagesApi for NoApi {
+    async fn create(
+        &self,
+        _request: &serde_json::Value,
+        _signal: &crate::api::Signal,
+    ) -> Result<serde_json::Value, crate::api::ApiError> {
+        Err(crate::api::ApiError::Other(
+            "A coding CLI has no Messages API.".into(),
+        ))
+    }
+}
+
+/// The client and settings for a profile: Claude through Anthropic's API (the key only ever sent to api.anthropic.com),
+/// a local server through its Messages API (a dummy key when it needs none), an OpenAI-compatible server through the
+/// Chat Completions translation.
+pub fn create_backend(p: &Profile, key: Option<&str>, base: &Config) -> Result<Ready, String> {
+    create_backend_in(p, key, base, None)
+}
+
+/// `create_backend`, looking for coding CLIs on `path` (default: the process's PATH).
+pub fn create_backend_in(
+    p: &Profile,
+    key: Option<&str>,
+    base: &Config,
+    path: Option<&str>,
+) -> Result<Ready, String> {
+    let shared = |settings: AgentConfig, api: Rc<dyn MessagesApi>| Ready {
+        name: p.name().into(),
+        label: p.label().into(),
+        family: format_of(settings.provider.as_deref()),
+        api,
+        settings,
+        cli: None,
+        notice: None,
+        key: key.map(String::from),
+    };
+    match p {
+        Profile::Cli { profile, .. } => {
+            // Fail closed: the program (by its absolute path), a version the lock-down was tested with, no administrator
+            // policy unless the owner allowed it, and for OpenCode a model (provider/model).
+            let found = crate::cli::resolve::resolve_cli(
+                profile.backend,
+                &crate::cli::resolve::ResolveOptions {
+                    allow_managed_policy: profile.allow_managed_policy.unwrap_or(false),
+                    path: path.map(String::from),
+                    ..Default::default()
+                },
+            )?;
+            if profile.backend == CliKind::OpenCode && profile.model.is_none() {
+                return Err("OpenCode needs a model, as provider/model (opencode models lists them): add \"model\" to its profile in config.json.".into());
+            }
+            let driver = crate::cli::driver::CliDriver::new(
+                profile.backend,
+                crate::cli::driver::CliOptions {
+                    model: profile.model.clone(),
+                    command: Some(found.path.clone()),
+                    effort: profile.effort.clone(),
+                    local: profile.opencode_local.as_ref().map(|l| {
+                        crate::cli::backends::LocalServer {
+                            url: l.url.clone(),
+                            key: key.map(String::from),
+                        }
+                    }),
+                    ..Default::default()
+                },
+            );
+            let settings = AgentConfig {
+                provider: Some("cli".into()),
+                model: base.model.clone(),
+                effort: base.effort.clone(),
+                humor: base.humor,
+                cheats: profile.cheats.filter(|c| *c),
+                ..Default::default()
+            };
+            let mut ready = shared(settings, Rc::new(NoApi));
+            ready.cli = Some(Rc::new(driver));
+            ready.notice = (!found.warnings.is_empty()).then(|| found.warnings.join(" "));
+            Ok(ready)
+        }
+        Profile::Claude { model, cheats, .. } => {
+            let key = key.ok_or("The Anthropic API key isn't available")?;
+            // Pinned: the key is only ever sent to Anthropic, whatever ANTHROPIC_BASE_URL says.
+            let api: Rc<dyn MessagesApi> = Rc::new(AnthropicApi {
+                base_url: ANTHROPIC_ENDPOINT.into(),
+                api_key: key.into(),
+                max_retries: 3,
+                timeout: std::time::Duration::from_secs(600),
+            });
+            let settings = AgentConfig {
+                provider: Some("anthropic".into()),
+                model: model.clone(),
+                effort: base.effort.clone(),
+                humor: base.humor,
+                cheats: cheats.filter(|c| *c),
+                ..Default::default()
+            };
+            Ok(shared(settings, api))
+        }
+        Profile::Stored { profile, .. } => {
+            let block = LocalModel {
+                url: Some(trim_url(&profile.url)),
+                model: Some(profile.model.clone()),
+                context: Some(profile.context),
+                think: Some(profile.think),
+                cheats: profile.cheats,
+                effort: profile.effort.clone(),
+                api_key: key.map(String::from),
+                ..Default::default()
+            };
+            let url = block.url.clone().unwrap();
+            let (api, local, openai): (
+                Rc<dyn MessagesApi>,
+                Option<LocalModel>,
+                Option<LocalModel>,
+            ) = match profile.backend {
+                Backend::Openai => (
+                    Rc::new(OpenAiApi::new(&url, key, profile.effort.as_deref())),
+                    None,
+                    Some(block),
+                ),
+                Backend::Local => (Rc::new(AnthropicApi::local(&url, key)), Some(block), None),
+            };
+            let settings = AgentConfig {
+                provider: Some(profile.backend.as_str().into()),
+                model: base.model.clone(),
+                effort: base.effort.clone(),
+                humor: base.humor,
+                local,
+                openai,
+                cheats: None,
+            };
+            Ok(shared(settings, api))
+        }
+    }
+}
+
+/// Makes `p` the active profile in `config` (in memory): its backend's block and binding become the ones in use, and the
+/// block it replaces stays a profile with its own binding.
+pub fn activate(config: &mut Config, p: &Profile, key: Option<&str>) {
+    config.active_profile = Some(p.name().into());
+    match p {
+        // A coding CLI is only named: the API settings stay as they were, for switching back.
+        Profile::Cli { profile, .. } => {
+            let saved = config.cli_profiles.get_or_insert_with(Vec::new);
+            if !saved.iter().any(|s| s.name == profile.name) {
+                saved.push(profile.clone());
+            }
+        }
+        Profile::Claude { model, .. } => {
+            config.provider = Some("anthropic".into());
+            config.model = model.clone();
+            if let Some(k) = key {
+                config.api_key = k.into();
+            }
+        }
+        Profile::Stored { profile: p, .. } => {
+            materialize(config);
+            let slot = p.backend.slot();
+            // Every profile on the endpoint in use keeps that endpoint's binding as its own.
+            let current = endpoint_of(config, slot);
+            let binding = config
+                .credentials
+                .as_ref()
+                .and_then(|c| c.get(&slot))
+                .cloned();
+            for s in config.profiles.iter_mut().flatten() {
+                if s.backend == p.backend
+                    && Some(trim_url(&s.url)) == current
+                    && binding
+                        .as_ref()
+                        .is_some_and(|b| Some(&b.endpoint) == current.as_ref())
+                {
+                    s.credential = binding.clone();
+                }
+            }
+            let stored = config.profiles.get_or_insert_with(Vec::new);
+            let target = match stored.iter().find(|s| s.name == p.name) {
+                Some(t) => t.clone(),
+                None => {
+                    stored.push(p.clone());
+                    p.clone()
+                }
+            };
+            let next = as_active(config, &target, key);
+            config.provider = Some(p.backend.as_str().into());
+            match p.backend {
+                Backend::Local => config.local = next.local,
+                Backend::Openai => config.openai = next.openai,
+            }
+            config.credentials = next.credentials.filter(|c| !c.is_empty());
+            attach(config);
+        }
+    }
+}
+
+/// The profiles of the settings in use, and switching between them: `prepare` reads the key and builds the backend
+/// (nothing is changed or saved), `commit` saves the choice in config.json (no secrets).
+pub struct Profiles {
+    pub config: RefCell<Config>,
+    pub options: ConfigOptions,
+    /// The cached detection (detect.rs): the providers and models found on this machine appear beside the saved
+    /// profiles, and choosing one saves it as a profile. Without it only the saved ones are listed.
+    pub found: Option<Rc<dyn crate::detect::DetectionSource>>,
+}
+
+impl Profiles {
+    pub fn new(config: Config, options: ConfigOptions) -> Rc<Profiles> {
+        Rc::new(Profiles {
+            config: RefCell::new(config),
+            options,
+            found: None,
+        })
+    }
+
+    pub fn with_detection(
+        config: Config,
+        options: ConfigOptions,
+        found: Rc<dyn crate::detect::DetectionSource>,
+    ) -> Rc<Profiles> {
+        Rc::new(Profiles {
+            config: RefCell::new(config),
+            options,
+            found: Some(found),
+        })
+    }
+
+    pub fn list(&self) -> Vec<Profile> {
+        let saved = list_profiles(&self.config.borrow(), &self.options.env());
+        if self.found.is_none() {
+            return saved;
+        }
+        let names: HashSet<String> = saved.iter().map(|p| p.name().to_string()).collect();
+        let mut out = saved;
+        out.extend(
+            self.choices()
+                .into_iter()
+                .filter(|c| !names.contains(c.profile.name()))
+                .map(|c| c.profile),
+        );
+        out
+    }
+
+    /// Every model grouped by provider: the saved profiles and the detected ones not saved yet.
+    pub fn choices(&self) -> Vec<Choice> {
+        let found = match &self.found {
+            Some(f) => {
+                f.maybe_refresh();
+                f.snapshot()
+            }
+            None => Rc::new(Detection::default()),
+        };
+        choices_found(&self.config.borrow(), &self.options.env(), &found)
+    }
+
+    /// The detection in use (what the terminal's listing notes).
+    pub fn detection(&self) -> Rc<Detection> {
+        self.found
+            .as_ref()
+            .map(|f| f.snapshot())
+            .unwrap_or_default()
+    }
+
+    pub fn active(&self) -> String {
+        active_name(&self.config.borrow())
+    }
+
+    pub fn find(&self, name: &str) -> Option<Profile> {
+        self.list().into_iter().find(|p| p.name() == name.trim())
+    }
+
+    /// The active profile's backend (at start).
+    pub fn current(&self) -> Result<Ready, String> {
+        self.prepare_sync(&self.active())
+    }
+
+    /// Reads the profile's key and builds its backend. An error is a message for the owner.
+    pub fn prepare_sync(&self, name: &str) -> Result<Ready, String> {
+        let p = self.find(name).ok_or_else(|| {
+            format!(
+                "There's no model called \"{name}\". Choose one of: {}.",
+                self.list()
+                    .iter()
+                    .map(|x| x.name().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+        let key = profile_key(&self.config.borrow(), &p, &self.options).map_err(|e| match e {
+            // Nothing is asked in game or here: a key that's missing is set in setup.
+            ConfigError::Credential { message, .. } => format!(
+                "{} needs its key, and it isn't available. Set its key with --setup. ({message})",
+                p.label()
+            ),
+            other => other.to_string(),
+        })?;
+        create_backend_in(
+            &p,
+            key.as_deref(),
+            &self.config.borrow(),
+            self.options.cli_path.as_deref(),
+        )
+    }
+
+    /// Saves `backend` as the active profile (config.json, without secrets). On failure nothing changes.
+    pub fn commit_sync(&self, backend: &Ready) -> Result<(), String> {
+        let p = self
+            .find(&backend.name)
+            .ok_or_else(|| format!("There's no model called \"{}\".", backend.name))?;
+        let mut next = self.config.borrow().clone();
+        activate(&mut next, &p, backend.key.as_deref());
+        save_config(
+            &mut next,
+            &SaveOptions {
+                config: self.options.clone(),
+                ..Default::default()
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        *self.config.borrow_mut() = next;
+        Ok(())
+    }
+}
+
+/// The runner's switcher over `Profiles`; `after` runs once the agent uses the new backend (a local model's warm-up),
+/// `committed` is told the backend now in use (a reconnect keeps it).
+#[allow(clippy::type_complexity)]
+pub struct ProfileSwitch {
+    pub profiles: Rc<Profiles>,
+    pub settings_path: String,
+    pub after: Box<dyn Fn(&Ready, &Rc<crate::agent::Agent>)>,
+    pub committed: Box<dyn Fn(&Ready)>,
+    pub seen: RefCell<HashSet<String>>,
+}
+
+#[async_trait(?Send)]
+impl ProfileSwitcher for ProfileSwitch {
+    async fn prepare(&self, name: &str) -> Result<Ready, String> {
+        self.profiles.prepare_sync(name)
+    }
+    async fn commit(&self, backend: &Ready) -> Result<(), String> {
+        self.profiles.commit_sync(backend)?;
+        (self.committed)(backend);
+        Ok(())
+    }
+    fn switched(&self, backend: &Ready, agent: &Rc<crate::agent::Agent>) {
+        (self.after)(backend, agent);
+    }
+    fn settings_path(&self) -> Option<String> {
+        Some(self.settings_path.clone())
+    }
+    fn catalog(&self) -> Option<Vec<CatalogEntry>> {
+        Some(self.profiles.choices().iter().map(public_choice).collect())
+    }
+    fn active(&self) -> Option<String> {
+        Some(self.profiles.active())
+    }
+}

@@ -1,0 +1,271 @@
+//! The profile catalog helpers settings and setup need (port of the parts of app/src/profiles.ts that shape
+//! config.json): names, labels, materialising the blocks in use as stored profiles, and attach/detach of key bindings.
+use crate::config::*;
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+fn re(p: &str) -> Regex {
+    Regex::new(p).unwrap()
+}
+
+pub fn slug(text: &str) -> String {
+    static A: LazyLock<Regex> = LazyLock::new(|| re(r"[^a-z0-9._-]+"));
+    static B: LazyLock<Regex> = LazyLock::new(|| re(r"^[-._]+|[-._]+$"));
+    static C: LazyLock<Regex> = LazyLock::new(|| re(r"-{2,}"));
+    let s = A.replace_all(&text.to_lowercase(), "-").into_owned();
+    let s = B.replace_all(&s, "").into_owned();
+    let s = C.replace_all(&s, "-").into_owned();
+    if s.is_empty() { "model".into() } else { s }
+}
+
+/// A model id safe to show: a path or URL-like id never shows its host, path or query, only the last part of it, in
+/// plain characters; an id that is only an address shows as "model".
+pub fn model_alias(model: &str) -> String {
+    static HOST: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^[a-z][A-Za-z0-9_+.-]*://[^/?#]*"));
+    static QUERY: LazyLock<Regex> = LazyLock::new(|| re(r"[?#].*$"));
+    static AT: LazyLock<Regex> = LazyLock::new(|| re(r"^.*@"));
+    static ODD: LazyLock<Regex> = LazyLock::new(|| re(r"[^A-Za-z0-9_.:+-]+"));
+    static EDGE: LazyLock<Regex> = LazyLock::new(|| re(r"^[-.:]+|[-.:]+$"));
+    static PORT: LazyLock<Regex> = LazyLock::new(|| re(r":[0-9]+$"));
+    static IP: LazyLock<Regex> = LazyLock::new(|| re(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$"));
+    static DOMAIN: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^([a-z0-9-]+\.){2,}[a-z]{2,}$"));
+    static SCHEME: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^[a-z][A-Za-z0-9_+.-]*:$"));
+    let no_host = HOST.replace(model.trim(), "").into_owned();
+    let no_query = QUERY.replace(&no_host, "").into_owned();
+    let last = no_query
+        .split(['/', '\\'])
+        .rfind(|s| !s.is_empty())
+        .unwrap_or("");
+    let plain = AT.replace(last, "").into_owned();
+    let plain = ODD.replace_all(&plain, "-").into_owned();
+    let plain = EDGE.replace_all(&plain, "").into_owned();
+    let plain: String = plain.chars().take(60).collect();
+    let address_like = PORT.is_match(&plain)
+        || IP.is_match(&plain)
+        || DOMAIN.is_match(&plain)
+        || SCHEME.is_match(&plain);
+    if plain.is_empty() || address_like {
+        "model".into()
+    } else {
+        plain
+    }
+}
+
+/// Whether an id holds something shaped like a key or token (a known prefix, or a long unbroken run).
+pub fn token_like(id: &str) -> bool {
+    static A: LazyLock<Regex> = LazyLock::new(|| {
+        re(r"(^|[^A-Za-z0-9])(sk|pk|rk|ghp|gho|xox[a-z]|AKIA|eyJ)[-_A-Za-z0-9]{12,}")
+    });
+    static B: LazyLock<Regex> = LazyLock::new(|| re(r"[A-Za-z0-9+_=-]{40,}"));
+    A.is_match(id) || B.is_match(id)
+}
+
+pub struct SafeModel {
+    pub key: String,
+    pub label: String,
+    pub raw: bool,
+}
+
+/// A model id as the game and the profile names may show it: a plain id as it is, else an opaque key and label made
+/// from its hash; the raw id stays in the app.
+pub fn safe_model(id: &str) -> SafeModel {
+    static PLAIN: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,63}$"));
+    let plain = PLAIN.is_match(id)
+        && !id.contains("://")
+        && !id.contains("..")
+        && !token_like(id)
+        && model_alias(id) != "model";
+    if plain {
+        return SafeModel {
+            key: id.into(),
+            label: if id.contains('/') {
+                model_alias(id)
+            } else {
+                id.into()
+            },
+            raw: false,
+        };
+    }
+    let hash: String = Sha256::digest(id.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    SafeModel {
+        key: format!("m-{}", &hash[..8]),
+        label: format!("model {}", &hash[..6]),
+        raw: true,
+    }
+}
+
+pub fn cli_label(p: &CliProfile) -> String {
+    let model = p
+        .model
+        .as_ref()
+        .map(|m| format!(" ({})", safe_model(m).label))
+        .unwrap_or_default();
+    format!("{}{model} (coding CLI)", p.backend.label())
+}
+
+pub fn label_of(backend: Backend, model: &str) -> String {
+    let name = if token_like(model) {
+        safe_model(model).label
+    } else {
+        model_alias(model)
+    };
+    format!(
+        "{name} ({})",
+        if backend == Backend::Local {
+            "local"
+        } else {
+            "OpenAI-compatible API"
+        }
+    )
+}
+
+pub fn same_model(a: &StoredProfile, b: &StoredProfile) -> bool {
+    a.backend == b.backend && trim_url(&a.url) == trim_url(&b.url) && a.model == b.model
+}
+
+/// The local or OpenAI-compatible block in use as a profile's fields (no name yet).
+pub fn legacy_block(config: &Config, backend: Backend) -> Option<StoredProfile> {
+    let block = if backend == Backend::Local {
+        config.local.as_ref()
+    } else {
+        config.openai.as_ref()
+    }?;
+    let model = block.model.as_ref().filter(|m| !m.is_empty())?;
+    let d = if backend == Backend::Local {
+        local_defaults()
+    } else {
+        openai_defaults()
+    };
+    Some(StoredProfile {
+        name: String::new(),
+        backend,
+        url: trim_url(block.url.as_deref().unwrap_or(d.url.as_deref().unwrap())),
+        model: model.clone(),
+        context: block.context.or(d.context).unwrap(),
+        think: block.think.or(d.think).unwrap(),
+        cheats: block.cheats,
+        effort: if backend == Backend::Openai {
+            block.effort.clone().filter(|e| !e.is_empty())
+        } else {
+            None
+        },
+        credential: None,
+    })
+}
+
+/// `base`, or `base-2`, `base-3`…, cut so that every candidate fits PROFILE_NAME_MAX.
+pub fn unique_name(base: &str, taken: &mut HashSet<String>) -> String {
+    let cut = |s: &str, n: usize| -> String { s.chars().take(n).collect() };
+    let mut name = cut(base, PROFILE_NAME_MAX);
+    let mut i = 2;
+    while taken.contains(&name) {
+        let suffix = format!("-{i}");
+        name = format!("{}{suffix}", cut(base, PROFILE_NAME_MAX - suffix.len()));
+        i += 1;
+    }
+    taken.insert(name.clone());
+    name
+}
+
+pub fn claude_name(key: &str) -> String {
+    format!("claude-{key}")
+}
+
+/// Adds the local and OpenAI-compatible blocks in use to `config.profiles` when they aren't there yet (named once, so
+/// the name stays), and refreshes a listed one's settings from them (the active settings win).
+pub fn materialize(config: &mut Config) {
+    let mut taken: HashSet<String> = MODEL_KEYS.iter().map(|k| claude_name(k)).collect();
+    taken.extend(config.profiles.iter().flatten().map(|p| p.name.clone()));
+    taken.extend(config.cli_profiles.iter().flatten().map(|p| p.name.clone()));
+    let mut stored = config.profiles.take().unwrap_or_default();
+    for backend in [Backend::Local, Backend::Openai] {
+        let Some(block) = legacy_block(config, backend) else {
+            continue;
+        };
+        if let Some(existing) = stored.iter_mut().find(|p| same_model(p, &block)) {
+            existing.context = block.context;
+            existing.think = block.think;
+            existing.cheats = block.cheats;
+            existing.effort = block.effort.clone();
+        } else {
+            let name = unique_name(
+                &format!("{}-{}", backend.as_str(), slug(&model_alias(&block.model))),
+                &mut taken,
+            );
+            stored.push(StoredProfile { name, ..block });
+        }
+    }
+    config.profiles = (!stored.is_empty()).then_some(stored);
+}
+
+pub fn is_claude(config: &Config) -> bool {
+    config.provider.as_deref() != Some("local")
+        && config.provider.as_deref() != Some("openai")
+        && cli_active(config).is_none()
+}
+
+/// The active profile's name, from the settings in use.
+pub fn active_name(config: &Config) -> String {
+    if let Some(cli) = cli_active(config) {
+        return cli.name.clone();
+    }
+    if is_claude(config) {
+        return claude_name(&config.model);
+    }
+    let backend = if config.provider.as_deref() == Some("local") {
+        Backend::Local
+    } else {
+        Backend::Openai
+    };
+    let block = legacy_block(config, backend);
+    let mut copy = config.clone();
+    materialize(&mut copy);
+    block
+        .and_then(|b| {
+            copy.profiles
+                .iter()
+                .flatten()
+                .find(|p| same_model(p, &b))
+                .map(|p| p.name.clone())
+        })
+        .unwrap_or_default()
+}
+
+/// Profiles on an endpoint in use follow its binding: their own copy goes (one key per endpoint).
+pub fn attach(config: &mut Config) {
+    let endpoints = [
+        endpoint_of(config, crate::credentials::Slot::Local),
+        endpoint_of(config, crate::credentials::Slot::Openai),
+    ];
+    for s in config.profiles.iter_mut().flatten() {
+        let current = &endpoints[if s.backend == Backend::Local { 0 } else { 1 }];
+        if current.as_deref() == Some(trim_url(&s.url).as_str()) {
+            s.credential = None;
+        }
+    }
+}
+
+/// Before setup changes an address: every profile on the endpoint in use keeps that endpoint's binding as its own.
+pub fn detach(config: &mut Config) {
+    materialize(config);
+    let endpoints = [
+        endpoint_of(config, crate::credentials::Slot::Local),
+        endpoint_of(config, crate::credentials::Slot::Openai),
+    ];
+    let bindings = config.credentials.clone();
+    for s in config.profiles.iter_mut().flatten() {
+        let i = if s.backend == Backend::Local { 0 } else { 1 };
+        let binding = bindings.as_ref().and_then(|c| c.get(&s.backend.slot()));
+        if endpoints[i].as_deref() == Some(trim_url(&s.url).as_str())
+            && binding.is_some_and(|b| b.endpoint == trim_url(&s.url))
+        {
+            s.credential = binding.cloned();
+        }
+    }
+}

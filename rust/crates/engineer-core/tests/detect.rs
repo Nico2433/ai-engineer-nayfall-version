@@ -1,0 +1,693 @@
+//! The rest of app/test/detect.test.ts: what is detected on the machine (coding CLIs, servers' models), how it merges into
+//! the choices, how choosing a detected model saves it, and the catalog's background cache.
+#![allow(clippy::type_complexity)]
+mod common;
+use async_trait::async_trait;
+use common::fakes::local;
+use common::*;
+use engineer_core::catalog::*;
+use engineer_core::config::*;
+use engineer_core::credentials::{Env, Slot, credential_name};
+use engineer_core::detect::*;
+use engineer_core::runner::{CatalogEntry, MODELS_PER_PROVIDER, MODELS_TOTAL, bound_catalog};
+use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+const APP2: &str = "app-1";
+const LOCAL: &str = "http://127.0.0.1:9999";
+const OPENAI: &str = "https://api.openai.com/v1";
+
+fn settings() -> Config {
+    serde_json::from_value(json!({
+        "provider": "local",
+        "local": {"url": LOCAL, "model": "qwen3:4b", "context": 32768, "think": true, "apiKey": "SENTINEL-local"},
+        "apiKey": "", "model": "sonnet", "effort": "medium", "humor": 2,
+        "rcon": {"host": "127.0.0.1", "port": 27015, "password": "SENTINEL-rcon"},
+        "appId": APP2,
+        "credentials": {
+            "local": {"endpoint": LOCAL, "source": "saved", "id": "g0"},
+            "rcon": {"endpoint": "127.0.0.1:27015", "source": "saved", "id": "g0", "envAllowed": true},
+        }
+    }))
+    .unwrap()
+}
+
+fn found(f: impl FnOnce(&mut Detection)) -> Detection {
+    let mut d = Detection::default();
+    f(&mut d);
+    d
+}
+
+fn ids(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+fn names(list: &[Choice]) -> Vec<String> {
+    list.iter().map(|c| c.profile.name().to_string()).collect()
+}
+
+fn no_env() -> Env {
+    Env::default()
+}
+
+fn cli_profile(v: Value) -> CliProfile {
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn detected_clis_and_their_models_appear_unsaved_named_as_saving_them_would_saved_ones_arent_doubled()
+ {
+    let mut config = settings();
+    config.cli_profiles = Some(vec![cli_profile(
+        json!({"name": "my-codex", "backend": "codex", "model": "gpt-x"}),
+    )]);
+    let d = found(|d| {
+        d.cli.insert("claude-code".into(), ids(&["sonnet", "opus"]));
+        d.cli.insert("codex".into(), ids(&["gpt-x", "gpt-y"]));
+        d.cli
+            .insert("opencode".into(), ids(&["opencode/big-pickle"]));
+    });
+    let list = choices_found(&config, &no_env(), &d);
+    let n = names(&list);
+    assert_eq!(
+        n,
+        [
+            "claude-code",
+            "claude-code-sonnet",
+            "claude-code-opus",
+            "my-codex",
+            "codex",
+            "codex-gpt-y",
+            "opencode-opencode-big-pickle",
+            "local-qwen3-4b"
+        ]
+    );
+    assert!(
+        list.iter()
+            .find(|c| c.profile.name() == "my-codex")
+            .unwrap()
+            .saved
+    );
+    assert!(
+        !list
+            .iter()
+            .find(|c| c.profile.name() == "codex-gpt-y")
+            .unwrap()
+            .saved
+    );
+    let cc = list
+        .iter()
+        .find(|c| c.profile.name() == "claude-code")
+        .unwrap();
+    assert_eq!(
+        (
+            cc.provider.as_str(),
+            cc.model.as_str(),
+            cc.provider_label.as_str()
+        ),
+        ("claude-code", "default", "Claude Code")
+    );
+    // The names the same detection gives again are the same (a name never changes between looks).
+    assert_eq!(names(&choices_found(&config, &no_env(), &d)), n);
+}
+
+#[test]
+fn opencode_also_offers_the_configured_local_servers_models_through_its_local_provider() {
+    let d = found(|d| {
+        d.cli.insert("opencode".into(), ids(&["opencode/free-one"]));
+        d.endpoints
+            .insert(format!("local {LOCAL}"), ids(&["qwen3:4b", "llama3"]));
+    });
+    let list = choices_found(&settings(), &no_env(), &d);
+    let oc: Vec<&Choice> = list.iter().filter(|c| c.provider == "opencode").collect();
+    assert_eq!(
+        oc.iter().map(|c| c.profile.name()).collect::<Vec<_>>(),
+        [
+            "opencode-opencode-free-one",
+            "opencode-local-qwen3-4b",
+            "opencode-local-llama3"
+        ]
+    );
+    let Profile::Cli { profile, .. } = &oc[1].profile else {
+        panic!("not a CLI profile")
+    };
+    assert_eq!(
+        (
+            profile.backend,
+            profile.model.as_deref(),
+            profile.opencode_local.as_ref().map(|l| l.url.clone())
+        ),
+        (
+            CliKind::OpenCode,
+            Some("local/qwen3:4b"),
+            Some(format!("{LOCAL}/v1"))
+        )
+    );
+    // The server's own models are listed too: the saved one once, the other unsaved.
+    let server: Vec<(&str, bool)> = list
+        .iter()
+        .filter(|c| c.provider == "local")
+        .map(|c| (c.profile.name(), c.saved))
+        .collect();
+    assert_eq!(server, [("local-qwen3-4b", true), ("local-llama3", false)]);
+}
+
+fn real_profiles(config: Config, fx: &Fx, d: Detection) -> Rc<Profiles> {
+    Profiles::with_detection(config, fx.opts(), Rc::new(d))
+}
+
+#[test]
+fn choosing_an_unsaved_coding_cli_model_saves_its_profile_the_name_stays_on_the_next_look() {
+    let fx = Fx::new();
+    let config = settings();
+    let d = found(|d| {
+        d.cli.insert("codex".into(), ids(&["gpt-x"]));
+    });
+    let profiles = real_profiles(config.clone(), &fx, d.clone());
+    let p = profiles.find("codex-gpt-x").unwrap();
+    let Profile::Cli { profile, .. } = &p else {
+        panic!("not a CLI profile")
+    };
+    assert_eq!(
+        (profile.backend, profile.model.as_deref()),
+        (CliKind::Codex, Some("gpt-x"))
+    );
+    assert!(config.cli_profiles.is_none());
+    let mut next = config.clone();
+    activate(&mut next, &p, None);
+    assert_eq!(next.active_profile.as_deref(), Some("codex-gpt-x"));
+    let saved = serde_json::to_value(next.cli_profiles.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        json!([{"name": "codex-gpt-x", "backend": "codex", "model": "gpt-x"}])
+    );
+    assert!(!saved.to_string().contains("label"));
+    // Saved now: the same name, no longer unsaved.
+    let again = choices_found(&next, &no_env(), &d);
+    assert!(
+        again
+            .iter()
+            .find(|c| c.profile.name() == "codex-gpt-x")
+            .unwrap()
+            .saved
+    );
+}
+
+#[test]
+fn choosing_an_unsaved_server_model_saves_a_profile_on_that_servers_settings_with_its_key_read_then()
+ {
+    let fx = Fx::new();
+    fx.store.put(
+        &credential_name(APP2, Slot::Local, LOCAL, Some("g0")),
+        "SENTINEL-local",
+    );
+    fx.store.put(
+        &credential_name(APP2, Slot::Anthropic, ANTHROPIC_ENDPOINT, Some("g0")),
+        "SENTINEL-claude",
+    );
+    let d = found(|d| {
+        d.endpoints
+            .insert(format!("local {LOCAL}"), ids(&["qwen3:4b", "llama3"]));
+    });
+    let profiles = real_profiles(settings(), &fx, d);
+    let backend = profiles.prepare_sync("local-llama3").unwrap();
+    let block = backend.settings.local.clone().unwrap();
+    assert_eq!(
+        (
+            block.url.as_deref(),
+            block.model.as_deref(),
+            block.context,
+            block.think
+        ),
+        (Some(LOCAL), Some("llama3"), Some(32768), Some(true))
+    );
+    profiles.commit_sync(&backend).unwrap();
+    assert_eq!(profiles.active(), "local-llama3");
+}
+
+#[test]
+fn a_model_whose_key_isnt_available_says_to_set_it_with_setup_and_nothing_is_prompted() {
+    let fx = Fx::new();
+    let mut config = settings();
+    config.openai = Some(LocalModel {
+        url: Some(OPENAI.into()),
+        model: Some("gpt-m".into()),
+        context: Some(1000),
+        think: Some(false),
+        ..Default::default()
+    });
+    config.credentials.as_mut().unwrap().insert(
+        Slot::Openai,
+        Binding {
+            endpoint: OPENAI.into(),
+            source: Source::Saved,
+            id: Some("g0".into()),
+            env_allowed: Some(true),
+        },
+    );
+    let name = credential_name(APP2, Slot::Openai, OPENAI, Some("g0"));
+    fx.store.put(&name, "SENTINEL-openai");
+    let profiles = Profiles::new(config, fx.opts());
+    assert_eq!(
+        profiles
+            .prepare_sync("openai-gpt-m")
+            .unwrap()
+            .key
+            .as_deref(),
+        Some("SENTINEL-openai")
+    );
+    engineer_core::store::SecretStore::delete(fx.store.as_ref(), &name).unwrap(); // gone from the store
+    let error = profiles
+        .prepare_sync("openai-gpt-m")
+        .map(|_| ())
+        .unwrap_err();
+    assert!(error.contains("Set its key with --setup"), "{error}");
+}
+
+/// A fake machine: which programs exist and what they print; servers and their keys.
+struct Machine {
+    programs: HashMap<String, HashMap<String, Option<String>>>,
+    servers: HashMap<String, Value>,
+    keys: Box<dyn Fn(&StoredProfile) -> Result<Option<String>, ConfigError>>,
+    calls: RefCell<Vec<String>>,
+    exists: bool,
+    gate: Option<Rc<tokio::sync::Notify>>,
+    looks: Cell<usize>,
+    which_fails: bool,
+}
+
+impl Machine {
+    fn new(programs: &[(&str, &[(&str, &str)])], servers: &[(String, Value)]) -> Machine {
+        Machine {
+            programs: programs
+                .iter()
+                .map(|(p, outs)| {
+                    (
+                        p.to_string(),
+                        outs.iter()
+                            .map(|(a, o)| (a.to_string(), Some(o.to_string())))
+                            .collect(),
+                    )
+                })
+                .collect(),
+            servers: servers.iter().cloned().collect(),
+            keys: Box::new(|_| Ok(None)),
+            calls: RefCell::new(vec![]),
+            exists: false,
+            gate: None,
+            looks: Cell::new(0),
+            which_fails: false,
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl DetectDeps for Machine {
+    fn which(&self, c: &str) -> Result<Option<String>, String> {
+        if self.which_fails {
+            return Err("boom".into());
+        }
+        Ok(self.programs.contains_key(c).then(|| format!("/bin/{c}")))
+    }
+    async fn run(&self, path: &str, args: &[&str], _: CliKind) -> Option<String> {
+        self.looks.set(self.looks.get() + 1);
+        if let Some(g) = &self.gate {
+            g.notified().await;
+        }
+        let program = path.rsplit('/').next().unwrap();
+        self.calls
+            .borrow_mut()
+            .push(format!("{program} {}", args.join(" ")));
+        self.programs
+            .get(program)?
+            .get(&args.join(" "))
+            .cloned()
+            .flatten()
+    }
+    async fn fetch_json(&self, url: &str, key: Option<&str>) -> Result<Value, String> {
+        self.calls.borrow_mut().push(format!(
+            "GET {url}{}",
+            if key.is_some() { " with key" } else { "" }
+        ));
+        self.servers
+            .get(url)
+            .cloned()
+            .ok_or_else(|| "down".to_string())
+    }
+    async fn key(&self, _: &Config, p: &StoredProfile) -> Result<Option<String>, ConfigError> {
+        (self.keys)(p)
+    }
+    fn exists(&self, _: &str) -> bool {
+        self.exists
+    }
+}
+
+fn with_openai(mut config: Config) -> Config {
+    let p: StoredProfile = serde_json::from_value(json!({"name": "openai-m", "backend": "openai", "url": OPENAI, "model": "gpt-m", "context": 1000, "think": false})).unwrap();
+    config.profiles = Some(vec![p]);
+    config
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn detect_version_gated_clis_their_model_lists_servers_with_keys_failures_are_just_absent() {
+    let config = with_openai(settings());
+    let codex_models = json!({"models": [{"slug": "gpt-5", "visibility": "list"}]}).to_string();
+    let mut m = Machine::new(
+        &[
+            ("claude", &[("--version", "2.1.3 (Claude Code)")]),
+            (
+                "codex",
+                &[
+                    ("--version", "codex-cli 0.172.0"),
+                    ("debug models", codex_models.as_str()),
+                ],
+            ),
+            (
+                "opencode",
+                &[
+                    ("--version", "2.4.9"),
+                    (
+                        "models --standalone",
+                        "opencode/big-pickle\nnoise line\nlocal/qwen3\n",
+                    ),
+                ],
+            ),
+        ],
+        &[
+            (
+                format!("{LOCAL}/v1/models"),
+                json!({"data": [{"id": "qwen3:4b"}, {"id": "llama3"}]}),
+            ),
+            (
+                format!("{OPENAI}/models"),
+                json!({"data": [{"id": "gpt-9"}]}),
+            ),
+        ],
+    );
+    m.keys =
+        Box::new(|p| Ok((p.backend == Backend::Openai).then(|| "SENTINEL-openai".to_string())));
+    let result = detect(&config, &m).await.unwrap();
+    let cli: Vec<(&str, Vec<String>)> = result
+        .cli
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.clone()))
+        .collect();
+    assert_eq!(
+        cli,
+        [
+            ("claude-code", ids(&["sonnet", "opus", "haiku"])),
+            ("codex", ids(&["gpt-5"])),
+            ("opencode", ids(&["opencode/big-pickle", "local/qwen3"]))
+        ]
+    );
+    assert_eq!(
+        result.endpoints.get(&format!("local {LOCAL}")),
+        Some(&ids(&["qwen3:4b", "llama3"]))
+    );
+    assert_eq!(
+        result.endpoints.get(&format!("openai {OPENAI}")),
+        Some(&ids(&["gpt-9"]))
+    );
+    assert!(
+        m.calls
+            .borrow()
+            .contains(&format!("GET {OPENAI}/models with key"))
+    );
+    assert!(result.unavailable.is_empty());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn detect_an_old_cli_is_refused_with_why_a_missing_one_is_absent_a_server_without_a_key_isnt_asked()
+ {
+    let config = with_openai(settings());
+    let servers = [(
+        format!("{OPENAI}/models"),
+        json!({"data": [{"id": "gpt-9"}]}),
+    )];
+    let mut m = Machine::new(
+        &[
+            ("claude", &[("--version", "1.0.0")]),
+            ("codex", &[("--version", "garbled")]),
+        ],
+        &servers,
+    );
+    m.keys = Box::new(|p| {
+        if p.backend == Backend::Openai {
+            Err(ConfigError::Credential {
+                slot: Slot::Openai,
+                message: "none was given".into(),
+            })
+        } else {
+            Ok(None)
+        }
+    });
+    let result = detect(&config, &m).await.unwrap();
+    assert!(result.cli.is_empty());
+    assert!(result.unavailable["claude-code"].contains("older than the ones tested"));
+    assert!(result.unavailable["codex"].contains("couldn't be read"));
+    assert!(!result.unavailable.contains_key("opencode"));
+    assert_eq!(result.keyless, [format!("openai {OPENAI}")]);
+    assert!(!result.endpoints.contains_key(&format!("openai {OPENAI}")));
+    assert!(!m.calls.borrow().iter().any(|c| c.contains(OPENAI)));
+    // An openai server that needs a key and has none given (no error, no key) isn't asked either.
+    let quiet = detect(
+        &config,
+        &Machine::new(
+            &[],
+            &[(format!("{OPENAI}/models"), json!({"data": [{"id": "x"}]}))],
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(quiet.keyless, [format!("openai {OPENAI}")]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_catalog_never_waits_a_slow_look_leaves_the_cache_as_it_was_runs_once_at_a_time_and_is_due_again_after_the_ttl()
+ {
+    local(async {
+        let clock = Rc::new(Cell::new(1_000_000u64));
+        let gate = Rc::new(tokio::sync::Notify::new());
+        let mut slow = Machine::new(&[("claude", &[("--version", "2.0.0")])], &[]);
+        slow.gate = Some(gate.clone());
+        let slow = Rc::new(slow);
+        let c2 = clock.clone();
+        let catalog = ModelCatalog::new(settings(), slow.clone(), Box::new(move || c2.get()));
+        assert!(catalog.snapshot().cli.is_empty());
+        assert!(catalog.stale());
+        catalog.maybe_refresh();
+        catalog.maybe_refresh(); // already running (the first starts its look at the next await)
+        tokio::task::yield_now().await;
+        assert!(!catalog.stale());
+        assert!(catalog.snapshot().cli.is_empty()); // answered at once, before the program ends
+        gate.notify_one();
+        catalog.refresh().await; // joins the look in progress
+        assert_eq!(slow.looks.get(), 1);
+        assert!(catalog.snapshot().cli.contains_key("claude-code"));
+        assert!(!catalog.stale());
+        clock.set(clock.get() + DETECT_TTL_MS + 1);
+        assert!(catalog.stale());
+        // A look that fails leaves the earlier result.
+        let mut broken = Machine::new(&[], &[]);
+        broken.which_fails = true;
+        let c3 = clock.clone();
+        let cat2 = ModelCatalog::new(settings(), Rc::new(broken), Box::new(move || c3.get()));
+        cat2.refresh().await;
+        assert_eq!(*cat2.snapshot(), Detection::default());
+    })
+    .await;
+}
+
+#[test]
+fn raw_ids_that_hold_an_address_or_a_token_are_kept_app_side_the_game_gets_an_opaque_key_and_label_names_are_made_from_it()
+ {
+    let secret = "sk-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    let url = "https://user:pw@example.com/models/big";
+    let d = found(|d| {
+        d.cli.insert("codex".into(), ids(&[secret, url, "gpt-5"]));
+    });
+    let list = choices_found(&settings(), &no_env(), &d);
+    let codex: Vec<&Choice> = list.iter().filter(|c| c.provider == "codex").collect();
+    let wire = serde_json::to_string(
+        &codex
+            .iter()
+            .map(|c| format!("{:?}", public_choice(c)))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    assert!(
+        !regex::Regex::new(r"sk-abc|example\.com|user:pw|https")
+            .unwrap()
+            .is_match(&wire),
+        "{wire}"
+    );
+    assert!(codex.iter().any(|c| c.model == "gpt-5"));
+    let key = regex::Regex::new(r"^m-[0-9a-f]{8}$").unwrap();
+    let opaque: Vec<&&Choice> = codex.iter().filter(|c| key.is_match(&c.model)).collect();
+    assert_eq!(opaque.len(), 2);
+    let (name, label) = (
+        regex::Regex::new(r"^codex-m-[0-9a-f]{8}$").unwrap(),
+        regex::Regex::new(r"^model [0-9a-f]{6}$").unwrap(),
+    );
+    assert!(
+        opaque
+            .iter()
+            .all(|c| name.is_match(c.profile.name()) && label.is_match(&c.model_label))
+    );
+    // The raw id is still what the program is given.
+    let raw: Vec<Option<String>> = opaque
+        .iter()
+        .map(|c| {
+            if let Profile::Cli { profile, .. } = &c.profile {
+                profile.model.clone()
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(raw.contains(&Some(secret.to_string())));
+    // Stable between looks.
+    assert_eq!(
+        names(&choices_found(&settings(), &no_env(), &d)),
+        names(&list)
+    );
+}
+
+#[test]
+fn only_profiles_config_json_would_accept_are_advertised_allow_managed_policy_is_never_added() {
+    let d = found(|d| {
+        d.cli
+            .insert("codex".into(), ids(&["has space", "ok-model"]));
+        d.endpoints.insert(
+            format!("local {LOCAL}"),
+            vec!["fine".into(), "x".repeat(300)],
+        );
+    });
+    let list = choices_found(&settings(), &no_env(), &d);
+    let n = names(&list);
+    assert!(n.contains(&"codex-ok-model".to_string()));
+    assert!(!n.contains(&"codex-has-space".to_string()));
+    let model_of = |c: &Choice| match &c.profile {
+        Profile::Stored { profile, .. } => Some(profile.model.clone()),
+        Profile::Cli { profile, .. } => profile.model.clone(),
+        _ => None,
+    };
+    assert!(!list.iter().any(|c| model_of(c) == Some("x".repeat(300))));
+    assert!(!list.iter().any(|c| matches!(&c.profile, Profile::Cli { profile, .. } if profile.allow_managed_policy.is_some())));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_cli_under_an_administrators_policy_isnt_offered_for_detected_models_even_when_a_saved_profile_allowed_it()
+ {
+    let mut config = settings();
+    config.cli_profiles = Some(vec![cli_profile(
+        json!({"name": "ok", "backend": "claude-code", "allowManagedPolicy": true}),
+    )]);
+    let mut m = Machine::new(&[("claude", &[("--version", "2.1.0")])], &[]);
+    m.exists = true;
+    let result = detect(&config, &m).await.unwrap();
+    assert!(!result.cli.contains_key("claude-code"));
+    assert!(result.unavailable["claude-code"].contains("machine-wide settings"));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn model_discovery_needs_a_version_that_succeeded_and_a_key_is_never_sent_across_a_redirect()
+{
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    local(async {
+        let home = TempDir::new("discover");
+        let deps = RealDeps { options: ConfigOptions::default(), opencode_env: None };
+        // A program that prints a version on stderr and fails: no version.
+        let script = home.join("fake-cli");
+        std::fs::write(&script, "#!/bin/sh\necho '2.1.3' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(deps.run(script.to_str().unwrap(), &["--version"], CliKind::ClaudeCode).await, None);
+        std::fs::write(&script, "#!/bin/sh\necho '2.1.3'\n").unwrap();
+        assert!(deps.run(script.to_str().unwrap(), &["--version"], CliKind::ClaudeCode).await.unwrap().contains("2.1.3"));
+        // A server that redirects the credentialed request elsewhere: refused, the second server never sees the key.
+        let seen: Rc<RefCell<Vec<String>>> = Rc::default();
+        let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target_port = target.local_addr().unwrap().port();
+        let redirector = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let redirector_port = redirector.local_addr().unwrap().port();
+        let s2 = seen.clone();
+        tokio::task::spawn_local(async move {
+            loop {
+                let (mut s, _) = target.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap();
+                let text = String::from_utf8_lossy(&buf[..n]).to_string();
+                let auth = text.lines().find(|l| l.to_ascii_lowercase().starts_with("authorization:")).unwrap_or("").to_string();
+                s2.borrow_mut().push(auth);
+                let body = json!({"data": [{"id": "x"}]}).to_string();
+                let _ = s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+            }
+        });
+        tokio::task::spawn_local(async move {
+            loop {
+                let (mut s, _) = redirector.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let _ = s.write_all(format!("HTTP/1.1 302 Found\r\nlocation: http://127.0.0.1:{target_port}/v1/models\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes()).await;
+            }
+        });
+        assert!(deps.fetch_json(&format!("http://127.0.0.1:{redirector_port}/v1/models"), Some("SENTINEL")).await.is_err());
+        assert!(seen.borrow().is_empty());
+        assert_eq!(deps.fetch_json(&format!("http://127.0.0.1:{target_port}/v1/models"), Some("SENTINEL")).await.unwrap(), json!({"data": [{"id": "x"}]}));
+        assert_eq!(seen.borrow().len(), 1);
+        assert!(seen.borrow()[0].ends_with("Bearer SENTINEL"));
+    })
+    .await;
+}
+
+#[test]
+fn the_published_catalog_is_bounded_per_provider_and_in_all_keeps_the_active_and_pending_models_and_says_whats_left_out()
+ {
+    let entry = |provider: &str, i: usize| CatalogEntry {
+        name: format!("{provider}-{i}"),
+        label: format!("{provider} {i}"),
+        provider: Some(provider.into()),
+        provider_label: Some(provider.to_uppercase()),
+        ..Default::default()
+    };
+    let mut big: Vec<CatalogEntry> = (0..120).map(|i| entry("a", i)).collect();
+    big.extend((0..120).map(|i| entry("b", i)));
+    big.push(entry("c", 0));
+    let bounded = bound_catalog(&big, &[Some("b-119".into()), Some("a-100".into()), None]);
+    assert!(bounded.len() <= MODELS_TOTAL + 2);
+    assert!(
+        bounded
+            .iter()
+            .filter(|e| e.provider.as_deref() == Some("a"))
+            .count()
+            <= MODELS_PER_PROVIDER + 1
+    );
+    let n: Vec<&str> = bounded.iter().map(|e| e.name.as_str()).collect();
+    for want in ["b-119", "a-100", "c-0"] {
+        assert!(n.contains(&want), "{want}");
+    }
+    let label = |p: &str| {
+        bounded
+            .iter()
+            .find(|e| e.provider.as_deref() == Some(p))
+            .unwrap()
+            .provider_label
+            .clone()
+            .unwrap()
+    };
+    assert!(
+        regex::Regex::new(r"^A \(\+\d+ more\)$")
+            .unwrap()
+            .is_match(&label("a"))
+    );
+    assert_eq!(label("c"), "C");
+    // Order kept.
+    let at = |s: &str| n.iter().position(|x| *x == s).unwrap();
+    assert!(at("a-0") < at("b-119"));
+    // A small list is untouched.
+    assert_eq!(bound_catalog(&big[..5], &[]), big[..5].to_vec());
+}
