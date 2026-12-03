@@ -265,7 +265,7 @@ impl AnthropicApi {
         }
     }
 
-    fn body_and_betas(request: &Value) -> (String, Vec<String>) {
+    fn body_and_betas(request: &Value) -> (Value, Vec<String>) {
         let mut body: Map<String, Value> = request.as_object().cloned().unwrap_or_default();
         // The SDK sends betas in a header, not in the body; and always streams.
         let betas = body
@@ -279,25 +279,69 @@ impl AnthropicApi {
             })
             .unwrap_or_default();
         body.insert("stream".into(), json!(true));
-        (js::stringify(&Value::Object(body)), betas)
+        (Value::Object(body), betas)
     }
 
-    async fn attempt(&self, body: &str, betas: &[String]) -> Result<Value, (ApiError, bool)> {
-        let mut req = crate::http::client()
-            .post(format!("{}/v1/messages?beta=true", self.base_url))
-            .header("content-type", "application/json")
-            .header("accept", "application/json")
-            .header("x-api-key", &self.api_key)
-            .header("anthropic-version", "2023-06-01")
-            .timeout(self.timeout)
-            .body(body.to_string());
-        if !betas.is_empty() {
-            req = req.header("anthropic-beta", betas.join(","));
+    /// The SDK client for this server (kept per thread: connection pooling, one TLS setup).
+    fn client(&self) -> Result<threatflux_anthropic_sdk::Client, ApiError> {
+        use std::cell::RefCell;
+        use std::collections::HashMap;
+        thread_local! {
+            static CLIENTS: RefCell<HashMap<(String, String, u64), threatflux_anthropic_sdk::Client>> = RefCell::new(HashMap::new());
         }
-        let response = req
-            .send()
+        let key = (
+            self.base_url.clone(),
+            self.api_key.clone(),
+            self.timeout.as_secs(),
+        );
+        CLIENTS.with(|c| {
+            if let Some(found) = c.borrow().get(&key) {
+                return Ok(found.clone());
+            }
+            let _ = crate::http::client(); // installs the ring crypto provider before any TLS client is built
+            let url = url::Url::parse(&self.base_url)
+                .map_err(|e| ApiError::Other(format!("The server address isn't a URL: {e}")))?;
+            let config = threatflux_anthropic_sdk::Config::new(self.api_key.clone())
+                .map_err(|e| ApiError::Other(e.to_string()))?
+                .with_base_url(url)
+                .with_timeout(self.timeout)
+                // Retries and pacing are ours (one policy for every backend).
+                .with_max_retries(0)
+                .with_rate_limiting(false);
+            let client = threatflux_anthropic_sdk::Client::try_new(config)
+                .map_err(|e| ApiError::Other(e.to_string()))?;
+            c.borrow_mut().insert(key, client.clone());
+            Ok(client)
+        })
+    }
+
+    async fn attempt(&self, body: &Value, betas: &[String]) -> Result<Value, (ApiError, bool)> {
+        use threatflux_anthropic_sdk::types::{HttpMethod, RequestOptions};
+        let client = self.client().map_err(|e| (e, false))?;
+        let mut options = RequestOptions {
+            timeout: Some(self.timeout),
+            no_retry: true,
+            beta_features: betas.to_vec(),
+            ..Default::default()
+        };
+        // The SDK sends only `sk-ant-` keys as x-api-key; this API's contract (and local servers) always take it there.
+        options
+            .headers
+            .insert("x-api-key".into(), self.api_key.clone());
+        let response = client
+            .request_stream(
+                HttpMethod::Post,
+                "/messages?beta=true",
+                Some(body.clone()),
+                Some(options),
+            )
             .await
-            .map_err(|e| (ApiError::Connection(e.without_url().to_string()), true))?;
+            .map_err(|e| match e {
+                threatflux_anthropic_sdk::AnthropicError::Http(h) => {
+                    (ApiError::Connection(h.without_url().to_string()), true)
+                }
+                other => (ApiError::Other(other.to_string()), false),
+            })?;
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();

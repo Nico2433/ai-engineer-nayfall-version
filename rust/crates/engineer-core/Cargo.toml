@@ -17,6 +17,9 @@ async-trait = "0.1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 futures-util = { version = "0.3", default-features = false }
+threatflux-anthropic-sdk = { version = "0.6", default-features = false }
+secrecy = "0.10"
+async-openai = { version = "0.43", default-features = false, features = ["rustls-no-provider", "byot", "chat-completion"] }
 tokio = { version = "1", features = ["net", "io-util", "time", "rt", "macros", "sync"] }
 
 [target.'cfg(windows)'.dependencies]

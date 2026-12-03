@@ -88,7 +88,7 @@ fn a_chat_completions_reply_becomes_an_anthropic_message() {
 #[tokio::test(flavor = "current_thread")]
 async fn requests_go_to_chat_completions_with_the_key_and_http_errors_are_api_errors() {
     local(async {
-        let server = serve(vec![Reply::json(200, &json!({"choices": [{"finish_reason": "stop", "message": {"content": "hi"}}]}).to_string()), Reply::json(401, &json!({"error": {"message": "bad key"}}).to_string())]).await;
+        let server = serve(vec![sse_reply(json!({"content": "hi"}), "stop"), Reply::json(401, &json!({"error": {"message": "bad key"}}).to_string())]).await;
         let api = OpenAiApi::new(&format!("{}/v1/", server.url), Some("sk-x"), None);
         let params = json!({"model": "m", "max_tokens": 10, "messages": [{"role": "user", "content": "hello"}]});
         let reply = api.create(&params, &Signal::new()).await.unwrap();
@@ -106,8 +106,8 @@ async fn requests_go_to_chat_completions_with_the_key_and_http_errors_are_api_er
 async fn an_agent_on_an_openai_compatible_api_runs_tools_and_counts_as_paid_only_with_a_key() {
     local(async {
         let replies = vec![
-            Reply::json(200, &json!({"choices": [{"finish_reason": "tool_calls", "message": {"content": "", "tool_calls": [{"id": "a", "function": {"name": "inventory", "arguments": "{}"}}]}}]}).to_string()),
-            Reply::json(200, &json!({"choices": [{"finish_reason": "stop", "message": {"content": "You have nothing."}}]}).to_string()),
+            sse_reply(json!({"content": "", "tool_calls": [{"index": 0, "id": "a", "function": {"name": "inventory", "arguments": "{}"}}]}), "tool_calls"),
+            sse_reply(json!({"content": "You have nothing."}), "stop"),
         ];
         let server = serve(replies).await;
         let dir = TempDir::new("openai");
@@ -156,6 +156,13 @@ async fn an_unreachable_server_is_a_connection_error_and_the_owner_is_told_which
         );
     })
     .await;
+}
+
+fn sse_reply(delta: Value, finish: &str) -> Reply {
+    Reply::sse(vec![
+        (chunk(delta, Value::Null) + &chunk(json!({}), json!(finish)) + "data: [DONE]\n\n")
+            .into_bytes(),
+    ])
 }
 
 fn chunk(delta: Value, finish: Value) -> String {
@@ -251,4 +258,15 @@ fn a_chat_stream_that_ends_early_or_breaks_fails_closed() {
         matches!(e, ApiError::Other(_)) && e.to_string().contains("wasn't valid JSON"),
         "{e:?}"
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_server_without_a_key_gets_no_authorization_header() {
+    local(async {
+        let server = serve(vec![sse_reply(json!({"content": "hi"}), "stop")]).await;
+        let api = OpenAiApi::new(&format!("{}/v1", server.url), None, None);
+        api.create(&json!({"model": "m", "max_tokens": 10, "messages": [{"role": "user", "content": "hello"}]}), &Signal::new()).await.unwrap();
+        assert_eq!(server.seen.borrow()[0].header("authorization"), None);
+    })
+    .await;
 }
