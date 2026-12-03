@@ -32,6 +32,13 @@ pub struct Backend {
     pub key: Option<String>,
 }
 
+impl std::fmt::Debug for Backend {
+    // Never prints the key.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Backend({} {:?})", self.name, self.family)
+    }
+}
+
 /// A model the owner can switch to: public names, labels and grouping only.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CatalogEntry {
