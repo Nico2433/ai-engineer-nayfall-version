@@ -939,6 +939,17 @@ try {
   assert.deepEqual([size.a, size.la, size.b], [4, false, 2], `all items a craft makes are unloaded (${JSON.stringify(size)})`);
   assert.ok(size.c === 15 && size.row_c === true && size.pump_c === 2 && size.most_c === 2, `pump 2/s against a row of 8: the smaller is asked (${JSON.stringify(size)})`);
   assert.ok(size.d === 5 && size.ld === false, `5 machines under 8 are fine (${JSON.stringify(size)})`);
+  // The inserter's capacity by whole-tick half turns (0.014 revolutions a tick: 36 ticks a half turn, 72 a round trip, 0.8333 items a
+  // second): 8 of them carry 6.667 items a second at most, 6.7 is refused.
+  const cap = JSON.parse(
+    (await lua(
+      `__ai-engineer__ local G for k, v in pairs(package.loaded) do if k:find("scripts.goals") then G = v end end local r = G.inserter_rate("inserter", game.forces.player) ` +
+        `local ok = G.size_row{count = 1, crafts_s = 6.66, out_items = 1, max_row = 8, full = 100, ins_rate = r, pump_crafts = 1000} ` +
+        `local n, limit = G.size_row{count = 1, crafts_s = 6.7, out_items = 1, max_row = 8, full = 100, ins_rate = r, pump_crafts = 1000} ` +
+        `rcon.print(helpers.table_to_json({rate = r, ok = ok, n = n, row = limit and limit.row or false, most = limit and limit.most or 0}))`,
+    ).then((x) => x.trim().split("\n").pop()!)),
+  );
+  assert.ok(Math.abs(cap.rate - 60 / 72) < 1e-6 && cap.ok === 8 && cap.n === 9 && cap.row === true && Math.abs(cap.most - 8 * 60 / 72) < 1e-6, `8 inserters carry 6.667 items a second, 6.7 is over (${JSON.stringify(cap)})`);
   const rinse = await wetPlan("rinse");
   assert.deepEqual(codes(rinse), ["NO_FLUID_INPUT"], `a box filtered to steam doesn't take water (${JSON.stringify(rinse.blockers)})`);
   const etch = await wetPlan("etch");

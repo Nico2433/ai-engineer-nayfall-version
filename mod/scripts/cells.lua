@@ -312,8 +312,10 @@ local function keep_out(rec, s, h, without_bus)
 end
 M.keep_out = keep_out
 -- The lanes of other goals' underground pipes (fluid_line.step keeps new pairs off them).
-M.fluid_lanes = function(surface) return goals.lanes_on(surface) end
-M.fluid_claims = function(surface) return goals.fluid_claims(surface) end
+M.fluid_lanes = function(surface, near) return goals.lanes_on(surface, nil, near) end
+M.fluid_claims = function(surface, near) return goals.fluid_claims(surface, nil, near) end
+-- A number that moves when any goal's reserved layout on the surface does (a row's final check starts again when it moves).
+M.layout_rev = function(surface) return goals.layout_rev(surface) end
 
 -- Poles from `from` (a powered pole) to `to`, each in wire reach of the last and placeable, outside the
 -- keep-out areas; nil if there's no such line.

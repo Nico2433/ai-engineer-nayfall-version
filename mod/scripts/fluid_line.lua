@@ -759,7 +759,9 @@ local function pump_rt(S, ctx)
   local q = pump.position
   local window = {math.floor(q.x) - WINDOW, math.floor(q.y) - WINDOW, math.floor(q.x) + WINDOW, math.floor(q.y) + WINDOW}
   local fluidy, occupied = fluid_neighbourhood(ctx.surface, {{window[1] - 2, window[2] - 2}, {window[3] + 3, window[4] + 3}})
-  for _, k in ipairs(S.claims or {}) do
+  -- (Other goals' fluid claims near the window only, asked now: not the whole surface's read and walked for every pump spot.)
+  local near = {x0 = window[1] - 3, y0 = window[2] - 3, x1 = window[3] + 3, y1 = window[4] + 3}
+  for _, k in ipairs(ctx.claims and ctx.claims(near) or S.claims or {}) do
     local x, y = k:match("^(-?%d+),(-?%d+)$")
     x, y = tonumber(x), tonumber(y)
     occupied[k] = true
@@ -1160,9 +1162,12 @@ publish_clash = function(S, ctx, L, fresh)
     local x, y = k:match("^(-?%d+),(-?%d+)$")
     return tonumber(x), tonumber(y)
   end
+  -- (Only what is near the layout: its area and a margin; the claims and lanes of every goal on the surface aren't read.)
+  local at = L.area
+  local near_claims = {x0 = math.floor(at.left_top.x) - 4, y0 = math.floor(at.left_top.y) - 4, x1 = math.floor(at.right_bottom.x) + 4, y1 = math.floor(at.right_bottom.y) + 4}
   if ctx.claims then
     local claimed = {}
-    for _, k in ipairs(ctx.claims()) do claimed[k] = true end
+    for _, k in ipairs(ctx.claims(near_claims)) do claimed[k] = true end
     for _, list in ipairs({tiles, targets}) do
       for _, k in ipairs(list) do
         local x, y = parse2(k)
@@ -1178,8 +1183,9 @@ publish_clash = function(S, ctx, L, fresh)
   for _, k in ipairs(targets) do if occupied[k] then return true end end
   if #(L.grounds or {}) > 0 then
     local u = ug_proto(o.ground)
+    local lanes = ctx.lanes and ctx.lanes({x0 = near_claims.x0 - 14, y0 = near_claims.y0 - 14, x1 = near_claims.x1 + 14, y1 = near_claims.y1 + 14}) or {}
     for _, g in ipairs(L.grounds) do
-      for _, lane in ipairs(ctx.lanes and ctx.lanes() or {}) do
+      for _, lane in ipairs(lanes) do
         if lane.axis == g.axis and lane.line == g.line and cats_share(lane.cats, g.cats) and lane.hi + u.reach >= g.lo and lane.lo - u.reach <= g.hi then return true end
       end
       if foreign_endpoint(ctx.surface, nil, u, g) then return true end
@@ -1269,7 +1275,8 @@ local function sites_step(S, ctx, W)
         end
       else
         local att = S.att
-        local per = S.phase == 2 and COST.jump or COST.node
+        -- (Each tile's placeability test looks through the reserved boxes: a step costs more the more there are, as a spot's does.)
+        local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48)
         local n = math.min(300, math.max(1, math.floor(W / per)))
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         local path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil)
@@ -1347,15 +1354,22 @@ end
 
 -- The tiles a block's fluid line takes up for anything that would join it (each pipe, each end of a pair, the tile outside
 -- each of the machine's fluid connections), as "x,y" keys: what another goal's line keeps off and out from beside.
-function M.claims(F)
+-- The tiles a line claims (its pipes, pair ends, the tiles its machine's connections open onto), as "x,y" keys; with `near`
+-- ({x0, y0, x1, y1} in tiles) only those inside it, tested before a key is made (a check of one layout asks only what is near it).
+function M.claims(F, near)
   local out = {}
-  for _, p in ipairs(F.pipes) do out[#out + 1] = key(p.x, p.y) end
+  local function inside(p)
+    return not near or (p.x >= near.x0 and p.x <= near.x1 and p.y >= near.y0 and p.y <= near.y1)
+  end
+  for _, p in ipairs(F.pipes) do if inside(p) then out[#out + 1] = key(p.x, p.y) end end
   for _, g in ipairs(F.grounds or {}) do
-    out[#out + 1] = key(g.a.x, g.a.y)
-    out[#out + 1] = key(g.b.x, g.b.y)
+    if inside(g.a) then out[#out + 1] = key(g.a.x, g.a.y) end
+    if inside(g.b) then out[#out + 1] = key(g.b.x, g.b.y) end
   end
   for _, i in ipairs(box_ids(F.machine.entity)) do
-    for _, c in ipairs(connections(F.machine.entity, i, F.machine.position, F.machine.direction)) do out[#out + 1] = key(c.target.x, c.target.y) end
+    for _, c in ipairs(connections(F.machine.entity, i, F.machine.position, F.machine.direction)) do
+      if inside(c.target) then out[#out + 1] = key(c.target.x, c.target.y) end
+    end
   end
   return out
 end
@@ -1506,17 +1520,6 @@ local function layout_of(sb, first)
     line = F.line, inputs = inputs, area = sb.area}
 end
 
--- Whether the row `block` (every slot) can't be committed now: any slot overlaps what others reserved (`fresh` boxes), has a
--- fluid tile of theirs on or beside its own, a pair with a compatible end of theirs on its line, or a fluid entity of someone
--- else on the map beside it: publish_clash for each slot, against the claims, lanes and map as they are.
-local function row_clash(o, ctx, block, fresh)
-  local S = {o = o}
-  for i, sb in ipairs(M.slot_blocks(block)) do
-    if publish_clash(S, ctx, layout_of(sb, i == 1), fresh) then return true end
-  end
-  return false
-end
-
 -- Starts the search for machine `k` of the row of goal `goal` (whose slot 1 and the slots so far are in `block`): the first
 -- block's header as the places to route from, the layout so far kept clear of. Its state is the goal's `fluid_search`, the
 -- same stepped search as the first machine's, with `S.row` saying whose branch it is. Returns nil (the search goes on).
@@ -1551,6 +1554,38 @@ local function finish_row(block)
   return block
 end
 
+-- Work units one slot's check takes of the call's share (the claims and lanes near it, its boxes against the others', the map).
+local VALIDATE_COST = 4
+
+-- One call of the row's final check (goal.fluid_search with stage "validate"): slot `S.i` against what is reserved now, then the
+-- next, the layout revision of the surface (`C.layout_rev`) kept: if it moved since the last call (another goal committed or
+-- changed) the check starts again from the first slot; once every slot has passed under one revision the row is committed in that
+-- same call. A clash plans the row again (the first slot too: what it was planned beside may be taken), a few times at most.
+local function validate_step(rec, goal, avoid, C, S, ctx, work)
+  local e = rec.entity
+  if work < VALIDATE_COST then return nil end
+  local block = S.row.block
+  local slots = M.slot_blocks(block)
+  local rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
+  if S.rev ~= rev then S.rev, S.i = rev, 1 end
+  if S.i > #slots then
+    goal.fluid_search, goal.row_retries = nil, nil
+    return finish_row(block)
+  end
+  local fresh = type(avoid) == "function" and avoid() or avoid
+  if publish_clash({o = S.o}, ctx, layout_of(slots[S.i], S.i == 1), fresh) then
+    goal.fluid_search = nil
+    goal.row_retries = (goal.row_retries or 0) + 1
+    if goal.row_retries > 4 then
+      goal.row_retries = nil
+      return nil, "NO_FLUID_SITE", "the room for the row of " .. (goal.fluid.count or 1) .. " " .. goal.fluid.machine .. " was taken by other goals each time it was planned"
+    end
+    return nil
+  end
+  S.i = S.i + 1
+  return nil
+end
+
 -- One share of the search for a goal's layout (a call a tick in play, `goal.fluid_search` its plain-data state, one
 -- goal and owner a tick: util.turn): the block (kept by the caller in goal.block) once it's chosen, nil while it goes
 -- on, or nil, a code and why when it can't be built. `avoid`: the areas other goals keep clear (or a function giving
@@ -1573,7 +1608,7 @@ function M.step(rec, goal, home, avoid, C)
     return nil
   end
   if S.prep == 1 then
-    S.claims = C.fluid_claims and C.fluid_claims(e.surface.name) or {}
+    S.claims = {} -- (read near each pump spot, pump_rt)
     S.prep = S.o.pole and S.stage ~= "fail" and 2 or nil
     return nil
   elseif S.prep == 2 then
@@ -1594,8 +1629,10 @@ function M.step(rec, goal, home, avoid, C)
       end
       return list
     end,
-    lanes = C.fluid_lanes and function() return C.fluid_lanes(e.surface.name) end or nil,
-    claims = C.fluid_claims and function() return C.fluid_claims(e.surface.name) end or nil}
+    lanes = C.fluid_lanes and function(near) return C.fluid_lanes(e.surface.name, near) end or nil,
+    claims = C.fluid_claims and function(near) return C.fluid_claims(e.surface.name, near) end or nil}
+  -- The finished row's check goes a slot a call, on the shared budget.
+  if S.stage == "validate" then return validate_step(rec, goal, avoid, C, S, ctx, work) end
   M.advance(S, ctx, work)
   if S.stage == "fail" then
     goal.fluid_search = nil
@@ -1621,19 +1658,11 @@ function M.step(rec, goal, home, avoid, C)
     -- (The boxes of the slot join the layout's at once: the next branch keeps clear of them, and what is reserved is the whole row.)
     for _, bx in ipairs(sb.boxes) do block.boxes[#block.boxes + 1] = bx end
     if S.row.k < count then return start_branch(rec, goal, home, avoid, block, S.row.k + 1) end
-    -- The whole row against what others hold now (their areas, fluid tiles, pairs' lanes, the map): all or nothing; a clash
-    -- plans the row again from the start, a few times at most.
-    local fresh = type(avoid) == "function" and avoid() or avoid
-    if row_clash(S.o, ctx, block, fresh) then
-      goal.row_retries = (goal.row_retries or 0) + 1
-      if goal.row_retries > 4 then
-        goal.row_retries = nil
-        return nil, "NO_FLUID_SITE", "the room for the row of " .. count .. " " .. goal.fluid.machine .. " was taken by other goals each time it was planned"
-      end
-      return nil
-    end
-    goal.row_retries = nil
-    return finish_row(block)
+    -- The whole row is checked against what others hold now (their areas, fluid tiles, pairs' lanes, the map) before it is
+    -- committed: all or nothing, a slot a call (validate_step), the layout's revision kept so that a change meanwhile starts the
+    -- check again; a clash plans the row again from the start, a few times at most.
+    goal.fluid_search = {stage = "validate", row = {block = block, k = count}, o = S.o, i = 1}
+    return nil
   end
   local block = block_of(rec, goal, S.result, home, pipe, S.o)
   if count > 1 then return start_branch(rec, goal, home, avoid, block, 2) end
@@ -2001,6 +2030,10 @@ function M.safe_part(surface, force, b, kind, name, p, gi, slot)
     local mate = (math.abs(p.x - g.a.x) < 0.6 and math.abs(p.y - g.a.y) < 0.6) and g.b or g.a
     local present_mate, foreign_mate = find(surface, F.ground.entity, mate, force, F)
     if foreign_mate and not present_mate then return false, "its mate's spot holds a " .. F.ground.entity .. " that isn't the line's" end
+    -- (Its surface side: the normal connection opens onto a tile; a fluid entity of another network there joins the end at once.)
+    local is_a = math.abs(p.x - g.a.x) < 0.6 and math.abs(p.y - g.a.y) < 0.6
+    local bad = foreign_at_ports(surface, root, F.ground.entity, p, is_a and g.dir_a or g.dir_b)
+    if bad then return false, "a " .. bad.name .. " of another network stands at its surface connection at " .. serpent.line(util.pos(bad.position)) end
   elseif kind == "pipe" then
     for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = FLUID_TYPES}) do
       local mine = false
@@ -2050,10 +2083,10 @@ function M.restored(b, entity)
       local safe = planned == nil or planned == dir
       if safe and entity.name == prototypes.item[F.pipe].place_result.name then
         for _, ent in ipairs(surface.find_entities_filtered{area = {{q.x - 1.4, q.y - 1.4}, {q.x + 1.4, q.y + 1.4}}, type = FLUID_TYPES}) do
-          -- (A neighbour at a spot of the line is the line's, bound or not yet: the owner is putting it back too; one there that
-          -- isn't the line's is flagged on its own spot.)
+          -- (A neighbour must be the line's own, bound by unit number, as the engineer's own repair asks: the owner builds outward
+          -- from what is bound, one part at a time, and each is bound as it is built. Another's entity at a spot of the line isn't.)
           local mine = ent == entity
-          for _, sb2 in ipairs(M.slot_blocks(b)) do if not mine and part_spot(sb2.fluid, sb2.kit, ent) then mine = true end end
+          for _, sb2 in ipairs(M.slot_blocks(b)) do if not mine and is_ours(sb2.fluid, sb2.kit, ent) then mine = true end end
           if not mine then safe = false end
         end
       elseif safe and F.ground and entity.name == F.ground.entity then
@@ -2062,6 +2095,8 @@ function M.restored(b, entity)
             if lane_foreign(surface, F, g, all) then safe = false end
           end
         end
+        -- (And the tile its surface side opens onto.)
+        if safe and foreign_at_ports(surface, b, entity.name, q, planned or dir) then safe = false end
       elseif safe and (entity.name == F.machine.entity or entity.name == F.pump.entity) then
         if foreign_at_ports(surface, b, entity.name, q, planned or dir) then safe = false end
       end

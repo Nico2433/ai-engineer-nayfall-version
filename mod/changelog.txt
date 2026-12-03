@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.22
+Date: 03. 12. 2026
+  Changes:
+    - An underground end put back (or built back by its owner) needs the tile its surface connection opens onto clear of another network's fluid entities, as well as its lane and its bound mate; a part the owner builds back is accepted only next to parts that are the line's own and bound by unit number (the owner builds outward from what is bound).
+    - The row's final check is stepped: a slot a call on the shared budget, the layout revision of the surface (`goals.layout_rev`) kept so that a change meanwhile starts the check again, committed in the call where it ends. The claims and lanes of other goals are asked only near the layout (and near each pump spot, which used to read and walk every claim on the surface), and a search step costs more the more boxes are reserved. Measured with thirty reserved goals: the worst call of a row of three 2.8 ms.
+    - Inserter capacity in the sizing: a half turn is ceil(0.5 / rotation_speed) ticks and a round trip twice that (0.014: 72 ticks, 0.833 items a second), times the stack size (1, the prototype's and the force's stack bonus; bulk inserters the force's bulk capacity bonus). Measured in the game: a basic inserter moves about 2% and a fast one 8% more, so the figure never counts on more than it moves. 8 basic inserters carry 6.667 items a second; 6.7 is refused.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.21
 Date: 02. 12. 2026
   Changes:

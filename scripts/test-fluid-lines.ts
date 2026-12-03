@@ -942,6 +942,12 @@ const CASES: Case[] = [
       `rcon.print(helpers.table_to_json({entity = sb.fluid.ground and sb.fluid.ground.entity, first = F1.ground == nil, ok = ok, err = (not ok) and tostring(err) or ""}))`)));
     console.log("  branch with its own pairs:", JSON.stringify(ug));
     assert.ok(ug.entity === "pipe-to-ground" && ug.first && ug.ok, `a branch keeps its own ground item and the row reads it (${JSON.stringify(ug)})`);
+    // A missing end isn't put back with a foreign pipe on its surface side (the pipe would join it the moment it stands); with that gone it is.
+    const surface = JSON.parse(lastLine(await lua(w, FL + `local g = storage.test_goals[1] local b = g.block local gr = b.row[1].fluid.grounds[1] local name = "pipe-to-ground" ` +
+      `local tp = FL.connections(name, FL.box_ids(name)[1], gr.a, gr.dir_a)[1].target local ok1 = FL.safe_part(s, f, b, "ground", name, gr.a, 1, 2) ` +
+      `local fp = s.create_entity{name = "pipe", position = tp, force = f} local ok2, why2 = FL.safe_part(s, f, b, "ground", name, gr.a, 1, 2) fp.destroy() local ok3 = FL.safe_part(s, f, b, "ground", name, gr.a, 1, 2) ` +
+      `rcon.print(helpers.table_to_json({ok1 = ok1, ok2 = ok2, why = why2 or "", ok3 = ok3}))`)));
+    assert.ok(surface.ok1 === true && surface.ok2 === false && /surface connection/.test(surface.why) && surface.ok3 === true, `a foreign pipe on an end's surface side blocks its repair (${JSON.stringify(surface)})`);
     // An end put back needs its mate to be the line's own: with a foreign endpoint in the mate's spot it is refused.
     const mate = JSON.parse(lastLine(await lua(w, FL + `local g = storage.test_goals[1] local b = g.block local gr = b.row[1].fluid.grounds[1] local ok1 = FL.safe_part(s, f, b, "ground", "pipe-to-ground", gr.a, 1, 2) ` +
       `local fe = s.create_entity{name = "pipe-to-ground", position = gr.b, direction = defines.direction.east, force = f} local ok2, why2 = FL.safe_part(s, f, b, "ground", "pipe-to-ground", gr.a, 1, 2) ` +
@@ -1016,22 +1022,30 @@ const CASES: Case[] = [
     }, 500).then((st) => assert.ok(st.code === "OWNER_REMOVED" && st.slot === 2, `the fault is the second machine's and the first goes on being fed (${JSON.stringify(st)})`));
     // The owner builds the pipes back with the real build event, with a foreign pipe beside the first one: that one isn't taken back
     // (it would join the other network); with the foreign pipe gone, it is, its removal cleared, and both machines go on.
-    const made = JSON.parse(lastLine(await lua(w, GOAL + `local mine = {} for _, sf in ipairs(FL.fluids(b)) do for _, k in ipairs(FL.claims(sf)) do mine[k] = true end end ` +
+    const setup = JSON.parse(lastLine(await lua(w, GOAL + `local mine = {} for _, sf in ipairs(FL.fluids(b)) do for _, k in ipairs(FL.claims(sf)) do mine[k] = true end end ` +
       `local idx, spot for i, p in ipairs(F2.pipes) do for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do local q = {x = p.x + v[1], y = p.y + v[2]} local k = math.floor(q.x) .. "," .. math.floor(q.y) ` +
       `if not spot and not mine[k] and s.can_place_entity{name = "pipe", position = q, force = f} then idx, spot = i, q end end end ` +
-      `s.create_entity{name = "pipe", position = spot, force = f} for _, p in ipairs(F2.pipes) do s.create_entity{name = "pipe", position = p, force = f} end ` +
-      `rcon.print(helpers.table_to_json({idx = idx, spot = spot, pipes = F2.pipes}))`)));
-    // (The engine's on_built_entity can't be raised by a script: the test op calls what control.lua's handler calls, for player 0.)
-    for (const p of made.pipes) await w.game.testBuilt("pipe", p, 0);
-    const back1 = JSON.parse(lastLine(await lua(w, GOAL + `local p1 = F2.pipes[${made.idx}] local ent = pipe_at(p1) local bound1 = F2.units[FL.part_key("pipe", p1)] == ent.unit_number local code1 = diag() ` +
-      `s.find_entities_filtered{name = "pipe", position = {x = ${made.spot.x}, y = ${made.spot.y}}, radius = 0.4, force = f}[1].destroy() rcon.print(helpers.table_to_json({bound1 = bound1, code1 = code1 or "none"}))`)));
-    // (The foreign pipe gone: every pipe the owner built is looked at again, as they would put back the ones that wouldn't take.)
-    for (const p of made.pipes) await w.game.testBuilt("pipe", p, 0);
-    const back2 = JSON.parse(lastLine(await lua(w, GOAL + `local p1 = F2.pipes[${made.idx}] local ent = pipe_at(p1) local bound2 = F2.units[FL.part_key("pipe", p1)] == ent.unit_number local code2, why2 = diag() ` +
-      `rcon.print(helpers.table_to_json({bound2 = bound2, code2 = code2 or "none", why2 = why2 or ""}))`)));
-    const back = { ...back1, ...back2 };
+      `s.create_entity{name = "pipe", position = spot, force = f} rcon.print(helpers.table_to_json({idx = idx, spot = spot, pipes = F2.pipes}))`)));
+    // The owner builds the pipes one at a time from the header outward; the engine's on_built_entity can't be raised by a script, so the
+    // test op calls what control.lua's handler calls, for player 0. A neighbour must be the line's own, bound: after the foreign pipe's
+    // neighbour is refused, so are the ones built next to it.
+    const build = async (i: number) => {
+      const p = setup.pipes[i - 1];
+      await lua(w, GOAL + `s.create_entity{name = "pipe", position = {x = ${p.x}, y = ${p.y}}, force = f} rcon.print(1)`);
+      await w.game.testBuilt("pipe", p, 0);
+    };
+    for (let i = 1; i <= setup.pipes.length; i++) await build(i);
+    const back1 = JSON.parse(lastLine(await lua(w, GOAL + `local bound = {} for i, p in ipairs(F2.pipes) do local ent = pipe_at(p) bound[i] = ent ~= nil and F2.units[FL.part_key("pipe", p)] == ent.unit_number end local code1 = diag() ` +
+      `s.find_entities_filtered{name = "pipe", position = {x = ${setup.spot.x}, y = ${setup.spot.y}}, radius = 0.4, force = f}[1].destroy() ` +
+      `rcon.print(helpers.table_to_json({bound = bound, code1 = code1 or "none"}))`)));
+    // (The foreign pipe gone: the owner builds the refused ones again, from the first that was.)
+    await lua(w, GOAL + `for i = ${setup.idx}, #F2.pipes do local ent = pipe_at(F2.pipes[i]) if ent then ent.destroy() end end rcon.print(1)`);
+    for (let i = setup.idx; i <= setup.pipes.length; i++) await build(i);
+    const back2 = JSON.parse(lastLine(await lua(w, GOAL + `local all = true for i, p in ipairs(F2.pipes) do local ent = pipe_at(p) if not (ent and F2.units[FL.part_key("pipe", p)] == ent.unit_number) then all = false end end ` +
+      `local code2, why2 = diag() rcon.print(helpers.table_to_json({all = all, code2 = code2 or "none", why2 = why2 or ""}))`)));
+    const back = { bound1: back1.bound[setup.idx - 1], code1: back1.code1, bound2: back2.all, code2: back2.code2, why2: back2.why2, before: back1.bound };
     console.log("  owner builds the pipes back:", JSON.stringify(back));
-    assert.ok(back.bound1 === false && back.bound2 === true && back.code2 === "none", `restored only when safe, through the build event: ${JSON.stringify(back)}`);
+    assert.ok(back.bound1 === false && back.before.slice(0, setup.idx - 1).every((x: boolean) => x) && back.bound2 === true && back.code2 === "none", `restored one bound part at a time and only when safe, through the build event: ${JSON.stringify(back)}`);
     await w.server.until("the cut machine works again", 300, async () => {
       await w.game.poll(0, {}).catch(() => {});
       await lua(w, "game.speed = 20");
@@ -1050,6 +1064,55 @@ const CASES: Case[] = [
     assert.deepEqual(ports, { m_ok: false, m_ok2: true, p_ok: false, p_ok2: true }, "a machine or pump isn't put back onto another network's pipe");
     await lua(w, "game.speed = 1 rcon.print(1)");
     return `concrete 1.4/s in two assemblers on one header (${g.reason?.slice(0, 90)}); a destroyed branch pipe named "machine 2 of 2" and put back; the branch mined by the owner named, not put back, the first machine kept stocked and going meanwhile; rebuilt by the owner through the build event only when safe (a foreign pipe beside the first pipe stopped it), the second worked again; a machine or pump isn't put back onto a foreign pipe`;
+  } },
+  // The inserter capacity the sizing uses is the game's own: a basic and a fast inserter between two chests for two game minutes move what
+  // the whole-tick half turns say (0.014 and 0.04 revolutions a tick: 72 and 26 ticks a round trip), within a swing or two.
+  { name: "inserter-rate", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `local x0, y0 = math.floor(o.x) + 20, math.floor(o.y) + 28 ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = {x0 + 5, y0 + 2}, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {x0 + 3.5, y0 + 2.5}, force = f} ` +
+      `storage.test_rows = {} for i, name in ipairs({"inserter", "fast-inserter"}) do local y = y0 + (i - 1) * 4 local a = s.create_entity{name = "wooden-chest", position = {x0 + 0.5, y + 0.5}, force = f} a.insert{name = "iron-plate", count = 1500} ` +
+      `s.create_entity{name = name, position = {x0 + 1.5, y + 0.5}, direction = defines.direction.west, force = f} local c = s.create_entity{name = "wooden-chest", position = {x0 + 2.5, y + 0.5}, force = f} storage.test_rows[i] = c end rcon.print(1)`);
+    const rates = JSON.parse(lastLine(await lua(w, FL + `rcon.print(helpers.table_to_json({basic = G.inserter_rate("inserter", f), fast = G.inserter_rate("fast-inserter", f)}))`)));
+    // (Counted from one reading to another: what moved before the first one isn't part of it.)
+    const first = JSON.parse(lastLine(await lua(w, FL + `rcon.print(helpers.table_to_json({basic = storage.test_rows[1].get_item_count("iron-plate"), fast = storage.test_rows[2].get_item_count("iron-plate"), tick = game.tick}))`)));
+    const t0 = first.tick;
+    await lua(w, "game.speed = 20");
+    try {
+      while (Number(lastLine(await lua(w, "rcon.print(game.tick)"))) < t0 + 7200) {
+        await w.game.poll(0, {}).catch(() => {});
+        await Bun.sleep(300);
+      }
+    } finally {
+      await lua(w, "game.speed = 1 rcon.print(1)");
+    }
+    const got = JSON.parse(lastLine(await lua(w, FL + `local t = game.tick rcon.print(helpers.table_to_json({basic = storage.test_rows[1].get_item_count("iron-plate"), fast = storage.test_rows[2].get_item_count("iron-plate"), tick = t}))`)));
+    got.basic -= first.basic;
+    got.fast -= first.fast;
+    const seconds = (got.tick - t0) / 60;
+    console.log("  rates:", JSON.stringify(rates), "moved:", JSON.stringify(got), `in ${seconds.toFixed(1)} s`);
+    assert.ok(Math.abs(rates.basic - 60 / 72) < 1e-6 && Math.abs(rates.fast - 60 / 26) < 1e-6, `whole-tick half turns: ${JSON.stringify(rates)}`);
+    // (The engine isn't slower than the whole-tick model, so sizing with it never counts on more than an inserter moves: it moves a
+    // little more -- it drops before the arm has stopped -- about 2% for the basic one and 8% for the fast one in this measure.)
+    const basic = got.basic / seconds, fast = got.fast / seconds;
+    assert.ok(basic >= rates.basic - 0.01 && basic <= rates.basic * 1.06 && fast >= rates.fast - 0.02 && fast <= rates.fast * 1.12,
+      `the game moves what the whole-tick formula says or a little more (${got.basic} and ${got.fast} items in ${seconds.toFixed(1)} s: ${basic.toFixed(3)} and ${fast.toFixed(3)}/s against ${rates.basic.toFixed(3)} and ${rates.fast.toFixed(3)})`);
+    return `a basic inserter moved ${got.basic} items in ${seconds.toFixed(0)} s (${basic.toFixed(3)}/s, whole-tick formula ${rates.basic.toFixed(3)}: a round trip of ${(seconds * 60 / got.basic).toFixed(1)} ticks against 72), a fast one ${got.fast} (${fast.toFixed(2)}/s, formula ${rates.fast.toFixed(2)}: ${(seconds * 60 / got.fast).toFixed(1)} ticks against 26)`;
+  } },
+  // The row's whole planning with thirty other goals' layouts reserved on the surface: the final check goes a slot a call and reads only
+  // what is near each, so the worst call stays under the limit.
+  { name: "row-many", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `storage.goals = storage.goals or {} storage.goals[3] = {next = 1, list = {}} ` +
+      `for n = 0, 29 do local x, y = math.floor(o.x) + 100 + (n % 6) * 14, math.floor(o.y) + 60 + math.floor(n / 6) * 14 local pipes, boxes = {}, {} ` +
+      `for i = 0, 19 do pipes[#pipes + 1] = {x = x + i % 10 + 0.5, y = y + math.floor(i / 10) * 2 + 0.5} boxes[#boxes + 1] = {left_top = {x = x + i % 10, y = y + math.floor(i / 10) * 2}, right_bottom = {x = x + i % 10 + 1, y = y + math.floor(i / 10) * 2 + 1}} end ` +
+      `boxes[#boxes + 1] = {left_top = {x = x, y = y + 4}, right_bottom = {x = x + 3, y = y + 7}} ` +
+      `table.insert(storage.goals[3].list, {id = "x" .. n, item = "sulfur", origin = "PLAYER", status = "ACTIVE", surface = s.name, tasks = {}, rate = 1, ` +
+      `block = {boxes = boxes, area = boxes[1], fluid = {pipes = pipes, machine = {entity = "chemical-plant", position = {x = x + 1.5, y = y + 5.5}, direction = 0}, grounds = {}}}}) end ` +
+      `storage.test_goals = {fake("m1")} storage.test_goals[1].fluid.count = 3 rcon.print(#storage.goals[3].list)`);
+    const r = await planWith(w, "", "storage.test_goals[1]", "row of three among thirty goals", 80, "function() return G.areas_on(s.name) end");
+    const row = JSON.parse(lastLine(await lua(w, FL + `local b = storage.test_goals[1].block rcon.print(helpers.table_to_json({rows = b and #(b.row or {}) or -1, cells = b and #b.cells or 0}))`)));
+    assert.ok(/done/.test(r.end) && row.rows === 2 && row.cells === 3, `a row of three planned among thirty goals (${r.end}; ${JSON.stringify(row)})`);
+    return `a row of three planned with thirty goals reserved: ${r.calls} calls, worst ${r.worst.toFixed(2)} ms`;
   } },
 ];
 

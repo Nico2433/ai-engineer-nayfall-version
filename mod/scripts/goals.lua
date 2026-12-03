@@ -908,7 +908,7 @@ end
 
 -- The underground pairs' lanes of every owner's fluid lines on `surface` (a name), not cancelled: {axis, line, lo, hi,
 -- cat}, what a new pair keeps off (a compatible end on the same line within reach would pair with it).
-function M.lanes_on(surface, cancelled)
+function M.lanes_on(surface, cancelled, near)
   local out = {}
   local owners = {}
   for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
@@ -918,7 +918,14 @@ function M.lanes_on(surface, cancelled)
       local b = goal.block
       if b and b.fluid and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
         for _, F in ipairs(fluid_line.fluids(b)) do
-          for _, g in ipairs(F.grounds or {}) do out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}} end
+          for _, g in ipairs(F.grounds or {}) do
+            -- (With `near` ({x0, y0, x1, y1}, tiles): the lanes whose line and span reach it.)
+            local x = g.axis == "x"
+            if not near or ((x and g.line >= near.y0 and g.line <= near.y1 and g.hi >= near.x0 and g.lo <= near.x1)
+                or (not x and g.line >= near.x0 and g.line <= near.x1 and g.hi >= near.y0 and g.lo <= near.y1)) then
+              out[#out + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}}
+            end
+          end
         end
       end
     end
@@ -927,7 +934,7 @@ function M.lanes_on(surface, cancelled)
 end
 
 -- Every owner's fluid lines' claimed tiles on `surface` (fluid_line.claims), not cancelled, as "x,y" keys.
-function M.fluid_claims(surface, cancelled)
+function M.fluid_claims(surface, cancelled, near)
   local out = {}
   local owners = {}
   for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
@@ -937,12 +944,31 @@ function M.fluid_claims(surface, cancelled)
       local b = goal.block
       if b and b.fluid and (cancelled or goal.status ~= "CANCELLED") and goal.surface == surface then
         for _, F in ipairs(fluid_line.fluids(b)) do
-          for _, k in ipairs(fluid_line.claims(F)) do out[#out + 1] = k end
+          for _, k in ipairs(fluid_line.claims(F, near)) do out[#out + 1] = k end
         end
       end
     end
   end
   return out
+end
+
+-- A number that changes when what goals reserve on `surface` does: the goals' boxes, pipes and rows, in owner and goal order (an
+-- integer hash, no allocation). A search that checks a layout over several calls reads it at each and starts again when it moved.
+function M.layout_rev(surface)
+  local rev = 0
+  local owners = {}
+  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+  table.sort(owners)
+  for _, o in ipairs(owners) do
+    for _, goal in ipairs(storage.goals[o].list) do
+      local b = goal.block
+      if b and goal.surface == surface and goal.status ~= "CANCELLED" then
+        local first = b.boxes and b.boxes[1]
+        rev = (rev * 31 + #(b.boxes or {}) + 7 * (b.fluid and #b.fluid.pipes or 0) + 13 * #(b.row or {}) + (first and math.floor(first.left_top.x * 2 + first.left_top.y * 3) or 0) + 1) % 2147483629
+      end
+    end
+  end
+  return rev
 end
 
 -- A part the engineer built (jobs' place, control.lua's on_placed): when it's a part of one of the owner's fluid
@@ -1019,14 +1045,24 @@ M.power_sources = power_sources
 local MAX_ROW = 8 -- machines in one row
 -- Items a second an inserter moves between two chests: its full swings (inserter_rotation_speed is revolutions a tick; a swing
 -- there and back is one) of one item each, plus the stack bonus; the extension isn't counted (it's a small part of a swing).
-local function inserter_rate(name)
+-- Items a second an inserter moves between two chests (`name`, for `force`): the game moves an arm in whole ticks, so a half turn
+-- (rotation_speed is revolutions a tick, a swing is half a revolution) takes ceil(0.5 / rotation_speed) ticks and a round trip twice
+-- that (0.014: 36 and 72 ticks, 0.833 swings a second; test:fluid-lines inserter-rate measures the game moving 2% (basic) to 8% (fast) more, so this never counts on more than an inserter moves); each swing carries the
+-- stack size: 1, the prototype's own bonus and the force's (bulk inserters: the force's bulk capacity bonus, the others': the
+-- inserter stack size bonus). The extension is a small part of a swing and isn't counted: the figure is a little high for a long reach.
+local function inserter_rate(name, force)
   local proto = prototypes.entity[name]
   -- (Quality-aware methods in 2.x: the normal quality's, the engineer builds normal parts.)
   local ok, speed = pcall(function() return proto.get_inserter_rotation_speed("normal") end)
   if not (ok and speed and speed > 0) then return nil end
-  local okb, bonus = pcall(function() return proto.inserter_stack_size_bonus end)
-  return speed * 60 * (1 + (okb and bonus or 0))
+  local okb, own = pcall(function() return proto.inserter_stack_size_bonus end)
+  local bulk = false
+  pcall(function() bulk = proto.bulk == true end)
+  local okf, extra = pcall(function() return bulk and force.bulk_inserter_capacity_bonus or force.inserter_stack_size_bonus end)
+  local stack = math.max(1, math.floor(1 + (okb and own or 0) + (okf and extra or 0)))
+  return stack * 60 / (2 * math.ceil(0.5 / speed - 1e-9))
 end
+M.inserter_rate = inserter_rate
 
 -- How many machines a row takes, and what limits it, from numbers (crafts a second): `count` the machines the rate takes at full
 -- speed, `crafts_s` the crafts it needs, `full` the crafts a second one machine makes at full speed, `out_items` all the items a
@@ -1092,7 +1128,7 @@ local function fluid_shape(entry, p, goal)
   local okp, speed = pcall(function() return pump.get_pumping_speed("normal") end)
   local amount = entry.fluid_amount and entry.fluid_amount[fin[1]]
   local slots, limit = M.size_row{count = entry.count or 1, crafts_s = crafts_s, out_items = out_items, max_row = MAX_ROW,
-    full = entry.exact and entry.exact > 0 and crafts_s / entry.exact or nil, ins_rate = ins and inserter_rate(ins.name) or nil,
+    full = entry.exact and entry.exact > 0 and crafts_s / entry.exact or nil, ins_rate = ins and inserter_rate(ins.name, goal.force and game.forces[goal.force] or game.forces.player) or nil,
     pump_crafts = okp and speed and amount and amount > 0 and speed * 60 / amount or nil}
   if limit then
     local why = {}
@@ -1693,7 +1729,7 @@ function M.add(rec, item, rate, origin, recipe)
   end
   if line then p.recipes[1].count = line.units end
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
-    root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, trace = p.trace,
+    root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, trace = p.trace,
     alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line}
   -- The plants its raw inputs come from (or the goal's item itself, NOT_MADE): harvested, never planted.
   -- (Supplied raws too: on Obsidiax the stone the base supplies comes off rock plants.)
