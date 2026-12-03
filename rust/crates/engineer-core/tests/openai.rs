@@ -270,3 +270,51 @@ async fn a_server_without_a_key_gets_no_authorization_header() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_server_that_ignores_stream_true_and_answers_with_the_whole_reply_is_read_from_the_same_response()
+ {
+    local(async {
+        let server = serve(vec![Reply::json(200, &json!({"choices": [{"finish_reason": "stop", "message": {"content": "hi"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}).to_string())]).await;
+        let api = OpenAiApi::new(&format!("{}/v1", server.url), None, None);
+        let reply = api.create(&json!({"model": "m", "max_tokens": 10, "messages": [{"role": "user", "content": "hello"}]}), &Signal::new()).await.unwrap();
+        assert_eq!(reply["content"][0]["text"], "hi");
+        assert_eq!(reply["usage"], json!({"input_tokens": 3, "output_tokens": 2}));
+        assert_eq!(server.seen.borrow().len(), 1, "the request was sent again");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_redirect_is_never_followed_the_second_origin_gets_no_request_and_no_key() {
+    local(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let hits = std::rc::Rc::new(std::cell::Cell::new(0));
+        let h = hits.clone();
+        tokio::task::spawn_local(async move {
+            while let Ok((_s, _)) = listener.accept().await {
+                h.set(h.get() + 1);
+            }
+        });
+        for status in [301, 302, 307, 308] {
+            let server = serve(vec![Reply::redirect(
+                status,
+                &format!("{other}/v1/chat/completions"),
+            )])
+            .await;
+            let api = OpenAiApi::new(&format!("{}/v1", server.url), Some("TEST-key"), None);
+            let e = api
+                .create(
+                    &json!({"model": "m", "max_tokens": 10, "messages": []}),
+                    &Signal::new(),
+                )
+                .await
+                .unwrap_err();
+            assert!(matches!(e, ApiError::Status(s, _) if s == status), "{e:?}");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(hits.get(), 0, "a redirect was followed");
+    })
+    .await;
+}

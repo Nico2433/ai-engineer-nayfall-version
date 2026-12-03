@@ -284,79 +284,46 @@ impl OpenAiApi {
     }
 
     async fn post(&self, request: &Value) -> Result<Value, ApiError> {
-        use futures_util::StreamExt;
         let mut chat = to_chat(request, self.effort.as_deref());
-        // Always streamed (a long reply isn't one idle connection); the server's chunks are assembled by `ChatStream`.
+        // Streamed, so a long reply isn't one idle connection; a server that ignores this answers with the whole reply,
+        // which is read from the same response.
         if let Some(o) = chat.as_object_mut() {
             o.insert("stream".into(), json!(true));
             o.insert("stream_options".into(), json!({"include_usage": true}));
         }
-        let config = ChatConfig {
-            base: self.url.clone(),
-            key: secrecy::SecretString::from(self.api_key.clone().unwrap_or_default()),
-            keyed: self.api_key.is_some(),
-        };
-        let client = async_openai::Client::build(crate::http::client(), config);
-        let mut stream = client
-            .chat()
-            .create_stream_byot::<Value, Value>(chat)
+        // Our client follows no redirect: the key goes to this address and nowhere else.
+        let mut req = crate::http::client()
+            .post(format!("{}/chat/completions", self.url))
+            .header("content-type", "application/json")
+            .body(js::stringify(&chat));
+        if let Some(k) = &self.api_key {
+            req = req.header("authorization", format!("Bearer {k}"));
+        }
+        // Unreachable server: the agent doesn't retry and the owner is told.
+        let response = req
+            .send()
             .await
-            .map_err(sdk_error)?;
-        let mut chunks = ChatStream::new();
-        while let Some(chunk) = stream.next().await {
-            chunks.apply(&chunk.map_err(sdk_error)?)?;
+            .map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
+        let status = response.status();
+        if status.is_success() && crate::anthropic::is_event_stream(&response) {
+            let mut stream = ChatStream::new();
+            crate::anthropic::read_sse(response, |chunk| stream.apply(&chunk)).await?;
+            return stream.finish();
         }
-        chunks.finish()
-    }
-}
-
-/// async-openai's view of the server: its address, and a bearer key only when there is one (a server that needs none
-/// gets no Authorization header at all).
-struct ChatConfig {
-    base: String,
-    key: secrecy::SecretString,
-    keyed: bool,
-}
-
-impl async_openai::config::Config for ChatConfig {
-    fn headers(&self) -> reqwest::header::HeaderMap {
-        use secrecy::ExposeSecret;
-        let mut headers = reqwest::header::HeaderMap::new();
-        if self.keyed
-            && let Ok(v) = format!("Bearer {}", self.key.expose_secret()).parse()
-        {
-            headers.insert(reqwest::header::AUTHORIZATION, v);
+        let text = response
+            .text()
+            .await
+            .map_err(|e| ApiError::Connection(e.without_url().to_string()))?;
+        let json: Option<Value> = js::parse(&text).ok();
+        if !status.is_success() {
+            let message = json
+                .as_ref()
+                .and_then(|j| j["error"]["message"].as_str())
+                .map(String::from)
+                .unwrap_or_else(|| js::slice(&text, 0, Some(300)));
+            return Err(ApiError::from_status(status.as_u16(), &message));
         }
-        headers
-    }
-    fn url(&self, path: &str) -> String {
-        format!("{}{}", self.base, path)
-    }
-    fn query(&self) -> Vec<(&str, &str)> {
-        vec![]
-    }
-    fn api_base(&self) -> &str {
-        &self.base
-    }
-    fn api_key(&self) -> &secrecy::SecretString {
-        &self.key
-    }
-}
-
-fn sdk_error(e: async_openai::error::OpenAIError) -> ApiError {
-    use async_openai::error::OpenAIError as E;
-    match e {
-        E::Reqwest(r) => ApiError::Connection(r.without_url().to_string()),
-        E::ApiError(a) => ApiError::from_status(
-            a.status_code.as_u16(),
-            &js::slice(&a.api_error.message, 0, Some(300)),
-        ),
-        E::JSONDeserialize(err, content) => ApiError::Other(format!(
-            "a stream event wasn't JSON ({err}): {}",
-            js::slice(&content, 0, Some(300))
-        )),
-        E::StreamError(s) => ApiError::Connection(s.to_string()),
-        other => ApiError::Other(other.to_string()),
+        from_chat(&json.unwrap_or(Value::Null))
     }
 }
 

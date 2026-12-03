@@ -28,14 +28,25 @@ pub struct Reply {
     pub content_type: &'static str,
     /// Chunks written one after another (with a pause between them), so a stream arrives fragmented.
     pub chunks: Vec<Vec<u8>>,
+    /// Extra response headers (a redirect's Location).
+    pub headers: Vec<(&'static str, String)>,
 }
 
 impl Reply {
+    pub fn redirect(status: u16, location: &str) -> Reply {
+        Reply {
+            status,
+            content_type: "text/plain",
+            chunks: vec![],
+            headers: vec![("location", location.to_string())],
+        }
+    }
     pub fn json(status: u16, body: &str) -> Reply {
         Reply {
             status,
             content_type: "application/json",
             chunks: vec![body.as_bytes().to_vec()],
+            headers: vec![],
         }
     }
     pub fn sse(chunks: Vec<Vec<u8>>) -> Reply {
@@ -43,6 +54,7 @@ impl Reply {
             status: 200,
             content_type: "text/event-stream",
             chunks,
+            headers: vec![],
         }
     }
 }
@@ -109,8 +121,13 @@ pub async fn serve(replies: Vec<Reply>) -> Server {
                     headers,
                     body,
                 });
+                let extra: String = reply
+                    .headers
+                    .iter()
+                    .map(|(k, v)| format!("{k}: {v}\r\n"))
+                    .collect();
                 let header = format!(
-                    "HTTP/1.1 {} X\r\ncontent-type: {}\r\nconnection: close\r\ntransfer-encoding: chunked\r\n\r\n",
+                    "HTTP/1.1 {} X\r\ncontent-type: {}\r\n{extra}connection: close\r\ntransfer-encoding: chunked\r\n\r\n",
                     reply.status, reply.content_type
                 );
                 let _ = stream.write_all(header.as_bytes()).await;

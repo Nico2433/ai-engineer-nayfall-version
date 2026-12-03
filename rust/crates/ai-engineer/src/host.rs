@@ -16,6 +16,8 @@ impl ConsoleHost {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(20)))
             .http_status_as_error(false)
+            // A key is sent only to the address it was typed for: no redirect is followed (a 3xx is just an answer).
+            .max_redirects(0)
             .build()
             .into();
         ConsoleHost { eof: 0, agent }
@@ -170,5 +172,43 @@ impl Host for ConsoleHost {
             "Found {} at {path} (its version and policy checks run when the runner starts).",
             kind.label()
         )]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engineer_core::setup::Host;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn setups_requests_follow_no_redirect_the_second_origin_gets_nothing() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target_url = format!("http://127.0.0.1:{}", target.local_addr().unwrap().port());
+        let h = hits.clone();
+        std::thread::spawn(move || {
+            for _s in target.incoming().flatten() {
+                h.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        let first = TcpListener::bind("127.0.0.1:0").unwrap();
+        let first_url = format!("http://127.0.0.1:{}", first.local_addr().unwrap().port());
+        let loc = target_url.clone();
+        std::thread::spawn(move || {
+            for mut s in first.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(format!("HTTP/1.1 307 Temporary Redirect\r\nlocation: {loc}/api/tags\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").as_bytes());
+            }
+        });
+        let host = ConsoleHost::new();
+        assert!(host.local_models(&first_url, Some("TEST-key")).is_err());
+        assert!(host.openai_models(&first_url, Some("TEST-key")).is_err());
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "a redirect was followed");
     }
 }

@@ -187,6 +187,8 @@ impl MessageBuilder {
 #[derive(Default)]
 pub struct SseDecoder {
     buffer: String,
+    /// The last character fed was a `\r` (already stored as `\n`): a `\n` starting the next chunk belongs to it.
+    after_cr: bool,
 }
 
 impl SseDecoder {
@@ -196,7 +198,20 @@ impl SseDecoder {
 
     /// Feeds bytes (as text) and returns the events completed by them.
     pub fn push(&mut self, chunk: &str) -> Vec<Result<Value, String>> {
-        self.buffer.push_str(&chunk.replace("\r\n", "\n"));
+        // Line ends are `\n`, `\r\n` or `\r`, whichever way the stream was cut into chunks.
+        for c in chunk.chars() {
+            match c {
+                '\r' => {
+                    self.buffer.push('\n');
+                    self.after_cr = true;
+                }
+                '\n' if self.after_cr => self.after_cr = false,
+                c => {
+                    self.after_cr = false;
+                    self.buffer.push(c);
+                }
+            }
+        }
         let mut out = vec![];
         while let Some(end) = self.buffer.find("\n\n") {
             let block: String = self.buffer.drain(..end + 2).collect();
@@ -216,6 +231,19 @@ impl SseDecoder {
         }
         out
     }
+}
+
+/// Whether a response is a server-sent event stream (by its content type).
+pub fn is_event_stream(response: &reqwest::Response) -> bool {
+    response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.trim_start()
+                .to_ascii_lowercase()
+                .starts_with("text/event-stream")
+        })
 }
 
 /// Feeds every event of an SSE response to `on_event`, whatever its fragmentation (a character split between two chunks
@@ -282,66 +310,27 @@ impl AnthropicApi {
         (Value::Object(body), betas)
     }
 
-    /// The SDK client for this server (kept per thread: connection pooling, one TLS setup).
-    fn client(&self) -> Result<threatflux_anthropic_sdk::Client, ApiError> {
-        use std::cell::RefCell;
-        use std::collections::HashMap;
-        thread_local! {
-            static CLIENTS: RefCell<HashMap<(String, String, u64), threatflux_anthropic_sdk::Client>> = RefCell::new(HashMap::new());
-        }
-        let key = (
-            self.base_url.clone(),
-            self.api_key.clone(),
-            self.timeout.as_secs(),
-        );
-        CLIENTS.with(|c| {
-            if let Some(found) = c.borrow().get(&key) {
-                return Ok(found.clone());
-            }
-            let _ = crate::http::client(); // installs the ring crypto provider before any TLS client is built
-            let url = url::Url::parse(&self.base_url)
-                .map_err(|e| ApiError::Other(format!("The server address isn't a URL: {e}")))?;
-            let config = threatflux_anthropic_sdk::Config::new(self.api_key.clone())
-                .map_err(|e| ApiError::Other(e.to_string()))?
-                .with_base_url(url)
-                .with_timeout(self.timeout)
-                // Retries and pacing are ours (one policy for every backend).
-                .with_max_retries(0)
-                .with_rate_limiting(false);
-            let client = threatflux_anthropic_sdk::Client::try_new(config)
-                .map_err(|e| ApiError::Other(e.to_string()))?;
-            c.borrow_mut().insert(key, client.clone());
-            Ok(client)
-        })
-    }
-
     async fn attempt(&self, body: &Value, betas: &[String]) -> Result<Value, (ApiError, bool)> {
-        use threatflux_anthropic_sdk::types::{HttpMethod, RequestOptions};
-        let client = self.client().map_err(|e| (e, false))?;
-        let mut options = RequestOptions {
-            timeout: Some(self.timeout),
-            no_retry: true,
-            beta_features: betas.to_vec(),
-            ..Default::default()
-        };
-        // The SDK sends only `sk-ant-` keys as x-api-key; this API's contract (and local servers) always take it there.
-        options
-            .headers
-            .insert("x-api-key".into(), self.api_key.clone());
-        let response = client
-            .request_stream(
-                HttpMethod::Post,
-                "/messages?beta=true",
-                Some(body.clone()),
-                Some(options),
+        // Our own client, which follows no redirect (the SDK's own client follows them, and reqwest keeps `x-api-key`
+        // across origins): the key goes to this server and nowhere else.
+        let mut req = crate::http::client()
+            .post(format!("{}/v1/messages?beta=true", self.base_url))
+            .header("content-type", "application/json")
+            .header("accept", "application/json")
+            .header("x-api-key", &self.api_key)
+            .header(
+                "anthropic-version",
+                threatflux_anthropic_sdk::client::API_VERSION,
             )
+            .timeout(self.timeout)
+            .body(js::stringify(body));
+        if !betas.is_empty() {
+            req = req.header("anthropic-beta", betas.join(","));
+        }
+        let response = req
+            .send()
             .await
-            .map_err(|e| match e {
-                threatflux_anthropic_sdk::AnthropicError::Http(h) => {
-                    (ApiError::Connection(h.without_url().to_string()), true)
-                }
-                other => (ApiError::Other(other.to_string()), false),
-            })?;
+            .map_err(|e| (ApiError::Connection(e.without_url().to_string()), true))?;
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
@@ -353,6 +342,33 @@ impl AnthropicApi {
                 .unwrap_or_else(|| js::slice(&text, 0, Some(300)));
             let retry = matches!(status.as_u16(), 408 | 409 | 429) || status.as_u16() >= 500;
             return Err((ApiError::from_status(status.as_u16(), &message), retry));
+        }
+        // A server that ignored `stream: true` answers with the whole message: read from this same response.
+        if !is_event_stream(&response) {
+            let text = response
+                .text()
+                .await
+                .map_err(|e| (ApiError::Connection(e.without_url().to_string()), false))?;
+            let message = js::parse(&text).map_err(|_| {
+                (
+                    ApiError::Other(format!(
+                        "Unexpected reply from the model server: {}",
+                        js::slice(&text, 0, Some(200))
+                    )),
+                    false,
+                )
+            })?;
+            return if message["type"] == "message" && message["content"].is_array() {
+                Ok(message)
+            } else {
+                Err((
+                    ApiError::Other(format!(
+                        "Unexpected reply from the model server: {}",
+                        js::slice(&text, 0, Some(200))
+                    )),
+                    false,
+                ))
+            };
         }
         let mut builder = MessageBuilder::new();
         read_sse(response, |event| builder.apply(&event))

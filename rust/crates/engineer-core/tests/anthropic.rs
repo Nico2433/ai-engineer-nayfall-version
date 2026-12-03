@@ -194,6 +194,7 @@ async fn aborting_stops_the_request() {
             status: 200,
             content_type: "text/event-stream",
             chunks: vec![b"event: ping\ndata: {\"type\":\"ping\"}\n\n".to_vec(); 2000],
+            headers: vec![],
         };
         let server = serve(vec![stalled]).await;
         let api = AnthropicApi::local(&server.url, None);
@@ -207,6 +208,87 @@ async fn aborting_stops_the_request() {
         let e = api.create(&request(), &signal).await.unwrap_err();
         assert!(!e.is_api());
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    })
+    .await;
+}
+
+#[test]
+fn a_crlf_split_between_two_reads_is_one_line_end() {
+    // (ASCII only: this helper decodes each chunk as text by itself; the real reader keeps split characters whole.)
+    let text = stream_text().replace('é', "e").replace('\n', "\r\n");
+    let whole = decode(&[text.as_bytes()]).unwrap();
+    // Cut right between every \r and its \n, and at every other byte too.
+    let mut cuts: Vec<&[u8]> = vec![];
+    let bytes = text.as_bytes();
+    let mut from = 0;
+    for (i, b) in bytes.iter().enumerate() {
+        if *b == b'\r' {
+            cuts.push(&bytes[from..=i]);
+            from = i + 1;
+        }
+    }
+    cuts.push(&bytes[from..]);
+    assert_eq!(decode(&cuts).unwrap(), whole);
+    let singles: Vec<&[u8]> = bytes.chunks(1).collect();
+    assert_eq!(decode(&singles).unwrap(), whole);
+    // A lone \r is a line end too.
+    let cr = stream_text().replace('é', "e").replace('\n', "\r");
+    assert_eq!(decode(&[cr.as_bytes()]).unwrap(), whole);
+}
+
+/// A second origin that counts every connection it gets (a redirect that was followed would show here).
+async fn tripwire() -> (String, std::rc::Rc<std::cell::Cell<usize>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let hits = std::rc::Rc::new(std::cell::Cell::new(0));
+    let h = hits.clone();
+    tokio::task::spawn_local(async move {
+        while let Ok((_s, _)) = listener.accept().await {
+            h.set(h.get() + 1);
+        }
+    });
+    (url, hits)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_redirect_is_never_followed_the_second_origin_gets_no_request_and_no_key() {
+    local(async {
+        let (other, hits) = tripwire().await;
+        for status in [301, 302, 307, 308] {
+            let server = serve(vec![Reply::redirect(
+                status,
+                &format!("{other}/v1/messages?beta=true"),
+            )])
+            .await;
+            let api = AnthropicApi {
+                base_url: server.url.clone(),
+                api_key: "TEST-key".into(),
+                max_retries: 0,
+                timeout: std::time::Duration::from_secs(5),
+            };
+            let e = api.create(&request(), &Signal::new()).await.unwrap_err();
+            assert!(matches!(e, ApiError::Status(s, _) if s == status), "{e:?}");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(hits.get(), 0, "a redirect was followed");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_server_that_ignores_stream_true_and_answers_with_the_whole_message_is_read_from_the_same_response()
+ {
+    local(async {
+        let message = json!({"id": "msg_1", "type": "message", "role": "assistant", "model": "m", "content": [{"type": "text", "text": "hi"}], "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}});
+        let server = serve(vec![Reply::json(200, &message.to_string())]).await;
+        let api = AnthropicApi::local(&server.url, None);
+        let reply = api.create(&request(), &Signal::new()).await.unwrap();
+        assert_eq!(reply, message);
+        assert_eq!(server.seen.borrow().len(), 1, "the request was sent again");
+        // Something that isn't a message is an error, not a reply.
+        let server = serve(vec![Reply::json(200, "{\"hello\": 1}")]).await;
+        let e = AnthropicApi::local(&server.url, None).create(&request(), &Signal::new()).await.unwrap_err();
+        assert!(e.to_string().contains("Unexpected reply"), "{e}");
     })
     .await;
 }

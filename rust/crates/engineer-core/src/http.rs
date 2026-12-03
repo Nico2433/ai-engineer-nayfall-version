@@ -12,18 +12,16 @@ pub fn client() -> reqwest::Client {
             let _ = rustls::crypto::ring::default_provider().install_default();
             reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(30))
+                // No redirect is ever followed: an `x-api-key` (which reqwest doesn't strip across origins) or any other
+                // credential goes only to the address it was made for, never to wherever an answer points.
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("an HTTP client")
         })
         .clone()
 }
 
-/// A client that follows no redirect (a credentialed request is refused, not forwarded).
+/// The same client under another name, for call sites that must say they rely on there being no redirects.
 pub fn no_redirect_client() -> reqwest::Client {
-    let _ = client(); // installs the crypto provider
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(8))
-        .build()
-        .expect("an HTTP client")
+    client()
 }
