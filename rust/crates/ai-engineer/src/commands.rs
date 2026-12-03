@@ -320,7 +320,7 @@ pub fn anthropic_key_shape(key: &str) -> bool {
 }
 
 /// A local or OpenAI-compatible server and the model on it, to use.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ServerInput {
     pub backend: Backend,
     pub url: String,
@@ -463,7 +463,7 @@ pub fn save_game(
 }
 
 /// What the first-run wizard chose for the engineer's brain.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Brain {
     Claude {
         key: String,
@@ -476,7 +476,7 @@ pub enum Brain {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct WizardInput {
     pub brain: Brain,
     pub host: String,

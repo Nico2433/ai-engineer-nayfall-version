@@ -1,0 +1,424 @@
+//! The core, on a thread of its own: it runs the app (the same session the console runs), does what the window asks
+//! through the shared commands, and tells the window what happened (events and updates over a channel, with a repaint
+//! each time). The window never waits for it and never touches a credential.
+use crate::model::*;
+use ai_engineer::commands::{self, Brain, Overview};
+use ai_engineer::events::{self, Event};
+use ai_engineer::host::ConsoleHost;
+use ai_engineer::session::{Shell, run_until_fatal};
+use eframe::egui;
+use engineer_core::applog;
+use engineer_core::catalog::Profiles;
+use engineer_core::config::*;
+use engineer_core::credentials::Slot;
+use engineer_core::detect::{DetectionSource, ModelCatalog, RealDeps};
+use engineer_core::profiles::active_name;
+use engineer_core::settings::*;
+use engineer_core::setup::{Host, KeyCheck, read_rcon};
+use engineer_core::updates;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+/// What the core tells the window.
+#[derive(Debug)]
+pub enum Update {
+    Event(Event, String),
+    Overview(Box<Overview>),
+    Notice(Notice),
+    Logs(Vec<String>),
+    Found(Vec<crate::model::Found>),
+    Factorio(Option<FactorioFound>),
+    Busy(Option<String>),
+    Release(String),
+    /// A banner for the status page.
+    Error(String),
+    Stopped,
+    WizardDone,
+    WizardError(String),
+}
+
+/// The time of day, as the log's lines have it (`hh:mm:ss`).
+fn now() -> String {
+    events::stamped("")
+        .trim()
+        .trim_matches(['[', ']'])
+        .to_string()
+}
+
+pub struct Worker {
+    opts: ConfigOptions,
+    tx: Sender<Update>,
+    ctx: egui::Context,
+    catalog: RefCell<Rc<ModelCatalog>>,
+    run: RefCell<Option<tokio::task::JoinHandle<()>>>,
+}
+
+pub fn spawn(
+    ctx: egui::Context,
+    opts: ConfigOptions,
+) -> (UnboundedSender<Action>, Receiver<Update>) {
+    let (action_tx, action_rx) = unbounded_channel::<Action>();
+    let (update_tx, update_rx) = channel::<Update>();
+    std::thread::Builder::new()
+        .name("ai-engineer-core".into())
+        .spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            let local = tokio::task::LocalSet::new();
+            local.block_on(&rt, run(ctx, opts, action_rx, update_tx));
+        })
+        .expect("the core thread");
+    (action_tx, update_rx)
+}
+
+fn make_catalog(opts: &ConfigOptions) -> Rc<ModelCatalog> {
+    let config = commands::load_plain(opts)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let deps = RealDeps {
+        options: opts.clone(),
+        opencode_env: None,
+    };
+    ModelCatalog::with_clock(config, Rc::new(deps))
+}
+
+async fn run(
+    ctx: egui::Context,
+    opts: ConfigOptions,
+    mut actions: UnboundedReceiver<Action>,
+    tx: Sender<Update>,
+) {
+    let w = Rc::new(Worker {
+        opts: opts.clone(),
+        tx: tx.clone(),
+        ctx: ctx.clone(),
+        catalog: RefCell::new(make_catalog(&opts)),
+        run: RefCell::new(None),
+    });
+    // What the running app says goes to the window (and to the log file, as the console does).
+    let sink_tx = tx.clone();
+    let sink_ctx = ctx.clone();
+    events::set_sink(Some(std::sync::Arc::new(move |e: &Event| {
+        if let Event::Log(line) = e {
+            applog::append(&ConfigOptions::default(), &events::stamped(line));
+        }
+        let _ = sink_tx.send(Update::Event(e.clone(), now()));
+        sink_ctx.request_repaint();
+    })));
+    applog::session_start(&opts);
+    w.refresh_models();
+    w.push_all();
+    let mut tick = tokio::time::interval(Duration::from_secs(2));
+    loop {
+        tokio::select! {
+            action = actions.recv() => match action {
+                Some(a) => w.handle(a).await,
+                None => break,
+            },
+            _ = tick.tick() => w.push_logs(),
+        }
+    }
+    if let Some(h) = w.run.borrow_mut().take() {
+        h.abort();
+    }
+    engineer_core::cli::proc::kill_all();
+}
+
+impl Worker {
+    fn send(&self, u: Update) {
+        let _ = self.tx.send(u);
+        self.ctx.request_repaint();
+    }
+
+    fn notice(&self, r: Result<String, String>) {
+        self.send(Update::Notice(match r {
+            Ok(text) => Notice { ok: true, text },
+            Err(text) => Notice { ok: false, text },
+        }));
+    }
+
+    fn push_overview(&self) {
+        let found = self.catalog.borrow().snapshot();
+        match commands::overview(&self.opts, &found) {
+            Ok(o) => self.send(Update::Overview(Box::new(o))),
+            Err(e) => self.send(Update::Error(format!("The settings couldn't be read: {e}"))),
+        }
+        let mut chips = vec![crate::model::Found {
+            label: "Local server".into(),
+            present: found.endpoints.keys().any(|k| k.starts_with("local ")),
+        }];
+        for kind in CLI_KINDS {
+            chips.push(crate::model::Found {
+                label: kind.label().into(),
+                present: found.cli.contains_key(kind.as_str()),
+            });
+        }
+        self.send(Update::Found(chips));
+    }
+
+    fn push_logs(&self) {
+        self.send(Update::Logs(applog::tail(&self.opts, 200)));
+    }
+
+    fn push_all(&self) {
+        self.push_overview();
+        self.push_logs();
+    }
+
+    /// Looks at the machine again in the background; the overview follows when it ends.
+    fn refresh_models(self: &Rc<Self>) {
+        let me = self.clone();
+        *me.catalog.borrow_mut() = make_catalog(&me.opts);
+        tokio::task::spawn_local(async move {
+            let catalog = me.catalog.borrow().clone();
+            catalog.refresh().await;
+            me.push_overview();
+        });
+    }
+
+    async fn handle(self: &Rc<Self>, action: Action) {
+        let opts = self.opts.clone();
+        match action {
+            Action::Start => self.start(),
+            Action::Stop => self.stop(),
+            Action::DismissError | Action::Quit => {}
+            Action::OpenLogFolder => {
+                let dir = applog::log_dir(&opts);
+                let _ = std::fs::create_dir_all(&dir);
+                open_folder(&dir);
+            }
+            Action::ChooseModel(name) => {
+                let src: Rc<dyn DetectionSource> = Rc::new(self.catalog.borrow().clone());
+                self.notice(commands::choose_model(&opts, src, &name));
+                self.push_overview();
+            }
+            Action::SetKey { slot, value } => {
+                if let (Slot::Anthropic, Some(v)) = (slot, &value) {
+                    self.send(Update::Busy(Some("Checking the key with Anthropic".into())));
+                    let key = v.trim().to_string();
+                    let checked = tokio::task::spawn_blocking(move || {
+                        ConsoleHost::new().check_anthropic_key(&key)
+                    })
+                    .await;
+                    self.send(Update::Busy(None));
+                    if let Ok(Err(KeyCheck::Rejected)) = checked {
+                        self.notice(Err("Anthropic didn't accept this key.".into()));
+                        return;
+                    }
+                }
+                self.notice(commands::set_key(&opts, slot, value.as_deref(), false));
+                self.refresh_models();
+                self.push_overview();
+            }
+            Action::SaveServer(input) => {
+                self.notice(commands::save_server(&opts, &input, false));
+                self.refresh_models();
+                self.push_overview();
+            }
+            Action::SaveGame {
+                host,
+                port,
+                password,
+            } => {
+                self.notice(commands::save_game(
+                    &opts,
+                    &host,
+                    port,
+                    password.as_deref(),
+                    false,
+                ));
+                self.push_overview();
+            }
+            Action::SetHumor(h) => {
+                self.edit(|c, _| set_humor(c, h).map(|_| "Humor saved.".to_string()))
+            }
+            Action::SetEffort(e) => {
+                self.edit(|c, _| set_effort(c, &e).map(|_| "Effort saved.".to_string()))
+            }
+            Action::SetCheats(on) => self.edit(|c, env| {
+                let name = active_name(c);
+                set_profile_flag(c, env, &name, Flag::Cheats(on))
+            }),
+            Action::SetThink(on) => self.edit(|c, env| {
+                let name = active_name(c);
+                set_profile_flag(c, env, &name, Flag::Think(on))
+            }),
+            Action::SetStartWithOs(on) => {
+                let r = set_start_with_os(&opts, on).and_then(|s| {
+                    let mut app = load_app_settings(&opts);
+                    app.start_with_os = s == Autostart::Enabled;
+                    save_app_settings(&opts, &app).map(|_| {
+                        format!(
+                            "Start with the computer: {}.",
+                            if on { "on" } else { "off" }
+                        )
+                    })
+                });
+                self.notice(r);
+                self.push_overview();
+            }
+            Action::SetUpdatePolicy(p) => {
+                let mut app = load_app_settings(&opts);
+                app.updates = p;
+                self.notice(
+                    save_app_settings(&opts, &app).map(|_| "Update setting saved.".to_string()),
+                );
+                self.push_overview();
+            }
+            Action::CheckUpdates => {
+                if load_app_settings(&opts).updates == UpdatePolicy::Off {
+                    self.send(Update::Release(
+                        "Updates are off: nothing is looked up.".into(),
+                    ));
+                    return;
+                }
+                self.send(Update::Busy(Some("Checking for updates".into())));
+                let text = match updates::fetch_latest(updates::UPDATE_REPO)
+                    .await
+                    .and_then(|r| updates::check(&r, engineer_core::VERSION))
+                {
+                    Ok(i) if i.newer => format!(
+                        "Version {} is available: {}. {}",
+                        i.latest,
+                        i.url,
+                        updates::apply_message(Some(&i))
+                    ),
+                    Ok(i) => format!("Up to date ({}).", i.current),
+                    Err(e) => format!("Couldn't check for updates: {e}"),
+                };
+                self.send(Update::Busy(None));
+                self.send(Update::Release(text));
+            }
+            Action::RefreshModels => self.refresh_models(),
+            Action::DetectGame => self.send(Update::Factorio(detect_factorio())),
+            Action::Wizard { input, start } => {
+                if let Brain::Claude { key, .. } = &input.brain {
+                    self.send(Update::Busy(Some("Checking the key with Anthropic".into())));
+                    let key = key.trim().to_string();
+                    let checked = tokio::task::spawn_blocking(move || {
+                        ConsoleHost::new().check_anthropic_key(&key)
+                    })
+                    .await;
+                    self.send(Update::Busy(None));
+                    if let Ok(Err(KeyCheck::Rejected)) = checked {
+                        self.send(Update::WizardError(
+                            "Anthropic didn't accept this key.".into(),
+                        ));
+                        return;
+                    }
+                }
+                let saved = commands::load_plain(&opts).ok().flatten();
+                match commands::wizard_finish(&opts, &input, saved.as_ref(), false) {
+                    Ok(_) => {
+                        self.send(Update::WizardDone);
+                        self.notice(Ok("Settings saved.".into()));
+                        self.refresh_models();
+                        self.push_overview();
+                        if start {
+                            self.start();
+                        }
+                    }
+                    Err(e) => self.send(Update::WizardError(e)),
+                }
+            }
+        }
+    }
+
+    fn edit(
+        &self,
+        f: impl FnOnce(&mut Config, &engineer_core::credentials::Env) -> Result<String, String>,
+    ) {
+        self.notice(commands::edit_config(&self.opts, f));
+        self.push_overview();
+    }
+
+    /// Starts the app: the same session the console runs, in this thread.
+    fn start(self: &Rc<Self>) {
+        if self.run.borrow().as_ref().is_some_and(|h| !h.is_finished()) {
+            return;
+        }
+        let config = match load_config(&self.opts) {
+            Ok(Some(c)) => c,
+            Ok(None) => {
+                return self.send(Update::Error(
+                    "There are no settings yet: run the setup first.".into(),
+                ));
+            }
+            Err(e) => return self.send(Update::Error(e.to_string())),
+        };
+        let backend = match Profiles::new(config.clone(), self.opts.clone()).current() {
+            Ok(b) => b,
+            Err(e) => return self.send(Update::Error(e)),
+        };
+        if let Some(n) = &backend.notice {
+            events::log(&format!("warning: {n}"));
+        }
+        events::log(&format!(
+            "AI Engineer {} (Rust) · {}",
+            engineer_core::VERSION,
+            backend.label
+        ));
+        let shell = Shell::new(config, self.opts.clone(), backend);
+        let me = self.clone();
+        let handle = tokio::task::spawn_local(async move {
+            let why = run_until_fatal(shell, me.opts.clone(), None).await;
+            events::log(&why);
+            me.send(Update::Event(Event::Fatal(why), now()));
+        });
+        *self.run.borrow_mut() = Some(handle);
+        self.send(Update::Event(Event::Connecting, now()));
+    }
+
+    fn stop(&self) {
+        if let Some(h) = self.run.borrow_mut().take() {
+            h.abort();
+        }
+        engineer_core::cli::proc::kill_all();
+        events::log("Stopped.");
+        self.send(Update::Stopped);
+    }
+}
+
+/// Factorio's own RCON settings, from the config.ini it keeps for this user.
+pub fn detect_factorio() -> Option<FactorioFound> {
+    let host = ConsoleHost::new();
+    let path = host.factorio_config_path()?;
+    let ini = std::fs::read_to_string(&path).ok()?;
+    let r = read_rcon(&ini)?;
+    let shown = path.to_string_lossy().to_string();
+    let source = if shown.contains("com.valvesoftware.Steam") {
+        "Steam · Flatpak"
+    } else if shown.contains("Steam") {
+        "Steam"
+    } else {
+        "Factorio"
+    };
+    Some(FactorioFound {
+        source: source.into(),
+        path: shown,
+        host: r.host,
+        port: r.port,
+        password: r.password,
+    })
+}
+
+fn open_folder(dir: &std::path::Path) {
+    #[cfg(target_os = "linux")]
+    let program = "xdg-open";
+    #[cfg(windows)]
+    let program = "explorer";
+    #[cfg(not(any(target_os = "linux", windows)))]
+    let program = "open";
+    let _ = std::process::Command::new(program)
+        .arg(dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}

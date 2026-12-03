@@ -1,0 +1,256 @@
+//! The window without a window: every fixture draws at both sizes without a panic, the state rules, and the keyboard.
+use crate::fixtures::*;
+use crate::model::*;
+use crate::ui::{self, UiState};
+use crate::wizard::{BrainKind, Wizard};
+use ai_engineer::events::Event;
+use eframe::egui::{self, Event as Ev, Key, Modifiers, RawInput, Rect, pos2, vec2};
+
+/// One frame of the window at `size`, with `events` as input; the actions it asked for.
+fn frame(
+    ctx: &egui::Context,
+    st: &mut UiState,
+    view: &ViewState,
+    size: egui::Vec2,
+    events: Vec<Ev>,
+) -> Vec<Action> {
+    frame_with(ctx, st, view, size, events, Modifiers::NONE)
+}
+
+fn frame_with(
+    ctx: &egui::Context,
+    st: &mut UiState,
+    view: &ViewState,
+    size: egui::Vec2,
+    events: Vec<Ev>,
+    modifiers: Modifiers,
+) -> Vec<Action> {
+    let mut actions = vec![];
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)),
+        events,
+        modifiers,
+        ..Default::default()
+    };
+    let _ = ctx.run(input, |ctx| {
+        crate::theme::apply(ctx);
+        actions = ui::show(ctx, st, view);
+    });
+    actions
+}
+
+fn key(k: Key) -> Vec<Ev> {
+    vec![Ev::Key {
+        key: k,
+        physical_key: Some(k),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]
+}
+
+#[test]
+fn every_fixture_draws_at_the_minimum_and_the_default_size() {
+    for name in SCENARIOS {
+        let (view, mut st) = fixture(name).unwrap_or_else(|| panic!("{name}: no such scenario"));
+        let ctx = egui::Context::default();
+        for size in [vec2(720.0, 480.0), vec2(900.0, 600.0)] {
+            // Two frames: the second lays out what the first measured.
+            frame(&ctx, &mut st, &view, size, vec![]);
+            frame(&ctx, &mut st, &view, size, vec![]);
+        }
+    }
+    assert!(fixture("no-such-scenario").is_none());
+}
+
+#[test]
+fn events_move_the_state_and_the_status_says_what_to_do_next() {
+    let (mut v, _) = fixture("stopped").unwrap();
+    assert_eq!((v.state_word(), v.run), ("Stopped", RunState::Stopped));
+    assert!(v.next_step().contains("Press Start"));
+    v.apply(&Event::Connecting, "10:00");
+    assert_eq!(v.run, RunState::Starting);
+    assert!(v.next_step().contains("Waiting for Factorio"));
+    v.apply(
+        &Event::Connected {
+            host: "127.0.0.1".into(),
+            port: 27015,
+        },
+        "10:00",
+    );
+    assert!(v.next_step().contains("Getting a pairing code"));
+    v.apply(&Event::PairingCode("123456".into()), "10:00");
+    assert!(v.next_step().contains("/ai-pair 123456"));
+    v.apply(
+        &Event::Paired {
+            owner: "Alex".into(),
+            save: "s".into(),
+        },
+        "10:01",
+    );
+    assert_eq!(
+        (v.run, v.pairing_code.clone(), v.paired.clone()),
+        (RunState::Running, None, Some("Alex".into()))
+    );
+    assert!(v.next_step().contains("playing in your game"));
+    v.apply(&Event::Doing("Mining coal".into()), "10:02");
+    assert_eq!(v.doing.as_deref(), Some("Mining coal"));
+    v.apply(&Event::Doing(String::new()), "10:02");
+    assert_eq!(v.doing, None);
+    // A lost connection says so, un-pairs and waits; a fatal one stops the run with its reason.
+    v.apply(&Event::Disconnected("broken pipe".into()), "10:03");
+    assert!(
+        v.error.as_ref().unwrap().text.contains("broken pipe")
+            && v.paired.is_none()
+            && v.game == GameLink::Waiting
+    );
+    v.apply(
+        &Event::Connected {
+            host: "h".into(),
+            port: 1,
+        },
+        "10:04",
+    );
+    assert!(v.error.is_none(), "a reconnect clears the banner");
+    v.apply(
+        &Event::Fatal("Factorio rejected the RCON password.".into()),
+        "10:05",
+    );
+    assert_eq!(v.run, RunState::Stopped);
+    assert!(v.error.as_ref().unwrap().text.contains("RCON password"));
+}
+
+#[test]
+fn recent_activity_keeps_actions_not_chatter_and_shows_the_last_five_newest_first() {
+    let (mut v, _) = fixture("stopped").unwrap();
+    for line in [
+        "Connected to Factorio at h:1",
+        "Waiting for Factorio... x",
+        "  turn took 2s",
+        "[t] a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6",
+        "a7",
+    ] {
+        v.apply(&Event::Log(line.into()), "t");
+    }
+    assert_eq!(v.recent(), ["a7", "a6", "a5", "a4", "a3"]);
+    assert_eq!(v.activity.len(), 7, "chatter isn't an action");
+    v.apply(
+        &Event::Log("error: the model server didn't answer".into()),
+        "11:00",
+    );
+    assert_eq!(
+        v.error.as_ref().map(|b| b.text.as_str()),
+        Some("the model server didn't answer")
+    );
+}
+
+#[test]
+fn the_wizard_checks_what_it_can_as_you_go_and_hands_the_core_whole_answers() {
+    let (view, _) = fixture("wizard1").unwrap();
+    let mut w = Wizard::new(&view);
+    w.password.clear();
+    assert!(w.problem(0).unwrap().contains("password"));
+    w.password = "pw".into();
+    w.port = "99999".into();
+    assert!(w.problem(0).unwrap().contains("port"));
+    w.port = "27015".into();
+    assert!(w.problem(0).is_none());
+    w.brain = BrainKind::Claude;
+    assert!(w.problem(1).unwrap().contains("sk-ant-"));
+    w.claude_key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz".into();
+    assert!(w.problem(1).is_none());
+    w.brain = BrainKind::Local;
+    w.url = "http://user:pw@host".into();
+    assert!(w.problem(1).unwrap().contains("user name or password"));
+    w.url = "http://127.0.0.1:11434/".into();
+    w.model = "qwen3:4b".into();
+    w.context = "4096".into();
+    assert!(w.problem(1).unwrap().contains("8192"));
+    w.context = "16384".into();
+    assert!(w.problem(1).is_none());
+    let input = w.input().unwrap();
+    assert_eq!(
+        (input.host.as_str(), input.port, input.humor),
+        ("127.0.0.1", 27015, 2)
+    );
+    assert!(
+        matches!(&input.brain, ai_engineer::commands::Brain::Server(s) if s.url == "http://127.0.0.1:11434" && s.context == 16384)
+    );
+    w.password.clear();
+    assert!(w.input().is_err());
+}
+
+#[test]
+fn enter_goes_on_and_escape_goes_back_in_the_wizard() {
+    let (view, mut st) = fixture("wizard1").unwrap();
+    let ctx = egui::Context::default();
+    assert_eq!(st.wizard.as_ref().unwrap().step, 0);
+    frame(&ctx, &mut st, &view, vec2(900.0, 600.0), vec![]);
+    frame(&ctx, &mut st, &view, vec2(900.0, 600.0), key(Key::Enter));
+    assert_eq!(st.wizard.as_ref().unwrap().step, 1, "Enter = Next");
+    frame(&ctx, &mut st, &view, vec2(900.0, 600.0), key(Key::Escape));
+    assert_eq!(st.wizard.as_ref().unwrap().step, 0, "Esc = Back");
+    // With a missing answer, Enter doesn't go on.
+    st.wizard.as_mut().unwrap().password.clear();
+    frame(&ctx, &mut st, &view, vec2(900.0, 600.0), key(Key::Enter));
+    assert_eq!(st.wizard.as_ref().unwrap().step, 0);
+    // Esc on the first step leaves the wizard.
+    frame(&ctx, &mut st, &view, vec2(900.0, 600.0), key(Key::Escape));
+    assert!(st.wizard.is_none());
+}
+
+#[test]
+fn the_last_step_hands_the_core_the_answers_and_a_refusal_comes_back_as_a_message() {
+    let (view, mut st) = fixture("wizard4").unwrap();
+    st.wizard.as_mut().unwrap().model = "qwen3:4b".into();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut st, &view, vec2(900.0, 600.0), vec![]);
+    let actions = frame(&ctx, &mut st, &view, vec2(900.0, 600.0), key(Key::Enter));
+    let sent: Vec<&Action> = actions
+        .iter()
+        .filter(|a| matches!(a, Action::Wizard { .. }))
+        .collect();
+    assert_eq!(sent.len(), 1, "{actions:?}");
+    assert!(
+        matches!(sent[0], Action::Wizard { start: true, input } if input.host == "127.0.0.1" && input.password == "fixture-password")
+    );
+}
+
+#[test]
+fn quit_and_refresh_are_keyboard_shortcuts() {
+    let (view, mut st) = fixture("running").unwrap();
+    let ctx = egui::Context::default();
+    let ctrl_q = vec![Ev::Key {
+        key: Key::Q,
+        physical_key: Some(Key::Q),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    }];
+    frame(&ctx, &mut st, &view, vec2(900.0, 600.0), vec![]);
+    assert!(
+        frame_with(
+            &ctx,
+            &mut st,
+            &view,
+            vec2(900.0, 600.0),
+            ctrl_q,
+            Modifiers::COMMAND
+        )
+        .contains(&Action::Quit)
+    );
+    assert!(
+        frame(&ctx, &mut st, &view, vec2(900.0, 600.0), key(Key::F5))
+            .contains(&Action::RefreshModels)
+    );
+}
+
+#[test]
+fn the_window_title_is_stable() {
+    assert_eq!(crate::TITLE, "AI Engineer");
+}

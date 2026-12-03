@@ -17,6 +17,8 @@ pub struct InstanceGuard {
     addr: SocketAddr,
     /// Another copy of the app (the console's `stop`) asked this one to stop, with the right token.
     requested: Arc<AtomicBool>,
+    /// Another copy of the desktop app was started and asked this one to show its window (`show <token>`).
+    show: Arc<AtomicBool>,
 }
 
 impl InstanceGuard {
@@ -27,6 +29,11 @@ impl InstanceGuard {
 
     pub fn stop_requested(&self) -> bool {
         self.requested.load(Ordering::SeqCst)
+    }
+
+    /// Whether a second start asked this copy to show its window (cleared by asking).
+    pub fn take_show_request(&self) -> bool {
+        self.show.swap(false, Ordering::SeqCst)
     }
 
     /// The flag itself, for a task that watches it while the guard stays where it is.
@@ -74,6 +81,8 @@ pub fn claim_instance_with(port: u16, stop_token: Option<String>) -> Claim {
             let flag = stop.clone();
             let requested = Arc::new(AtomicBool::new(false));
             let asked = requested.clone();
+            let show = Arc::new(AtomicBool::new(false));
+            let shown = show.clone();
             std::thread::spawn(move || {
                 for conn in listener.incoming() {
                     if flag.load(Ordering::SeqCst) {
@@ -85,12 +94,15 @@ pub fn claim_instance_with(port: u16, stop_token: Option<String>) -> Claim {
                         // (A copy that only wanted the greeting says nothing and is let go after a moment.)
                         let _ = c.set_read_timeout(Some(Duration::from_millis(300)));
                         let mut buf = [0u8; 256];
-                        if let Ok(n) = c.read(&mut buf)
-                            && String::from_utf8_lossy(&buf[..n]).trim_end()
-                                == format!("stop {token}")
-                        {
-                            asked.store(true, Ordering::SeqCst);
-                            let _ = c.write_all(b"stopping\n");
+                        if let Ok(n) = c.read(&mut buf) {
+                            let said = String::from_utf8_lossy(&buf[..n]);
+                            if said.trim_end() == format!("stop {token}") {
+                                asked.store(true, Ordering::SeqCst);
+                                let _ = c.write_all(b"stopping\n");
+                            } else if said.trim_end() == format!("show {token}") {
+                                shown.store(true, Ordering::SeqCst);
+                                let _ = c.write_all(b"showing\n");
+                            }
                         }
                     }
                 }
@@ -99,6 +111,7 @@ pub fn claim_instance_with(port: u16, stop_token: Option<String>) -> Claim {
                 stop,
                 addr,
                 requested,
+                show,
             })
         }
         // Something else may own the port; only a greeting proves it's another copy of the app.
@@ -150,4 +163,23 @@ pub fn request_stop(port: u16, token: &str) -> Result<bool, String> {
 /// Whether a copy of the app answers on `port`.
 pub fn running(port: u16) -> bool {
     greets(port)
+}
+
+/// Asks the running copy on `port` to show its window (a second start of the desktop app does this, then ends).
+/// Ok(false): no copy of the app is running there.
+pub fn request_show(port: u16, token: &str) -> Result<bool, String> {
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(1)) else {
+        return Ok(false);
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut buf = [0u8; 64];
+    let n = s.read(&mut buf).unwrap_or(0);
+    if !String::from_utf8_lossy(&buf[..n]).starts_with(GREETING) {
+        return Ok(false);
+    }
+    s.write_all(format!("show {token}\n").as_bytes())
+        .map_err(|e| e.to_string())?;
+    let n = s.read(&mut buf).unwrap_or(0);
+    Ok(String::from_utf8_lossy(&buf[..n]).starts_with("showing"))
 }

@@ -1,0 +1,268 @@
+//! What the window shows and asks for, as plain data: `ViewState` (everything a page draws, kept up to date by the core's
+//! events and updates) and `Action` (what the owner asked; the core does it). No egui here, so the rules about state
+//! are tested without a window.
+use ai_engineer::commands::{Overview, ServerInput, WizardInput};
+use ai_engineer::events::Event;
+use engineer_core::credentials::Slot;
+use engineer_core::settings::UpdatePolicy;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Page {
+    Status,
+    Model,
+    Settings,
+    Logs,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RunState {
+    Stopped,
+    /// Started, not paired yet.
+    Starting,
+    Running,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum GameLink {
+    Disconnected,
+    Waiting,
+    Connected { host: String, port: i64 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Banner {
+    pub time: String,
+    pub text: String,
+}
+
+/// One answer to something the owner did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub ok: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub label: String,
+    pub present: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewState {
+    pub version: String,
+    pub run: RunState,
+    pub game: GameLink,
+    pub paired: Option<String>,
+    pub pairing_code: Option<String>,
+    pub doing: Option<String>,
+    pub error: Option<Banner>,
+    /// The last five things that happened (newest last).
+    pub activity: Vec<String>,
+    pub overview: Overview,
+    pub logs: Vec<String>,
+    pub notice: Option<Notice>,
+    /// A tray host is there: closing the window hides it instead of minimizing.
+    pub tray_host: bool,
+    /// What the machine has (Ollama, llama-server, the coding CLIs): shown as chips on Model & keys.
+    pub found: Vec<Found>,
+    /// Factorio's own RCON settings, found in its config.ini (host, port).
+    pub factorio: Option<FactorioFound>,
+    /// Something is being done (a key check, a save): said instead of freezing.
+    pub busy: Option<String>,
+    pub update: Option<String>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct FactorioFound {
+    pub source: String,
+    pub path: String,
+    pub host: String,
+    pub port: i64,
+    /// Factorio's own RCON password, kept only for the wizard's and Settings' "Use these" (never shown, never printed).
+    pub password: String,
+}
+
+impl std::fmt::Debug for FactorioFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "FactorioFound({}, {}:{})",
+            self.source, self.host, self.port
+        )
+    }
+}
+
+pub const ACTIVITY_SHOWN: usize = 5;
+const ACTIVITY_KEPT: usize = 50;
+
+impl ViewState {
+    pub fn new(version: &str, overview: Overview) -> ViewState {
+        ViewState {
+            version: version.into(),
+            run: RunState::Stopped,
+            game: GameLink::Disconnected,
+            paired: None,
+            pairing_code: None,
+            doing: None,
+            error: None,
+            activity: vec![],
+            overview,
+            logs: vec![],
+            notice: None,
+            tray_host: false,
+            found: vec![],
+            factorio: None,
+            busy: None,
+            update: None,
+        }
+    }
+
+    /// What the core says as the app runs (one place decides what each event changes).
+    pub fn apply(&mut self, event: &Event, now: &str) {
+        match event {
+            Event::Log(line) => {
+                // What happened, for "Recent activity": the connection chatter and bookkeeping aren't actions.
+                let quiet = line.starts_with("Connected to")
+                    || line.starts_with("Waiting for Factorio")
+                    || line.starts_with("Lost the game")
+                    || line.starts_with("  turn took")
+                    || line.starts_with("  cost about")
+                    || line.starts_with("===");
+                if !quiet && !line.trim().is_empty() {
+                    self.activity.push(line.trim().to_string());
+                    if self.activity.len() > ACTIVITY_KEPT {
+                        self.activity.remove(0);
+                    }
+                }
+                if let Some(rest) = line.strip_prefix("error: ") {
+                    self.error = Some(Banner {
+                        time: now.into(),
+                        text: rest.trim().to_string(),
+                    });
+                }
+            }
+            Event::Connecting => {
+                self.game = GameLink::Waiting;
+                if self.run == RunState::Stopped {
+                    self.run = RunState::Starting;
+                }
+            }
+            Event::Connected { host, port } => {
+                self.game = GameLink::Connected {
+                    host: host.clone(),
+                    port: *port,
+                };
+                self.error = None;
+            }
+            Event::Disconnected(why) => {
+                self.game = GameLink::Waiting;
+                self.paired = None;
+                self.pairing_code = None;
+                self.error = Some(Banner {
+                    time: now.into(),
+                    text: format!("Lost the game connection: {why}. Trying again."),
+                });
+            }
+            Event::PairingCode(code) => self.pairing_code = Some(code.clone()),
+            Event::Paired { owner, .. } => {
+                self.paired = Some(owner.clone());
+                self.pairing_code = None;
+                self.run = RunState::Running;
+            }
+            Event::Doing(what) => self.doing = (!what.is_empty()).then(|| what.clone()),
+            Event::Fatal(why) => {
+                self.error = Some(Banner {
+                    time: now.into(),
+                    text: why.clone(),
+                });
+                self.stopped();
+            }
+        }
+    }
+
+    /// The runner isn't running (stopped, or ended for a reason the owner has to fix).
+    pub fn stopped(&mut self) {
+        self.run = RunState::Stopped;
+        self.game = GameLink::Disconnected;
+        self.paired = None;
+        self.pairing_code = None;
+        self.doing = None;
+    }
+
+    /// The sentence under the state: the next thing to do, in words.
+    pub fn next_step(&self) -> String {
+        match (&self.run, &self.game, &self.paired) {
+            _ if self.overview.needs_setup => "Choose how your engineer thinks, then press Start.".into(),
+            (RunState::Stopped, _, _) => "Press Start, then keep this window (or the tray icon) while you play.".into(),
+            (_, GameLink::Waiting | GameLink::Disconnected, _) => "Waiting for Factorio: host a multiplayer game (it can be private) so the app can connect.".into(),
+            (_, GameLink::Connected { .. }, None) => match &self.pairing_code {
+                Some(c) => format!("Waiting for you to pair: type /ai-pair {c} in the game chat."),
+                None => "Connected. Getting a pairing code from the game...".into(),
+            },
+            (_, GameLink::Connected { .. }, Some(_)) => "Your engineer is playing in your game. Say hi with /ai.".into(),
+        }
+    }
+
+    pub fn state_word(&self) -> &'static str {
+        match self.run {
+            RunState::Stopped => "Stopped",
+            RunState::Starting => "Starting",
+            RunState::Running => "Running",
+        }
+    }
+
+    pub fn model_line(&self) -> String {
+        let o = &self.overview;
+        if o.active_model.is_empty() {
+            "No model yet".into()
+        } else {
+            format!("{} · {}", o.active_provider, o.active_model)
+        }
+    }
+
+    /// The last five actions, newest first.
+    pub fn recent(&self) -> Vec<&str> {
+        self.activity
+            .iter()
+            .rev()
+            .take(ACTIVITY_SHOWN)
+            .map(String::as_str)
+            .collect()
+    }
+}
+
+/// What the owner asked. The core does it (`worker`) and answers with a new overview and a notice.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Start,
+    Stop,
+    DismissError,
+    OpenLogFolder,
+    ChooseModel(String),
+    SetKey {
+        slot: Slot,
+        value: Option<String>,
+    },
+    SaveServer(ServerInput),
+    SaveGame {
+        host: String,
+        port: i64,
+        password: Option<String>,
+    },
+    SetHumor(i64),
+    SetEffort(String),
+    SetCheats(bool),
+    SetThink(bool),
+    SetStartWithOs(bool),
+    SetUpdatePolicy(UpdatePolicy),
+    CheckUpdates,
+    RefreshModels,
+    DetectGame,
+    /// The wizard's last step; `start`: also start the app.
+    Wizard {
+        input: WizardInput,
+        start: bool,
+    },
+    Quit,
+}

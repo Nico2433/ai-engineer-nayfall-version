@@ -1,0 +1,843 @@
+//! The window: sidebar (Status, Model & keys, Settings, Logs), the status pill, and the pages. `show` draws one frame
+//! from a `ViewState` and returns what the owner asked (`Action`s); it holds no logic of its own beyond what is typed.
+use crate::model::*;
+use crate::theme::*;
+use crate::widgets::*;
+use crate::wizard::{self, Wizard};
+use ai_engineer::commands::{KeyState, ProviderView, ServerInput};
+use eframe::egui::{self, Color32, CornerRadius, Key, Margin, RichText, Stroke, Ui, Vec2};
+use engineer_core::config::{Backend, HUMOR_LABELS};
+use engineer_core::credentials::Slot;
+use engineer_core::settings::UpdatePolicy;
+
+#[derive(Default, Clone)]
+pub struct ServerForm {
+    pub url: String,
+    pub model: String,
+    pub context: String,
+    pub key: String,
+}
+
+#[derive(Default, Clone)]
+pub struct GameForm {
+    pub host: String,
+    pub port: String,
+    pub password: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Confirm {
+    RemoveKey(Slot),
+}
+
+pub struct UiState {
+    pub page: Page,
+    pub activity_open: bool,
+    pub wizard: Option<Wizard>,
+    /// The provider picked in the dropdowns (its models are the other dropdown's).
+    pub provider: String,
+    pub server: ServerForm,
+    pub game: GameForm,
+    pub claude_key: String,
+    pub claude_key_open: bool,
+    pub confirm: Option<Confirm>,
+    /// What the forms were last filled from: they refill when the saved settings change underneath.
+    synced_for: String,
+    pub copied: bool,
+}
+
+impl UiState {
+    pub fn new() -> UiState {
+        UiState {
+            page: Page::Status,
+            activity_open: false,
+            wizard: None,
+            provider: String::new(),
+            server: ServerForm::default(),
+            game: GameForm::default(),
+            claude_key: String::new(),
+            claude_key_open: false,
+            confirm: None,
+            synced_for: String::new(),
+            copied: false,
+        }
+    }
+
+    fn sync(&mut self, view: &ViewState) {
+        let o = &view.overview;
+        let signature = format!("{:?}{:?}{}", o.server, o.game, o.active_provider_id);
+        if signature == self.synced_for {
+            return;
+        }
+        self.synced_for = signature;
+        if let Some(s) = &o.server {
+            self.server = ServerForm {
+                url: s.url.clone(),
+                model: s.model.clone(),
+                context: s.context.to_string(),
+                key: String::new(),
+            };
+        }
+        if let Some((h, p)) = &o.game {
+            self.game = GameForm {
+                host: h.clone(),
+                port: p.to_string(),
+                password: String::new(),
+            };
+        }
+        self.provider = o.active_provider_id.clone();
+    }
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        UiState::new()
+    }
+}
+
+pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState) -> Vec<Action> {
+    let mut actions = vec![];
+    st.sync(view);
+    if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Q)) {
+        actions.push(Action::Quit);
+    }
+    if ctx.input(|i| i.key_pressed(Key::F5)) {
+        actions.push(Action::RefreshModels);
+    }
+    if st.wizard.is_some() {
+        wizard::show(ctx, st, view, &mut actions);
+        return actions;
+    }
+    egui::SidePanel::left("nav")
+        .exact_width(176.0)
+        .resizable(false)
+        .frame(
+            egui::Frame::new()
+                .fill(PANEL)
+                .inner_margin(Margin::same(12))
+                .stroke(Stroke::new(1.0_f32, BORDER)),
+        )
+        .show(ctx, |ui| sidebar(ui, st, view));
+    egui::CentralPanel::default()
+        .frame(
+            egui::Frame::new()
+                .fill(BG)
+                .inner_margin(Margin::symmetric(24, 14)),
+        )
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false; 2])
+                .show(ui, |ui| match st.page {
+                    Page::Status => status_page(ui, st, view, &mut actions),
+                    Page::Model => model_page(ui, st, view, &mut actions),
+                    Page::Settings => settings_page(ui, st, view, &mut actions),
+                    Page::Logs => logs_page(ui, view, &mut actions),
+                });
+        });
+    actions
+}
+
+fn state_color(view: &ViewState) -> Color32 {
+    match view.run {
+        RunState::Stopped => MUTED,
+        RunState::Starting => WARN,
+        RunState::Running => OK,
+    }
+}
+
+fn sidebar(ui: &mut Ui, st: &mut UiState, view: &ViewState) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(5), ACCENT);
+        centered_text(ui, rect, "A", ON_ACCENT);
+        ui.label(RichText::new("AI Engineer").strong().size(15.0));
+    });
+    ui.add_space(14.0);
+    for (page, label) in [
+        (Page::Status, "Status"),
+        (Page::Model, "Model & keys"),
+        (Page::Settings, "Settings"),
+        (Page::Logs, "Logs"),
+    ] {
+        let on = st.page == page;
+        let b = egui::Button::new(
+            RichText::new(label)
+                .color(if on { TEXT } else { MUTED })
+                .strong(),
+        )
+        .fill(if on { ACCENT_BG } else { PANEL })
+        .stroke(Stroke::new(
+            if on { 1.0_f32 } else { 0.0_f32 },
+            if on { ACCENT } else { PANEL },
+        ))
+        .min_size(Vec2::new(ui.available_width(), 34.0));
+        let r = ui.add(b);
+        r.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label)
+        });
+        if r.clicked() {
+            st.page = page;
+        }
+    }
+    ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+        label_small(ui, &format!("v{}", view.version));
+        ui.label(muted(view.model_line()).small());
+        ui.horizontal(|ui| {
+            dot(ui, state_color(view));
+            ui.label(RichText::new(view.state_word()).strong());
+        });
+        ui.separator();
+    });
+}
+
+fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec<Action>) {
+    heading(ui, "Status");
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    dot(ui, state_color(view));
+                    ui.label(RichText::new(view.state_word()).heading().strong());
+                });
+                ui.label(muted(view.next_step()));
+            });
+            ui.with_layout(
+                egui::Layout::right_to_left(egui::Align::TOP),
+                |ui| match view.run {
+                    RunState::Stopped => {
+                        if accent_button(ui, "Start").clicked() {
+                            if view.overview.needs_setup {
+                                actions.push(Action::DetectGame);
+                                st.wizard = Some(Wizard::new(view));
+                            } else {
+                                actions.push(Action::Start);
+                            }
+                        }
+                    }
+                    _ => {
+                        if danger_button(ui, "Stop").clicked() {
+                            actions.push(Action::Stop);
+                        }
+                    }
+                },
+            );
+        });
+        ui.separator();
+        egui::Grid::new("facts")
+            .num_columns(2)
+            .spacing([40.0, 6.0])
+            .show(ui, |ui| {
+                let game = match &view.game {
+                    GameLink::Connected { host, port } => {
+                        ("Connected", format!("{host}:{port}"), OK)
+                    }
+                    GameLink::Waiting => ("Waiting", "for Factorio".into(), WARN),
+                    GameLink::Disconnected => ("Not connected", String::new(), MUTED),
+                };
+                ui.vertical(|ui| {
+                    label_small(ui, "Game");
+                    ui.horizontal(|ui| {
+                        dot(ui, game.2);
+                        ui.label(
+                            RichText::new(format!("{} {}", game.0, game.1).trim().to_string())
+                                .color(game.2),
+                        );
+                    });
+                });
+                ui.vertical(|ui| {
+                    label_small(ui, "Paired player");
+                    ui.label(view.paired.clone().unwrap_or_else(|| "Nobody yet".into()));
+                });
+                ui.end_row();
+                ui.vertical(|ui| {
+                    label_small(ui, "Provider · model");
+                    ui.label(view.model_line());
+                });
+                ui.vertical(|ui| {
+                    label_small(ui, "Doing now");
+                    ui.label(view.doing.clone().unwrap_or_else(|| "Nothing".into()));
+                });
+                ui.end_row();
+            });
+    });
+    if let Some(b) = &view.error {
+        ui.add_space(8.0);
+        banner(ui, ERROR, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(format!("Last error · {}", b.time))
+                            .color(ERROR)
+                            .strong(),
+                    );
+                    ui.label(&b.text);
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                    if button(ui, "Dismiss").clicked() {
+                        actions.push(Action::DismissError);
+                    }
+                    if button(ui, "Open log").clicked() {
+                        st.page = Page::Logs;
+                    }
+                });
+            });
+        });
+    }
+    ui.add_space(8.0);
+    card(ui, |ui| {
+        section_title(ui, "Pairing");
+        match (&view.pairing_code, &view.paired) {
+            (Some(code), _) => {
+                ui.label(muted("Type this in the game chat to pair:"));
+                ui.horizontal(|ui| {
+                    let text = format!("/ai-pair {code}");
+                    ui.label(RichText::new(&text).monospace().size(18.0).color(ACCENT));
+                    if button(ui, if st.copied { "Copied" } else { "Copy" }).clicked() {
+                        ui.ctx().copy_text(text);
+                        st.copied = true;
+                    }
+                });
+            }
+            (None, Some(owner)) => {
+                ui.label(muted(format!("Paired with {owner}. To pair someone else, stop and start the app: it gives a new code.")));
+            }
+            (None, None) => {
+                ui.label(muted("When the app is running and connected, the code to type in the game appears here."));
+            }
+        }
+    });
+    ui.add_space(8.0);
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            section_title(ui, "Model");
+            ui.label(muted("Changes apply after the current turn ends."));
+        });
+        provider_model_pickers(ui, st, view, actions);
+        if link(ui, "Need another key or server? Model & keys →").clicked() {
+            st.page = Page::Model;
+        }
+    });
+    ui.add_space(8.0);
+    // Recent activity: the last five actions, closed unless opened.
+    let header = egui::CollapsingHeader::new(RichText::new("Recent activity").strong())
+        .open(Some(st.activity_open));
+    let r = header.show(ui, |ui| {
+        let recent = view.recent();
+        if recent.is_empty() {
+            ui.label(muted("Nothing yet in this run."));
+        }
+        for line in recent {
+            ui.label(RichText::new(line).monospace().small());
+        }
+        if link(ui, "See all →").clicked() {
+            st.page = Page::Logs;
+        }
+    });
+    if r.header_response.clicked() {
+        st.activity_open = !st.activity_open;
+    }
+}
+
+fn provider_label(p: &ProviderView) -> String {
+    match &p.unavailable {
+        Some(why) => format!("{} ({why})", p.label),
+        None => p.label.clone(),
+    }
+}
+
+/// The two dropdowns, provider then its models: choosing a model applies it at once.
+fn provider_model_pickers(
+    ui: &mut Ui,
+    st: &mut UiState,
+    view: &ViewState,
+    actions: &mut Vec<Action>,
+) {
+    let o = &view.overview;
+    if st.provider.is_empty() {
+        st.provider = o
+            .providers
+            .iter()
+            .find(|p| p.unavailable.is_none())
+            .map(|p| p.id.clone())
+            .unwrap_or_default();
+    }
+    let selected = o.providers.iter().find(|p| p.id == st.provider);
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            label_small(ui, "Provider");
+            egui::ComboBox::from_id_salt("provider")
+                .width(260.0)
+                .selected_text(
+                    selected
+                        .map(provider_label)
+                        .unwrap_or_else(|| "Choose a provider".into()),
+                )
+                .show_ui(ui, |ui| {
+                    for p in &o.providers {
+                        let r = ui.add_enabled(
+                            p.unavailable.is_none(),
+                            egui::Button::selectable(st.provider == p.id, provider_label(p)),
+                        );
+                        if r.clicked() {
+                            st.provider = p.id.clone();
+                        }
+                    }
+                });
+        });
+        ui.vertical(|ui| {
+            label_small(ui, "Model");
+            let current =
+                selected.and_then(|p| p.models.iter().find(|m| m.name == o.active_profile));
+            egui::ComboBox::from_id_salt("model")
+                .width(260.0)
+                .selected_text(
+                    current
+                        .map(|m| m.label.clone())
+                        .unwrap_or_else(|| "Choose a model".into()),
+                )
+                .show_ui(ui, |ui| {
+                    for m in selected.map(|p| p.models.as_slice()).unwrap_or(&[]) {
+                        let in_use = m.name == o.active_profile;
+                        let text = if in_use {
+                            format!("{}   ✓ in use", m.label)
+                        } else if !m.saved {
+                            format!("{}   (new)", m.label)
+                        } else {
+                            m.label.clone()
+                        };
+                        if ui.selectable_label(in_use, text).clicked() && !in_use {
+                            actions.push(Action::ChooseModel(m.name.clone()));
+                        }
+                    }
+                    ui.separator();
+                    if link(ui, "↻ Refresh list").clicked() {
+                        actions.push(Action::RefreshModels);
+                    }
+                });
+        });
+    });
+    if let Some(p) = selected
+        && p.models.is_empty()
+        && p.unavailable.is_none()
+    {
+        ui.label(muted("No models found for this provider yet."));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn key_row(
+    ui: &mut Ui,
+    label: &str,
+    hint: &str,
+    state: KeyState,
+    slot: Slot,
+    input: &mut String,
+    open: &mut bool,
+    st_confirm: &mut Option<Confirm>,
+    actions: &mut Vec<Action>,
+) {
+    ui.label(RichText::new(label).strong());
+    label_small(ui, hint);
+    let (text, color) = match state {
+        KeyState::Saved => (
+            "Set (stored in your system's credential store; never shown)",
+            OK,
+        ),
+        KeyState::FromEnvironment => ("Set from an environment variable (never shown)", OK),
+        KeyState::NotSet => ("Not set", MUTED),
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(text).color(color));
+        if state != KeyState::FromEnvironment {
+            if button(
+                ui,
+                if state == KeyState::NotSet {
+                    "Set key…"
+                } else {
+                    "Replace…"
+                },
+            )
+            .clicked()
+            {
+                *open = true;
+            }
+            if state == KeyState::Saved && slot != Slot::Rcon && button(ui, "Remove").clicked() {
+                *st_confirm = Some(Confirm::RemoveKey(slot));
+            }
+        }
+    });
+    if *open {
+        ui.horizontal(|ui| {
+            let edit = ui.add(
+                egui::TextEdit::singleline(input)
+                    .password(true)
+                    .hint_text("Paste the key")
+                    .desired_width(320.0),
+            );
+            let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            if (accent_button(ui, "Save key").clicked() || enter) && !input.trim().is_empty() {
+                actions.push(Action::SetKey {
+                    slot,
+                    value: Some(std::mem::take(input)),
+                });
+                *open = false;
+            }
+            if button(ui, "Cancel").clicked() {
+                input.clear();
+                *open = false;
+            }
+        });
+    }
+}
+
+fn confirm_remove(ui: &mut Ui, st: &mut UiState, actions: &mut Vec<Action>) {
+    let Some(Confirm::RemoveKey(slot)) = st.confirm else {
+        return;
+    };
+    banner(ui, WARN, |ui| {
+        ui.label("Remove this key? The model that uses it stops working until you set one again.");
+        ui.horizontal(|ui| {
+            if danger_button(ui, "Remove").clicked() {
+                actions.push(Action::SetKey { slot, value: None });
+                st.confirm = None;
+            }
+            if button(ui, "Keep it").clicked() {
+                st.confirm = None;
+            }
+        });
+    });
+}
+
+fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec<Action>) {
+    let o = &view.overview;
+    heading(ui, "Model & keys");
+    provider_model_pickers(ui, st, view, actions);
+    ui.horizontal_wrapped(|ui| {
+        label_small(ui, "Detected:");
+        for f in &view.found {
+            let chip = format!(
+                "{} {}",
+                f.label,
+                if f.present {
+                    "● found"
+                } else {
+                    "– not found"
+                }
+            );
+            ui.label(
+                RichText::new(chip)
+                    .small()
+                    .color(if f.present { OK } else { MUTED }),
+            );
+        }
+        if link(ui, "Refresh").clicked() {
+            actions.push(Action::RefreshModels);
+        }
+    });
+    if let Some(p) = o
+        .providers
+        .iter()
+        .find(|p| p.unavailable.is_some() && p.id == "claude")
+    {
+        ui.label(
+            RichText::new(format!(
+                "{} {}: set its key below before it can be chosen.",
+                p.label,
+                p.unavailable.clone().unwrap_or_default()
+            ))
+            .color(WARN),
+        );
+    }
+    ui.add_space(6.0);
+    confirm_remove(ui, st, actions);
+    let key_of = |slot: Slot| {
+        o.keys
+            .iter()
+            .find(|(s, _)| *s == slot)
+            .map(|(_, k)| *k)
+            .unwrap_or(KeyState::NotSet)
+    };
+    // Claude: its key.
+    card(ui, |ui| {
+        section_title(ui, "Claude API");
+        let mut open = st.claude_key_open;
+        let mut input = std::mem::take(&mut st.claude_key);
+        let mut confirm = st.confirm;
+        key_row(
+            ui,
+            "API key",
+            "Created at console.anthropic.com. Usage is billed to your account.",
+            key_of(Slot::Anthropic),
+            Slot::Anthropic,
+            &mut input,
+            &mut open,
+            &mut confirm,
+            actions,
+        );
+        (st.claude_key_open, st.claude_key, st.confirm) = (open, input, confirm);
+    });
+    ui.add_space(8.0);
+    // The local / OpenAI-compatible server in use.
+    if let Some(server) = &o.server {
+        let (title, slot) = match server.backend {
+            Backend::Local => ("Local server", Slot::Local),
+            Backend::Openai => ("OpenAI-compatible server", Slot::Openai),
+        };
+        card(ui, |ui| {
+            section_title(ui, title);
+            label_small(ui, "Server address");
+            ui.add(egui::TextEdit::singleline(&mut st.server.url).desired_width(360.0));
+            label_small(ui, "Model");
+            ui.add(egui::TextEdit::singleline(&mut st.server.model).desired_width(260.0));
+            label_small(ui, "Context length (tokens, at least 8192)");
+            ui.add(egui::TextEdit::singleline(&mut st.server.context).desired_width(100.0));
+            ui.label(
+                RichText::new(format!(
+                    "Server key: {}",
+                    match key_of(slot) {
+                        KeyState::Saved => "set (never shown)",
+                        KeyState::FromEnvironment => "from an environment variable",
+                        KeyState::NotSet => "not set (most local servers ask for none)",
+                    }
+                ))
+                .small(),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut st.server.key)
+                    .password(true)
+                    .hint_text("A new key for this address (leave empty to keep as is)")
+                    .desired_width(360.0),
+            );
+            let mut think = server.think;
+            if toggle(
+                ui,
+                &mut think,
+                "Let the model think",
+                "Fewer mistakes, but each action can take a minute.",
+            )
+            .changed()
+            {
+                actions.push(Action::SetThink(think));
+            }
+            let mut cheats = o.cheats.unwrap_or(false);
+            if toggle(
+                ui,
+                &mut cheats,
+                "Offer cheats to this model",
+                "Lets the engineer run any Lua. The map must also allow cheats. Per model.",
+            )
+            .changed()
+            {
+                actions.push(Action::SetCheats(cheats));
+            }
+            if accent_button(ui, "Save server").clicked() {
+                let key = Some(std::mem::take(&mut st.server.key)).filter(|k| !k.trim().is_empty());
+                match st.server.context.trim().parse::<i64>() {
+                    Ok(context) => actions.push(Action::SaveServer(ServerInput {
+                        backend: server.backend,
+                        url: st.server.url.clone(),
+                        model: st.server.model.clone(),
+                        context,
+                        think: server.think,
+                        key,
+                    })),
+                    Err(_) => actions.push(Action::SaveServer(ServerInput {
+                        backend: server.backend,
+                        url: st.server.url.clone(),
+                        model: st.server.model.clone(),
+                        context: 0,
+                        think: server.think,
+                        key,
+                    })),
+                }
+            }
+        });
+    } else if o.active_provider_id == "claude"
+        || o.active_provider_id.starts_with("claude-")
+        || o.active_provider_id == "codex"
+        || o.active_provider_id == "opencode"
+    {
+        card(ui, |ui| {
+            let mut cheats = o.cheats.unwrap_or(false);
+            if toggle(
+                ui,
+                &mut cheats,
+                "Offer cheats to this model",
+                "Lets the engineer run any Lua. The map must also allow cheats. Per model.",
+            )
+            .changed()
+            {
+                actions.push(Action::SetCheats(cheats));
+            }
+        });
+    }
+    notice_line(ui, view);
+}
+
+fn notice_line(ui: &mut Ui, view: &ViewState) {
+    if let Some(busy) = &view.busy {
+        ui.label(muted(format!("{busy}…")));
+    }
+    if let Some(n) = &view.notice {
+        ui.label(RichText::new(&n.text).color(if n.ok { OK } else { ERROR }));
+    }
+}
+
+fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec<Action>) {
+    let o = &view.overview;
+    heading(ui, "Settings");
+    let game_summary = match &view.game {
+        GameLink::Connected { .. } => "Connected".to_string(),
+        _ => "Not connected".to_string(),
+    };
+    egui::CollapsingHeader::new(
+        RichText::new(format!("Game connection   {game_summary}")).strong(),
+    )
+    .default_open(true)
+    .show(ui, |ui| {
+        if let Some(f) = &view.factorio {
+            card(ui, |ui| {
+                ui.label(RichText::new(format!("Factorio settings found ({})", f.source)).strong());
+                label_small(ui, &f.path);
+                ui.label(format!("RCON is on at {}:{}", f.host, f.port));
+                ui.horizontal(|ui| {
+                    if button(ui, "Use these").clicked() {
+                        st.game.host = f.host.clone();
+                        st.game.port = f.port.to_string();
+                        actions.push(Action::SaveGame {
+                            host: f.host.clone(),
+                            port: f.port,
+                            password: Some(f.password.clone()),
+                        });
+                    }
+                    if button(ui, "Detect again").clicked() {
+                        actions.push(Action::DetectGame);
+                    }
+                });
+            });
+        } else if button(ui, "Detect Factorio's settings").clicked() {
+            actions.push(Action::DetectGame);
+        }
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                label_small(ui, "Host");
+                ui.add(egui::TextEdit::singleline(&mut st.game.host).desired_width(160.0));
+            });
+            ui.vertical(|ui| {
+                label_small(ui, "Port");
+                ui.add(egui::TextEdit::singleline(&mut st.game.port).desired_width(80.0));
+            });
+            ui.vertical(|ui| {
+                label_small(ui, "RCON password (empty keeps the saved one)");
+                ui.add(
+                    egui::TextEdit::singleline(&mut st.game.password)
+                        .password(true)
+                        .desired_width(220.0),
+                );
+            });
+        });
+        if accent_button(ui, "Save connection").clicked() {
+            let port = st.game.port.trim().parse::<i64>().unwrap_or(0);
+            actions.push(Action::SaveGame {
+                host: st.game.host.clone(),
+                port,
+                password: Some(std::mem::take(&mut st.game.password))
+                    .filter(|p| !p.trim().is_empty()),
+            });
+        }
+    });
+    ui.add_space(6.0);
+    let summary = format!(
+        "Humor: {} · Effort: {}",
+        HUMOR_LABELS[o.humor as usize]
+            .split(':')
+            .next()
+            .unwrap_or(""),
+        o.effort
+    );
+    egui::CollapsingHeader::new(RichText::new(format!("Engineer   {summary}")).strong()).default_open(false).show(ui, |ui| {
+        label_small(ui, "Its name is set in game with /ai name <name>; it answers to it from its next turn.");
+        label_small(ui, "Humor");
+        let mut h = o.humor as usize;
+        if segmented(ui, &mut h, &["None", "Dry", "Witty", "Banter"]) {
+            actions.push(Action::SetHumor(h as i64));
+        }
+        label_small(ui, "Effort (Claude models and coding CLIs)");
+        let mut e = ["low", "medium", "high"].iter().position(|x| *x == o.effort).unwrap_or(1);
+        if segmented(ui, &mut e, &["Low", "Medium", "High"]) {
+            actions.push(Action::SetEffort(["low", "medium", "high"][e].into()));
+        }
+        if let Some(c) = o.cheats {
+            let mut cheats = c;
+            if toggle(ui, &mut cheats, "Offer cheats to the active model", "Lets the engineer run any Lua. The map must also allow cheats. Per model.").changed() {
+                actions.push(Action::SetCheats(cheats));
+            }
+        }
+        if let Some(t) = o.think {
+            let mut think = t;
+            if toggle(ui, &mut think, "Let the active model think", "Fewer mistakes, but each action can take a minute.").changed() {
+                actions.push(Action::SetThink(think));
+            }
+        }
+    });
+    ui.add_space(6.0);
+    egui::CollapsingHeader::new(RichText::new("App & updates").strong()).default_open(true).show(ui, |ui| {
+        let mut on = o.start_with_os;
+        if toggle(ui, &mut on, "Start with my computer", "Adds the app to your login.").changed() {
+            actions.push(Action::SetStartWithOs(on));
+        }
+        label_small(ui, if view.tray_host { "Closing the window keeps the app running in the tray (Quit is in the tray menu)." } else { "No tray was found here: closing the window minimizes it instead." });
+        label_small(ui, "Updates");
+        let mut p = match o.updates {
+            UpdatePolicy::Auto => 0,
+            UpdatePolicy::Notify => 1,
+            UpdatePolicy::Off => 2,
+        };
+        if segmented(ui, &mut p, &["Automatic", "Tell me", "Off"]) {
+            actions.push(Action::SetUpdatePolicy([UpdatePolicy::Auto, UpdatePolicy::Notify, UpdatePolicy::Off][p]));
+        }
+        ui.horizontal(|ui| {
+            ui.label(muted(format!("Version {}", view.version)));
+            if button(ui, "Check now").clicked() {
+                actions.push(Action::CheckUpdates);
+            }
+        });
+        if let Some(u) = &view.update {
+            ui.label(u);
+        }
+        ui.separator();
+        if button(ui, "Run setup again…").clicked() {
+            actions.push(Action::DetectGame);
+            st.wizard = Some(Wizard::new(view));
+        }
+    });
+    notice_line(ui, view);
+}
+
+fn logs_page(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
+    heading(ui, "Logs");
+    ui.horizontal(|ui| {
+        if button(ui, "Copy").clicked() {
+            ui.ctx().copy_text(view.logs.join("\n"));
+        }
+        if button(ui, "Open folder").clicked() {
+            actions.push(Action::OpenLogFolder);
+        }
+        label_small(ui, "The last lines of the app's log.");
+    });
+    egui::Frame::new()
+        .fill(PANEL)
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if view.logs.is_empty() {
+                ui.label(muted("Nothing logged yet."));
+            }
+            for line in &view.logs {
+                ui.label(RichText::new(line).monospace().small());
+            }
+        });
+}

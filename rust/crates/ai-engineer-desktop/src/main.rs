@@ -1,175 +1,240 @@
-//! Milestone 1 spike: an eframe window plus a tray icon (ksni on Linux). Show / Start-Stop / Quit;
-//! closing hides the window only when a StatusNotifierWatcher (a tray host) is on the session bus,
-//! otherwise it minimizes. `SPIKE_EXIT_SECS=n` quits after n seconds (for headless checks).
+//! The AI Engineer desktop window (design A with C's wizard and next-step wording, B's tray menu, dark theme).
+//! The window title is always "AI Engineer". `AIE_UI_FIXTURE=<scenario>` renders a synthetic state with no core, game, tray or
+//! network behind it (see fixtures.rs); `AIE_UI_EXIT_SECS=<n>` closes the window after n seconds (for scripted starts).
+mod fixtures;
+mod model;
+mod theme;
+mod tray;
+mod ui;
+mod widgets;
+mod wizard;
+mod worker;
+
 use eframe::egui;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use engineer_core::config::ConfigOptions;
+use engineer_core::instance::{Claim, InstanceGuard, PORT};
+use model::*;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedSender;
+use worker::Update;
 
-#[derive(Default)]
-struct Shared {
-    show: AtomicBool,
-    quit: AtomicBool,
-    running: AtomicBool,
-}
-
-#[cfg(target_os = "linux")]
-mod tray {
-    use super::*;
-    use ksni::{Tray, menu::StandardItem};
-
-    pub struct AieTray {
-        pub shared: Arc<Shared>,
-        pub ctx: egui::Context,
-    }
-
-    impl Tray for AieTray {
-        fn id(&self) -> String {
-            "ai-engineer-spike".into()
-        }
-        fn title(&self) -> String {
-            "AI Engineer".into()
-        }
-        fn icon_name(&self) -> String {
-            "applications-games".into()
-        }
-        fn activate(&mut self, _x: i32, _y: i32) {
-            self.shared.show.store(true, Ordering::SeqCst);
-            self.ctx.request_repaint();
-        }
-        fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-            let running = self.shared.running.load(Ordering::SeqCst);
-            vec![
-                StandardItem {
-                    label: "Show".into(),
-                    activate: Box::new(|t: &mut Self| {
-                        t.shared.show.store(true, Ordering::SeqCst);
-                        t.ctx.request_repaint();
-                    }),
-                    ..Default::default()
-                }
-                .into(),
-                StandardItem {
-                    label: if running { "Stop" } else { "Start" }.into(),
-                    activate: Box::new(|t: &mut Self| {
-                        let r = t.shared.running.load(Ordering::SeqCst);
-                        t.shared.running.store(!r, Ordering::SeqCst);
-                        t.ctx.request_repaint();
-                    }),
-                    ..Default::default()
-                }
-                .into(),
-                StandardItem {
-                    label: "Quit".into(),
-                    activate: Box::new(|t: &mut Self| {
-                        t.shared.quit.store(true, Ordering::SeqCst);
-                        t.ctx.request_repaint();
-                    }),
-                    ..Default::default()
-                }
-                .into(),
-            ]
-        }
-    }
-
-    /// True when org.kde.StatusNotifierWatcher has an owner on the session bus (a tray host can show our item).
-    pub fn has_tray_host() -> bool {
-        let Ok(c) = zbus::blocking::Connection::session() else {
-            return false;
-        };
-        let Ok(p) = zbus::blocking::fdo::DBusProxy::new(&c) else {
-            return false;
-        };
-        p.name_has_owner("org.kde.StatusNotifierWatcher".try_into().unwrap())
-            .unwrap_or(false)
-    }
-}
+pub const TITLE: &str = "AI Engineer";
 
 struct App {
-    shared: Arc<Shared>,
+    view: ViewState,
+    ui: ui::UiState,
+    tx: Option<UnboundedSender<Action>>,
+    rx: Option<Receiver<Update>>,
+    shared: Arc<tray::Shared>,
+    tray: Option<tray::Tray>,
+    guard: Option<InstanceGuard>,
     tray_host: bool,
-    started: std::time::Instant,
+    fixture: bool,
+    /// The wizard opens by itself once, when the first look at the settings finds no model set up.
+    wizard_offered: bool,
+    started: Instant,
     exit_after: Option<u64>,
-    _handle: Mutex<Option<()>>,
+}
+
+impl App {
+    /// What the core tells the window changes the view; this is the one place that decides how.
+    fn apply(&mut self, update: Update) {
+        match update {
+            Update::Event(e, at) => self.view.apply(&e, &at),
+            Update::Overview(o) => {
+                self.view.overview = *o;
+                if !self.wizard_offered && self.view.overview.needs_setup && !self.fixture {
+                    self.wizard_offered = true;
+                    self.ui.wizard = Some(wizard::Wizard::new(&self.view));
+                    self.send(Action::DetectGame);
+                }
+                self.wizard_offered = true;
+            }
+            Update::Notice(n) => self.view.notice = Some(n),
+            Update::Logs(l) => self.view.logs = l,
+            Update::Found(f) => self.view.found = f,
+            Update::Factorio(f) => self.view.factorio = f,
+            Update::Busy(b) => self.view.busy = b,
+            Update::Release(t) => self.view.update = Some(t),
+            Update::Error(e) => {
+                self.view.error = Some(Banner {
+                    time: "now".into(),
+                    text: e,
+                })
+            }
+            Update::Stopped => self.view.stopped(),
+            Update::WizardDone => self.ui.wizard = None,
+            Update::WizardError(e) => {
+                if let Some(w) = &mut self.ui.wizard {
+                    w.error = Some(e);
+                }
+            }
+        }
+    }
+
+    fn send(&self, a: Action) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(a);
+        }
+    }
+
+    fn drain(&mut self) {
+        let updates: Vec<Update> = match &self.rx {
+            Some(rx) => rx.try_iter().collect(),
+            None => vec![],
+        };
+        for u in updates {
+            self.apply(u);
+        }
+    }
+
+    fn dispatch(&mut self, ctx: &egui::Context, actions: Vec<Action>) {
+        for a in actions {
+            match a {
+                Action::Quit => self.shared.quit.store(true, Ordering::SeqCst),
+                Action::DismissError => self.view.error = None,
+                other => {
+                    // (A fixture has no core to ask.)
+                    self.send(other);
+                }
+            }
+        }
+        let _ = ctx;
+    }
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _f: &mut eframe::Frame) {
-        if self.shared.quit.load(Ordering::SeqCst)
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.drain();
+        if let Some(t) = &self.tray {
+            t.poll();
+        }
+        self.shared
+            .running
+            .store(self.view.run != RunState::Stopped, Ordering::SeqCst);
+        let quitting = self.shared.quit.load(Ordering::SeqCst)
             || self
                 .exit_after
-                .is_some_and(|s| self.started.elapsed().as_secs() >= s)
-        {
+                .is_some_and(|s| self.started.elapsed().as_secs() >= s);
+        if quitting {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if self.shared.show.swap(false, Ordering::SeqCst) {
+        let asked_to_show = self.shared.show.swap(false, Ordering::SeqCst)
+            || self.guard.as_ref().is_some_and(|g| g.take_show_request());
+        if asked_to_show {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        // Close button: hide when a tray host exists, minimize otherwise. Quit only through the tray (or Ctrl+Q).
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.shared.quit.load(Ordering::SeqCst)
-            && self
-                .exit_after
-                .is_none_or(|s| self.started.elapsed().as_secs() < s)
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if self.tray_host {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        if self.shared.toggle.swap(false, Ordering::SeqCst) {
+            if self.view.run == RunState::Stopped {
+                if self.view.overview.needs_setup {
+                    self.ui.wizard = Some(wizard::Wizard::new(&self.view));
+                    self.send(Action::DetectGame);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                } else {
+                    self.send(Action::Start);
+                }
             } else {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                self.send(Action::Stop);
             }
         }
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("AI Engineer (spike)");
-            ui.label(format!("tray host: {}", self.tray_host));
-            let mut running = self.shared.running.load(Ordering::SeqCst);
-            if ui.checkbox(&mut running, "running").changed() {
-                self.shared.running.store(running, Ordering::SeqCst);
-            }
-            if ui.button("Quit").clicked() {
-                self.shared.quit.store(true, Ordering::SeqCst);
-            }
-        });
-        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        // The close button: hide to the tray when there is one, minimize when there isn't. A fixture just closes.
+        if ctx.input(|i| i.viewport().close_requested()) && !quitting && !self.fixture {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(if self.tray_host {
+                egui::ViewportCommand::Visible(false)
+            } else {
+                egui::ViewportCommand::Minimized(true)
+            });
+        }
+        theme::apply(ctx);
+        let actions = ui::show(ctx, &mut self.ui, &self.view);
+        self.dispatch(ctx, actions);
+        ctx.request_repaint_after(Duration::from_millis(500));
     }
 }
 
-fn main() -> eframe::Result {
-    let shared = Arc::new(Shared::default());
-    #[cfg(target_os = "linux")]
-    let tray_host = tray::has_tray_host();
-    #[cfg(not(target_os = "linux"))]
-    let tray_host = true;
-    println!("tray_host={tray_host} core={}", engineer_core::VERSION);
-    let exit_after = std::env::var("SPIKE_EXIT_SECS")
+fn exit_after() -> Option<u64> {
+    std::env::var("AIE_UI_EXIT_SECS")
         .ok()
-        .and_then(|s| s.parse().ok());
-    let sh = shared.clone();
-    eframe::run_native(
-        "AI Engineer spike",
-        eframe::NativeOptions::default(),
-        Box::new(move |_cc| {
-            #[cfg(target_os = "linux")]
-            {
-                let svc = ksni::blocking::TrayMethods::spawn(tray::AieTray {
-                    shared: sh.clone(),
-                    ctx: _cc.egui_ctx.clone(),
-                });
-                println!(
-                    "tray spawn: {:?}",
-                    svc.as_ref().map(|_| "ok").map_err(|e| e.to_string())
-                );
-                // keep the handle alive for the program's lifetime
-                std::mem::forget(svc);
+        .and_then(|s| s.parse().ok())
+}
+
+fn main() -> eframe::Result {
+    let fixture = fixtures::from_env();
+    let live = fixture.is_none();
+    let opts = ConfigOptions::default();
+    // One window per computer: a second start asks the first to show itself, then ends.
+    let mut guard = None;
+    if live {
+        let token = engineer_core::settings::make_stop_token(&opts).ok();
+        match engineer_core::instance::claim_instance_with(PORT, token.clone()) {
+            Claim::Other => {
+                // The token is the one the running copy wrote for this user.
+                let shown = token
+                    .as_deref()
+                    .and_then(|_| engineer_core::settings::read_stop_token(&opts))
+                    .is_some_and(|t| {
+                        engineer_core::instance::request_show(PORT, &t).unwrap_or(false)
+                    });
+                if !shown {
+                    eprintln!("AI Engineer is already running (in the console or another window).");
+                }
+                return Ok(());
             }
+            Claim::Held(g) => guard = Some(g),
+            Claim::Foreign => {}
+        }
+    }
+    let viewport = egui::ViewportBuilder::default()
+        .with_title(TITLE)
+        .with_app_id("ai-engineer")
+        .with_inner_size([900.0, 600.0])
+        .with_min_inner_size([720.0, 480.0]);
+    let tray_host = live && tray::has_host();
+    eframe::run_native(
+        TITLE,
+        eframe::NativeOptions {
+            viewport,
+            ..Default::default()
+        },
+        Box::new(move |cc| {
+            theme::apply(&cc.egui_ctx);
+            let shared = Arc::new(tray::Shared::default());
+            let (view, ui, tx, rx, tray_handle) = match fixture {
+                Some((_, view, ui)) => (view, ui, None, None, None),
+                None => {
+                    let (tx, rx) = worker::spawn(cc.egui_ctx.clone(), opts.clone());
+                    let tray_handle = tray::start(shared.clone(), &cc.egui_ctx);
+                    let overview = ai_engineer::commands::overview(&opts, &Default::default())
+                        .unwrap_or_else(|_| fixtures::empty_overview());
+                    let mut view = ViewState::new(engineer_core::VERSION, overview);
+                    view.tray_host = tray_host;
+                    (view, ui::UiState::new(), Some(tx), Some(rx), tray_handle)
+                }
+            };
+            let fixture_mode = tx.is_none();
             Ok(Box::new(App {
-                shared: sh,
+                view,
+                ui,
+                tx,
+                rx,
+                shared,
+                tray: tray_handle,
+                guard,
                 tray_host,
-                started: std::time::Instant::now(),
-                exit_after,
-                _handle: Mutex::new(None),
+                fixture: fixture_mode,
+                wizard_offered: false,
+                started: Instant::now(),
+                exit_after: exit_after(),
             }))
         }),
     )
 }
+
+#[cfg(test)]
+mod tests;
