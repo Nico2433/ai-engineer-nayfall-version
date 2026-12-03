@@ -309,13 +309,21 @@ local function expand(ctx, item, rate, stack, kind)
   if not entry then
     -- (Its fluids, for the executor: the fluid ingredients' names, how many item ingredients, any fluid product.)
     local fluid_in, items_in, fluid_out, items_list = {}, 0, false, {}
+    -- (The recipe as the graph has it, real or a test's: what each fluid takes a craft and what a craft yields in items, byproducts
+    -- too, for sizing a row against the pump and one inserter.)
+    local fluid_amount, out_items = {}, 0
     for _, i in ipairs(r.ingredients) do
-      if i.type == "fluid" then fluid_in[#fluid_in + 1] = i.name else items_in = items_in + 1; items_list[#items_list + 1] = {name = i.name, amount = i.amount} end
+      if i.type == "fluid" then fluid_in[#fluid_in + 1] = i.name; fluid_amount[i.name] = i.amount
+      else items_in = items_in + 1; items_list[#items_list + 1] = {name = i.name, amount = i.amount} end
     end
-    for _, p in ipairs(r.products) do if p.type == "fluid" then fluid_out = true end end
+    for _, p in ipairs(r.products) do
+      if p.type == "fluid" then fluid_out = true
+      else out_items = out_items + (p.amount or (((p.amount_min or 1) + (p.amount_max or 1)) / 2)) * (p.probability or 1) end
+    end
     entry = {recipe = o.recipe, item = item, kind = kind == "fluid" and "fluid" or nil, rate = 0, crafts = 0, category = r.category,
       energy = r.energy, fluid = r.fluid, ingredients = #r.ingredients, alternatives = o.alternatives,
-      fluid_in = #fluid_in > 0 and fluid_in or nil, items_in = items_in, items_list = items_list, fluid_out = fluid_out or nil}
+      fluid_in = #fluid_in > 0 and fluid_in or nil, items_in = items_in, items_list = items_list, fluid_out = fluid_out or nil,
+      fluid_amount = fluid_amount, out_items = out_items}
     ctx.made[o.recipe] = entry
     ctx.made_order[#ctx.made_order + 1] = o.recipe
   end
@@ -1013,7 +1021,8 @@ local MAX_ROW = 8 -- machines in one row
 -- there and back is one) of one item each, plus the stack bonus; the extension isn't counted (it's a small part of a swing).
 local function inserter_rate(name)
   local proto = prototypes.entity[name]
-  local ok, speed = pcall(function() return proto.inserter_rotation_speed end)
+  -- (Quality-aware methods in 2.x: the normal quality's, the engineer builds normal parts.)
+  local ok, speed = pcall(function() return proto.get_inserter_rotation_speed("normal") end)
   if not (ok and speed and speed > 0) then return nil end
   local okb, bonus = pcall(function() return proto.inserter_stack_size_bonus end)
   return speed * 60 * (1 + (okb and bonus or 0))
@@ -1072,25 +1081,16 @@ local function fluid_shape(entry, p, goal)
   -- A row of machines: as many as the rate takes, and more when one output inserter can't unload a machine's whole output (every
   -- item a craft makes, byproducts too); sized to the pump, the machine and the inserter before anything is built. The pump is
   -- asked of every line, one machine or many. RATE_LIMIT says the most that can be asked: the smaller of the pump's and the row's.
-  local recipe = prototypes.recipe[entry.recipe]
-  local per_craft, out_items = 1, 0
-  for _, pr in ipairs(recipe and recipe.products or {}) do
-    if pr.type ~= "fluid" then
-      local n = (pr.amount or (((pr.amount_min or 1) + (pr.amount_max or 1)) / 2)) * (pr.probability or 1)
-      out_items = out_items + n
-      if pr.name == entry.item then per_craft = math.max(plan.makes(recipe, entry.item), 0.001) end
-    end
-  end
-  if out_items <= 0 then out_items = per_craft end
+  -- (From the plan's own entry: the recipe's numbers as the graph has them. The item a craft yields of the goal's item: the rate over
+  -- the crafts.)
+  local per_craft = entry.crafts and entry.crafts > 0 and entry.rate / entry.crafts or 1
+  local out_items = entry.out_items and entry.out_items > 0 and entry.out_items or per_craft
   local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
   local crafts_s = entry.rate / 60 / per_craft -- crafts a second the rate takes
   -- The pump: the most fluid a second it moves (every line is asked, one machine or many) against what the crafts take.
   local pump = src.pump_entity and prototypes.entity[src.pump_entity]
-  local okp, speed = pcall(function() return pump.pumping_speed end)
-  local amount
-  for _, i in ipairs(recipe and recipe.ingredients or {}) do
-    if i.type == "fluid" and i.name == fin[1] then amount = i.amount end
-  end
+  local okp, speed = pcall(function() return pump.get_pumping_speed("normal") end)
+  local amount = entry.fluid_amount and entry.fluid_amount[fin[1]]
   local slots, limit = M.size_row{count = entry.count or 1, crafts_s = crafts_s, out_items = out_items, max_row = MAX_ROW,
     full = entry.exact and entry.exact > 0 and crafts_s / entry.exact or nil, ins_rate = ins and inserter_rate(ins.name) or nil,
     pump_crafts = okp and speed and amount and amount > 0 and speed * 60 / amount or nil}

@@ -934,7 +934,7 @@ try {
         `local c, lc = G.size_row{count = 1, crafts_s = 4, out_items = 3, max_row = 8, full = 1, ins_rate = 0.84, pump_crafts = 2} ` +
         `local d, ld = G.size_row{count = 1, crafts_s = 5, out_items = 1, max_row = 8, full = 1, pump_crafts = 100} ` +
         `rcon.print(helpers.table_to_json({a = a, la = la or false, b = b, c = c, most_c = lc and lc.most, pump_c = lc and lc.pump, row_c = lc and lc.row or false, d = d, ld = ld or false}))`,
-    ).then((x) => x.split("\n").pop()!)),
+    ).then((x) => x.trim().split("\n").pop()!)),
   );
   assert.deepEqual([size.a, size.la, size.b], [4, false, 2], `all items a craft makes are unloaded (${JSON.stringify(size)})`);
   assert.ok(size.c === 15 && size.row_c === true && size.pump_c === 2 && size.most_c === 2, `pump 2/s against a row of 8: the smaller is asked (${JSON.stringify(size)})`);
