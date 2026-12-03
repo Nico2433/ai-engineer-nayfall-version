@@ -17,7 +17,10 @@ Size: about 6,700 lines of TypeScript (agent 1,448; config + credentials 1,289; 
 
 The console binary does everything the desktop UI does, for environments without a UI: start/stop/status, pairing code, provider and model listing and choice, keys set/replace/remove (never echoed), game connection and RCON check, behaviour settings (name, humor, cheats, effort/think), app settings (start with the OS, updates: check/apply/policy, version), logs (tail, path), recent activity. Both front ends call the same core commands; a UI feature isn't done until its console command exists and is tested. Interactive `--setup` stays; plus non-interactive subcommands (e.g. `ai-engineer model set <provider> [model]`, `ai-engineer key set <provider>` reading the key from stdin/tty, `ai-engineer status --json`).
 
-Provider SDKs: per the Rust SDK research (Anthropic and OpenAI): use the most suitable recommended crate, keeping thinking signatures and unknown fields lossless.
+Provider SDKs (research 2026-12-03; Anthropic has no official Rust SDK, OpenAI lists async-openai as community):
+- Anthropic: `threatflux-anthropic-sdk` 0.6 (MIT; SSE, tools, signed and redacted thinking, 1h cache, betas, effort, context management, compaction, fallbacks; unknown blocks and fields kept; `checked_replay(ReplayUnknownPolicy::Preserve)`; raw `request_stream` for local servers with another dialect). The conversation keeps the provider-native content array as stored JSON (signatures appended without trimming, empty thinking with a signature kept); incomplete streams fail closed; betas, caching, compaction and effort gated per endpoint/model; usage kept raw (cumulative in streams, cache reads vs 5 min/1 h writes), cost from a versioned price table.
+- OpenAI-compatible: `async-openai` 0.43 (MIT; Chat Completions with tools, streaming, reasoning_effort, custom base URL and headers); BYOT with serde_json::Value on input and streamed output for provider extensions (OpenRouter, vLLM, llama.cpp, LM Studio).
+- Not chosen as the source of truth: rig-core (closest multi-provider crate; its raw document could back a fallback), genai, llm.
 
 ## Milestones (estimate: 14-23 person-weeks for one engineer; agent time differs)
 1. Freeze a Bun reference; map every TS test to a Rust test or shared fixture; spike tray, keyring interop and Windows Job Objects first.
