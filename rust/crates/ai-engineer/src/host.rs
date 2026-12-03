@@ -66,25 +66,26 @@ fn ids(v: &Option<Value>, list: &str, field: &str) -> Vec<String> {
 impl ConsoleHost {
     #[cfg(test)]
     fn opencode_signed_in_check(&self, path: &str) -> bool {
-        let (env, cwd, _) = self.opencode_isolated();
+        let Ok((env, cwd, _)) = self.opencode_isolated() else {
+            return false;
+        };
         engineer_core::cli::resolve::opencode_logged_in(std::path::Path::new(path), &env, &cwd)
     }
 
     /// OpenCode's app-owned home and the variables and folder to run it with: never the owner's own login or settings.
-    fn opencode_isolated(&self) -> (std::collections::BTreeMap<String, String>, PathBuf, PathBuf) {
+    /// The folders that hold its login must be private to this user (made so, and checked): else an error, and OpenCode
+    /// isn't run.
+    #[allow(clippy::type_complexity)]
+    fn opencode_isolated(
+        &self,
+    ) -> Result<(std::collections::BTreeMap<String, String>, PathBuf, PathBuf), String> {
         let root = self
             .opencode_root
             .clone()
             .unwrap_or_else(engineer_core::cli::driver::cli_root);
         let (home, db) = engineer_core::cli::driver::opencode_login(&root);
-        let _ = engineer_core::cli::proc::make_private(&home);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            for p in [Some(home.as_path()), home.parent()].into_iter().flatten() {
-                let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700));
-            }
-        }
+        engineer_core::cli::proc::ensure_private_dir(&home, &root)
+            .map_err(|e| format!("OpenCode's login folder isn't private to this user: {e}"))?;
         let extra = [("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned())].into();
         let env = engineer_core::cli::backends::child_env(
             &engineer_core::cli::backends::process_env(),
@@ -92,7 +93,22 @@ impl ConsoleHost {
             false,
             &extra,
         );
-        (env, std::env::temp_dir(), home)
+        Ok((env, std::env::temp_dir(), home))
+    }
+}
+
+/// How a secret is read: on a terminal only without echo (if that can't be done nothing is read: never a plain line);
+/// piped input (scripts) as a line.
+pub fn secret_input(
+    is_terminal: bool,
+    hidden: impl FnOnce() -> std::io::Result<String>,
+    line: impl FnOnce() -> String,
+) -> Result<String, String> {
+    if is_terminal {
+        hidden()
+            .map_err(|e| format!("Couldn't read it without showing it ({e}); nothing was entered."))
+    } else {
+        Ok(line())
     }
 }
 
@@ -117,13 +133,19 @@ impl Host for ConsoleHost {
     }
 
     fn read_secret(&mut self, question: &str) -> String {
-        // On a terminal the key is read without echo; piped input (scripts) is read as a line.
-        if std::io::stdin().is_terminal()
-            && let Ok(secret) = rpassword::prompt_password(question)
-        {
-            return secret;
+        let tty = std::io::stdin().is_terminal();
+        match secret_input(
+            tty,
+            || rpassword::prompt_password(question),
+            || self.read_line(question),
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                // Never fall back to echoing what the owner types.
+                eprintln!("\n{e}");
+                std::process::exit(1);
+            }
         }
-        self.read_line(question)
     }
 
     fn say(&mut self, line: &str) {
@@ -219,7 +241,13 @@ impl Host for ConsoleHost {
 
     /// `opencode models --standalone` in the app-owned home: its free models and the signed-in provider's.
     fn opencode_models(&self, path: &str) -> Vec<String> {
-        let (env, cwd, _) = self.opencode_isolated();
+        let (env, cwd, _) = match self.opencode_isolated() {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("{e}");
+                return vec![];
+            }
+        };
         let ran = engineer_core::cli::resolve::run_quiet(
             std::path::Path::new(path),
             &["models", "--standalone"],
@@ -240,7 +268,13 @@ impl Host for ConsoleHost {
     /// OpenCode's optional sign-in to a provider for this app: `opencode auth login` run interactively with its own home
     /// and database (never the owner's), so what it keeps is only the provider signed in to here. Whether it worked.
     fn opencode_signed_in(&self, path: &str) -> bool {
-        let (env, cwd, home) = self.opencode_isolated();
+        let (env, cwd, home) = match self.opencode_isolated() {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("{e}");
+                return false;
+            }
+        };
         let ran = std::process::Command::new(path)
             .args(["auth", "login", "--standalone"])
             .env_clear()
@@ -266,6 +300,25 @@ impl Host for ConsoleHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_on_a_terminal_is_never_read_as_a_visible_line() {
+        let line = || -> String { panic!("a terminal's secret was read as a plain line") };
+        // The hidden prompt works: its value.
+        assert_eq!(
+            secret_input(true, || Ok("s3cret".into()), line),
+            Ok("s3cret".to_string())
+        );
+        // It fails: an error, nothing read, and the plain-line reader is never called.
+        let e = secret_input(true, || Err(std::io::Error::other("no tty")), line).unwrap_err();
+        assert!(e.contains("nothing was entered"), "{e}");
+        // Piped input is a line (scripts); the hidden prompt isn't touched.
+        let hidden = || -> std::io::Result<String> { panic!("no terminal to prompt on") };
+        assert_eq!(
+            secret_input(false, hidden, || "from-a-pipe".into()),
+            Ok("from-a-pipe".to_string())
+        );
+    }
 
     #[cfg(unix)]
     #[test]

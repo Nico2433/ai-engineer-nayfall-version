@@ -122,7 +122,9 @@ fn is_executable(path: &Path) -> bool {
 }
 
 /// Runs a program to completion with a clean environment, returning its exit code and stdout+stderr; None when it
-/// couldn't be started or took longer than `limit` (then it's killed).
+/// couldn't be started or took longer than `limit`. It leads its own process group, and the whole group is ended with it
+/// (on a timeout, and after a normal exit for whatever it left running); the pipes get two seconds to drain, so a
+/// descendant that holds one open can't hold this call up.
 pub fn run_quiet(
     program: &Path,
     args: &[&str],
@@ -130,44 +132,72 @@ pub fn run_quiet(
     cwd: &Path,
     limit: Duration,
 ) -> Option<(i32, String)> {
-    let mut child = Command::new(program)
-        .args(args)
+    let mut cmd = Command::new(program);
+    cmd.args(args)
         .env_clear()
         .envs(env)
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
-    let a = drain(child.stdout.take()?);
-    let b = drain(child.stderr.take()?);
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn().ok()?;
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel::<(bool, Vec<u8>)>();
+    drain(child.stdout.take()?, false, tx.clone());
+    drain(child.stderr.take()?, true, tx);
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
             Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
             _ => {
+                super::proc::kill_group(pid, true);
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
             }
         }
     };
-    let text = format!(
-        "{} {}",
-        a.join().unwrap_or_default(),
-        b.join().unwrap_or_default()
+    // Whatever it left running goes too.
+    super::proc::kill_group(pid, true);
+    // What was read so far is taken until both pipes close or two seconds pass: a pipe a descendant outside the group still
+    // holds open can't hold this call up, and what the program printed isn't lost.
+    let end = Instant::now() + Duration::from_secs(2);
+    let (mut out, mut err): (Vec<u8>, Vec<u8>) = (vec![], vec![]);
+    while let Ok((is_err, chunk)) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        if is_err {
+            err.extend(chunk)
+        } else {
+            out.extend(chunk)
+        }
+    }
+    let (out, err) = (
+        String::from_utf8_lossy(&out).into_owned(),
+        String::from_utf8_lossy(&err).into_owned(),
     );
-    status.map(|s| (s.code().unwrap_or(-1), text))
+    status.map(|s| (s.code().unwrap_or(-1), format!("{out} {err}")))
 }
 
-fn drain<R: std::io::Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<String> {
+/// Reads a pipe on a thread of its own, sending each piece as it comes (the thread is left alone if the pipe never
+/// closes).
+fn drain<R: std::io::Read + Send + 'static>(
+    mut r: R,
+    is_err: bool,
+    tx: std::sync::mpsc::Sender<(bool, Vec<u8>)>,
+) {
     std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = r.read_to_string(&mut s);
-        s
-    })
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = r.read(&mut buf) {
+            if n == 0 || tx.send((is_err, buf[..n].to_vec())).is_err() {
+                break;
+            }
+        }
+    });
 }
 
 /// The CLI's absolute path and version, or a message for the owner. The program found on the PATH is the one run from

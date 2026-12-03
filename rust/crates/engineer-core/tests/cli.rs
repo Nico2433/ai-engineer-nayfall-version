@@ -1926,13 +1926,13 @@ async fn a_failure_text_never_holds_the_runs_secret_values_even_cut_at_the_limit
         assert!(!e.message.contains(secret), "{e}");
         assert!(!e.message.contains("pass-ph"), "a piece of the secret: {e}");
         assert!(e.message.contains("failed"), "{e}");
-        // The helper itself: longest value first, short ones left alone.
+        // The helper itself: longest value first, a short one too, an empty one never.
         assert_eq!(
             scrub(
                 "a super-secret-key and a",
-                &["super-secret-key".into(), "a".into()]
+                &["super-secret-key".into(), "a".into(), String::new()]
             ),
-            "a … and a"
+            "… … …nd …"
         );
     })
     .await;
@@ -1956,4 +1956,69 @@ fn which_gives_an_absolute_path_even_for_a_relative_path_entry() {
     let found = found.expect("found");
     assert!(found.is_absolute(), "{}", found.display());
     assert!(found.ends_with(format!("{rel}/prog-x")));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_short_secret_is_removed_too_and_a_cut_of_the_tail_never_leaves_a_piece_of_one() {
+    local(async {
+        let dir = TempDir::new("leak2");
+        // Three characters: shorter than any minimum a filter could have had.
+        assert_eq!(scrub("pw=abc and abc", &["abc".into()]), "pw=… and …");
+        // A secret at the front of a long stderr, whose start the tail's limit would cut off.
+        let secret = "pass-phrase-12";
+        let e = driver(
+            dir.path(),
+            &[("FAKE_MODE", "leak-front"), ("AIE_TEST_SECRET", secret)],
+            |_| {},
+        )
+        .run(run_of(&Game::new(), &Signal::new()))
+        .await
+        .unwrap_err();
+        for piece in ["pass-phrase-12", "phrase-12", "se-12", "e-12", "-12"] {
+            assert!(!e.message.contains(piece), "{piece} leaked: {e}");
+        }
+        assert!(e.message.contains("failed"), "{e}");
+    })
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn opencode_does_not_run_when_its_login_folder_cant_be_made_private() {
+    use std::os::unix::fs::PermissionsExt;
+    local(async {
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let root = TempDir::new("oc-root");
+        let report = root.join("ran");
+        // The folder above the login can't take a new folder: `login/opencode` can't be made, so nothing may start.
+        std::fs::create_dir_all(root.join("conv")).unwrap();
+        std::fs::create_dir_all(root.join("login")).unwrap();
+        std::fs::set_permissions(root.join("login"), std::fs::Permissions::from_mode(0o500))
+            .unwrap();
+        let d = CliDriver::new(
+            CliKind::OpenCode,
+            CliOptions {
+                command: Some(FAKE.into()),
+                model: Some("opencode/x".into()),
+                root: Some(root.path().into()),
+                extra_env: [(
+                    "FAKE_REPORT".to_string(),
+                    report.to_string_lossy().into_owned(),
+                )]
+                .into(),
+                ..Default::default()
+            },
+        );
+        let e = d
+            .run(run_of(&Game::new(), &Signal::new()))
+            .await
+            .unwrap_err();
+        std::fs::set_permissions(root.join("login"), std::fs::Permissions::from_mode(0o700))
+            .unwrap();
+        assert!(e.message.contains("login folder"), "{e}");
+        assert!(!report.exists(), "OpenCode was started anyway");
+    })
+    .await;
 }

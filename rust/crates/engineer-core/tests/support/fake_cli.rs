@@ -130,6 +130,16 @@ fn main() {
         );
         std::process::exit(3);
     }
+    if mode == "leak-front" {
+        // The secret first, then enough to push its start out of the 1500-character tail: a cut that comes before
+        // scrubbing would leave the end of it.
+        eprintln!(
+            "{}{}",
+            env("AIE_TEST_SECRET").unwrap_or_default(),
+            "x".repeat(1495)
+        );
+        std::process::exit(3);
+    }
     if mode == "crash" {
         eprintln!("boom: Not logged in. Please run /login");
         std::process::exit(3);

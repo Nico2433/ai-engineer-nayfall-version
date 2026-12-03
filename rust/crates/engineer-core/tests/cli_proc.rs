@@ -162,3 +162,117 @@ fn the_watchdog_script_works_under_a_plain_posix_shell() {
         }
     }
 }
+
+#[test]
+fn a_login_folder_is_made_private_or_the_check_fails_closed() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = TempDir::new("login-root");
+    let login = root.join("login/opencode/home");
+    // Made, with every folder above it private.
+    ensure_private_dir(&login, root.path()).unwrap();
+    for p in [
+        root.join("login"),
+        root.join("login/opencode"),
+        login.clone(),
+    ] {
+        assert_eq!(
+            std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "{}",
+            p.display()
+        );
+    }
+    // One that was left open is closed again.
+    std::fs::set_permissions(
+        root.join("login/opencode"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert!(verify_private_dir(&root.join("login/opencode")).is_err());
+    ensure_private_dir(&login, root.path()).unwrap();
+    assert!(verify_private_dir(&root.join("login/opencode")).is_ok());
+    // A path that is a file, or a folder that isn't ours and can't be changed: an error, never a shrug.
+    std::fs::write(root.join("file"), "x").unwrap();
+    assert!(verify_private_dir(&root.join("file")).is_err());
+    if unsafe { libc::geteuid() } != 0 {
+        assert!(ensure_private_dir(Path::new("/usr/bin"), Path::new("/usr")).is_err());
+        assert!(verify_private_dir(Path::new("/usr")).is_err());
+    }
+}
+
+#[test]
+fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it_up() {
+    use engineer_core::cli::resolve::run_quiet;
+    let dir = TempDir::new("quiet");
+    let env = env();
+    // A timeout: the program and the helper it started both go.
+    let pids = dir.join("pids");
+    let script = format!(
+        "sleep 300 & echo $! > {}; echo $$ >> {}; wait",
+        pids.display(),
+        pids.display()
+    );
+    let started = Instant::now();
+    assert_eq!(
+        run_quiet(
+            Path::new("/bin/sh"),
+            &["-c", &script],
+            &env,
+            dir.path(),
+            Duration::from_millis(2500)
+        ),
+        None
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    let ids: Vec<u32> = std::fs::read_to_string(&pids)
+        .unwrap()
+        .lines()
+        .map(|l| l.trim().parse().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert!(
+        wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p)), 5000),
+        "a process outlived the probe"
+    );
+    // A normal exit with a descendant (in a group of its own) keeping stdout open: answered within the drain bound.
+    let held = dir.join("held");
+    let script = format!(
+        "echo version-1.2.3; (set -m; sleep 20 & echo $! > {}) ; exit 0",
+        held.display()
+    );
+    let started = Instant::now();
+    let out = run_quiet(
+        Path::new("/bin/sh"),
+        &["-c", &script],
+        &env,
+        dir.path(),
+        Duration::from_secs(10),
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(8),
+        "waited for the pipe: {:?}",
+        started.elapsed()
+    );
+    assert!(out.is_some_and(|(code, text)| code == 0 && text.contains("version-1.2.3")));
+    if let Ok(t) = std::fs::read_to_string(&held)
+        && let Ok(pid) = t.trim().parse::<u32>()
+    {
+        kill_group(pid, true);
+        unsafe {
+            libc::kill(pid as i32, libc::SIGKILL);
+        }
+    }
+}
+
+/// A killed child nobody has waited for yet still answers `kill 0`; this tells it from a live one.
+fn is_zombie(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+        s.rsplit(')')
+            .next()
+            .is_some_and(|r| r.trim_start().starts_with('Z'))
+    })
+}

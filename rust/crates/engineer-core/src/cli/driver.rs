@@ -62,7 +62,7 @@ impl std::error::Error for CliError {}
 /// Removes the actual secret values the run knows (the MCP token, a local server's key, any key-like variable of the run's
 /// environment) from `text`, longest first. Done before anything is truncated, so a cut can't leave half of one.
 pub fn scrub(text: &str, secrets: &[String]) -> String {
-    let mut sorted: Vec<&String> = secrets.iter().filter(|s| s.chars().count() >= 4).collect();
+    let mut sorted: Vec<&String> = secrets.iter().filter(|s| !s.is_empty()).collect();
     sorted.sort_by_key(|s| std::cmp::Reverse(s.len()));
     let mut out = text.to_string();
     for s in sorted {
@@ -397,6 +397,12 @@ impl CliDriver {
             )));
         }
         let (_, login_db) = opencode_login(&root);
+        // OpenCode's own login lives beside this database: its folder must be private to this user, or it doesn't run.
+        if self.kind == CliKind::OpenCode
+            && let Some(parent) = login_db.parent()
+        {
+            ensure_private_dir(parent, &root).map_err(|e| io("its login folder", e))?;
+        }
         let home_s = home.to_string_lossy().into_owned();
         let plan = launch(&RunSpec {
             kind: self.kind,
@@ -552,7 +558,9 @@ impl CliDriver {
                 },
                 n = stderr_pipe.read(&mut err_chunk), if err_open => match n {
                     Ok(n) if n > 0 => {
+                        // The known secret values go first, then the tail is cut: a cut can't leave half of one.
                         stderr_tail.push_str(&String::from_utf8_lossy(&err_chunk[..n]));
+                        stderr_tail = scrub(&stderr_tail, &secrets);
                         let chars: Vec<char> = stderr_tail.chars().collect();
                         if chars.len() > 1500 {
                             stderr_tail = chars[chars.len() - 1500..].iter().collect();

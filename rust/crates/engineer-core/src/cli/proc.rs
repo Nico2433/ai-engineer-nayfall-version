@@ -209,6 +209,102 @@ mod windows_acl {
     /// folder and (inherited) to what is in it.
     const OWNER_ONLY: &str = "D:P(A;OICI;FA;;;OW)";
 
+    /// Re-applies the protected owner-only ACL to an existing folder.
+    pub fn apply_private_acl(path: &Path) -> std::io::Result<()> {
+        use windows::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
+        use windows::Win32::Security::{
+            ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl,
+            PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        };
+        let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
+        let sddl: Vec<u16> = OWNER_ONLY.encode_utf16().chain([0]).collect();
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        unsafe {
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(sddl.as_ptr()),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+            .map_err(io)?;
+            let (mut present, mut defaulted) = (windows::core::BOOL(0), windows::core::BOOL(0));
+            let mut acl: *mut ACL = std::ptr::null_mut();
+            let got = GetSecurityDescriptorDacl(descriptor, &mut present, &mut acl, &mut defaulted);
+            let set = match got {
+                Ok(()) if present.as_bool() && !acl.is_null() => {
+                    let r = SetNamedSecurityInfoW(
+                        PCWSTR(wide.as_ptr()),
+                        SE_FILE_OBJECT,
+                        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                        None,
+                        None,
+                        Some(acl),
+                        None,
+                    );
+                    if r.is_ok() {
+                        Ok(())
+                    } else {
+                        Err(std::io::Error::other(format!(
+                            "SetNamedSecurityInfo failed ({})",
+                            r.0
+                        )))
+                    }
+                }
+                Ok(()) => Err(std::io::Error::other("the owner-only ACL has no DACL")),
+                Err(e) => Err(io(e)),
+            };
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+            set
+        }
+    }
+
+    /// Reads the folder's DACL back and requires it protected with exactly one entry.
+    pub fn verify_owner_only(path: &Path) -> Result<(), String> {
+        use windows::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+        use windows::Win32::Security::{
+            ACL, ACL_SIZE_INFORMATION, AclSizeInformation, DACL_SECURITY_INFORMATION,
+            GetAclInformation, GetSecurityDescriptorControl, SE_DACL_PROTECTED,
+        };
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        unsafe {
+            let mut acl: *mut ACL = std::ptr::null_mut();
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            let r = GetNamedSecurityInfoW(
+                PCWSTR(wide.as_ptr()),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                Some(&mut acl),
+                None,
+                &mut descriptor,
+            );
+            if r.is_err() || acl.is_null() {
+                return Err("its ACL can't be read".into());
+            }
+            let mut control = 0u16;
+            let mut revision = 0u32;
+            let protected = GetSecurityDescriptorControl(descriptor, &mut control, &mut revision)
+                .is_ok()
+                && (control & SE_DACL_PROTECTED.0) != 0;
+            let mut info = ACL_SIZE_INFORMATION::default();
+            let sized = GetAclInformation(
+                acl,
+                &mut info as *mut _ as *mut std::ffi::c_void,
+                std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+            .is_ok();
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+            if protected && sized && info.AceCount == 1 {
+                Ok(())
+            } else {
+                Err("its ACL isn't the protected owner-only one".into())
+            }
+        }
+    }
+
     pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
         let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
         let sddl: Vec<u16> = OWNER_ONLY.encode_utf16().chain([0]).collect();
@@ -236,6 +332,64 @@ mod windows_acl {
             }
         }
     }
+}
+
+/// Makes `path` and the folders above it up to `root` private to this user, and checks they are: an error (not a
+/// shrug) when any of them can't be made so or isn't this user's. For folders that hold a login.
+pub fn ensure_private_dir(path: &Path, root: &Path) -> std::io::Result<()> {
+    make_private(path)?;
+    let mut at = Some(path);
+    while let Some(p) = at {
+        if p == root || !p.starts_with(root) {
+            break;
+        }
+        secure_private_dir(p)?;
+        verify_private_dir(p)?;
+        at = p.parent();
+    }
+    Ok(())
+}
+
+/// Sets a folder's mode (Unix) or protected owner-only ACL (Windows), whatever it was.
+#[cfg(unix)]
+fn secure_private_dir(p: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(windows)]
+fn secure_private_dir(p: &Path) -> std::io::Result<()> {
+    windows_acl::apply_private_acl(p)
+}
+
+/// Whether `p` is a real folder of this user that nobody else can enter (Unix: mode 0700, ours; Windows: the ACL was
+/// just set to owner-only and is re-read).
+pub fn verify_private_dir(p: &Path) -> std::io::Result<()> {
+    let bad = |why: &str| {
+        std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{} {why}", p.display()),
+        )
+    };
+    let meta = std::fs::symlink_metadata(p)?;
+    if !meta.is_dir() {
+        return Err(bad("isn't a folder"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if meta.uid() != unsafe { libc::geteuid() } {
+            return Err(bad("isn't owned by this user"));
+        }
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err(bad("can be entered by other users"));
+        }
+    }
+    #[cfg(windows)]
+    {
+        windows_acl::verify_owner_only(p).map_err(|e| bad(&e))?;
+    }
+    Ok(())
 }
 
 /// Writes a file readable by this user only.
