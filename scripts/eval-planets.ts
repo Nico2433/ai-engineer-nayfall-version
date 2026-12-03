@@ -12,7 +12,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { Agent, type MessagesAPI, type WorldFacts } from "../app/src/agent";
+import { Agent, factsOfWorld, type MessagesAPI, type WorldFacts } from "../app/src/agent";
 import { CredentialError, loadConfig, redactUrl } from "../app/src/config";
 import { Game, type Poll } from "../app/src/game";
 import { Runner } from "../app/src/runner";
@@ -163,6 +163,10 @@ type Result = {
   /** Every tool error, then the ones that are actions this planet can't support (IMPOSSIBLE). */
   errors: string[];
   impossible: string[];
+  /** Per request: how many tools it carried, their serialized bytes, and the prompt tokens it was billed. */
+  tools_per_request: number[];
+  tool_bytes_per_request: number[];
+  prompt_tokens_per_request: number[];
   prompt_tokens: number;
   completion_tokens: number;
   real_seconds: number;
@@ -190,7 +194,7 @@ async function run(s: Scenario): Promise<Result> {
   console.log(`\n=== ${s.id} (${s.planet}): "${s.message}"`);
   const { server, lua } = await startPlanet(s.planet, { app: `eval-${s.id}` });
   const started = performance.now();
-  const usage = { prompt: 0, completion: 0, requests: 0 };
+  const usage = { prompt: 0, completion: 0, requests: 0, tools: [] as number[], toolBytes: [] as number[], promptEach: [] as number[] };
   const stopAll = new AbortController();
   let turns = 0;
   let stopped = "time";
@@ -209,13 +213,18 @@ async function run(s: Scenario): Promise<Result> {
       beta: {
         messages: {
           stream: (params: any, opts: any = {}) => {
+            const sent = Array.isArray(params.tools) ? params.tools : [];
+            usage.tools.push(sent.length);
+            usage.toolBytes.push(JSON.stringify(sent).length);
             const signal = opts.signal ? AbortSignal.any([opts.signal, stopAll.signal]) : stopAll.signal;
             const stream = inner.beta.messages.stream(params, { ...opts, signal });
             return {
               finalMessage: async () => {
                 const m = await stream.finalMessage();
                 usage.requests++;
-                usage.prompt += (m.usage?.input_tokens ?? 0) + (m.usage?.cache_read_input_tokens ?? 0) + (m.usage?.cache_creation_input_tokens ?? 0);
+                const prompt = (m.usage?.input_tokens ?? 0) + (m.usage?.cache_read_input_tokens ?? 0) + (m.usage?.cache_creation_input_tokens ?? 0);
+                usage.prompt += prompt;
+                usage.promptEach.push(prompt);
                 usage.completion += m.usage?.output_tokens ?? 0;
                 return m;
               },
@@ -226,9 +235,7 @@ async function run(s: Scenario): Promise<Result> {
     } as unknown as MessagesAPI;
     const catalog = new Catalog(await game.tools());
     const here = await game.world().catch(() => null);
-    const world: WorldFacts | undefined = here
-      ? { planet: here.world.planet ?? here.world.surface, brief: here.brief, tips: fitTips(await game.tips().catch(() => [])) }
-      : undefined;
+    const world: WorldFacts | undefined = here ? factsOfWorld(here, fitTips(await game.tips().catch(() => []))) : undefined;
     agent = new Agent(api, { ...config, provider: "local", local }, join(runDir, s.id), s.id, catalog, world);
     // Every turn the runner starts (back-to-back ones too).
     const runTurn = agent.run.bind(agent);
@@ -301,6 +308,9 @@ async function run(s: Scenario): Promise<Result> {
     tool_errors: errors.length,
     errors: errors.map((c) => `${c.name}: ${c.error!.slice(0, 160)}`),
     impossible: [...errors.filter((c) => IMPOSSIBLE.test(c.error!)).map((c) => `${c.name}: ${c.error!.slice(0, 160)}`), ...failedJobs(game?.events ?? [])],
+    tools_per_request: usage.tools,
+    tool_bytes_per_request: usage.toolBytes,
+    prompt_tokens_per_request: usage.promptEach,
     prompt_tokens: usage.prompt,
     completion_tokens: usage.completion,
     real_seconds: Math.round((performance.now() - started) / 1000),
@@ -343,14 +353,15 @@ function callsOf(agent: Agent): Seen["calls"] {
 const results: Result[] = [];
 for (const s of chosen) results.push(await run(s));
 
+const first = (a: number[]) => (a.length ? `${a[0]}/${a.at(-1)}` : "-");
 const rows = results.map(
   (r) =>
-    `| ${r.scenario} | ${r.success ? "yes" : "no"} | ${r.stopped} | ${r.turns} | ${r.tool_calls} | ${r.tool_errors} | ${r.impossible.length} | ${r.prompt_tokens} | ${r.completion_tokens} | ${r.real_seconds} | ${r.game_minutes} | ${r.why} |`,
+    `| ${r.scenario} | ${r.success ? "yes" : "no"} | ${r.stopped} | ${r.turns} | ${r.tool_calls} | ${r.tool_errors} | ${r.impossible.length} | ${first(r.tools_per_request)} | ${first(r.tool_bytes_per_request)} | ${r.prompt_tokens} | ${r.completion_tokens} | ${r.real_seconds} | ${r.game_minutes} | ${r.why} |`,
 );
 console.log(
   `\nModel ${local.model} at ${redactUrl(local.url)} (context ${local.context}, thinking ${local.think ? "on" : "off"}); caps: ${MINUTES} min, ${TURNS} turns.\n\n` +
-    "| scenario | success | stopped | turns | tool calls | tool errors | impossible | prompt tok | completion tok | real s | game min | check |\n" +
-    "|---|---|---|---|---|---|---|---|---|---|---|---|\n" +
+    "| scenario | success | stopped | turns | tool calls | tool errors | impossible | tools (first/last) | tool bytes (first/last) | prompt tok | completion tok | real s | game min | check |\n" +
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n" +
     rows.join("\n"),
 );
 for (const r of results) {

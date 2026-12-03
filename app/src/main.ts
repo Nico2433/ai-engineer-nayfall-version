@@ -4,7 +4,7 @@
 // engineer, cheats and pollution are map settings in the mod, changed in game.
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { Agent, roomWarning, type WorldFacts } from "./agent";
+import { Agent, factsOfWorld, roomWarning, type WorldFacts } from "./agent";
 import { CLI_LABELS } from "./cli/backends";
 import { removeStale } from "./cli/proc";
 import { cliActive, configPath, CredentialError, dataDir, DEFAULT_HUMOR, HUMOR_LABELS, loadConfig, MODELS, redactUrl, SaveError, ensureUsable, type Config } from "./config";
@@ -203,9 +203,7 @@ async function session(rcon: Rcon) {
   // The engineer's planet: its advice pack, what this world offers and the game's tips for it (agent.ts worldNotes).
   // The runner is seeded with this answer and fetches them again when poll's surface or world_rev moves.
   const here = await game.world().catch(() => null);
-  const world: WorldFacts | undefined = here
-    ? { planet: here.world.planet ?? here.world.surface, brief: here.brief, tips: fitTips(await game.tips().catch(() => [])) }
-    : undefined;
+  const world: WorldFacts | undefined = here ? factsOfWorld(here, fitTips(await game.tips().catch(() => []))) : undefined;
   const conversations = join(dataDir(), "conversations");
   const agent = new Agent(backend.api, backend.settings, conversations, hello.session, catalog, world, backend.cli);
   agent.setMapCheats(hello.cheats_allowed === true);

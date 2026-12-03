@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { byPriority, completion, isGreeting, roomWarning, worldKey, type Agent, type AgentHooks, type WorldFacts } from "./agent";
+import { byPriority, completion, factsOfWorld, isGreeting, roomWarning, worldKey, type Agent, type AgentHooks, type WorldFacts } from "./agent";
 import type { Game, ModelsPayload, Poll, PollItem } from "./game";
 import { redactUrl } from "./config";
 import { fitTips } from "./tips";
@@ -687,7 +687,7 @@ export class Runner {
   private async fetchWorld(): Promise<boolean> {
     const w = await this.game.world().catch(() => null);
     if (!w) return false;
-    const facts = { planet: w.world.planet ?? w.world.surface, brief: w.brief, patches: typeof w.world.static?.patches === "boolean" ? w.world.static.patches : undefined };
+    const facts = factsOfWorld(w);
     if (worldKey(facts) !== worldKey(this.pendingWorld ?? undefined) && worldKey(facts) !== this.agent.worldKey) {
       const tips = await this.game.tips().catch(() => []);
       const next = { ...facts, tips: fitTips(tips) };

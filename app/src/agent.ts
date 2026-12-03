@@ -89,6 +89,20 @@ const PLANET_PACKS: Record<string, string> = { nauvis: embedded(nauvisFile) };
  */
 export type WorldFacts = { planet?: string; brief?: string; tips?: readonly Tip[]; patches?: boolean };
 
+/** The `world` op's answer as the facts the prompt and the tool offer use: the one decoder main.ts, the runner and the eval share. */
+export function factsOfWorld(
+  w: { world: Record<string, any>; brief?: string },
+  tips?: readonly Tip[],
+): WorldFacts {
+  const patches = w.world.static?.patches;
+  return {
+    planet: w.world.planet ?? w.world.surface,
+    brief: w.brief,
+    patches: typeof patches === "boolean" ? patches : undefined,
+    ...(tips ? { tips } : {}),
+  };
+}
+
 /** Tools offered only where the world has what they need: mine_patch where the planet has ore patches drills can mine
  * (`patches` false hides it; unknown offers it). */
 export const hiddenTools = (facts: WorldFacts | undefined): ReadonlySet<string> => new Set(facts?.patches === false ? ["mine_patch"] : []);

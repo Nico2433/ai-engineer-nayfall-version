@@ -863,3 +863,12 @@ test("the last reply is sent again as a bounded excerpt even when the budget cut
   const tiny = localHistory(messages, 1);
   expect(JSON.stringify(tiny)).not.toContain("tool_use");
 });
+
+test("factsOfWorld: one decoder for the connect-time answer, the runner and the eval", async () => {
+  const { factsOfWorld, hiddenTools } = await import("../src/agent");
+  const w = { world: { planet: "obsidiax", surface: "s", static: { patches: false } }, brief: "b" };
+  expect(factsOfWorld(w)).toEqual({ planet: "obsidiax", brief: "b", patches: false });
+  expect([...hiddenTools(factsOfWorld(w))]).toEqual(["mine_patch"]);
+  expect(factsOfWorld({ world: { surface: "nauvis" } }).patches).toBeUndefined();
+  expect(factsOfWorld({ world: { surface: "nauvis", static: { patches: "x" } } }, []).planet).toBe("nauvis");
+});
