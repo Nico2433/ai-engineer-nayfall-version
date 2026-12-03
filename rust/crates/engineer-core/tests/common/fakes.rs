@@ -115,3 +115,370 @@ impl Hooks for TestHooks {
         self.spent.set(self.spent.get() + d);
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// FakeGame: the mod's /aie protocol in memory
+
+use engineer_core::game::{Game, Poll, PollItem, PollOptions, WorldReply};
+use engineer_core::tips::Tip;
+use std::future::Future;
+use std::pin::Pin;
+
+pub type Handler = Rc<dyn Fn(Value) -> Pin<Box<dyn Future<Output = ToolResult>>>>;
+
+#[derive(Default)]
+pub struct GameState {
+    pub said: Vec<(String, bool)>,
+    pub statuses: Vec<String>,
+    pub calls: Vec<(String, Value)>,
+    pub queue: Vec<PollItem>,
+    pub seq: i64,
+    pub tick: i64,
+    pub busy: bool,
+    pub keep_busy: bool,
+    pub name: Option<String>,
+    pub autopilot: bool,
+    pub keep_busy_state: Option<String>,
+    /// Whether each poll said the AI was in a turn.
+    pub thinking: Vec<bool>,
+    pub handlers: std::collections::HashMap<String, Handler>,
+    pub build_log: Vec<(i64, String)>,
+    pub surface: Option<String>,
+    pub brief: Option<String>,
+    pub patches: Option<bool>,
+    pub world_status: Option<String>,
+    pub world_rev: Option<i64>,
+    pub tip_list: Vec<Tip>,
+    pub world_calls: usize,
+    pub tip_calls: usize,
+    pub world_fails: usize,
+    pub cheats_allowed: bool,
+    pub published: Vec<Value>,
+    pub models_known: bool,
+    pub pairing: i64,
+    pub model_request: Option<(i64, String)>,
+    pub models_fail: usize,
+    pub cheats_sent: Vec<bool>,
+    pub logged: Vec<String>,
+    /// Make these operations fail (a dropped connection).
+    pub fail_poll: Option<String>,
+    pub fail_status: Option<String>,
+}
+
+pub struct FakeGame {
+    pub s: RefCell<GameState>,
+}
+
+impl FakeGame {
+    pub fn new() -> Rc<FakeGame> {
+        Rc::new(FakeGame { s: RefCell::new(GameState { pairing: 1, ..Default::default() }) })
+    }
+    pub fn push(&self, kind: &str, data: Value) {
+        let mut s = self.s.borrow_mut();
+        s.seq += 1;
+        let item = PollItem { id: s.seq, kind: kind.into(), data, tick: s.tick };
+        s.queue.push(item);
+    }
+    pub fn said(&self) -> Vec<(String, bool)> {
+        self.s.borrow().said.clone()
+    }
+    pub fn said_texts(&self) -> Vec<String> {
+        self.said().into_iter().map(|(t, _)| t).collect()
+    }
+    pub fn statuses(&self) -> Vec<String> {
+        self.s.borrow().statuses.clone()
+    }
+    pub fn calls(&self) -> Vec<(String, Value)> {
+        self.s.borrow().calls.clone()
+    }
+    pub fn called(&self, name: &str) -> usize {
+        self.s.borrow().calls.iter().filter(|(n, _)| n == name).count()
+    }
+    pub fn logged(&self) -> Vec<String> {
+        self.s.borrow().logged.clone()
+    }
+    pub fn on_tool(&self, name: &str, handler: impl Fn(Value) -> Pin<Box<dyn Future<Output = ToolResult>>> + 'static) {
+        self.s.borrow_mut().handlers.insert(name.into(), Rc::new(handler));
+    }
+    /// A tool the turn waits on until `release()`.
+    pub fn hold(&self, name: &str) -> Held {
+        let held = Held { tx: Rc::new(RefCell::new(None)), tool: name.to_string() };
+        let slot = held.tx.clone();
+        self.on_tool(name, move |_| {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            *slot.borrow_mut() = Some(tx);
+            let tool = String::new();
+            Box::pin(async move {
+                let _ = rx.await;
+                let _ = tool;
+                ToolResult::Ok(json!({"started": "held"}))
+            })
+        });
+        held
+    }
+}
+
+pub struct Held {
+    tx: Rc<RefCell<Option<tokio::sync::oneshot::Sender<()>>>>,
+    pub tool: String,
+}
+
+impl Held {
+    pub fn release(&self) {
+        if let Some(tx) = self.tx.borrow_mut().take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl Game for FakeGame {
+    async fn poll(&self, after: i64, options: PollOptions) -> Result<Poll, String> {
+        let mut s = self.s.borrow_mut();
+        if let Some(e) = &s.fail_poll {
+            return Err(e.clone());
+        }
+        s.thinking.push(options.thinking);
+        s.cheats_sent.push(options.cheats);
+        let lines: Vec<(i64, String)> = s.build_log.iter().filter(|(n, _)| *n > options.build_after).cloned().collect();
+        Ok(Poll {
+            build_log: lines,
+            paired: true,
+            seq: Some(s.seq),
+            tick: Some(s.tick),
+            items: s.queue.iter().filter(|i| i.id > after).cloned().collect(),
+            busy: s.busy,
+            keep_busy: s.keep_busy,
+            name: s.name.clone(),
+            surface: s.surface.clone(),
+            world_rev: s.world_rev,
+            autopilot: s.autopilot,
+            keep_busy_state: s.keep_busy_state.clone(),
+            cheats_allowed: s.cheats_allowed,
+            models_known: s.models_known,
+            pairing: Some(s.pairing),
+            model_request: s.model_request.clone(),
+            ..Default::default()
+        })
+    }
+    async fn say(&self, text: &str, progress: bool) -> Result<(), String> {
+        self.s.borrow_mut().said.push((text.to_string(), progress));
+        Ok(())
+    }
+    async fn status(&self, text: &str) -> Result<(), String> {
+        let mut s = self.s.borrow_mut();
+        if let Some(e) = &s.fail_status {
+            return Err(e.clone());
+        }
+        s.statuses.push(text.to_string());
+        Ok(())
+    }
+    async fn log(&self, text: &str) -> Result<(), String> {
+        self.s.borrow_mut().logged.push(text.to_string());
+        Ok(())
+    }
+    async fn tool(&self, name: &str, args: &Value) -> Result<ToolResult, String> {
+        let handler = {
+            let mut s = self.s.borrow_mut();
+            s.calls.push((name.to_string(), args.clone()));
+            s.handlers.get(name).cloned()
+        };
+        Ok(match handler {
+            Some(h) => h(args.clone()).await,
+            None => ToolResult::Ok(json!({"done": name})),
+        })
+    }
+    async fn world(&self) -> Result<WorldReply, String> {
+        let mut s = self.s.borrow_mut();
+        s.world_calls += 1;
+        if s.world_fails > 0 {
+            s.world_fails -= 1;
+            return Err("The game didn't answer".into());
+        }
+        let mut world = serde_json::Map::new();
+        world.insert("planet".into(), s.surface.clone().map(Value::from).unwrap_or(Value::Null));
+        world.insert("surface".into(), s.surface.clone().map(Value::from).unwrap_or(Value::Null));
+        if let Some(p) = s.patches {
+            world.insert("static".into(), json!({"patches": p}));
+        }
+        Ok(WorldReply { world: Value::Object(world), brief: s.brief.clone(), status: s.world_status.clone(), world_rev: s.world_rev })
+    }
+    async fn tips(&self) -> Result<Vec<Tip>, String> {
+        let mut s = self.s.borrow_mut();
+        s.tip_calls += 1;
+        Ok(s.tip_list.clone())
+    }
+    async fn models(&self, payload: &Value) -> Result<(), String> {
+        let mut s = self.s.borrow_mut();
+        if s.models_fail > 0 {
+            s.models_fail -= 1;
+            return Err("The game didn't answer".into());
+        }
+        s.published.push(payload.clone());
+        s.models_known = true;
+        if let (Some(ack), Some((id, _))) = (payload["ack"].as_i64(), s.model_request.clone()) {
+            if ack == id {
+                s.model_request = None;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Runs a test body inside a `LocalSet` (turns are local tasks).
+pub async fn local<F: Future>(f: F) -> F::Output {
+    tokio::task::LocalSet::new().run_until(f).await
+}
+
+pub async fn sleep(ms: u64) {
+    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+}
+
+// A state store in memory.
+use engineer_core::runner::StateStore;
+
+pub struct MemoryStore {
+    pub state: RefCell<Option<Value>>,
+    pub saves: Cell<usize>,
+    pub seen: RefCell<Vec<Value>>,
+    #[allow(clippy::type_complexity)]
+    pub fail_when: RefCell<Option<Box<dyn Fn(&Value) -> bool>>>,
+}
+
+impl MemoryStore {
+    pub fn new() -> Rc<MemoryStore> {
+        Rc::new(MemoryStore { state: RefCell::new(None), saves: Cell::new(0), seen: RefCell::new(vec![]), fail_when: RefCell::new(None) })
+    }
+    pub fn with(initial: Value) -> Rc<MemoryStore> {
+        let s = MemoryStore::new();
+        *s.state.borrow_mut() = Some(initial);
+        s
+    }
+    pub fn get(&self) -> Option<Value> {
+        self.state.borrow().clone()
+    }
+}
+
+/// A `StateStore` that shares a `MemoryStore` (so tests can inspect it while the runner owns a box).
+pub struct SharedStore(pub Rc<MemoryStore>);
+
+impl StateStore for SharedStore {
+    fn load(&self) -> Option<Value> {
+        self.0.state.borrow().clone()
+    }
+    fn save(&self, state: &Value) -> Result<(), String> {
+        if self.0.fail_when.borrow().as_ref().is_some_and(|f| f(state)) {
+            return Err("ENOSPC: no space left on device".into());
+        }
+        self.0.saves.set(self.0.saves.get() + 1);
+        self.0.seen.borrow_mut().push(state.clone());
+        *self.0.state.borrow_mut() = Some(state.clone());
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A profile switcher that hands out fake backends
+
+use engineer_core::agent::{format_of, AgentConfig};
+use engineer_core::runner::{Backend, CatalogEntry, ProfileSwitcher};
+use std::collections::HashMap;
+
+pub struct FakeSwitcher {
+    pub settings: RefCell<HashMap<String, AgentConfig>>,
+    pub apis: RefCell<HashMap<String, Rc<FakeApi>>>,
+    pub prepared: RefCell<Vec<String>>,
+    pub committed: RefCell<Vec<String>>,
+    pub warmed: RefCell<Vec<String>>,
+    pub fail_prepare: Cell<bool>,
+    pub fail_commit: Cell<bool>,
+    pub catalog: RefCell<Option<Vec<CatalogEntry>>>,
+    pub active: RefCell<Option<String>>,
+}
+
+impl FakeSwitcher {
+    pub fn new(settings: Vec<(&str, AgentConfig)>) -> Rc<FakeSwitcher> {
+        Rc::new(FakeSwitcher {
+            settings: RefCell::new(settings.into_iter().map(|(k, v)| (k.to_string(), v)).collect()),
+            apis: RefCell::new(HashMap::new()),
+            prepared: RefCell::new(vec![]),
+            committed: RefCell::new(vec![]),
+            warmed: RefCell::new(vec![]),
+            fail_prepare: Cell::new(false),
+            fail_commit: Cell::new(false),
+            catalog: RefCell::new(None),
+            active: RefCell::new(None),
+        })
+    }
+    /// The scripted API a name hands out (made on first use).
+    pub fn api(&self, name: &str) -> Rc<FakeApi> {
+        self.apis.borrow_mut().entry(name.to_string()).or_insert_with(|| FakeApi::new(vec![])).clone()
+    }
+    pub fn prepared(&self) -> Vec<String> {
+        self.prepared.borrow().clone()
+    }
+    pub fn committed(&self) -> Vec<String> {
+        self.committed.borrow().clone()
+    }
+}
+
+#[async_trait(?Send)]
+impl ProfileSwitcher for FakeSwitcher {
+    async fn prepare(&self, name: &str) -> Result<Backend, String> {
+        self.prepared.borrow_mut().push(name.to_string());
+        let settings = self.settings.borrow().get(name).cloned();
+        if self.fail_prepare.get() || settings.is_none() {
+            return Err(format!("no key for {name}"));
+        }
+        let settings = settings.unwrap();
+        Ok(Backend {
+            name: name.to_string(),
+            label: format!("Model {name}"),
+            family: format_of(settings.provider.as_deref()),
+            api: self.api(name),
+            settings,
+            cli: None,
+            notice: None,
+            key: None,
+        })
+    }
+    async fn commit(&self, backend: &Backend) -> Result<(), String> {
+        if self.fail_commit.get() {
+            return Err("config.json couldn't be written".into());
+        }
+        self.committed.borrow_mut().push(backend.name.clone());
+        if self.catalog.borrow().is_some() {
+            *self.active.borrow_mut() = Some(backend.name.clone());
+        }
+        Ok(())
+    }
+    fn switched(&self, backend: &Backend, _agent: &engineer_core::agent::Agent) {
+        self.warmed.borrow_mut().push(backend.name.clone());
+    }
+    fn catalog(&self) -> Option<Vec<CatalogEntry>> {
+        self.catalog.borrow().clone()
+    }
+    fn active(&self) -> Option<String> {
+        self.active.borrow().clone()
+    }
+}
+
+/// A model that never answers until the request is aborted (the connection drops while it thinks).
+pub struct HangingApi {
+    pub calls: Cell<usize>,
+}
+
+impl HangingApi {
+    pub fn new() -> Rc<HangingApi> {
+        Rc::new(HangingApi { calls: Cell::new(0) })
+    }
+}
+
+#[async_trait(?Send)]
+impl MessagesApi for HangingApi {
+    async fn create(&self, _request: &Value, signal: &Signal) -> Result<Value, ApiError> {
+        self.calls.set(self.calls.get() + 1);
+        signal.cancelled().await;
+        Err(ApiError::Other("aborted".into()))
+    }
+}
