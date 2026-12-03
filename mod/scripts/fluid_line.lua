@@ -1576,6 +1576,7 @@ end
 -- The tank of a layout as the block keeps it: {item, entity, position, direction, targets, fluid, box, live}.
 local function outlet_of(L, goal, o)
   if not L.outlet then return nil end
+  storage.outlets = true -- (some goal has a tank: build and remove events are watched for what they do beside it)
   return {item = goal.fluid.tank_item, entity = o.tank, position = L.outlet.position, direction = L.outlet.direction,
     targets = L.outlet.targets, fluid = o.out_fluid, box = L.outlet.box, live = L.outlet.live}
 end
@@ -2193,7 +2194,8 @@ M.lane_foreign = lane_foreign
 local function foreign_at_ports(surface, root, name, p, dir)
   for _, i in ipairs(box_ids(name)) do
     for _, c in ipairs(connections(name, i, p, dir)) do
-      for _, ent in ipairs(surface.find_entities_filtered{position = c.target, radius = 0.45, type = FLUID_TYPES}) do
+      -- (The connection's tile as an area: an entity whose body covers it, a tank's, has its center elsewhere.)
+      for _, ent in ipairs(surface.find_entities_filtered{area = {{c.target.x - 0.45, c.target.y - 0.45}, {c.target.x + 0.45, c.target.y + 0.45}}, type = FLUID_TYPES}) do
         local mine = false
         for _, sb in ipairs(M.slot_blocks(root)) do if is_ours(sb.fluid, sb.kit, ent) then mine = true end end
         if not mine then return ent end
@@ -2224,7 +2226,7 @@ function M.safe_part(surface, force, b, kind, name, p, gi, slot)
   -- A pipe and a pipe-to-ground replace each other when one is put on the other (fast replace): whatever fluid entity stands at the
   -- spot, of another name, is never destroyed by putting this part there.
   if kind == "pipe" or kind == "ground" then
-    for _, ent in ipairs(surface.find_entities_filtered{position = p, radius = 0.45, type = FLUID_TYPES}) do
+    for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 0.45, p.y - 0.45}, {p.x + 0.45, p.y + 0.45}}, type = FLUID_TYPES}) do
       return false, "a " .. ent.name .. " that isn't this part stands at its spot at " .. serpent.line(util.pos(ent.position))
     end
   end
@@ -2264,6 +2266,22 @@ function M.safe_part(surface, force, b, kind, name, p, gi, slot)
     end
   end
   return true
+end
+
+-- A fluid entity that isn't the line's own and that `entity` is connected to (the game's own pipe connections, every box), or nil.
+function M.foreign_connection(b, entity)
+  for i = 1, 16 do
+    local ok, conns = pcall(entity.get_fluid_box_pipe_connections, i)
+    if not ok then break end
+    for _, c in ipairs(conns or {}) do
+      if c.target and c.target.valid then
+        local mine = false
+        for _, sb in ipairs(M.slot_blocks(b)) do if is_ours(sb.fluid, sb.kit, c.target) then mine = true end end
+        if not mine then return c.target end
+      end
+    end
+  end
+  return nil
 end
 
 -- A part a player built by hand (on_built_entity) at a spot of this line: bound to it, and the owner's removal there cleared,
@@ -2312,6 +2330,8 @@ function M.restored(b, entity)
       elseif safe and (entity.name == F.machine.entity or entity.name == F.pump.entity or (F.outlet and entity.name == F.outlet.entity)) then
         if foreign_at_ports(surface, b, entity.name, q, planned or dir) then safe = false end
       end
+      -- (And what the entity is really connected to now, from the game's own connections: something of another network on any of them.)
+      if safe and M.foreign_connection(b, entity) then safe = false end
       if safe then
         F.units[k] = entity.unit_number or 0
         if F.removed then F.removed[k] = nil end
@@ -2623,25 +2643,62 @@ function M.has_outlet(b)
   return false
 end
 
--- The fluid its tanks gained since the last time it was asked (units): counted at each tank only while it is isolated, alone on its
--- machine's port (outlet_state "ok"); what is drawn out of a tank is never counted back. Nil when a tank isn't isolated (or is
--- gone, or its machine): the output isn't measured there. Nothing here empties a tank.
-function M.outlet_gain(rec, goal)
-  local e = rec.entity
-  local total = 0
-  for _, sg in ipairs(M.slots(goal)) do
-    local F = sg.block.fluid
-    if F.outlet then
-      local tank = find(e.surface, F.outlet.entity, F.outlet.position, e.force, F)
-      local m = find(e.surface, F.machine.entity, F.machine.position, e.force, F)
-      if not (tank and m) then F.outlet.last = nil return nil end
-      if M.outlet_state(F, m, tank) ~= "ok" then F.outlet.last = nil return nil end
-      local n = tank_level(tank, F.outlet.fluid)
-      if F.outlet.last and n > F.outlet.last then total = total + (n - F.outlet.last) end
-      F.outlet.last = n
+-- Whether the goal's tanks hold `fluid` (the product asked for).
+function M.outlet_for(b, fluid)
+  for _, F in ipairs(b and b.fluid and M.fluids(b) or {}) do
+    if F.outlet and F.outlet.fluid == fluid then return true end
+  end
+  return false
+end
+
+-- Something was built or removed beside the goal's tanks (control.lua's events): a baseline taken before it is no baseline (a pipe
+-- connected to fill the tank and removed again between two samples earns nothing): the next sample only takes a new one.
+function M.outlet_touched(b, entity)
+  local p = entity.position
+  for _, F in ipairs(b and b.fluid and M.fluids(b) or {}) do
+    local o = F.outlet
+    if o and math.abs(o.position.x - p.x) <= 4 and math.abs(o.position.y - p.y) <= 4 then
+      o.last, o.dirty = nil, true
     end
   end
-  return total
+end
+
+M.OUTLET_COST = 1.5 -- units of the tick's budget a tank's sample takes (two entity lookups and its connections)
+
+-- One tank's gain since its baseline (units; 0 when a baseline is taken now), or nil when it can't be measured: the tank or its machine
+-- is gone, or the tank isn't alone on the machine's port (its baseline is dropped). Baselines are per tank (unit number): another tank
+-- put there starts again. Nothing here empties a tank.
+local function outlet_slot(rec, F)
+  local e = rec.entity
+  local o = F.outlet
+  local tank = find(e.surface, o.entity, o.position, e.force, F)
+  local m = find(e.surface, F.machine.entity, F.machine.position, e.force, F)
+  if not (tank and m) or M.outlet_state(F, m, tank) ~= "ok" then o.last = nil return nil end
+  local n = tank_level(tank, o.fluid)
+  local last = o.last
+  o.last = {unit = tank.unit_number, n = n}
+  if o.dirty or not last or last.unit ~= tank.unit_number then o.dirty = nil return 0 end
+  return n > last.n and n - last.n or 0
+end
+
+-- The fluid the goal's tanks gained since the last completed sample (units), a tank a slot of the budget (`util.afford`): a sample
+-- that the tick's budget can't finish is kept (`goal.outlet_sample`, plain data: the slot it is at, what it summed) and goes on in a
+-- later call, and only a finished one is published. Returns gain (nil when some tank couldn't be measured in it: nothing is credited, every
+-- tank's baseline still updated) and whether it is still pending.
+function M.outlet_gain(rec, goal)
+  local st = goal.outlet_sample or {i = 1, total = 0, ok = true}
+  local slots = M.slots(goal)
+  while st.i <= #slots do
+    local F = slots[st.i].block.fluid
+    if F.outlet then
+      if not util.afford(M.OUTLET_COST, M.clock) then goal.outlet_sample = st return nil, true end
+      local g = outlet_slot(rec, F)
+      if g == nil then st.ok = false else st.total = st.total + g end
+    end
+    st.i = st.i + 1
+  end
+  goal.outlet_sample = nil
+  return st.ok and st.total or nil, false
 end
 
 return M

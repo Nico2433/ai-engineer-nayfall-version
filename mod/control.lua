@@ -265,15 +265,18 @@ end, died_filters)
 local function tower_built(event)
   local entity = event.entity
   if entity and entity.valid and entity.type == "agricultural-tower" then goals.bump(entity.surface.name) end
+  goals.outlet_event(entity)
 end
 script.on_event(defines.events.on_built_entity, function(event)
   if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
   tower_built(event)
 end)
 script.on_event({defines.events.on_robot_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
+script.on_event(defines.events.script_raised_destroy, function(event) goals.outlet_event(event.entity) end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   compat.removed(event.entity.unit_number)
   goals.part_removed(event.entity)
+  goals.outlet_event(event.entity)
   outpost.part_mined(event.entity)
 end)
 script.on_event(defines.events.on_post_entity_died, corpse.post_died, {{filter = "type", type = "character"}})

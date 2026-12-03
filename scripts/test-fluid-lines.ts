@@ -703,6 +703,45 @@ const CASES: Case[] = [
       await lua(w, "game.speed = 20");
       return lastLine(await lua(w, GOAL + `rcon.print(goal.fluid_diag and goal.fluid_diag.code or "none")`)) !== "OUTPUT_FULL" ? true : null;
     }, 500);
+    // The product asked for decides what is measured: tanks count only for the fluid they hold.
+    const asked = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({acid = FL.outlet_for(goal.block, "sulfuric-acid"), plate = FL.outlet_for(goal.block, "iron-plate")}))`)));
+    assert.ok(asked.acid === true && asked.plate === false, `a tank counts for its own fluid only: ${JSON.stringify(asked)}`);
+    // A pipe connected to fill the tank and taken away between two samples earns nothing (the events drop the baseline); fluid that
+    // arrives after counts again. (Built and destroyed by script with their events raised, as a player's or a robot's would be.)
+    await w.game.poll(0, {}).catch(() => {});
+    await lua(w, "game.speed = 1");
+    const gains = JSON.parse(lastLine(await lua(w, GOAL + `local U for k, v in pairs(package.loaded) do if k:find("scripts.util") and not k:find("test") then U = v end end FL.outlet_gain(rec, goal) local tank = tank_of() ` +
+      `local pipe = s.create_entity{name = "pipe", position = F.outlet.targets[1], force = f, raise_built = true} pipe.destroy{raise_destroy = true} ` +
+      `tank.insert_fluid{name = "sulfuric-acid", amount = 3000} local g1 = FL.outlet_gain(rec, goal) ` +
+      `tank.insert_fluid{name = "sulfuric-acid", amount = 2000} local g2 = FL.outlet_gain(rec, goal) ` +
+      `rcon.print(helpers.table_to_json({first = g1 or -1, second = g2 or -1}))`)));
+    console.log("  gains after a pipe came and went:", JSON.stringify(gains));
+    assert.ok(gains.first >= 0 && gains.first < 1000 && gains.second >= 1000, `no credit for what a pipe may have put in; credit after: ${JSON.stringify(gains)}`);
+    // A sample the tick's budget can't finish is kept and goes on in a later call; nothing is published meanwhile.
+    const held = JSON.parse(lastLine(await lua(w, GOAL + `local U for k, v in pairs(package.loaded) do if k:find("scripts.util") and not k:find("test") then U = v end end ` +
+      `U.take(1e9, FL.clock) local g, pending = FL.outlet_gain(rec, goal) rcon.print(helpers.table_to_json({gain = g == nil and "nil" or g, pending = pending, kept = goal.outlet_sample ~= nil}))`)));
+    assert.ok(held.pending === true && held.kept === true && held.gain === "nil", `a starved budget defers the sample: ${JSON.stringify(held)}`);
+    await w.game.poll(0, {}).catch(() => {});
+    await lua(w, "game.speed = 20");
+    const finished = await w.server.until("the held sample finishes", 120, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({kept = goal.outlet_sample ~= nil}))`)));
+      return d.kept ? null : d;
+    }, 500);
+    assert.ok(finished, "the deferred sample is finished by the evaluations that follow");
+    await lua(w, "game.speed = 1");
+    // The free-port guard asks for the connection's tile, not for entity centers: a foreign tank whose body covers a free connection tile of
+    // the machine (its center a tile away) stops the machine being put back there.
+    const guard = JSON.parse(lastLine(await lua(w, GOAL + `local m = FL.machine(rec, goal) local dir = F.machine.direction local pick ` +
+      `for _, i in ipairs(FL.box_ids(F.machine.entity)) do for _, c in ipairs(FL.connections(F.machine.entity, i, F.machine.position, dir)) do ` +
+      `if not pick and #s.find_entities_filtered{area = {{c.target.x - 0.45, c.target.y - 0.45}, {c.target.x + 0.45, c.target.y + 0.45}}} == 0 then ` +
+      `local v = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}} local d = v[c.toward + 1] ` +
+      `local ft = s.create_entity{name = "storage-tank", position = {c.target.x + d[1], c.target.y + d[2]}, force = f} if ft then pick = ft end end end end ` +
+      `if not pick then rcon.print(helpers.table_to_json({placed = false})) return end ` +
+      `m.destroy() local ok, why = FL.safe_part(s, f, goal.block, "part", F.machine.entity, F.machine.position, nil, 1) pick.destroy() ` +
+      `rcon.print(helpers.table_to_json({placed = true, ok = ok, why = why or ""}))`)));
+    console.log("  guard:", JSON.stringify(guard).slice(0, 300));
+    assert.ok(guard.placed === false || (guard.ok === false && /connection/.test(guard.why)), `a foreign tank on a connection tile blocks the machine: ${JSON.stringify(guard)}`);
     return `sulfuric acid: water + sulfur + iron plates in a chemical plant, kept in a tank alone on its port (${st.acid} units counted there), shared outlet named, repair kept the tank, full tank named and not emptied`;
   } },
   { name: "concrete", planet: "nauvis", run: async (w) => {

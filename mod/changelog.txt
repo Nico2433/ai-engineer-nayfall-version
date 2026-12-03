@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.30
+Date: 03. 12. 2026
+  Changes:
+    - Outpost planner: the electric candidate's pole choice is a call of its own and ranks sites by squared distances kept per site (check1 was 3.5 ms in Fulgora's scrap).
+    - A fluid line's tanks are measured only when the goal's product is that fluid (an item goal whose recipe also makes a fluid counts the item).
+    - Tank baselines are per tank (unit number) and are dropped when something is built or removed beside it (control.lua's built, mined and script-destroy events), when the tank is shared or gone, or its slot can't be measured: a pipe that filled the tank between two samples earns no credit, and no slot's baseline goes stale.
+    - The outlet's sample takes part in the tick's budget (`fluid_line.OUTLET_COST` a tank, `util.afford`): a sample that can't finish is kept on the goal (`outlet_sample`) and goes on later, and only a finished one is published.
+    - The free-port guards ask for the connection's tile as an area (an entity whose body covers it has its center elsewhere), and a part put back by a player is bound only when none of its real pipe connections goes to something that isn't the line's own.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.29
 Date: 03. 12. 2026
   Changes:

@@ -1229,6 +1229,17 @@ function M.part_rebuilt(entity, player_index)
   end
 end
 
+-- Something was built or removed (control.lua's events): the baselines of tanks it is beside are dropped (fluid_line.outlet_touched).
+function M.outlet_event(entity)
+  if not (storage.outlets and entity and entity.valid) then return end
+  for _, book in pairs(storage.goals or {}) do
+    for _, goal in ipairs(book.list) do
+      local b = goal.block
+      if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then fluid_line.outlet_touched(b, entity) end
+    end
+  end
+end
+
 function M.part_removed(entity)
   if not (entity and entity.valid) then return end
   for _, book in pairs(storage.goals or {}) do
@@ -2243,12 +2254,14 @@ end
 local function sample(rec, goal)
   -- A line counts once it's built: a furnace the engineer smelted in by hand on its spot isn't the line.
   if goal.line and not (goal.block and goal.block.placed) then return end
-  if goal.block and fluid_line.has_outlet(goal.block) then
-    -- A fluid product is counted where it ends up: what each tank gained while it was alone on its machine's port (crafts' worth), not
-    -- the machine's own count of crafts.
+  if goal.block and fluid_line.outlet_for(goal.block, goal.item) then
+    -- The product asked for is the fluid in the tanks: counted where it ends up, what each tank gained while it was alone on its machine's
+    -- port (crafts' worth), not the machine's own count of crafts. (A goal for an item whose recipe also makes a fluid counts the item.)
     local r = prototypes.recipe[goal.recipe]
     local per = r and plan.makes(r, goal.item) or 1
-    local gain = fluid_line.outlet_gain(rec, goal)
+    local gain, pending = fluid_line.outlet_gain(rec, goal)
+    -- (A sample the tick's budget couldn't finish isn't published: the rest comes in a later call.)
+    if pending then return end
     if gain and per > 0 then goal.made = goal.made + gain / per end
   else
     for _, m in ipairs(goal_machines(rec, goal, goal.recipe)) do
