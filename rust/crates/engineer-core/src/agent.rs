@@ -770,6 +770,13 @@ pub struct Agent {
     map_cheats: Cell<bool>,
 }
 
+/// A turn that has begun: its input is in the conversation.
+#[derive(Clone, Debug)]
+pub struct TurnStart {
+    input: String,
+    turn_start: usize,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SwitchOutcome {
     Reused,
@@ -1146,8 +1153,28 @@ impl Agent {
         }
     }
 
+    /// Run one turn: the input, then as many tool rounds as the model needs. `record`: what the runner knows the input
+    /// holds from the game's own data, kept for a later handoff.
     pub async fn run(&self, input: &str, hooks: &dyn Hooks, signal: &Signal, record: TurnRecord) -> Result<(), AgentError> {
-        self.turn(input, hooks, signal, record, false).await
+        let start = self.begin(input, record).map_err(AgentError::Other)?;
+        self.run_turn(start, hooks, signal).await
+    }
+
+    /// The synchronous start of a turn (what `run` does before its first await): the turn's records and its input
+    /// appended to the conversation. The runner calls it, then notes that the conversation has the input.
+    pub fn begin(&self, input: &str, record: TurnRecord) -> Result<TurnStart, String> {
+        let turn_start = self.history_len();
+        {
+            let mut s = self.st.borrow_mut();
+            for text in &record.spoken {
+                s.spoken.push(Spoken { at: turn_start, text: text.clone() });
+            }
+            for text in &record.done {
+                s.done.push(Spoken { at: turn_start, text: text.clone() });
+            }
+        }
+        self.append(json!({"role": "user", "content": [{"type": "text", "text": input}]}))?;
+        Ok(TurnStart { input: input.to_string(), turn_start })
     }
 
     /// The input of a turn cut off before its first response: the history ends with it, alone (one text block).
@@ -1161,31 +1188,26 @@ impl Agent {
         text_of(&content[0]).filter(|t| !t.starts_with("[App]")).map(String::from)
     }
 
+    /// The turn whose input is already the history's last message (`unanswered`), not appended again.
+    pub fn begin_resume(&self) -> Result<TurnStart, String> {
+        let input = self.unanswered().ok_or_else(|| "There's no unanswered input to resume.".to_string())?;
+        Ok(TurnStart { input, turn_start: self.history_len() - 1 })
+    }
+
     /// Runs the turn whose input is already the history's last message (`unanswered`), without appending it again.
     pub async fn resume(&self, hooks: &dyn Hooks, signal: &Signal) -> Result<(), AgentError> {
-        let input = self.unanswered().ok_or_else(|| AgentError::Other("There's no unanswered input to resume.".into()))?;
-        self.turn(&input, hooks, signal, TurnRecord::default(), true).await
+        let start = self.begin_resume().map_err(AgentError::Other)?;
+        self.run_turn(start, hooks, signal).await
     }
 
     fn push_tool_error(results: &mut Vec<Value>, id: &Value, content: String) {
         results.push(json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": content}));
     }
 
-    async fn turn(&self, input: &str, hooks: &dyn Hooks, signal: &Signal, record: TurnRecord, appended: bool) -> Result<(), AgentError> {
+    pub async fn run_turn(&self, start: TurnStart, hooks: &dyn Hooks, signal: &Signal) -> Result<(), AgentError> {
         let other = |e: String| AgentError::Other(e);
-        let turn_start = if appended { self.history_len() - 1 } else { self.history_len() };
-        {
-            let mut s = self.st.borrow_mut();
-            for text in &record.spoken {
-                s.spoken.push(Spoken { at: turn_start, text: text.clone() });
-            }
-            for text in &record.done {
-                s.done.push(Spoken { at: turn_start, text: text.clone() });
-            }
-        }
-        if !appended {
-            self.append(json!({"role": "user", "content": [{"type": "text", "text": input}]})).map_err(other)?;
-        }
+        let TurnStart { input, turn_start } = start;
+        let input = input.as_str();
         if self.st.borrow().cli.is_some() {
             return Err(AgentError::Other("Coding CLI backends arrive with the Rust CLI drivers (milestone 5).".into()));
         }
