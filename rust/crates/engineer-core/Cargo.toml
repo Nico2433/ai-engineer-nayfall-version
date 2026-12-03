@@ -14,10 +14,9 @@ regex = "1"
 url = "2"
 sha2 = "0.10"
 async-trait = "0.1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-threatflux-anthropic-sdk = { version = "0.6", default-features = false }
 tokio = { version = "1", features = ["net", "io-util", "time", "rt", "macros", "sync", "process"] }
 minisign-verify = "0.3.0"
 

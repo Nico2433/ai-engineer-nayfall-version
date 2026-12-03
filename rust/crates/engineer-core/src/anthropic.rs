@@ -8,6 +8,9 @@ use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
+/// The Messages API version header, as the official SDKs send it.
+pub const API_VERSION: &str = "2023-06-01";
+
 /// Assembles a message from stream events (`message_start`, `content_block_*`, `message_delta`, `message_stop`).
 #[derive(Default)]
 pub struct MessageBuilder {
@@ -318,10 +321,7 @@ impl AnthropicApi {
             .header("content-type", "application/json")
             .header("accept", "application/json")
             .header("x-api-key", &self.api_key)
-            .header(
-                "anthropic-version",
-                threatflux_anthropic_sdk::client::API_VERSION,
-            )
+            .header("anthropic-version", API_VERSION)
             .timeout(self.timeout)
             .body(js::stringify(body));
         if !betas.is_empty() {
