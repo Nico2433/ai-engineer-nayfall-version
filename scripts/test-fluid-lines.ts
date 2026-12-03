@@ -629,6 +629,82 @@ const CASES: Case[] = [
   // A recipe with a fluid and items (concrete: water, iron ore and stone bricks): the items come from other goals' output
   // chests (stand-ins in the ledger with stocked chests), the engineer stocks the machine's input chests from them, concrete
   // comes out into the goal's own chest; with the supply removed the line says what it is short of, and goes on when restored.
+  // Sulfuric acid (docs/plans/fluids-complex.md commit 5): water from a pump and two items (sulfur, iron plates: stand-in suppliers) into a chemical
+  // plant, the acid kept in a tank put on the plant's own output port. The tank is alone there (what it gains is counted), a pipe of anyone's at
+  // its other connection says so and stops the counting, a full tank is the blocker and is never emptied by the engineer, and a rebuilt machine
+  // leaves what it holds alone.
+  { name: "acid", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `for _, r in ipairs({"sulfuric-acid", "chemical-plant", "storage-tank"}) do f.recipes[r].enabled = true end ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 36, math.floor(o.y) + 12}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `local function stock(x, y, item, n) local c = s.create_entity{name = "wooden-chest", position = {math.floor(o.x) + x + 0.5, math.floor(o.y) + y + 0.5}, force = "player"} c.insert{name = item, count = n} return c end ` +
+      `storage.test_sup = {sulfur = stock(-12, 6, "sulfur", 2000), plate = stock(-12, 9, "iron-plate", 2000)} storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
+      `for _, sp in ipairs({{"sulfur", "sulfur", "s1"}, {"plate", "iron-plate", "s2"}}) do local c = storage.test_sup[sp[1]] ` +
+      `table.insert(storage.goals[0].list, {id = sp[3], item = sp[2], origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = c.position.x, y = c.position.y}}}}}) end ` +
+      `for k, v in pairs({["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 40, inserter = 6, ["wooden-chest"] = 6, ["small-electric-pole"] = 30, ["storage-tank"] = 2}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "sulfuric-acid", per_second: 5 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    console.log("  goal:", JSON.stringify(r.result).slice(0, 360));
+    const id = r.result.id as string;
+    let g: any;
+    try {
+      g = await until(w, id);
+    } catch (error) {
+      console.log("  layout at the failure:", await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfuric-acid" then goal = x end end local F = goal.block.fluid ` +
+        `local pipes = {} for _, p in ipairs(F.pipes) do pipes[#pipes + 1] = p.x .. "," .. p.y end ` +
+        `rcon.print(serpent.line({machine = F.machine.position, dir = F.machine.direction, outlet = F.outlet, port = F.port, pipes = pipes, pump = F.pump.position, ins = F.inserter.position, chest = F.chest, pole = F.pole}, {comment = false}))`));
+      throw error;
+    }
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const GOAL = FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfuric-acid" then goal = x end end local F = goal.block.fluid ` +
+      `local function tank_of() return FL.find(s, F.outlet.entity, F.outlet.position, f, F) end `;
+    const st = JSON.parse(lastLine(await lua(w, GOAL + `local m = FL.machine(rec, goal) local tank = tank_of() local n, vol = FL.tank_level(tank, "sulfuric-acid") ` +
+      `local conns = tank.get_fluid_box_pipe_connections(1) local others = 0 for _, c in ipairs(conns) do if c.target and c.target.valid and c.target ~= m then others = others + 1 end end ` +
+      `rcon.print(helpers.table_to_json({tank = tank.name, acid = n, volume = vol, state = FL.outlet_state(F, m, tank), others = others, made = goal.made, units = F.units and F.units[FL.part_key(F.outlet.entity, F.outlet.position)] ~= nil, ` +
+      `measured = goal.tasks[#goal.tasks].measured, targets = #F.outlet.targets, fluid = F.outlet.fluid, chest = F.chest ~= nil}))`)));
+    console.log("  outlet:", JSON.stringify(st));
+    assert.ok(st.tank === "storage-tank" && st.acid > 0 && st.state === "ok" && st.others === 0 && st.units && st.targets === 3 && st.fluid === "sulfuric-acid",
+      `the acid is in a tank alone on the plant's output port, bound to the line: ${JSON.stringify(st)}`);
+    assert.ok(st.made > 0 && st.measured > 0, `the output is counted at the tank: ${JSON.stringify({ made: st.made, measured: st.measured })}`);
+    // Another network's pipe on one of the tank's other connections: said, and nothing is counted while it stands.
+    await lua(w, GOAL + `local t = F.outlet.targets[1] storage.test_pipe = s.create_entity{name = "pipe", position = t, force = f}.unit_number rcon.print(1)`);
+    const shared = JSON.parse(lastLine(await lua(w, GOAL + `local code, why = FL.diagnose(rec, goal, true) local gain = FL.outlet_gain(rec, goal) ` +
+      `rcon.print(helpers.table_to_json({code = code or "none", why = why or "", gain = gain == nil and "nil" or gain}))`)));
+    console.log("  a pipe at the outlet:", JSON.stringify(shared).slice(0, 300));
+    assert.ok(shared.code === "OUTLET_SHARED" && shared.gain === "nil", `a shared outlet is named and not counted: ${JSON.stringify(shared)}`);
+    await lua(w, GOAL + `for _, e in ipairs(s.find_entities_filtered{name = "pipe", position = F.outlet.targets[1], radius = 0.4}) do e.destroy() end rcon.print(1)`);
+    // The machine destroyed and put back: the tank keeps what it held (nothing ever empties it).
+    const n1 = Number(lastLine(await lua(w, GOAL + `local tank = tank_of() local n = FL.tank_level(tank, "sulfuric-acid") FL.machine(rec, goal).destroy() rec.entity.insert{name = "chemical-plant", count = 1} rcon.print(n)`)));
+    await w.server.until("the machine is back", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      return lastLine(await lua(w, GOAL + `rcon.print(FL.machine(rec, goal) ~= nil and "back" or "no")`)) === "back" ? true : null;
+    }, 500);
+    const n2 = Number(lastLine(await lua(w, GOAL + `rcon.print((FL.tank_level(tank_of(), "sulfuric-acid")))`)));
+    console.log(`  tank before the machine was destroyed ${n1}, after it was put back ${n2}`);
+    assert.ok(n2 >= n1, `the tank wasn't emptied by the repair (${n1} -> ${n2})`);
+    // A full tank: the line stops with OUTPUT_FULL naming the tank; the engineer doesn't empty it; the owner drawing some off lets it go on.
+    await lua(w, GOAL + `local tank = tank_of() local n, vol = FL.tank_level(tank, "sulfuric-acid") tank.insert_fluid{name = "sulfuric-acid", amount = vol - n} rcon.print(1)`);
+    const full = await w.server.until("the full tank is said", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `rcon.print(helpers.table_to_json({code = goal.fluid_diag and goal.fluid_diag.code or "none", problem = goal.fluid_problem or ""}))`)));
+      return d.code === "OUTPUT_FULL" ? d : null;
+    }, 500);
+    console.log("  full:", JSON.stringify(full).slice(0, 300));
+    assert.match(full.problem, /storage-tank.*is full of sulfuric-acid.*never flushed/, "the full tank is named");
+    const kept = Number(lastLine(await lua(w, GOAL + `rcon.print((FL.tank_level(tank_of(), "sulfuric-acid")))`)));
+    await lua(w, "game.speed = 1");
+    assert.ok(kept > 20000, `a full tank stays full (${kept})`);
+    await lua(w, GOAL + `tank_of().remove_fluid(1, 5000) rcon.print(1)`);
+    await w.server.until("it goes on", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      return lastLine(await lua(w, GOAL + `rcon.print(goal.fluid_diag and goal.fluid_diag.code or "none")`)) !== "OUTPUT_FULL" ? true : null;
+    }, 500);
+    return `sulfuric acid: water + sulfur + iron plates in a chemical plant, kept in a tank alone on its port (${st.acid} units counted there), shared outlet named, repair kept the tank, full tank named and not emptied`;
+  } },
   { name: "concrete", planet: "nauvis", run: async (w) => {
     await lua(w, FL + POND + `for _, r in ipairs({"concrete", "assembling-machine-2"}) do f.recipes[r].enabled = true end ` +
       `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 36, math.floor(o.y) + 12}, 10, 1, true) ` +

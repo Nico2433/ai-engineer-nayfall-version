@@ -1063,8 +1063,8 @@ local function keep_fluid(rec, w, goal, h)
       -- (The inserter out of fuel: what the machine made goes into the chest by hand, if the chest takes it.)
       local chest = own(e, prototypes.item[b.kit.chest].place_result.name, F.chest)
       local out = m and m.get_output_inventory()
-      local made_n = out and out.get_item_count(goal.item) or 0
-      if out_of_fuel and chest and made_n >= FLUID_COLLECT and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then
+      local made_n = prototypes.item[goal.item] and out and out.get_item_count(goal.item) or 0 -- (a fluid goal's product isn't an item)
+      if out_of_fuel and chest and made_n >= FLUID_COLLECT and prototypes.item[goal.item] and chest.get_inventory(defines.inventory.chest).can_insert({name = goal.item, count = made_n}) then
         steps[#steps + 1] = {action = "take", item = goal.item, count = made_n, x = m.position.x, y = m.position.y}
         steps[#steps + 1] = {action = "insert", item = goal.item, count = made_n, x = chest.position.x, y = chest.position.y}
       end

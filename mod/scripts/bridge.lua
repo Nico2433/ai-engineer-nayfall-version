@@ -723,6 +723,9 @@ ops.test_plan = function(req)
   local p = goals.resolve(goals.fixture_graph(req.fixture or {}), req.item, req.rate or 60, {recipe = req.recipe, supplied = supplied})
   -- (What the executor would refuse: fluid recipes are planned but not built yet.)
   p.refused = goals.refusals(p)
+  -- (The recipe stages and their typed links, as goals.fluid_graph reads the plan.)
+  local graph, why = goals.fluid_graph(p)
+  p.graph, p.graph_text, p.graph_why = graph, graph and goals.graph_text(graph) or nil, why
   return {plan = p}
 end
 

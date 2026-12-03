@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.29
+Date: 03. 12. 2026
+  Changes:
+    - Typed fluid links and outlets (docs/plans/fluids-complex.md, commit 5). `goals.fluid_graph` reads a plan's recipe stages (at most 4) as a graph: stages, edges typed `item` or `fluid` between them, inputs nothing makes, terminals nothing takes (an item ends in a chest, a fluid in a tank); a plan with a chain of machines is refused with the graph in words (`goals.graph_text`) instead of a bare "several recipes".
+    - A recipe with one fluid product is built: a storage tank is put so that its own connection meets the machine's output port for that fluid exactly (`fluid_line.find_outlet`), with the tank's other three connections' tiles reserved and kept clear, so the outlet is alone on the port. The tank is a part of the line like the others (bound by unit number, planned, reserved, claimed, put back when safe, mined by the owner is OWNER_REMOVED). Items the recipe also makes (byproducts) still go through the inserter into the chest.
+    - The output of a fluid goal is counted where it ends up: what the tank gains while it is alone on the machine's port (`fluid_line.outlet_gain`; fluid drawn out is never counted back); something else connected to the tank is OUTLET_SHARED and nothing is counted. A full tank is OUTPUT_FULL naming it. The engineer never empties a tank, and a machine put back leaves it alone.
+    - A fluid goal's product is no longer asked of the chest as an item (a recipe's fluid product has no item).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.28
 Date: 03. 12. 2026
   Changes:
