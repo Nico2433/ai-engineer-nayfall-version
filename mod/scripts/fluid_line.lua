@@ -1153,8 +1153,12 @@ publish_clash = function(S, ctx, L, fresh)
   local o = S.o
   if fresh then
     local mine = M.layout_boxes(L, o)
+    local area = L.area
     for _, a in ipairs(fresh) do
-      for _, b in ipairs(mine) do if site.overlaps(a, b) then return true end end
+      -- (Most reservations are far from the layout: one test against its area before the boxes of its parts.)
+      if site.overlaps(a, area) then
+        for _, b in ipairs(mine) do if site.overlaps(a, b) then return true end end
+      end
     end
   end
   local tiles, targets = fluid_tiles(L, o)
@@ -1572,7 +1576,13 @@ local function validate_step(rec, goal, avoid, C, S, ctx, work)
     goal.fluid_search, goal.row_retries = nil, nil
     return finish_row(block)
   end
-  local fresh = type(avoid) == "function" and avoid() or avoid
+  -- (What others reserve, read once for a revision: it can't have changed under it, and it isn't saved.)
+  local R = rt(S)
+  if R.fresh_rev ~= rev or not R.fresh then
+    R.fresh = type(avoid) == "function" and avoid() or avoid
+    R.fresh_rev = rev
+  end
+  local fresh = R.fresh
   if publish_clash({o = S.o}, ctx, layout_of(slots[S.i], S.i == 1), fresh) then
     goal.fluid_search = nil
     goal.row_retries = (goal.row_retries or 0) + 1
@@ -1969,15 +1979,23 @@ M.PART_SLICE = 16
 local function own_ground(F, ent)
   local p = ent.position
   for _, g in ipairs(F.grounds or {}) do
-    if ent.name == F.ground.entity and ((math.floor(p.x) == math.floor(g.a.x) and math.floor(p.y) == math.floor(g.a.y))
-        or (math.floor(p.x) == math.floor(g.b.x) and math.floor(p.y) == math.floor(g.b.y))) then return true end
+    for _, spot in ipairs({g.a, g.b}) do
+      if ent.name == F.ground.entity and math.floor(p.x) == math.floor(spot.x) and math.floor(p.y) == math.floor(spot.y) then
+        -- (An end standing at a spot of the line is the line's only when it is the one bound there: another's at the same spot, a
+        -- mate that was replaced, is foreign. A block with no bindings, an old one, trusts the spot.)
+        if not F.units then return true end
+        local bound = F.units[M.part_key(ent.name, spot)]
+        return bound ~= nil and (bound == 0 or bound == ent.unit_number)
+      end
+    end
   end
   return false
 end
 
 -- `all`: the fluid records of every slot of the line (an end of another slot's pair is the line's own too).
-local function lane_foreign(surface, F, g, all)
+local function lane_foreign(surface, F, g, all, except)
   return foreign_endpoint(surface, function(ent)
+    if except and ent == except then return true end
     for _, f in ipairs(all or {F}) do if own_ground(f, ent) then return true end end
     return false
   end, ug_proto(F.ground.entity), g)
@@ -2092,7 +2110,7 @@ function M.restored(b, entity)
       elseif safe and F.ground and entity.name == F.ground.entity then
         for _, g in ipairs(F.grounds or {}) do
           if (math.abs(g.a.x - q.x) < 0.6 and math.abs(g.a.y - q.y) < 0.6) or (math.abs(g.b.x - q.x) < 0.6 and math.abs(g.b.y - q.y) < 0.6) then
-            if lane_foreign(surface, F, g, all) then safe = false end
+            if lane_foreign(surface, F, g, all, entity) then safe = false end
           end
         end
         -- (And the tile its surface side opens onto.)

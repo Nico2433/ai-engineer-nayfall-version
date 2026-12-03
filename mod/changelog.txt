@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.23
+Date: 03. 12. 2026
+  Changes:
+    - The revision a row's final check keeps is a counter per surface stored in storage (`goals.touch`, `goals.layout_rev`), bumped whenever a reservation is added, changed or removed, of any kind and any owner: a goal added, its block set or cleared, an outpost's boxes, a farm's area, a goal cancelled.
+    - The fluid lines' claimed tiles and pairs' lanes are kept by chunk in storage (`goals.layout_index`, rebuilt in one pass when the revision moved) and asked from there (`goals.claims_near`, `goals.lanes_near`): a layout's check reads the chunks round it, not every line on the surface. The row's final check compares a slot's boxes only with the reservations that touch its area, and reads what others reserve once for a revision.
+    - An underground end the owner builds back (or the engineer puts back) is taken only when the end at its mate's spot is the line's own, bound there by unit number; only the entity being restored is exempt, in the lane check too.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.22
 Date: 03. 12. 2026
   Changes:

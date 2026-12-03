@@ -948,6 +948,14 @@ const CASES: Case[] = [
       `local fp = s.create_entity{name = "pipe", position = tp, force = f} local ok2, why2 = FL.safe_part(s, f, b, "ground", name, gr.a, 1, 2) fp.destroy() local ok3 = FL.safe_part(s, f, b, "ground", name, gr.a, 1, 2) ` +
       `rcon.print(helpers.table_to_json({ok1 = ok1, ok2 = ok2, why = why2 or "", ok3 = ok3}))`)));
     assert.ok(surface.ok1 === true && surface.ok2 === false && /surface connection/.test(surface.why) && surface.ok3 === true, `a foreign pipe on an end's surface side blocks its repair (${JSON.stringify(surface)})`);
+    // An end the owner builds back is taken only when the other end of its pair is the line's own, bound: an unbound entity at the mate's spot
+    // is foreign, whatever its name and place; bound, it is the mate and the end is taken.
+    const mine = JSON.parse(lastLine(await lua(w, FL + `local g = storage.test_goals[1] local b = g.block local F2 = b.row[1].fluid local gr = F2.grounds[1] local name = "pipe-to-ground" ` +
+      `local ea = s.create_entity{name = name, position = gr.a, direction = FL.dir(gr.dir_a), force = f} local eb = s.create_entity{name = name, position = gr.b, direction = FL.dir(gr.dir_b), force = f} ` +
+      `local r1 = FL.restored(b, ea) local unbound_a = F2.units[FL.part_key(name, gr.a)] == ea.unit_number FL.bound(F2, b.kit, eb) local r2 = FL.restored(b, ea) ` +
+      `local bound_a = F2.units[FL.part_key(name, gr.a)] == ea.unit_number eb.destroy() ea.destroy() F2.units[FL.part_key(name, gr.a)] = nil F2.units[FL.part_key(name, gr.b)] = nil ` +
+      `rcon.print(helpers.table_to_json({r1 = r1, unbound_a = unbound_a, r2 = r2, bound_a = bound_a}))`)));
+    assert.ok(mine.r1 === false && mine.unbound_a === false && mine.r2 === true && mine.bound_a === true, `an end is taken only beside a bound mate (${JSON.stringify(mine)})`);
     // An end put back needs its mate to be the line's own: with a foreign endpoint in the mate's spot it is refused.
     const mate = JSON.parse(lastLine(await lua(w, FL + `local g = storage.test_goals[1] local b = g.block local gr = b.row[1].fluid.grounds[1] local ok1 = FL.safe_part(s, f, b, "ground", "pipe-to-ground", gr.a, 1, 2) ` +
       `local fe = s.create_entity{name = "pipe-to-ground", position = gr.b, direction = defines.direction.east, force = f} local ok2, why2 = FL.safe_part(s, f, b, "ground", "pipe-to-ground", gr.a, 1, 2) ` +
@@ -973,6 +981,10 @@ const CASES: Case[] = [
     assert.equal(r.result.fluid?.machines, 2, `two assemblers: ${JSON.stringify(r.result.fluid)}`);
     const g = await until(w, r.result.id);
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const revs = JSON.parse(lastLine(await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local near = {x0 = -2000, y0 = -2000, x1 = 2000, y1 = 2000} ` +
+      `local a, b = {}, {} for _, k in ipairs(G.fluid_claims(s.name, nil, near)) do a[k] = true end for _, k in ipairs(G.fluid_claims(s.name)) do b[k] = true end local same = true for k in pairs(a) do if not b[k] then same = false end end for k in pairs(b) do if not a[k] then same = false end end ` +
+      `rcon.print(helpers.table_to_json({rev = G.layout_rev(s.name), same = same, n = #G.fluid_claims(s.name)}))`)));
+    assert.ok(revs.rev >= 2 && revs.same && revs.n > 10, `the surface's stored revision moved with the goal and its layout, and the chunk index gives what a full scan does (${JSON.stringify(revs)})`);
     const GOAL = FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local b = goal.block local F = b.fluid local F2 = b.row[1].fluid ` +
       `local function made() local out = {} for i, m in ipairs(FL.machines(rec, goal)) do out[i] = m.products_finished end return out end ` +
       `local function pipe_at(p) return s.find_entities_filtered{name = "pipe", position = p, radius = 0.4, force = f}[1] end ` +
@@ -1063,6 +1075,10 @@ const CASES: Case[] = [
     console.log("  repairs against foreign pipes:", JSON.stringify(ports));
     assert.deepEqual(ports, { m_ok: false, m_ok2: true, p_ok: false, p_ok2: true }, "a machine or pump isn't put back onto another network's pipe");
     await lua(w, "game.speed = 1 rcon.print(1)");
+    const before = Number(lastLine(await lua(w, FL + `rcon.print(G.layout_rev(s.name))`)));
+    await w.game.tool("goal", { action: "cancel", id: r.result.id });
+    const after = Number(lastLine(await lua(w, FL + `rcon.print(G.layout_rev(s.name))`)));
+    assert.ok(after > before, `cancelling a goal moves the revision (${before} to ${after})`);
     return `concrete 1.4/s in two assemblers on one header (${g.reason?.slice(0, 90)}); a destroyed branch pipe named "machine 2 of 2" and put back; the branch mined by the owner named, not put back, the first machine kept stocked and going meanwhile; rebuilt by the owner through the build event only when safe (a foreign pipe beside the first pipe stopped it), the second worked again; a machine or pump isn't put back onto a foreign pipe`;
   } },
   // The inserter capacity the sizing uses is the game's own: a basic and a fast inserter between two chests for two game minutes move what
@@ -1108,7 +1124,10 @@ const CASES: Case[] = [
       `boxes[#boxes + 1] = {left_top = {x = x, y = y + 4}, right_bottom = {x = x + 3, y = y + 7}} ` +
       `table.insert(storage.goals[3].list, {id = "x" .. n, item = "sulfur", origin = "PLAYER", status = "ACTIVE", surface = s.name, tasks = {}, rate = 1, ` +
       `block = {boxes = boxes, area = boxes[1], fluid = {pipes = pipes, machine = {entity = "chemical-plant", position = {x = x + 1.5, y = y + 5.5}, direction = 0}, grounds = {}}}}) end ` +
-      `storage.test_goals = {fake("m1")} storage.test_goals[1].fluid.count = 3 rcon.print(#storage.goals[3].list)`);
+      `G.touch(s.name) storage.test_goals = {fake("m1")} storage.test_goals[1].fluid.count = 3 rcon.print(#storage.goals[3].list)`);
+    const near = JSON.parse(lastLine(await lua(w, FL + `local x, y = math.floor(o.x) + 100, math.floor(o.y) + 60 local idx = G.layout_index(s.name) local n = 0 for _ in pairs(idx.claims) do n = n + 1 end ` +
+      `rcon.print(helpers.table_to_json({here = #G.fluid_claims(s.name, nil, {x0 = x - 2, y0 = y - 2, x1 = x + 12, y1 = y + 8}), far = #G.fluid_claims(s.name, nil, {x0 = x - 500, y0 = y - 500, x1 = x - 400, y1 = y - 400}), chunks = n, all = #G.fluid_claims(s.name)}))`)));
+    assert.ok(near.here > 20 && near.far === 0 && near.chunks > 3 && near.all > near.here, `claims asked near a place come from the chunk index (${JSON.stringify(near)})`);
     const r = await planWith(w, "", "storage.test_goals[1]", "row of three among thirty goals", 80, "function() return G.areas_on(s.name) end");
     const row = JSON.parse(lastLine(await lua(w, FL + `local b = storage.test_goals[1].block rcon.print(helpers.table_to_json({rows = b and #(b.row or {}) or -1, cells = b and #b.cells or 0}))`)));
     assert.ok(/done/.test(r.end) && row.rows === 2 && row.cells === 3, `a row of three planned among thirty goals (${r.end}; ${JSON.stringify(row)})`);

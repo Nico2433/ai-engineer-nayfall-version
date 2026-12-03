@@ -844,6 +844,7 @@ function M.add_custom(rec, goal)
     t.parent, t.status = goal.id, "AVAILABLE"
   end
   book.list[#book.list + 1] = goal
+  M.touch(goal.surface)
   return goal
 end
 
@@ -909,6 +910,7 @@ end
 -- The underground pairs' lanes of every owner's fluid lines on `surface` (a name), not cancelled: {axis, line, lo, hi,
 -- cat}, what a new pair keeps off (a compatible end on the same line within reach would pair with it).
 function M.lanes_on(surface, cancelled, near)
+  if near and not cancelled then return M.lanes_near(surface, near) end
   local out = {}
   local owners = {}
   for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
@@ -935,6 +937,7 @@ end
 
 -- Every owner's fluid lines' claimed tiles on `surface` (fluid_line.claims), not cancelled, as "x,y" keys.
 function M.fluid_claims(surface, cancelled, near)
+  if near and not cancelled then return M.claims_near(surface, near) end
   local out = {}
   local owners = {}
   for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
@@ -952,23 +955,104 @@ function M.fluid_claims(surface, cancelled, near)
   return out
 end
 
--- A number that changes when what goals reserve on `surface` does: the goals' boxes, pipes and rows, in owner and goal order (an
--- integer hash, no allocation). A search that checks a layout over several calls reads it at each and starts again when it moved.
+-- A counter per surface (kept in storage) that moves whenever what goals reserve there does: a goal added, its layout (block, an
+-- outpost's boxes, a farm's area) set or cleared, one cancelled. Every owner's, every kind. Whoever changes a reservation calls
+-- `touch`; a search that checks a layout over several calls reads `layout_rev` at each and starts again when it moved, and the
+-- chunk index below is rebuilt only when it did.
+function M.touch(surface)
+  storage.layout_revs = storage.layout_revs or {}
+  storage.layout_revs[surface] = (storage.layout_revs[surface] or 0) + 1
+end
+
 function M.layout_rev(surface)
-  local rev = 0
+  return (storage.layout_revs or {})[surface] or 0
+end
+
+-- The fluid lines' claimed tiles and pairs' lanes of a surface by chunk (32 tiles), kept in storage with the revision it was made at
+-- and made again, in one pass over the goals, only when the revision moved: a question about one place reads the chunks round it,
+-- not every line on the surface. {rev, claims = {chunk = {{x, y}}}, lanes = {chunk = {lane}}} (a lane in every chunk its span touches).
+local CHUNK = 32
+local function chunk_range(x0, y0, x1, y1)
+  return math.floor(x0 / CHUNK), math.floor(y0 / CHUNK), math.floor(x1 / CHUNK), math.floor(y1 / CHUNK)
+end
+function M.layout_index(surface)
+  storage.layout_index = storage.layout_index or {}
+  local rev = M.layout_rev(surface)
+  local idx = storage.layout_index[surface]
+  if idx and idx.rev == rev then return idx end
+  idx = {rev = rev, claims = {}, lanes = {}}
   local owners = {}
   for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
   table.sort(owners)
   for _, o in ipairs(owners) do
     for _, goal in ipairs(storage.goals[o].list) do
       local b = goal.block
-      if b and goal.surface == surface and goal.status ~= "CANCELLED" then
-        local first = b.boxes and b.boxes[1]
-        rev = (rev * 31 + #(b.boxes or {}) + 7 * (b.fluid and #b.fluid.pipes or 0) + 13 * #(b.row or {}) + (first and math.floor(first.left_top.x * 2 + first.left_top.y * 3) or 0) + 1) % 2147483629
+      if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == surface then
+        for _, F in ipairs(fluid_line.fluids(b)) do
+          for _, k in ipairs(fluid_line.claims(F)) do
+            local x, y = k:match("^(-?%d+),(-?%d+)$")
+            x, y = tonumber(x), tonumber(y)
+            local c = math.floor(x / CHUNK) .. "," .. math.floor(y / CHUNK)
+            local list = idx.claims[c] or {}
+            list[#list + 1] = {x = x, y = y}
+            idx.claims[c] = list
+          end
+          for _, g in ipairs(F.grounds or {}) do
+            local lane = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}}
+            local x0, y0, x1, y1
+            if g.axis == "x" then x0, y0, x1, y1 = g.lo, g.line, g.hi, g.line else x0, y0, x1, y1 = g.line, g.lo, g.line, g.hi end
+            local cx0, cy0, cx1, cy1 = chunk_range(x0, y0, x1, y1)
+            for cx = cx0, cx1 do
+              for cy = cy0, cy1 do
+                local c = cx .. "," .. cy
+                idx.lanes[c] = idx.lanes[c] or {}
+                table.insert(idx.lanes[c], lane)
+              end
+            end
+          end
+        end
       end
     end
   end
-  return rev
+  storage.layout_index[surface] = idx
+  return idx
+end
+
+-- The claims of every owner's fluid lines inside `near` ({x0, y0, x1, y1}, tiles), as "x,y" keys, from the index.
+function M.claims_near(surface, near)
+  local idx = M.layout_index(surface)
+  local out = {}
+  local cx0, cy0, cx1, cy1 = chunk_range(near.x0, near.y0, near.x1, near.y1)
+  for cx = cx0, cx1 do
+    for cy = cy0, cy1 do
+      for _, c in ipairs(idx.claims[cx .. "," .. cy] or {}) do
+        if c.x >= near.x0 and c.x <= near.x1 and c.y >= near.y0 and c.y <= near.y1 then out[#out + 1] = c.x .. "," .. c.y end
+      end
+    end
+  end
+  return out
+end
+
+-- The lanes of every owner's pairs whose line and span reach `near`, from the index.
+function M.lanes_near(surface, near)
+  local idx = M.layout_index(surface)
+  local out, seen = {}, {}
+  local cx0, cy0, cx1, cy1 = chunk_range(near.x0, near.y0, near.x1, near.y1)
+  for cx = cx0, cx1 do
+    for cy = cy0, cy1 do
+      for _, g in ipairs(idx.lanes[cx .. "," .. cy] or {}) do
+        if not seen[g] then
+          seen[g] = true
+          local x = g.axis == "x"
+          if (x and g.line >= near.y0 and g.line <= near.y1 and g.hi >= near.x0 and g.lo <= near.x1)
+              or (not x and g.line >= near.x0 and g.line <= near.x1 and g.hi >= near.y0 and g.lo <= near.y1) then
+            out[#out + 1] = g
+          end
+        end
+      end
+    end
+  end
+  return out
 end
 
 -- A part the engineer built (jobs' place, control.lua's on_placed): when it's a part of one of the owner's fluid
@@ -1503,6 +1587,7 @@ local function add_farm(rec, book, key, rate, origin, farm)
     t.parent, t.status = goal.id, "AVAILABLE"
   end
   book.list[#book.list + 1] = goal
+  M.touch(goal.surface)
   return goal, false
 end
 
@@ -1569,7 +1654,7 @@ function M.add_farm_at(rec, item, at, rate, origin)
       -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
       -- cancelled, as a blocked goal asked for again is.)
       local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
-      if stale and o == rec.owner then goal.status = "CANCELLED" end
+      if stale and o == rec.owner then goal.status = "CANCELLED" M.touch(goal.surface) end
       if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
           and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
         if o ~= rec.owner then
@@ -1641,7 +1726,7 @@ function M.add(rec, item, rate, origin, recipe)
   end
   for _, goal in ipairs(book.list) do
     -- A blocked goal is planned again: the world may have changed since.
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" end
+    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal.surface) end
     if goal.key == key and goal.status ~= "CANCELLED" then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
@@ -1709,7 +1794,7 @@ function M.add(rec, item, rate, origin, recipe)
       -- A blocked farm of the same product here is planned again: this one replaces it.
       for _, goal in ipairs(book.list) do
         if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
-          goal.status = "CANCELLED"
+          goal.status = "CANCELLED" M.touch(goal.surface)
         end
       end
       return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
@@ -1800,6 +1885,7 @@ function M.add(rec, item, rate, origin, recipe)
     goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
   end
   book.list[#book.list + 1] = goal
+  M.touch(goal.surface)
   return goal, false
 end
 
@@ -1810,7 +1896,7 @@ function M.add_mall(rec, origin)
   local key = "mall:" .. e.surface.name
   local book = ledger(rec.owner)
   for _, goal in ipairs(book.list) do
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" end
+    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal.surface) end
     if goal.key == key and goal.status ~= "CANCELLED" then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
@@ -1853,6 +1939,7 @@ function M.add_mall(rec, origin)
     goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
   end
   book.list[#book.list + 1] = goal
+  M.touch(goal.surface)
   return goal, false
 end
 
@@ -2192,7 +2279,7 @@ end
 -- Forget keep-busy's blocked goals, so turning it on again tries them again.
 function M.retry_blocked(rec)
   for _, goal in ipairs(ledger(rec.owner).list) do
-    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" end
+    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal.surface) end
   end
 end
 
