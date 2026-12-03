@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub struct ConsoleHost {
+    /// Where OpenCode's app-owned home and login live (default: `cli/` in the app's data folder; tests name another).
+    pub opencode_root: Option<PathBuf>,
     eof: u32,
     agent: ureq::Agent,
 }
@@ -21,7 +23,11 @@ impl ConsoleHost {
             .max_redirects(0)
             .build()
             .into();
-        ConsoleHost { eof: 0, agent }
+        ConsoleHost {
+            opencode_root: None,
+            eof: 0,
+            agent,
+        }
     }
 
     fn get(&self, url: &str, headers: &[(&str, String)]) -> Result<(u16, Option<Value>), String> {
@@ -55,6 +61,39 @@ fn ids(v: &Option<Value>, list: &str, field: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+impl ConsoleHost {
+    #[cfg(test)]
+    fn opencode_signed_in_check(&self, path: &str) -> bool {
+        let (env, cwd, _) = self.opencode_isolated();
+        engineer_core::cli::resolve::opencode_logged_in(std::path::Path::new(path), &env, &cwd)
+    }
+
+    /// OpenCode's app-owned home and the variables and folder to run it with: never the owner's own login or settings.
+    fn opencode_isolated(&self) -> (std::collections::BTreeMap<String, String>, PathBuf, PathBuf) {
+        let root = self
+            .opencode_root
+            .clone()
+            .unwrap_or_else(engineer_core::cli::driver::cli_root);
+        let (home, db) = engineer_core::cli::driver::opencode_login(&root);
+        let _ = engineer_core::cli::proc::make_private(&home);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for p in [Some(home.as_path()), home.parent()].into_iter().flatten() {
+                let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+        let extra = [("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned())].into();
+        let env = engineer_core::cli::backends::child_env(
+            &engineer_core::cli::backends::process_env(),
+            &home.to_string_lossy(),
+            false,
+            &extra,
+        );
+        (env, std::env::temp_dir(), home)
+    }
 }
 
 impl Host for ConsoleHost {
@@ -178,6 +217,44 @@ impl Host for ConsoleHost {
             .ok_or_else(|| "the answer isn't JSON".into())
     }
 
+    /// `opencode models --standalone` in the app-owned home: its free models and the signed-in provider's.
+    fn opencode_models(&self, path: &str) -> Vec<String> {
+        let (env, cwd, _) = self.opencode_isolated();
+        let ran = engineer_core::cli::resolve::run_quiet(
+            std::path::Path::new(path),
+            &["models", "--standalone"],
+            &env,
+            &cwd,
+            Duration::from_secs(60),
+        );
+        match ran {
+            Some((0, text)) => text
+                .lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| engineer_core::detect::opencode_id(l))
+                .collect(),
+            _ => vec![],
+        }
+    }
+
+    /// OpenCode's optional sign-in to a provider for this app: `opencode auth login` run interactively with its own home
+    /// and database (never the owner's), so what it keeps is only the provider signed in to here. Whether it worked.
+    fn opencode_signed_in(&self, path: &str) -> bool {
+        let (env, cwd, home) = self.opencode_isolated();
+        let ran = std::process::Command::new(path)
+            .args(["auth", "login", "--standalone"])
+            .env_clear()
+            .envs(&env)
+            .current_dir(&home)
+            .status();
+        ran.is_ok_and(|s| s.success())
+            && engineer_core::cli::resolve::opencode_logged_in(
+                std::path::Path::new(path),
+                &env,
+                &cwd,
+            )
+    }
+
     fn cli_found(&self, kind: CliKind, path: &str) -> Vec<String> {
         vec![format!(
             "Found {} at {path} (its version and policy checks run when the runner starts).",
@@ -189,6 +266,45 @@ impl Host for ConsoleHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn opencode_lists_models_and_signs_in_with_its_own_home_never_the_owners() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("aie-oc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("opencode");
+        let seen = dir.join("seen");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho \"$1 $2 HOME=$HOME DB=$OPENCODE_DB OWNER=$AIE_OWNERS_SECRET\" >> {}\ncase \"$1 $2\" in\n  \"models --standalone\") printf 'opencode/free\\nnoise line\\nlocal/x\\n';;\n  \"auth login\") touch {}/signed;;\n  \"auth list\") [ -f {}/signed ] && echo stored || echo 'no authenticated providers';;\nesac\n",
+                seen.display(), dir.display(), dir.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut host = ConsoleHost::new();
+        host.opencode_root = Some(dir.join("cli"));
+        let path = script.to_string_lossy().into_owned();
+        assert_eq!(host.opencode_models(&path), ["opencode/free", "local/x"]);
+        assert!(!host.opencode_signed_in_check(&path));
+        assert!(host.opencode_signed_in(&path));
+        let log = std::fs::read_to_string(&seen).unwrap();
+        let home = dir.join("cli/login/opencode/home");
+        assert!(
+            log.lines()
+                .all(|l| l.contains(&format!("HOME={}", home.display()))
+                    && l.contains(&format!(
+                        "DB={}",
+                        dir.join("cli/login/opencode/opencode.db").display()
+                    ))),
+            "{log}"
+        );
+        assert!(log.contains("auth login"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use engineer_core::setup::Host;
     use std::io::{Read, Write};
     use std::net::TcpListener;

@@ -162,7 +162,9 @@ impl Drop for PrivateDir {
     }
 }
 
-/// Creates `path` (and parents) readable by this user only.
+/// Creates `path` (and the folders missing above it) readable by this user only: on Unix mode 0700; on Windows a
+/// protected ACL (no inheritance from the parent) that gives its owner full control and nobody else anything, inherited by
+/// what is created inside.
 pub fn make_private(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -172,9 +174,67 @@ pub fn make_private(path: &Path) -> std::io::Result<()> {
             .mode(0o700)
             .create(path)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        std::fs::create_dir_all(path)
+        // The missing folders, outermost first: each one is created with the ACL (a later `create_dir_all` would not).
+        let mut missing: Vec<&Path> = vec![];
+        let mut at = Some(path);
+        while let Some(p) = at {
+            if p.exists() {
+                break;
+            }
+            missing.push(p);
+            at = p.parent();
+        }
+        for p in missing.into_iter().rev() {
+            windows_acl::create_private_dir(p)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+mod windows_acl {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, HLOCAL, LocalFree};
+    use windows::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+    use windows::Win32::Storage::FileSystem::CreateDirectoryW;
+    use windows::core::PCWSTR;
+
+    /// "D:P(A;OICI;FA;;;OW)": a protected DACL (inheritance off) with one entry: allow Owner Rights full access, to the
+    /// folder and (inherited) to what is in it.
+    const OWNER_ONLY: &str = "D:P(A;OICI;FA;;;OW)";
+
+    pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
+        let io = |e: windows::core::Error| std::io::Error::other(e.to_string());
+        let sddl: Vec<u16> = OWNER_ONLY.encode_utf16().chain([0]).collect();
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        unsafe {
+            let mut descriptor = PSECURITY_DESCRIPTOR::default();
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(sddl.as_ptr()),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+            .map_err(io)?;
+            let attributes = SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor.0,
+                bInheritHandle: false.into(),
+            };
+            let made = CreateDirectoryW(PCWSTR(wide.as_ptr()), Some(&attributes));
+            let _ = LocalFree(Some(HLOCAL(descriptor.0)));
+            match made {
+                Ok(()) => Ok(()),
+                Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() => Ok(()),
+                Err(e) => Err(io(e)),
+            }
+        }
     }
 }
 

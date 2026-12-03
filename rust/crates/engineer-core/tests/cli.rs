@@ -1937,3 +1937,23 @@ async fn a_failure_text_never_holds_the_runs_secret_values_even_cut_at_the_limit
     })
     .await;
 }
+
+#[cfg(unix)]
+#[test]
+fn which_gives_an_absolute_path_even_for_a_relative_path_entry() {
+    use std::os::unix::fs::PermissionsExt;
+    // (The tests run in the package folder: a relative entry is relative to it.)
+    let rel = format!("tests/.which-{}", std::process::id());
+    std::fs::create_dir_all(&rel).unwrap();
+    std::fs::write(format!("{rel}/prog-x"), "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(
+        format!("{rel}/prog-x"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let found = which("prog-x", &rel);
+    let _ = std::fs::remove_dir_all(&rel);
+    let found = found.expect("found");
+    assert!(found.is_absolute(), "{}", found.display());
+    assert!(found.ends_with(format!("{rel}/prog-x")));
+}

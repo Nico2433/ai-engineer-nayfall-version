@@ -211,7 +211,7 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
 }
 
 /// `^[\w.-]+\/\S+$` (ASCII word characters, as JavaScript's \w).
-fn opencode_id(line: &str) -> bool {
+pub fn opencode_id(line: &str) -> bool {
     let Some((head, tail)) = line.split_once('/') else {
         return false;
     };

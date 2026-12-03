@@ -97,7 +97,9 @@ pub fn which(command: &str, path: &str) -> Option<PathBuf> {
         for ext in &exts {
             let candidate = dir.join(format!("{command}{ext}"));
             if is_executable(&candidate) {
-                return Some(candidate);
+                // Absolute before anything changes the working directory (a relative PATH entry would then point
+                // somewhere else).
+                return Some(std::path::absolute(&candidate).unwrap_or(candidate));
             }
         }
     }
