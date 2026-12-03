@@ -299,7 +299,7 @@ test("other players' messages are labelled, and cheats only run on the owner's r
     await runner.tick();
     await turn({ text: "make plates", from: "Bob" });
     expect(api.requests[0]!.messages[0].content[0].text).toContain("[Player Bob says] make plates");
-    expect(api.requests[0]!.tools.map((t: { name: string }) => t.name)).toContain("run_lua");
+    expect(api.requests[0]!.tools.map((t: { name: string }) => t.name)).not.toContain("run_lua"); // a guest's turn isn't shown the cheats
     expect(api.requests[0]!.system).toContain("[Player <name> says]");
     expect(game.calls.some((c) => c.name === "cheat_items")).toBe(false); // refused: Bob asked
     await turn({ text: "make plates" });
@@ -1066,4 +1066,82 @@ test("a turn's player messages come last, the owner's latest (else the latest) m
     "[Current request: act on this]\n[Player Bob says] b",
   ]);
   expect(currentRequest(["[Your owner says] a"], false)).toEqual(["[Your owner says] a"]);
+});
+
+test("a local model's guest turn is not shown the cheat tools; the owner's turn is", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "aie-runner-"));
+  try {
+    const reply = { stop_reason: "end_turn", content: [text("ok")] };
+    const api = new FakeAPI(Array.from({ length: 12 }, () => reply));
+    const game = new FakeGame();
+    const local = { url: "http://localhost:11434", model: "qwen3:4b-instruct", context: 32768, think: false, cheats: true };
+    const runner = new Runner(game.asGame(), new Agent(api.asAPI(), { model: "opus", effort: "medium", provider: "local", local }, dir, "s", CATALOG));
+    game.cheatsAllowed = true;
+    await runner.tick();
+    const say = async (data: Record<string, unknown>) => {
+      game.push("message", data);
+      await runner.tick();
+      await runner.idle();
+    };
+    // (A turn can make several requests: nudges.) Every request of a turn is checked.
+    const turn = async (data: Record<string, unknown>) => {
+      const from = api.requests.length;
+      await say(data);
+      const mine = api.requests.slice(from);
+      expect(mine.length).toBeGreaterThan(0);
+      return mine.map((r) => [r.tools.some((x: any) => x.name === "run_lua"), (r.system as string).includes("Cheats are on")]);
+    };
+    const owner = await turn({ text: "give me iron" });
+    const guest = await turn({ text: "give me copper", from: "Guest" });
+    const again = await turn({ text: "give me stone" });
+    expect(owner.every((r) => r[0] && r[1])).toBe(true);
+    expect(guest.every((r) => !r[0] && !r[1])).toBe(true);
+    expect(again.every((r) => r[0] && r[1])).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("world facts staged during a turn are dropped when newer ones are applied before the next turn", async () => {
+  const t = setup([
+    { stop_reason: "tool_use", content: [call("o1", "observe")] },
+    { stop_reason: "end_turn", content: [text("done")] },
+    { stop_reason: "end_turn", content: [text("next")] },
+  ]);
+  try {
+    const key = (i: number) => (t.api.requests[i]!.system[0].text as string);
+    t.game.surface = "nauvis";
+    t.game.brief = "A";
+    t.game.worldRev = 1;
+    await t.runner.tick();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    t.game.handlers.observe = async () => {
+      await gate;
+      return { ok: true, result: {} };
+    };
+    t.game.push("message", { text: "look" });
+    await t.runner.tick();
+    expect(t.runner.busy).toBe(true);
+    // B arrives during the turn: staged.
+    t.game.brief = "B";
+    t.game.worldRev = 2;
+    await t.runner.tick();
+    release();
+    await t.runner.idle();
+    // C arrives before the next turn: applied at once; B must not come back after it.
+    t.game.brief = "C";
+    t.game.worldRev = 3;
+    await t.runner.tick();
+    await t.runner.tick();
+    t.game.push("message", { text: "again" });
+    await t.runner.tick();
+    await t.runner.idle();
+    const last = t.api.requests.length - 1;
+    expect(key(last)).toContain("This world:\n- C");
+    expect(key(last)).not.toContain("\n- B\n");
+    expect(key(0)).toContain("- A");
+  } finally {
+    t.cleanup();
+  }
 });

@@ -693,7 +693,11 @@ export class Runner {
       const tips = await this.game.tips().catch(() => []);
       const next = { ...facts, tips: fitTips(tips) };
       if (this.turn) this.pendingWorld = next;
-      else this.agent.setWorld(next);
+      else {
+        this.agent.setWorld(next);
+        // Newer facts than anything staged during a turn: the older ones must not be applied after them.
+        this.pendingWorld = null;
+      }
     } else if (this.pendingWorld && worldKey(facts) === this.agent.worldKey) {
       // Back where the prompt already is before the turn ended: nothing to apply.
       this.pendingWorld = null;
@@ -815,6 +819,7 @@ export class Runner {
         this.awaiting = this.awaiting && { ...this.awaiting, resumed: true };
         this.saveState();
       }
+      this.agent.setOwnerTurn(this.ownerAskedLast);
       const turn = resume
         ? this.agent.resume(hooks, abort.signal)
         : this.agent.run(input, hooks, abort.signal, { spoken: messages, done: events.flatMap((e) => (e.done ? [e.done] : [])) });

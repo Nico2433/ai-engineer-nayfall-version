@@ -887,7 +887,15 @@ export class Agent {
   /** Chooses what a local model is offered from the latest facts (not called during a turn). Authorization of a call is never frozen. */
   private select() {
     this.hidden = hiddenTools(this.facts, this.staged);
-    this.shownCheats = this.cheats;
+    // Cheats are shown only on the owner's turns (the runner refuses them otherwise; that check stays live).
+    this.shownCheats = this.cheats && this.ownerTurn;
+  }
+
+  /** Whether the next turn answers the owner (the runner, before each turn); a guest's turn isn't shown the cheat tools. */
+  private ownerTurn = true;
+  setOwnerTurn(owner: boolean) {
+    this.ownerTurn = owner;
+    if (!this.inTurn) this.select();
   }
 
   /** The world notes as sent in the system prompt (for warming up a local model). */
