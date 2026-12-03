@@ -1444,7 +1444,13 @@ impl Runner {
             if let Err(error) = result
                 && !abort.aborted()
             {
-                me.note(&format!("error: {error}"));
+                // A coding CLI's failure text (its stderr, its error messages) stays in the app's log: the game's log,
+                // which other players can read, gets nothing of it.
+                if matches!(error, AgentError::Cli(_)) {
+                    (me.log)(&format!("error: {error}"));
+                } else {
+                    me.note(&format!("error: {error}"));
+                }
                 let server = me.agent.local().and_then(|l| l.url).map(|u| redact_url(&u));
                 let _ = me
                     .game

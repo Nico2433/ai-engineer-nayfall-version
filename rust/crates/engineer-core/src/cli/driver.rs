@@ -776,4 +776,7 @@ impl crate::agent::CliHandle for CliDriver {
     fn forget(&self, conversation: &str) {
         forget_conversation(conversation, &self.root());
     }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
 }

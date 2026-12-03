@@ -713,6 +713,16 @@ impl MessagesApi for NoApi {
 /// a local server through its Messages API (a dummy key when it needs none), an OpenAI-compatible server through the
 /// Chat Completions translation.
 pub fn create_backend(p: &Profile, key: Option<&str>, base: &Config) -> Result<Ready, String> {
+    create_backend_in(p, key, base, None)
+}
+
+/// `create_backend`, looking for coding CLIs on `path` (default: the process's PATH).
+pub fn create_backend_in(
+    p: &Profile,
+    key: Option<&str>,
+    base: &Config,
+    path: Option<&str>,
+) -> Result<Ready, String> {
     let shared = |settings: AgentConfig, api: Rc<dyn MessagesApi>| Ready {
         name: p.name().into(),
         label: p.label().into(),
@@ -731,6 +741,7 @@ pub fn create_backend(p: &Profile, key: Option<&str>, base: &Config) -> Result<R
                 profile.backend,
                 &crate::cli::resolve::ResolveOptions {
                     allow_managed_policy: profile.allow_managed_policy.unwrap_or(false),
+                    path: path.map(String::from),
                     ..Default::default()
                 },
             )?;
@@ -981,7 +992,12 @@ impl Profiles {
             ),
             other => other.to_string(),
         })?;
-        create_backend(&p, key.as_deref(), &self.config.borrow())
+        create_backend_in(
+            &p,
+            key.as_deref(),
+            &self.config.borrow(),
+            self.options.cli_path.as_deref(),
+        )
     }
 
     /// Saves `backend` as the active profile (config.json, without secrets). On failure nothing changes.

@@ -1,8 +1,8 @@
-# Rust port: test inventory (updated 2026-12-03, after milestone 5)
+# Rust port: test inventory (updated 2026-12-03, after the remaining ports (detect, CLI profiles, cheats/effort, mod settings, protocol))
 
 Counted with `bun test app`: **282 TS tests in 25 files**. `app/test/fakes.ts`, `fake-cli.ts` and `tool-catalog.ts` are helpers. The `64` in `app/test/codemap.md` is stale.
 
-Port status: **245 of 282** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), the Claude wire goldens in tests/golden.rs (5 + 1 opt-in live), the OpenAI stream fixtures (2), console subcommands (10, in the ai-engineer crate), the CLI drivers' extra tests (the MCP batch/host checks, tests/cli_real.rs opt-in), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).
+Port status: **278 of 282** TS tests ported (`[x]` below). The Rust suite (`cargo test -p engineer-core`) also has tests with no TS counterpart: RCON (9), the Messages SSE backend (6), the Claude wire goldens in tests/golden.rs (5 + 1 opt-in live), the OpenAI stream fixtures (2), console subcommands (10, in the ai-engineer crate), the CLI drivers' extra tests (the MCP batch/host checks, tests/cli_real.rs opt-in), setup flow (10), interop with the Bun app (3 + 1 ignored), prompt parity (4), and the six **parity traces** below. Not ported inside a ported file: `config` 3 (two spawn bun children, one greps source) and `credentials` 1 (the Bun child helper's environment).
 
 A Rust test keeps the TS test's name in snake_case so the mapping stays greppable.
 
@@ -11,21 +11,21 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 | TS file | Tests | Ported | Rust target | Shared fixture / double |
 | --- | ---: | ---: | --- | --- |
 | `agent.test.ts` | 40 | 40 | engineer-core tests/agent.rs | FakeApi, TestHooks |
-| `cheats-effort.test.ts` | 9 | 3 | engineer-core tests/effort.rs (3); CLI parts in milestone 5 | golden requests |
-| `cli-profiles.test.ts` | 12 | 3 | engineer-core tests/profiles.rs (checks); CLI drivers in milestone 5 | unit |
+| `cheats-effort.test.ts` | 9 | 9 | engineer-core tests/effort.rs | golden requests |
+| `cli-profiles.test.ts` | 12 | 12 | engineer-core tests/profiles.rs (checks) + tests/cli_profiles.rs | unit |
 | `cli.test.ts` | 36 | 36 | engineer-core tests/cli.rs + tests/cli_exit.rs (fake CLI: tests/support/fake_cli.rs); real CLIs opt-in in tests/cli_real.rs | fake-cli |
 | `config.test.ts` | 31 | 28 | engineer-core tests/config.rs | MemStore + temp data dir |
 | `credentials.test.ts` | 11 | 10 | engineer-core tests/credentials.rs | MemStore; Secret Service in tests/interop.rs |
-| `detect.test.ts` | 20 | 8 | engineer-core tests/profiles.rs + tests/catalog.rs (saved settings); detection pending | unit |
+| `detect.test.ts` | 20 | 20 | engineer-core tests/catalog.rs (saved settings) + tests/detect.rs (detection) | unit |
 | `handoff-safety.test.ts` | 7 | 7 | engineer-core tests/handoff.rs | history JSON files |
 | `handoff.test.ts` | 7 | 7 | engineer-core tests/handoff.rs | history JSON files |
 | `instance.test.ts` | 2 | 2 | engineer-core tests/instance.rs (+ interop.rs vs Bun) | loopback port |
-| `mod-settings.test.ts` | 3 | 0 | (pending) | unit |
+| `mod-settings.test.ts` | 3 | 3 | engineer-core tests/mod_settings.rs (src/modsettings.rs) | unit |
 | `model-picker.test.ts` | 6 | 6 | engineer-core tests/runner_more.rs | FakeGame, FakeSwitcher |
 | `openai.test.ts` | 5 | 5 | engineer-core tests/openai.rs (scripted local HTTP server) | HTTP server |
 | `profiles-safety.test.ts` | 5 | 5 | engineer-core tests/profiles.rs | temp data dir |
 | `profiles.test.ts` | 9 | 9 | engineer-core tests/catalog.rs | MemStore |
-| `protocol.test.ts` | 3 | 0 | (pending: game protocol) | FakeGame |
+| `protocol.test.ts` | 3 | 3 | engineer-core tests/mod_settings.rs | FakeGame |
 | `resume.test.ts` | 3 | 3 | engineer-core tests/runner_more.rs | HangingApi, FakeGame |
 | `runner-final.test.ts` | 5 | 5 | engineer-core tests/runner_more.rs | FakeGame + FakeApi |
 | `runner-state.test.ts` | 4 | 4 | engineer-core tests/runner_more.rs | FakeGame + FakeApi |
@@ -35,7 +35,7 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 | `switch.test.ts` | 7 | 7 | engineer-core tests/switch.rs | FakeGame + FakeSwitcher |
 | `tips.test.ts` | 10 | 10 | engineer-core tests/tips.rs | unit |
 | `tools.test.ts` | 3 | 3 | engineer-core tests/tools.rs (catalog from tests/fixtures/tools.json) | tools.json |
-| **Total** | **282** | **245** | | |
+| **Total** | **282** | **278** | | |
 
 ## Parity with the TS app (`rust/crates/engineer-core/tests/parity.rs`)
 
@@ -121,32 +121,32 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 - [x] a running job and a reply that lets it finish suppress the request reminder too
 - [x] the last reply is sent again as a bounded excerpt even when the budget cut its turn, without older tool traffic
 
-### cheats-effort.test.ts (9, ported 3) -> engineer-core tests/effort.rs (3); CLI parts in milestone 5
+### cheats-effort.test.ts (9, ported 9) -> engineer-core tests/effort.rs
 
 - [x] Claude API models: cheats off by default, per model when set, and offered only while the map allows them
-- [ ] a cheat tool is refused unless it's allowed and the latest request is the owner's (runner and agent checks, any backend)
-- [ ] a profile with cheats off tells the mod so (the poll's cheats flag follows the active profile)
+- [x] a cheat tool is refused unless it's allowed and the latest request is the owner's (runner and agent checks, any backend)
+- [x] a profile with cheats off tells the mod so (the poll's cheats flag follows the active profile)
 - [x] a local or OpenAI-compatible profile's own cheats setting still decides, and the profile setting can override
-- [ ] a coding CLI: the cheat tools are on the MCP server only in turns where they're allowed, and the lock-down treats them as game tools
-- [ ] cheats and effort are validated on every stored profile kind
+- [x] a coding CLI: the cheat tools are on the MCP server only in turns where they're allowed, and the lock-down treats them as game tools
+- [x] cheats and effort are validated on every stored profile kind
 - [x] OpenAI-compatible: reasoning_effort is sent only when set
-- [ ] coding CLIs: effort goes to the flag each has, and only when set
-- [ ] a CLI profile's effort and cheats reach its driver and agent settings
+- [x] coding CLIs: effort goes to the flag each has, and only when set
+- [x] a CLI profile's effort and cheats reach its driver and agent settings
 
-### cli-profiles.test.ts (12, ported 3) -> engineer-core tests/profiles.rs (checks); CLI drivers in milestone 5
+### cli-profiles.test.ts (12, ported 12) -> engineer-core tests/profiles.rs (checks) + tests/cli_profiles.rs
 
-- [ ] coding CLIs are profiles: named, labelled without addresses, active by name, no Claude listed without a key
-- [ ] a CLI profile's backend has a driver, no key and plain settings; the program must exist and OpenCode needs a model
-- [ ] cheats are never offered to a CLI backend, whatever the map allows
+- [x] coding CLIs are profiles: named, labelled without addresses, active by name, no Claude listed without a key
+- [x] a CLI profile's backend has a driver, no key and plain settings; the program must exist and OpenCode needs a model
+- [x] cheats are never offered to a CLI backend, whatever the map allows
 - [x] profile checks: names, backends and models of CLI profiles
-- [ ] switching to a CLI saves only its name (the API settings stay for switching back) and the app starts without any API key
+- [x] switching to a CLI saves only its name (the API settings stay for switching back) and the app starts without any API key
 - [x] a hand-edited, invalid CLI profile is left out with a warning and never silently dropped by a save
-- [ ] a coding CLI's automatic turns are limited per owner message, with no cost shown
-- [ ] a CLI's failure text never reaches the game's chat: a fixed message there, the redacted excerpt in the app's log
+- [x] a coding CLI's automatic turns are limited per owner message, with no cost shown
+- [x] a CLI's failure text never reaches the game's chat: a fixed message there, the redacted excerpt in the app's log
 - [x] machine-wide settings of a CLI (its administrator's policy) are reported at activation
-- [ ] a CLI profile is refused when its version is too old or the machine has policy files, unless allowed
-- [ ] OpenCode through a local server: validated profile, the key from the credential store only for the same address
-- [ ] a rate-limited free OpenCode model is said plainly in the game, other failures with a fixed message
+- [x] a CLI profile is refused when its version is too old or the machine has policy files, unless allowed
+- [x] OpenCode through a local server: validated profile, the key from the credential store only for the same address
+- [x] a rate-limited free OpenCode model is said plainly in the game, other failures with a fixed message
 
 ### cli.test.ts (36, ported 36) -> engineer-core tests/cli.rs + tests/cli_exit.rs (fake CLI: tests/support/fake_cli.rs); real CLIs opt-in in tests/cli_real.rs
 
@@ -235,28 +235,28 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 - [ ] the store helper gets only what the credential service needs from the environment
 - [x] writePrivate writes everything, and tells 'not replaced' from 'replaced but maybe not durable'
 
-### detect.test.ts (20, ported 8) -> engineer-core tests/profiles.rs + tests/catalog.rs (saved settings); detection pending
+### detect.test.ts (20, ported 20) -> engineer-core tests/catalog.rs (saved settings) + tests/detect.rs (detection)
 
 - [x] model lists are read from /v1/models, and codex's catalog from its JSON
 - [x] nothing detected: just the saved models, grouped under their providers, in a stable order
 - [x] a Claude key lists the Claude models under Claude API
-- [ ] detected CLIs and their models appear unsaved, named as saving them would; saved ones aren't doubled
-- [ ] OpenCode also offers the configured local server's models, through its local provider
+- [x] detected CLIs and their models appear unsaved, named as saving them would; saved ones aren't doubled
+- [x] OpenCode also offers the configured local server's models, through its local provider
 - [x] a server's unsaved model takes the settings and key binding of its server; two servers are told apart
 - [x] nothing the game gets holds an address or key
 - [x] pick: a name, a provider alone, a provider and model, and the ways it fails
 - [x] listing: grouped, the active and pending marked, unavailable CLIs and missing keys explained
-- [ ] choosing an unsaved coding CLI model saves its profile; the name stays on the next look
-- [ ] choosing an unsaved server model saves a profile on that server's settings, with its key read then
-- [ ] a model whose key isn't available says to set it with --setup, and nothing is prompted
-- [ ] detect: version-gated CLIs, their model lists, servers with keys; failures are just absent
-- [ ] detect: an old CLI is refused with why, a missing one is absent, a server without a key isn't asked
-- [ ] the catalog never waits: a slow look leaves the cache as it was, runs once at a time, and is due again after the TTL
+- [x] choosing an unsaved coding CLI model saves its profile; the name stays on the next look
+- [x] choosing an unsaved server model saves a profile on that server's settings, with its key read then
+- [x] a model whose key isn't available says to set it with --setup, and nothing is prompted
+- [x] detect: version-gated CLIs, their model lists, servers with keys; failures are just absent
+- [x] detect: an old CLI is refused with why, a missing one is absent, a server without a key isn't asked
+- [x] the catalog never waits: a slow look leaves the cache as it was, runs once at a time, and is due again after the TTL
 - [x] raw ids that hold an address or a token are kept app-side: the game gets an opaque key and label, names are made from it
-- [ ] only profiles config.json would accept are advertised; allowManagedPolicy is never added
-- [ ] a CLI under an administrator's policy isn't offered for detected models even when a saved profile allowed it
-- [ ] model discovery needs a --version that succeeded, and a key is never sent across a redirect
-- [ ] the published catalog is bounded per provider and in all, keeps the active and pending models, and says what's left out
+- [x] only profiles config.json would accept are advertised; allowManagedPolicy is never added
+- [x] a CLI under an administrator's policy isn't offered for detected models even when a saved profile allowed it
+- [x] model discovery needs a --version that succeeded, and a key is never sent across a redirect
+- [x] the published catalog is bounded per provider and in all, keeps the active and pending models, and says what's left out
 
 ### handoff-safety.test.ts (7, ported 7) -> engineer-core tests/handoff.rs
 
@@ -283,11 +283,11 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 - [x] a second copy of the app sees the first one
 - [x] a port held by some other program doesn't count as another copy
 
-### mod-settings.test.ts (3, ported 0) -> (pending)
+### mod-settings.test.ts (3, ported 3) -> engineer-core tests/mod_settings.rs (src/modsettings.rs)
 
-- [ ] mod-settings.dat: header, startup settings by name, empty runtime sections
-- [ ] mod-settings.dat: long strings get a 32-bit length
-- [ ] mod-settings.dat: a bad version throws
+- [x] mod-settings.dat: header, startup settings by name, empty runtime sections
+- [x] mod-settings.dat: long strings get a 32-bit length
+- [x] mod-settings.dat: a bad version throws
 
 ### model-picker.test.ts (6, ported 6) -> engineer-core tests/runner_more.rs
 
@@ -326,11 +326,11 @@ A Rust test keeps the TS test's name in snake_case so the mapping stays greppabl
 - [x] switching saves the active profile without secrets; the old model keeps its own key binding
 - [x] setup adds a model on a new server without dropping the old one or its key
 
-### protocol.test.ts (3, ported 0) -> (pending: game protocol)
+### protocol.test.ts (3, ported 3) -> engineer-core tests/mod_settings.rs
 
-- [ ] a mod with the same protocol is accepted
-- [ ] a mod with an older or newer protocol names the side to update
-- [ ] a mod without a protocol (from before protocol versions) is told to update
+- [x] a mod with the same protocol is accepted
+- [x] a mod with an older or newer protocol names the side to update
+- [x] a mod without a protocol (from before protocol versions) is told to update
 
 ### resume.test.ts (3, ported 3) -> engineer-core tests/runner_more.rs
 

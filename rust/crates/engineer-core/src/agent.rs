@@ -78,6 +78,8 @@ pub trait CliHandle {
     ) -> Result<crate::cli::driver::CliOutcome, crate::cli::driver::CliError>;
     /// Removes the CLI's private homes of a conversation (the owner cleared the chat).
     fn forget(&self, conversation: &str);
+    /// The concrete driver (tests look at how it was configured).
+    fn as_any(&self) -> &dyn std::any::Any;
 }
 
 pub type ToolOutcome = Result<ToolResult, String>;

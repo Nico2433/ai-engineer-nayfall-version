@@ -405,6 +405,8 @@ pub struct ConfigOptions {
     pub write: WriteOptions,
     /// Overrides the data folder (tests); default `data_dir()`.
     pub data_dir: Option<PathBuf>,
+    /// Overrides the PATH the coding CLIs are looked for on (tests); default the process's.
+    pub cli_path: Option<String>,
 }
 
 impl ConfigOptions {
@@ -1301,10 +1303,20 @@ pub fn load_config(options: &ConfigOptions) -> Result<Option<Config>, ConfigErro
     if parsed.config.app_id.is_empty() {
         return Ok(None);
     }
-    let wanted = options
-        .slots
-        .clone()
-        .unwrap_or_else(|| wanted_slots(&parsed.config));
+    // Which credentials are needed follows the active profile, a coding CLI's included (it needs no API key): so the valid
+    // CLI profiles are known first.
+    let wanted = options.slots.clone().unwrap_or_else(|| {
+        let mut probe = parsed.config.clone();
+        probe.cli_profiles = Some(
+            parsed
+                .raw_cli
+                .as_ref()
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|v| check_cli_profile(v).ok()).collect())
+                .unwrap_or_default(),
+        );
+        wanted_slots(&probe)
+    });
     if wanted.contains(&Slot::Rcon) && parsed.config.rcon.is_none() {
         return Ok(None);
     }
