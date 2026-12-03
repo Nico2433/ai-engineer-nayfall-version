@@ -549,7 +549,7 @@ const CASES: Case[] = [
     const two = JSON.parse(lastLine(await lua(w, FL + `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
       `local a, b = fake("n1"), fake("n2") local rec7 = {owner = 7, entity = rec.entity} local avoid = function() return G.areas_on(s.name) end ` +
       `local function plan(r, g) for i = 1, 3000 do FL.clock = (FL.clock or 0) + 1 local blk, code, why = FL.step(r, g, home, avoid, C) if blk then g.block = blk return true end if code then return false, code end end end ` +
-      `local oka = plan(rec, a) table.insert(storage.goals[0].list, a) G.touch(s.name) local okb, codeb = plan(rec7, b) ` +
+      `local oka = plan(rec, a) table.insert(storage.goals[0].list, a) G.touch(a) local okb, codeb = plan(rec7, b) ` +
       `local ca = {} for _, k in ipairs(FL.claims(a.block.fluid)) do ca[k] = true end local close = 0 if okb then for _, k in ipairs(FL.claims(b.block.fluid)) do local x, y = k:match("^(-?%d+),(-?%d+)$") x, y = tonumber(x), tonumber(y) ` +
       `for _, v in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do if ca[(x + v[1]) .. "," .. (y + v[2])] then close = close + 1 end end end end table.remove(storage.goals[0].list) ` +
       `rcon.print(helpers.table_to_json({a = oka, b = okb or false, code = codeb or "none", close = close, claims = #FL.claims(a.block.fluid)}))`)));
@@ -580,7 +580,7 @@ const CASES: Case[] = [
     for (const [n, owner] of [["l1", 0], ["l2", 8]] as const) {
       await lua(w, FL + `local g = fake("${n}") g.status = "PAUSED" g.kit.pole = "small-electric-pole" storage.test_goals = {g} rcon.print(1)`);
       await planWith(w, "", "storage.test_goals[1]", `line ${n}`, 80, av);
-      await lua(w, FL + BUILD_ALL + `storage.goals[${owner}] = storage.goals[${owner}] or {next = 1, list = {}} table.insert(storage.goals[${owner}].list, g) G.touch(s.name) rcon.print(1)`);
+      await lua(w, FL + BUILD_ALL + `storage.goals[${owner}] = storage.goals[${owner}] or {next = 1, list = {}} table.insert(storage.goals[${owner}].list, g) G.touch(g) rcon.print(1)`);
     }
     // An outpost to plan: a patch of iron far enough off, the engineer's kit for it.
     await lua(w, FL + `for _, r in pairs(s.find_entities_filtered{name = "iron-ore", position = o, radius = 230}) do r.destroy() end ` +
@@ -602,7 +602,7 @@ const CASES: Case[] = [
         `local avoid = function() return G.areas_on(s.name) end storage.tick_n = storage.tick_n or 0 ` +
         `for i = 1, 25 do storage.tick_n = storage.tick_n + 1 local clock = 200000 + storage.tick_n FL.clock, O.clock = clock, clock local p, pf, po, pd = helpers.create_profiler(), helpers.create_profiler(true), helpers.create_profiler(true), helpers.create_profiler(true) ` +
         `pf.reset() po.reset() pd.reset() pf.stop() po.stop() pd.stop() ` +
-        `for k, g in ipairs(storage.combo) do if not g.block and not g.failed then pf.restart() local blk, code = FL.step(recs[k], g, home, avoid, C) pf.stop() if blk then g.block = blk G.touch(s.name) elseif code then g.failed = code end end end ` +
+        `for k, g in ipairs(storage.combo) do if not g.block and not g.failed then pf.restart() local blk, code = FL.step(recs[k], g, home, avoid, C) pf.stop() if blk then g.block = blk G.touch(g) elseif code then g.failed = code end end end ` +
         `if og and not og.outpost.places and og.status == "ACTIVE" then po.restart() local done, code, why = O.step(rec, og, avoid, C) po.stop() if code then og.status = "BLOCKED" end end ` +
         `pd.restart() for _, l in ipairs(lines) do FL.diagnose(l[1], l[2]) end pd.stop() p.stop() rcon.print({"", "tick ", storage.tick_n, ": ", p, " fluid ", pf, " outpost ", po, " diag ", pd}) end ` +
         `local waiting = 0 for _, g in ipairs(storage.combo) do if not g.block and not g.failed then waiting = waiting + 1 end end ` +
@@ -919,7 +919,7 @@ const CASES: Case[] = [
       `local done, why, both = {}, {}, 0 local pairs_ = {{a, rec, 0}, {b, rec7, 7}} ` +
       `for i = 1, 20000 do FL.clock = (FL.clock or 0) + 1 if a.fluid_search and b.fluid_search then both = both + 1 end ` +
       `for k, pr in ipairs(pairs_) do local g, r, owner = pr[1], pr[2], pr[3] if not done[k] then local blk, code, w2 = FL.step(r, g, home, avoid, C) ` +
-      `if blk then g.block = blk done[k] = true table.insert(storage.goals[owner].list, g) G.touch(s.name) elseif code then done[k], why[k] = true, code .. ": " .. tostring(w2) end end end ` +
+      `if blk then g.block = blk done[k] = true table.insert(storage.goals[owner].list, g) G.touch(g) elseif code then done[k], why[k] = true, code .. ": " .. tostring(w2) end end end ` +
       `if done[1] and done[2] then break end end ` +
       `local oka, okb = done[1] and a.block ~= nil, done[2] and b.block ~= nil ` +
       `local function tiles(g) local out = {} for _, F in ipairs(FL.fluids(g.block)) do for _, k in ipairs(FL.claims(F)) do out[k] = true end end return out end ` +
@@ -1128,14 +1128,43 @@ const CASES: Case[] = [
       `boxes[#boxes + 1] = {left_top = {x = x, y = y + 4}, right_bottom = {x = x + 3, y = y + 7}} ` +
       `table.insert(storage.goals[3].list, {id = "x" .. n, item = "sulfur", origin = "PLAYER", status = "ACTIVE", surface = s.name, tasks = {}, rate = 1, ` +
       `block = {boxes = boxes, area = boxes[1], fluid = {pipes = pipes, machine = {entity = "chemical-plant", position = {x = x + 1.5, y = y + 5.5}, direction = 0}, grounds = {}}}}) end ` +
-      `G.touch(s.name) storage.test_goals = {fake("m1")} storage.test_goals[1].fluid.count = 3 rcon.print(#storage.goals[3].list)`);
+      `for _, g in ipairs(storage.goals[3].list) do G.touch(g) end storage.test_goals = {fake("m1")} storage.test_goals[1].fluid.count = 3 rcon.print(#storage.goals[3].list)`);
     const near = JSON.parse(lastLine(await lua(w, FL + `local x, y = math.floor(o.x) + 100, math.floor(o.y) + 60 local idx = G.layout_index(s.name) local n = 0 for _ in pairs(idx.claims) do n = n + 1 end ` +
       `rcon.print(helpers.table_to_json({here = #G.fluid_claims(s.name, nil, {x0 = x - 2, y0 = y - 2, x1 = x + 12, y1 = y + 8}), far = #G.fluid_claims(s.name, nil, {x0 = x - 500, y0 = y - 500, x1 = x - 400, y1 = y - 400}), chunks = n, all = #G.fluid_claims(s.name)}))`)));
     assert.ok(near.here > 20 && near.far === 0 && near.chunks > 3 && near.all > near.here, `claims asked near a place come from the chunk index (${JSON.stringify(near)})`);
+    // A revision change on a surface with thirty goals reserved: the goal that changed is updated in the chunk index, the rest isn't
+    // walked; each change and the questions after it (claims, boxes, lanes near a place) are timed, and what they say is checked.
+    const maint = await lua(w, FL + `local list = storage.goals[3].list local idx = G.layout_index(s.name) local ok = true local bad = "" ` +
+      `local box = {left_top = {x = math.floor(o.x) + 98, y = math.floor(o.y) + 58}, right_bottom = {x = math.floor(o.x) + 130, y = math.floor(o.y) + 96}} ` +
+      `local near = {x0 = math.floor(o.x) + 98, y0 = math.floor(o.y) + 58, x1 = math.floor(o.x) + 130, y1 = math.floor(o.y) + 96} local full = #G.fluid_claims(s.name) local rev0 = G.layout_rev(s.name) ` +
+      `for i = 1, 24 do local g = list[(math.floor((i + 1) / 2) * 7) % #list + 1] local cancel = i % 2 == 1 g.status = cancel and "CANCELLED" or "ACTIVE" ` +
+      `local p = helpers.create_profiler() G.touch(g) local c = #G.claims_near(s.name, near) local b = #G.areas_near(s.name, box) local l = #G.lanes_near(s.name, near) p.stop() rcon.print({"", "MAINT ", i, " ", p}) ` +
+      `local scan = #G.areas_on(s.name) local idx_boxes = 0 for _, e in pairs(G.layout_index(s.name).by_goal) do idx_boxes = idx_boxes + #e.b end ` +
+      `if i % 2 == 0 and #G.fluid_claims(s.name) ~= full then ok = false bad = "claims " .. #G.fluid_claims(s.name) .. " of " .. full end end ` +
+      `rcon.print(helpers.table_to_json({ok = ok, bad = bad, rev = G.layout_rev(s.name) - rev0}))`);
+    const times = [...maint.matchAll(/MAINT \d+ Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
+    const verdict = JSON.parse(lastLine(maint));
+    console.log(`  index kept in place: ${times.length} changes, worst ${Math.max(...times).toFixed(2)} ms; ${JSON.stringify(verdict)}`);
+    assert.ok(times.length === 24 && Math.max(...times) <= WORST_MS && verdict.ok && verdict.rev === 24, `a revision change updates the index of one goal within the limit (${JSON.stringify(verdict)}, worst ${Math.max(...times)} ms)`);
     const r = await planWith(w, "", "storage.test_goals[1]", "row of three among thirty goals", 80, "function() return G.areas_on(s.name) end");
     const row = JSON.parse(lastLine(await lua(w, FL + `local b = storage.test_goals[1].block rcon.print(helpers.table_to_json({rows = b and #(b.row or {}) or -1, cells = b and #b.cells or 0}))`)));
     assert.ok(/done/.test(r.end) && row.rows === 2 && row.cells === 3, `a row of three planned among thirty goals (${r.end}; ${JSON.stringify(row)})`);
     return `a row of three planned with thirty goals reserved: ${r.calls} calls, worst ${r.worst.toFixed(2)} ms`;
+  } },
+  // A save and load in the middle of a row's final check decides as a game that kept going: the search state is copied through serpent (a
+  // new table, nothing of the runtime's with it) as the check begins, and the row it commits is the same as the one without the copy.
+  { name: "row-reload", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} rcon.print(1)`);
+    const out = JSON.parse(lastLine(await lua(w, FL + `local avoid = function() return G.areas_on(s.name) end ` +
+      `local function plan(g, reload) local reloaded = false for i = 1, 9000 do FL.clock = (FL.clock or 0) + 1 local S0 = g.fluid_search ` +
+      `if reload and S0 and S0.stage == "validate" and not reloaded then reloaded = true local ok, copy = serpent.load(serpent.dump(S0)) g.fluid_search = copy end ` +
+      `local blk, code, why = FL.step(rec, g, home, avoid, C) if blk then return blk, reloaded end if code then return nil, code .. ": " .. tostring(why) end end return nil, "no end" end ` +
+      `local a, b = fake("rl1"), fake("rl2") a.fluid.count, b.fluid.count = 2, 2 local ba, ra = plan(a, true) local bb, rb = plan(b, false) ` +
+      `local function shape(blk) return blk and serpent.line({blk.fluid.pump, blk.fluid.pipes, blk.fluid.machine, blk.row[1].fluid.machine, blk.row[1].fluid.pipes, blk.boxes, blk.area}, {comment = false, sortkeys = true}) or "none" end ` +
+      `rcon.print(helpers.table_to_json({a = ba ~= nil, b = bb ~= nil, reloaded = ra, same = shape(ba) == shape(bb), why = tostring(ra)}))`)));
+    console.log("  reload mid-validation:", JSON.stringify(out));
+    assert.ok(out.a && out.b && out.reloaded === true && out.same, `the row committed after a reload in the middle of its check is the one without it (${JSON.stringify(out)})`);
+    return "a search copied (a new table, no runtime state) as its final check began commits the same row as one that went on";
   } },
 ];
 

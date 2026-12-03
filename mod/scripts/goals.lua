@@ -844,7 +844,7 @@ function M.add_custom(rec, goal)
     t.parent, t.status = goal.id, "AVAILABLE"
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal.surface)
+  M.touch(goal)
   return goal
 end
 
@@ -955,11 +955,111 @@ function M.fluid_claims(surface, cancelled, near)
   return out
 end
 
--- A counter per surface (kept in storage) that moves whenever what goals reserve there does: a goal added, its layout (block, an
--- outpost's boxes, a farm's area) set or cleared, one cancelled. Every owner's, every kind. Whoever changes a reservation calls
--- `touch`; a search that checks a layout over several calls reads `layout_rev` at each and starts again when it moved, and the
--- chunk index below is rebuilt only when it did.
-function M.touch(surface)
+-- A counter per surface (kept in storage) that moves whenever what goals reserve there does, and the index of those reservations
+-- by chunk (32 tiles), kept in storage and updated in place for the one goal that changed: `touch(goal)` is called whenever a
+-- goal is added, its layout (block, an outpost's boxes, a farm's area) is set or cleared, or it is cancelled; every owner's, every
+-- kind. A search that checks a layout over several calls reads `layout_rev` at each and starts again when it moved; a question
+-- about one place (boxes, fluid claims, pairs' lanes) reads the chunks round it, never every goal on the surface.
+-- idx = {boxes = {chunk = {{g, box}}}, claims = {chunk = {{g, x, y}}}, lanes = {chunk = {lane}}, by_goal = {key = {b = {chunks},
+-- c = {chunks}, l = {chunks}}}}, a goal's key "owner:id".
+local CHUNK = 32
+local function chunk_range(x0, y0, x1, y1)
+  return math.floor(x0 / CHUNK), math.floor(y0 / CHUNK), math.floor(x1 / CHUNK), math.floor(y1 / CHUNK)
+end
+
+-- What a goal reserves, the way add_areas, fluid_claims and lanes_on read it: its boxes, its fluid line's claimed tiles, its pairs' lanes.
+local function goal_parts(goal)
+  local boxes, claims, lanes = {}, {}, {}
+  local b = goal.block
+  if b and b.boxes then
+    for _, box in ipairs(b.boxes) do boxes[#boxes + 1] = box end
+  elseif b and b.area then boxes[#boxes + 1] = b.area end
+  if goal.farm and goal.farm.area then boxes[#boxes + 1] = goal.farm.area end
+  for _, box in ipairs(goal.outpost and goal.outpost.boxes or {}) do boxes[#boxes + 1] = box end
+  if b and b.fluid then
+    for _, F in ipairs(fluid_line.fluids(b)) do
+      for _, k in ipairs(fluid_line.claims(F)) do
+        local x, y = k:match("^(-?%d+),(-?%d+)$")
+        claims[#claims + 1] = {x = tonumber(x), y = tonumber(y)}
+      end
+      for _, g in ipairs(F.grounds or {}) do
+        lanes[#lanes + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}}
+      end
+    end
+  end
+  return boxes, claims, lanes
+end
+
+local function add_entry(index, chunks, c, entry)
+  local list = index[c] or {}
+  list[#list + 1] = entry
+  index[c] = list
+  chunks[#chunks + 1] = c
+end
+
+local function index_goal(idx, key, goal)
+  local boxes, claims, lanes = goal_parts(goal)
+  local held = {b = {}, c = {}, l = {}}
+  for _, box in ipairs(boxes) do
+    local cx0, cy0, cx1, cy1 = chunk_range(box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y)
+    for cx = cx0, cx1 do
+      for cy = cy0, cy1 do add_entry(idx.boxes, held.b, cx .. "," .. cy, {g = key, box = box}) end
+    end
+  end
+  for _, c in ipairs(claims) do
+    add_entry(idx.claims, held.c, math.floor(c.x / CHUNK) .. "," .. math.floor(c.y / CHUNK), {g = key, x = c.x, y = c.y})
+  end
+  for _, lane in ipairs(lanes) do
+    lane.g = key
+    local x0, y0, x1, y1
+    if lane.axis == "x" then x0, y0, x1, y1 = lane.lo, lane.line, lane.hi, lane.line else x0, y0, x1, y1 = lane.line, lane.lo, lane.line, lane.hi end
+    local cx0, cy0, cx1, cy1 = chunk_range(x0, y0, x1, y1)
+    for cx = cx0, cx1 do
+      for cy = cy0, cy1 do add_entry(idx.lanes, held.l, cx .. "," .. cy, lane) end
+    end
+  end
+  idx.by_goal[key] = held
+end
+
+local function unindex_goal(idx, key)
+  local held = idx.by_goal[key]
+  if not held then return end
+  for kind, index in pairs({b = idx.boxes, c = idx.claims, l = idx.lanes}) do
+    local done = {}
+    for _, c in ipairs(held[kind]) do
+      if not done[c] then
+        done[c] = true
+        local keep = {}
+        for _, e in ipairs(index[c] or {}) do if e.g ~= key then keep[#keep + 1] = e end end
+        index[c] = #keep > 0 and keep or nil
+      end
+    end
+  end
+  idx.by_goal[key] = nil
+end
+
+-- The owner whose ledger holds `goal` (by identity), or nil.
+local function owner_of(goal)
+  for o, book in pairs(storage.goals or {}) do
+    for _, g in ipairs(book.list) do if g == goal then return o end end
+  end
+end
+
+function M.touch(goal)
+  local surface = goal.surface
+  storage.layout_revs = storage.layout_revs or {}
+  storage.layout_revs[surface] = (storage.layout_revs[surface] or 0) + 1
+  local idx = storage.layout_index and storage.layout_index[surface]
+  if not idx then return end -- (made whole, once, by the first question: a save from before the index has none)
+  local o = owner_of(goal)
+  if o == nil then return end
+  local key = o .. ":" .. goal.id
+  unindex_goal(idx, key)
+  if goal.status ~= "CANCELLED" then index_goal(idx, key, goal) end
+end
+
+-- The revision moves without a goal changing: something a layout must keep clear of appeared (an agricultural tower built).
+function M.bump(surface)
   storage.layout_revs = storage.layout_revs or {}
   storage.layout_revs[surface] = (storage.layout_revs[surface] or 0) + 1
 end
@@ -968,54 +1068,42 @@ function M.layout_rev(surface)
   return (storage.layout_revs or {})[surface] or 0
 end
 
--- The fluid lines' claimed tiles and pairs' lanes of a surface by chunk (32 tiles), kept in storage with the revision it was made at
--- and made again, in one pass over the goals, only when the revision moved: a question about one place reads the chunks round it,
--- not every line on the surface. {rev, claims = {chunk = {{x, y}}}, lanes = {chunk = {lane}}} (a lane in every chunk its span touches).
-local CHUNK = 32
-local function chunk_range(x0, y0, x1, y1)
-  return math.floor(x0 / CHUNK), math.floor(y0 / CHUNK), math.floor(x1 / CHUNK), math.floor(y1 / CHUNK)
-end
 function M.layout_index(surface)
   storage.layout_index = storage.layout_index or {}
-  local rev = M.layout_rev(surface)
   local idx = storage.layout_index[surface]
-  if idx and idx.rev == rev then return idx end
-  idx = {rev = rev, claims = {}, lanes = {}}
+  if idx then return idx end
+  idx = {boxes = {}, claims = {}, lanes = {}, by_goal = {}}
   local owners = {}
   for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
   table.sort(owners)
   for _, o in ipairs(owners) do
     for _, goal in ipairs(storage.goals[o].list) do
-      local b = goal.block
-      if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == surface then
-        for _, F in ipairs(fluid_line.fluids(b)) do
-          for _, k in ipairs(fluid_line.claims(F)) do
-            local x, y = k:match("^(-?%d+),(-?%d+)$")
-            x, y = tonumber(x), tonumber(y)
-            local c = math.floor(x / CHUNK) .. "," .. math.floor(y / CHUNK)
-            local list = idx.claims[c] or {}
-            list[#list + 1] = {x = x, y = y}
-            idx.claims[c] = list
-          end
-          for _, g in ipairs(F.grounds or {}) do
-            local lane = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}}
-            local x0, y0, x1, y1
-            if g.axis == "x" then x0, y0, x1, y1 = g.lo, g.line, g.hi, g.line else x0, y0, x1, y1 = g.line, g.lo, g.line, g.hi end
-            local cx0, cy0, cx1, cy1 = chunk_range(x0, y0, x1, y1)
-            for cx = cx0, cx1 do
-              for cy = cy0, cy1 do
-                local c = cx .. "," .. cy
-                idx.lanes[c] = idx.lanes[c] or {}
-                table.insert(idx.lanes[c], lane)
-              end
-            end
+      if goal.surface == surface and goal.status ~= "CANCELLED" then index_goal(idx, o .. ":" .. goal.id, goal) end
+    end
+  end
+  storage.layout_index[surface] = idx
+  return idx
+end
+
+-- The reservations' boxes that overlap `area` (a box), from the index: what a layout there must keep clear of.
+function M.areas_near(surface, area)
+  local idx = M.layout_index(surface)
+  local out, seen = {}, {}
+  local cx0, cy0, cx1, cy1 = chunk_range(area.left_top.x, area.left_top.y, area.right_bottom.x, area.right_bottom.y)
+  for cx = cx0, cx1 do
+    for cy = cy0, cy1 do
+      for _, e in ipairs(idx.boxes[cx .. "," .. cy] or {}) do
+        local a = e.box
+        if not seen[e] then
+          seen[e] = true
+          if a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then
+            out[#out + 1] = a
           end
         end
       end
     end
   end
-  storage.layout_index[surface] = idx
-  return idx
+  return out
 end
 
 -- The claims of every owner's fluid lines inside `near` ({x0, y0, x1, y1}, tiles), as "x,y" keys, from the index.
@@ -1587,7 +1675,7 @@ local function add_farm(rec, book, key, rate, origin, farm)
     t.parent, t.status = goal.id, "AVAILABLE"
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal.surface)
+  M.touch(goal)
   return goal, false
 end
 
@@ -1654,7 +1742,7 @@ function M.add_farm_at(rec, item, at, rate, origin)
       -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
       -- cancelled, as a blocked goal asked for again is.)
       local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
-      if stale and o == rec.owner then goal.status = "CANCELLED" M.touch(goal.surface) end
+      if stale and o == rec.owner then goal.status = "CANCELLED" M.touch(goal) end
       if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
           and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
         if o ~= rec.owner then
@@ -1726,7 +1814,7 @@ function M.add(rec, item, rate, origin, recipe)
   end
   for _, goal in ipairs(book.list) do
     -- A blocked goal is planned again: the world may have changed since.
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal.surface) end
+    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal) end
     if goal.key == key and goal.status ~= "CANCELLED" then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
@@ -1794,7 +1882,7 @@ function M.add(rec, item, rate, origin, recipe)
       -- A blocked farm of the same product here is planned again: this one replaces it.
       for _, goal in ipairs(book.list) do
         if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
-          goal.status = "CANCELLED" M.touch(goal.surface)
+          goal.status = "CANCELLED" M.touch(goal)
         end
       end
       return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
@@ -1885,7 +1973,7 @@ function M.add(rec, item, rate, origin, recipe)
     goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal.surface)
+  M.touch(goal)
   return goal, false
 end
 
@@ -1896,7 +1984,7 @@ function M.add_mall(rec, origin)
   local key = "mall:" .. e.surface.name
   local book = ledger(rec.owner)
   for _, goal in ipairs(book.list) do
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal.surface) end
+    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal) end
     if goal.key == key and goal.status ~= "CANCELLED" then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
@@ -1939,7 +2027,7 @@ function M.add_mall(rec, origin)
     goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal.surface)
+  M.touch(goal)
   return goal, false
 end
 
@@ -2279,7 +2367,7 @@ end
 -- Forget keep-busy's blocked goals, so turning it on again tries them again.
 function M.retry_blocked(rec)
   for _, goal in ipairs(ledger(rec.owner).list) do
-    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal.surface) end
+    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal) end
   end
 end
 

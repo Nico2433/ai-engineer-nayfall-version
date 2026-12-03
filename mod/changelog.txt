@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.25
+Date: 03. 12. 2026
+  Changes:
+    - The reservation index by chunk (boxes, fluid claims, pairs' lanes) is updated in place for the goal that changed (`goals.touch(goal)`: its entries removed and added again), not rebuilt for the whole surface after each revision change; it is made whole once, by the first question, in a save from before it. A change and the questions after it cost about a millisecond with thirty goals reserved.
+    - A layout's check reads what others reserve near it only: the goals' boxes from the chunk index (`goals.areas_near`), towers round it, the plans of the build order as before; each call reads them anew and the runtime keeps nothing a decision depends on, so a loaded game decides as one that was not saved (the validation's copy of the keep-out list is gone). An agricultural tower built moves the surface's revision.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.24
 Date: 03. 12. 2026
   Changes:

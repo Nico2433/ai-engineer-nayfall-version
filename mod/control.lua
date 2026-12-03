@@ -261,7 +261,11 @@ end, died_filters)
 -- A player who puts a part of their own fluid line back where it was (same item, as planned, safe) restores it: it is bound to the
 -- line and the removal they made is cleared (goals.part_rebuilt).
 script.on_event(defines.events.on_built_entity, function(event)
-  if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
+  if event.entity and event.entity.valid then
+    goals.part_rebuilt(event.entity, event.player_index)
+    -- (A tower's planting area is something a fluid line's final check keeps clear of: the revision it reads moves.)
+    if event.entity.type == "agricultural-tower" then goals.bump(event.entity.surface.name) end
+  end
 end)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   compat.removed(event.entity.unit_number)

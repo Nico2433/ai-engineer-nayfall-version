@@ -286,12 +286,13 @@ end
 -- Areas a new column must stay out of: the power plant's room and other goals' columns (with their growth
 -- room), and the bus's area unless `without_bus` (columns on the bus go there).
 local TOWER_REACH = 256
-local function keep_out(rec, s, h, without_bus)
+local function keep_out(rec, s, h, without_bus, near)
   local out = {}
   if s.plant and s.plant.room then out[#out + 1] = power.growth_area(s.plant) end
   -- (Goals' columns and lines, and farms' planting areas.)
-  -- (Every owner's, on this surface: their goals' buildings are in the way whoever asked for them.)
-  for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do out[#out + 1] = box end
+  -- (Every owner's, on this surface: their goals' buildings are in the way whoever asked for them. With `near` (a box): only
+  -- those that reach it, from the chunk index.)
+  for _, box in ipairs(near and goals.areas_near(rec.entity.surface.name, near) or goals.areas_on(rec.entity.surface.name)) do out[#out + 1] = box end
   -- (Keep-busy's planned science units and smelting area.)
   for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
   -- (And every other owner's on this surface: their power plant's room and planned areas are in the way as much as ours.)
@@ -307,7 +308,14 @@ local function keep_out(rec, s, h, without_bus)
   end
   -- (Agricultural towers' planting areas, any force's: a building there stops the tower planting.)
   local e = rec.entity
-  for _, box in ipairs(site.tower_areas(e.surface, s.home or e.position, TOWER_REACH)) do out[#out + 1] = box end
+  if near then
+    -- (Towers round the area only: a tower's planting area reaches a few tiles past it.)
+    local cx, cy = (near.left_top.x + near.right_bottom.x) / 2, (near.left_top.y + near.right_bottom.y) / 2
+    local reach = math.max(near.right_bottom.x - near.left_top.x, near.right_bottom.y - near.left_top.y) / 2 * 1.5 + 24
+    for _, box in ipairs(site.tower_areas(e.surface, {x = cx, y = cy}, reach)) do out[#out + 1] = box end
+  else
+    for _, box in ipairs(site.tower_areas(e.surface, s.home or e.position, TOWER_REACH)) do out[#out + 1] = box end
+  end
   return out
 end
 M.keep_out = keep_out
@@ -682,7 +690,7 @@ local function build_line(rec, w, goal, h)
     else b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h)) end
     if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
     if not b then return nil, why, true, code end
-    goal.block = b goals.touch(goal.surface)
+    goal.block = b goals.touch(goal)
     if belt then
       local fuel_from = L.fuel_drills and (" from " .. L.fuel_drills .. " drills on the " .. L.fuel_resource .. " beside its head")
         or " from a chest at its head that I keep filled"
@@ -821,10 +829,10 @@ local function build_fluid(rec, w, goal, h)
   if not goal.block then
     -- (Stepped: a share of the search a tick, one goal at a time across owners; the claims are read when it starts and
     -- again as the layout is published, and the block is kept in the same tick.)
-    local b, code, why = fluid_line.step(rec, goal, home, function() return keep_out(rec, s, h) end, M)
+    local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
     if code then return nil, why, true, code end
     if not b then return nil, "planning the " .. goal.item .. " fluid line" end
-    goal.block = b goals.touch(goal.surface)
+    goal.block = b goals.touch(goal)
     local F = b.fluid
     h.tell(rec, "Building the " .. goal.item .. " fluid line: " .. (F.pump.entity:find("^[aeiou]") and "an " or "a ") .. F.pump.entity .. " on the " .. F.fluid .. " at " ..
       serpent.line(util.pos(F.pump.position)) .. ", " .. #F.pipes .. " pipe" .. (#F.pipes == 1 and "" or "s") .. " to " .. (F.machine.entity:find("^[aeiou]") and "an " or "a ") ..
@@ -1151,7 +1159,7 @@ local function build(rec, w, goal, h)
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
     if not c then return nil, why, true end
     c.kit = goal.kit
-    goal.block = c goals.touch(goal.surface)
+    goal.block = c goals.touch(goal)
     if c.science then
       s.science_lanes = s.science_lanes or {}
       s.science_lanes[c.science.pack] = c.science.lane
@@ -1860,7 +1868,7 @@ function M.decide(rec, w, goal, h)
       local stuck, code
       action, why, stuck, code = build(rec, w, goal, h)
       if stuck then
-        goal.block = nil goals.touch(goal.surface)
+        goal.block = nil goals.touch(goal)
         goals.block(rec, goal, code or "NO_PLACEMENT", why)
         return nil, why
       end

@@ -171,7 +171,7 @@ function M.add(rec, args)
       return goal, true
     end
     -- (A blocked one is planned again: the world may have changed.)
-    if goal.key == key_ and goal.status == "BLOCKED" then goal.status = "CANCELLED" goals.touch(goal.surface) end
+    if goal.key == key_ and goal.status == "BLOCKED" then goal.status = "CANCELLED" goals.touch(goal) end
   end
   local props = res.mineable_properties
   local product = props and props.products and props.products[1]
@@ -1165,7 +1165,7 @@ function M.step(rec, goal, avoid, C)
       if not clash then
         S.stage = "done"
         finish_layout(O, L, cand)
-        goals.touch(goal.surface)
+        goals.touch(goal)
         -- (`whole`: what fitted is what's asked of the drills and measured against.)
         if O.whole then O.n, O.expect_s = cand.n, cand.n * O.per end
         goal.rate = O.expect_s * 60

@@ -1211,6 +1211,11 @@ publish_clash = function(S, ctx, L, fresh)
   return false
 end
 
+-- A box with a margin round `a`: what a check of a layout reads of what others reserve.
+local function near_box(a)
+  return {left_top = {x = a.left_top.x - 4, y = a.left_top.y - 4}, right_bottom = {x = a.right_bottom.x + 4, y = a.right_bottom.y + 4}}
+end
+
 local function sites_step(S, ctx, W)
   local o = S.o
   local R = rt(S)
@@ -1310,14 +1315,13 @@ local function sites_step(S, ctx, W)
             -- Claims read again as the layout is published: what other goals (any owner's) reserved while this one
             -- searched, parts, pipes and poles included, their fluid tiles, their pairs' lanes, and what stands on the
             -- map now.
-            local fresh = ctx.fresh and ctx.fresh() or nil
-            local clash = publish_clash(S, ctx, L, fresh)
+            local clash = publish_clash(S, ctx, L, ctx.fresh and ctx.fresh(near_box(L.area)) or nil)
             if not clash then
               S.result, S.stage = L, "done"
               break
             end
             -- (Carried on with the claims as they are now.)
-            o.avoid = fresh
+            o.avoid = ctx.fresh and ctx.fresh() or o.avoid
             S.memo, S.pc, R.cur = nil, nil, nil
           end
           S.att, S.ai = nil, S.ai + 1
@@ -1596,13 +1600,9 @@ local function validate_step(rec, goal, avoid, C, S, ctx, work)
     goal.fluid_search, goal.row_retries = nil, nil
     return finish_row(block)
   end
-  -- (What others reserve, read once for a revision: it can't have changed under it, and it isn't saved.)
-  local R = rt(S)
-  if R.fresh_rev ~= rev or not R.fresh then
-    R.fresh = type(avoid) == "function" and avoid() or avoid
-    R.fresh_rev = rev
-  end
-  local fresh = R.fresh
+  -- (What others reserve near the slot, read now: the runtime keeps nothing a decision depends on, so a loaded game decides as one that
+  -- was not saved. Towers and the build order's plans change without the revision moving: they are read each call.)
+  local fresh = type(avoid) == "function" and avoid(near_box(slots[S.i].area)) or avoid
   if publish_clash({o = S.o}, ctx, layout_of(slots[S.i], S.i == 1), fresh) then
     goal.fluid_search = nil
     goal.row_retries = (goal.row_retries or 0) + 1
@@ -1650,8 +1650,9 @@ function M.step(rec, goal, home, avoid, C)
     return nil
   end
   local ctx = {surface = e.surface, force = e.force, power = S.poles and power_from(rec, C, S.poles, S) or nil,
-    fresh = function()
-      local list = type(avoid) == "function" and avoid() or avoid
+    -- What others reserve, whole or (with `area`, a box) only what reaches it, read now: nothing of it is kept between calls.
+    fresh = function(area)
+      local list = type(avoid) == "function" and avoid(area) or avoid
       -- (A branch is checked against what others reserved and its own layout so far: it never overlaps it.)
       if S.row then
         list = {table.unpack(list or {})}
