@@ -342,7 +342,19 @@ impl TxLock {
         let mut file = o
             .open(&path)
             .map_err(|e| format!("The update lock can't be opened: {e}"))?;
-        lock_exclusive(&file)?;
+        // A moment's patience: a transaction that is just finishing (or a child process that is between fork and exec and still
+        // shares the descriptor) lets go within milliseconds; a real one doesn't.
+        let mut tries = 0;
+        loop {
+            match lock_exclusive(&file) {
+                Ok(()) => break,
+                Err(e) if e == busy() && tries < 10 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                }
+                Err(e) => return Err(e),
+            }
+        }
         // (For whoever looks: the owner's pid. The lock is the OS's, not this text.)
         let _ = file.set_len(0);
         let _ = file.write_all(std::process::id().to_string().as_bytes());
