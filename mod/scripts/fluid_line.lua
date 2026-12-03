@@ -1216,6 +1216,17 @@ local function near_box(a)
   return {left_top = {x = a.left_top.x - 4, y = a.left_top.y - 4}, right_bottom = {x = a.right_bottom.x + 4, y = a.right_bottom.y + 4}}
 end
 
+-- The box a search starts out of what others reserve: round `home`, where the pumps are tried first (what lies farther is read
+-- when a layout is published: its check reads what is round it, and what clashes joins the avoided boxes).
+local START_REACH = 96
+local function grown_box(a, m)
+  return {left_top = {x = a.left_top.x - m, y = a.left_top.y - m}, right_bottom = {x = a.right_bottom.x + m, y = a.right_bottom.y + m}}
+end
+local function start_avoid(avoid, home)
+  if type(avoid) ~= "function" then return avoid end
+  return avoid({left_top = {x = home.x - START_REACH, y = home.y - START_REACH}, right_bottom = {x = home.x + START_REACH, y = home.y + START_REACH}})
+end
+
 local function sites_step(S, ctx, W)
   local o = S.o
   local R = rt(S)
@@ -1321,7 +1332,11 @@ local function sites_step(S, ctx, W)
               break
             end
             -- (Carried on with the claims as they are now.)
-            o.avoid = ctx.fresh and ctx.fresh() or o.avoid
+            if ctx.fresh then
+              local list = {table.unpack(o.avoid or {})}
+              for _, bx in ipairs(ctx.fresh(near_box(L.area))) do list[#list + 1] = bx end
+              o.avoid = list
+            end
             S.memo, S.pc, R.cur = nil, nil, nil
           end
           S.att, S.ai = nil, S.ai + 1
@@ -1552,7 +1567,7 @@ end
 -- block's header as the places to route from, the layout so far kept clear of. Its state is the goal's `fluid_search`, the
 -- same stepped search as the first machine's, with `S.row` saying whose branch it is. Returns nil (the search goes on).
 local function start_branch(rec, goal, home, avoid, block, k)
-  local av = type(avoid) == "function" and avoid() or avoid
+  local av = type(avoid) == "function" and avoid(grown_box(block.area, 40)) or avoid
   local o = options(rec, goal, home, av)
   local list = {table.unpack(o.avoid or {})}
   for _, bx in ipairs(block.boxes) do list[#list + 1] = bx end
@@ -1627,11 +1642,13 @@ function M.step(rec, goal, home, avoid, C)
   if goal.id and not util.turn(rec.owner .. ":" .. goal.id, M.clock, util.budget_left(M.clock) >= 4) then return nil end
   local work = util.take(M.WORK, M.clock)
   if work < 1 then return nil end
+  -- (The reservation index is made a few goals a call before anything reads it; a layout already searched waits too.)
+  if C.layout_ready and not C.layout_ready(e.surface.name) then return nil end
   local S = goal.fluid_search
   if not S then
     -- (A step each for what a search starts from, so none is long: its state, then other goals' fluid tiles, then the
     -- network's poles near home for an electric machine, found once, plain positions kept in the state.)
-    local o = options(rec, goal, home, type(avoid) == "function" and avoid() or avoid)
+    local o = options(rec, goal, home, start_avoid(avoid, home))
     S = M.begin(o)
     S.prep = 1
     goal.fluid_search = S

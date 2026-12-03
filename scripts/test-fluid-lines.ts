@@ -1146,6 +1146,30 @@ const CASES: Case[] = [
     const verdict = JSON.parse(lastLine(maint));
     console.log(`  index kept in place: ${times.length} changes, worst ${Math.max(...times).toFixed(2)} ms; ${JSON.stringify(verdict)}`);
     assert.ok(times.length === 24 && Math.max(...times) <= WORST_MS && verdict.ok && verdict.rev === 24, `a revision change updates the index of one goal within the limit (${JSON.stringify(verdict)}, worst ${Math.max(...times)} ms)`);
+    // The index of a save from before it (0.2.24's shape, no version, no boxes or by_goal) is dropped and made again, a few goals a call;
+    // each call is timed and what the finished index says is what a walk of the goals says.
+    const rebuilt = await lua(w, FL + `local near = {x0 = math.floor(o.x) + 98, y0 = math.floor(o.y) + 58, x1 = math.floor(o.x) + 130, y1 = math.floor(o.y) + 96} local full = #G.fluid_claims(s.name) ` +
+      `storage.layout_index[s.name] = {claims = {}, lanes = {}} local g1 = storage.goals[3].list[1] G.touch(g1) local dropped = storage.layout_index[s.name] == nil ` +
+      `storage.layout_index[s.name] = {version = 1, claims = {}, lanes = {}, boxes = {}, by_goal = {}} G.touch(g1) local dropped2 = storage.layout_index[s.name] == nil ` +
+      `local calls, worst = 0, 0 local done = false while not done and calls < 200 do calls = calls + 1 local p = helpers.create_profiler() done = G.layout_ready(s.name) p.stop() rcon.print({"", "BUILD ", p}) end ` +
+      `local walk = 0 for _, e in pairs(G.layout_index(s.name).claims) do walk = walk + #e end ` +
+      `rcon.print(helpers.table_to_json({dropped = dropped, dropped2 = dropped2, calls = calls, done = done, claims = #G.fluid_claims(s.name), full = full, ` +
+      `boxes = #G.areas_near(s.name, {left_top = {x = -3000, y = -3000}, right_bottom = {x = 3000, y = 3000}}), scan = #G.areas_on(s.name)}))`);
+    const buildTimes = [...rebuilt.matchAll(/BUILD Duration: ([\d.]+)ms/g)].map((m) => Number(m[1]));
+    const built = JSON.parse(lastLine(rebuilt));
+    console.log(`  index made again: ${buildTimes.length} calls, worst ${Math.max(...buildTimes).toFixed(2)} ms; ${JSON.stringify(built)}`);
+    assert.ok(built.dropped && built.dropped2 && built.done && built.calls > 1 && built.claims === built.full && built.boxes === built.scan && Math.max(...buildTimes) <= 1.5,
+      `an index of an old shape is made again in steps with the same answers (${JSON.stringify(built)})`);
+    // A tower built by a script (or a revive, or a robot: the same handler) moves the revision of its surface.
+    const towers = await lua(w, FL + `if not prototypes.entity["agricultural-tower"] then rcon.print("none") return end local r0 = G.layout_rev(s.name) ` +
+      `local t = s.create_entity{name = "agricultural-tower", position = {math.floor(o.x) + 40.5, math.floor(o.y) + 40.5}, force = f, raise_built = true} local r1 = G.layout_rev(s.name) ` +
+      `if t then t.destroy() end rcon.print(helpers.table_to_json({made = t ~= nil, moved = r1 > r0}))`);
+    if (towers.trim() === "none") console.log("  (no agricultural tower in this mod set: the handler is not exercised here)");
+    if (towers.trim() !== "none") {
+      const tv = JSON.parse(lastLine(towers));
+      console.log("  tower built (raise_built):", JSON.stringify(tv));
+      assert.ok(!tv.made || tv.moved, "a tower raised built moves the surface's revision");
+    }
     const r = await planWith(w, "", "storage.test_goals[1]", "row of three among thirty goals", 80, "function() return G.areas_on(s.name) end");
     const row = JSON.parse(lastLine(await lua(w, FL + `local b = storage.test_goals[1].block rcon.print(helpers.table_to_json({rows = b and #(b.row or {}) or -1, cells = b and #b.cells or 0}))`)));
     assert.ok(/done/.test(r.end) && row.rows === 2 && row.cells === 3, `a row of three planned among thirty goals (${r.end}; ${JSON.stringify(row)})`);

@@ -1674,9 +1674,15 @@ end
 -- any: Obsidiax has no iron ore to smelt, so its plates aren't planned from ore.
 local function smelted_from(rec, item)
   local e = rec.entity
-  for _, r in pairs(e.force.recipes) do
-    local p = r.prototype.main_product
-    if r.enabled and p and p.name == item and util.crafted_by(r, SMELTING) and #r.ingredients == 1
+  -- (The game's own filter: the recipes making `item`, by name for the same answer on every peer; a walk over every recipe
+  -- of the force read each one's product, 3 ms.)
+  local names = {}
+  for name in pairs(prototypes.get_recipe_filtered{{filter = "has-product-item", elem_filters = {{filter = "name", name = item}}}}) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local r = e.force.recipes[name]
+    local p = r and r.prototype.main_product
+    if r and r.enabled and p and p.name == item and util.crafted_by(r, SMELTING) and #r.ingredients == 1
       and reach.surface_ok(r.prototype, e.surface)
       and sources.hand_near(e.surface, r.ingredients[1].name, home_of(rec)) then return r end
   end

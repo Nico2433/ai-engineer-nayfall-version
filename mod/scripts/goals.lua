@@ -1038,20 +1038,34 @@ local function unindex_goal(idx, key)
   idx.by_goal[key] = nil
 end
 
--- The owner whose ledger holds `goal` (by identity), or nil.
+-- The owner whose ledger holds `goal` (by identity), or nil. Remembered per goal in the runtime (a lookup's answer, not a decision's
+-- input: lost with a load, found again): one walk of the ledgers fills it for every goal, so touches after it cost nothing.
+local OWNERS = setmetatable({}, {__mode = "k"})
 local function owner_of(goal)
-  for o, book in pairs(storage.goals or {}) do
-    for _, g in ipairs(book.list) do if g == goal then return o end end
+  local o = OWNERS[goal]
+  if o ~= nil then return o end
+  for owner, book in pairs(storage.goals or {}) do
+    for _, g in ipairs(book.list) do OWNERS[g] = owner end
   end
+  return OWNERS[goal]
 end
 
-function M.touch(goal)
+-- The index is versioned: a save from before it, or one with another shape (0.2.24's), is dropped and made again.
+local INDEX_VERSION = 2
+local function current(idx)
+  return idx and idx.version == INDEX_VERSION and idx.by_goal and idx.boxes and idx.claims and idx.lanes and idx or nil
+end
+
+-- `owner`: the ledger's owner when the caller knows it (else looked up).
+function M.touch(goal, owner)
   local surface = goal.surface
   if not surface then return end -- (a stand-in goal of a test, with no surface: nothing reserved on any)
   storage.layout_revs = storage.layout_revs or {}
   storage.layout_revs[surface] = (storage.layout_revs[surface] or 0) + 1
   local idx = storage.layout_index and storage.layout_index[surface]
-  if not idx then return end -- (made whole, once, by the first question: a save from before the index has none)
+  if not idx then return end -- (made, a few goals a call, by the first question)
+  if not current(idx) then storage.layout_index[surface] = nil return end -- (an old shape: dropped, made again)
+  if owner ~= nil then OWNERS[goal] = owner end
   local o = owner_of(goal)
   if o == nil then return end
   local key = o .. ":" .. goal.id
@@ -1069,21 +1083,49 @@ function M.layout_rev(surface)
   return (storage.layout_revs or {})[surface] or 0
 end
 
-function M.layout_index(surface)
+-- Makes the index of `surface` over several calls: `idx.pending` ({owner, id} of each goal still to be read, plain data) is worked
+-- off BUILD_PER_CALL goals a call. A goal touched meanwhile is indexed by the touch (the build reads it again, replacing its
+-- entries). True when the index is whole.
+local BUILD_PER_CALL = 6
+function M.layout_ready(surface)
   storage.layout_index = storage.layout_index or {}
   local idx = storage.layout_index[surface]
-  if idx then return idx end
-  idx = {boxes = {}, claims = {}, lanes = {}, by_goal = {}}
-  local owners = {}
-  for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
-  table.sort(owners)
-  for _, o in ipairs(owners) do
-    for _, goal in ipairs(storage.goals[o].list) do
-      if goal.surface == surface and goal.status ~= "CANCELLED" then index_goal(idx, o .. ":" .. goal.id, goal) end
+  if idx and not current(idx) then idx = nil end
+  if not idx then
+    idx = {version = INDEX_VERSION, boxes = {}, claims = {}, lanes = {}, by_goal = {}, pending = {}, at = 1}
+    local owners = {}
+    for o in pairs(storage.goals or {}) do owners[#owners + 1] = o end
+    table.sort(owners)
+    for _, o in ipairs(owners) do
+      for _, goal in ipairs(storage.goals[o].list) do
+        if goal.surface == surface and goal.status ~= "CANCELLED" then idx.pending[#idx.pending + 1] = {o = o, id = goal.id} end
+      end
+    end
+    storage.layout_index[surface] = idx
+  end
+  if not idx.pending then return true end
+  local n = 0
+  while idx.at <= #idx.pending and n < BUILD_PER_CALL do
+    local p = idx.pending[idx.at]
+    idx.at, n = idx.at + 1, n + 1
+    for _, goal in ipairs((storage.goals[p.o] or {list = {}}).list) do
+      if goal.id == p.id and goal.surface == surface then
+        local key = p.o .. ":" .. goal.id
+        unindex_goal(idx, key)
+        if goal.status ~= "CANCELLED" then index_goal(idx, key, goal) end
+        break
+      end
     end
   end
-  storage.layout_index[surface] = idx
-  return idx
+  if idx.at > #idx.pending then idx.pending, idx.at = nil, nil return true end
+  return false
+end
+
+-- The index, whole: one built in steps (layout_ready) by the planner before it asks; any other caller that finds it unfinished
+-- finishes it at once.
+function M.layout_index(surface)
+  while not M.layout_ready(surface) do end
+  return storage.layout_index[surface]
 end
 
 -- The reservations' boxes that overlap `area` (a box), from the index: what a layout there must keep clear of.
@@ -1095,8 +1137,8 @@ function M.areas_near(surface, area)
     for cy = cy0, cy1 do
       for _, e in ipairs(idx.boxes[cx .. "," .. cy] or {}) do
         local a = e.box
-        if not seen[e] then
-          seen[e] = true
+        if not seen[a] then
+          seen[a] = true
           if a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then
             out[#out + 1] = a
           end

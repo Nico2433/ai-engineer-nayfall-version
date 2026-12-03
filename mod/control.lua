@@ -260,13 +260,17 @@ end, died_filters)
 -- (The engineer's own pickups aren't these events: it has no player.)
 -- A player who puts a part of their own fluid line back where it was (same item, as planned, safe) restores it: it is bound to the
 -- line and the removal they made is cleared (goals.part_rebuilt).
+-- An agricultural tower's planting area is something a fluid line's final check keeps clear of: the revision it reads moves
+-- when one is built, by a player, a robot, a script or a revive.
+local function tower_built(event)
+  local entity = event.entity
+  if entity and entity.valid and entity.type == "agricultural-tower" then goals.bump(entity.surface.name) end
+end
 script.on_event(defines.events.on_built_entity, function(event)
-  if event.entity and event.entity.valid then
-    goals.part_rebuilt(event.entity, event.player_index)
-    -- (A tower's planting area is something a fluid line's final check keeps clear of: the revision it reads moves.)
-    if event.entity.type == "agricultural-tower" then goals.bump(event.entity.surface.name) end
-  end
+  if event.entity and event.entity.valid then goals.part_rebuilt(event.entity, event.player_index) end
+  tower_built(event)
 end)
+script.on_event({defines.events.on_robot_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive}, tower_built)
 script.on_event({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity}, function(event)
   compat.removed(event.entity.unit_number)
   goals.part_removed(event.entity)

@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.27
+Date: 03. 12. 2026
+  Changes:
+    - A planned give or insert decision no longer walks every recipe of the force (smelted_from): the game's own recipe filter by product, sorted by name; the decision's spikes of 3-5 ms are gone.
+    - The reservation index is versioned (`version` 2): one saved by 0.2.24 or in another shape is dropped and made again, a few goals a call (`goals.layout_ready`, which the fluid planner calls before it reads anything); touches remember the ledger's owner of a goal (no walk of every ledger).
+    - A fluid search starts out of what is reserved round home only, and a layout that clashes at its publication adds what is round it, not the whole surface's reservations; a branch reads round its block.
+    - A tower built by a robot, a script or a revive moves the layout revision too (not only a player's); a new power plant's room does as well.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.26
 Date: 03. 12. 2026
   Changes:

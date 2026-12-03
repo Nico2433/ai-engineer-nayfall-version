@@ -1232,6 +1232,7 @@ local function steam(rec, w)
     end
     spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
     s.plant = spot
+    goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
   end
   if not (spot and spot.boiler) then return nil, "there's no room by the water near " .. serpent.line(util.pos(water)), true end
   local places = {{items[1], spot.offshore_pump}}
