@@ -1,6 +1,7 @@
 //! Shared helpers for the integration tests: a private data folder and an in-memory credential store per test.
 #![allow(dead_code)]
 pub mod fakes;
+pub mod http;
 use engineer_core::config::*;
 use engineer_core::credentials::{Env, Slot, credential_name};
 use engineer_core::store::MemStore;

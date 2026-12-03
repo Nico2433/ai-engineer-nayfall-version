@@ -1,0 +1,124 @@
+//! Port of app/test/openai.test.ts (the TS tests inject a fake `fetch`; these run against a scripted local HTTP server).
+mod common;
+use common::fakes::*;
+use common::http::*;
+use common::TempDir;
+use engineer_core::agent::*;
+use engineer_core::api::{ApiError, MessagesApi, Signal};
+use engineer_core::config::LocalModel;
+use engineer_core::openai::*;
+use engineer_core::runner::friendly;
+use serde_json::{json, Value};
+use std::rc::Rc;
+
+#[test]
+fn anthropic_messages_become_chat_completions_messages_tool_results_right_after_their_call() {
+    let chat = to_chat(
+        &json!({
+            "model": "m", "max_tokens": 100, "system": "be useful",
+            "tools": [{"name": "walk_to", "description": "Walk", "input_schema": {"type": "object"}}],
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "go"}]},
+                {"role": "assistant", "content": [
+                    {"type": "thinking", "thinking": "hmm", "signature": ""},
+                    {"type": "text", "text": "Walking."},
+                    {"type": "tool_use", "id": "c1", "name": "walk_to", "input": {"x": 1, "y": 2}}]},
+                {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "c1", "content": "blocked", "is_error": true},
+                    {"type": "text", "text": "[New message: the current request] hurry"}]},
+            ]
+        }),
+        None,
+    );
+    assert_eq!(
+        chat["messages"],
+        json!([
+            {"role": "system", "content": "be useful"},
+            {"role": "user", "content": "go"},
+            {"role": "assistant", "content": "Walking.", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "walk_to", "arguments": "{\"x\":1,\"y\":2}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "Error: blocked"},
+            {"role": "user", "content": "[New message: the current request] hurry"},
+        ])
+    );
+    assert_eq!(chat["tools"], json!([{"type": "function", "function": {"name": "walk_to", "description": "Walk", "parameters": {"type": "object"}}}]));
+    assert!(chat.get("reasoning_effort").is_none());
+    assert_eq!(to_chat(&json!({"model": "m", "max_tokens": 1, "messages": []}), Some("high"))["reasoning_effort"], "high");
+}
+
+#[test]
+fn a_chat_completions_reply_becomes_an_anthropic_message() {
+    let m = from_chat(&json!({
+        "model": "m",
+        "choices": [{"finish_reason": "tool_calls", "message": {"content": "", "reasoning_content": "think", "tool_calls": [{"id": "t", "function": {"name": "mine", "arguments": "{\"name\":\"wood\"}"}}]}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 3}
+    }))
+    .unwrap();
+    assert_eq!(m["stop_reason"], "tool_use");
+    assert_eq!(m["content"].as_array().unwrap().iter().map(|b| b["type"].as_str().unwrap()).collect::<Vec<_>>(), vec!["thinking", "tool_use"]);
+    assert_eq!(m["content"][1]["input"], json!({"name": "wood"}));
+    assert_eq!(m["usage"]["output_tokens"], 3);
+    assert_eq!(from_chat(&json!({"choices": [{"finish_reason": "length", "message": {"content": "cut"}}]})).unwrap()["stop_reason"], "max_tokens");
+    let bad = from_chat(&json!({"choices": [{"message": {"tool_calls": [{"id": "t", "function": {"name": "x", "arguments": "{oops"}}]}}]})).unwrap_err();
+    assert!(bad.to_string().contains("valid JSON") && !bad.is_api());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn requests_go_to_chat_completions_with_the_key_and_http_errors_are_api_errors() {
+    local(async {
+        let server = serve(vec![Reply::json(200, &json!({"choices": [{"finish_reason": "stop", "message": {"content": "hi"}}]}).to_string()), Reply::json(401, &json!({"error": {"message": "bad key"}}).to_string())]).await;
+        let api = OpenAiApi::new(&format!("{}/v1/", server.url), Some("sk-x"), None);
+        let params = json!({"model": "m", "max_tokens": 10, "messages": [{"role": "user", "content": "hello"}]});
+        let reply = api.create(&params, &Signal::new()).await.unwrap();
+        assert!(reply["content"][0]["type"] == "text" && reply["content"][0]["text"] == "hi");
+        let seen = server.seen.borrow()[0].clone();
+        assert_eq!((seen.method.as_str(), seen.path.as_str()), ("POST", "/v1/chat/completions"));
+        assert_eq!(seen.header("authorization").as_deref(), Some("Bearer sk-x"));
+        let error = api.create(&params, &Signal::new()).await.unwrap_err();
+        assert!(matches!(error, ApiError::Authentication(_)) && error.to_string().contains("bad key"));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_agent_on_an_openai_compatible_api_runs_tools_and_counts_as_paid_only_with_a_key() {
+    local(async {
+        let replies = vec![
+            Reply::json(200, &json!({"choices": [{"finish_reason": "tool_calls", "message": {"content": "", "tool_calls": [{"id": "a", "function": {"name": "inventory", "arguments": "{}"}}]}}]}).to_string()),
+            Reply::json(200, &json!({"choices": [{"finish_reason": "stop", "message": {"content": "You have nothing."}}]}).to_string()),
+        ];
+        let server = serve(replies).await;
+        let dir = TempDir::new("openai");
+        let model = LocalModel { url: Some(format!("{}/v1", server.url)), model: Some("m".into()), context: Some(16384), think: Some(false), ..Default::default() };
+        let cfg = |m: LocalModel| AgentConfig { provider: Some("openai".into()), model: "sonnet".into(), effort: "medium".into(), openai: Some(m), ..Default::default() };
+        let api: Rc<dyn MessagesApi> = Rc::new(OpenAiApi::new(&format!("{}/v1", server.url), None, None));
+        let agent = Agent::new(api, cfg(model.clone()), dir.path(), "s", catalog(), None, None).unwrap();
+        assert!(!agent.paid());
+        let hooks = TestHooks::with(|name, _| Ok(ToolResult::Ok(json!({"tool": name}))));
+        agent.run("[Your owner says] what do I have?", &hooks, &Signal::new(), TurnRecord::default()).await.unwrap();
+        assert_eq!(hooks.said_texts(), vec!["You have nothing."]);
+        let bodies: Vec<Value> = server.seen.borrow().iter().map(|s| serde_json::from_str(&s.body).unwrap()).collect();
+        assert_eq!(bodies[1]["messages"].as_array().unwrap().last().unwrap(), &json!({"role": "tool", "tool_call_id": "a", "content": "{\"tool\":\"inventory\"}"}));
+        assert!(!bodies[0]["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "run_lua"));
+        let keyed_api: Rc<dyn MessagesApi> = Rc::new(OpenAiApi::new(&format!("{}/v1", server.url), Some("k"), None));
+        let keyed = Agent::new(keyed_api, cfg(LocalModel { api_key: Some("k".into()), ..model }), dir.path(), "t", catalog(), None, None).unwrap();
+        assert!(keyed.paid());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_unreachable_server_is_a_connection_error_and_the_owner_is_told_which_address_to_check() {
+    local(async {
+        // A port nothing listens on.
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let url = format!("http://127.0.0.1:{port}/v1");
+        let error = OpenAiApi::new(&url, None, None).create(&json!({"model": "m", "max_tokens": 1, "messages": []}), &Signal::new()).await.unwrap_err();
+        assert!(matches!(error, ApiError::Connection(_)));
+        assert!(friendly(&AgentError::Api(error.clone()), Some(&url)).contains(&format!("at {url}")));
+        assert!(!friendly(&AgentError::Api(ApiError::Connection(String::new())), None).contains("Ollama"));
+    })
+    .await;
+}
