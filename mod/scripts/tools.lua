@@ -866,8 +866,13 @@ tools.research = function(rec, args)
   end
   table.sort(available)
   table.sort(by_doing)
+  -- (The lab types makeable on this planet, by their own names: Lignumis's is the wood-lab, not the vanilla lab. And how many labs stand.)
+  local e = rec.entity
+  local types = util.makeable_labs(force, e.surface)
+  local own = e.surface.count_entities_filtered{type = "lab", force = force}
   return {current = current and current.name or nil, progress = current and math.floor(force.research_progress * 100) or nil,
     available_in_labs = #available > 0 and available or nil, unlock_by_doing = #by_doing > 0 and by_doing or nil,
+    lab_types_here = #types > 0 and types or nil, labs_built = own,
     note = current and lab_note(rec) or nil}
 end
 
@@ -1143,7 +1148,31 @@ tools.place = function(rec, args)
   return jobs.start(rec, "place", args)
 end
 tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", args) end
-tools.insert = function(rec, args) return jobs.start(rec, "insert", args) end
+-- Science packs put into a lab while a goal makes them: the insert goes ahead (an explicit request for N is honoured) and the result carries an
+-- advisory pointing to the goal, which feeds the labs by itself. Only here, at the tool boundary: the engineer's own feeding steps never get one.
+local function lab_advisory(rec, args)
+  if not (type(args.item) == "string" and type(args.x) == "number" and type(args.y) == "number") then return nil end
+  local e = rec.entity
+  -- (A pack is whatever the lab at that spot takes as input: the item's own type no longer says, 2.1 has no "tool" type.)
+  local lab = e.surface.find_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5}[1]
+  local takes = false
+  for _, input in ipairs(lab and lab.prototype.lab_inputs or {}) do
+    if input == args.item then takes = true end
+  end
+  if not takes then return nil end
+  for _, goal in ipairs(goals.list(rec.owner)) do
+    if goal.item == args.item and goal.surface == e.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+      return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..
+        "(ask goal to change its rate if research is too slow). This insert goes ahead because it was asked for"
+    end
+  end
+end
+tools.insert = function(rec, args)
+  local result = jobs.start(rec, "insert", args)
+  local advisory = lab_advisory(rec, args)
+  if advisory and type(result) == "table" then result.advisory = advisory end
+  return result
+end
 tools.take = function(rec, args) return jobs.start(rec, "take", args) end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
 -- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses

@@ -540,11 +540,26 @@ async function checkOil(name: PlanetName, world: Awaited<ReturnType<typeof start
   const r = (await world.game.tool("goal", { item: "plastic-bar", per_second: 0.2 })) as any;
   const goal = r.ok ? r.result : r;
   const text = JSON.stringify(goal);
-  const trace = String(((await world.lua(`__ai-engineer__ local g = storage.goals[0] and storage.goals[0].list[1] rcon.print(g and serpent.line(g.trace, {comment = false}):sub(1, 3000) or "none")`)) as string));
+  const trace = String(((await world.lua(`__ai-engineer__ local g for _, x in ipairs(storage.goals[0] and storage.goals[0].list or {}) do if x.item == "plastic-bar" then g = x end end rcon.print(g and serpent.line(g.trace, {comment = false}):sub(1, 3000) or "none")`)) as string));
   assert.ok(!/crude-oil: [\d.]+\/s mined from crude-oil/.test(trace) && !/NEEDS_IMPORT: needs (crude-oil|petroleum-gas)/.test(text), `no crude oil mined or imported for plastic on ${name} (${trace.slice(0, 300)})`);
   if (name === "gleba" || name === "gleba-reborn") {
     // (Gleba makes plastic its own way, through the biochamber: blocked there by what it names, never by crude oil from elsewhere.)
-    assert.ok(goal.status === "BLOCKED" && /NO_FUEL|UNKNOWN_CAPABILITY|NO_WELL|NO_SOURCE/.test(goal.reason), `plastic on Gleba is blocked by something it names (${text})`);
+    // Wild plants are a finite patch: ACTIVE only when the plants standing near home cover 30 game minutes of what the plan harvests of them (counted
+    // here from the world, not the mod's own count); else BLOCKED, the plants' shortfall named (NO_SOURCE: only N ... near home, ... needs M for 30 min).
+    if (goal.status === "BLOCKED") {
+      assert.ok(/NO_FUEL|UNKNOWN_CAPABILITY|NO_WELL|NO_SOURCE/.test(goal.reason), `plastic on Gleba is blocked by something it names (${text}) TRACE ${trace}`);
+      if (/NO_SOURCE: only/.test(goal.reason)) assert.match(goal.reason, /NO_SOURCE: only \d+ \S+ near home, [\d.]+\/s of \S+ needs \d+ for 30 min: .*(agricultur|farm)/, goal.reason);
+    } else {
+      const wild = [...trace.matchAll(/"(\S+): ([\d.]+)\/s harvested from existing (\S+) near home/g)];
+      assert.ok(goal.status === "ACTIVE" && wild.length > 0, `plastic on Gleba is blocked, or active on named wild plants (${text}) TRACE ${trace}`);
+      for (const [, item, rate, plant] of wild) {
+        const counted = JSON.parse(await world.lua(
+          `local s=game.surfaces[${JSON.stringify(world.surface)}] local e=s.find_entities_filtered{type="character"}[1] local c=e and e.position or {x=0,y=0} ` +
+            `local n=s.count_entities_filtered{name=${JSON.stringify(plant)},position=c,radius=256} local y=0 for _,p in pairs(prototypes.entity[${JSON.stringify(plant)}].mineable_properties.products or {}) do ` +
+            `if p.name==${JSON.stringify(item)} then y=y+(p.amount or ((p.amount_min or 1)+(p.amount_max or 1))/2)*(p.probability or 1) end end rcon.print(helpers.table_to_json({n=n,y=y}))`)) as any;
+        assert.ok(counted.n * counted.y >= Number(rate) * 1800, `${plant}: ${counted.n} plants x ${counted.y} ${item} cover 30 min of ${rate}/s (${trace})`);
+      }
+    }
   }
   if (goal.id) await world.game.tool("goal", { action: "cancel", id: goal.id });
   return `plastic goal on ${name}: ${goal.status}${goal.reason ? ` (${String(goal.reason).slice(0, 220)})` : ""}`;

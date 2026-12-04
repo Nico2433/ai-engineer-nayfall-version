@@ -174,6 +174,8 @@ local function survey(rec)
   for id, entity in pairs(rec.built or {}) do
     if not entity.valid then
       rec.built[id] = nil
+    elseif entity.surface ~= rec.entity.surface then
+      -- (Built on another surface: not part of this one's survey, so no lab, chest, drill or furnace of it is chosen, fed or counted here.)
     elseif line_at[key_of(entity.position)] == entity.name then
       if entity.type == "furnace" then w.line_furnaces[#w.line_furnaces + 1] = entity
       elseif entity.type == "container" then w.plate_chests[#w.plate_chests + 1] = entity
@@ -519,9 +521,34 @@ function M.feeder_fuel(rec, fuel, want)
   end
 end
 
+-- A drill of the engineer's stopped because its output is full (status waiting_for_space_in_destination) and nothing takes it away: told once
+-- each, with what to do. One into a chest is emptied when its item is needed (from_drills, acquire); one dropping on the ground (nothing under its
+-- drop position) needs a chest there.
+function M.report_stuck_drills(rec)
+  local s = state(rec)
+  s.told_drills = s.told_drills or {}
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and entity.type == "mining-drill" and entity.status == defines.entity_status.waiting_for_space_in_destination
+        and not s.told_drills[entity.unit_number] then
+      local target = util.drill_target(entity)
+      local ore = ore_under(entity)
+      local at = serpent.line(util.pos(entity.position))
+      s.told_drills[entity.unit_number] = true
+      if target and target.type == "container" then
+        tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
+      elseif not target then
+        local d = entity.drop_position
+        tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: it drops " .. tostring(ore) .. " on the ground at " ..
+          serpent.line({x = math.floor(d.x * 10) / 10, y = math.floor(d.y * 10) / 10}) .. " with nowhere to go. Put a chest (or a furnace) there to keep it running.")
+      end
+    end
+  end
+end
+
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
 local function maintenance(rec, w, refuel_only)
   local e = rec.entity
+  if not refuel_only then M.report_stuck_drills(rec) end
   -- This world's fuel: coal where the map makes it, else its own (Lignumis: peat).
   local fuel_item = goals.fuel_item(e.surface, e.force)
   local coal = e.get_item_count(fuel_item)
@@ -586,6 +613,7 @@ local function maintenance(rec, w, refuel_only)
       -- (Not coal: a belt line's fuel feeder before mining by hand, as get_coal's last branch does.)
       local action = fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE))
         or M.feeder_fuel(rec, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
+        or M.from_chests(rec, w, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
         or mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel")
       if action then return action end
     end
@@ -813,6 +841,43 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   }}}
 end
 
+-- The engineer's own outlets for `ore`: its drills (burner or electric) on this surface that drop into a chest of its own, with that chest. The one
+-- list both waiting for an outlet and collecting from it read.
+function M.outlets(rec, ore)
+  local out, built, surface = {}, rec.built or {}, rec.entity.surface
+  for _, entity in pairs(built) do
+    if entity.valid and entity.type == "mining-drill" and entity.surface == surface then
+      local target = util.drill_target(entity)
+      if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target
+          and ore_under(entity) == ore then
+        out[#out + 1] = {drill = entity, chest = target}
+      end
+    end
+  end
+  return out
+end
+
+-- Whether an owned outlet for `ore` is making it: a drill that is working now (fuel in a burner one, power for an electric one), and not for long
+-- without the chest's count changing (a bounded wait of 60 s: then the caller mines by hand or builds again).
+function M.outlet_productive(rec, ore)
+  local s = state(rec)
+  s.outlet_wait = s.outlet_wait or {}
+  local running, held = false, 0
+  local status = defines.entity_status
+  for _, o in ipairs(M.outlets(rec, ore)) do
+    held = held + o.chest.get_item_count(ore)
+    if o.drill.status == status.working then running = true end
+  end
+  if not running then s.outlet_wait[ore] = nil; return false end
+  local w = s.outlet_wait[ore]
+  -- (The deadline runs from when the chest's count last changed, across whatever jobs came between: only a change, or the drill stopping, restarts it.)
+  if not w or w.held ~= held then
+    s.outlet_wait[ore] = {held = held, since = game.tick}
+    return true
+  end
+  return game.tick - w.since <= 3600
+end
+
 -- One job toward the missing raw materials, or nil and what it's waiting for.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
@@ -829,8 +894,10 @@ local function acquire(rec, w, raw)
     -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
     -- the rest is mined on the next decision.)
     if got > 0 then return route(rec, todo, "collecting stone") end
-    -- After the base, stone comes from the stone drill (hand-mined only if there's none).
-    if s.base_done and (w.count["chest:stone"] or 0) > 0 then return nil, "waiting for stone from the stone drill" end
+    -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
+    if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
+    local outlet = M.recurring_outlet(rec, w, "stone", raw.stone)
+    if outlet then return outlet end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
   if raw.wood then return M.from_drills(rec, w, "wood", raw.wood) or mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
@@ -845,6 +912,9 @@ local function acquire(rec, w, raw)
   for _, item in ipairs(rest) do order[#order + 1] = item end
   for _, plate in ipairs(order) do
     local wanted = raw[plate]
+    -- (What an owned drill's furnace already finished of an item that isn't a plate of an ore, bricks: collected first.)
+    local finished = wanted and not ORE_OF[plate] and M.from_drills(rec, w, plate, wanted)
+    if finished then return finished end
     -- (Any smelting recipe here: what's already smelted is collected even when no more ingredient is left.
     -- Iron and copper plates come from pairs on their ore's patch, or like the rest where there's none.)
     local paired = ORE_OF[plate] and M.ore_patch_near(rec, ORE_OF[plate])
@@ -4572,8 +4642,12 @@ function M.from_drills(rec, w, item, count)
     if pair.chest then chests[#chests + 1] = pair.chest end
   end
   for _, chest in ipairs(w.mine_chests or {}) do chests[#chests + 1] = chest end
+  -- (And every owned outlet of the item, burner or electric: the same records the wait reads.)
+  for _, o in ipairs(M.outlets(rec, item)) do chests[#chests + 1] = o.chest end
+  local counted = {}
   for _, chest in ipairs(chests) do
-    local own = chest.valid and chest.unit_number and built[chest.unit_number] == chest
+    local own = chest.valid and chest.unit_number and built[chest.unit_number] == chest and not counted[chest.unit_number]
+    if own then counted[chest.unit_number] = true end
     local n = own and chest.get_item_count(item) or 0
     if n > 0 and got < count then
       n = math.min(n, count - got)
@@ -4581,7 +4655,111 @@ function M.from_drills(rec, w, item, count)
       got = got + n
     end
   end
-  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the drills' chests") end
+  -- (And what their furnaces finished: bricks from a stone drill into a furnace, plates of a pair.)
+  for _, pair in ipairs(w.burner_pairs or {}) do
+    local f = pair.furnace
+    local own = f and f.valid and f.unit_number and built[f.unit_number] == f
+    local n = own and f.get_output_inventory().get_item_count(item) or 0
+    if n > 0 and got < count then
+      todo[#todo + 1] = take(f)
+      got = got + n
+    end
+  end
+  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the drills' chests and furnaces") end
+end
+
+-- A drill of its own on the world's fuel patch (Lignumis's peat), into a chest, once the engineer runs a few burner machines on it: built primed
+-- with fuel (10 of it, enough for its first run), kept running by the ordinary refueling (it is one of the burners, refueled before
+-- anything is mined), and emptied by maintenance's fuel step (from_chests) before it mines fuel by hand. Only on the general route, where
+-- there is no coal loop; one drill; retried at most every 30 s. Nil when it isn't due or can't be built.
+M.FUEL_DRILL_BURNERS = 3
+M.FUEL_DRILL_TRIES = 3
+function M.fuel_drill(rec, w)
+  local s, e = state(rec), rec.entity
+  if M.route(rec) ~= "general" or #w.burners < M.FUEL_DRILL_BURNERS then return nil end
+  if game.tick < (s.fuel_drill_at or 0) then return nil end
+  -- (`fuel_drill_note`: the last time it was really asked, what came of it; not overwritten while the cooldown runs.)
+  s.fuel_drill_note = "asked at " .. game.tick .. " with " .. #w.burners .. " burners"
+  local fuel_item = goals.fuel_item(e.surface, e.force)
+  s.fuel_drill_note = "fuel " .. tostring(fuel_item)
+  if not fuel_item or fuel_item == "coal" then return nil end
+  if not jobs.from_patch(fuel_item, rec) then s.fuel_drill_note = "fuel " .. fuel_item .. " is not from_patch"; return nil end
+  -- (The resource that gives it: the entity the drill is placed on.)
+  local names = {}
+  for _, src in ipairs(M.sources.of(fuel_item)) do
+    if src.resource then names[#names + 1] = src.name end
+  end
+  local res = (M.sources.by_yield(fuel_item, names) or names)[1]
+  s.fuel_drill_note = "resource " .. tostring(res)
+  if not res then return nil end
+  -- (Done only when an outlet of its own stands: a drill feeding someone else's chest isn't one.)
+  if #M.outlets(rec, res) > 0 then s.fuel_drill_tries, s.fuel_drill_repairs = nil, nil; return nil end
+  if type(s.fuel_drill_repairs) ~= "table" then s.fuel_drill_repairs = {} end
+  -- (Retried at most every 30 s whatever came of it; a new drill is placed at most FUEL_DRILL_TRIES times, a missing chest tried as often.)
+  s.fuel_drill_at = game.tick + 1800
+  -- A drill of its own already stands there without its chest (placement was cut short): the chest first, even at the cap of new drills.
+  for _, u in ipairs(w.unfed) do
+    if u.ore == res and u.drill.valid and (s.fuel_drill_repairs[u.drill.unit_number] or 0) < M.FUEL_DRILL_TRIES then
+      local p = u.drill.drop_position
+      if e.get_item_count(CHEST) == 0 then
+        if e.get_craftable_count(CHEST) == 0 then return nil end
+        craft(rec, CHEST, 1)
+      end
+      -- (A budget per drill: one that can't be finished doesn't use up the next one's.)
+      s.fuel_drill_repairs[u.drill.unit_number] = (s.fuel_drill_repairs[u.drill.unit_number] or 0) + 1
+      return {kind = "steps", describe = "finishing the " .. fuel_item .. " drill: its chest", args = {steps = {
+        {action = "place", item = CHEST, x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}}}}
+    end
+  end
+  if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES or s.skipped["chest:" .. res] then return nil end
+  local action, why = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
+  if not action then s.fuel_drill_note = "build gave nothing: " .. tostring(why) end
+  if action then
+    action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
+    s.fuel_drill_note = "built an action for " .. res
+    if action.goal then s.fuel_drill_tries = (s.fuel_drill_tries or 0) + 1 end
+    return action
+  end
+end
+
+-- Raw item `item` hand-mined again and again (three finished hand-mine jobs, counted by jobs.lua from each job's result): one drill into a chest
+-- of its own on its patch, built once, so the next asks are collected from the chest or waited for. Not planned while its own materials are being
+-- acquired (building it asks for stone, which must not plan it again): `s.outlet_planning`. Nil when it isn't recurring yet, an outlet is up, or none
+-- can be built (then it is not planned again until another hand-mine finished); the caller mines then.
+M.RECURRING = 3
+function M.recurring_outlet(rec, w, item, count)
+  local s, e = state(rec), rec.entity
+  local due = (s.hand_mined or {})[item] and s.hand_mined[item] >= M.RECURRING and (w.count["chest:" .. item] or 0) == 0
+    and #M.outlets(rec, item) == 0 and (s.outlet_fails or {})[item] ~= (s.hand_mined[item] or 0) and not s.skipped["chest:" .. item]
+  if due and not s.outlet_planning and M.ore_patch_near(rec, item) and unlocked(e.force, {DRILL, CHEST}) then
+    s.outlet_planning = true
+    local ok, action = pcall(build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
+    s.outlet_planning = nil
+    if not ok then error(action, 0) end
+    if action then
+      action.describe = "recurring " .. item .. " by hand: " .. action.describe
+      return action
+    end
+    -- (Nothing could be planned: not tried again until another hand-mine finished.)
+    s.outlet_fails = s.outlet_fails or {}
+    s.outlet_fails[item] = s.hand_mined[item]
+  end
+  return nil
+end
+
+-- What the engineer's own chests hold of `item` (a fuel drill's chest, a drill's output), taken before mining it by hand: a trip for what they hold,
+-- up to `count`. Nil when they hold none.
+function M.from_chests(rec, w, item, count)
+  local todo, got = {}, 0
+  for _, chest in ipairs(w.chests or {}) do
+    local n = chest.valid and chest.get_item_count(item) or 0
+    if n > 0 and got < count then
+      n = math.min(n, count - got)
+      todo[#todo + 1] = take(chest, item, n)
+      got = got + n
+    end
+  end
+  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the chests") end
 end
 
 -- A mine job for `count` of `item`, searching around the same center minable_near checked.
@@ -4776,7 +4954,13 @@ function M.obtain(rec, w, item, count)
     if n > 0 then held, why = held + n, why or ("waiting for " .. from .. " to spoil into " .. item) end
   end
   if held >= count then return nil, why end
-  if M.minable_near(rec, item) then return M.from_drills(rec, w, item, count - held) or M.mine_near(rec, item, count - held) end
+  if M.minable_near(rec, item) then
+    local from = M.from_drills(rec, w, item, count - held)
+    if from then return from end
+    -- (An owned drill into a chest that works makes it: waited for, never mined beside; a recurring ask gets one.)
+    if M.outlet_productive(rec, item) then return nil, "waiting for " .. item .. " from the drill" end
+    return M.recurring_outlet(rec, w, item, count - held) or M.mine_near(rec, item, count - held)
+  end
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, 1, true) then
       local want = e.get_item_count(from) + count - held
@@ -4971,12 +5155,98 @@ function M.goal_making(rec, item)
   local best, best_rank
   local surface = rec.entity.surface.name
   for _, g in ipairs(goals.list(rec.owner)) do
-    if g.item == item and g.surface == surface and g.status ~= "CANCELLED" then
+    -- (Scale goals (reconcile_science) are extras: never the goal that makes the pack.)
+    if g.item == item and g.surface == surface and g.status ~= "CANCELLED" and not M.is_scale(g) then
       local rank = ((g.status == "ACTIVE" or g.status == "COMPLETE") and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
       if not best_rank or rank < best_rank then best, best_rank = g, rank end
     end
   end
   return best
+end
+
+-- What keep-busy's own science goal for `pack` makes per minute for `labs` labs researching `tech`: the labs' use (cells.science_rate),
+-- GENERAL_RATE for what isn't a pack of the technology.
+function M.autonomous_rate(rec, w, tech, pack)
+  return tech and cells.science_rate(rec, w, tech, pack) or M.GENERAL_RATE
+end
+
+-- The rate per minute of the goals keep-busy added for `item` on this surface (not cancelled or blocked).
+function M.autonomous_total(rec, item, without_scale)
+  local total, surface = 0, rec.entity.surface.name
+  for _, g in ipairs(goals.list(rec.owner)) do
+    if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED"
+        and not (without_scale and M.is_scale(g)) then total = total + g.rate end
+  end
+  return total
+end
+
+-- Whether the owner has a goal of their own for `item` here (not cancelled): keep-busy never sizes or adds anything for that item.
+function M.player_goal_for(rec, item)
+  local surface = rec.entity.surface.name
+  for _, g in ipairs(goals.list(rec.owner)) do
+    if g.item == item and g.surface == surface and g.origin == "PLAYER" and g.status ~= "CANCELLED" then return true end
+  end
+  return false
+end
+
+-- Keep the packs keep-busy's own goals make equal to what the labs at work on `tech` use (their summed speeds): called while a pack goal runs
+-- and the lab research is the target. The first goal was sized for the labs there were; when the labs use more, one more goal of the difference
+-- is added under its own tag (an autonomous one: never the owner's, whatever rate key it would have), tried once per size wanted.
+M.SCALE_BACKOFF = 3600
+M.SCALE_MAX = 8 -- scale goals per pack, cancelled ones counted
+function M.is_scale(g) return g.tag and g.tag:find("^scale") ~= nil end
+function M.reconcile_science(rec, w, tech)
+  if not tech then return end
+  local s, surface = state(rec), rec.entity.surface.name
+  -- (`science_sized`: per surface and pack, what was last asked and when; old marks may lack fields.)
+  if type(s.science_sized) ~= "table" then s.science_sized = {} end
+  for _, i in ipairs(tech.research_unit_ingredients or {}) do
+    local pack = i.name
+    local base = M.goal_making(rec, pack)
+    if base and base.origin ~= "PLAYER" and (base.status == "ACTIVE" or base.status == "COMPLETE") and not M.player_goal_for(rec, pack) then
+      -- The scale goals for the pack here: one the owner paused or cancelled (ours are marked `replaced` when we replace them) is final.
+      local scales, pending, final, n = {}, nil, false, 0
+      for _, g in ipairs(goals.list(rec.owner)) do
+        if M.is_scale(g) and g.item == pack and g.surface == surface then
+          n = n + 1
+          if g.status == "PAUSED" or (g.status == "CANCELLED" and not g.replaced) then final = true end
+          if g.status ~= "CANCELLED" then
+            scales[#scales + 1] = g
+            -- (Nothing placed yet, or blocked: it can still be replaced without abandoning a built column.)
+            -- (Only one with nothing placed: a built goal that later blocked is left to the autonomous goals' own retry, never cancelled here.)
+            if not g.block and (g.status == "BLOCKED" or g.status == "ACTIVE") then pending = g end
+          end
+        end
+      end
+      local want = M.autonomous_rate(rec, w, tech, pack)
+      local needed = want - M.autonomous_total(rec, pack)
+      if needed > 0 and not final and (pending or n < M.SCALE_MAX) then
+        local key = surface .. "|" .. pack
+        local mark = type(s.science_sized[key]) == "table" and s.science_sized[key] or {}
+        -- Tried again when the rate wanted changes or after a backoff that doubles each time it stays short (a blocked goal is not planned
+        -- again every decision).
+        local tries = mark.want == needed and (mark.tries or 0) or 0
+        local wait = M.SCALE_BACKOFF * 2 ^ math.max(tries - 1, 0)
+        if mark.want ~= needed or (game.tick - (mark.tick or 0) >= wait and tries < 6) then
+          local rate = needed
+          if pending then
+            -- A scale goal with nothing built is replaced at the rate that makes up the difference (its own counted when it was active).
+            rate = needed + (pending.status == "ACTIVE" and pending.rate or 0)
+            pending.status, pending.replaced = "CANCELLED", true
+            goals.touch(pending, rec.owner)
+          end
+          -- (A built one stays as it is: the difference is a further scale goal with its own index.)
+          local tag = "scale" .. (n + 1)
+          local ok, added = pcall(goals.add, rec, pack, rate, "AUTONOMOUS", nil, tag)
+          s.science_sized[key] = {want = needed, tick = game.tick, tries = tries + 1}
+          if ok and added then added.tag = tag end
+          if ok and added and added.status == "ACTIVE" then
+            tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(rate) .. " more.")
+          end
+        end
+      end
+    end
+  end
 end
 
 -- Carries out a milestone intent: a job, or nil, what it waits for, and why it gives up on it here (then
@@ -5005,10 +5275,11 @@ function M.carry_out(rec, w, intent)
     s.replanned = s.replanned or {}
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       s.replanned[intent.pack] = rev
-      local ok, added = pcall(goals.add, rec, intent.pack, M.GENERAL_RATE, "AUTONOMOUS")
+      local rate = M.autonomous_rate(rec, w, tech, intent.pack)
+      local ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS")
       if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added) end
       goal = added
-      if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(M.GENERAL_RATE) .. ") for " .. intent.tech .. ".") end
+      if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
     end
     if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
       return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
@@ -5027,6 +5298,7 @@ function M.carry_out(rec, w, intent)
     -- The technology first, then a lab that takes all its packs; the force's research is never reordered.
     local current = force.current_research
     if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+    M.reconcile_science(rec, w, tech)
     local action, why, stuck = cells.in_lab(rec, w, tech, H, "(keep-busy)")
     if action then return action end
     return nil, why, stuck and why or nil
@@ -5076,7 +5348,7 @@ end
 function M.held(rec, item)
   local n = rec.entity.get_item_count(item)
   for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "container" then n = n + entity.get_item_count(item) end
+    if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface then n = n + entity.get_item_count(item) end
   end
   return n
 end
@@ -5131,7 +5403,11 @@ function M.general(rec, w)
       state(rec).replanned = {}
     end
   end
-  local action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
+  -- (The fuel drill first: goal work keeps the engineer busy for long stretches, and the drill is what makes its burners' fuel by itself.)
+  local action = M.fuel_drill(rec, w)
+  if action then return M.settle(rec, r, "working", nil, action) end
+  local goal_why
+  action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
   if action then return M.settle(rec, r, "working", nil, action) end
   for _ = 1, 4 do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.owner))

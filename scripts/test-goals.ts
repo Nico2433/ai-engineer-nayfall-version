@@ -143,6 +143,50 @@ try {
   assert.ok(smelted.fueled === smelted.furnaces, "every furnace has fuel");
   assert.ok(smelted.brick_link >= 1, "an inserter passes bricks from a furnace into the wall assembler");
   assert.ok(smelted.packs > 0, "military science collects in the output chest");
+  // Stone isn't wasted: a stone-wall goal (bricks into walls) started while the engineer holds plenty of bricks: the brick furnace's raw input is
+  // not refilled (no stone mined for it) and the wall assembler is given bricks by hand instead. (The finished military goal is no longer fed.)
+  await lua(
+    'local s=game.surfaces[1] local c=s.find_entities_filtered{type="character"}[1] ' +
+      'c.remove_item{name="stone",count=100000} c.insert{name="stone-brick",count=600} c.insert{name="iron-plate",count=200} c.insert{name="copper-plate",count=100} rcon.print("bricks")',
+  );
+  const wallGoal = await tool("goal", { item: "stone-wall", per_minute: 10 });
+  assert.equal(wallGoal.status, "ACTIVE", `the stone-wall goal was planned: ${JSON.stringify(wallGoal)}`);
+  const stoneBefore = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone"))'));
+  const furnaceStoneBefore = Number(await lua('local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type="furnace",force="player"}) do n=n+f.get_item_count("stone") end rcon.print(n)'));
+  // The wall goal gets built and verified from the bricks carried: done (COMPLETE) with the engineer's bricks used up some and no stone mined or
+  // put into the brick furnace for them.
+  let wallDone = false;
+  for (let i = 0; i < 150 && !wallDone; i++) {
+    await Bun.sleep(2000);
+    wallDone = (await lua('__ai-engineer__ for _,g in pairs(storage.goals[0].list) do if g.item=="stone-wall" and g.status=="COMPLETE" then rcon.print("yes") return end end rcon.print("no")')).trim() === "yes";
+  }
+  const ledger = wallDone ? "" : await lua(
+    '__ai-engineer__ local o={} for _,g in pairs(storage.goals[0].list) do o[#o+1]=g.id.." "..g.item.." "..g.status.." "..tostring(g.reason):sub(1,160) end ' +
+      'local r=storage.engineers[0] o[#o+1]="job="..tostring(r.job and r.job.describe) rcon.print(table.concat(o," | "))');
+  const bricksAfter = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone-brick"))'));
+  const stoneAfter = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone"))'));
+  const furnaceStone = Number(await lua('local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type="furnace",force="player"}) do n=n+f.get_item_count("stone") end rcon.print(n)'));
+  assert.ok(wallDone, `the stone-wall goal was verified (goals: ${ledger})`);
+  assert.ok(bricksAfter < 600, `the walls were made from the bricks carried (${bricksAfter} of 600 left)`);
+  // (A few stone are mined to craft the goal's own furnaces, 5 each: what the rule stops is stone for refilling the furnace's input, which was 32 and 50 at a time.)
+  assert.ok(stoneAfter - stoneBefore <= 10 && furnaceStone <= furnaceStoneBefore, `no stone was mined for the brick furnace's input while bricks are held (inventory ${stoneBefore} -> ${stoneAfter}, furnaces hold ${furnaceStoneBefore} -> ${furnaceStone})`);
+  // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer to the
+  // goal; the same insert asked again (the owner's explicit request) goes through.
+  await lua(
+    'local s=game.surfaces[1] local lab=s.create_entity{name="lab",position={-4.5,30.5},force="player"} ' +
+      's.create_entity{name="small-electric-pole",position={-6.5,30.5},force="player"} ' +
+      'game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="military-science-pack",count=10} rcon.print("lab")',
+  );
+  const first = await game.tool("insert", { x: -4.5, y: 30.5, item: "military-science-pack", count: 5 });
+  assert.ok(first.ok, "the insert goes ahead: " + JSON.stringify(first));
+  assert.match(JSON.stringify(first.result), /makes military-science-pack: a science goal keeps labs supplied/, `the result carries the advisory pointing to the goal (${JSON.stringify(first)})`);
+  // (Packs reached the lab: nothing was refused, so the owner's explicit request is honoured at once, and an internal feeding step has no advisory.)
+  let inLab = 0;
+  for (let i = 0; i < 40 && inLab < 5; i++) {
+    await Bun.sleep(1000);
+    inLab = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="lab",position={-4.5,30.5},radius=1}[1].get_inventory(defines.inventory.lab_input).get_item_count("military-science-pack"))'));
+  }
+  assert.ok(inLab >= 5, `the packs reached the lab (${inLab})`);
   console.log("GOALS TEST PASSED");
 } catch (error) {
   console.error(server.log().slice(-3000));

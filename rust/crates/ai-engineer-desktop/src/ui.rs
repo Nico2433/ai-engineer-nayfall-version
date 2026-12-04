@@ -1117,7 +1117,7 @@ fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
     if let Some(v) = &su.available {
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("Version {v} is available.")).color(ACCENT));
-            let can = su.off.is_none() && su.staged.is_none();
+            let can = su.off.is_none() && su.staged.is_none() && su.restart.is_none();
             if ui
                 .add_enabled_ui(can, |ui| accent_button(ui, "Install update"))
                 .inner
@@ -1131,6 +1131,15 @@ fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
         ui.label(
             RichText::new(format!("Ready: {s} is installed when you quit the app.")).color(OK),
         );
+    }
+    if let Some(path) = &su.restart {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("The new AppImage is saved and verified.").color(OK));
+            if accent_button(ui, "Restart now").clicked() {
+                actions.push(Action::RestartIntoUpdate);
+            }
+        });
+        label_small(ui, &path.display().to_string());
     }
     if su.interrupted {
         ui.label(

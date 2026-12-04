@@ -11,6 +11,7 @@ use engineer_core::api::Signal;
 use engineer_core::cli::backends::*;
 use engineer_core::cli::driver::*;
 use engineer_core::cli::mcp::{McpResult, McpServer, Tools};
+#[cfg(unix)]
 use engineer_core::cli::proc::*;
 use engineer_core::cli::resolve::*;
 use engineer_core::config::CliKind;
@@ -76,6 +77,7 @@ impl CliGame for Game {
     }
 }
 
+#[cfg(unix)]
 async fn until(check: impl Fn() -> bool, ms: u64) -> bool {
     let end = std::time::Instant::now() + Duration::from_millis(ms);
     while !check() && std::time::Instant::now() < end {
@@ -1126,6 +1128,7 @@ async fn a_run_the_run_directory_is_0700_and_holds_only_the_clis_own_per_run_fil
     .await;
 }
 
+#[cfg(unix)]
 fn pids(file: &Path) -> Option<(u32, u32, String)> {
     let text = std::fs::read_to_string(file).ok()?;
     let mut parts = text.trim().split(' ');
@@ -1956,6 +1959,46 @@ fn which_gives_an_absolute_path_even_for_a_relative_path_entry() {
     let found = found.expect("found");
     assert!(found.is_absolute(), "{}", found.display());
     assert!(found.ends_with(format!("{rel}/prog-x")));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_entry_others_can_write_to_is_not_searched() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::temp_dir().join(format!("aie-path-{}", std::process::id()));
+    let mk = |name: &str, mode: u32| {
+        let d = base.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("prog-y");
+        std::fs::write(&f, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(mode)).unwrap();
+        d
+    };
+    let (open, closed, sticky) = (mk("open", 0o777), mk("closed", 0o755), mk("sticky", 0o1777));
+    let p = |d: &Path| d.to_string_lossy().into_owned();
+    assert_eq!(
+        which("prog-y", &p(&open)),
+        None,
+        "world-writable entry skipped"
+    );
+    assert!(which("prog-y", &p(&closed)).is_some());
+    assert_eq!(
+        which("prog-y", &p(&sticky)),
+        None,
+        "sticky o+w is refused too"
+    );
+    let (found, skipped) = which_report("prog-y", &p(&open));
+    assert!((found.is_none()) && skipped == [open.clone()]);
+    let group = mk("group", 0o775);
+    assert!(
+        which("prog-y", &p(&group)).is_some(),
+        "group-writable (umask 002) is fine"
+    );
+    // The unsafe entry doesn't hide a later safe one.
+    let both = format!("{}:{}", p(&open), p(&closed));
+    assert_eq!(which("prog-y", &both).unwrap(), closed.join("prog-y"));
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[tokio::test(flavor = "current_thread")]

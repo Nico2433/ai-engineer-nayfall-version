@@ -84,6 +84,11 @@ pub struct ResolveOptions<'a> {
 
 /// A command on a PATH (the first executable file), as an absolute path.
 pub fn which(command: &str, path: &str) -> Option<PathBuf> {
+    which_report(command, path).0
+}
+
+/// `which`, plus the PATH entries that held the command but were not searched because `path_entry_trusted` refused them.
+pub fn which_report(command: &str, path: &str) -> (Option<PathBuf>, Vec<PathBuf>) {
     let exts: Vec<String> = if cfg!(windows) {
         std::env::var("PATHEXT")
             .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
@@ -93,17 +98,47 @@ pub fn which(command: &str, path: &str) -> Option<PathBuf> {
     } else {
         vec![String::new()]
     };
+    let mut skipped = Vec::new();
     for dir in std::env::split_paths(path) {
+        let trusted = path_entry_trusted(&dir);
         for ext in &exts {
             let candidate = dir.join(format!("{command}{ext}"));
             if is_executable(&candidate) {
+                if !trusted {
+                    skipped.push(dir.clone());
+                    break;
+                }
                 // Absolute before anything changes the working directory (a relative PATH entry would then point
                 // somewhere else).
-                return Some(std::path::absolute(&candidate).unwrap_or(candidate));
+                return (
+                    Some(std::path::absolute(&candidate).unwrap_or(candidate)),
+                    skipped,
+                );
             }
         }
     }
-    None
+    (None, skipped)
+}
+
+/// A PATH entry is searched only when its folder belongs to this user or root and *others* can't add files to it (o+w,
+/// sticky or not, is refused; group-write is allowed: umask 002 makes ~/.local/bin and ~/.bun/bin group-writable). Only the
+/// folder itself is examined, not the folders above it. Unix only; elsewhere the OS's own rules apply.
+pub fn path_entry_trusted(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let Ok(m) = std::fs::metadata(dir) else {
+            return false;
+        };
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        (m.uid() == me || m.uid() == 0) && m.permissions().mode() & 0o002 == 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        true
+    }
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -241,11 +276,20 @@ pub fn resolve_cli(kind: CliKind, o: &ResolveOptions) -> Result<Resolved, String
         .clone()
         .or_else(|| std::env::var("PATH").ok())
         .unwrap_or_default();
-    let found = which(kind.command(), &path).ok_or_else(|| {
-        format!(
+    let (found, skipped) = which_report(kind.command(), &path);
+    let found = found.ok_or_else(|| {
+        let mut m = format!(
             "{label} isn't installed, or {} isn't on the PATH.",
             kind.command()
-        )
+        );
+        if !skipped.is_empty() {
+            let list: Vec<_> = skipped.iter().map(|d| d.display().to_string()).collect();
+            m.push_str(&format!(
+                " (Skipped, because other users can write to the folder or it isn't yours: {}.)",
+                list.join(", ")
+            ));
+        }
+        m
     })?;
     let scratch = std::env::temp_dir().join(format!("aie-ver-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;

@@ -951,6 +951,8 @@ struct State {
     cli_sessions: IndexMap<String, String>,
     world: String,
     facts: Option<WorldFacts>,
+    /// The poll's tools with nothing to do now, applied between turns (runner).
+    unavailable_now: Vec<String>,
 }
 
 pub struct Agent {
@@ -1062,6 +1064,7 @@ impl Agent {
                 cli_sessions: IndexMap::new(),
                 world: String::new(),
                 facts: world.clone(),
+                unavailable_now: Vec::new(),
             }),
             file,
             key,
@@ -1214,8 +1217,14 @@ impl Agent {
     }
 
     /// The catalog as offered to the model here: without the tools this world has no use for.
+    /// Only a small local model gets the filtered offer; Claude, the coding CLIs and OpenAI-compatible models always get it whole, so
+    /// their prompt prefix never moves with the planet or a corpse (as the TS app does).
     fn offered(&self) -> Catalog {
-        self.catalog.hiding(&hidden_tools(self.facts().as_ref()))
+        if self.provider().as_deref() == Some("local") {
+            self.catalog.hiding(&hidden_tools_now(self.facts().as_ref(), &self.st.borrow().unavailable_now))
+        } else {
+            self.catalog.clone()
+        }
     }
 
     /// The world notes as sent in the system prompt (for warming up a local model).
@@ -1251,6 +1260,11 @@ impl Agent {
 
     /// Sets what the system prompt says about the engineer's world (on pairing, and when it changes planet or the mods
     /// change). A change invalidates saved thinking like an app update does: removed once, as on load.
+    /// The tools the poll says have nothing to do now (only a local model's offer follows them); the runner calls it between turns.
+    pub fn set_unavailable(&self, ids: Vec<String>) {
+        self.st.borrow_mut().unavailable_now = ids;
+    }
+
     pub fn set_world(&self, facts: WorldFacts) -> Result<(), String> {
         self.st.borrow_mut().facts = Some(facts.clone());
         let notes = self.fit_notes(Some(&facts));
@@ -2285,7 +2299,11 @@ impl Agent {
     }
 
     fn offered_for(&self, s: &State) -> Catalog {
-        self.catalog.hiding(&hidden_tools(s.facts.as_ref()))
+        if s.config.provider.as_deref() == Some("local") {
+            self.catalog.hiding(&hidden_tools_now(s.facts.as_ref(), &s.unavailable_now))
+        } else {
+            self.catalog.clone()
+        }
     }
 
     /// A turn cut short (stop, crash) can leave tool calls without results, which the API rejects. Answer them by

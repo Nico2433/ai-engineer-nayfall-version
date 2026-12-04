@@ -17,6 +17,7 @@ use engineer_core::profiles::active_name;
 use engineer_core::settings::*;
 use engineer_core::setup::{Host, KeyCheck, read_rcon};
 use engineer_core::updater;
+use engineer_core::updater_appimage;
 use engineer_core::updates;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -358,6 +359,8 @@ impl Worker {
                 let me = self.clone();
                 tokio::task::spawn_local(async move { me.check_updates(false).await });
             }
+            // Handled by the window (it quits first, then starts the new file).
+            Action::RestartIntoUpdate => {}
             Action::InstallUpdate => {
                 let me = self.clone();
                 tokio::task::spawn_local(async move { me.install_update().await });
@@ -414,26 +417,7 @@ impl Worker {
                     use ai_engineer::{opencode as oc, opencode_api as api};
                     let path = oc::find(None).ok_or("OpenCode isn't installed.")?;
                     let home = oc::home(None)?;
-                    let out = engineer_core::cli::resolve::run_quiet(
-                        std::path::Path::new(&path),
-                        &["auth", "list", "--format", "json", "--standalone"],
-                        &home.env,
-                        &home.cwd,
-                        Duration::from_secs(30),
-                    )
-                    .filter(|(c, _)| *c == 0)
-                    .map(|(_, o)| o)
-                    .ok_or("OpenCode's list couldn't be read.")?;
-                    let creds: Vec<String> = api::credentials_of(&out)
-                        .into_iter()
-                        .filter(|(i, _, _)| *i == id)
-                        .flat_map(|(_, _, c)| c)
-                        .collect();
-                    let server = api::Server::start(&path, &home)?;
-                    for c in creds {
-                        server.remove_credential(&c)?;
-                    }
-                    Ok::<(), String>(())
+                    api::sign_out(&path, &home, &id)
                 })
                 .await
                 .unwrap_or_else(|_| Err("The sign-out couldn't be done.".into()));
@@ -524,6 +508,17 @@ impl Worker {
     fn push_self_update(&self) {
         let layout = updating::layout(&self.opts);
         let mut su = self.su.borrow_mut();
+        if updater_appimage::running_appimage().is_some() {
+            // An AppImage updates by saving the new file next to itself; there is no staged bundle or rollback.
+            su.off = updater::UPDATE_PUBLIC_KEY
+                .trim()
+                .is_empty()
+                .then(|| updating::NO_KEY.to_string());
+            su.previous = None;
+            su.staged = None;
+            self.send(Update::SelfUpdate(su.clone()));
+            return;
+        }
         match &layout {
             Err(why) => {
                 su.off = Some(why.clone());
@@ -572,9 +567,7 @@ impl Worker {
                 self.su.borrow_mut().available = Some(i.latest.clone());
                 if policy == UpdatePolicy::Auto {
                     match self.stage(&release).await {
-                        Ok(v) => format!(
-                            "Version {v} is downloaded and checked: it is installed when you quit the app."
-                        ),
+                        Ok(v) => staged_text(&v),
                         Err(e) => format!(
                             "Version {} is available. It can't be installed from here: {e}",
                             i.latest
@@ -598,6 +591,30 @@ impl Worker {
     }
 
     async fn stage(&self, release: &serde_json::Value) -> Result<String, String> {
+        if let Some(running) = updater_appimage::running_appimage() {
+            // Already downloaded and saved for this very version: don't fetch it again.
+            let tag = release["tag_name"]
+                .as_str()
+                .map(|t| t.trim_start_matches('v'));
+            if let (Some(v), Some(saved)) = (tag, self.su.borrow().restart.clone())
+                && saved.is_file()
+                && saved.file_name().and_then(|n| n.to_str())
+                    == Some(updater_appimage::appimage_asset(v).as_str())
+            {
+                return Ok(v.to_string());
+            }
+            let (v, path) = updater_appimage::install_appimage(
+                &updater::HttpFetcher,
+                updater::UPDATE_PUBLIC_KEY,
+                release,
+                updates::UPDATE_REPO,
+                &running,
+                engineer_core::VERSION,
+            )
+            .await?;
+            self.su.borrow_mut().restart = Some(path);
+            return Ok(v);
+        }
         let layout = updating::layout(&self.opts)?;
         updating::stage_release(
             &updater::HttpFetcher,
@@ -617,7 +634,7 @@ impl Worker {
             Err(e) => Err(format!("Couldn't check for updates: {e}")),
         };
         self.send(Update::Busy(None));
-        self.notice(r.map(|v| format!("Version {v} is downloaded and checked: it is installed when you quit the app. The version you have now is kept.")));
+        self.notice(r.map(|v| staged_text(&v)));
         self.push_self_update();
     }
 
@@ -712,6 +729,19 @@ fn open_folder(dir: &std::path::Path) {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
+}
+
+/// What to tell after an update was downloaded and checked (a bundle installs on quit; an AppImage is saved beside the old one).
+fn staged_text(v: &str) -> String {
+    if updater_appimage::running_appimage().is_some() {
+        format!(
+            "Version {v} is downloaded, signature-checked and saved next to this AppImage (the old file stays). Restart to use it."
+        )
+    } else {
+        format!(
+            "Version {v} is downloaded and checked: it is installed when you quit the app. The version you have now is kept."
+        )
+    }
 }
 
 #[cfg(test)]

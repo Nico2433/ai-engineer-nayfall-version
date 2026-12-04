@@ -120,3 +120,25 @@ user can't write.
   default Windows. If the ACL can't be read or contains an entry kind the check doesn't understand, self-update is refused with
   that reason (a manual update still works). The evaluation (`acl_problem`) is unit-tested with synthetic ACEs; reading the real ACL
   is Windows-only code that has only been compiled here.
+
+## One version
+
+`mod/info.json` is the source of truth; `package.json` must agree. After bumping them run `rust/tools/sync-version.sh` (sets
+`rust/Cargo.toml` `[workspace.package]` and the three crates in `Cargo.lock`; `--check` only verifies). That one number is what
+`ai-engineer cli version`, the desktop About, the bundle / AppImage file names (`package.sh`, `appimage.sh` read `Cargo.toml` and refuse to run if `sync-version.sh --check` fails; `bun run check` runs it too)
+and the Windows exe's Details tab (generated in `ai-engineer-desktop/build.rs`) show. `engineer-core/tests/version_sync.rs` fails if
+they drift, so run `sync-version.sh --check` (or `cargo test`) before tagging.
+
+## AppImage self-update
+
+An AppImage (`$APPIMAGE` set) updates from the desktop window only (Settings > App & updates), not as a bundle. Release assets:
+`AI-Engineer-<version>-x86_64.AppImage` and `AI-Engineer-<version>-x86_64.AppImage.minisig`; `MINISIGN_KEY=... rust/tools/appimage.sh`
+signs it with trusted comment `ai-engineer <version> appimage-x86_64 min=<x.y.z>` (`MIN_VERSION=` sets the floor, default 0.2.19: older installs are told to download by hand; `PRERELEASE=1` appends ` pre`, which stable installs refuse). The app downloads both (same host rules as bundles: the
+release's own address, redirects only to GitHub's release-asset hosts), verifies the signature with the built-in key, requires the
+trusted comment to name the release tag's version and a `min` this install has reached (a replayed older signed file is refused) and a strictly newer version, then
+writes the new file next to the running one (exclusive temp + rename, executable; the old file stays as the way back) and offers
+**Restart now**. With the placeholder (empty) key everything is refused, as for bundles. Tests: `engineer-core/src/updater_appimage.rs`.
+
+$APPIMAGE is only trusted when the running executable is under $APPDIR and that is a mount (or /tmp/.mount_*); the restart runs with a cleaned environment (no APPIMAGE/APPDIR/OWD/ARGV0, PATH without the old mount).
+
+Only the kernel's mount list is believed: an AppImage run with `--appimage-extract-and-run` (no mount) does not self-update. The restart keeps `AI_ENGINEER_*`, `TERMINAL`, display/session, proxy, `SSL_CERT_*`, `SSH_AUTH_SOCK` and `TZ` variables (path-valued ones lose entries inside the old mount) and drops the rest.

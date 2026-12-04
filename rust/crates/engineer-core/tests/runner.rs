@@ -921,7 +921,15 @@ async fn off_nauvis_the_request_carries_no_nauvis_playbook_on_nauvis_the_pack_ha
                 t.turn().await;
             }
             assert_eq!(t.api.request_count(), 1);
-            Value::Array(t.api.requests.borrow().clone()).to_string()
+            // (Claude is always offered the whole catalog, so the tool list, with its drills, says nothing of the world: the text of the prompt and
+            // the messages is what is checked.)
+            let mut requests = t.api.requests.borrow().clone();
+            for r in requests.iter_mut() {
+                if let Some(o) = r.as_object_mut() {
+                    o.remove("tools");
+                }
+            }
+            Value::Array(requests).to_string()
         }
         let brief = "No resource patches: harvest mature rock plants for materials and grow more from seeds.";
         // (No ore patches here: mine_patch isn't offered, so the request has no drills in it.)
@@ -1104,6 +1112,7 @@ async fn a_model_sent_plain_requests_with_little_room_drops_the_tips_first_last_
             )),
             tips: Some(tips.clone()),
             patches: None,
+            unavailable: None,
         };
         let n = std::cell::Cell::new(0);
         let make = |provider: &str, context: i64, facts: Option<&WorldFacts>, api: Rc<FakeApi>| {

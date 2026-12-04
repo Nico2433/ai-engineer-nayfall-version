@@ -317,6 +317,53 @@ try {
   // Only the AI's own job reports back: the build order's jobs never wake the AI.
   assert.deepEqual(jobEvents, ["mining wood"], "only the AI's job reports back (it wasn't replaced)");
   assert.ok(!woke.includes("crafting_done"), "build order crafting doesn't wake the AI");
+  // Regression: the third hand-mined stone asks for a stone drill into a chest, whose own furnace/drill materials ask for stone again. With
+  // nothing in the inventory and no stone outlet standing, planning it must not recurse (build -> get_items -> acquire -> recurring_outlet ->
+  // build): the call returns, builds the outlet or falls back to mining, and the planning flag is cleared.
+  const recursion = JSON.parse(
+    await lua(
+      '__ai-engineer__ for _,d in pairs(game.surfaces[1].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target ' +
+        'if t and t.type=="container" then t.destroy() d.destroy() end end ' +
+        'local ch=game.surfaces[1].find_entities_filtered{type="character"}[1] ch.clear_items_inside() ' +
+        'local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
+        'local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.auto.hand_mined={stone=3} rec.auto.outlet_planning=nil ' +
+        'local ok,res=pcall(function() return AP.recurring_outlet(rec,AP.survey(rec),"stone",5) end) ' +
+        'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(res):sub(1,200) or "",kind=type(res)=="table" and (res.describe or res.kind) or "nil",planning=rec.auto.outlet_planning==true}))',
+    ),
+  );
+  assert.ok(recursion.ok, `planning the stone outlet with an empty inventory didn't blow the stack: ${recursion.err}`);
+  assert.equal(recursion.planning, false, "the planning flag is cleared after the call");
+  console.log("recurring stone outlet with an empty inventory:", JSON.stringify(recursion));
+  // keep-busy's science scaling runs without a nil call (it once called a deleted helper): reconcile for a tech with no pack goal does nothing, and the
+  // autonomous total of a pack with no goal is 0.
+  const reconcile = JSON.parse(
+    await lua(
+      '__ai-engineer__ local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
+        'local rec=storage.engineers[0] local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),game.forces.player.technologies["logistic-science-pack"]) end) ' +
+        'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or "",total=AP.autonomous_total(rec,"no-such-pack")}))',
+    ),
+  );
+  assert.ok(reconcile.ok, `reconcile_science runs: ${reconcile.err}`);
+  assert.equal(reconcile.total, 0, "no autonomous rate for a pack with no goal");
+  // Two packs the labs use that no goal can make here (both scale goals end up BLOCKED): however often reconcile runs, the goals added stay
+  // bounded by the backoff (at most 6 tries a pack, each replacing the pending blocked goal). The marks are moved back in time between passes
+  // so the backoff is really exercised, and a second batch of passes adds nothing once the tries are used up.
+  const blocked = JSON.parse(
+    await lua(
+      '__ai-engineer__ local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
+        'local rec=storage.engineers[0] local list=storage.goals[rec.owner].list local surface=rec.entity.surface.name ' +
+        'for _,item in pairs({"space-science-pack","utility-science-pack"}) do list[#list+1]={id="fake-"..item,item=item,surface=surface,origin="AUTONOMOUS",status="ACTIVE",rate=1,tasks={},key="fake:"..item} end ' +
+        'local tech={name="fake-tech",research_unit_energy=3600,research_unit_ingredients={{name="space-science-pack",amount=1},{name="utility-science-pack",amount=1}}} ' +
+        'local function pass() pcall(function() AP.reconcile_science(rec,AP.survey(rec),tech) end) for _,m in pairs(rec.auto.science_sized or {}) do if type(m)=="table" then m.tick=(m.tick or 0)-400000 end end end ' +
+        'local before=#list local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),tech) end) local first=#list ' +
+        'for _=1,60 do pass() end local after=#list for _=1,60 do pass() end local later=#list ' +
+        'for i=#list,1,-1 do local g=list[i] if (g.tag and g.tag:find("^scale")) or g.key:find("^fake:") then table.remove(list,i) end end ' +
+        'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or "",before=before,first=first,after=after,later=later}))',
+    ),
+  );
+  assert.ok(blocked.ok, `reconcile_science with two deficient packs runs: ${blocked.err}`);
+  assert.ok(blocked.after - blocked.before <= 2 * 6 + 2, `bounded by the backoff: at most 6 tries a pack (${JSON.stringify(blocked)})`);
+  assert.equal(blocked.later, blocked.after, `no goal growth once the tries are used up (${JSON.stringify(blocked)})`);
   console.log("AUTOPILOT TEST PASSED");
 } catch (error) {
   console.error(server.log().slice(-3000));

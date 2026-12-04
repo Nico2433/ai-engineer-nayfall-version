@@ -137,7 +137,8 @@ local function column(o, recipes, product, machines, m, left, top)
     end
   end
   local area = frame.box(m, o, -(left or 2.5), -(top or 2.5), 4.5, CELL_STEP * (n - 1 + GROWTH_CELLS) + 3.5)
-  return {cells = cells, poles = poles, outputs = outputs, recipes = recipes, machines = machines, area = area, growth = "south", m = m}
+  return {cells = cells, poles = poles, outputs = outputs, recipes = recipes, machines = machines, area = area, growth = "south", m = m,
+    o = o, top = top, n = n}
 end
 
 ---------------------------------------------------------------------------
@@ -190,7 +191,10 @@ end
 
 -- How many of the cells' needs from other cells come by inserter (links, the parts belt).
 local function covered(b)
-  local p, linked = parts_for(b)
+  -- (A settled column (settle) counts the parts belt it kept, with the links settle found: the belt is scored only where it can be built,
+  -- and parts_for is not run again.)
+  local p, linked
+  if b.settled then p, linked = b.parts, b.linked else p, linked = parts_for(b) end
   local n = p and #p.consumers or 0
   for _ in pairs(linked) do n = n + 1 end
   return n
@@ -198,13 +202,33 @@ end
 
 -- The order of a column's cells (indices into `recipes`) that covers the most: swaps of two cells while
 -- one covers more.
-local function arrange(recipes, machines)
+-- Whether the parts belt itself can be built here now: its recipe enabled and what it takes obtainable on this surface (Lignumis lists the transport
+-- belt but has no iron to make it). Kept for the tick: it is asked for every candidate place of a column.
+local belt_cache = {}
+local function belt_makeable(force, surface, center, strict)
+  local key = force.index .. ":" .. surface.index .. (strict and "s" or "")
+  local c = belt_cache[key]
+  if c and c.tick == game.tick then return c.value end
+  local r = force.recipes["transport-belt"]
+  -- (Strict, for a burner kit (Lignumis): the belt must also be makeable from what the surface gives. An electric kit has the base's plates and
+  -- the force's production behind it, ore near home or not: its recipe being enabled is enough.)
+  local value = r ~= nil and r.enabled == true
+  if value and strict then value = reach.makeable(reach.context(force, surface, center or force.get_spawn_position(surface)), "transport-belt") or false end
+  belt_cache[key] = {tick = game.tick, value = value}
+  return value
+end
+local settle -- (below)
+local function arrange(recipes, machines, long, west_ok, product, belt_ok)
   local order = {}
   for i = 1, #recipes do order[i] = i end
   local function score()
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
-    return covered(column({x = 0.5, y = 0.5}, rs, nil, ms))
+    -- (Settled as it will be built: the parts belt is scored only if long inserters or west outputs make it possible.)
+    -- (With the goal's own product(s), so the trial column has the outputs settle decides about.)
+    local c = column({x = 0.5, y = 0.5}, rs, product, ms)
+    settle(c, false, long, west_ok, belt_ok)
+    return covered(c)
   end
   local best, improved, rounds = score(), #order > 2, 0
   while improved and rounds < 10 do
@@ -223,10 +247,17 @@ end
 
 -- Settles a column's parts belt and outputs: an output where the parts belt runs past (or that goes up to
 -- the bus's labs, `rise`) uses a long-handed inserter reaching over it, into a chest 4 tiles out (or onto the
--- riser belt there). Without long-handed inserters such a column gets no parts belt.
+-- riser belt there). Without long-handed inserters a column off the bus (`west_ok`) takes such outputs out on its
+-- west side instead (an inserter 2 tiles west of the machine's center into a chest at 3, `out.west`, with a pole
+-- beside it, the area 1 tile wider), so one producer feeds many consumers over the parts belt with the burner kit's
+-- plain inserters too; else such a column gets no parts belt.
 -- (The span is in tiles down the column from its first cell, `along`; older saves' are map y.)
-local function settle(c, rise, can_long)
-  c.parts = parts_for(c)
+settle = function(c, rise, can_long, west_ok, belt_ok)
+  c.parts, c.linked = parts_for(c)
+  -- (No parts belt at all where the belt itself can't be made here, with long inserters or without.)
+  if belt_ok == false then c.parts = nil end
+  -- (No parts belt where it can't be built, or where outputs can't cross it: a burner kit without belts or long inserters.)
+  if not can_long and not west_ok then c.parts = nil end
   local span
   if c.parts then
     span = {top = CELL_STEP * (c.parts.producers[1] - 1) + 1, bottom = CELL_STEP * (c.parts.consumers[#c.parts.consumers] - 1) - 1,
@@ -235,10 +266,16 @@ local function settle(c, rise, can_long)
   for _, out in ipairs(c.outputs) do
     local y = CELL_STEP * (out.cell - 1)
     local cell = c.cells[out.cell]
-    out.long, out.chest = nil, off(c, cell, 3, 0)
+    out.long, out.west, out.inserter, out.chest = nil, nil, off(c, cell, 2, 0), off(c, cell, 3, 0)
     if rise or (span and y >= span.top and y <= span.bottom) then
       if not can_long then
-        c.parts, span = nil, nil
+        -- (West only where the machine reaches that side: a 2x2 furnace's output stays on the east.)
+        if west_ok and not rise and on_machine(c, out.cell, off(c, cell, -1, 0)) then
+          out.west, out.inserter, out.chest = true, off(c, cell, -2, 0), off(c, cell, -3, 0)
+          c.west_out = true
+        else
+          c.parts, span = nil, nil
+        end
       else
         out.long = true
         out.chest = not rise and off(c, cell, 4, 0) or nil
@@ -246,6 +283,19 @@ local function settle(c, rise, can_long)
     end
   end
   c.span = span
+  c.settled = true
+  if c.west_out and c.parts then
+    c.area = frame.box(c.m, c.o, -3.5, -(c.top or 2.5), 4.5, CELL_STEP * (c.n - 1 + GROWTH_CELLS) + 3.5)
+  elseif c.west_out then
+    -- (The parts belt was dropped after all: outputs back on the east side.)
+    for _, out in ipairs(c.outputs) do
+      if out.west then
+        local cell = c.cells[out.cell]
+        out.west, out.inserter, out.chest = nil, off(c, cell, 2, 0), off(c, cell, 3, 0)
+      end
+    end
+    c.west_out = nil
+  end
 end
 
 -- The parts belt's places: the belt, and the inserters onto it and off it.
@@ -453,6 +503,13 @@ local function can_long(force)
   local r = force.recipes[LONG]
   return r ~= nil and r.enabled
 end
+-- Whether the goal's own kit can build the long inserter a parts belt needs (a burner kit's own long one, else the vanilla one) now: a column is
+-- scored and laid out only with what its kit can really put up.
+local function can_long_kit(force, goal_kit)
+  local name = (goal_kit or goals.VANILLA_KIT).long
+  local r = name and force.recipes[name]
+  return r ~= nil and r.enabled == true
+end
 
 -- The science belt's lane for a column making `product` in slot k: science packs the labs use go up to
 -- the labs on the bus, one kind per lane. The south lane first; the north lane's way round is in the
@@ -591,8 +648,9 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
     for _, d in ipairs(h.offsets()) do
       if d[1] % 2 == 0 and d[2] % 2 == 0 then
         local c = column({x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}, recipes, product, machines)
+        local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position, true)
+        settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
         if clear(e, c.area, avoid) then
-          settle(c, false, cells_kit.long ~= nil)
           c.line = {}
           return c
         end
@@ -617,11 +675,14 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
         local o = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
         local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
         local c = try and column(o, recipes, product, machines)
+        if c then
+          local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position, cells_kit and not cells_kit.pole)
+          settle(c, false, can_long_kit(e.force, cells_kit), belt_ok, belt_ok)
+        end
         if c and clear(e, c.area, avoid) then
           local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
           if line then
             c.line = line
-            settle(c, false, can_long(e.force))
             return c
           end
         end
@@ -668,8 +729,10 @@ local function block_places(b, list)
   -- pick up whatever passes and hold it, waiting for a machine that doesn't take it.
   for _, f in ipairs(b.feeds or {}) do places[#places + 1] = {K.inserter, f} end
   for _, out in ipairs(b.outputs) do
-    places[#places + 1] = {out.long and (K.long or LONG) or K.inserter, {position = out.inserter, direction = toward(b, 1, 0)}}
+    places[#places + 1] = {out.long and (K.long or LONG) or K.inserter, {position = out.inserter, direction = toward(b, out.west and -1 or 1, 0)}}
     if out.chest then places[#places + 1] = {K.chest, {position = out.chest}} end
+    -- (A west output's electric inserter is out of the east pole's reach: a pole beside it.)
+    if out.west and K.pole then places[#places + 1] = {K.pole, {position = off(b, b.cells[out.cell], -2, 1)}} end
   end
   for _, link in ipairs(links(b)) do places[#places + 1] = {K.inserter, link} end
   for _, pl in ipairs(parts_places(b)) do places[#places + 1] = pl end
@@ -1149,14 +1212,17 @@ local function build(rec, w, goal, h)
     local recipes, machines = {}, {}
     for i, t in ipairs(list) do recipes[i], machines[i] = t.target, t.machine end
     -- Cells in the order that passes the most between them by inserter.
-    local order = arrange(recipes, machines)
-    local rs, ms = {}, {}
-    for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
+    -- (A parts belt counts with or without long inserters: off the bus, outputs go out on the west side without them, see settle.)
     local product = goal.recipe
     if goal.products then
       product = {}
       for _, r in ipairs(goal.products) do product[r] = true end
     end
+    local burner_kit = goal.kit ~= nil and not goal.kit.pole
+    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, s.home or e.position, burner_kit), product,
+      belt_makeable(e.force, e.surface, s.home or e.position, burner_kit))
+    local rs, ms = {}, {}
+    for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
     if not c then return nil, why, true end
     c.kit = goal.kit
@@ -1333,9 +1399,26 @@ local function feed(rec, w, goal, h)
   end
   -- (Machines given an input from stock, and their other hand-fed inputs to top up on the same trip.)
   local stocked, topup = {}, {}
+  -- What the goal's cells use of `item` for FEED_CRAFTS crafts each, and whether the engineer carries that much already: then a cell making it
+  -- (a brick furnace) isn't refilled with its raw input (stone is not mined for bricks held), and the cells using it are given it by hand.
+  local ample_cache = {}
+  local function ample(item)
+    if ample_cache[item] == nil then
+      local need_here = 0
+      for _, c2 in ipairs(machines) do
+        for _, i in ipairs(c2.recipe.ingredients) do
+          if i.name == item then need_here = need_here + i.amount * FEED_CRAFTS end
+        end
+      end
+      ample_cache[item] = need_here > 0 and e.get_item_count(item) >= need_here
+    end
+    return ample_cache[item]
+  end
   for _, c in ipairs(machines) do
     local m = c.entity
     local st, since = m.status, starved_since(m)
+    local product = c.recipe.products and c.recipe.products[1] and c.recipe.products[1].name
+    local stocked_up = product and m.type == "furnace" and ample(product)
     for _, i in ipairs(c.recipe.ingredients) do
       -- On the bus, plates come to assemblers by belt.
       local by_belt = (b.bus and m.type == "assembling-machine" and bus.PLATES[i.name]) or linked[c.cell .. ":" .. i.name]
@@ -1346,7 +1429,7 @@ local function feed(rec, w, goal, h)
       -- (Not topped up while it can't use it: its output full, or stopped for something else with this
       -- input still enough for two crafts.)
       local idle = st == defines.entity_status.full_output or (have >= i.amount * 2 and st ~= defines.entity_status.working
-        and st ~= defines.entity_status.low_power)
+        and st ~= defines.entity_status.low_power) or stocked_up
       if not idle and not by_belt and have < full then
         topup[#topup + 1] = {machine = m, item = i.name, want = full - have}
       end
@@ -1362,7 +1445,7 @@ local function feed(rec, w, goal, h)
           gatherable[i.name] = true
         end
       elseif linked[c.cell .. ":" .. i.name] and not m.is_crafting() and have < i.amount
-        and (belted[c.cell .. ":" .. i.name] and m.products_finished == 0 or since <= game.tick - STARVED) then
+        and (belted[c.cell .. ":" .. i.name] and m.products_finished == 0 or since <= game.tick - STARVED or ample(i.name)) then
         -- A machine fed by inserter from other cells that hasn't made anything yet (off the parts belt: the
         -- parts can all be taken upstream), or has waited a while for this input: one craft's worth from
         -- what the engineer has, this goal's machines made or a chest holds (not an owner's goal's output),
@@ -1482,7 +1565,7 @@ end
 function M.holding(rec, item)
   local out = {}
   for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "container" and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
+    if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
   end
   return out
 end
@@ -1517,7 +1600,7 @@ end
 -- A lab to build for `tech`: the vanilla lab on steam power when its recipe is enabled and it takes the
 -- packs (as before), else the first burner lab by name that does, whose recipe is enabled, that works here
 -- and that something obtainable fuels (near home, no poles). Nil, why and true when there's none.
-local function new_lab(rec, w, tech, h)
+local function new_lab(rec, w, tech, h, at, pole)
   local e = rec.entity
   local force, surface = e.force, e.surface
   local function enabled(proto)
@@ -1526,7 +1609,11 @@ local function new_lab(rec, w, tech, h)
     return r ~= nil and r.enabled
   end
   local vanilla = prototypes.entity["lab"]
-  if vanilla and lab_takes(vanilla, tech) and enabled(vanilla) then return h.powered_lab(rec, w) end
+  if vanilla and lab_takes(vanilla, tech) and enabled(vanilla) then
+    -- (`at`: the spot a chain asks for, one gap from its last lab, with the pole that powers the link between them.)
+    if at then h.state(rec).lab_spot = {poles = pole and {pole} or {}, lab = at} end
+    return h.powered_lab(rec, w)
+  end
   local names, why = {}, {}
   for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
   table.sort(names)
@@ -1539,7 +1626,10 @@ local function new_lab(rec, w, tech, h)
         if name ~= "lab" then why[#why + 1] = name .. " needs power (only the lab gets poles)" end
       -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
       elseif not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
-      else return h.burner_lab(rec, w, name) end
+      else
+        if at then h.state(rec).burner_lab = {x = at.x, y = at.y, name = name} end
+        return h.burner_lab(rec, w, name)
+      end
     end
   end
   local packs = {}
@@ -1585,6 +1675,215 @@ local function research(rec, w, goal, h)
   return action, why
 end
 
+-- The labs of the engineer's that take `tech`'s packs (powered ones, then burner ones).
+function M.lab_group(w, tech)
+  local out = {}
+  for _, list in ipairs({w.labs or {}, w.burner_labs or {}}) do
+    for _, lab in ipairs(list) do
+      if lab.valid and lab_takes(lab.prototype, tech) then out[#out + 1] = lab end
+    end
+  end
+  return out
+end
+
+-- A lab prototype's research speed (a method in 2.x).
+function M.proto_speed(proto)
+  if not proto then return nil end
+  local ok, v = pcall(function() return proto.get_researching_speed() end)
+  return ok and v or nil
+end
+
+-- Research speed of the lab that would do `tech` here: the engineer's own, else the vanilla lab or the first
+-- lab prototype (by name) that takes it, else 1; times the force's lab speed bonus.
+function M.lab_speed(rec, w, tech)
+  local proto = (M.lab_group(w, tech)[1] or {}).prototype
+  if not proto then
+    local vanilla = prototypes.entity["lab"]
+    if vanilla and lab_takes(vanilla, tech) then proto = vanilla
+    else
+      local names = {}
+      for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
+      table.sort(names)
+      for _, name in ipairs(names) do
+        if lab_takes(prototypes.entity[name], tech) then proto = prototypes.entity[name]; break end
+      end
+    end
+  end
+  return (M.proto_speed(proto) or 1)
+    * (1 + (rec.entity.force.laboratory_speed_modifier or 0))
+end
+
+-- The summed research speed of the labs at work on `tech` (each lab's own speed, with the force's bonus): one hypothetical lab's when none stands yet.
+function M.group_speed(rec, w, tech)
+  local labs = M.lab_group(w, tech)
+  if #labs == 0 then return M.lab_speed(rec, w, tech) end
+  local bonus, speed = 1 + (rec.entity.force.laboratory_speed_modifier or 0), 0
+  for _, lab in ipairs(labs) do speed = speed + (M.proto_speed(lab.prototype) or 1) * bonus end
+  return speed
+end
+
+-- The packs per minute of `pack` the labs use researching `tech`: their summed speed over the unit time, times the pack's amount per unit.
+-- At least 1. This sizes keep-busy's own science goals (an owner's goal keeps its own rate).
+function M.science_rate(rec, w, tech, pack)
+  local unit = (tech.research_unit_energy or 0) / 60
+  local amount
+  for _, i in ipairs(tech.research_unit_ingredients or {}) do
+    if i.name == pack then amount = i.amount end
+  end
+  if not amount or unit <= 0 then return nil end
+  return math.max(1, math.ceil(60 * M.group_speed(rec, w, tech) / unit * amount - 1e-9))
+end
+
+-- Labs one gap (one tile) apart in a row or a column pass packs on by an inserter in the gap (inserters take packs out of a lab into the
+-- next). Neighbours in a fixed order: east, south, west, north, 4 tiles from a lab's center.
+local NEIGHBOURS = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}}
+
+-- The labs of the group as chains from `head` (breadth first): `order` (head first) and each `edge` {from, to, mid, v, perp, inserter, blocked}:
+-- the inserter in the gap when there is one (`blocked`: something else stands there), and `tails`: the labs an inserter from another lab of the
+-- chain feeds (they get their packs by it). The labs are indexed by tile once, so finding a neighbour is four lookups, not a pass over the labs.
+function M.lab_chain(w, tech, head)
+  -- (One entry per force, replaced whenever it is made again, kept a second: decisions come every few ticks and the chain only changes when
+  -- something is built or destroyed. A hit costs no scan of the group.)
+  storage.lab_chains = storage.lab_chains or {}
+  local cached = storage.lab_chains[head.force.index]
+  if cached and cached.head == head.unit_number and cached.tech == tech.name and game.tick - cached.tick < 60 then
+    -- (Only while every lab of it still stands: a destroyed one rebuilds the chain.)
+    local fresh = head.valid
+    for _, lab in ipairs(cached.chain.order) do if not lab.valid then fresh = false; break end end
+    for _, edge in ipairs(fresh and cached.chain.edges or {}) do
+      if edge.inserter and not edge.inserter.valid then fresh = false; break end
+    end
+    if fresh then return cached.chain end
+  end
+  local group = M.lab_group(w, tech)
+  local by_tile = {}
+  for _, lab in ipairs(group) do
+    if lab.surface == head.surface then by_tile[math.floor(lab.position.x * 2 + 0.5) .. "," .. math.floor(lab.position.y * 2 + 0.5)] = lab end
+  end
+  local order, seen, edges, tails = {head}, {[head.unit_number] = true}, {}, {}
+  local i = 1
+  while order[i] and #order < 16 do
+    local from = order[i]
+    for _, v in ipairs(NEIGHBOURS) do
+      local x, y = from.position.x + 4 * v[1], from.position.y + 4 * v[2]
+      local to = by_tile[math.floor(x * 2 + 0.5) .. "," .. math.floor(y * 2 + 0.5)]
+      if to and not seen[to.unit_number] then
+        seen[to.unit_number] = true
+        order[#order + 1] = to
+        local mid = {x = (from.position.x + to.position.x) / 2, y = (from.position.y + to.position.y) / 2}
+        local ins, blocked
+        for _, found in ipairs(from.surface.find_entities_filtered{position = mid, radius = 0.45}) do
+          if found.type == "inserter" then ins = found
+          elseif found.type ~= "electric-pole" and found.type ~= "character" and not PASSABLE[found.type] then blocked = true end
+        end
+        edges[#edges + 1] = {from = from, to = to, mid = mid, v = v, perp = {v[2] ~= 0 and 1 or 0, v[1] ~= 0 and 1 or 0}, inserter = ins, blocked = blocked}
+        if ins and ins.pickup_target == from and ins.drop_target == to then tails[to.unit_number] = true end
+      end
+    end
+    i = i + 1
+  end
+  local chain = {order = order, edges = edges, tails = tails}
+  storage.lab_chains[head.force.index] = {tick = game.tick, head = head.unit_number, tech = tech.name, chain = chain}
+  return chain
+end
+
+-- The missing inserter between two labs that stand one gap apart (head to tail, so packs go on from the head the packs are put into), a pole
+-- beside it on a powered lab's side when no pole reaches it, a burner inserter primed with fuel: a steps job. Nil when every link that can be
+-- built is up. A link that can't be built (the gap is blocked, the inserter or its pole can't be placed, no inserter is makeable) is left out:
+-- its tail lab is not a tail, so it is filled by hand like any lab without a link.
+function M.link_labs(rec, w, tech, h, head, chain)
+  chain = chain or M.lab_chain(w, tech, head)
+  local e = rec.entity
+  for _, edge in ipairs(chain.edges) do
+    if not edge.inserter and not edge.blocked then
+      local powered = edge.from.is_connected_to_electric_network() and edge.to.is_connected_to_electric_network()
+      local K = goals.cell_kit(e.force, powered)
+      local mid = edge.mid
+      local dir = inserter_toward(edge.v[1], edge.v[2])
+      local pole_at
+      if powered and K and K.pole then
+        local near = e.surface.find_entities_filtered{type = "electric-pole", area = {{mid.x - 2.5, mid.y - 2.5}, {mid.x + 2.5, mid.y + 2.5}}}
+        if #near == 0 then pole_at = {x = mid.x + edge.perp[1], y = mid.y + edge.perp[2]} end
+      end
+      if K and K.inserter and util.can_build(e.surface, e.force, K.inserter, mid, dir)
+          and (not pole_at or util.can_build(e.surface, e.force, K.pole, pole_at, defines.direction.north)) then
+        local places = {{K.inserter, {position = mid, direction = dir}}}
+        if pole_at then table.insert(places, 1, {K.pole, {position = pole_at}}) end
+        local fuel = not powered and goals.fuel_item(e.surface, e.force) or nil
+        local action, waiting, steps = h.place_all(rec, w, places, fuel and {{fuel, util.PRIME_FUEL}} or nil, "lab link")
+        if not steps then return action, waiting end
+        if #steps > 0 then
+          if fuel then steps[#steps + 1] = {action = "insert", item = fuel, count = util.PRIME_FUEL, x = mid.x, y = mid.y} end
+          return {kind = "steps", describe = "linking two labs with an inserter, head to tail", args = {steps = steps}}
+        end
+      else
+        edge.blocked = true
+      end
+    end
+  end
+end
+
+-- Where one more lab continues the chain: one gap past its last lab (a free spot in the direction the chain runs, else any side), and the
+-- pole beside the link between them for powered labs. Nil when no side is free. A spot is taken only when the lab fits there and the link's
+-- gap is clear for its inserter (and pole).
+function M.chain_spot(rec, w, tech, head)
+  local chain = M.lab_chain(w, tech, head)
+  local tail = chain.order[#chain.order]
+  local last = chain.edges[#chain.edges]
+  local dirs = {}
+  if last then dirs[1] = last.v end
+  for _, v in ipairs(NEIGHBOURS) do dirs[#dirs + 1] = v end
+  local surface, force = tail.surface, tail.force
+  local powered = tail.is_connected_to_electric_network()
+  for _, v in ipairs(dirs) do
+    local at = {x = tail.position.x + 4 * v[1], y = tail.position.y + 4 * v[2]}
+    local mid = {x = tail.position.x + 2 * v[1], y = tail.position.y + 2 * v[2]}
+    local perp = {v[2] ~= 0 and 1 or 0, v[1] ~= 0 and 1 or 0}
+    local K = goals.cell_kit(force, powered)
+    local pole_at = powered and K and K.pole and {x = mid.x + perp[1], y = mid.y + perp[2]} or nil
+    if K and K.inserter and util.can_build(surface, force, tail.name, at, defines.direction.north)
+        and util.can_build(surface, force, K.inserter, mid, inserter_toward(v[1], v[2]))
+        and (not pole_at or util.can_build(surface, force, K.pole, pole_at, defines.direction.north)) then
+      return at, pole_at
+    end
+  end
+end
+
+-- The labs of the engineer's that take `tech`'s packs and stand (powered or not, fueled or not): what the cap on a group counts, apart from the
+-- ones that work (M.lab_group).
+function M.placed_labs(rec, tech)
+  local n = 0
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and entity.type == "lab" and entity.surface == rec.entity.surface and lab_takes(entity.prototype, tech) then n = n + 1 end
+  end
+  return n
+end
+
+local LAB_MAX, GROW_STOCK, GROW_WAIT = 4, 20, 3600
+-- One more lab (keep-busy's research): when the packs pile up in the chests (the goal makes more than the labs take, 20 of each per
+-- lab there is), the group has fewer than four labs and the last one is not newer than a minute. The next lab's spot is chosen anew.
+function M.grow_lab(rec, w, tech, h)
+  local n = #M.lab_group(w, tech)
+  local s = h.state(rec)
+  -- (The cap counts every lab placed that takes the packs, working or not: a lab still waiting for power or fuel is not room for another.)
+  if n == 0 or M.placed_labs(rec, tech) >= LAB_MAX or game.tick - (s.lab_grown or -GROW_WAIT) < GROW_WAIT then return nil end
+  for _, i in ipairs(tech.research_unit_ingredients) do
+    local stock = rec.entity.get_item_count(i.name)
+    for _, chest in ipairs(M.holding(rec, i.name)) do stock = stock + chest.get_item_count(i.name) end
+    if stock < GROW_STOCK * n then return nil end
+  end
+  -- (Labs standing one gap apart without an inserter are linked before another lab is built.)
+  local head = hand_lab(rec, w, h, tech)
+  local linked = head and M.link_labs(rec, w, tech, h, head)
+  if linked then return linked end
+  local at, pole
+  if head then at, pole = M.chain_spot(rec, w, tech, head) end
+  s.lab_spot, s.burner_lab = nil, nil
+  local action, why, stuck = new_lab(rec, w, tech, h, at, pole)
+  if action then s.lab_grown = game.tick end
+  return action
+end
+
 -- Researches `tech` in a lab that takes every pack it needs (one of the engineer's, else a new one), filled
 -- with packs from goals' chests or by hand. Never reorders the force's research: `tech` is added only when
 -- nothing is being researched. Returns a job, or nil and what it waits for (and true when no lab can be had).
@@ -1600,23 +1899,55 @@ function M.in_lab(rec, w, tech, h, label)
   -- (Another technology under way: its lab isn't filled for this one, which waits its turn.)
   local current = force.current_research
   if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+  -- Labs one gap apart are chained by an inserter in the gap (head to tail): packs are put into the head only (the rest of the group, by hand
+  -- below, are the labs no inserter feeds).
+  local chain = {tails = {}}
+  if not belted then
+    chain = M.lab_chain(w, tech, lab)
+    local linked = M.link_labs(rec, w, tech, h, lab, chain)
+    if linked then return linked end
+  end
+  -- Keep-busy's own research grows its lab group when the packs pile up.
+  if label == "(keep-busy)" then
+    local grown = M.grow_lab(rec, w, tech, h)
+    if grown then return grown end
+  end
   local progress = "researching " .. tech.name .. (label and (" " .. label) or "")
   -- Red science comes from the build order's science assembler, when there is one; other packs from the
-  -- chests other goals fill, else by hand.
-  local takes, todo, list = {}, {}, {}
-  for _, i in ipairs(tech.research_unit_ingredients) do
-    local in_lab = lab.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
-    if not by_itself(w, belted, i.name) and in_lab < LAB_LOW then
-      local have = e.get_item_count(i.name)
-      if have < PACK_BATCH then
-        for _, chest in ipairs(M.holding(rec, i.name)) do
-          local n = math.min(chest.get_item_count(i.name), 50)
-          takes[#takes + 1] = h.take(chest, i.name, n)
-          have = have + n
+  -- chests other goals fill, else by hand. Every lab of the group is filled.
+  local labs = {lab}
+  for _, other in ipairs(M.lab_group(w, tech)) do
+    if other ~= lab then labs[#labs + 1] = other end
+  end
+  local takes, todo, list, listed, have = {}, {}, {}, {}, {}
+  local function stock(name)
+    if have[name] == nil then
+      local n = e.get_item_count(name)
+      if n < PACK_BATCH then
+        for _, chest in ipairs(M.holding(rec, name)) do
+          local m = math.min(chest.get_item_count(name), 50)
+          takes[#takes + 1] = h.take(chest, name, m)
+          n = n + m
         end
       end
-      if have > 0 then todo[#todo + 1] = h.insert(lab, i.name, math.min(have, 50))
-      else list[#list + 1] = {i.name, PACK_BATCH} end
+      have[name] = n
+    end
+    return have[name]
+  end
+  for _, each in ipairs(labs) do
+    for _, i in ipairs(chain.tails[each.unit_number] and {} or tech.research_unit_ingredients) do
+      local in_lab = each.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
+      if not by_itself(w, belted, i.name) and in_lab < LAB_LOW then
+        local n = stock(i.name)
+        if n > 0 then
+          local give = math.min(n, 50)
+          have[i.name] = n - give
+          todo[#todo + 1] = h.insert(each, i.name, give)
+        elseif not listed[i.name] then
+          listed[i.name] = true
+          list[#list + 1] = {i.name, PACK_BATCH}
+        end
+      end
     end
   end
   if #todo > 0 then
