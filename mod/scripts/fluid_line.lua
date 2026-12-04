@@ -2813,6 +2813,7 @@ local function o_graph_done(S)
 end
 
 function M.step(rec, goal, home, avoid, C)
+  local pt = M.debug and helpers.create_profiler()
   local e = rec.entity
   -- (The tick's budget is shared with sweeps and verdicts: with too little left this goal keeps its place and waits.)
   if goal.id and not util.turn(rec.owner .. ":" .. goal.id, M.clock, util.budget_left(M.clock) >= 4) then return nil end
@@ -2907,7 +2908,9 @@ function M.step(rec, goal, home, avoid, C)
     claims = C.fluid_claims and function(near) return C.fluid_claims(e.surface.name, near) end or nil}
   -- The finished row's check goes a slot a call, on the shared budget.
   if S.stage == "validate" then return validate_step(rec, goal, avoid, C, S, ctx, work) end
+  if pt then pt.stop(); rcon.print({"", "  [prelude] ", pt}); pt.reset(); pt.restart() end
   M.advance(S, ctx, work)
+  if pt then pt.stop(); rcon.print({"", "  [advance] ", pt}); pt.reset(); pt.restart() end
   if S.stage == "fail" then
     goal.fluid_search = nil
     -- (A branch that finds no room: what the first machines were planned beside may be taken since, by another goal committed in
