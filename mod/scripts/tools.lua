@@ -1151,10 +1151,15 @@ tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", args) end
 -- Science packs put into a lab while a goal makes them: the insert goes ahead (an explicit request for N is honoured) and the result carries an
 -- advisory pointing to the goal, which feeds the labs by itself. Only here, at the tool boundary: the engineer's own feeding steps never get one.
 local function lab_advisory(rec, args)
-  local item = type(args.item) == "string" and prototypes.item[args.item]
-  if not (item and item.type == "tool" and type(args.x) == "number" and type(args.y) == "number") then return nil end
+  if not (type(args.item) == "string" and type(args.x) == "number" and type(args.y) == "number") then return nil end
   local e = rec.entity
-  if e.surface.count_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5} == 0 then return nil end
+  -- (A pack is whatever the lab at that spot takes as input: the item's own type no longer says, 2.1 has no "tool" type.)
+  local lab = e.surface.find_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5}[1]
+  local takes = false
+  for _, input in ipairs(lab and lab.prototype.lab_inputs or {}) do
+    if input == args.item then takes = true end
+  end
+  if not takes then return nil end
   for _, goal in ipairs(goals.list(rec.owner)) do
     if goal.item == args.item and goal.surface == e.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
       return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..
@@ -1166,14 +1171,6 @@ tools.insert = function(rec, args)
   local result = jobs.start(rec, "insert", args)
   local advisory = lab_advisory(rec, args)
   if advisory and type(result) == "table" then result.advisory = advisory end
-  -- DEBUG (remove): why none
-  if not advisory and type(result) == "table" then
-    local item = type(args.item) == "string" and prototypes.item[args.item]
-    local labs = rec.entity.surface.count_entities_filtered{type = "lab", position = {args.x or 0, args.y or 0}, radius = 0.5}
-    local gl = {}
-    for _, g in ipairs(goals.list(rec.owner)) do gl[#gl + 1] = g.id .. ":" .. tostring(g.item) .. ":" .. tostring(g.status) .. ":" .. tostring(g.surface) end
-    result.debug = {item_type = item and item.type, x = type(args.x), labs = labs, surface = rec.entity.surface.name, goals = table.concat(gl, ",")}
-  end
   return result
 end
 tools.take = function(rec, args) return jobs.start(rec, "take", args) end
