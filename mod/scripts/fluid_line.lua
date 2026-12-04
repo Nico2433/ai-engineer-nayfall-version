@@ -1819,7 +1819,25 @@ local function route_why(S, ctx, P, B, block, sx, sy, tx, ty)
   local function why(x, y)
     local k = x .. "," .. y
     local f = ""
-    if o.blocked and o.blocked[k] then f = f .. (o.near_pipes and o.near_pipes[k] and "N" or "p") end
+    if o.blocked and o.blocked[k] then
+      f = f .. (o.near_pipes and o.near_pipes[k] and "N" or "p")
+      -- (What puts a port-ring tile in the set: which slot's target or exit tile it is beside.)
+      if not (o.near_pipes and o.near_pipes[k]) and S.row and S.row.block then
+        for i, sb in ipairs(M.slot_blocks(S.row.block)) do
+          local F = sb.fluid
+          if not F.net_only then
+            for _, bi in ipairs(box_ids(F.machine.entity)) do
+              for _, c in ipairs(connections(F.machine.entity, bi, F.machine.position, F.machine.direction)) do
+                if math.abs(math.floor(c.target.x) - x) + math.abs(math.floor(c.target.y) - y) <= 1 then f = f .. "<s" .. i .. "b" .. bi .. "@" .. math.floor(c.target.x) .. "," .. math.floor(c.target.y) end
+              end
+            end
+            for fl, l in pairs(F.link_outs or {}) do
+              if l.ex and math.abs(math.floor(l.ex) - x) + math.abs(math.floor(l.ey) - y) <= 1 then f = f .. "<s" .. i .. "exit-" .. fl end
+            end
+          end
+        end
+      end
+    end
     if B.reserved[k] then f = f .. "R" end
     if block[k] then f = f .. "X" end
     if B.others[k] then f = f .. "O" end
