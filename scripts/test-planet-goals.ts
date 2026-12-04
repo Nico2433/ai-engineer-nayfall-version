@@ -530,6 +530,10 @@ const RUNS: Run[] = [
       if (wood.firstPack !== null && wood.firstPack > WOOD_FIRST_PACK) return `the first machine-made pack came at ${wood.firstPack.toFixed(1)} game min (wanted under ${WOOD_FIRST_PACK})`;
       return produces(g);
     } },
+  // A rate that needs two or more assemblers of wood science: the column's consumers all deliver (no long inserters: west outputs).
+  { planet: "lignumis", item: "wood-science-pack", per_minute: 20, minutes: 40, after: manyConsumers,
+    setup: async ({ lua }) => lua(`game.forces.player.technologies["burner-automation"].researched = true rcon.print("burner-automation by script")`),
+    why: "COMPLETE with two or more assemblers, each having delivered", expect: complete },
   // iron-plate when the profile finds it makeable, else stone-brick; its rock plants grow for 5 minutes first.
   { planet: "obsidiax", item: "auto", per_minute: 10, why: "bricks in chests, no rock plant lost while growing, fed says it harvests existing rock plants",
     expect: (g) => (g.plantsLost > 0 ? `${g.plantsLost} rock plants destroyed while still growing`
@@ -703,6 +707,38 @@ async function blockedDedupe({ world, log }: After) {
   assert.equal(after.state, before.state, "still blocked the same way");
   return `blocked (${after.state}: ${after.reason}); over more decisions no new events (${JSON.stringify(after.events)}), ${told} request line(s)`;
 }
+// Keep-busy on Lignumis (0.2.39): once burner demand starts, a burner drill into an owned chest stands on the peat patch; the autonomous
+// science goal is sized from the lab group (ceil(60 x lab speed / unit time x amount) per minute), not the old flat 5.
+async function peatDrillAndScienceRate({ world }: After) {
+  const { lua, surface } = world;
+  const S = JSON.stringify(surface);
+  const peat = Number(await lua(
+    `local n=0 for _,d in pairs(game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target local m=d.mining_target ` +
+      `if t and t.type=="container" and m then for _,p in pairs(m.prototype.mineable_properties.products or {}) do if p.name=="peat" then n=n+1 end end end end rcon.print(n)`));
+  assert.ok(peat >= 1, "a burner drill on the peat patch drops into an owned chest once burner demand started");
+  const rates = JSON.parse(await lua(
+    `local f=game.forces.player local out={} for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do ` +
+      `if g.origin=="AUTONOMOUS" and g.status~="CANCELLED" and g.item:find("science%-pack") then out[#out+1]={item=g.item,rate=g.rate} end end ` +
+      `local lab=game.surfaces[${S}].find_entities_filtered{type="lab",force=f}[1] ` +
+      `rcon.print(helpers.table_to_json({goals=out,speed=lab and lab.prototype.researching_speed or 1,bonus=f.laboratory_speed_modifier or 0}))`)) as any;
+  assert.ok(rates.goals.length >= 1, "an autonomous science goal exists");
+  for (const g of rates.goals) assert.ok(Number.isInteger(g.rate) && g.rate >= 1, `${g.item}: whole packs a minute, at least 1 (${g.rate})`);
+  return `peat drills: ${peat}; autonomous science goals ${JSON.stringify(rates.goals)} (lab speed ${rates.speed}, bonus ${rates.bonus})`;
+}
+// A column with one producer and several consumers delivers: every assembler of the goal made something and the goal is verified (the
+// burner kit's plain inserters: the parts belt's consumers' outputs go out on the column's west side).
+async function manyConsumers({ world, created }: After) {
+  const { lua, surface } = world;
+  const S = JSON.stringify(surface);
+  const got = JSON.parse(await lua(
+    `local s=game.surfaces[${S}] local o={asm=0,idle=0,west=0} ` +
+      `for _,m in pairs(s.find_entities_filtered{type="assembling-machine",force="player"}) do o.asm=o.asm+1 if m.products_finished==0 then o.idle=o.idle+1 end ` +
+      `for _,i in pairs(s.find_entities_filtered{type="inserter",force="player",position=m.position,radius=2.6}) do local t=i.drop_target if t and t.type=="container" and i.position.x<m.position.x-1.5 then o.west=o.west+1 end end end ` +
+      `rcon.print(helpers.table_to_json(o))`)) as any;
+  assert.ok(got.asm >= 2, `two or more assemblers (${JSON.stringify(got)})`);
+  assert.equal(got.idle, 0, `every consumer delivered (${JSON.stringify(got)}; plan ${JSON.stringify(created.plan ?? created.trace ?? "")})`);
+  return `assemblers ${got.asm}, none idle, ${got.west} west outputs`;
+}
 const KEEP_BUSY_RUNS: Run[] = [
   { planet: "lignumis", item: "keep-busy", per_minute: 0, keepBusy: true, minutes: 40, setup: async ({ lua }) => lua(KB_SETUP),
     why: "keep-busy: wood-science-pack by lumber, burner-automation researched, machine-made wood packs, its goal verified",
@@ -716,7 +752,7 @@ const KEEP_BUSY_RUNS: Run[] = [
       if (!(p.made > 0)) return `no machine-made wood packs yet (goals ${p.goals}; ${p.state}: ${p.reason})`;
       if (!/wood-science-pack AUTONOMOUS COMPLETE/.test(p.goals)) return `keep-busy's wood-science-pack goal isn't verified (COMPLETE) yet (goals ${p.goals})`;
       return null;
-    } },
+    }, after: peatDrillAndScienceRate },
   { planet: "obsidiax", item: "keep-busy", per_minute: 0, keepBusy: true, setup: async ({ lua }) => lua(KB_SETUP),
     why: "keep-busy: a mature rock plant mined for obsidiax-welcome, then the next target or an explained block", probe: kbProbe(),
     expect: (g) => (g.plantsLost > 0 ? `${g.plantsLost} rock plants destroyed while growing` : pastFirst(g.probe ?? {})), after: blockedDedupe },
