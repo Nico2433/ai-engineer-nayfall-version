@@ -88,16 +88,100 @@ fn basic(password: &str) -> String {
     )
 }
 
-/// The agent for the private server: loopback only, no proxy from the environment (a key must never be sent to one), no
-/// redirects.
-fn loopback_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(30)))
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .proxy(None)
-        .build()
-        .into()
+/// The most a response may be (the provider catalog is a few hundred KB).
+const MAX_RESPONSE: usize = 16 * 1024 * 1024;
+
+/// One HTTP/1.1 exchange with the private server over a connection that was opened BEFORE `alive` is asked: if the process
+/// that was started is still there once the connection exists, that connection is to its own listener (a process that
+/// took the port after it died could only have been connected to before the check, and then `alive` says no and nothing is
+/// written). No proxy, no redirect and no reconnect are possible: this is one `TcpStream` to 127.0.0.1.
+/// Returns the status and the body.
+fn send_over(
+    addr: std::net::SocketAddr,
+    alive: impl FnOnce() -> bool,
+    auth: &str,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Result<(u16, String), String> {
+    use std::io::{Read, Write};
+    let connected = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5));
+    if !alive() {
+        // (Nothing was written: whoever accepted this connection never sees the password or the key. And a refused
+        // connection to a process that has ended is that, not "didn't answer".)
+        return Err(ENDED.into());
+    }
+    let mut stream = connected.map_err(|_| "OpenCode's server didn't answer.".to_string())?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let mut request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: {auth}\r\nAccept: application/json\r\nConnection: close\r\n",
+        addr.port()
+    );
+    match body {
+        Some(b) => request.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}",
+            b.len()
+        )),
+        None if method == "POST" => request.push_str("Content-Length: 0\r\n\r\n"),
+        None => request.push_str("\r\n"),
+    }
+    let down = || "OpenCode's server didn't answer.".to_string();
+    stream.write_all(request.as_bytes()).map_err(|_| down())?;
+    let mut raw = Vec::new();
+    // `take`: a server that never stops can't fill the memory.
+    stream
+        .take(MAX_RESPONSE as u64)
+        .read_to_end(&mut raw)
+        .map_err(|_| down())?;
+    parse_response(&raw).ok_or_else(down)
+}
+
+/// The status and the body of a complete HTTP/1.x response (a chunked body is joined; a short body is an error).
+fn parse_response(raw: &[u8]) -> Option<(u16, String)> {
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = std::str::from_utf8(&raw[..split]).ok()?;
+    let mut lines = head.split("\r\n");
+    let status: u16 = lines.next()?.split_whitespace().nth(1)?.parse().ok()?;
+    let header = |name: &str| {
+        lines
+            .clone()
+            .find_map(|l| {
+                l.split_once(':')
+                    .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            })
+            .map(|(_, v)| v.trim().to_string())
+    };
+    let rest = &raw[split + 4..];
+    let body: Vec<u8> =
+        if header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")) {
+            let mut out = Vec::new();
+            let mut at = 0;
+            loop {
+                let eol = rest[at..].windows(2).position(|w| w == b"\r\n")? + at;
+                let size = usize::from_str_radix(
+                    std::str::from_utf8(&rest[at..eol])
+                        .ok()?
+                        .split(';')
+                        .next()?
+                        .trim(),
+                    16,
+                )
+                .ok()?;
+                at = eol + 2;
+                if size == 0 {
+                    break;
+                }
+                out.extend_from_slice(rest.get(at..at + size)?);
+                at += size + 2;
+            }
+            out
+        } else if let Some(n) = header("content-length").and_then(|v| v.parse::<usize>().ok()) {
+            rest.get(..n)?.to_vec()
+        } else {
+            rest.to_vec()
+        };
+    Some((status, String::from_utf8_lossy(&body).into_owned()))
 }
 
 /// A private OpenCode server for the moment: stopped when dropped (its process tree goes with it, and with the app if the
@@ -106,9 +190,8 @@ pub struct Server {
     // (Declared first: dropped first, the server ended before the runtime that drives its pipes.)
     group: RefCell<Group>,
     rt: tokio::runtime::Runtime,
-    base: String,
+    addr: std::net::SocketAddr,
     auth: String,
-    agent: ureq::Agent,
 }
 
 /// The port in OpenCode's own announcement ("server listening on http://127.0.0.1:<port>"): only loopback is accepted.
@@ -148,6 +231,13 @@ impl Server {
             .stdout
             .take()
             .ok_or("OpenCode gave no output.")?;
+        // stderr is piped by the launcher: read at once and thrown away (never logged), so a chatty OpenCode can't fill the
+        // pipe and stop.
+        if let Some(mut err) = group.child.stderr.take() {
+            rt.spawn(async move {
+                let _ = tokio::io::copy(&mut err, &mut tokio::io::sink()).await;
+            });
+        }
         let (port, password) = rt.block_on(async {
             use tokio::io::{AsyncBufReadExt, BufReader};
             let mut lines = BufReader::new(stdout).lines();
@@ -174,9 +264,8 @@ impl Server {
         let server = Server {
             group: RefCell::new(group),
             rt,
-            base: format!("http://127.0.0.1:{port}"),
+            addr: std::net::SocketAddr::from(([127, 0, 0, 1], port)),
             auth: basic(&password),
-            agent: loopback_agent(),
         };
         let until = Instant::now() + Duration::from_secs(20);
         while Instant::now() < until {
@@ -193,38 +282,22 @@ impl Server {
         matches!(self.group.borrow_mut().child.try_wait(), Ok(None))
     }
 
-    /// One request: the JSON answer (Null when empty). A refusal is a fixed sentence by status: the server's own words are
-    /// never passed on (they could echo what was sent). Never the key.
+    /// One request: the JSON answer (Null when empty). It goes over a connection opened before the process is checked (see
+    /// `send_over`). A refusal is a fixed sentence by status: the server's own words are never passed on (they could echo
+    /// what was sent). Never the key.
     fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
-        // The process that was started must still be there: nothing is ever sent to a replacement on that port.
-        if !self.alive() {
-            return Err(ENDED.into());
-        }
         let _ = &self.rt;
-        let url = format!("{}{path}", self.base);
-        let mut resp = match (method, body) {
-            ("GET", _) => self
-                .agent
-                .get(&url)
-                .header("authorization", &self.auth)
-                .call(),
-            ("DELETE", _) => self
-                .agent
-                .delete(&url)
-                .header("authorization", &self.auth)
-                .call(),
-            (_, b) => self
-                .agent
-                .post(&url)
-                .header("authorization", &self.auth)
-                .header("content-type", "application/json")
-                .send(b.map(Value::to_string).unwrap_or_default()),
-        }
-        .map_err(|_| "OpenCode's server didn't answer.".to_string())?;
-        let status = resp.status().as_u16();
-        let text = resp.body_mut().read_to_string().unwrap_or_default();
+        let text = body.map(Value::to_string);
+        let (status, answer) = send_over(
+            self.addr,
+            || self.alive(),
+            &self.auth,
+            method,
+            path,
+            text.as_deref(),
+        )?;
         if (200..300).contains(&status) {
-            return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
+            return Ok(serde_json::from_str(&answer).unwrap_or(Value::Null));
         }
         Err(refusal(status).into())
     }
@@ -308,30 +381,81 @@ fn refusal(status: u16) -> &'static str {
     }
 }
 
+/// The credentials saved per provider, from `opencode auth list --format json`: None when that isn't a JSON list (which is
+/// not the same as an empty one).
+pub fn parse_credentials(out: &str) -> Option<Vec<(String, String, Vec<String>)>> {
+    let v = serde_json::from_str::<Value>(out.trim()).ok()?;
+    let items = v.as_array()?;
+    Some(
+        items
+            .iter()
+            .filter_map(|i| {
+                let id = i["id"].as_str()?.to_string();
+                Some((
+                    id.clone(),
+                    i["name"].as_str().unwrap_or(&id).to_string(),
+                    i["connections"]
+                        .as_array()
+                        .map(|c| {
+                            c.iter()
+                                .filter_map(|x| x["id"].as_str().map(String::from))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                ))
+            })
+            .collect(),
+    )
+}
+
+/// What is saved per provider, as the app-owned OpenCode lists it (stdout only): an error says the list couldn't be read.
+fn saved_credentials(path: &str, h: &Home) -> Result<Vec<(String, String, Vec<String>)>, String> {
+    let out = engineer_core::cli::resolve::run_stdout(
+        std::path::Path::new(path),
+        &["auth", "list", "--format", "json", "--standalone"],
+        &h.env,
+        &h.cwd,
+        Duration::from_secs(30),
+    )
+    .filter(|(code, _)| *code == 0)
+    .map(|(_, o)| o)
+    .ok_or("OpenCode's list of sign-ins couldn't be read.")?;
+    parse_credentials(&out)
+        .ok_or_else(|| "OpenCode's list of sign-ins wasn't in a form this app reads.".to_string())
+}
+
+/// Signs out of provider `id` for this app: removes its saved credentials through the private server, then lists again and
+/// succeeds only when none of them is left.
+pub fn sign_out(opencode: &str, h: &Home, id: &str) -> Result<(), String> {
+    let creds: Vec<String> = saved_credentials(opencode, h)?
+        .into_iter()
+        .filter(|(i, _, _)| i == id)
+        .flat_map(|(_, _, c)| c)
+        .collect();
+    if creds.is_empty() {
+        return Err("There is no sign-in to remove for that provider.".into());
+    }
+    {
+        let server = Server::start(opencode, h)?;
+        for c in &creds {
+            server.remove_credential(c)?;
+        }
+    }
+    let left = saved_credentials(opencode, h)?
+        .into_iter()
+        .filter(|(i, _, _)| i == id)
+        .flat_map(|(_, _, c)| c)
+        .any(|c| creds.contains(&c));
+    if left {
+        return Err("OpenCode still lists that sign-in: it wasn't removed.".into());
+    }
+    Ok(())
+}
+
 /// The credentials saved per provider, from `opencode auth list --format json` (ids and labels: no key): (provider id, name,
 /// credential ids).
 pub fn credentials_of(out: &str) -> Vec<(String, String, Vec<String>)> {
-    serde_json::from_str::<Value>(out.trim())
-        .ok()
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|i| {
-            let id = i["id"].as_str()?.to_string();
-            Some((
-                id.clone(),
-                i["name"].as_str().unwrap_or(&id).to_string(),
-                i["connections"]
-                    .as_array()
-                    .map(|c| {
-                        c.iter()
-                            .filter_map(|x| x["id"].as_str().map(String::from))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-            ))
-        })
-        .collect()
+    parse_credentials(out).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -453,6 +577,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_DELETE(self):
         if not self.authed(): return self.send(401, {{"message": "Authentication required"}})
         open(out, "a").write("DELETE " + self.path + "\n")
+        if self.path.endswith("/cred_1"): open(os.getenv("FAKE_LIST"), "w").write("[]")
         self.send(200, {{}})
 srv = http.server.HTTPServer(("127.0.0.1", 0), H)
 print("server listening on http://127.0.0.1:%d" % srv.server_address[1], flush=True)
@@ -462,11 +587,16 @@ srv.serve_forever()
             ),
         )
         .unwrap();
+        std::fs::write(
+            dir.join("list"),
+            r#"[{"id":"openrouter","name":"OpenRouter","connections":[{"id":"cred_1"}]},{"id":"stuck","name":"Stuck","connections":[{"id":"cred_stuck"}]}]"#,
+        )
+        .unwrap();
         let script = dir.join("opencode");
         std::fs::write(
             &script,
             format!(
-                "#!/bin/sh\necho \"$@\" > {argv}\nexec python3 {py}\n",
+                "#!/bin/sh\ncase \"$1\" in auth) cat \"$FAKE_LIST\"; exit 0;; esac\necho \"$@\" > {argv}\n[ -n \"$FAKE_NOISY\" ] && head -c 400000 /dev/zero | tr '\\0' x >&2\nexec python3 {py}\n",
                 argv = dir.join("argv").display(),
                 py = dir.join("server.py").display()
             ),
@@ -482,6 +612,10 @@ srv.serve_forever()
                 (
                     "FAKE_OUT".to_string(),
                     dir.join("got").to_string_lossy().into_owned(),
+                ),
+                (
+                    "FAKE_LIST".to_string(),
+                    dir.join("list").to_string_lossy().into_owned(),
                 ),
             ]
             .into(),
@@ -612,9 +746,171 @@ srv.serve_forever()
         }
     }
 
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>;
+
+    /// A listener that serves one canned answer and records how many connections came and what was written to them.
+    fn listener(
+        answer: &'static [u8],
+    ) -> (std::net::SocketAddr, Seen, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(false).unwrap();
+        let addr = l.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        let h = std::thread::spawn(move || {
+            // (Takes connections until one stays quiet: the test is over.)
+            l.set_nonblocking(true).unwrap();
+            let end = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < end {
+                if let Ok((mut c, _)) = l.accept() {
+                    c.set_nonblocking(false).unwrap();
+                    let _ = c.set_read_timeout(Some(Duration::from_millis(400)));
+                    let mut buf = vec![0u8; 8192];
+                    let n = c.read(&mut buf).unwrap_or(0);
+                    buf.truncate(n);
+                    seen2.lock().unwrap().push(buf);
+                    let _ = c.write_all(answer);
+                } else {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        });
+        (addr, seen, h)
+    }
+
     #[test]
-    fn the_loopback_agent_ignores_proxies_from_the_environment() {
-        // (Whatever HTTP_PROXY / ALL_PROXY say, the agent for the private server has none.)
-        assert!(loopback_agent().config().proxy().is_none());
+    fn the_request_goes_over_a_connection_opened_before_the_process_is_checked_and_a_dead_one_gets_nothing()
+     {
+        // The process is gone by the time it is checked: the connection exists (to whoever listens) but nothing is written
+        // to it, so a replacement listener never sees the password or the key.
+        let (addr, seen, h) = listener(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        let r = send_over(
+            addr,
+            || false,
+            "Basic secret",
+            "POST",
+            "/x",
+            Some("{\"key\":\"K\"}"),
+        );
+        assert_eq!(r, Err(ENDED.to_string()));
+        h.join().unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "one connection, never a second");
+        assert!(
+            seen[0].is_empty(),
+            "nothing was written: {:?}",
+            String::from_utf8_lossy(&seen[0])
+        );
+        drop(seen);
+        // Alive: the request is on that one connection, with its auth and body; the answer is parsed.
+        let (addr, seen, h) =
+            listener(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}");
+        let r = send_over(
+            addr,
+            || true,
+            "Basic secret",
+            "POST",
+            "/api/x",
+            Some("{\"key\":\"K\"}"),
+        )
+        .unwrap();
+        assert_eq!(r, (200, "{\"ok\":true}".to_string()));
+        h.join().unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        let text = String::from_utf8_lossy(&seen[0]).into_owned();
+        assert!(text.starts_with("POST /api/x HTTP/1.1\r\n"), "{text}");
+        assert!(
+            text.contains("Authorization: Basic secret\r\n")
+                && text.contains("Content-Length: 11\r\n"),
+            "{text}"
+        );
+        assert!(text.ends_with("{\"key\":\"K\"}"), "{text}");
+        // Nothing listening: an error, not a retry somewhere else.
+        let dead = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert!(send_over(dead, || true, "x", "GET", "/", None).is_err());
+    }
+
+    #[test]
+    fn responses_are_read_by_length_chunks_or_to_the_end_and_a_cut_one_is_an_error() {
+        assert_eq!(
+            parse_response(b"HTTP/1.1 404 Not Found\r\nContent-Length: 3\r\n\r\nabc"),
+            Some((404, "abc".to_string()))
+        );
+        assert_eq!(
+            parse_response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"),
+            Some((200, "abcde".to_string()))
+        );
+        assert_eq!(
+            parse_response(b"HTTP/1.0 200 OK\r\n\r\nrest"),
+            Some((200, "rest".to_string()))
+        );
+        // Cut short: fewer bytes than promised, or a chunk that never ends.
+        assert_eq!(
+            parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc"),
+            None
+        );
+        assert_eq!(
+            parse_response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab"),
+            None
+        );
+        assert_eq!(parse_response(b"not http"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_chatty_server_stderr_is_drained_so_it_never_blocks() {
+        let Some(mut f) = fake("noisy", None) else {
+            return;
+        };
+        // 400 KB on stderr before the announcement: without a drain the pipe (64 KB) fills and the server stops.
+        f.home.env.insert("FAKE_NOISY".into(), "1".into());
+        let server =
+            Server::start(&f.script.to_string_lossy(), &f.home).expect("started despite the noise");
+        assert_eq!(server.integrations().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn signing_out_succeeds_only_when_the_credential_is_really_gone() {
+        let Some(f) = fake("signout", None) else {
+            return;
+        };
+        let p = f.script.to_string_lossy().into_owned();
+        // A provider with no sign-in: an error, nothing started.
+        assert!(
+            sign_out(&p, &f.home, "nope")
+                .unwrap_err()
+                .contains("no sign-in")
+        );
+        // The server accepts the removal but the list still has it: not a success.
+        let e = sign_out(&p, &f.home, "stuck").unwrap_err();
+        assert!(e.contains("still lists"), "{e}");
+        // Removed and gone from the list afterwards: success.
+        sign_out(&p, &f.home, "openrouter").unwrap();
+        assert!(std::fs::read_to_string(f.dir.join("list")).unwrap().trim() == "[]");
+        // A list that isn't JSON is "couldn't read", told apart from an empty one, and nothing is removed.
+        std::fs::write(f.dir.join("list"), "No authenticated integrations").unwrap();
+        let before = std::fs::read_to_string(f.dir.join("got")).unwrap_or_default();
+        let e = sign_out(&p, &f.home, "openrouter").unwrap_err();
+        assert!(e.contains("wasn't in a form"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(f.dir.join("got")).unwrap_or_default(),
+            before
+        );
+        std::fs::write(f.dir.join("list"), "[]").unwrap();
+        assert!(
+            sign_out(&p, &f.home, "openrouter")
+                .unwrap_err()
+                .contains("no sign-in")
+        );
+        assert!(parse_credentials("[]").is_some_and(|v| v.is_empty()));
+        assert!(parse_credentials("garbage").is_none());
+        let _ = std::fs::remove_dir_all(&f.dir);
     }
 }
