@@ -4011,7 +4011,12 @@ local function diagnose_one(rec, goal, mode, depth)
       if not util.afford(M.VERDICT_COST, M.clock) then return wait() end
       limit = 0
     else
-      limit = math.floor(util.take(M.PART_COST * M.PART_SLICE, M.clock) / M.PART_COST)
+      -- (An ordinary sweep leaves some of the tick's budget for the engineer's own work, a supplier search among it: a line of many
+      -- machines sweeps a slice a slot a tick and would otherwise take it all.)
+      local want = M.PART_COST * M.PART_SLICE
+      if mode == nil then want = math.min(want, util.budget_left(M.clock) - 10) end
+      if want < M.PART_COST then return wait() end
+      limit = math.floor(util.take(want, M.clock) / M.PART_COST)
       if limit < 1 then return wait() end
     end
   end
@@ -4070,7 +4075,8 @@ function M.diagnose(rec, goal, mode, depth)
   if mode == "fresh" then
     -- (A round of answers is kept for a while only: a slot's answer from an earlier round, a part missing then and back since, must not be
     -- the one a later round starts with while another slot's sweep is still going on.)
-    if b.row_fresh and game.tick - (b.row_fresh_at or 0) > 300 then b.row_fresh = nil end
+    -- (Longer for a line of many machines and nets: a round of sixteen slots shares the tick's budget with the rest.)
+    if b.row_fresh and game.tick - (b.row_fresh_at or 0) > math.max(300, 150 * n) then b.row_fresh = nil end
     if not b.row_fresh then b.row_fresh_at = game.tick end
     kept = b.row_fresh or {}
     b.row_fresh = kept

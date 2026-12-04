@@ -1176,13 +1176,13 @@ const CASES: Case[] = [
   // Advanced oil with a row (docs/plans/fluids-complex.md, a stage of several machines): 2 plastic bars a second is one plastic craft a second, 1.03 refineries' worth of
   // advanced oil processing and three plants' worth of output inserters: the refinery is two machines (the second branching from the net the first is fed by, its own
   // water pump, its three fluids merged into the nets of the heavy cracker, the light cracker and the plants) and the plant three (each branching from the petroleum net).
-  { name: "advanced-oil-row", planet: "nauvis", optional: true, run: async (w) => {
+  { name: "advanced-oil-row", planet: "nauvis", run: async (w) => {
     await lua(w, FL + POND + `for _, r in ipairs({"plastic-bar", "oil-refinery", "advanced-oil-processing", "heavy-oil-cracking", "light-oil-cracking", "pumpjack"}) do f.recipes[r].enabled = true end ` +
       `f.recipes["basic-oil-processing"].enabled = false ` +
       `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
       `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
       `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
-      `local c = s.create_entity{name = "wooden-chest", position = {math.floor(o.x) + 14.5, math.floor(o.y) + 20.5}, force = "player"} c.insert{name = "coal", count = 2000} ` +
+      `local c = s.create_entity{name = "steel-chest", position = {math.floor(o.x) + 14.5, math.floor(o.y) + 20.5}, force = "player"} c.insert{name = "coal", count = 2400} ` +
       `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
       `table.insert(storage.goals[0].list, {id = "s1", item = "coal", origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = c.position.x, y = c.position.y}}}}}) ` +
       `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 900000, force = "neutral"} ` +
@@ -1210,8 +1210,7 @@ const CASES: Case[] = [
         `local fl = {} if m and not F.net_only then for _, n in ipairs({"crude-oil", "water", "heavy-oil", "light-oil", "petroleum-gas"}) do local c = m.get_fluid_count(n) if c > 0 then fl[#fl + 1] = n:sub(1, 5) .. "=" .. math.floor(c) end end end ` +
         `out[#out + 1] = {i = i, m = F.machine.entity:sub(1, 6), r = F.recipe and F.recipe:sub(1, 8), net = F.net_only, fluid = F.fluid, pipes = #F.pipes, status = m and sn[m.status], fl = table.concat(fl, ","), made = m and not F.net_only and m.products_finished or nil} end ` +
         `local coal = {} for _, F in ipairs(Fs) do for _, inp in ipairs(F.inputs or {}) do local c = s.find_entities_filtered{type = "container", position = inp.chest, radius = 0.4}[1] coal[#coal + 1] = c and c.get_item_count("coal") or -1 end end ` +
-        `local sup = s.find_entities_filtered{type = "container", position = {math.floor(o.x) + 14.5, math.floor(o.y) + 20.5}, radius = 0.5}[1] local chs = {} for _, c in ipairs(s.find_entities_filtered{type = "container", position = o, radius = 60}) do chs[#chs + 1] = math.floor(c.position.x - o.x) .. "," .. math.floor(c.position.y - o.y) .. "=" .. c.get_item_count("coal") end rcon.print("chests " .. table.concat(chs, " ")) ` +
-        `local code, why = FL.diagnose(rec, goal, true) rcon.print(serpent.line({coal_in_chests = coal, held = rec.entity.get_item_count("coal"), supply = sup and sup.get_item_count("coal"), job = rec.job and rec.job.kind, slots = out, code = code, why = why, problem = goal.fluid_problem, status = goal.status}, {comment = false}):sub(1, 3000))`));
+        `local code, why = FL.diagnose(rec, goal, true) rcon.print(serpent.line({coal_in_chests = coal, held = rec.entity.get_item_count("coal"), job = rec.job and rec.job.kind, slots = out, code = code, why = why, problem = goal.fluid_problem, status = goal.status}, {comment = false}):sub(1, 3000))`));
       throw error;
     }
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
