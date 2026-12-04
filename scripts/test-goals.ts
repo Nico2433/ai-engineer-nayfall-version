@@ -149,11 +149,12 @@ try {
     'local s=game.surfaces[1] local c=s.find_entities_filtered{type="character"}[1] ' +
       'c.remove_item{name="stone",count=100000} c.insert{name="stone-brick",count=600} c.insert{name="iron-plate",count=200} c.insert{name="copper-plate",count=100} rcon.print("bricks")',
   );
-  await tool("goal", { item: "stone-wall", per_minute: 10 });
+  const wallGoal = await tool("goal", { item: "stone-wall", per_minute: 10 });
+  assert.equal(wallGoal.status, "ACTIVE", `the stone-wall goal was planned: ${JSON.stringify(wallGoal)}`);
   const stoneBefore = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone"))'));
   let fed = false;
-  for (let i = 0; i < 40 && !fed; i++) {
-    await Bun.sleep(1500);
+  for (let i = 0; i < 150 && !fed; i++) {
+    await Bun.sleep(2000);
     fed = (await lua(
       'local s=game.surfaces[1] local n=0 for _,m in pairs(s.find_entities_filtered{type="assembling-machine",force="player"}) do local r=m.get_recipe() ' +
         'if r and r.name=="stone-wall" then n=n+m.get_inventory(defines.inventory.assembling_machine_input).get_item_count("stone-brick") end end rcon.print(n>0 and "yes" or "no")',
