@@ -1592,6 +1592,7 @@ M.power_sources = power_sources
 -- in (no item ingredients), pumped from tiles of it, items out, in one assembling machine. "fluid_line" and
 -- {fluid, pump_item, pump_entity, recipe, machine, machine_item}, or nil and why not.
 local MAX_ROW = 8 -- machines in one row
+local MAX_UNITS = 12 -- machines in a graph
 -- Items a second an inserter moves between two chests: its full swings (inserter_rotation_speed is revolutions a tick; a swing
 -- there and back is one) of one item each, plus the stack bonus; the extension isn't counted (it's a small part of a swing).
 -- Items a second an inserter moves between two chests (`name`, for `force`): the game moves an arm in whole ticks, so a half turn
@@ -1795,62 +1796,85 @@ local function graph_build(p, goal)
   end
   local raw_of = {}
   for _, r in ipairs(p.raw) do if r.fluid then raw_of[r.item] = r end end
-  local nets, stages = {}, {}
   local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
-  local tank_done
+  local ins_rate = ins and inserter_rate(ins.name, goal.force and game.forces[goal.force] or game.forces.player) or nil
+  -- First pass, stage by stage: its fluids, its primary input, its sizing. A stage that needs N machines is N units (a row on one header: the
+  -- first as any stage, the others branching from the net the first is fed by); the units are the machines, in order, and a unit's number is its slot.
+  local info, tank_done = {}, false
+  local total = 0
   for i = 1, n do
     local e = p.recipes[order[i]]
-    local fin, fout = {}, {}
-    for _, x in ipairs(e.ins) do if x.kind == "fluid" then fin[#fin + 1] = x.name end end
-    for _, o in ipairs(e.outs) do if o.kind == "fluid" then fout[#fout + 1] = o.name end end
-    local link_outs, tank_fluid = {}, nil
-    for _, f in ipairs(fout) do
-      if consumer[f] and consumer[f] ~= order[i] then link_outs[#link_outs + 1] = f
+    local I = {e = e, fin = {}, fout = {}, link_outs = {}}
+    for _, x in ipairs(e.ins) do if x.kind == "fluid" then I.fin[#I.fin + 1] = x.name end end
+    for _, o in ipairs(e.outs) do if o.kind == "fluid" then I.fout[#I.fout + 1] = o.name end end
+    for _, f in ipairs(I.fout) do
+      if consumer[f] and consumer[f] ~= order[i] then I.link_outs[#I.link_outs + 1] = f
       elseif f == p.item and not tank_done then
         -- (The fluid the goal asks for, left over at the end: kept in a tank at the machine's port, like a single machine's.)
-        tank_fluid, tank_done = f, true
+        I.tank_fluid, tank_done = f, true
       else return no("the " .. e.recipe .. " makes " .. f .. " and nothing in the plan takes it (a fluid left over isn't built in a graph)") end
     end
-    local tank
-    if tank_fluid then
-      tank = tank_item()
-      if not tank then return no("there is no storage tank to keep the " .. tank_fluid .. " in") end
+    if I.tank_fluid then
+      I.tank = tank_item()
+      if not I.tank then return no("there is no storage tank to keep the " .. I.tank_fluid .. " in") end
     end
     -- The primary input: a root's the fluid pumped from a well (else the first raw); a later stage's the produced input whose first maker is earliest.
-    local primary
     if i == 1 then
-      for _, f in ipairs(fin) do
+      for _, f in ipairs(I.fin) do
         local r = raw_of[f]
-        if not primary and r and r.source and r.source.kind == "mine" and r.source.miner then primary = f end
+        if not I.primary and r and r.source and r.source.kind == "mine" and r.source.miner then I.primary = f end
       end
-      for _, f in ipairs(fin) do if not primary and raw_of[f] then primary = f end end
+      for _, f in ipairs(I.fin) do if not I.primary and raw_of[f] then I.primary = f end end
     else
       local best
-      for _, f in ipairs(fin) do
+      for _, f in ipairs(I.fin) do
         local others = others_of(f, order[i])
         if #others > 0 then
           local first
           for _, j in ipairs(others) do if not first or pos[j] < pos[first] then first = j end end
-          if not best or pos[first] < best then primary, best = f, pos[first] end
+          if not best or pos[first] < best then I.primary, best = f, pos[first] end
         end
       end
     end
-    if not primary then return no("the " .. e.recipe .. " has no fluid input to place it by") end
-    -- Sizing: crafts a second against one machine at full speed and one inserter; a stage of several machines isn't built in a graph.
-    local per_craft = e.crafts and e.crafts > 0 and e.rate / e.crafts or 1
-    local crafts_s = e.rate / 60 / per_craft
-    local out_items = e.out_items and e.out_items > 0 and e.out_items or ((#fout == 0) and per_craft or nil)
-    local ins_rate = ins and inserter_rate(ins.name, goal.force and game.forces[goal.force] or game.forces.player) or nil
-    local full = e.exact and e.exact > 0 and crafts_s / e.exact or nil
-    local slots, limit = M.size_row{count = e.count or 1, crafts_s = crafts_s, out_items = out_items, max_row = MAX_ROW, full = full, ins_rate = ins_rate}
-    if limit or slots > 1 then
+    if not I.primary then return no("the " .. e.recipe .. " has no fluid input to place it by") end
+    -- Sizing: crafts a second against one machine at full speed and one inserter.
+    I.per_craft = e.crafts and e.crafts > 0 and e.rate / e.crafts or 1
+    I.crafts_s = e.rate / 60 / I.per_craft
+    local out_items = e.out_items and e.out_items > 0 and e.out_items or ((#I.fout == 0) and I.per_craft or nil)
+    local full = e.exact and e.exact > 0 and I.crafts_s / e.exact or nil
+    local slots, limit = M.size_row{count = e.count or 1, crafts_s = I.crafts_s, out_items = out_items, max_row = MAX_ROW, full = full, ins_rate = ins_rate}
+    if limit then
       local by_inserter = ins_rate and out_items and ins_rate / out_items or nil
       local cap = full and by_inserter and math.min(full, by_inserter) or full or by_inserter
-      local one = (limit and limit.most and limit.most < (cap or math.huge)) and limit.most or cap
+      local most = limit.most
       return nil, "can't build a graph for " .. util.rate_text(p.rate) .. " of " .. p.item .. ": the " .. tostring(e.machine) .. " stage of " .. e.recipe .. " needs " .. slots ..
-        " machines and a stage of several machines isn't built in a graph yet" .. (one and crafts_s > 0 and ask(one / crafts_s) or ""), "RATE_LIMIT"
+        " machines, over what one row can be" .. (most and I.crafts_s > 0 and ask(most / I.crafts_s) or (cap and I.crafts_s > 0 and ask(cap / I.crafts_s) or "")), "RATE_LIMIT"
     end
+    if slots > 1 and I.tank_fluid then return no("the " .. e.recipe .. " needs " .. slots .. " machines and keeps its " .. I.tank_fluid .. " in a tank: a tank per machine isn't built") end
+    I.slots, I.first = slots, total + 1
+    total = total + slots
     e.count = slots
+    info[i] = I
+  end
+  if total > MAX_UNITS then
+    -- (The most the machines allow: the stages' machine counts scaled down together.)
+    return nil, "can't build a graph for " .. util.rate_text(p.rate) .. " of " .. p.item .. ": it needs " .. total .. " machines (at most " .. MAX_UNITS .. " are built in a graph)" ..
+      ask(MAX_UNITS / total), "RATE_LIMIT"
+  end
+  -- The machines making a fluid (units), in order, not those of stage position `i`.
+  local function makers_of(f, i)
+    local list = {}
+    for _, j in ipairs(others_of(f, order[i])) do
+      local jp = pos[j]
+      for u = info[jp].first, info[jp].first + info[jp].slots - 1 do list[#list + 1] = u end
+    end
+    table.sort(list)
+    return list
+  end
+  local nets, stages = {}, {}
+  for i = 1, n do
+    local I = info[i]
+    local e = I.e
     local items = {}
     for _, it in ipairs(e.items_list or {}) do
       local proven
@@ -1860,55 +1884,70 @@ local function graph_build(p, goal)
     end
     local proto = e.machine and prototypes and prototypes.entity[e.machine]
     local mitem = proto and proto.items_to_place_this and proto.items_to_place_this[1]
-    local shape = {fluid = primary, recipe = e.recipe, machine = e.machine, machine_item = mitem and mitem.name or e.machine, items = #items > 0 and items or nil,
-      link_outs = #link_outs > 0 and link_outs or nil, tank_item = tank, out_fluid = tank_fluid}
-    for _, f in ipairs(fin) do
-      local amount = e.fluid_amount and e.fluid_amount[f] or 0
-      local list = others_of(f, order[i])
-      if #list > 0 then
-        table.sort(list, function(a, b) return pos[a] < pos[b] end)
-        if f == primary then shape.link_src = {stage = pos[list[1]], fluid = f}
-        else nets[#nets + 1] = {kind = "link", stage = i, fluid = f, from = {stage = pos[list[1]], fluid = f}} end
-        for k = 2, #list do nets[#nets + 1] = {kind = "join", stage = i, fluid = f, from = {stage = pos[list[k]], fluid = f}, after = true} end
-      else
-        local r = raw_of[f]
-        local src = r and r.source
-        if not r then return no("no source for the " .. f .. " the " .. e.recipe .. " takes") end
-        if src and src.kind == "mine" and src.miner then
-          if f ~= primary or i ~= 1 then return no(f .. " from a well is only the first machine's primary input") end
-          local mp = prototypes.entity[src.miner]
-          shape.pump_entity = src.miner
-          shape.pump_item = (mp.items_to_place_this or {})[1] and mp.items_to_place_this[1].name or src.miner
-          shape.field = {resource = src.entity, need = amount * crafts_s}
-        elseif src and src.kind == "pump" then
-          local pump = src.pump_entity and prototypes.entity[src.pump_entity]
-          local okp, speed = false, nil
-          if pump then okp, speed = pcall(function() return pump.get_pumping_speed("normal") end) end
-          if okp and speed and amount * crafts_s > speed * 60 + 1e-9 then
-            return nil, "can't build a graph for " .. util.rate_text(p.rate) .. " of " .. p.item .. ": the " .. src.pump_entity .. " for the " .. f .. " of " .. e.recipe ..
-              " pumps " .. speed * 60 .. " a second and the stage takes " .. math.floor(amount * crafts_s * 100) / 100 .. ask(speed * 60 / (amount * crafts_s)), "RATE_LIMIT"
-          end
-          if f == primary and i == 1 then
-            shape.pump_entity, shape.pump_item = src.pump_entity, src.pump_item
+    local unit_crafts = I.crafts_s / I.slots
+    for r = 1, I.slots do
+      local u = I.first + r - 1
+      local shape = {fluid = I.primary, recipe = e.recipe, machine = e.machine, machine_item = mitem and mitem.name or e.machine, items = #items > 0 and items or nil,
+        link_outs = #I.link_outs > 0 and I.link_outs or nil, tank_item = I.tank, out_fluid = I.tank_fluid, sid = order[i]}
+      for _, f in ipairs(I.fin) do
+        local amount = e.fluid_amount and e.fluid_amount[f] or 0
+        local list = makers_of(f, i)
+        if #list > 0 then
+          if r == 1 then
+            if f == I.primary then shape.link_src = {stage = list[1], fluid = f}
+            else nets[#nets + 1] = {kind = "link", stage = u, sid = order[i], fluid = f, from = {stage = list[1], fluid = f}} end
+            for k = 2, #list do nets[#nets + 1] = {kind = "join", stage = u, sid = order[i], fluid = f, from = {stage = list[k], fluid = f}} end
+          elseif f == I.primary then
+            shape.branch_of = I.first -- (fed from the net the stage's first machine is on)
           else
-            nets[#nets + 1] = {kind = "pump", stage = i, fluid = f, pump_item = src.pump_item, pump_entity = src.pump_entity}
+            return no("the " .. e.recipe .. " needs " .. I.slots .. " machines and takes the " .. f .. " from a machine too: a second produced input of a row isn't built")
           end
         else
-          return no(f .. " from anything but a pump on its tiles or a pumpjack on a well isn't")
+          local raw = raw_of[f]
+          local src = raw and raw.source
+          if not raw then return no("no source for the " .. f .. " the " .. e.recipe .. " takes") end
+          if src and src.kind == "mine" and src.miner then
+            if f ~= I.primary or i ~= 1 then return no(f .. " from a well is only the first machine's primary input") end
+            if r == 1 then
+              local mp = prototypes.entity[src.miner]
+              shape.pump_entity = src.miner
+              shape.pump_item = (mp.items_to_place_this or {})[1] and mp.items_to_place_this[1].name or src.miner
+              -- (The well feeds the whole row: what every machine of the stage takes.)
+              shape.field = {resource = src.entity, need = amount * I.crafts_s}
+            else
+              shape.branch_of = I.first
+            end
+          elseif src and src.kind == "pump" then
+            local pump = src.pump_entity and prototypes.entity[src.pump_entity]
+            local okp, speed = false, nil
+            if pump then okp, speed = pcall(function() return pump.get_pumping_speed("normal") end) end
+            local need = amount * ((f == I.primary and i == 1) and I.crafts_s or unit_crafts)
+            if okp and speed and need > speed * 60 + 1e-9 then
+              return nil, "can't build a graph for " .. util.rate_text(p.rate) .. " of " .. p.item .. ": the " .. src.pump_entity .. " for the " .. f .. " of " .. e.recipe ..
+                " pumps " .. speed * 60 .. " a second and it takes " .. math.floor(need * 100) / 100 .. ask(speed * 60 / need), "RATE_LIMIT"
+            end
+            if f == I.primary and i == 1 then
+              if r == 1 then shape.pump_entity, shape.pump_item = src.pump_entity, src.pump_item else shape.branch_of = I.first end
+            else
+              nets[#nets + 1] = {kind = "pump", stage = u, sid = order[i], fluid = f, pump_item = src.pump_item, pump_entity = src.pump_entity}
+            end
+          else
+            return no(f .. " from anything but a pump on its tiles or a pumpjack on a well isn't")
+          end
         end
       end
+      if u == 1 then shape.graph = true end
+      stages[u] = shape
     end
-    if i == 1 then shape.graph = true end
-    stages[i] = shape
   end
   -- The short nets between machines first (a merge ends on the net it joins, which a machine's own input route has made), then the links, the long
-  -- lines from the shore last, so they go round and under what is there; each group in stage order.
+  -- lines from the shore last, so they go round and under what is there; each group in unit order.
   local ordered = {}
   for _, kind in ipairs({"join", "link", "pump"}) do
-    for _, net in ipairs(nets) do if net.kind == kind then net.after = nil; ordered[#ordered + 1] = net end end
+    for _, net in ipairs(nets) do if net.kind == kind then ordered[#ordered + 1] = net end end
   end
   local head = stages[1]
-  head.stages = n > 1 and {table.unpack(stages, 2)} or nil -- (one machine with nets has no stages)
+  head.stages = total > 1 and {table.unpack(stages, 2)} or nil -- (one machine with nets has no stages)
   head.nets = #ordered > 0 and ordered or nil
   if not head.pump_entity then return no("the first machine has no source for its " .. head.fluid) end
   return "fluid_line", head, nil, order[1]

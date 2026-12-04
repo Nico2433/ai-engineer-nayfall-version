@@ -2345,6 +2345,7 @@ local function block_of(rec, goal, L, home, pipe, o)
       pole = L.pole, line = L.line, home = {x = home.x, y = home.y}, units = {}, pump_pole = L.pump_pole, pump_line = L.pump_line,
       field = F.field and {resource = F.field.resource, need = F.field.need, margin = F.field.margin, x = L.field and L.field.x, y = L.field and L.field.y} or nil,
       inputs = inputs_of(L, goal, kit), outlet = outlet_of(L, goal, o), link_out = L.link_out, link_outs = L.link_outs, stage = (goal.fluid.stages or goal.fluid.nets) and 1 or nil,
+      netid = goal.fluid.sid and (goal.fluid.sid .. ":" .. F.fluid) or nil,
       ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or nil, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {F.machine}, recipes = {F.recipe},
     outputs = not goal.fluid.stages and {{inserter = L.inserter.position, chest = L.chest}} or {}, area = L.area, boxes = M.layout_boxes(L, o), kit = kit}
@@ -2360,15 +2361,23 @@ local function slot_block_of(goal, L, block, o, k)
   local F1, kit = block.fluid, goal.kit
   F1.removed = F1.removed or {}
   -- (A stage of a chain: its own machine, recipe and fluid, the pipe it is fed by from the stage before, and the one it feeds.)
-  local st = o.link_in and goal.fluid.stages[k - 1] or nil
-  -- (A graph's stage is fed by the stage and output its `link_src` names; a chain's by the stage before.)
-  local from = st and (st.link_src and st.link_src.stage or k - 1) or nil
+  local st = (o.link_in or (o.graph and o.branch)) and goal.fluid.stages[k - 1] or nil
+  -- (A graph's stage is fed by the stage and output its `link_src` names; a chain's by the stage before. A further machine of a stage's row, `branch_of`,
+  -- is fed from the net the first one is on: the same source, so the same feed record, and the first one's well, if it has one.)
+  local hdr = st and st.branch_of and M.slot_blocks(block)[st.branch_of].fluid or nil
+  local from = st and (st.link_src and st.link_src.stage or (not hdr and k - 1)) or nil
   local upstream = from and M.slot_blocks(block)[from].fluid or nil
   local up_link = upstream and (st.link_src and upstream.link_outs[st.link_src.fluid] or upstream.link_out)
-  return {fluid = {fluid = st and st.fluid or F1.fluid, pump = F1.pump, pipe = F1.pipe, pipes = L.pipes, machine = {item = st and st.machine_item or F1.machine.item,
+  local feed
+  if hdr then
+    feed = hdr.feed and {from = hdr.feed.from, x = hdr.feed.x, y = hdr.feed.y, live = hdr.feed.live, fluid = st.fluid} or nil
+  elseif st then
+    feed = {from = from, x = L.link_in.x, y = L.link_in.y, live = up_link.live, fluid = st.fluid}
+  end
+  return {fluid = {fluid = st and st.fluid or F1.fluid, netid = st and st.sid and (st.sid .. ":" .. st.fluid) or nil, field = hdr and hdr.field or nil, pump = F1.pump, pipe = F1.pipe, pipes = L.pipes, machine = {item = st and st.machine_item or F1.machine.item,
       entity = st and st.machine or F1.machine.entity,
       position = L.machine.position, direction = L.machine.direction}, recipe = st and st.recipe or F1.recipe, box = L.box, live = L.live, port = L.port,
-      feed = st and {from = from, x = L.link_in.x, y = L.link_in.y, live = up_link.live, fluid = st.fluid} or nil,
+      feed = feed,
       link_out = L.link_out, link_outs = L.link_outs, stage = st and k or nil,
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
       pole = L.pole, line = L.line, home = F1.home, units = F1.units, removed = F1.removed, slot = k,
@@ -2381,7 +2390,7 @@ end
 
 local function slot_block(goal, L, block, o, k)
   local sb = slot_block_of(goal, L, block, o, k)
-  local st = o.link_in and goal.fluid.stages[k - 1] or nil
+  local st = (o.link_in or (o.graph and o.branch)) and goal.fluid.stages[k - 1] or nil
   -- (`final` is false or true, never nil, for a stage of a chain: a stage that isn't the last must not be counted as the product's.)
   if st then sb.fluid.final = st.link_out == nil and st.link_outs == nil end
   return sb
@@ -2401,6 +2410,7 @@ local function net_slot_block(goal, L, block, o, k, net)
       inserter = cons.inserter, chest = cons.chest,
       feed = fo and {from = net.from.stage, x = fo.x, y = fo.y, live = fo.live, fluid = net.fluid} or nil,
       own_pump = net.kind == "pump" or nil, net_only = true, join = net.kind == "join" or nil, final = false, stage = net.stage,
+      netid = net.kind ~= "pump" and net.sid and (net.sid .. ":" .. net.fluid) or nil,
       home = F1.home, units = F1.units, removed = F1.removed, slot = k,
       ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or F1.ground, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {}, machines = {}, recipes = {}, outputs = {}, area = L.area, boxes = M.layout_boxes(L, o), kit = goal.kit}
@@ -2595,6 +2605,38 @@ local function stage_options(rec, goal, home, avoid, k, block)
     o.lanes_own = own_lanes(block)
     return o
   end
+  if st.branch_of then
+    -- A further machine of a stage's row: its pipe starts from the tiles of the net the first one is on (the pipes of every slot of that net, merges and earlier
+    -- branches too), the same net, so none of its tiles is kept off it.
+    local slots = M.slot_blocks(block)
+    local hs = slots[st.branch_of].fluid
+    local join, tiles, header, ex = {}, {}, {}, {}
+    for i, sb in ipairs(slots) do
+      local F = sb.fluid
+      if F.netid and F.netid == hs.netid and F.pipes then
+        join[i] = true
+        for _, p in ipairs(F.pipes) do
+          local pk = key(p.x, p.y)
+          if not header[pk] then header[pk] = true; tiles[#tiles + 1] = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
+        end
+        if F.feed then ex[key(F.feed.x, F.feed.y)] = true end
+        if F.port then ex[key(F.port.x, F.port.y)] = true end
+      end
+    end
+    local hp = hs.machine.position
+    table.sort(tiles, function(a, c)
+      local da, dc = (a.x - hp.x) ^ 2 + (a.y - hp.y) ^ 2, (c.x - hp.x) ^ 2 + (c.y - hp.y) ^ 2
+      if da ~= dc then return da < dc end
+      if a.x ~= c.x then return a.x < c.x end
+      return a.y < c.y
+    end)
+    local starts = {}
+    for i = 1, math.min(BRANCH_STARTS, #tiles) do starts[i] = tiles[i] end
+    o.exempt_keys, o.join_slots = ex, join
+    o.branch = {starts = starts, header = header, lanes = own_lanes(block)}
+    o.lanes_own = o.branch.lanes
+    return o
+  end
   local up = M.slot_blocks(block)[k - 1].fluid
   o.link_in = {tile = {x = up.link_out.x, y = up.link_out.y}, from = {x = up.machine.position.x, y = up.machine.position.y}}
   o.blocked = chain_blocked(block, up.link_out)
@@ -2637,12 +2679,13 @@ local function net_options(rec, goal, home, avoid, block, ni)
     o.exempt_keys = exempt
     return o
   end
+  local netid = net.sid .. ":" .. net.fluid
   -- A merge: the nets of the consumer's input of this fluid (its own slot's pipes, or an earlier link net's) are joined, wherever the route touches them.
   local join = {}
   local pipes = {}
   for i, sb in ipairs(slots) do
     local F = sb.fluid
-    if i <= #slots and F.stage == net.stage and F.fluid == net.fluid and not F.join and F.pipes then
+    if F.netid == netid and F.pipes then
       join[i] = true
       for _, p in ipairs(F.pipes) do pipes[#pipes + 1] = p end
       o.join_port = o.join_port or F.port
@@ -2861,6 +2904,7 @@ function M.step(rec, goal, home, avoid, C)
       acc.i = acc.i + 1
       if acc.i <= #slots then return nil end
       o.blocked, o.near_pipes, o.keep, o.gap = graph_sets_finish(acc)
+      if o.branch then o.branch.blocked = o.blocked end -- (a branch is kept off what a route is kept off)
       S.gs = nil
       o, why = finish_options(S.row.block, o)
     end
