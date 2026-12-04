@@ -294,6 +294,13 @@ impl ViewState {
     }
 }
 
+/// Which form asked for a model list, and gets the answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModelsTarget {
+    Wizard,
+    Page,
+}
+
 /// What the owner asked. The core does it (`worker`) and answers with a new overview and a notice.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -307,6 +314,12 @@ pub enum Action {
         value: Option<String>,
     },
     SaveServer(ServerInput),
+    /// Ask an OpenAI-compatible API for its models (`key` typed now; none: the one saved for that address).
+    ListModels {
+        url: String,
+        key: Option<String>,
+        target: ModelsTarget,
+    },
     SaveGame {
         host: String,
         port: i64,

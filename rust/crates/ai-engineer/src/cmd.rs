@@ -489,6 +489,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn model_set_openai_switches_to_the_saved_openai_compatible_model() {
+        const OPENAI: &str = r#"{"provider":"openai","model":"sonnet","effort":"high","humor":2,"rcon":{"host":"127.0.0.1","port":27015,"password":"TEST-rcon"},"appId":"app","openai":{"url":"https://api.openai.com/v1","model":"gpt-x","context":64000,"effort":"low"}}"#;
+        let fx = Fx::new("modelsetopenai", Some(OPENAI));
+        let listed = fx.run(&["model", "list"], None);
+        assert!(
+            listed.text.contains("OpenAI-compatible API") && listed.text.contains("gpt-x"),
+            "{}",
+            listed.text
+        );
+        assert_eq!(
+            fx.run(&["key", "set", "openai"], Some("TEST-openai")).code,
+            0
+        );
+        let out = fx.run(&["model", "set", "openai", "gpt-x"], None);
+        assert_eq!(out.code, 0, "{}", out.text);
+        assert!(out.text.contains("openai"), "{}", out.text);
+        // A model the API was never set up with isn't invented.
+        assert_eq!(fx.run(&["model", "set", "openai", "nope"], None).code, 1);
+    }
+
+    #[test]
     fn model_set_switches_the_saved_profile() {
         let fx = Fx::new("modelset", Some(CLAUDE));
         assert_eq!(fx.run(&["key", "set", "claude"], Some("TEST-sk")).code, 0);

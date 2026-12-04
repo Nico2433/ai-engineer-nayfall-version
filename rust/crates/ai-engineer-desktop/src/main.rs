@@ -4,6 +4,7 @@
 mod fixtures;
 mod icon;
 mod model;
+mod openai;
 mod theme;
 mod tray;
 mod ui;
@@ -76,6 +77,14 @@ impl Persist {
             }
             Update::Stopped => self.view.stopped(),
             Update::WizardDone => self.ui.wizard = None,
+            Update::Models { target, result } => match target {
+                ModelsTarget::Wizard => {
+                    if let Some(w) = &mut self.ui.wizard {
+                        w.got_models(result);
+                    }
+                }
+                ModelsTarget::Page => self.ui.openai.got_models(result),
+            },
             Update::WizardError(e) => {
                 if let Some(w) = &mut self.ui.wizard {
                     w.error = Some(e);

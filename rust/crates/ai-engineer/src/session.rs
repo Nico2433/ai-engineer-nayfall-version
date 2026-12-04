@@ -3,6 +3,7 @@
 use engineer_core::agent::Agent;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{Config, ConfigOptions, config_path, data_dir};
+use engineer_core::detect::{DetectionSource, ModelCatalog, RealDeps};
 use engineer_core::game::{RconGame, protocol_mismatch};
 use engineer_core::prompt::WorldFacts;
 use engineer_core::rcon::{Rcon, RconOptions};
@@ -42,8 +43,27 @@ pub struct Shell {
 }
 
 impl Shell {
+    /// The app's session. The providers and models found on this machine (the coding CLIs installed and accepted, the
+    /// configured servers' models) appear beside the saved ones, in the terminal's `model` and in the game's list: the
+    /// detection runs in the background (so this must be called where `spawn_local` works), the first answer a moment
+    /// after the start, and the game's list follows it.
     pub fn new(config: Config, options: ConfigOptions, backend: Backend) -> Rc<Shell> {
-        let profiles = Profiles::new(config.clone(), options);
+        let deps = RealDeps {
+            options: options.clone(),
+            opencode_env: None,
+        };
+        let found: Rc<dyn DetectionSource> =
+            Rc::new(ModelCatalog::with_clock(config.clone(), Rc::new(deps)));
+        Shell::with_detection(config, options, backend, found)
+    }
+
+    pub fn with_detection(
+        config: Config,
+        options: ConfigOptions,
+        backend: Backend,
+        found: Rc<dyn DetectionSource>,
+    ) -> Rc<Shell> {
+        let profiles = Profiles::with_detection(config.clone(), options, found);
         Rc::new(Shell {
             config,
             profiles,
@@ -345,4 +365,54 @@ pub async fn run_forever(
     let why = run_until_fatal(shell, options, commands).await;
     log(&why);
     std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engineer_core::detect::Detection;
+
+    /// The game's list and the terminal's `model` come from `Shell.profiles`: with what the detection found, a coding CLI
+    /// installed on the machine is offered even though no profile for it was ever saved.
+    #[test]
+    fn the_sessions_model_list_includes_what_the_detection_found() {
+        let dir = std::env::temp_dir().join(format!("aie-session-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = ConfigOptions {
+            store: Some(std::sync::Arc::new(
+                engineer_core::store::MemStore::default(),
+            )),
+            env: Some(engineer_core::credentials::Env::default()),
+            warn: Some(std::sync::Arc::new(|_| {})),
+            data_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        let config: Config = serde_json::from_str(
+            r#"{"provider":"local","model":"sonnet","effort":"high","humor":2,"appId":"app","local":{"url":"http://127.0.0.1:11434","model":"qwen3:4b","context":16384}}"#,
+        )
+        .unwrap();
+        let backend = Profiles::new(config.clone(), options.clone())
+            .current()
+            .expect("a local backend needs no key");
+        let mut found = Detection::default();
+        found
+            .cli
+            .insert("claude-code".into(), vec!["sonnet".into()]);
+        found.cli.insert("codex".into(), vec!["gpt-5.5".into()]);
+        let shell = Shell::with_detection(config, options, backend, Rc::new(found));
+        let providers: Vec<String> = shell
+            .profiles
+            .choices()
+            .into_iter()
+            .map(|c| c.provider)
+            .collect();
+        for want in ["local", "claude-code", "codex"] {
+            assert!(
+                providers.iter().any(|p| p == want),
+                "{want} in {providers:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

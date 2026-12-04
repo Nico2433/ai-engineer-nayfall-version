@@ -2,6 +2,7 @@
 //! core's `wizard_finish` validates and writes them the way `--setup` would. What can be checked as you go (the address, the
 //! key's shape, the context) uses the core's own checks, so the button says why it's disabled.
 use crate::model::*;
+use crate::openai::OpenaiForm;
 use crate::theme::*;
 use crate::ui::UiState;
 use crate::widgets::*;
@@ -13,6 +14,7 @@ use engineer_core::config::{Backend, CliKind, DEFAULT_HUMOR, LOCAL_URL, url_prob
 pub enum BrainKind {
     Local,
     Claude,
+    Openai,
     Cli,
 }
 
@@ -32,6 +34,7 @@ pub struct Wizard {
     pub advanced: bool,
     pub claude_key: String,
     pub claude_model: usize,
+    pub openai: OpenaiForm,
     pub cli_kind: usize,
     pub cli_model: String,
     pub humor: usize,
@@ -84,6 +87,11 @@ impl Wizard {
             advanced: false,
             claude_key: String::new(),
             claude_model: 0,
+            openai: o
+                .openai
+                .as_ref()
+                .map(OpenaiForm::from_view)
+                .unwrap_or_default(),
             cli_kind: 0,
             cli_model: String::new(),
             humor: o.humor.clamp(0, 3) as usize,
@@ -126,10 +134,16 @@ impl Wizard {
                     }
                     None
                 }
+                BrainKind::Openai => self.openai.problem(),
                 BrainKind::Cli => None,
             },
             _ => None,
         }
+    }
+
+    /// The model list the core asked of the OpenAI-compatible API.
+    pub fn got_models(&mut self, result: Result<Vec<String>, String>) {
+        self.openai.got_models(result);
     }
 
     pub fn cli_kinds() -> [CliKind; 3] {
@@ -155,7 +169,9 @@ impl Wizard {
                 context: self.context.trim().parse().unwrap_or(0),
                 think: self.think,
                 key: None,
+                effort: None,
             }),
+            BrainKind::Openai => Brain::Server(self.openai.input()),
             BrainKind::Cli => Brain::Cli {
                 kind: Self::cli_kinds()[self.cli_kind],
                 model: Some(self.cli_model.trim().to_string()).filter(|m| !m.is_empty()),
@@ -232,7 +248,7 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState, actions: &m
                             ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                                 match w.step {
                                     0 => step_game(ui, &mut w, view, actions),
-                                    1 => step_brain(ui, &mut w, view),
+                                    1 => step_brain(ui, &mut w, view, actions),
                                     2 => step_style(ui, &mut w),
                                     _ => step_start(ui, &w, view),
                                 }
@@ -370,7 +386,7 @@ fn step_game(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut 
     });
 }
 
-fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
+fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut Vec<Action>) {
     ui.label(
         RichText::new("Who should play your engineer?")
             .heading()
@@ -393,7 +409,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
             format!(" Found: {}.", names.join(", "))
         }
     };
-    for (kind, title, detail) in [
+    let cards = [
         (
             BrainKind::Local,
             "Local model",
@@ -405,6 +421,11 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
             "Most capable. Needs an API key.".to_string(),
         ),
         (
+            BrainKind::Openai,
+            "OpenAI-compatible API",
+            "OpenAI, OpenRouter or any /v1 server. Needs a key unless it's your own.".to_string(),
+        ),
+        (
             BrainKind::Cli,
             "Claude Code / Codex / OpenCode",
             format!(
@@ -412,11 +433,17 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
                 found(&["claude code", "codex", "opencode"])
             ),
         ),
-    ] {
-        if choice(ui, w.brain == kind, title, &detail).clicked() {
-            w.brain = kind;
+    ];
+    // Two columns keep the whole step on one screen: the servers on the left, the keys and subscriptions on the right.
+    let order = [0usize, 2, 1, 3];
+    ui.columns(2, |cols| {
+        for (n, i) in order.iter().enumerate() {
+            let (kind, title, detail) = &cards[*i];
+            if choice(&mut cols[n / 2], w.brain == *kind, title, detail).clicked() {
+                w.brain = *kind;
+            }
         }
-    }
+    });
     ui.separator();
     match w.brain {
         BrainKind::Local => {
@@ -486,6 +513,24 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState) {
             label_small(ui, "Model");
             segmented(ui, &mut w.claude_model, &["Sonnet", "Haiku", "Opus"]);
         }
+        BrainKind::Openai => {
+            let key = o
+                .keys
+                .iter()
+                .find(|(s, _)| *s == engineer_core::credentials::Slot::Openai)
+                .map(|(_, k)| *k)
+                .unwrap_or(ai_engineer::commands::KeyState::NotSet);
+            let saved = o.openai.as_ref().map(|s| s.url.clone());
+            w.openai.show(
+                ui,
+                key,
+                saved.as_deref(),
+                ModelsTarget::Wizard,
+                "wizard",
+                Some(&mut w.advanced),
+                actions,
+            );
+        }
         BrainKind::Cli => {
             label_small(ui, "Program");
             egui::ComboBox::from_id_salt("wiz-cli")
@@ -537,6 +582,11 @@ fn step_start(ui: &mut egui::Ui, w: &Wizard, view: &ViewState) {
     let brain = match w.brain {
         BrainKind::Local => format!("Local model {} at {}", w.model, w.url),
         BrainKind::Claude => format!("Claude {}", CLAUDE_MODELS[w.claude_model]),
+        BrainKind::Openai => format!(
+            "OpenAI-compatible API: {} at {}",
+            w.openai.model.trim(),
+            w.openai.trimmed_url()
+        ),
         BrainKind::Cli => format!("{} (coding CLI)", Wizard::cli_kinds()[w.cli_kind].label()),
     };
     ui.label(format!("Game: {}:{}", w.host, w.port));

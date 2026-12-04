@@ -45,6 +45,33 @@ impl ConsoleHost {
         let status = resp.status().as_u16();
         Ok((status, resp.body_mut().read_json::<Value>().ok()))
     }
+
+    /// The models an OpenAI-compatible API lists at `<url>/models` (the address includes /v1), asked with `api_key`.
+    /// Unlike the console setup's lenient listing, a refused key or an error answer says so (for the window).
+    pub fn list_openai_models(
+        &self,
+        url: &str,
+        api_key: Option<&str>,
+    ) -> Result<Vec<String>, String> {
+        let headers: Vec<(&str, String)> = api_key
+            .map(|k| vec![("authorization", format!("Bearer {k}"))])
+            .unwrap_or_default();
+        let (status, body) = self
+            .get(&format!("{url}/models"), &headers)
+            .map_err(|_| "The server didn't answer.".to_string())?;
+        match status {
+            200..=299 => {}
+            401 | 403 => return Err("The server didn't accept the key (or asks for one).".into()),
+            300..=399 => return Err("The server redirected the request; that isn't followed (a key goes only to the address it was typed for).".into()),
+            s => return Err(format!("The server answered {s}.")),
+        }
+        let list = ids(&body, "data", "id");
+        if list.is_empty() {
+            Err("The server's answer has no model list.".into())
+        } else {
+            Ok(list)
+        }
+    }
 }
 
 fn key_headers(api_key: Option<&str>) -> Vec<(&'static str, String)> {

@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 16] = [
+pub const SCENARIOS: [&str; 18] = [
     "stopped",
     "running",
     "unpaired",
@@ -16,6 +16,8 @@ pub const SCENARIOS: [&str; 16] = [
     "activity",
     "model",
     "model-missing-key",
+    "model-openai",
+    "wizard-openai",
     "claude-key",
     "settings",
     "logs",
@@ -54,6 +56,7 @@ pub fn empty_overview() -> Overview {
     o.keys = vec![];
     o.game = None;
     o.server = None;
+    o.openai = None;
     o.cheats = None;
     o.think = None;
     o
@@ -117,7 +120,9 @@ fn overview() -> Overview {
             model: "qwen3:4b".into(),
             context: 16384,
             think: true,
+            effort: None,
         }),
+        openai: None,
         updates: UpdatePolicy::Notify,
         start_with_os: false,
     }
@@ -204,6 +209,54 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             o.server = None;
             ui.provider = "claude".into();
         }
+        // An OpenAI-compatible API (OpenRouter) is set up, its key saved and one of its models in use.
+        "model-openai" => {
+            ui.page = Page::Model;
+            let o = &mut v.overview;
+            o.active_profile = "openai-openai-gpt-5-mini".into();
+            o.active_provider_id = "openai".into();
+            o.active_provider = "OpenAI-compatible API".into();
+            o.active_model = "openai/gpt-5-mini".into();
+            o.server = Some(ServerView {
+                backend: Backend::Openai,
+                url: "https://openrouter.ai/api/v1".into(),
+                model: "openai/gpt-5-mini".into(),
+                context: 128000,
+                think: false,
+                effort: Some("medium".into()),
+            });
+            o.openai = o.server.clone();
+            o.providers.insert(
+                1,
+                ProviderView {
+                    id: "openai".into(),
+                    label: "OpenAI-compatible API".into(),
+                    models: vec![
+                        model("openai-openai-gpt-5-mini", "openai/gpt-5-mini", true),
+                        model(
+                            "openai-anthropic-claude-sonnet-4-5",
+                            "anthropic/claude-sonnet-4.5",
+                            false,
+                        ),
+                        model(
+                            "openai-google-gemini-2-5-pro",
+                            "google/gemini-2.5-pro",
+                            false,
+                        ),
+                    ],
+                    unavailable: None,
+                },
+            );
+            o.keys.retain(|(s, _)| *s != Slot::Openai);
+            o.keys.push((Slot::Openai, KeyState::Saved));
+            ui.provider = "openai".into();
+            ui.openai = crate::openai::OpenaiForm::from_view(o.openai.as_ref().unwrap());
+            ui.openai.models = vec![
+                "anthropic/claude-sonnet-4.5".into(),
+                "google/gemini-2.5-pro".into(),
+                "openai/gpt-5-mini".into(),
+            ];
+        }
         "claude-key" => {
             ui.page = Page::Model;
             ui.claude_key_open = true;
@@ -231,7 +284,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 interrupted: false,
             };
         }
-        "wizard1" | "wizard2" | "wizard3" | "wizard4" => {
+        "wizard1" | "wizard2" | "wizard3" | "wizard4" | "wizard-openai" => {
             v.stopped();
             v.overview.needs_setup = true;
             v.overview.configured = false;
@@ -248,10 +301,22 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             w.model = "qwen3:4b".into();
             w.step = match name {
                 "wizard1" => 0,
-                "wizard2" => 1,
+                "wizard2" | "wizard-openai" => 1,
                 "wizard3" => 2,
                 _ => 3,
             };
+            if name == "wizard-openai" {
+                // The API step with a model list already asked (what "Load models" fills in).
+                w.brain = crate::wizard::BrainKind::Openai;
+                w.openai.url = "https://openrouter.ai/api/v1".into();
+                w.openai.model = "openai/gpt-5-mini".into();
+                w.openai.models = vec![
+                    "anthropic/claude-sonnet-4.5".into(),
+                    "google/gemini-2.5-pro".into(),
+                    "openai/gpt-5-mini".into(),
+                ];
+                w.openai.effort = 2;
+            }
             ui.wizard = Some(w);
         }
         _ => return None,

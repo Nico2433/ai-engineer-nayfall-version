@@ -67,6 +67,8 @@ pub struct Overview {
     pub think: Option<bool>,
     /// The local / OpenAI-compatible server in use, for its fields on Model & keys.
     pub server: Option<ServerView>,
+    /// The OpenAI-compatible API as saved (also when it isn't the one in use), for its card on Model & keys.
+    pub openai: Option<ServerView>,
     pub updates: UpdatePolicy,
     pub start_with_os: bool,
 }
@@ -78,6 +80,8 @@ pub struct ServerView {
     pub model: String,
     pub context: i64,
     pub think: bool,
+    /// OpenAI's `reasoning_effort` (low, medium, high); None: none is sent.
+    pub effort: Option<String>,
 }
 
 fn key_state(config: &Config, slot: Slot, env: &Env) -> KeyState {
@@ -132,6 +136,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
             cheats: None,
             think: None,
             server: None,
+            openai: None,
             updates: app.updates,
             start_with_os: start_with_os_state(opts) == Autostart::Enabled,
         });
@@ -149,6 +154,21 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
                 label: "Claude API".into(),
                 models: vec![],
                 unavailable: Some("needs an API key".into()),
+            },
+        );
+    }
+    // The OpenAI-compatible API is always on the list too: greyed until one is set up (with its key, when it needs one).
+    if !providers.iter().any(|p| p.id == "openai") {
+        providers.insert(
+            providers
+                .iter()
+                .position(|p| p.id == "claude")
+                .map_or(0, |i| i + 1),
+            ProviderView {
+                id: "openai".into(),
+                label: "OpenAI-compatible API".into(),
+                models: vec![],
+                unavailable: Some("set it up below".into()),
             },
         );
     }
@@ -194,6 +214,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
                     model: profile.model.clone(),
                     context: profile.context,
                     think: profile.think,
+                    effort: profile.effort.clone(),
                 });
             }
         }
@@ -216,6 +237,16 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
         cheats,
         think,
         server,
+        openai: config.openai.as_ref().and_then(|b| {
+            Some(ServerView {
+                backend: Backend::Openai,
+                url: redact_url(b.url.as_deref()?),
+                model: b.model.clone().unwrap_or_default(),
+                context: b.context.unwrap_or(OPENAI_CONTEXT),
+                think: b.think.unwrap_or(false),
+                effort: b.effort.clone().filter(|e| is_effort(e)),
+            })
+        }),
         updates: app.updates,
         start_with_os: start_with_os_state(opts) == Autostart::Enabled,
     })
@@ -329,6 +360,8 @@ pub struct ServerInput {
     pub think: bool,
     /// A key for a new address (None: the address's own saved key stays; a new address gets none).
     pub key: Option<String>,
+    /// OpenAI-compatible only: the `reasoning_effort` to ask for (None: none).
+    pub effort: Option<String>,
 }
 
 fn apply_server(
@@ -345,6 +378,11 @@ fn apply_server(
     }
     if input.context < 8192 {
         return Err("The engineer needs at least 8192 tokens of context.".into());
+    }
+    if let Some(e) = &input.effort
+        && !is_effort(e)
+    {
+        return Err("The reasoning effort is low, medium or high (or none).".into());
     }
     let slot = input.backend.slot();
     let old_url = endpoint_of(config, slot);
@@ -369,7 +407,7 @@ fn apply_server(
             Some(false)
         },
         effort: if input.backend == Backend::Openai {
-            current.effort
+            input.effort.clone()
         } else {
             None
         },
@@ -419,6 +457,49 @@ pub fn save_server(
     apply_server(&mut config, input, &mut changes)?;
     save(&mut config, opts, changes, allow_plaintext)?;
     Ok(format!("Now using {} on the server.", input.model.trim()))
+}
+
+/// The models an OpenAI-compatible API lists, asked with `key` (typed now) or, when none is typed and `url` is the address the
+/// saved key is bound to, with that key (or the one from the process's variables). Nothing is saved.
+pub fn list_openai_models(
+    opts: &ConfigOptions,
+    url: &str,
+    key: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let url = trim_url(url);
+    if let Some(problem) = url_problem(&url) {
+        return Err(format!("That address can't be used: {problem}."));
+    }
+    let typed = key
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(String::from);
+    let key = match typed {
+        Some(k) => Some(k),
+        None => {
+            let vars = opts.env();
+            let saved = load_config(&ConfigOptions {
+                read_only: true,
+                slots: Some(vec![Slot::Openai]),
+                lenient: true,
+                ..opts.clone()
+            })
+            .ok()
+            .flatten();
+            match saved {
+                Some(c) if endpoint_of(&c, Slot::Openai).as_deref() == Some(url.as_str()) => {
+                    secret_of(&c, Slot::Openai)
+                }
+                _ => None,
+            }
+            .or_else(|| {
+                vars.get(Slot::Openai.env_var())
+                    .filter(|v| !v.is_empty())
+                    .map(String::from)
+            })
+        }
+    };
+    crate::host::ConsoleHost::new().list_openai_models(&url, key.as_deref())
 }
 
 /// The game's RCON settings. An empty password keeps the saved one for the same address.

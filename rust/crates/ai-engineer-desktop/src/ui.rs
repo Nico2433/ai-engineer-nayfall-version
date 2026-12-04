@@ -1,6 +1,7 @@
 //! The window: sidebar (Status, Model & keys, Settings, Logs), the status pill, and the pages. `show` draws one frame
 //! from a `ViewState` and returns what the owner asked (`Action`s); it holds no logic of its own beyond what is typed.
 use crate::model::*;
+use crate::openai::OpenaiForm;
 use crate::theme::*;
 use crate::widgets::*;
 use crate::wizard::{self, Wizard};
@@ -37,6 +38,7 @@ pub struct UiState {
     /// The provider picked in the dropdowns (its models are the other dropdown's).
     pub provider: String,
     pub server: ServerForm,
+    pub openai: OpenaiForm,
     pub game: GameForm,
     pub claude_key: String,
     pub claude_key_open: bool,
@@ -57,6 +59,7 @@ impl UiState {
             wizard: None,
             provider: String::new(),
             server: ServerForm::default(),
+            openai: OpenaiForm::default(),
             game: GameForm::default(),
             claude_key: String::new(),
             claude_key_open: false,
@@ -70,7 +73,10 @@ impl UiState {
 
     fn sync(&mut self, view: &ViewState) {
         let o = &view.overview;
-        let signature = format!("{:?}{:?}{}", o.server, o.game, o.active_provider_id);
+        let signature = format!(
+            "{:?}{:?}{:?}{}",
+            o.server, o.openai, o.game, o.active_provider_id
+        );
         if signature == self.synced_for {
             return;
         }
@@ -84,6 +90,14 @@ impl UiState {
                 context: s.context.to_string(),
                 key: String::new(),
             };
+        }
+        if let Some(s) = &o.openai {
+            let mut f = OpenaiForm::from_view(s);
+            // (The list stays while the address is the same one it was asked at.)
+            if f.url == self.openai.url {
+                f.models = std::mem::take(&mut self.openai.models);
+            }
+            self.openai = f;
         }
         if let Some((h, p)) = &o.game {
             self.game = GameForm {
@@ -639,8 +653,42 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
         (st.claude_key_open, st.claude_key, st.confirm) = (open, input, confirm);
     });
     ui.add_space(8.0);
-    // The local / OpenAI-compatible server in use.
-    if let Some(server) = &o.server {
+    // The OpenAI-compatible API: set up here, then chosen from the provider list like any other.
+    card(ui, |ui| {
+        section_title(ui, "OpenAI-compatible API");
+        label_small(
+            ui,
+            "OpenAI, OpenRouter or any server with the Chat Completions API. Usage is billed to the key you give.",
+        );
+        let key = key_of(Slot::Openai);
+        let saved_url = o.openai.as_ref().map(|s| s.url.clone());
+        st.openai.show(
+            ui,
+            key,
+            saved_url.as_deref(),
+            ModelsTarget::Page,
+            "page",
+            None,
+            actions,
+        );
+        ui.horizontal(|ui| {
+            if accent_button(ui, "Use this API").clicked() {
+                match st.openai.problem() {
+                    Some(p) => st.openai.error = Some(p),
+                    None => {
+                        actions.push(Action::SaveServer(st.openai.input()));
+                        st.openai.key.clear();
+                    }
+                }
+            }
+            if key == KeyState::Saved && button(ui, "Remove key").clicked() {
+                st.confirm = Some(Confirm::RemoveKey(Slot::Openai));
+            }
+        });
+    });
+    ui.add_space(8.0);
+    // The local server in use.
+    if let Some(server) = o.server.as_ref().filter(|s| s.backend == Backend::Local) {
         let (title, slot) = match server.backend {
             Backend::Local => ("Local server", Slot::Local),
             Backend::Openai => ("OpenAI-compatible server", Slot::Openai),
@@ -704,6 +752,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
                         context,
                         think: server.think,
                         key,
+                        effort: None,
                     })),
                     Err(_) => actions.push(Action::SaveServer(ServerInput {
                         backend: server.backend,
@@ -712,6 +761,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
                         context: 0,
                         think: server.think,
                         key,
+                        effort: None,
                     })),
                 }
             }
@@ -720,6 +770,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
         || o.active_provider_id.starts_with("claude-")
         || o.active_provider_id == "codex"
         || o.active_provider_id == "opencode"
+        || o.active_provider_id.starts_with("openai")
     {
         card(ui, |ui| {
             let mut cheats = o.cheats.unwrap_or(false);

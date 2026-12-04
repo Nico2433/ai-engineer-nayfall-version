@@ -156,10 +156,157 @@ fn the_wizard_writes_what_the_console_setup_writes_for_a_local_model() {
         context: 16384,
         think: true,
         key: None,
+        effort: None,
     };
     let (window, window_secrets) = via_window("parity-local-w", Brain::Server(server));
     assert_eq!(window, console);
     assert_eq!(window_secrets, console_secrets);
+}
+
+#[test]
+fn the_wizard_writes_what_the_console_setup_writes_for_an_openai_compatible_api() {
+    // provider 3 (OpenAI-compatible), address Enter (OpenAI's), key, model, context Enter, cheats Enter, effort, humor Enter,
+    // host, port Enter, password.
+    let (console, console_secrets) = via_setup(
+        "parity-openai",
+        &[
+            "3",
+            "",
+            "sk-test-openai",
+            "gpt-x",
+            "",
+            "",
+            "medium",
+            "",
+            "",
+            "",
+            "pw",
+        ],
+    );
+    let server = ServerInput {
+        backend: Backend::Openai,
+        url: OPENAI_URL.into(),
+        model: "gpt-x".into(),
+        context: OPENAI_CONTEXT,
+        think: false,
+        key: Some("sk-test-openai".into()),
+        effort: Some("medium".into()),
+    };
+    let (window, window_secrets) = via_window("parity-openai-w", Brain::Server(server));
+    assert_eq!(window, console);
+    assert_eq!(window_secrets, console_secrets);
+}
+
+#[test]
+fn an_openai_compatible_api_is_a_provider_with_its_models_and_a_key_that_belongs_to_its_address() {
+    let fx = Fx::new("openai-provider");
+    let server = |url: &str, key: Option<&str>, effort: Option<&str>| ServerInput {
+        backend: Backend::Openai,
+        url: url.into(),
+        model: "gpt-x".into(),
+        context: 64000,
+        think: false,
+        key: key.map(String::from),
+        effort: effort.map(String::from),
+    };
+    let input = |brain| WizardInput {
+        brain,
+        host: "127.0.0.1".into(),
+        port: 27015,
+        password: "pw".into(),
+        humor: 2,
+    };
+    // The same checks as every address: a user name in it, no scheme, a query.
+    for bad in ["http://u:p@h/v1", "api.openai.com/v1", "https://h/v1?key=1"] {
+        let e = wizard_finish(
+            &fx.opts(),
+            &input(Brain::Server(server(bad, Some("sk-a"), None))),
+            None,
+            false,
+        )
+        .unwrap_err();
+        assert!(e.contains("can't be used"), "{bad}: {e}");
+    }
+    assert!(
+        wizard_finish(
+            &fx.opts(),
+            &input(Brain::Server(server("https://h/v1", None, Some("huge")))),
+            None,
+            false
+        )
+        .unwrap_err()
+        .contains("effort")
+    );
+    wizard_finish(
+        &fx.opts(),
+        &input(Brain::Server(server(
+            "https://openrouter.ai/api/v1/",
+            Some("sk-or-1"),
+            Some("low"),
+        ))),
+        None,
+        false,
+    )
+    .unwrap();
+    let mut found = Detection::default();
+    found.endpoints.insert(
+        "openai https://openrouter.ai/api/v1".into(),
+        vec!["gpt-x".into(), "other/model".into()],
+    );
+    let o = overview(&fx.opts(), &found).unwrap();
+    let p = o
+        .providers
+        .iter()
+        .find(|p| p.id == "openai")
+        .expect("openai provider");
+    assert_eq!(p.label, "OpenAI-compatible API");
+    assert!(p.unavailable.is_none());
+    assert!(p.models.iter().any(|m| m.model == "gpt-x" && m.saved));
+    assert_eq!(
+        p.models.iter().filter(|m| !m.saved).count(),
+        1,
+        "{:?}",
+        p.models
+    );
+    assert_eq!(o.active_provider_id, "openai");
+    let view = o.openai.as_ref().unwrap();
+    assert_eq!(
+        (view.url.as_str(), view.effort.as_deref(), view.context),
+        ("https://openrouter.ai/api/v1", Some("low"), 64000)
+    );
+    assert_eq!(
+        o.keys.iter().find(|(s, _)| *s == Slot::Openai).unwrap().1,
+        KeyState::Saved
+    );
+    // A new address never gets the old key; the same address keeps it.
+    save_server(
+        &fx.opts(),
+        &server("https://openrouter.ai/api/v1", None, None),
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        fx.store.names().len(),
+        2,
+        "the key is kept (and the RCON one)"
+    );
+    save_server(
+        &fx.opts(),
+        &server("https://api.openai.com/v1", None, None),
+        false,
+    )
+    .unwrap();
+    let o = overview(&fx.opts(), &Detection::default()).unwrap();
+    assert_eq!(
+        o.keys.iter().find(|(s, _)| *s == Slot::Openai).unwrap().1,
+        KeyState::NotSet
+    );
+    // Listing models checks the address first, before anything is asked.
+    assert!(
+        list_openai_models(&fx.opts(), "http://u:p@h/v1", None)
+            .unwrap_err()
+            .contains("can't be used")
+    );
 }
 
 #[test]
@@ -207,6 +354,7 @@ fn the_wizard_refuses_what_setup_refuses_and_writes_nothing() {
             context,
             think: true,
             key: None,
+            effort: None,
         })
     };
     assert!(
@@ -289,6 +437,7 @@ fn set_up(fx: &Fx) {
         context: 16384,
         think: true,
         key: None,
+        effort: None,
     };
     wizard_finish(
         &fx.opts(),
@@ -418,6 +567,7 @@ fn a_server_and_the_game_connection_are_saved_with_the_setups_validation() {
         context,
         think: false,
         key: key.map(String::from),
+        effort: None,
     };
     assert!(
         save_server(
