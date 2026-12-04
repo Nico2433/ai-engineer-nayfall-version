@@ -20,6 +20,7 @@ fn facts_of(v: &Value) -> Option<WorldFacts> {
         planet: v["planet"].as_str().map(String::from),
         brief: v["brief"].as_str().map(String::from),
         patches: v["patches"].as_bool(),
+        unavailable: None,
         tips: v["tips"].as_array().map(|a| {
             a.iter()
                 .map(|t| Tip {
@@ -91,7 +92,17 @@ fn owner_messages_come_last_in_priority_order() {
         brief: Some("b".into()),
         patches: Some(false),
         tips: None,
+        unavailable: None,
     };
     assert_eq!(world_key(Some(&w)), "gleba\nb\nfalse");
     assert!(hidden_tools(Some(&w)).contains("mine_patch") && hidden_tools(None).is_empty());
+    // The mod's own ids (static, then the poll's now) are what hides tools; `patches` is only the older mod's way of saying mine_patch.
+    let w = WorldFacts {
+        patches: Some(false),
+        unavailable: Some(vec!["recover_corpse".into()]),
+        ..w
+    };
+    let hidden = hidden_tools_now(Some(&w), &["craft".to_string()]);
+    assert!(hidden.contains("recover_corpse") && hidden.contains("craft") && !hidden.contains("mine_patch"));
+    assert!(hidden_tools_now(None, &["craft".to_string()]).contains("craft"));
 }

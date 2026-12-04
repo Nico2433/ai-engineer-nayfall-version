@@ -726,6 +726,10 @@ impl Runner {
         if !poll.paired {
             return Err("This game isn't paired with the app anymore".into());
         }
+        // The tools with nothing to do for this engineer now: taken between turns (a turn keeps the offer it started with).
+        if !thinking {
+            self.agent.set_unavailable(poll.unavailable_tools.clone());
+        }
         // A model chosen in game under another pairing (the app was paired again, maybe by another player) is dropped.
         {
             let mut i = self.inner.borrow_mut();
@@ -1341,6 +1345,9 @@ impl Runner {
             brief: w.brief.clone(),
             tips: None,
             patches: w.world["static"]["patches"].as_bool(),
+            unavailable: w.world["static"]["unavailable_tools"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()),
         };
         let key = world_key(Some(&facts));
         let pending_key = world_key(self.inner.borrow().pending_world.as_ref());

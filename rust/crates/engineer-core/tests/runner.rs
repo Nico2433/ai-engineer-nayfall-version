@@ -1112,6 +1112,7 @@ async fn a_model_sent_plain_requests_with_little_room_drops_the_tips_first_last_
             )),
             tips: Some(tips.clone()),
             patches: None,
+            unavailable: None,
         };
         let n = std::cell::Cell::new(0);
         let make = |provider: &str, context: i64, facts: Option<&WorldFacts>, api: Rc<FakeApi>| {

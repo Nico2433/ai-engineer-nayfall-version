@@ -39,15 +39,28 @@ pub struct WorldFacts {
     pub brief: Option<String>,
     pub tips: Option<Vec<Tip>>,
     pub patches: Option<bool>,
+    /// The mod's `static.unavailable_tools` (ids): tools with nothing to do in this world. None: an older mod, which only says `patches`.
+    pub unavailable: Option<Vec<String>>,
 }
 
 /// Tools offered only where the world has what they need.
 pub fn hidden_tools(facts: Option<&WorldFacts>) -> HashSet<String> {
-    if facts.is_some_and(|f| f.patches == Some(false)) {
-        HashSet::from(["mine_patch".to_string()])
-    } else {
-        HashSet::new()
+    hidden_tools_now(facts, &[])
+}
+
+/// The same with the ids the mod's poll says have nothing to do for this engineer right now (a corpse to recover, say): the world's own
+/// (`static.unavailable_tools`, else `patches: false` for an older mod: no mine_patch) and those. Missing data hides nothing.
+pub fn hidden_tools_now(facts: Option<&WorldFacts>, now: &[String]) -> HashSet<String> {
+    let mut out: HashSet<String> = now.iter().cloned().collect();
+    match facts.and_then(|f| f.unavailable.as_ref()) {
+        Some(ids) => out.extend(ids.iter().cloned()),
+        None => {
+            if facts.is_some_and(|f| f.patches == Some(false)) {
+                out.insert("mine_patch".to_string());
+            }
+        }
     }
+    out
 }
 
 /// What decides the world notes besides the tips: they're fetched again only when this changes.

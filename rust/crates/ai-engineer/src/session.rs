@@ -240,6 +240,7 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
                 brief: w.brief.clone(),
                 tips: Some(fit_tips(&tips, TIP_MAX, TIPS_MAX)),
                 patches: None,
+                unavailable: None,
             })
         }
         None => None,

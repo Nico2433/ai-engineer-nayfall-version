@@ -47,6 +47,8 @@ pub struct Poll {
     pub world_rev: Option<i64>,
     pub autopilot: bool,
     pub keep_busy_state: Option<String>,
+    /// Ids of tools with nothing to do for this engineer now (poll's `unavailable_tools`).
+    pub unavailable_tools: Vec<String>,
     pub cheats_allowed: bool,
     /// The build order's log lines after `buildAfter` (numbered).
     pub build_log: Vec<(i64, String)>,
@@ -81,6 +83,10 @@ impl Poll {
             world_rev: v["world_rev"].as_i64(),
             autopilot: b("autopilot"),
             keep_busy_state: v["keep_busy_state"].as_str().map(String::from),
+            unavailable_tools: v["unavailable_tools"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .unwrap_or_default(),
             cheats_allowed: b("cheats_allowed"),
             build_log: v["build_log"]
                 .as_array()
