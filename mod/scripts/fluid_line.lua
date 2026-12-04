@@ -2560,7 +2560,15 @@ local function graph_sets_slot(acc, i, sb, exempt, join)
     local F = sb.fluid
     if not (join and join[i]) then
       for _, p in ipairs(F.pipes) do around(pipes, p, true) end
-      for _, g in ipairs(F.grounds or {}) do around(pipes, g.a, true) around(pipes, g.b, true) end
+      for _, g in ipairs(F.grounds or {}) do
+        -- (An end of a pair connects only on its normal side, the tile its own route runs on: its tile, and that tile's ring, are the net's; the tiles beside the end
+        -- itself are no part of the net, so a line may stand there.)
+        around(pipes, g.a, false) around(pipes, g.b, false)
+        local dx, dy = g.b.x - g.a.x, g.b.y - g.a.y
+        local sx, sy = (dx > 0 and 1) or (dx < 0 and -1) or 0, (dy > 0 and 1) or (dy < 0 and -1) or 0
+        around(pipes, {x = g.a.x - sx, y = g.a.y - sy}, true)
+        around(pipes, {x = g.b.x + sx, y = g.b.y + sy}, true)
+      end
     end
     if not F.net_only then
       for _, bi in ipairs(box_ids(F.machine.entity)) do
