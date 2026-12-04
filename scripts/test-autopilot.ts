@@ -345,23 +345,25 @@ try {
   );
   assert.ok(reconcile.ok, `reconcile_science runs: ${reconcile.err}`);
   assert.equal(reconcile.total, 0, "no autonomous rate for a pack with no goal");
-  // Two packs the labs use that no goal can make here (both scale goals end up BLOCKED): over many decisions no goal is added beyond the first
-  // attempt each, however often reconcile runs (it once appended a blocked goal per decision).
+  // Two packs the labs use that no goal can make here (both scale goals end up BLOCKED): however often reconcile runs, the goals added stay
+  // bounded by the backoff (at most 6 tries a pack, each replacing the pending blocked goal). The marks are moved back in time between passes
+  // so the backoff is really exercised, and a second batch of passes adds nothing once the tries are used up.
   const blocked = JSON.parse(
     await lua(
       '__ai-engineer__ local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
         'local rec=storage.engineers[0] local list=storage.goals[rec.owner].list local surface=rec.entity.surface.name ' +
-        'local fakes={} for _,item in pairs({"space-science-pack","utility-science-pack"}) do local g={id="fake-"..item,item=item,surface=surface,origin="AUTONOMOUS",status="ACTIVE",rate=1,tasks={},key="fake:"..item} list[#list+1]=g fakes[#fakes+1]=g end ' +
+        'for _,item in pairs({"space-science-pack","utility-science-pack"}) do list[#list+1]={id="fake-"..item,item=item,surface=surface,origin="AUTONOMOUS",status="ACTIVE",rate=1,tasks={},key="fake:"..item} end ' +
         'local tech={name="fake-tech",research_unit_energy=3600,research_unit_ingredients={{name="space-science-pack",amount=1},{name="utility-science-pack",amount=1}}} ' +
+        'local function pass() pcall(function() AP.reconcile_science(rec,AP.survey(rec),tech) end) for _,m in pairs(rec.auto.science_sized or {}) do if type(m)=="table" then m.tick=(m.tick or 0)-400000 end end end ' +
         'local before=#list local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),tech) end) local first=#list ' +
-        'for _=1,60 do pcall(function() AP.reconcile_science(rec,AP.survey(rec),tech) end) end local after=#list ' +
-        'for i=#list,1,-1 do local g=list[i] if g.tag=="scale" or g.key:find("^fake:") then table.remove(list,i) end end ' +
-        'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or "",before=before,first=first,after=after}))',
+        'for _=1,60 do pass() end local after=#list for _=1,60 do pass() end local later=#list ' +
+        'for i=#list,1,-1 do local g=list[i] if (g.tag and g.tag:find("^scale")) or g.key:find("^fake:") then table.remove(list,i) end end ' +
+        'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or "",before=before,first=first,after=after,later=later}))',
     ),
   );
   assert.ok(blocked.ok, `reconcile_science with two deficient packs runs: ${blocked.err}`);
-  assert.ok(blocked.first - blocked.before <= 2 + 2, `at most one attempt per pack (${JSON.stringify(blocked)})`);
-  assert.equal(blocked.after, blocked.first, `no goal growth over many decisions (${JSON.stringify(blocked)})`);
+  assert.ok(blocked.after - blocked.before <= 2 * 6 + 2, `bounded by the backoff: at most 6 tries a pack (${JSON.stringify(blocked)})`);
+  assert.equal(blocked.later, blocked.after, `no goal growth once the tries are used up (${JSON.stringify(blocked)})`);
   console.log("AUTOPILOT TEST PASSED");
 } catch (error) {
   console.error(server.log().slice(-3000));

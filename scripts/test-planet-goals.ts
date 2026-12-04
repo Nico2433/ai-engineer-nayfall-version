@@ -727,7 +727,7 @@ async function peatDrillAndScienceRate({ world }: After) {
       `local unit=tech.research_unit_energy/60 local want={} for _,i in pairs(tech.research_unit_ingredients) do want[i.name]=math.max(1,math.ceil(60*speed/unit*i.amount-1e-9)) end ` +
       `local have={} local base={} local players=0 for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.origin=="PLAYER" and g.status~="CANCELLED" then players=players+1 end ` +
       `if g.origin=="AUTONOMOUS" and g.status~="CANCELLED" and g.status~="BLOCKED" and want[g.item] then have[g.item]=(have[g.item] or 0)+g.rate ` +
-      `if g.tag~="scale" then base[g.item]=(base[g.item] or 0)+g.rate end end end ` +
+      `if not (g.tag and g.tag:find("^scale")) then base[g.item]=(base[g.item] or 0)+g.rate end end end ` +
       `rcon.print(helpers.table_to_json({want=want,have=have,base=base,labs=labs,players=players,tech=tech.name}))`)) as any;
   const exact = (r: any) => Object.entries(r.want).filter(([k, v]) => (r.have[k] ?? 0) !== Math.max(r.base[k] ?? 0, v as number)).map(([k, v]) => `${k} have ${r.have[k] ?? 0}, base ${r.base[k] ?? 0}, wanted ${v}`);
   const sums = (r: any) => Object.entries(r.want).map(([k, v]) => `${k} ${r.have[k] ?? 0}/${v}`).join(", ");
@@ -744,7 +744,7 @@ async function peatDrillAndScienceRate({ world }: After) {
       `if (p and p.type=="lab") or (d and d.type=="lab") then i.destroy() end end ` +
       `local labs=s.find_entities_filtered{type="lab",force="player"} for k=2,#labs do labs[k].destroy() end ` +
       // (And the scale goals the earlier labs asked for: the ledger is the one-lab ledger, only the goals sized for the first lab left.)
-      `local list=storage.goals[0].list for k=#list,1,-1 do if list[k].tag=="scale" then table.remove(list,k) end end rcon.print(#labs)`);
+      `local list=storage.goals[0].list for k=#list,1,-1 do if list[k].tag and list[k].tag:find("^scale") then table.remove(list,k) end end rcon.print(#labs)`);
   one = await read();
   assert.equal(one.labs, 1, "set up from one lab");
   // Packs pile up in a chest: a second lab goes one gap from the first, with an inserter between that has fuel.
