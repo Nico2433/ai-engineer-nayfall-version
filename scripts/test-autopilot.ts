@@ -345,6 +345,23 @@ try {
   );
   assert.ok(reconcile.ok, `reconcile_science runs: ${reconcile.err}`);
   assert.equal(reconcile.total, 0, "no autonomous rate for a pack with no goal");
+  // Two packs the labs use that no goal can make here (both scale goals end up BLOCKED): over many decisions no goal is added beyond the first
+  // attempt each, however often reconcile runs (it once appended a blocked goal per decision).
+  const blocked = JSON.parse(
+    await lua(
+      '__ai-engineer__ local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
+        'local rec=storage.engineers[0] local list=storage.goals[rec.owner].list local surface=rec.entity.surface.name ' +
+        'local fakes={} for _,item in pairs({"space-science-pack","utility-science-pack"}) do local g={id="fake-"..item,item=item,surface=surface,origin="AUTONOMOUS",status="ACTIVE",rate=1,tasks={},key="fake:"..item} list[#list+1]=g fakes[#fakes+1]=g end ' +
+        'local tech={name="fake-tech",research_unit_energy=3600,research_unit_ingredients={{name="space-science-pack",amount=1},{name="utility-science-pack",amount=1}}} ' +
+        'local before=#list local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),tech) end) local first=#list ' +
+        'for _=1,60 do pcall(function() AP.reconcile_science(rec,AP.survey(rec),tech) end) end local after=#list ' +
+        'for i=#list,1,-1 do local g=list[i] if g.tag=="scale" or g.key:find("^fake:") then table.remove(list,i) end end ' +
+        'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or "",before=before,first=first,after=after}))',
+    ),
+  );
+  assert.ok(blocked.ok, `reconcile_science with two deficient packs runs: ${blocked.err}`);
+  assert.ok(blocked.first - blocked.before <= 2 + 2, `at most one attempt per pack (${JSON.stringify(blocked)})`);
+  assert.equal(blocked.after, blocked.first, `no goal growth over many decisions (${JSON.stringify(blocked)})`);
   console.log("AUTOPILOT TEST PASSED");
 } catch (error) {
   console.error(server.log().slice(-3000));

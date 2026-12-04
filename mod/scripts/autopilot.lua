@@ -5161,10 +5161,11 @@ function M.autonomous_rate(rec, w, tech, pack)
 end
 
 -- The rate per minute of the goals keep-busy added for `item` on this surface (not cancelled or blocked).
-function M.autonomous_total(rec, item)
+function M.autonomous_total(rec, item, without_scale)
   local total, surface = 0, rec.entity.surface.name
   for _, g in ipairs(goals.list(rec.owner)) do
-    if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED" then total = total + g.rate end
+    if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED"
+        and not (without_scale and g.tag == "scale") then total = total + g.rate end
   end
   return total
 end
@@ -5181,30 +5182,42 @@ end
 -- Keep the packs keep-busy's own goals make equal to what the labs at work on `tech` use (their summed speeds): called while a pack goal runs
 -- and the lab research is the target. The first goal was sized for the labs there were; when the labs use more, one more goal of the difference
 -- is added under its own tag (an autonomous one: never the owner's, whatever rate key it would have), tried once per size wanted.
+M.SCALE_BACKOFF = 3600
 function M.reconcile_science(rec, w, tech)
   if not tech then return end
   local s, surface = state(rec), rec.entity.surface.name
-  -- (`science_sized`: per surface and pack, the rate last wanted and the ledger revision it was tried at; not the old `scaled`, which counted labs.)
+  -- (`science_sized`: per surface and pack, what was last asked of the one scale goal, when and how many times.)
   s.science_sized = s.science_sized or {}
   for _, i in ipairs(tech.research_unit_ingredients or {}) do
     local pack = i.name
     local base = M.goal_making(rec, pack)
     if base and base.origin ~= "PLAYER" and (base.status == "ACTIVE" or base.status == "COMPLETE") and not M.player_goal_for(rec, pack) then
       local want = M.autonomous_rate(rec, w, tech, pack)
-      local have = M.autonomous_total(rec, pack)
-      local key = surface .. "|" .. pack
-      local mark, rev = s.science_sized[key], (storage.layout_revs or {})[surface] or 0
-      if want > have and not (mark and mark.want == want and mark.rev == rev) then
-        local extras = 0
-        for _, g in ipairs(goals.list(rec.owner)) do
-          if g.tag and g.item == pack and g.surface == surface then extras = extras + 1 end
-        end
-        local ok, added = pcall(goals.add, rec, pack, want - have, "AUTONOMOUS", nil, "scale" .. extras)
-        -- (Written once the add was tried, with the ledger revision after it: tried again when the ledger changes, never every decision.)
-        s.science_sized[key] = {want = want, rev = (storage.layout_revs or {})[surface] or 0}
-        if ok and added then added.tag = "scale" .. extras end
-        if ok and added and added.status == "ACTIVE" then
-          tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(want - have) .. " more.")
+      -- What the extra goal has to make: what the labs use less what the other autonomous goals make (the scale goal itself left out).
+      local extra = want - M.autonomous_total(rec, pack, true)
+      local scale
+      for _, g in ipairs(goals.list(rec.owner)) do
+        if g.tag == "scale" and g.item == pack and g.surface == surface and g.status ~= "CANCELLED" then scale = g end
+      end
+      local made = scale and (scale.status == "ACTIVE" or scale.status == "COMPLETE") and scale.rate or 0
+      if extra > made then
+        local key = surface .. "|" .. pack
+        local mark = s.science_sized[key]
+        -- One scale goal per surface and pack, replaced (never added to) when its rate has to change, tried again when the rate wanted
+        -- changes or after a backoff that doubles each time it stays short (a blocked one is not planned again every decision).
+        local tries = mark and mark.want == extra and mark.tries or 0
+        local wait = M.SCALE_BACKOFF * 2 ^ math.max(tries - 1, 0)
+        if not mark or mark.want ~= extra or (game.tick - mark.tick >= wait and tries < 6) then
+          if scale then
+            scale.status = "CANCELLED"
+            goals.touch(scale, rec.owner)
+          end
+          local ok, added = pcall(goals.add, rec, pack, extra, "AUTONOMOUS", nil, "scale")
+          s.science_sized[key] = {want = extra, tick = game.tick, tries = tries + 1}
+          if ok and added then added.tag = "scale" end
+          if ok and added and added.status == "ACTIVE" then
+            tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(extra) .. " more.")
+          end
         end
       end
     end
