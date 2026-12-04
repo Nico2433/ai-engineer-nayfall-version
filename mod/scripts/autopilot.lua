@@ -4671,6 +4671,7 @@ end
 -- anything is mined), and emptied by maintenance's fuel step (from_chests) before it mines fuel by hand. Only on the general route, where
 -- there is no coal loop; one drill; retried at most every 30 s. Nil when it isn't due or can't be built.
 M.FUEL_DRILL_BURNERS = 3
+M.FUEL_DRILL_TRIES = 3
 function M.fuel_drill(rec, w)
   local s, e = state(rec), rec.entity
   if M.route(rec) ~= "general" or #w.burners < M.FUEL_DRILL_BURNERS then return nil end
@@ -4683,12 +4684,27 @@ function M.fuel_drill(rec, w)
     if src.resource then names[#names + 1] = src.name end
   end
   local res = (M.sources.by_yield(fuel_item, names) or names)[1]
-  if not res or (w.count["chest:" .. res] or 0) > 0 then return nil end
+  if not res then return nil end
+  if (w.count["chest:" .. res] or 0) > 0 then s.fuel_drill_tries = nil; return nil end
+  -- (Retried at most every 30 s whatever came of it, and given up on after FUEL_DRILL_TRIES placements that left no outlet.)
   s.fuel_drill_at = game.tick + 1800
+  if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES then return nil end
+  -- A drill of its own already stands there without its chest (placement was cut short): the chest first.
+  for _, u in ipairs(w.unfed) do
+    if u.ore == res and u.drill.valid then
+      local p = u.drill.drop_position
+      if e.get_item_count(CHEST) == 0 then
+        if e.get_craftable_count(CHEST) == 0 then return nil end
+        craft(rec, CHEST, 1)
+      end
+      return {kind = "steps", describe = "finishing the " .. fuel_item .. " drill: its chest", args = {steps = {
+        {action = "place", item = CHEST, x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}}}}
+    end
+  end
   local action = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
   if action then
     action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
-    s.fuel_drill_at = nil
+    if action.goal then s.fuel_drill_tries = (s.fuel_drill_tries or 0) + 1 end
     return action
   end
 end
