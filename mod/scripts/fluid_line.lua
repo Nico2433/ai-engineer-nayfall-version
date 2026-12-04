@@ -1494,7 +1494,10 @@ local function route_jump(S, ctx, P, B, block)
     local bx, by = ax + VEC[v][1] * d, ay + VEC[v][2] * d
     local function end_ok(tx, ty, toward)
       local k = tx .. "," .. ty
-      if not B.free(k) or block[k] then if M.debug then S.jrej = S.jrej or {}; local w = (block[k] and "part" or "free") .. (B.keepset and "" or ""); S.jrej[w] = (S.jrej[w] or 0) + 1 end return false end
+      -- (A graph's pair ends may stand in the rings round ports, which only keep pipes off: not on a port's tile or its stub, nor on a part.)
+      local blocked_end
+      if o.core then blocked_end = B.reserved[k] or o.core[k] or k == B.tk else blocked_end = not B.free(k) end
+      if blocked_end or block[k] then if M.debug then S.jrej = S.jrej or {}; local w = (block[k] and "part" or "free") .. (B.keepset and "" or ""); S.jrej[w] = (S.jrej[w] or 0) + 1 end return false end
       local p = {x = tx + 0.5, y = ty + 0.5}
       local dir = ground_dir(u, toward)
       local mk = k .. "|" .. dir
@@ -2544,7 +2547,7 @@ end
 
 -- One slot's share of the sets, added to `acc` ({pipes, ports, keep, gap}): a call of the search does one slot, so none is long.
 local function graph_sets_slot(acc, i, sb, exempt, join)
-  local pipes, ports, keep, gap = acc.pipes, acc.ports, acc.keep, acc.gap
+  local pipes, ports, keep, gap, core = acc.pipes, acc.ports, acc.keep, acc.gap, acc.core
     local F = sb.fluid
     if not (join and join[i]) then
       for _, p in ipairs(F.pipes) do around(pipes, p, true) end
@@ -2555,6 +2558,11 @@ local function graph_sets_slot(acc, i, sb, exempt, join)
         for _, c in ipairs(connections(F.machine.entity, bi, F.machine.position, F.machine.direction)) do
           local own = exempt[key(c.target.x, c.target.y)]
           around(keep, c.target, not own)
+          if not own then
+            -- (The port's tile and its stub, without their rings: what a pair's end may not stand on.)
+            local v0 = VEC[c.toward]
+            for n = 0, GRAPH_STUB do core[key(c.target.x + v0[1] * n, c.target.y + v0[2] * n)] = true end
+          end
           if not own then
             around(ports, c.target, true)
             -- (A stub straight out from the port, and the ring round it: the net that comes to the port has to be able to arrive, whatever is built or piped
@@ -2590,11 +2598,11 @@ local function graph_sets_finish(acc)
   local blocked = {}
   for k in pairs(acc.pipes) do blocked[k] = true end
   for k in pairs(acc.ports) do blocked[k] = true end
-  return blocked, acc.pipes, acc.keep, acc.gap
+  return blocked, acc.pipes, acc.keep, acc.gap, acc.core
 end
 
 local function graph_sets(block, exempt, join)
-  local acc = {pipes = {}, ports = {}, keep = {}, gap = {}}
+  local acc = {pipes = {}, ports = {}, keep = {}, gap = {}, core = {}}
   for i, sb in ipairs(M.slot_blocks(block)) do graph_sets_slot(acc, i, sb, exempt, join) end
   return graph_sets_finish(acc)
 end
@@ -2754,7 +2762,7 @@ end
 -- tiles beside the net it joins, nearest the producer's port first, each asked of the reservations only when it is looked at. Nil and why when a
 -- merge has no tile to end on.
 local function finish_options(block, o)
-  if not o.blocked then o.blocked, o.near_pipes, o.keep, o.gap = graph_sets(block, o.exempt_keys, o.join_slots) end
+  if not o.blocked then o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets(block, o.exempt_keys, o.join_slots) end
   o.exempt_keys = nil
   if o.join_pipes then
     local l = o.link_in.tile
@@ -2941,12 +2949,12 @@ function M.step(rec, goal, home, avoid, C)
     if o.exempt_keys then
       -- (The sets of tiles a slot a call; once every slot is in, the rest of the options.)
       local slots = M.slot_blocks(S.row.block)
-      S.gs = S.gs or {pipes = {}, ports = {}, keep = {}, gap = {}, i = 1}
+      S.gs = S.gs or {pipes = {}, ports = {}, keep = {}, gap = {}, core = {}, i = 1}
       local acc = S.gs
       graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots)
       acc.i = acc.i + 1
       if acc.i <= #slots then return nil end
-      o.blocked, o.near_pipes, o.keep, o.gap = graph_sets_finish(acc)
+      o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets_finish(acc)
       if o.branch then
         o.branch.blocked = o.blocked -- (a branch is kept off what a route is kept off)
         if o.branch.cand then
