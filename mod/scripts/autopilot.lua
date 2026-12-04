@@ -4712,7 +4712,8 @@ function M.fuel_drill(rec, w)
     end
   end
   if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES or s.skipped["chest:" .. res] then return nil end
-  local action = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
+  local action, why = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
+  if not action then s.fuel_drill_note = "build gave nothing: " .. tostring(why) end
   if action then
     action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
     s.fuel_drill_note = "built an action for " .. res
