@@ -202,14 +202,15 @@ end
 -- The order of a column's cells (indices into `recipes`) that covers the most: swaps of two cells while
 -- one covers more.
 local settle -- (below)
-local function arrange(recipes, machines, long, west_ok)
+local function arrange(recipes, machines, long, west_ok, product)
   local order = {}
   for i = 1, #recipes do order[i] = i end
   local function score()
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     -- (Settled as it will be built: the parts belt is scored only if long inserters or west outputs make it possible.)
-    local c = column({x = 0.5, y = 0.5}, rs, nil, ms)
+    -- (With the goal's own product(s), so the trial column has the outputs settle decides about.)
+    local c = column({x = 0.5, y = 0.5}, rs, product, ms)
     settle(c, false, long, west_ok)
     return covered(c)
   end
@@ -1188,14 +1189,14 @@ local function build(rec, w, goal, h)
     for i, t in ipairs(list) do recipes[i], machines[i] = t.target, t.machine end
     -- Cells in the order that passes the most between them by inserter.
     -- (A parts belt counts with or without long inserters: off the bus, outputs go out on the west side without them, see settle.)
-    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan))
-    local rs, ms = {}, {}
-    for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local product = goal.recipe
     if goal.products then
       product = {}
       for _, r in ipairs(goal.products) do product[r] = true end
     end
+    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan), product)
+    local rs, ms = {}, {}
+    for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
     if not c then return nil, why, true end
     c.kit = goal.kit
