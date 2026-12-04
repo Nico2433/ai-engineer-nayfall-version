@@ -167,7 +167,8 @@ try {
   const furnaceStone = Number(await lua('local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type="furnace",force="player"}) do n=n+f.get_item_count("stone") end rcon.print(n)'));
   assert.ok(wallDone, `the stone-wall goal was verified (goals: ${ledger})`);
   assert.ok(bricksAfter < 600, `the walls were made from the bricks carried (${bricksAfter} of 600 left)`);
-  assert.ok(stoneAfter <= stoneBefore && furnaceStone === 0, `no stone was mined or put into the brick furnace while bricks are held (inventory ${stoneBefore} -> ${stoneAfter}, furnaces hold ${furnaceStone})`);
+  // (A few stone are mined to craft the goal's own furnaces, 5 each: what the rule stops is stone for refilling the furnace's input, which was 32 and 50 at a time.)
+  assert.ok(stoneAfter - stoneBefore <= 10 && furnaceStone === 0, `no stone was mined for the brick furnace's input while bricks are held (inventory ${stoneBefore} -> ${stoneAfter}, furnaces hold ${furnaceStone})`);
   // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer to the
   // goal; the same insert asked again (the owner's explicit request) goes through.
   await lua(
