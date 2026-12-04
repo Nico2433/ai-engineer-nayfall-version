@@ -4687,22 +4687,24 @@ function M.fuel_drill(rec, w)
   end
   local res = (M.sources.by_yield(fuel_item, names) or names)[1]
   if not res then return nil end
-  if (w.count["chest:" .. res] or 0) > 0 then s.fuel_drill_tries = nil; return nil end
-  -- (Retried at most every 30 s whatever came of it, and given up on after FUEL_DRILL_TRIES placements that left no outlet.)
+  -- (Done only when an outlet of its own stands: a drill feeding someone else's chest isn't one.)
+  if #M.outlets(rec, res) > 0 then s.fuel_drill_tries, s.fuel_drill_repairs = nil, nil; return nil end
+  -- (Retried at most every 30 s whatever came of it; a new drill is placed at most FUEL_DRILL_TRIES times, a missing chest tried as often.)
   s.fuel_drill_at = game.tick + 1800
-  if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES then return nil end
-  -- A drill of its own already stands there without its chest (placement was cut short): the chest first.
+  -- A drill of its own already stands there without its chest (placement was cut short): the chest first, even at the cap of new drills.
   for _, u in ipairs(w.unfed) do
-    if u.ore == res and u.drill.valid then
+    if u.ore == res and u.drill.valid and (s.fuel_drill_repairs or 0) < M.FUEL_DRILL_TRIES then
       local p = u.drill.drop_position
       if e.get_item_count(CHEST) == 0 then
         if e.get_craftable_count(CHEST) == 0 then return nil end
         craft(rec, CHEST, 1)
       end
+      s.fuel_drill_repairs = (s.fuel_drill_repairs or 0) + 1
       return {kind = "steps", describe = "finishing the " .. fuel_item .. " drill: its chest", args = {steps = {
         {action = "place", item = CHEST, x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}}}}
     end
   end
+  if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES then return nil end
   local action = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
   if action then
     action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
