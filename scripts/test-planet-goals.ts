@@ -707,23 +707,58 @@ async function blockedDedupe({ world, log }: After) {
   assert.equal(after.state, before.state, "still blocked the same way");
   return `blocked (${after.state}: ${after.reason}); over more decisions no new events (${JSON.stringify(after.events)}), ${told} request line(s)`;
 }
-// Keep-busy on Lignumis (0.2.39): once burner demand starts, a burner drill into an owned chest stands on the peat patch; the autonomous
-// science goal is sized from the lab group (ceil(60 x lab speed / unit time x amount) per minute), not the old flat 5.
+// Keep-busy on Lignumis (0.2.39): once burner demand starts, exactly one burner drill into an owned chest stands on the peat patch (also after more
+// decisions); the autonomous science goals add up to what the labs use (summed lab speeds over the unit time, per minute); with packs piling up
+// a second lab is built one gap from the first, linked by a fueled burner inserter, and the goals then add up to the two labs' use.
 async function peatDrillAndScienceRate({ world }: After) {
   const { lua, surface } = world;
   const S = JSON.stringify(surface);
-  const peat = Number(await lua(
+  const peatCount = async () => Number(await lua(
     `local n=0 for _,d in pairs(game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target local m=d.mining_target ` +
       `if t and t.type=="container" and m then for _,p in pairs(m.prototype.mineable_properties.products or {}) do if p.name=="peat" then n=n+1 end end end end rcon.print(n)`));
-  assert.ok(peat >= 1, "a burner drill on the peat patch drops into an owned chest once burner demand started");
-  const rates = JSON.parse(await lua(
-    `local f=game.forces.player local out={} for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do ` +
-      `if g.origin=="AUTONOMOUS" and g.status~="CANCELLED" and g.item:find("science%-pack") then out[#out+1]={item=g.item,rate=g.rate} end end ` +
-      `local lab=game.surfaces[${S}].find_entities_filtered{type="lab",force=f}[1] ` +
-      `rcon.print(helpers.table_to_json({goals=out,speed=lab and lab.prototype.researching_speed or 1,bonus=f.laboratory_speed_modifier or 0}))`)) as any;
-  assert.ok(rates.goals.length >= 1, "an autonomous science goal exists");
-  for (const g of rates.goals) assert.ok(Number.isInteger(g.rate) && g.rate >= 1, `${g.item}: whole packs a minute, at least 1 (${g.rate})`);
-  return `peat drills: ${peat}; autonomous science goals ${JSON.stringify(rates.goals)} (lab speed ${rates.speed}, bonus ${rates.bonus})`;
+  assert.equal(await peatCount(), 1, "exactly one burner drill on the peat patch drops into an owned chest once burner demand started");
+  await Bun.sleep(20000);
+  assert.equal(await peatCount(), 1, "still exactly one after more decisions");
+  // The labs' use of the packs of the technology under research (burner-automation when none): per pack, what the autonomous goals make vs the formula.
+  const read = async () => JSON.parse(await lua(
+    `local f=game.forces.player local s=game.surfaces[${S}] local tech=f.current_research or f.technologies["burner-automation"] ` +
+      `local speed=0 local labs=0 for _,l in pairs(s.find_entities_filtered{type="lab",force=f}) do speed=speed+l.prototype.researching_speed*(1+(f.laboratory_speed_modifier or 0)) labs=labs+1 end ` +
+      `local unit=tech.research_unit_energy/60 local want={} for _,i in pairs(tech.research_unit_ingredients) do want[i.name]=math.max(1,math.ceil(60*speed/unit*i.amount-1e-9)) end ` +
+      `local have={} local players=0 for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.origin=="PLAYER" and g.status~="CANCELLED" then players=players+1 end ` +
+      `if g.origin=="AUTONOMOUS" and g.status~="CANCELLED" and g.status~="BLOCKED" and want[g.item] then have[g.item]=(have[g.item] or 0)+g.rate end end ` +
+      `rcon.print(helpers.table_to_json({want=want,have=have,labs=labs,players=players,tech=tech.name}))`)) as any;
+  const sums = (r: any) => Object.entries(r.want).map(([k, v]) => `${k} ${r.have[k] ?? 0}/${v}`).join(", ");
+  const enough = (r: any) => Object.keys(r.want).length > 0 && Object.entries(r.want).every(([k, v]) => (r.have[k] ?? 0) >= (v as number));
+  let one = await read();
+  for (let i = 0; i < 30 && !enough(one); i++) { await Bun.sleep(3000); one = await read(); }
+  assert.ok(one.labs >= 1 && enough(one), `the autonomous goals make what ${one.labs} lab(s) use (${sums(one)})`);
+  assert.equal(one.players, 0, "no goal of the owner's was touched or created");
+  if (one.labs === 1) {
+    // Packs pile up in a chest: a second lab goes one gap from the first, with an inserter between that has fuel.
+    await lua(
+      `local s=game.surfaces[${S}] for _,c in pairs(s.find_entities_filtered{type="container",force="player"}) do ` +
+        `if c.get_item_count("wood-science-pack")>0 then c.insert{name="wood-science-pack",count=200} break end end rcon.print("piled")`);
+    let two = one;
+    for (let i = 0; i < 60 && two.labs < 2; i++) { await Bun.sleep(3000); two = await read(); }
+    assert.ok(two.labs >= 2, "a second lab was built once packs piled up");
+    let link = "";
+    for (let i = 0; i < 40 && !link; i++) {
+      link = await lua(
+        `local s=game.surfaces[${S}] local labs=s.find_entities_filtered{type="lab",force="player"} for _,a in pairs(labs) do for _,b in pairs(labs) do ` +
+          `if a~=b and ((math.abs(a.position.x-b.position.x)==4 and a.position.y==b.position.y) or (math.abs(a.position.y-b.position.y)==4 and a.position.x==b.position.x)) then ` +
+          `local mid={x=(a.position.x+b.position.x)/2,y=(a.position.y+b.position.y)/2} for _,i in pairs(s.find_entities_filtered{type="inserter",position=mid,radius=0.4}) do ` +
+          `if i.pickup_target==a and i.drop_target==b then local fi=i.get_fuel_inventory() rcon.print("linked fuel="..(fi and fi.get_item_count() or "electric")) return end end end end end rcon.print("")`);
+      if (!link) await Bun.sleep(3000);
+    }
+    assert.match(link, /^linked/, "the second lab is linked head to tail by an inserter in the gap");
+    assert.ok(!/fuel=0$/.test(link), `the burner inserter has fuel (${link})`);
+    let both = await read();
+    for (let i = 0; i < 40 && !enough(both); i++) { await Bun.sleep(3000); both = await read(); }
+    assert.ok(both.labs >= 2 && enough(both), `the goals then add up to the ${both.labs} labs' use (${sums(both)})`);
+    assert.equal(both.players, 0, "still no goal of the owner's touched");
+    return `peat drill: 1; one lab ${sums(one)}; two labs ${sums(both)}; ${link}`;
+  }
+  return `peat drill: 1; ${one.labs} labs, goals ${sums(one)}`;
 }
 // A column with one producer and several consumers delivers: every assembler of the goal made something and the goal is verified (the
 // burner kit's plain inserters: the parts belt's consumers' outputs go out on the column's west side).

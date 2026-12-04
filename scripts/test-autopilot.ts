@@ -317,6 +317,23 @@ try {
   // Only the AI's own job reports back: the build order's jobs never wake the AI.
   assert.deepEqual(jobEvents, ["mining wood"], "only the AI's job reports back (it wasn't replaced)");
   assert.ok(!woke.includes("crafting_done"), "build order crafting doesn't wake the AI");
+  // Regression: the third hand-mined stone asks for a stone drill into a chest, whose own furnace/drill materials ask for stone again. With
+  // nothing in the inventory and no stone outlet standing, planning it must not recurse (build -> get_items -> acquire -> recurring_outlet ->
+  // build): the call returns, builds the outlet or falls back to mining, and the planning flag is cleared.
+  const recursion = JSON.parse(
+    await lua(
+      '__ai-engineer__ for _,d in pairs(game.surfaces[1].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target ' +
+        'if t and t.type=="container" then t.destroy() d.destroy() end end ' +
+        'local ch=game.surfaces[1].find_entities_filtered{type="character"}[1] ch.clear_items_inside() ' +
+        'local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
+        'local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.auto.hand_mined={stone=3} rec.auto.mining_issued={} rec.auto.outlet_planning=nil ' +
+        'local ok,res=pcall(function() return AP.recurring_outlet(rec,AP.survey(rec),"stone",5) end) ' +
+        'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(res):sub(1,200) or "",kind=type(res)=="table" and (res.describe or res.kind) or "nil",planning=rec.auto.outlet_planning==true}))',
+    ),
+  );
+  assert.ok(recursion.ok, `planning the stone outlet with an empty inventory didn't blow the stack: ${recursion.err}`);
+  assert.equal(recursion.planning, false, "the planning flag is cleared after the call");
+  console.log("recurring stone outlet with an empty inventory:", JSON.stringify(recursion));
   console.log("AUTOPILOT TEST PASSED");
 } catch (error) {
   console.error(server.log().slice(-3000));
