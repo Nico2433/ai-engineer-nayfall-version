@@ -1763,7 +1763,7 @@ local function sites_step(S, ctx, W)
       S.phase, S.pi, S.ci, S.ai, S.tried, S.att = 2, 1, 0, 1, 0, nil
       S.surface_routes, S.routes = S.routes, 0
       S.lanes = ctx.lanes and ctx.lanes() or {}
-      for _, lane in ipairs(o.branch and o.branch.lanes or {}) do S.lanes[#S.lanes + 1] = lane end
+      for _, lane in ipairs(o.branch and o.branch.lanes or o.lanes_own or {}) do S.lanes[#S.lanes + 1] = lane end
       S.pc, R.cur = nil, nil
       pump = S.spots[S.pi]
     end
@@ -1847,6 +1847,7 @@ local function sites_step(S, ctx, W)
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         local path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil)
         W = W - math.max(1, used) * per
+        if path == false then rej(S, S.phase == 2 and "no path even under ground" or "no path on the surface") end
         if path ~= nil then
           local L = path and publish(S, ctx, P, data, att, path)
           if L then
@@ -2220,6 +2221,15 @@ local function graph_sets(block, exempt, join)
   return blocked, pipes, keep
 end
 
+-- The lanes of the underground pairs the layout has so far (a compatible end of a new pair on one of their lines would steal a mate).
+local function own_lanes(block)
+  local lanes = {}
+  for _, F in ipairs(M.fluids(block)) do
+    for _, g in ipairs(F.grounds or {}) do lanes[#lanes + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}} end
+  end
+  return lanes
+end
+
 -- The options of stage `k` (2 and up) of a chain: its own machine, recipe and fluid; no pump or field; the pipe starts on the tile outside the
 -- output port of the stage before it.
 local function stage_options(rec, goal, home, avoid, k, block)
@@ -2242,6 +2252,7 @@ local function stage_options(rec, goal, home, avoid, k, block)
     local l = up.link_outs[st.link_src.fluid]
     o.link_in = {tile = {x = l.x, y = l.y}, from = {x = up.machine.position.x, y = up.machine.position.y}}
     o.blocked, o.near_pipes, o.keep = graph_sets(block, {[key(l.x, l.y)] = true}, nil)
+    o.lanes_own = own_lanes(block)
     return o
   end
   local up = M.slot_blocks(block)[k - 1].fluid
@@ -2262,8 +2273,9 @@ local function net_options(rec, goal, home, avoid, block, ni)
   o.fluid, o.machine, o.recipe = net.fluid, cons.machine.entity, cons.recipe
   o.field, o.pump_pole, o.tank, o.out_fluid, o.link_out, o.link_outs, o.pole, o.supply, o.inputs, o.pump = nil, nil, nil, nil, nil, nil, nil, nil, 0, nil
   o.graph = true
-  -- (Surface pipes only: a net of a placed machine keeps clear of every other net by tiles; an underground pair's lane would need the same checks again.)
-  o.ground, o.ground_item, o.reach = nil, nil, nil
+  -- (A net may cross the others under them: the pairs' ends are kept off every port's tiles by `keep`, and the lanes of the layout's own pairs so far
+  -- are kept clear like another goal's, `lanes_own`.)
+  o.lanes_own = own_lanes(block)
   o.fixed = {position = {x = cons.machine.position.x, y = cons.machine.position.y}, direction = cons.machine.direction}
   o.home = {x = cons.machine.position.x, y = cons.machine.position.y}
   -- (The consumer's own port for this fluid: where this net ends, exempt from the tiles kept clear round every port.)

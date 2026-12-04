@@ -22,8 +22,8 @@ const FL = `__ai-engineer__ local FL, C, G for k, v in pairs(package.loaded) do 
   `local rec = storage.engineers[0] local s = rec.entity.surface local f = game.forces.player local o = rec.entity.position local home = storage.test_home or {x = o.x + 45, y = o.y} ` +
   `local function fake(id, fluid, recipe, pump) return {id = id, item = "sulfur", origin = "PLAYER", status = "ACTIVE", surface = s.name, kit = {inserter = "inserter", chest = "wooden-chest"}, ` +
   `fluid = {fluid = fluid or "water", pump_item = pump or "offshore-pump", pump_entity = pump or "offshore-pump", machine = "chemical-plant", machine_item = "chemical-plant", recipe = recipe or "sulfur"}, tasks = {}, rate = 10} end ` +
-  `local function drive(goal, n, avoid) local done, code, why for i = 1, n do FL.clock = (FL.clock or 0) + 1 local p = helpers.create_profiler() ` +
-  `local b, c, w = FL.step(rec, goal, home, avoid or function() return {} end, C) p.stop() rcon.print({"", "call ", i, ": ", p}) ` +
+  `local function drive(goal, n, avoid) local done, code, why for i = 1, n do FL.clock = (FL.clock or 0) + 1 local S0 = goal.fluid_search local tag = S0 and (tostring(S0.stage) .. ":" .. tostring(S0.row and S0.row.k) .. ":" .. tostring(S0.pi) .. "/" .. tostring(S0.ci) .. "/" .. tostring(S0.ai) .. (S0.att and "a" or "")) or "none" local p = helpers.create_profiler() ` +
+  `local b, c, w = FL.step(rec, goal, home, avoid or function() return {} end, C) p.stop() rcon.print({"", "call ", i, " [", tag, "]: ", p}) ` +
   `if b then goal.block = b done = true break end if c then code, why = c, w break end end return done, code, why end `;
 
 const lua = async (w: World, code: string) => {
@@ -36,16 +36,19 @@ const lastLine = (s: string) => s.split("\n").pop()!;
 /** Runs `drive` batches until the goal (a Lua expression) is planned or failed; times every call. */
 async function planWith(w: World, setup: string, holder: string, what: string, batches = 60, avoidFn = "nil") {
   const times: number[] = [];
+  const slow: string[] = [];
   let end = "";
   for (let i = 0; i < batches && !end; i++) {
     const out = await lua(w, FL + setup + `local goal = ${holder} local done, code, why = drive(goal, 40, ${avoidFn}) ` +
       `if done or code then rcon.print("END " .. (done and "done" or tostring(code)) .. " | " .. tostring(why)) end`);
     times.push(...[...out.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
+    for (const m of out.matchAll(/\[([^\]]*)\]: Duration: ([\d.]+)ms/g)) if (Number(m[2]) > WORST_MS) slow.push(`${m[1]} ${m[2]}ms`);
     end = out.match(/END .*/)?.[0] ?? "";
   }
   assert.ok(end, `${what}: the search ended`);
   assert.ok(times.length >= 3, `${what}: the calls were timed (${times.length} samples)`);
   const worst = Math.max(...times);
+  if (slow.length) console.log(`  calls over ${WORST_MS} ms (stage:slot:spot/machine/connection, a = route started): ${slow.slice(0, 12).join("; ")}`);
   const sorted = [...times].sort((a, b) => a - b);
   console.log(`  ${what}: ${times.length} calls, worst ${worst.toFixed(2)} ms, p95 ${sorted[Math.floor(sorted.length * 0.95)]!.toFixed(2)} ms; ${end.slice(0, 200)}`);
   // (One sample over the limit in some hundreds is the host's jitter -- the same step runs under 2 ms the next time -- two are
