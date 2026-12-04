@@ -1361,11 +1361,11 @@ end
 -- ledger being read, `idx.gi` the next goal in it): at most BUILD_PER_CALL goals are visited a call, no list of them is made. A goal
 -- touched meanwhile is indexed by the touch and indexed again, replacing its entries, if the cursor reaches it later; one added
 -- meanwhile is reached by the cursor (the ledger is read live). True when the index is whole.
-local BUILD_PER_CALL = 6
+local BUILD_PER_CALL = 2
 -- Goals read per game tick by every caller together (the planners, each build event): past it a call reads none and says not ready, so a
 -- burst of events can't make the whole ledger in one tick. `clock` stands in for game.tick (tests); `force` (layout_index: a caller that
 -- needs it whole now) isn't held to it or counted.
-local BUILD_PER_TICK = 6
+local BUILD_PER_TICK = 4
 function M.layout_ready(surface, force, clock)
   storage.layout_index = storage.layout_index or {}
   local idx = storage.layout_index[surface]
