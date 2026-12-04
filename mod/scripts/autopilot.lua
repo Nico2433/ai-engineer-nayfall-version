@@ -519,9 +519,34 @@ function M.feeder_fuel(rec, fuel, want)
   end
 end
 
+-- A drill of the engineer's stopped because its output is full (status waiting_for_space_in_destination) and nothing takes it away: told once
+-- each, with what to do. One into a chest is emptied when its item is needed (from_drills, acquire); one dropping on the ground (nothing under its
+-- drop position) needs a chest there.
+function M.report_stuck_drills(rec)
+  local s = state(rec)
+  s.told_drills = s.told_drills or {}
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and entity.type == "mining-drill" and entity.status == defines.entity_status.waiting_for_space_in_destination
+        and not s.told_drills[entity.unit_number] then
+      local target = util.drill_target(entity)
+      local ore = ore_under(entity)
+      local at = serpent.line(util.pos(entity.position))
+      s.told_drills[entity.unit_number] = true
+      if target and target.type == "container" then
+        tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: its chest is full of " .. tostring(ore) .. ". I take from it when I need that; empty it or add a chest to keep it running.")
+      elseif not target then
+        local d = entity.drop_position
+        tell(rec, "The " .. entity.name .. " at " .. at .. " is stopped: it drops " .. tostring(ore) .. " on the ground at " ..
+          serpent.line({x = math.floor(d.x * 10) / 10, y = math.floor(d.y * 10) / 10}) .. " with nowhere to go. Put a chest (or a furnace) there to keep it running.")
+      end
+    end
+  end
+end
+
 -- `refuel_only`: just the refueling (during an order of the owner's, whose plates aren't taken here).
 local function maintenance(rec, w, refuel_only)
   local e = rec.entity
+  if not refuel_only then M.report_stuck_drills(rec) end
   -- This world's fuel: coal where the map makes it, else its own (Lignumis: peat).
   local fuel_item = goals.fuel_item(e.surface, e.force)
   local coal = e.get_item_count(fuel_item)
