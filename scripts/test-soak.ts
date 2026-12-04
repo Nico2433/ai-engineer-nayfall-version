@@ -34,8 +34,10 @@ try {
     const wall = (performance.now() - t0) / 60_000;
     if (wall >= nextLog) {
       nextLog += 1;
-      const raw = await lua('rcon.print(game.tick .. " " .. math.floor(collectgarbage("count")) .. " " .. game.surfaces[1].count_entities_filtered{force="player"})');
-      const [tick, kb, entities] = raw.trim().split(/\s+/).map(Number);
+      // (`__ai-engineer__`: the mod's own Lua state, where its collector mode is set and its heap is; a plain /sc is another state with a heap of 447 kb.)
+      const raw = await lua('__ai-engineer__ rcon.print(game.tick .. " " .. collectgarbage("count") .. " " .. game.surfaces[1].count_entities_filtered{force="player"})');
+      const [tick, kb0, entities] = raw.trim().split(/\s+/).map(Number);
+      const kb = Math.floor(kb0!);
       samples.push({ wall, tick: tick!, kb: kb!, entities: entities! });
       console.log(`  soak ${wall.toFixed(1)} min: game minute ${(tick! / 3600).toFixed(1)}, heap ${kb} kb, ${entities} entities of the player's`);
     }
