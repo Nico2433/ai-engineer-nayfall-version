@@ -2800,6 +2800,11 @@ function M.step(rec, goal, home, avoid, C)
   if S.stage ~= "done" then return nil end
   -- (The layout found is made into slots in the next call.)
   if o_graph_done(S) then return nil end
+  -- (What each search of a graph turned down on the way, kept on the goal for the diagnosis of a slow or crowded layout.)
+  if S.o and S.o.graph and S.row then
+    goal.graph_log = goal.graph_log or {}
+    goal.graph_log[#goal.graph_log + 1] = {slot = S.row.k, steps = S.steps, work = math.floor(S.work or 0), rej = S.rej, dbg = S.dbg, routes = S.routes, phase = S.phase}
+  end
   goal.fluid_search = nil
   local _, pipe = options(rec, goal, home, {})
   local count = goal.fluid.count or 1
