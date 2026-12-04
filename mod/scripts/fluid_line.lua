@@ -42,6 +42,7 @@ local MAX_ROUTES = 40
 local MAX_NODES = 1200
 local WINDOW = 16 -- tiles from the pump (each way) a route may run
 local GRAPH_WORK = 0.6 -- share of a step's work a graph goal's step takes
+local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local JOIN_ENDS = 6 -- tiles beside a net a merge may end on (nearest the producer's port)
 
 -- Directions 0-3 (north, east, south, west) as unit vectors; y grows southward.
@@ -858,6 +859,12 @@ local function pump_rt(S, ctx)
   local pump = S.spots[S.pi]
   local q = pump.position
   local window = {math.floor(q.x) - WINDOW, math.floor(q.y) - WINDOW, math.floor(q.x) + WINDOW, math.floor(q.y) + WINDOW}
+  if o.fixed then
+    -- (A net of a machine already placed: the window takes in the machine too, however far the shore is from it, with room to go round.)
+    local f = o.fixed.position
+    window = {math.min(window[1], math.floor(f.x) - FIXED_MARGIN), math.min(window[2], math.floor(f.y) - FIXED_MARGIN),
+      math.max(window[3], math.floor(f.x) + FIXED_MARGIN), math.max(window[4], math.floor(f.y) + FIXED_MARGIN)}
+  end
   local fluidy, occupied = fluid_neighbourhood(ctx.surface, {{window[1] - 2, window[2] - 2}, {window[3] + 3, window[4] + 3}})
   -- (Other goals' fluid claims near the window only, asked now: not the whole surface's read and walked for every pump spot.)
   local near = {x0 = window[1] - 3, y0 = window[2] - 3, x1 = window[3] + 3, y1 = window[4] + 3}
@@ -1857,7 +1864,7 @@ local function sites_step(S, ctx, W)
             local okf = pump.output and route_ok(S, ctx, P, B, parts)
             if okf and okf(math.floor(pump.output.x), math.floor(pump.output.y)) and okf(math.floor(B.T.x), math.floor(B.T.y)) then
               S.routes = S.routes + 1
-              S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, MAX_NODES, S.phase == 2 and o.reach or nil)}
+              S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, o.fixed and MAX_NODES * 3 or MAX_NODES, S.phase == 2 and o.reach or nil)}
             else
               rej(S, "ends no pipe can use")
               S.ai = S.ai + 1
