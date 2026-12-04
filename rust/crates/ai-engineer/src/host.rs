@@ -352,7 +352,7 @@ mod tests {
         std::fs::write(
             &script,
             format!(
-                "#!/bin/sh\necho \"$1 $2 HOME=$HOME DB=$OPENCODE_DB OWNER=$AIE_OWNERS_SECRET\" >> {}\ncase \"$1 $2\" in\n  \"models --standalone\") printf 'opencode/free\\nnoise line\\nlocal/x\\n';;\n  \"auth login\") touch {}/signed;;\n  \"auth list\") [ -f {}/signed ] && echo stored || echo 'no authenticated providers';;\nesac\n",
+                "#!/bin/sh\necho \"$1 $2 HOME=$HOME DB=$OPENCODE_DB OWNER=$AIE_OWNERS_SECRET\" >> {}\ncase \"$1 $2\" in\n  \"models --standalone\") printf 'opencode/free\\nnoise line\\nlocal/x\\n';;\n  \"auth login\") touch {}/signed;;\n  \"auth list\") [ -f {}/signed ] && echo '[{{\"name\":\"x\",\"connections\":[{{\"id\":\"c\"}}]}}]' || echo '[]';;\nesac\n",
                 seen.display(), dir.display(), dir.display()
             ),
         )

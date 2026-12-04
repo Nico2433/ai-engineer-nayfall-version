@@ -2,12 +2,13 @@
 //! `opencode serve` runs for the moment it is needed (in OpenCode's app-owned home, on 127.0.0.1, with the password it makes
 //! up and prints), and its HTTP API (`integration.connect.key`, `credential.remove`) is called from here with the key in
 //! the request body. `opencode api --data` and `auth login --answer` would put the key in the process list, so they are not
-//! used. OAuth sign-ins, and any provider whose key needs more answers, stay on the terminal (`opencode auth login`).
+//! used. The server is started with the guarded launcher (process group + watchdog, a Job Object on Windows), takes the
+//! port it binds itself and announces, and is the only peer ever talked to. OAuth sign-ins, and any provider whose key needs more answers, stay on the terminal (`opencode auth login`).
 //! The credential list of that API shows keys in clear: it is never asked for. Nothing here prints or logs a key.
 use crate::opencode::Home;
+use engineer_core::cli::proc::{Group, SpawnOptions, spawn_group};
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 /// One provider OpenCode can sign in to.
@@ -87,91 +88,119 @@ fn basic(password: &str) -> String {
     )
 }
 
-/// A private OpenCode server for the moment: stopped when dropped.
+/// The agent for the private server: loopback only, no proxy from the environment (a key must never be sent to one), no
+/// redirects.
+fn loopback_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .proxy(None)
+        .build()
+        .into()
+}
+
+/// A private OpenCode server for the moment: stopped when dropped (its process tree goes with it, and with the app if the
+/// app is killed: the same guarded launcher as the engineer's own CLI runs).
 pub struct Server {
-    child: Child,
+    // (Declared first: dropped first, the server ended before the runtime that drives its pipes.)
+    group: RefCell<Group>,
+    rt: tokio::runtime::Runtime,
     base: String,
     auth: String,
     agent: ureq::Agent,
 }
 
-impl Drop for Server {
-    fn drop(&mut self) {
-        engineer_core::cli::proc::kill_group(self.child.id(), true);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
+/// The port in OpenCode's own announcement ("server listening on http://127.0.0.1:<port>"): only loopback is accepted.
+fn announced_port(line: &str) -> Option<u16> {
+    line.trim()
+        .strip_prefix("server listening on http://127.0.0.1:")?
+        .trim_end_matches('/')
+        .parse()
+        .ok()
 }
 
 impl Server {
-    /// Starts `opencode serve` in the app-owned home and waits until it answers.
+    /// Starts `opencode serve` in the app-owned home and waits until it answers. The server picks its own port (0) and
+    /// says which after it has bound it: the only address ever used, so no other process can be the one asked; and every
+    /// request first checks the process is still the one that was started.
     pub fn start(opencode: &str, h: &Home) -> Result<Server, String> {
-        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-            .and_then(|l| l.local_addr())
-            .map_err(|e| e.to_string())?
-            .port();
-        let mut cmd = Command::new(opencode);
-        cmd.args([
-            "serve",
-            "--hostname",
-            "127.0.0.1",
-            "--port",
-            &port.to_string(),
-        ])
-        .env_clear()
-        .envs(&h.env)
-        .current_dir(&h.cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("Couldn't start OpenCode: {e}"))?;
-        let stdout = child.stdout.take().ok_or("OpenCode gave no output.")?;
-        let (tx, rx) = std::sync::mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            let mut sent = false;
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if !sent && let Some(p) = line.trim().strip_prefix("server password ") {
-                    let _ = tx.send(p.trim().to_string());
-                    sent = true;
-                }
-                // (Everything else is read and dropped, so the server never blocks on a full pipe.)
-            }
-        });
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(30)))
-            .http_status_as_error(false)
-            .max_redirects(0)
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
             .build()
-            .into();
-        let mut server = Server {
-            child,
-            base: format!("http://127.0.0.1:{port}"),
-            auth: String::new(),
-            agent,
+            .map_err(|e| e.to_string())?;
+        let opts = SpawnOptions {
+            cwd: h.cwd.clone(),
+            env: h.env.clone(),
+            ..Default::default()
         };
-        let password = rx
-            .recv_timeout(Duration::from_secs(20))
-            .map_err(|_| "OpenCode didn't start in time.".to_string())?;
-        server.auth = basic(&password);
+        let args: Vec<String> = ["serve", "--hostname", "127.0.0.1", "--port", "0"]
+            .map(String::from)
+            .into();
+        let mut group = {
+            let _in_rt = rt.enter();
+            spawn_group(opencode, &args, &opts)
+        }
+        .map_err(|e| format!("Couldn't start OpenCode: {e}"))?;
+        let stdout = group
+            .child
+            .stdout
+            .take()
+            .ok_or("OpenCode gave no output.")?;
+        let (port, password) = rt.block_on(async {
+            use tokio::io::{AsyncBufReadExt, BufReader};
+            let mut lines = BufReader::new(stdout).lines();
+            let (mut port, mut password) = (None, None);
+            let until = tokio::time::Instant::now() + Duration::from_secs(20);
+            while port.is_none() || password.is_none() {
+                match tokio::time::timeout_at(until, lines.next_line()).await {
+                    Ok(Ok(Some(line))) => {
+                        if let Some(p) = announced_port(&line) {
+                            port = Some(p);
+                        } else if let Some(p) = line.trim().strip_prefix("server password ") {
+                            password = Some(p.trim().to_string());
+                        }
+                    }
+                    // The pipe closed: OpenCode ended before it was ready.
+                    Ok(Ok(None)) | Ok(Err(_)) => return Err("OpenCode ended before it was ready."),
+                    Err(_) => return Err("OpenCode didn't start in time."),
+                }
+            }
+            // (The rest of what it prints is read and dropped, so it never blocks on a full pipe.)
+            tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+            Ok((port.unwrap_or_default(), password.unwrap_or_default()))
+        })?;
+        let server = Server {
+            group: RefCell::new(group),
+            rt,
+            base: format!("http://127.0.0.1:{port}"),
+            auth: basic(&password),
+            agent: loopback_agent(),
+        };
         let until = Instant::now() + Duration::from_secs(20);
         while Instant::now() < until {
-            if server.request("GET", "/api/info", None).is_ok() {
-                return Ok(server);
+            match server.request("GET", "/api/info", None) {
+                Ok(_) => return Ok(server),
+                Err(e) if e == ENDED => return Err(e),
+                Err(_) => std::thread::sleep(Duration::from_millis(200)),
             }
-            std::thread::sleep(Duration::from_millis(200));
         }
         Err("OpenCode's server didn't answer.".into())
     }
 
-    /// One request: the JSON answer (Null when empty), or the server's own message for a refusal. Never the key.
+    fn alive(&self) -> bool {
+        matches!(self.group.borrow_mut().child.try_wait(), Ok(None))
+    }
+
+    /// One request: the JSON answer (Null when empty). A refusal is a fixed sentence by status: the server's own words are
+    /// never passed on (they could echo what was sent). Never the key.
     fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        // The process that was started must still be there: nothing is ever sent to a replacement on that port.
+        if !self.alive() {
+            return Err(ENDED.into());
+        }
+        let _ = &self.rt;
         let url = format!("{}{path}", self.base);
         let mut resp = match (method, body) {
             ("GET", _) => self
@@ -194,14 +223,10 @@ impl Server {
         .map_err(|_| "OpenCode's server didn't answer.".to_string())?;
         let status = resp.status().as_u16();
         let text = resp.body_mut().read_to_string().unwrap_or_default();
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if (200..300).contains(&status) {
-            return Ok(value);
+            return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
         }
-        Err(value["message"]
-            .as_str()
-            .map(|m| m.chars().take(200).collect())
-            .unwrap_or_else(|| format!("OpenCode answered {status}.")))
+        Err(refusal(status).into())
     }
 
     /// Waits (up to a minute) until OpenCode has loaded its catalog of providers (it does that after it starts).
@@ -212,13 +237,16 @@ impl Server {
                 Some(i) => self.request("GET", &format!("/api/integration/{i}"), None),
                 None => self.request("GET", "/api/integration", None),
             };
-            if let Ok(v) = ready
-                && (id.is_some() && v["data"].is_object()
-                    || id.is_none() && v["data"].as_array().is_some_and(|a| !a.is_empty()))
-            {
-                return Ok(());
+            match ready {
+                Ok(v)
+                    if (id.is_some() && v["data"].is_object()
+                        || id.is_none() && v["data"].as_array().is_some_and(|a| !a.is_empty())) =>
+                {
+                    return Ok(());
+                }
+                Err(e) if e == ENDED => return Err(e),
+                _ => std::thread::sleep(Duration::from_millis(500)),
             }
-            std::thread::sleep(Duration::from_millis(500));
         }
         Err("OpenCode hasn't loaded its providers yet; try again in a moment.".into())
     }
@@ -264,6 +292,19 @@ impl Server {
         }
         self.request("DELETE", &format!("/api/credential/{credential}"), None)
             .map(|_| ())
+    }
+}
+
+const ENDED: &str = "OpenCode's server ended.";
+
+/// What a refusal says, by status alone.
+fn refusal(status: u16) -> &'static str {
+    match status {
+        401 | 403 => "OpenCode didn't accept the request.",
+        404 => "OpenCode doesn't know that provider.",
+        400 | 422 => "OpenCode refused that (is the key right for this provider?).",
+        500..=599 => "OpenCode had an error.",
+        _ => "OpenCode answered with an unexpected status.",
     }
 }
 
@@ -353,22 +394,39 @@ mod tests {
         assert_eq!(base64(b"abc"), "YWJj");
     }
 
+    /// A fake `opencode` for the tests: a shell script that records its arguments and runs a small HTTP server in Python
+    /// (which binds port 0 and announces it, as OpenCode does). `announce` replaces the announcement lines.
     #[cfg(unix)]
-    #[test]
-    fn a_key_is_sent_in_the_request_body_to_a_private_server_never_on_a_command_line() {
+    struct Fake {
+        dir: std::path::PathBuf,
+        script: std::path::PathBuf,
+        home: Home,
+    }
+
+    #[cfg(unix)]
+    fn fake(tag: &str, announce: Option<&str>) -> Option<Fake> {
         use std::os::unix::fs::PermissionsExt;
-        if Command::new("python3").arg("--version").output().is_err() {
-            return;
+        if std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return None;
         }
-        let dir = std::env::temp_dir().join(format!("aie-ocapi-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("aie-ocapi-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (argv, got) = (dir.join("argv"), dir.join("got"));
+        let announce_code = match announce {
+            Some(text) => format!("print({text:?}, flush=True)\nsys.exit(0)\n"),
+            None => String::new(),
+        };
         std::fs::write(
             dir.join("server.py"),
-            r#"
+            format!(
+                r#"
 import base64, http.server, json, os, sys
 out = os.getenv("FAKE_OUT")
+{announce_code}
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, code, body):
@@ -378,54 +436,68 @@ class H(http.server.BaseHTTPRequestHandler):
     def authed(self):
         return self.headers.get("authorization") == "Basic " + base64.b64encode(b"opencode:testpw").decode()
     def do_GET(self):
-        if not self.authed(): return self.send(401, {"message": "Authentication required"})
-        if self.path == "/api/info": return self.send(200, {"version": "x"})
+        if not self.authed(): return self.send(401, {{"message": "Authentication required"}})
+        if self.path == "/api/info": return self.send(200, {{"version": "x"}})
         if self.path == "/api/integration":
-            return self.send(200, {"data": [{"id": "openrouter", "name": "OpenRouter", "methods": [{"type": "key"}], "connections": []}]})
-        if self.path == "/api/integration/openrouter":
-            return self.send(200, {"data": {"id": "openrouter"}})
-        self.send(404, {"message": "no"})
+            return self.send(200, {{"data": [{{"id": "openrouter", "name": "OpenRouter", "methods": [{{"type": "key"}}], "connections": []}}]}})
+        if self.path == "/api/integration/die": os._exit(0)
+        if self.path in ("/api/integration/openrouter", "/api/integration/echo"):
+            return self.send(200, {{"data": {{"id": self.path.split("/")[-1]}}}})
+        self.send(404, {{"message": "no"}})
     def do_POST(self):
-        if not self.authed(): return self.send(401, {"message": "Authentication required"})
+        if not self.authed(): return self.send(401, {{"message": "Authentication required"}})
         n = int(self.headers.get("content-length", 0)); body = self.rfile.read(n).decode()
         open(out, "a").write("POST " + self.path + " " + body + "\n")
-        self.send(200, {})
+        if "/echo/" in self.path: return self.send(400, {{"message": "bad key: " + body}})
+        self.send(200, {{}})
     def do_DELETE(self):
-        if not self.authed(): return self.send(401, {"message": "Authentication required"})
+        if not self.authed(): return self.send(401, {{"message": "Authentication required"}})
         open(out, "a").write("DELETE " + self.path + "\n")
-        self.send(200, {})
-print("server listening", flush=True)
+        self.send(200, {{}})
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+print("server listening on http://127.0.0.1:%d" % srv.server_address[1], flush=True)
 print("server password testpw", flush=True)
-http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
-"#,
+srv.serve_forever()
+"#
+            ),
         )
         .unwrap();
         let script = dir.join("opencode");
         std::fs::write(
             &script,
             format!(
-                "#!/bin/sh\necho \"$@\" > {argv}\nexec python3 {py} \"$5\"\n",
-                argv = argv.display(),
+                "#!/bin/sh\necho \"$@\" > {argv}\nexec python3 {py}\n",
+                argv = dir.join("argv").display(),
                 py = dir.join("server.py").display()
             ),
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let h = Home {
+        let home = Home {
             env: [
                 (
                     "PATH".to_string(),
                     std::env::var("PATH").unwrap_or_default(),
                 ),
-                ("FAKE_OUT".to_string(), got.to_string_lossy().into_owned()),
+                (
+                    "FAKE_OUT".to_string(),
+                    dir.join("got").to_string_lossy().into_owned(),
+                ),
             ]
             .into(),
             cwd: dir.clone(),
             home: dir.clone(),
         };
+        Some(Fake { dir, script, home })
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_is_sent_in_the_request_body_to_a_private_server_never_on_a_command_line() {
+        let Some(f) = fake("body", None) else { return };
         let secret = "sk-TEST-never-on-a-command-line";
         {
-            let server = Server::start(&script.to_string_lossy(), &h).expect("a server");
+            let server = Server::start(&f.script.to_string_lossy(), &f.home).expect("a server");
             let list = server.integrations().unwrap();
             assert_eq!(list.len(), 1);
             assert!(list[0].key_ok && list[0].id == "openrouter");
@@ -435,16 +507,16 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
             server.remove_credential("cred_1").unwrap();
             assert!(server.remove_credential("../x").is_err());
         }
-        let argv = std::fs::read_to_string(&argv).unwrap();
+        let argv = std::fs::read_to_string(f.dir.join("argv")).unwrap();
         assert!(
-            argv.starts_with("serve --hostname 127.0.0.1 --port "),
+            argv.starts_with("serve --hostname 127.0.0.1 --port 0"),
             "{argv}"
         );
         assert!(
             !argv.contains(secret),
             "the key was on the command line: {argv}"
         );
-        let got = std::fs::read_to_string(&got).unwrap();
+        let got = std::fs::read_to_string(f.dir.join("got")).unwrap();
         assert!(
             got.contains(&format!(
                 "POST /api/integration/openrouter/connect/key {{\"key\":\"{secret}\""
@@ -452,6 +524,97 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
             "{got}"
         );
         assert!(got.contains("DELETE /api/credential/cred_1"), "{got}");
-        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_the_server_says_in_a_refusal_is_never_shown_only_a_fixed_sentence_by_status() {
+        let Some(f) = fake("echo", None) else { return };
+        let secret = "sk-TEST-echoed-by-the-server";
+        let server = Server::start(&f.script.to_string_lossy(), &f.home).unwrap();
+        // The fake answers 400 with a message that repeats the request body, key included.
+        let e = server.connect_key("echo", secret).unwrap_err();
+        assert!(!e.contains(secret) && !e.contains("bad key"), "{e}");
+        assert_eq!(e, refusal(400));
+        for (status, words) in [
+            (401, "accept"),
+            (403, "accept"),
+            (404, "know"),
+            (500, "error"),
+            (418, "unexpected"),
+        ] {
+            assert!(refusal(status).contains(words), "{status}");
+        }
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_loopback_announcement_from_the_started_process_is_used_and_a_dead_server_is_never_asked_again()
+     {
+        // Announces an address that isn't loopback: refused, nothing is asked of it (the script exits, so the pipe closes).
+        let Some(f) = fake(
+            "remote",
+            Some("server listening on http://192.0.2.1:9\nserver password x"),
+        ) else {
+            return;
+        };
+        let e = Server::start(&f.script.to_string_lossy(), &f.home)
+            .err()
+            .unwrap();
+        assert!(e.contains("ended before it was ready"), "{e}");
+        let _ = std::fs::remove_dir_all(&f.dir);
+        // Exits before announcing anything.
+        let Some(f) = fake("silent", Some("nothing useful")) else {
+            return;
+        };
+        assert!(Server::start(&f.script.to_string_lossy(), &f.home).is_err());
+        let _ = std::fs::remove_dir_all(&f.dir);
+        // The server dies after it started: the next request says so at once and nothing reconnects.
+        let Some(f) = fake("dies", None) else { return };
+        let server = Server::start(&f.script.to_string_lossy(), &f.home).unwrap();
+        let _ = server.request("GET", "/api/integration/die", None);
+        let mut ended = false;
+        for _ in 0..50 {
+            if server.request("GET", "/api/info", None) == Err(ENDED.to_string()) {
+                ended = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(ended, "a dead server is reported as ended");
+        assert_eq!(
+            server.connect_key("openrouter", "k"),
+            Err(ENDED.to_string())
+        );
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    #[test]
+    fn the_announcement_is_loopback_only() {
+        assert_eq!(
+            announced_port("server listening on http://127.0.0.1:41375"),
+            Some(41375)
+        );
+        assert_eq!(
+            announced_port("server listening on http://127.0.0.1:41375/"),
+            Some(41375)
+        );
+        for bad in [
+            "server listening on http://0.0.0.0:80",
+            "server listening on http://192.0.2.1:9",
+            "server listening on http://127.0.0.1.evil.com:9",
+            "server listening on https://127.0.0.1:9",
+            "server password x",
+        ] {
+            assert_eq!(announced_port(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_loopback_agent_ignores_proxies_from_the_environment() {
+        // (Whatever HTTP_PROXY / ALL_PROXY say, the agent for the private server has none.)
+        assert!(loopback_agent().config().proxy().is_none());
     }
 }

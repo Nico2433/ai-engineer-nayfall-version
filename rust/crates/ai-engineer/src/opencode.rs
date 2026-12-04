@@ -3,7 +3,7 @@
 //! the console runs it on its own terminal, the window opens a terminal emulator for it. Nothing here prints or keeps a
 //! secret; the sign-in is typed into OpenCode itself.
 use engineer_core::cli::backends::{child_env, process_env};
-use engineer_core::cli::resolve::{run_quiet, which};
+use engineer_core::cli::resolve::{run_stdout, which};
 use engineer_core::detect::RealDeps;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,9 @@ pub struct Home {
 }
 
 /// Makes (private to this user, and checked) and describes the app-owned home under `root` (default: the app's own).
+/// Everything OpenCode is run for here (the model list, `auth`, the private server) runs with the same restrictions as the
+/// engineer's own runs: no project config, no Claude config discovery, no self-update, and an absolute app-private folder as
+/// its working directory (never a shared temp folder, where another process could have put a config for it to find).
 pub fn home(root: Option<&Path>) -> Result<Home, String> {
     let root = root
         .map(Path::to_path_buf)
@@ -25,11 +28,37 @@ pub fn home(root: Option<&Path>) -> Result<Home, String> {
     let (home, db) = engineer_core::cli::driver::opencode_login(&root);
     engineer_core::cli::proc::ensure_private_dir(&home, &root)
         .map_err(|e| format!("OpenCode's login folder isn't private to this user: {e}"))?;
-    let extra = [("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned())].into();
+    let home = home
+        .canonicalize()
+        .map_err(|e| format!("OpenCode's login folder isn't usable: {e}"))?;
+    if !home.is_absolute() {
+        return Err("OpenCode's login folder has no absolute path.".into());
+    }
+    let db = home
+        .parent()
+        .map(|p| p.join(db.file_name().unwrap_or_default()))
+        .unwrap_or(db);
+    let config = home.join("oc");
+    std::fs::create_dir_all(&config)
+        .map_err(|e| format!("OpenCode's config folder couldn't be made: {e}"))?;
+    let extra = [
+        ("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned()),
+        (
+            "OPENCODE_CONFIG_DIR".to_string(),
+            config.to_string_lossy().into_owned(),
+        ),
+        (
+            "OPENCODE_DISABLE_PROJECT_CONFIG".to_string(),
+            "1".to_string(),
+        ),
+        ("OPENCODE_DISABLE_CLAUDE_CODE".to_string(), "1".to_string()),
+        ("OPENCODE_DISABLE_AUTOUPDATE".to_string(), "1".to_string()),
+    ]
+    .into();
     let env = child_env(&process_env(), &home.to_string_lossy(), false, &extra);
     Ok(Home {
         env,
-        cwd: std::env::temp_dir(),
+        cwd: home.clone(),
         home,
     })
 }
@@ -42,31 +71,30 @@ pub fn find(path: Option<&str>) -> Option<String> {
     which("opencode", &p).map(|p| p.to_string_lossy().into_owned())
 }
 
-/// The names in `opencode auth list` (JSON or text). No secret is ever in either.
+/// The names in `opencode auth list --format json`. Anything that isn't that JSON is no list at all (fail closed): a
+/// message or an error is never read as a provider's name.
 pub fn parse_providers(out: &str) -> Vec<String> {
-    let name = |v: &serde_json::Value| -> Option<String> {
-        ["name", "label", "integration", "provider", "id"]
-            .iter()
-            .find_map(|k| v.get(k).and_then(|x| x.as_str()))
-            .map(String::from)
+    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(out.trim())
+    else {
+        return vec![];
     };
-    let mut names: Vec<String> = match serde_json::from_str::<serde_json::Value>(out.trim()) {
-        Ok(serde_json::Value::Array(a)) => a.iter().filter_map(name).collect(),
-        Ok(v @ serde_json::Value::Object(_)) => name(&v).into_iter().collect(),
-        _ => out
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.to_lowercase().contains("no authenticated"))
-            .map(String::from)
-            .collect(),
-    };
+    let mut names: Vec<String> = items
+        .iter()
+        .filter(|i| i["connections"].as_array().is_none_or(|c| !c.is_empty()))
+        .filter_map(|i| {
+            ["name", "id"]
+                .iter()
+                .find_map(|k| i.get(k).and_then(|x| x.as_str()))
+                .map(String::from)
+        })
+        .collect();
     names.dedup();
     names
 }
 
 /// The providers signed in to in OpenCode's app-owned home, as (id, name) (empty when none, or when it can't be asked).
 pub fn signed_in(path: &str, h: &Home) -> Vec<(String, String)> {
-    match run_quiet(
+    match run_stdout(
         Path::new(path),
         &["auth", "list", "--format", "json", "--standalone"],
         &h.env,
@@ -84,7 +112,7 @@ pub fn signed_in(path: &str, h: &Home) -> Vec<(String, String)> {
 
 /// The providers signed in to (names only).
 pub fn providers(path: &str, h: &Home) -> Vec<String> {
-    match run_quiet(
+    match run_stdout(
         Path::new(path),
         &["auth", "list", "--format", "json", "--standalone"],
         &h.env,
@@ -96,18 +124,18 @@ pub fn providers(path: &str, h: &Home) -> Vec<String> {
     }
 }
 
+/// What OpenCode is run with for the model list: its app-owned home, or None when that couldn't be made private (then
+/// OpenCode isn't run at all, rather than run in a shared or unchecked place).
+pub fn detection_env(root: Option<&Path>) -> Option<(BTreeMap<String, String>, PathBuf)> {
+    home(root).ok().map(|h| (h.env, h.cwd))
+}
+
 /// The detection's dependencies with OpenCode's model list asked in the app-owned home, so a signed-in provider's models
 /// are offered beside the free ones.
 pub fn real_deps(options: engineer_core::config::ConfigOptions) -> RealDeps {
     RealDeps {
         options,
-        opencode_env: Some(Box::new(|| {
-            match home(None) {
-                Ok(h) => (h.env, h.cwd),
-                // (A folder that isn't private: nothing is asked of OpenCode there.)
-                Err(_) => (BTreeMap::new(), std::env::temp_dir()),
-            }
-        })),
+        opencode_env: Some(Box::new(|| detection_env(None))),
     }
 }
 
@@ -131,7 +159,7 @@ fn sh_quote(s: &str) -> String {
 pub fn script_text(path: &str, h: &Home, args: &[&str]) -> String {
     let mut s = String::from("#!/bin/sh\ncd ");
     s.push_str(&sh_quote(&h.home.to_string_lossy()));
-    s.push_str("\nenv -i");
+    s.push_str(" || exit 1\nenv -i");
     for (k, v) in &h.env {
         s.push_str(&format!(" {}={}", k, sh_quote(v)));
     }
@@ -184,11 +212,16 @@ pub fn terminal_command(path: &str, preferred: Option<&str>, script: &Path) -> O
 pub fn open_terminal(opencode: &str, h: &Home, args: &[&str]) -> Result<String, String> {
     #[cfg(windows)]
     {
-        let line = format!("\"{opencode}\" {} --standalone", args.join(" "));
-        let mut cmd = std::process::Command::new("cmd");
-        cmd.args(["/C", "start", "AI Engineer: OpenCode", "cmd", "/K", &line])
+        use std::os::windows::process::CommandExt;
+        // The resolved program itself in a console of its own (CREATE_NEW_CONSOLE): no shell in between, and exactly the
+        // isolated environment.
+        let mut cmd = std::process::Command::new(opencode);
+        cmd.args(args)
+            .arg("--standalone")
+            .env_clear()
             .envs(&h.env)
-            .current_dir(&h.home);
+            .current_dir(&h.home)
+            .creation_flags(0x0000_0010);
         cmd.spawn()
             .map(|_| "a console window".to_string())
             .map_err(|e| format!("Couldn't open a console window: {e}"))
@@ -240,17 +273,102 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_provider_list_is_read_from_json_or_text_and_none_means_none() {
+    fn the_provider_list_is_json_only_and_anything_else_is_no_list() {
         assert_eq!(
-            parse_providers(r#"[{"name":"OpenRouter","id":"x"},{"id":"anthropic"}]"#),
+            parse_providers(
+                r#"[{"name":"OpenRouter","id":"x","connections":[{"id":"c"}]},{"id":"anthropic"}]"#
+            ),
             ["OpenRouter", "anthropic"]
         );
+        // (A provider with no saved credential isn't signed in to.)
+        assert!(parse_providers(r#"[{"name":"A","connections":[]}]"#).is_empty());
         assert!(parse_providers("[]").is_empty());
-        assert!(parse_providers("No authenticated integrations").is_empty());
+        // Text, an error message or a half answer: never a provider's name.
+        for not_json in [
+            "No authenticated integrations",
+            "OpenCode Go\nOpenRouter\n",
+            "Error: boom",
+            "[{\"name\":",
+            "{\"name\":\"x\"}",
+        ] {
+            assert!(parse_providers(not_json).is_empty(), "{not_json}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_stdout_is_read_for_the_provider_list_what_is_printed_on_stderr_is_never_data() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("aie-ocerr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("opencode");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\necho '[]'\necho '[{\"name\":\"FromStderr\",\"connections\":[{\"id\":\"c\"}]}]' >&2\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let h = Home {
+            env: [(
+                "PATH".to_string(),
+                std::env::var("PATH").unwrap_or_default(),
+            )]
+            .into(),
+            cwd: dir.clone(),
+            home: dir.clone(),
+        };
+        let p = script.to_string_lossy().into_owned();
+        assert!(providers(&p, &h).is_empty());
+        assert!(signed_in(&p, &h).is_empty());
+        assert!(!engineer_core::cli::resolve::opencode_logged_in(
+            &script, &h.env, &h.cwd
+        ));
+        // The mirror: data on stdout, noise on stderr.
+        std::fs::write(
+            &script,
+            "#!/bin/sh\necho '[{\"id\":\"openrouter\",\"name\":\"OpenRouter\",\"connections\":[{\"id\":\"c\"}]}]'\necho 'No authenticated integrations' >&2\n",
+        )
+        .unwrap();
+        assert_eq!(providers(&p, &h), ["OpenRouter"]);
         assert_eq!(
-            parse_providers("OpenCode Go\nOpenRouter\n"),
-            ["OpenCode Go", "OpenRouter"]
+            signed_in(&p, &h),
+            [("openrouter".to_string(), "OpenRouter".to_string())]
         );
+        assert!(engineer_core::cli::resolve::opencode_logged_in(
+            &script, &h.env, &h.cwd
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn opencode_runs_in_an_absolute_private_folder_with_the_cli_drivers_restrictions() {
+        let dir = std::env::temp_dir().join(format!("aie-ochome-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let h = home(Some(&dir)).unwrap();
+        assert!(h.cwd.is_absolute() && h.cwd == h.home, "{:?}", h.cwd);
+        assert_ne!(h.cwd, std::env::temp_dir());
+        for (k, v) in [
+            ("OPENCODE_DISABLE_PROJECT_CONFIG", "1"),
+            ("OPENCODE_DISABLE_CLAUDE_CODE", "1"),
+            ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
+        ] {
+            assert_eq!(h.env.get(k).map(String::as_str), Some(v), "{k}");
+        }
+        assert_eq!(
+            h.env.get("HOME").map(String::as_str),
+            Some(h.home.to_string_lossy().as_ref())
+        );
+        assert!(h.env["OPENCODE_DB"].starts_with(&*h.home.parent().unwrap().to_string_lossy()));
+        assert!(Path::new(&h.env["OPENCODE_CONFIG_DIR"]).starts_with(&h.home));
+        assert!(detection_env(Some(&dir)).is_some());
+        // A folder that can't be made private: no environment at all, so the detection doesn't run OpenCode there.
+        let file = dir.join("a-file");
+        std::fs::write(&file, "x").unwrap();
+        assert!(home(Some(&file)).is_err());
+        assert!(detection_env(Some(&file)).is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -266,7 +384,10 @@ mod tests {
         };
         let s = script_text("/usr/bin/opencode", &h, &["auth", "login"]);
         assert!(s.contains("env -i HOME='/d/it'\\''s/home' OPENCODE_DB='/d/o.db' '/usr/bin/opencode' 'auth' 'login' --standalone"), "{s}");
-        assert!(s.starts_with("#!/bin/sh\ncd '/d/it'\\''s/home'\n"), "{s}");
+        assert!(
+            s.starts_with("#!/bin/sh\ncd '/d/it'\\''s/home' || exit 1\nenv -i"),
+            "{s}"
+        );
     }
 
     #[cfg(unix)]

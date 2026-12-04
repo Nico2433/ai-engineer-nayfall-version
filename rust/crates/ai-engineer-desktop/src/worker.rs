@@ -50,6 +50,31 @@ pub enum Update {
     WizardError(String),
 }
 
+/// How often, and for how long, the window looks for the end of an OpenCode terminal sign-in.
+const OPENCODE_POLL_EVERY: Duration = Duration::from_secs(5);
+const OPENCODE_POLL_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// Looks (one look at a time, `every` apart) until `changed` says the value is new, or `limit` has passed in all (reads
+/// included): the value that changed, or None.
+async fn poll_until<T>(
+    mut read: impl AsyncFnMut() -> T,
+    changed: impl Fn(&T) -> bool,
+    every: Duration,
+    limit: Duration,
+) -> Option<T> {
+    tokio::time::timeout(limit, async {
+        loop {
+            tokio::time::sleep(every).await;
+            let v = read().await;
+            if changed(&v) {
+                return v;
+            }
+        }
+    })
+    .await
+    .ok()
+}
+
 /// The time of day, as the log's lines have it (`hh:mm:ss`).
 fn now() -> String {
     events::stamped("")
@@ -65,6 +90,8 @@ pub struct Worker {
     catalog: RefCell<Rc<ModelCatalog>>,
     run: RefCell<Option<tokio::task::JoinHandle<()>>>,
     su: RefCell<crate::model::SelfUpdate>,
+    /// The one look-until-it-changes after an OpenCode terminal sign-in (replaced, never doubled; ended with the app).
+    oc_poll: RefCell<Option<tokio::task::JoinHandle<()>>>,
 }
 
 pub fn spawn(
@@ -126,6 +153,7 @@ async fn run(
         catalog: RefCell::new(make_catalog(&opts)),
         run: RefCell::new(None),
         su: RefCell::new(Default::default()),
+        oc_poll: RefCell::new(None),
     });
     // What the running app says goes to the window (and to the log file, as the console does).
     let sink_tx = tx.clone();
@@ -161,6 +189,9 @@ async fn run(
                 }
             }
         }
+    }
+    if let Some(h) = w.oc_poll.borrow_mut().take() {
+        h.abort();
     }
     if let Some(h) = w.run.borrow_mut().take() {
         h.abort();
@@ -463,18 +494,28 @@ impl Worker {
                     "A terminal ({term}) opened for OpenCode's own {}. It stays apart from your own OpenCode.",
                     if verb == "login" { "sign-in" } else { "sign-out" }
                 )));
+                // One look at a time, ending five minutes after the terminal opened; a new sign-in replaces it.
+                if let Some(old) = self.oc_poll.borrow_mut().take() {
+                    old.abort();
+                }
                 let me = self.clone();
-                tokio::task::spawn_local(async move {
-                    for _ in 0..60 {
-                        tokio::time::sleep(Duration::from_secs(5)).await;
-                        if let Ok(info) = tokio::task::spawn_blocking(read_opencode).await
-                            && info.signed != before
-                        {
-                            me.refresh_models();
-                            break;
-                        }
+                *self.oc_poll.borrow_mut() = Some(tokio::task::spawn_local(async move {
+                    let changed = poll_until(
+                        async || {
+                            tokio::task::spawn_blocking(read_opencode)
+                                .await
+                                .map(|i| i.signed)
+                                .ok()
+                        },
+                        |now| now.as_ref().is_some_and(|n| *n != before),
+                        OPENCODE_POLL_EVERY,
+                        OPENCODE_POLL_FOR,
+                    )
+                    .await;
+                    if changed.is_some() {
+                        me.refresh_models();
                     }
-                });
+                }));
             }
         }
     }
@@ -671,4 +712,49 @@ fn open_folder(dir: &std::path::Path) {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_sign_in_look_is_one_at_a_time_ends_at_its_deadline_and_stops_when_it_changed() {
+        // Never changes: ends at the limit, and no two reads overlap.
+        let (reading, overlaps, reads) = (Cell::new(false), Cell::new(0), Cell::new(0));
+        let none = poll_until(
+            async || {
+                if reading.replace(true) {
+                    overlaps.set(overlaps.get() + 1);
+                }
+                tokio::time::sleep(Duration::from_millis(3)).await;
+                reads.set(reads.get() + 1);
+                reading.set(false);
+                0
+            },
+            |v| *v != 0,
+            Duration::from_millis(10),
+            Duration::from_millis(120),
+        )
+        .await;
+        assert!(none.is_none());
+        assert_eq!(overlaps.get(), 0);
+        assert!(reads.get() >= 3 && reads.get() <= 12, "{}", reads.get());
+        // Changes on the third look: returned at once, no more looks.
+        let n = Cell::new(0);
+        let got = poll_until(
+            async || {
+                n.set(n.get() + 1);
+                n.get()
+            },
+            |v| *v == 3,
+            Duration::from_millis(5),
+            Duration::from_secs(5),
+        )
+        .await;
+        assert_eq!(got, Some(3));
+        assert_eq!(n.get(), 3);
+        assert_eq!(OPENCODE_POLL_FOR, Duration::from_secs(300));
+    }
 }

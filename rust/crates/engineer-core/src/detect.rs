@@ -323,7 +323,9 @@ pub struct RealDeps {
     pub options: ConfigOptions,
     /// OpenCode's own home (its app-owned login): the environment and folder `opencode models` runs in.
     #[allow(clippy::type_complexity)]
-    pub opencode_env: Option<Box<dyn Fn() -> (BTreeMap<String, String>, std::path::PathBuf)>>,
+    /// None from it: its home couldn't be made private, so OpenCode isn't run at all.
+    pub opencode_env:
+        Option<Box<dyn Fn() -> Option<(BTreeMap<String, String>, std::path::PathBuf)>>>,
 }
 
 #[async_trait(?Send)]
@@ -336,7 +338,7 @@ impl DetectDeps for RealDeps {
     async fn run(&self, path: &str, args: &[&str], kind: CliKind) -> Option<String> {
         let (env, cwd, limit, scratch) = match (&self.opencode_env, kind, args.first()) {
             (Some(f), CliKind::OpenCode, Some(&"models")) => {
-                let (vars, cwd) = f();
+                let (vars, cwd) = f()?;
                 (vars, cwd, 60, None)
             }
             _ => {

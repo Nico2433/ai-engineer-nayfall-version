@@ -93,26 +93,28 @@ pub fn styled_button(ui: &mut Ui, text: &str, min: Vec2, look: &Look) -> Respons
     let enabled = ui.is_enabled();
     let down = enabled && r.is_pointer_button_down_on();
     let hot = enabled && r.hovered();
-    let dim = |c: Color32| if enabled { c } else { c.linear_multiply(0.4) };
-    let (fill, edge) = if down {
-        (look.press, look.edge_hover)
+    let (fill, edge, text_color) = if !enabled {
+        // (Not the button's own colours dimmed: the same plain grey for every kind, its text readable.)
+        (DISABLED_FILL, BORDER, MUTED)
+    } else if down {
+        (look.press, look.edge_hover, look.text)
     } else if hot {
-        (look.hover, look.edge_hover)
+        (look.hover, look.edge_hover, look.text)
     } else {
-        (look.fill, look.edge)
+        (look.fill, look.edge, look.text)
     };
     let radius = CornerRadius::same(look.radius);
     ui.painter().rect(
         rect,
         radius,
-        dim(fill),
-        Stroke::new(look.edge_width, dim(edge)),
+        fill,
+        Stroke::new(look.edge_width, edge),
         egui::StrokeKind::Inside,
     );
     let galley = ui.painter().layout_no_wrap(
         text.to_owned(),
         egui::FontId::proportional(13.5),
-        dim(look.text),
+        text_color,
     );
     let at = if look.left {
         egui::pos2(
@@ -122,7 +124,7 @@ pub fn styled_button(ui: &mut Ui, text: &str, min: Vec2, look: &Look) -> Respons
     } else {
         rect.center() - galley.size() / 2.0
     };
-    ui.painter().galley(at, galley, look.text);
+    ui.painter().galley(at, galley, text_color);
     if r.has_focus() {
         ui.painter().rect_stroke(
             rect.expand(2.0),

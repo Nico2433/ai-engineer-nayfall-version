@@ -367,3 +367,45 @@ fn a_fixture_can_have_the_provider_list_open_from_the_first_frame() {
         );
     }
 }
+
+/// WCAG contrast ratio of two opaque colours.
+fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+    let l = |c: egui::Color32| {
+        let f = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    };
+    let (x, y) = (l(a), l(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+#[test]
+fn a_disabled_button_is_plain_grey_with_readable_text_whatever_its_kind() {
+    use crate::theme::*;
+    // The label on the grey fill reads (at least 4.5:1), and the fill is not the amber of the enabled accent button.
+    assert!(
+        contrast(MUTED, DISABLED_FILL) >= 4.5,
+        "{}",
+        contrast(MUTED, DISABLED_FILL)
+    );
+    assert_ne!(DISABLED_FILL, ACCENT);
+    // And a frame draws one without hover or pointer: no panic, the look is the same for the three kinds.
+    let ctx = egui::Context::default();
+    let _ = ctx.run(RawInput::default(), |ctx| {
+        crate::theme::apply(ctx);
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_enabled_ui(false, |ui| {
+                let a = crate::widgets::accent_button(ui, "Connect");
+                let d = crate::widgets::danger_button(ui, "Stop");
+                assert!(!a.enabled() && !d.enabled());
+                assert!(!a.hovered() && !a.is_pointer_button_down_on());
+            });
+        });
+    });
+}

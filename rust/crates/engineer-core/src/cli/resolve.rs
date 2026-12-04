@@ -132,6 +132,29 @@ pub fn run_quiet(
     cwd: &Path,
     limit: Duration,
 ) -> Option<(i32, String)> {
+    run_inner(program, args, env, cwd, limit, true)
+}
+
+/// `run_quiet`, but only what the program printed on stdout (its stderr is read and thrown away): for output that is parsed,
+/// where a message on stderr must never be taken for data.
+pub fn run_stdout(
+    program: &Path,
+    args: &[&str],
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+    limit: Duration,
+) -> Option<(i32, String)> {
+    run_inner(program, args, env, cwd, limit, false)
+}
+
+fn run_inner(
+    program: &Path,
+    args: &[&str],
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+    limit: Duration,
+    merge_stderr: bool,
+) -> Option<(i32, String)> {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .env_clear()
@@ -180,7 +203,16 @@ pub fn run_quiet(
         String::from_utf8_lossy(&out).into_owned(),
         String::from_utf8_lossy(&err).into_owned(),
     );
-    status.map(|s| (s.code().unwrap_or(-1), format!("{out} {err}")))
+    status.map(|s| {
+        (
+            s.code().unwrap_or(-1),
+            if merge_stderr {
+                format!("{out} {err}")
+            } else {
+                out
+            },
+        )
+    })
 }
 
 /// Reads a pipe on a thread of its own, sending each piece as it comes (the thread is left alone if the pipe never
@@ -298,19 +330,23 @@ pub fn project_config_here(dir: &Path) -> Option<PathBuf> {
     project_config_above(dir, &home_dir(), &|p: &Path| p.exists())
 }
 
-/// Whether the app-owned OpenCode login has a provider (`opencode auth list`, run with its own home and database).
+/// Whether the app-owned OpenCode login has a provider (`opencode auth list --format json`, run with its own home and
+/// database): the JSON on stdout only; anything else (a message, an error) is "no", never a guess.
 pub fn opencode_logged_in(path: &Path, env: &BTreeMap<String, String>, cwd: &Path) -> bool {
-    static NO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)no authenticated").unwrap());
-    static YES: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)stored|authenticated").unwrap());
-    match run_quiet(
+    match run_stdout(
         path,
-        &["auth", "list", "--standalone"],
+        &["auth", "list", "--format", "json", "--standalone"],
         env,
         cwd,
         Duration::from_secs(30),
     ) {
-        Some((0, out)) => YES.is_match(&out) && !NO.is_match(&out),
+        Some((0, out)) => serde_json::from_str::<serde_json::Value>(out.trim())
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .is_some_and(|a| {
+                a.iter()
+                    .any(|i| i["connections"].as_array().is_some_and(|c| !c.is_empty()))
+            }),
         _ => false,
     }
 }
