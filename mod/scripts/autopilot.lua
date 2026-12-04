@@ -4676,16 +4676,21 @@ M.FUEL_DRILL_BURNERS = 3
 M.FUEL_DRILL_TRIES = 3
 function M.fuel_drill(rec, w)
   local s, e = state(rec), rec.entity
+  s.fuel_drill_note = "route " .. M.route(rec) .. ", burners " .. #w.burners
   if M.route(rec) ~= "general" or #w.burners < M.FUEL_DRILL_BURNERS then return nil end
   if game.tick < (s.fuel_drill_at or 0) then return nil end
+  s.fuel_drill_note = "past cooldown"
   local fuel_item = goals.fuel_item(e.surface, e.force)
-  if not fuel_item or fuel_item == "coal" or not jobs.from_patch(fuel_item, rec) then return nil end
+  s.fuel_drill_note = "fuel " .. tostring(fuel_item)
+  if not fuel_item or fuel_item == "coal" then return nil end
+  if not jobs.from_patch(fuel_item, rec) then s.fuel_drill_note = "fuel " .. fuel_item .. " is not from_patch"; return nil end
   -- (The resource that gives it: the entity the drill is placed on.)
   local names = {}
   for _, src in ipairs(M.sources.of(fuel_item)) do
     if src.resource then names[#names + 1] = src.name end
   end
   local res = (M.sources.by_yield(fuel_item, names) or names)[1]
+  s.fuel_drill_note = "resource " .. tostring(res)
   if not res then return nil end
   -- (Done only when an outlet of its own stands: a drill feeding someone else's chest isn't one.)
   if #M.outlets(rec, res) > 0 then s.fuel_drill_tries, s.fuel_drill_repairs = nil, nil; return nil end
@@ -4710,6 +4715,7 @@ function M.fuel_drill(rec, w)
   local action = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
   if action then
     action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
+    s.fuel_drill_note = "built an action for " .. res
     if action.goal then s.fuel_drill_tries = (s.fuel_drill_tries or 0) + 1 end
     return action
   end

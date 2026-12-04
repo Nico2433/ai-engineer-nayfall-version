@@ -162,7 +162,10 @@ try {
   }
   const stoneAfter = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone"))'));
   const furnaceStone = Number(await lua('local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type="furnace",force="player"}) do n=n+f.get_item_count("stone") end rcon.print(n)'));
-  assert.ok(fed, "the wall assembler was given bricks from the engineer's stock");
+  const ledger = fed ? "" : await lua(
+    '__ai-engineer__ local o={} for _,g in pairs(storage.goals[0].list) do o[#o+1]=g.id.." "..g.item.." "..g.status.." "..tostring(g.reason):sub(1,160) end ' +
+      'local r=storage.engineers[0] o[#o+1]="job="..tostring(r.job and r.job.describe).." auto="..tostring(r.auto and r.auto.note) rcon.print(table.concat(o," | "))');
+  assert.ok(fed, `the wall assembler was given bricks from the engineer's stock (goals: ${ledger})`);
   assert.ok(stoneAfter <= stoneBefore && furnaceStone === 0, `no stone was mined or put into the brick furnace while bricks are held (inventory ${stoneBefore} -> ${stoneAfter}, furnaces hold ${furnaceStone})`);
   // Lab chains: a lab placed one gap from another says where the link inserter goes; with it placed, packs put into the first lab reach the second
   // and both research.
