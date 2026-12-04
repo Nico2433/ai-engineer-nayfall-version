@@ -1693,7 +1693,9 @@ publish_clash = function(S, ctx, L, fresh, part)
     end
   end
   if part == 1 then return false end
+  local pcl = M.debug and helpers.create_profiler()
   local tiles, targets = fluid_tiles(L, o)
+  if pcl then pcl.stop(); rcon.print({"", "  [fluid_tiles part " .. tostring(part) .. " pipes " .. #L.pipes .. "] ", pcl}); pcl.reset(); pcl.restart() end
   local function parse2(k)
     local x, y = k:match("^(-?%d+),(-?%d+)$")
     return tonumber(x), tonumber(y)
@@ -1713,9 +1715,11 @@ publish_clash = function(S, ctx, L, fresh, part)
       end
     end
   end
+  if pcl then pcl.stop(); rcon.print({"", "  [claims section] ", pcl}); pcl.reset(); pcl.restart() end
   if part == 2 then return false end
   local a = L.area
   local near, occupied = fluid_neighbourhood(ctx.surface, {{a.left_top.x - 2, a.left_top.y - 2}, {a.right_bottom.x + 2, a.right_bottom.y + 2}})
+  if pcl then pcl.stop(); rcon.print({"", "  [neighbourhood " .. tostring(part) .. "] ", pcl}); pcl.reset(); pcl.restart() end
   for _, k in ipairs(tiles) do if near[k] then return true end end
   for _, k in ipairs(targets) do if occupied[k] then return true end end
   if #(L.grounds or {}) > 0 then
