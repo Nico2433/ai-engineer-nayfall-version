@@ -1491,14 +1491,19 @@ local function route_jump(S, ctx, P, B, block)
     local bx, by = ax + VEC[v][1] * d, ay + VEC[v][2] * d
     local function end_ok(tx, ty, toward)
       local k = tx .. "," .. ty
-      if not B.free(k) or block[k] then return false end
+      if not B.free(k) or block[k] then if M.debug then S.jrej = S.jrej or {}; local w = (block[k] and "part" or "free") .. (B.keepset and "" or ""); S.jrej[w] = (S.jrej[w] or 0) + 1 end return false end
       local p = {x = tx + 0.5, y = ty + 0.5}
       local dir = ground_dir(u, toward)
       local mk = k .. "|" .. dir
       if R.jump[mk] == nil then R.jump[mk] = can_build(S, ctx, o.ground, p, dir) and warm_at(S, ctx, o.ground, p, dir) end
+      if M.debug and not R.jump[mk] then S.jrej = S.jrej or {}; S.jrej.build = (S.jrej.build or 0) + 1 end
       return R.jump[mk]
     end
-    return end_ok(ax, ay, (v + 2) % 4) and end_ok(bx, by, v) and lane_ok(S, ctx, P, v, ax, ay, bx, by)
+    local e1 = end_ok(ax, ay, (v + 2) % 4)
+    local e2 = e1 and end_ok(bx, by, v)
+    local lok = e2 and lane_ok(S, ctx, P, v, ax, ay, bx, by)
+    if M.debug and e2 and not lok then S.jrej = S.jrej or {}; S.jrej.lane = (S.jrej.lane or 0) + 1 end
+    return e1 and e2 and lok
   end
 end
 
@@ -3018,7 +3023,7 @@ function M.step(rec, goal, home, avoid, C)
     goal.fluid_search = nil
     if M.debug then
       goal.graph_log = goal.graph_log or {}
-      goal.graph_log[#goal.graph_log + 1] = {failed = S.row and S.row.k, why = S.why, dbg = S.dbg, rej = S.rej}
+      goal.graph_log[#goal.graph_log + 1] = {failed = S.row and S.row.k, why = S.why, dbg = (S.dbg or "") .. " jumps " .. serpent.line(S.jrej or {}, {comment = false}), rej = S.rej}
       while #goal.graph_log > 8 do table.remove(goal.graph_log, 1) end
     end
     -- (A branch that finds no room: what the first machines were planned beside may be taken since, by another goal committed in
