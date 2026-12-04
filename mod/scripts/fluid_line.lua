@@ -1701,7 +1701,7 @@ publish_clash = function(S, ctx, L, fresh, part)
   -- (Only what is near the layout: its area and a margin; the claims and lanes of every goal on the surface aren't read.)
   local at = L.area
   local near_claims = {x0 = math.floor(at.left_top.x) - 4, y0 = math.floor(at.left_top.y) - 4, x1 = math.floor(at.right_bottom.x) + 4, y1 = math.floor(at.right_bottom.y) + 4}
-  if ctx.claims then
+  if ctx.claims and (not part or part == 2) then
     local claimed = {}
     for _, k in ipairs(ctx.claims(near_claims)) do claimed[k] = true end
     for _, list in ipairs({tiles, targets}) do
@@ -2140,15 +2140,11 @@ local function sites_step(S, ctx, W)
             -- map now.
             local clash
             if o.graph then
+              -- (The reservations near it aren't read again here: the whole layout is checked against them, slot by slot, once every net is found.
+              -- The claims and tiles are one call, the map the next.)
               att.cp = (att.cp or 0) + 1
-              if att.cp == 1 then
-                -- (What others reserve near the layout, read now: a call of its own.)
-                att.fresh = ctx.fresh and ctx.fresh(near_box(L.area)) or {}
-                S.yielded = true
-                return W
-              end
-              clash = publish_clash(S, ctx, L, att.cp == 2 and att.fresh or nil, att.cp - 1)
-              if not clash and att.cp < 4 then S.yielded = true return W end
+              clash = publish_clash(S, ctx, L, nil, att.cp + 1)
+              if not clash and att.cp < 2 then S.yielded = true return W end
             else
               clash = publish_clash(S, ctx, L, ctx.fresh and ctx.fresh(near_box(L.area)) or nil)
             end
