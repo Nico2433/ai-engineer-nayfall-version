@@ -1065,8 +1065,9 @@ const CASES: Case[] = [
     assert.ok(st.final === 1 && st.tanks === 0, `only the plant is the product's, no tank: ${JSON.stringify(st)}`);
     assert.ok(st.measured >= 12 * 0.9, `measured at the plant's chest, within the goal's own tolerance of the 12 a minute asked (the verify minute includes the start-up): ${st.measured}`);
     // Pumps of the line: counted by force and by the area the line was built in, not by name over the whole surface.
-    const pumps = Number(lastLine(await lua(w, FL + `rcon.print(s.count_entities_filtered{name = "offshore-pump", force = f, area = {{math.floor(o.x) + 10, math.floor(o.y) - 40}, {math.floor(o.x) + 90, math.floor(o.y) + 40}}})`)));
-    assert.equal(pumps, 3, "three offshore pumps of the engineer's, one per water net");
+    const pumps = Number(lastLine(await lua(w, FL + `rcon.print(s.count_entities_filtered{name = "offshore-pump", force = f, position = o, radius = 120})`)));
+    const where = lastLine(await lua(w, FL + `local t = {} for _, e in ipairs(s.find_entities_filtered{name = "offshore-pump"}) do t[#t + 1] = (e.position.x - o.x) .. "," .. (e.position.y - o.y) .. "," .. e.force.name end rcon.print(table.concat(t, " "))`));
+    assert.equal(pumps, 3, `three offshore pumps of the engineer's, one per water net (pumps at ${where})`);
     // One net per fluid edge: the seven nets (crude, three waters, heavy, light, petroleum gas) have seven distinct fluid segments; a merge is in the segment of the net it joins.
     const segs = JSON.parse(lastLine(await lua(w, GOAL + `local ids, out, distinct, n = {}, {}, {}, 0 ` +
       `for i, F in ipairs(Fs) do local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] local e = s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}[1] ` +
