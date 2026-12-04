@@ -354,3 +354,16 @@ fn the_close_button_goes_to_the_tray_only_where_there_is_one() {
     assert_eq!(close_request(false, true, false), ToTray);
     assert_eq!(close_request(false, true, true), HideInPlace);
 }
+
+#[test]
+fn a_fixture_can_have_the_provider_list_open_from_the_first_frame() {
+    let (view, mut st) = fixture("model-providers-open").unwrap();
+    let ctx = egui::Context::default();
+    for n in 0..4 {
+        frame(&ctx, &mut st, &view, vec2(900.0, 600.0), vec![]);
+        assert!(
+            egui::Popup::is_any_open(&ctx),
+            "the list is open after frame {n}"
+        );
+    }
+}

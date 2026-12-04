@@ -405,14 +405,20 @@ fn provider_model_pickers(
             .unwrap_or_default();
     }
     let selected = o.providers.iter().find(|p| p.id == st.provider);
-    if st.open_dropdown.as_deref() == Some("provider") {
-        st.open_dropdown = None;
-        let id = ui.make_persistent_id("provider").with("popup");
-        egui::Popup::open_id(ui.ctx(), id);
-    }
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             label_small(ui, "Provider");
+            // (A fixture can ask for the list open: the id has to be made in the ui the ComboBox is in.)
+            // (The ComboBox's own id: its salt is an `Id`, which hashes differently from the same text.)
+            if st.open_dropdown.as_deref() == Some("provider") {
+                let id = ui
+                    .make_persistent_id(egui::Id::new("provider"))
+                    .with("popup");
+                if !egui::Popup::is_id_open(ui.ctx(), id) {
+                    egui::Popup::open_id(ui.ctx(), id);
+                    ui.ctx().request_repaint();
+                }
+            }
             egui::ComboBox::from_id_salt("provider")
                 .width(220.0)
                 .selected_text(
@@ -698,7 +704,13 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
         });
         if st.scroll_to.as_deref() == Some("openai-actions") {
             st.scroll_to = None;
-            ui.scroll_to_rect(actions_row.response.rect, Some(egui::Align::BOTTOM));
+            // At once and before anything is painted: no animation, and the pass is run again with the new offset.
+            ui.scroll_to_rect_animation(
+                actions_row.response.rect,
+                Some(egui::Align::BOTTOM),
+                egui::style::ScrollAnimation::none(),
+            );
+            ui.ctx().request_discard("fixture scroll");
         }
     });
     ui.add_space(8.0);

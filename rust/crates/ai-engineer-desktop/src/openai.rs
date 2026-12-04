@@ -130,7 +130,13 @@ impl OpenaiForm {
         };
         let compact = advanced.is_some();
         // (In the wizard's grid the controls never wrap: they would run under the next row at the narrowest window.)
-        let w = if compact { 270.0 } else { 330.0 };
+        // The address row also holds the two presets (about 190 px): the field takes what is left, so they never wrap at the
+        // narrowest window. (The wizard's grid has a label column too.)
+        let w = if compact {
+            270.0
+        } else {
+            (ui.available_width() - 200.0).clamp(150.0, 330.0)
+        };
         // (The wizard has to stay on one screen: a grid of label and control. The page stacks them, for its narrower card.)
         let rows = |ui: &mut Ui, me: &mut OpenaiForm, actions: &mut Vec<Action>| {
             let row = |ui: &mut Ui, label: &str, hint: &str| {
@@ -147,11 +153,7 @@ impl OpenaiForm {
             };
             row(ui, "API address", "Includes /v1.");
             let line = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
-                if compact {
-                    ui.horizontal(|ui| add(ui));
-                } else {
-                    ui.horizontal_wrapped(|ui| add(ui));
-                }
+                ui.horizontal(|ui| add(ui));
             };
             line(ui, &mut |ui| {
                 ui.add(field(&mut me.url, OPENAI_URL, w));
