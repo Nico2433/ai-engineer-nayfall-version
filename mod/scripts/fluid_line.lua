@@ -1234,7 +1234,7 @@ local function find_link_outs(S, ctx, P, data, B)
         if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil end
         if can_build(S, ctx, o.pipe, oc.target, 0) and warm_at(S, ctx, o.pipe, oc.target, 0)
             and can_build(S, ctx, o.pipe, {x = ex, y = ey}, 0) and warm_at(S, ctx, o.pipe, {x = ex, y = ey}, 0) then
-          pick = {x = oc.target.x, y = oc.target.y, tile = k, exit = ek}
+          pick = {x = oc.target.x, y = oc.target.y, tile = k, exit = ek, ex = ex, ey = ey}
         end
       end
     end
@@ -1482,7 +1482,7 @@ local function publish(S, ctx, P, data, att, path)
     field = S.field, link_out = parts.link_out and {x = parts.link_out.x, y = parts.link_out.y, box = S.out_box, live = S.out_live} or nil,
     link_outs = parts.link_outs and (function()
       local m = {}
-      for f, l in pairs(parts.link_outs) do m[f] = {x = l.x, y = l.y, box = S.link_boxes[f].box, live = S.link_boxes[f].live} end
+      for f, l in pairs(parts.link_outs) do m[f] = {x = l.x, y = l.y, ex = l.ex, ey = l.ey, box = S.link_boxes[f].box, live = S.link_boxes[f].live} end
       return m
     end)() or nil,
     link_in = link and {x = S.o.link_in.tile.x, y = S.o.link_in.tile.y, from = S.o.link_in.from} or nil,
@@ -2311,6 +2311,13 @@ local function graph_sets(block, exempt, join)
         end
       end
       for _, t in ipairs(F.outlet and F.outlet.targets or {}) do around(ports, t, true) around(keep, t, true) end
+      -- (The tile a link leaves its port by, and the ring round it: no other net runs beside it, and nothing is built there.)
+      for _, l in pairs(F.link_outs or {}) do
+        if l.ex and not exempt[key(l.x, l.y)] then
+          around(ports, {x = l.ex, y = l.ey}, true)
+          around(keep, {x = l.ex, y = l.ey}, true)
+        end
+      end
     end
   end
   local blocked = {}
