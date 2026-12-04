@@ -990,7 +990,9 @@ local function source_summary(s)
       for _, i in ipairs(p.gives) do
         local it = prototypes.item[i]
         if not (it and it.get_spoil_ticks() > 0) then spoils_all = false end
-        if not (it and it.type == "capsule") then eaten = false end
+        -- (Eaten: it has a capsule action. Not the item's type: 2.1 reports plain items as "item", so the type no longer says.)
+        local ok, action = pcall(function() return it and it.capsule_action end)
+        if not (it and ((ok and action ~= nil) or it.type == "capsule")) then eaten = false end
       end
       if spoils_all and eaten then fruit = true
       elseif spoils_all then crops = true
