@@ -725,9 +725,11 @@ async function peatDrillAndScienceRate({ world }: After) {
     `local f=game.forces.player local s=game.surfaces[${S}] local tech=f.current_research or f.technologies["burner-automation"] ` +
       `local speed=0 local labs=0 for _,l in pairs(s.find_entities_filtered{type="lab",force=f}) do speed=speed+l.prototype.researching_speed*(1+(f.laboratory_speed_modifier or 0)) labs=labs+1 end ` +
       `local unit=tech.research_unit_energy/60 local want={} for _,i in pairs(tech.research_unit_ingredients) do want[i.name]=math.max(1,math.ceil(60*speed/unit*i.amount-1e-9)) end ` +
-      `local have={} local players=0 for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.origin=="PLAYER" and g.status~="CANCELLED" then players=players+1 end ` +
-      `if g.origin=="AUTONOMOUS" and g.status~="CANCELLED" and g.status~="BLOCKED" and want[g.item] then have[g.item]=(have[g.item] or 0)+g.rate end end ` +
-      `rcon.print(helpers.table_to_json({want=want,have=have,labs=labs,players=players,tech=tech.name}))`)) as any;
+      `local have={} local base={} local players=0 for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.origin=="PLAYER" and g.status~="CANCELLED" then players=players+1 end ` +
+      `if g.origin=="AUTONOMOUS" and g.status~="CANCELLED" and g.status~="BLOCKED" and want[g.item] then have[g.item]=(have[g.item] or 0)+g.rate ` +
+      `if g.tag~="scale" then base[g.item]=(base[g.item] or 0)+g.rate end end end ` +
+      `rcon.print(helpers.table_to_json({want=want,have=have,base=base,labs=labs,players=players,tech=tech.name}))`)) as any;
+  const exact = (r: any) => Object.entries(r.want).filter(([k, v]) => (r.have[k] ?? 0) !== Math.max(r.base[k] ?? 0, v as number)).map(([k, v]) => `${k} have ${r.have[k] ?? 0}, base ${r.base[k] ?? 0}, wanted ${v}`);
   const sums = (r: any) => Object.entries(r.want).map(([k, v]) => `${k} ${r.have[k] ?? 0}/${v}`).join(", ");
   const enough = (r: any) => Object.keys(r.want).length > 0 && Object.entries(r.want).every(([k, v]) => (r.have[k] ?? 0) >= (v as number));
   let one = await read();
@@ -740,7 +742,9 @@ async function peatDrillAndScienceRate({ world }: After) {
   await lua(
     `local s=game.surfaces[${S}] for _,i in pairs(s.find_entities_filtered{type="inserter",force="player"}) do local p,d=i.pickup_target,i.drop_target ` +
       `if (p and p.type=="lab") or (d and d.type=="lab") then i.destroy() end end ` +
-      `local labs=s.find_entities_filtered{type="lab",force="player"} for k=2,#labs do labs[k].destroy() end rcon.print(#labs)`);
+      `local labs=s.find_entities_filtered{type="lab",force="player"} for k=2,#labs do labs[k].destroy() end ` +
+      // (And the scale goals the earlier labs asked for: the ledger is the one-lab ledger, only the goals sized for the first lab left.)
+      `local list=storage.goals[0].list for k=#list,1,-1 do if list[k].tag=="scale" then table.remove(list,k) end end rcon.print(#labs)`);
   one = await read();
   assert.equal(one.labs, 1, "set up from one lab");
   // Packs pile up in a chest: a second lab goes one gap from the first, with an inserter between that has fuel.
@@ -764,6 +768,8 @@ async function peatDrillAndScienceRate({ world }: After) {
   let both = await read();
   for (let i = 0; i < 40 && !enough(both); i++) { await Bun.sleep(3000); both = await read(); }
   assert.ok(both.labs >= 2 && enough(both), `the goals then add up to the ${both.labs} labs' use (${sums(both)})`);
+  // The exact increase: the goals make the larger of what they made before and what the two labs use (one scale goal of the difference).
+  assert.deepEqual(exact(both), [], `exactly what the ${both.labs} labs use, no more (${sums(both)})`);
   assert.deepEqual(over(both), [], "still no big overproduction with two labs");
   assert.equal(both.players, 0, "still no goal of the owner's touched");
   return `peat drill: 1; one lab ${sums(one)}; two labs ${sums(both)}; ${link}`;
