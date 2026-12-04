@@ -1221,7 +1221,15 @@ local function find_link_outs(S, ctx, P, data, B)
       local ex, ey = oc.target.x + VEC[oc.toward][1], oc.target.y + VEC[oc.toward][2]
       local ek = key(ex, ey)
       local exit_free = not (B.reserved[ek] or data.taken[ek] or ek == B.tk or ek == P.pk or ek == P.sk or P.occupied[ek] or P.fluidy[ek] or claimed[ek] or claimed[k] or
-        (o.near_pipes and o.near_pipes[ek]) or (o.blocked and o.blocked[ek]) or B.others[ek])
+        (o.near_pipes and o.near_pipes[ek]) or (o.blocked and o.blocked[ek]) or data.targets[ek])
+      -- (And not beside another port's tile: a pipe there would join the net that comes to it. The exit's own port is the exception.)
+      if exit_free then
+        for tk2, list in pairs(data.nbrs or {}) do
+          if tk2 ~= k then
+            for _, nb in ipairs(list) do if nb == ek then exit_free = false end end
+          end
+        end
+      end
       if not pick and not touching and exit_free and not (o.near_pipes and o.near_pipes[k]) and not (B.reserved[k] or k == B.tk or k == P.pk or k == P.sk or P.occupied[k] or P.fluidy[k] or data.taken[k]) then
         if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil end
         if can_build(S, ctx, o.pipe, oc.target, 0) and warm_at(S, ctx, o.pipe, oc.target, 0)
