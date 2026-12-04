@@ -2439,6 +2439,7 @@ M.slot_block = slot_block -- (tests build a slot from a layout by script)
 -- machine's port first, at most BRANCH_STARTS of them; and the tiles it may never take: every machine's connection targets
 -- (a pipe there would join a port that isn't the one fed), which the layout's boxes don't cover.
 local BRANCH_STARTS = 8
+local BRANCH_STARTS_GRAPH = 12 -- header tiles a graph's row machine may branch from
 local function branch_options(block, o)
   local F1 = block.fluid
   local tiles, seen = {}, {}
@@ -2661,14 +2662,11 @@ local function stage_options(rec, goal, home, avoid, k, block)
       end
       return true
     end
-    local far = {}
-    for _, t in ipairs(tiles) do if clear_of_machines(t, 4) then far[#far + 1] = t end end
-    local pool = #far > 0 and far or tiles
+    for _, t in ipairs(tiles) do t.far = clear_of_machines(t, 4) end
+    -- (The starts themselves are chosen once the sets of tiles are made: a header tile with no free tile beside it can't be left from.)
     local starts = {}
-    local m = math.min(BRANCH_STARTS, #pool)
-    for i = 1, m do starts[i] = pool[m == 1 and 1 or math.floor((#pool - 1) * (i - 1) / (m - 1) + 1.5)] end
     o.exempt_keys, o.join_slots = ex, join
-    o.branch = {starts = starts, header = header, lanes = own_lanes(block)}
+    o.branch = {starts = starts, cand = tiles, header = header, lanes = own_lanes(block)}
     o.lanes_own = o.branch.lanes
     return o
   end
@@ -2939,7 +2937,23 @@ function M.step(rec, goal, home, avoid, C)
       acc.i = acc.i + 1
       if acc.i <= #slots then return nil end
       o.blocked, o.near_pipes, o.keep, o.gap = graph_sets_finish(acc)
-      if o.branch then o.branch.blocked = o.blocked end -- (a branch is kept off what a route is kept off)
+      if o.branch then
+        o.branch.blocked = o.blocked -- (a branch is kept off what a route is kept off)
+        if o.branch.cand then
+          -- The starts: header tiles with a free tile beside them, far from the machines first, spread along the net.
+          local free, far = {}, {}
+          for _, t in ipairs(o.branch.cand) do
+            for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+              local nk2 = key(t.x + v[1], t.y + v[2])
+              if not o.blocked[nk2] and not o.branch.header[nk2] then free[#free + 1] = {x = t.x, y = t.y}; if t.far then far[#far + 1] = free[#free] end break end
+            end
+          end
+          local pool = #far > 0 and far or free
+          local m = math.min(BRANCH_STARTS_GRAPH, #pool)
+          for i = 1, m do o.branch.starts[i] = pool[m == 1 and 1 or math.floor((#pool - 1) * (i - 1) / (m - 1) + 1.5)] end
+          o.branch.cand = nil
+        end
+      end
       S.gs = nil
       o, why = finish_options(S.row.block, o)
     end
