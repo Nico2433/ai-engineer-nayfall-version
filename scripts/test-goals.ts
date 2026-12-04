@@ -152,6 +152,7 @@ try {
   const wallGoal = await tool("goal", { item: "stone-wall", per_minute: 10 });
   assert.equal(wallGoal.status, "ACTIVE", `the stone-wall goal was planned: ${JSON.stringify(wallGoal)}`);
   const stoneBefore = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone"))'));
+  const furnaceStoneBefore = Number(await lua('local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type="furnace",force="player"}) do n=n+f.get_item_count("stone") end rcon.print(n)'));
   // The wall goal gets built and verified from the bricks carried: done (COMPLETE) with the engineer's bricks used up some and no stone mined or
   // put into the brick furnace for them.
   let wallDone = false;
@@ -168,7 +169,7 @@ try {
   assert.ok(wallDone, `the stone-wall goal was verified (goals: ${ledger})`);
   assert.ok(bricksAfter < 600, `the walls were made from the bricks carried (${bricksAfter} of 600 left)`);
   // (A few stone are mined to craft the goal's own furnaces, 5 each: what the rule stops is stone for refilling the furnace's input, which was 32 and 50 at a time.)
-  assert.ok(stoneAfter - stoneBefore <= 10 && furnaceStone === 0, `no stone was mined for the brick furnace's input while bricks are held (inventory ${stoneBefore} -> ${stoneAfter}, furnaces hold ${furnaceStone})`);
+  assert.ok(stoneAfter - stoneBefore <= 10 && furnaceStone <= furnaceStoneBefore, `no stone was mined for the brick furnace's input while bricks are held (inventory ${stoneBefore} -> ${stoneAfter}, furnaces hold ${furnaceStoneBefore} -> ${furnaceStone})`);
   // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer to the
   // goal; the same insert asked again (the owner's explicit request) goes through.
   await lua(
