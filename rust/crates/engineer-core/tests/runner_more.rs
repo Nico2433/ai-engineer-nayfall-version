@@ -754,7 +754,7 @@ async fn a_request_taken_during_a_turn_waits_for_it_shown_as_pending() {
         t.runner.tick().await.unwrap();
         t.game.push("message", json!({"text": "mine coal"}));
         t.runner.tick().await.unwrap();
-        sleep(20).await;
+        held.started().await;
         t.game.s.borrow_mut().model_request = Some((1, "claude-sonnet".into()));
         t.runner.tick().await.unwrap();
         assert!(t.runner.busy());
@@ -791,7 +791,7 @@ async fn an_in_game_choice_is_dropped_when_the_app_is_paired_again_the_terminals
         t.runner.tick().await.unwrap();
         t.game.push("message", json!({"text": "mine coal"}));
         t.runner.tick().await.unwrap();
-        sleep(20).await;
+        held.started().await;
         t.game.s.borrow_mut().model_request = Some((4, "claude-sonnet".into()));
         t.runner.tick().await.unwrap();
         assert_eq!(

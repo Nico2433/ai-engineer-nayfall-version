@@ -152,7 +152,7 @@ async fn two_switches_asked_during_a_held_turn_plus_a_guests_message_the_turn_en
         t.tick().await;
         t.game.push("message", json!({"text": "mine coal"}));
         t.tick().await;
-        sleep(20).await; // waiting on the mine tool
+        held.started().await; // waiting on the mine tool
         t.runner.request_profile("sonnet", None);
         t.runner.request_profile("local", None);
         t.game
@@ -265,7 +265,7 @@ async fn a_clear_before_the_switch_the_new_model_starts_fresh_a_stop_the_switch_
         t.tick().await;
         t.game.push("message", json!({"text": "mine coal"}));
         t.tick().await;
-        sleep(20).await;
+        held.started().await;
         t.runner.request_profile("local", None);
         t.game.push("reset", json!(null));
         t.tick().await;
@@ -289,7 +289,7 @@ async fn a_clear_before_the_switch_the_new_model_starts_fresh_a_stop_the_switch_
         u.tick().await;
         u.game.push("message", json!({"text": "mine coal"}));
         u.tick().await;
-        sleep(20).await;
+        held.started().await;
         u.runner.request_profile("sonnet", None);
         u.game.push("stop", json!(null));
         u.tick().await;
@@ -456,7 +456,7 @@ async fn shutdown_aborts_and_drains_the_old_turn_applies_a_clear_it_already_took
         t.tick().await;
         t.game.push("message", json!({"text": "mine coal"}));
         t.tick().await;
-        sleep(20).await; // the turn waits on the mine tool
+        held.started().await; // the turn waits on the mine tool
         t.game.push("reset", json!(null));
         t.tick().await; // the clear is taken (the cursor moves past it) but waits for the turn
         let r = t.runner.clone();
@@ -504,7 +504,7 @@ async fn shutdown_without_a_clear_the_aborted_turns_late_reply_never_lands_in_th
         t.tick().await;
         t.game.push("message", json!({"text": "mine coal"}));
         t.tick().await;
-        sleep(20).await;
+        held.started().await;
         let r = t.runner.clone();
         let closing = tokio::task::spawn_local(async move { r.shutdown().await });
         held.release();

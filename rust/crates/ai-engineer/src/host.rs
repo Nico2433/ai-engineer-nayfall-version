@@ -70,7 +70,7 @@ fn ids(v: &Option<Value>, list: &str, field: &str) -> Vec<String> {
 }
 
 impl ConsoleHost {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn opencode_signed_in_check(&self, path: &str) -> bool {
         let Ok((env, cwd, _)) = self.opencode_isolated() else {
             return false;

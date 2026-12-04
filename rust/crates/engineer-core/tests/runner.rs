@@ -299,7 +299,7 @@ async fn stop_aborts_the_running_turn() {
         t.tick().await;
         t.msg("mine coal");
         t.tick().await;
-        sleep(20).await; // the turn is now waiting on the mine tool
+        held.started().await; // the turn is now waiting on the mine tool
         t.game.push("stop", json!(null));
         t.tick().await;
         held.release();
@@ -321,7 +321,7 @@ async fn clearing_the_chat_stops_the_turn_and_starts_a_new_conversation() {
         t.tick().await; // the first poll only records where to start
         t.msg("mine coal");
         t.tick().await;
-        sleep(20).await; // the turn is now waiting on the mine tool
+        held.started().await; // the turn is now waiting on the mine tool
         t.game.push("reset", json!(null));
         t.game.s.borrow_mut().keep_busy = true;
         t.tick().await;
@@ -791,7 +791,7 @@ async fn polls_tell_the_mod_while_a_turn_runs_so_the_build_order_waits_for_it() 
         t.tick().await;
         t.msg("mine coal");
         t.tick().await;
-        sleep(20).await; // the turn is now waiting on the mine tool
+        held.started().await; // the turn is now waiting on the mine tool
         t.tick().await;
         held.release();
         t.runner.idle().await;
@@ -1306,7 +1306,7 @@ async fn a_stop_before_the_turns_first_request_doesnt_lose_the_world_line_an_emp
         t.tick().await;
         t.msg("hi");
         t.tick().await;
-        sleep(20).await; // the turn's automatic observe, before any request
+        held.started().await; // the turn's automatic observe, before any request
         t.game.push("stop", json!(null));
         t.tick().await;
         held.release();

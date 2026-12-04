@@ -270,6 +270,18 @@ pub struct Held {
 }
 
 impl Held {
+    /// Waits (up to 10 s) until the held tool has been called, i.e. the turn is waiting on it. A fixed sleep guessed this and
+    /// made `release` a no-op under load, leaving the turn waiting forever.
+    pub async fn started(&self) {
+        for _ in 0..2000 {
+            if self.tx.borrow().is_some() {
+                return;
+            }
+            sleep(5).await;
+        }
+        panic!("the held tool {} was never called", self.tool);
+    }
+
     pub fn release(&self) {
         if let Some(tx) = self.tx.borrow_mut().take() {
             let _ = tx.send(());
@@ -397,9 +409,18 @@ impl Game for FakeGame {
     }
 }
 
-/// Runs a test body inside a `LocalSet` (turns are local tasks).
+/// Runs a test body inside a `LocalSet` (turns are local tasks). A body that stalls fails after 60 s instead of hanging
+/// the whole test run (a timing-dependent test was seen to stall under load).
 pub async fn local<F: Future>(f: F) -> F::Output {
-    tokio::task::LocalSet::new().run_until(f).await
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        tokio::task::LocalSet::new().run_until(f),
+    )
+    .await
+    {
+        Ok(v) => v,
+        Err(_) => panic!("the test body stalled for 60 s (hung await)"),
+    }
 }
 
 pub async fn sleep(ms: u64) {
