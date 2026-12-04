@@ -1472,8 +1472,11 @@ local function lane_ok(S, ctx, P, v, ax, ay, bx, by)
     if pos >= lo - u.reach and pos <= hi + u.reach then return false end
   end
   for _, lane in ipairs(S.lanes or {}) do
+    -- (The layout's own pairs need only their spans apart: the ends of a pair face each other, so a pair wholly outside another's span has nothing to pair
+    -- with; another goal's or a standing pair is kept a reach away.)
+    local r = lane.own and 0 or u.reach
     if lane.axis == (horizontal and "x" or "y") and lane.line == line and cats_share(lane.cats, u.cats)
-        and lane.hi + u.reach >= lo and lane.lo - u.reach <= hi then return false end
+        and lane.hi + r >= lo and lane.lo - r <= hi then return false end
   end
   return true
 end
@@ -2598,7 +2601,7 @@ end
 local function own_lanes(block)
   local lanes = {}
   for _, F in ipairs(M.fluids(block)) do
-    for _, g in ipairs(F.grounds or {}) do lanes[#lanes + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}} end
+    for _, g in ipairs(F.grounds or {}) do lanes[#lanes + 1] = {axis = g.axis, line = g.line, lo = g.lo, hi = g.hi, cat = g.cat, cats = g.cats or {g.cat}, own = true} end
   end
   return lanes
 end
