@@ -50,7 +50,7 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
   const worst = Math.max(...times);
   if (slow.length) console.log(`  calls over ${WORST_MS} ms (stage:slot:spot/machine/connection, a = route started): ${slow.slice(0, 12).join("; ")}`);
   const sorted = [...times].sort((a, b) => a - b);
-  console.log(`  ${what}: ${times.length} calls, worst ${worst.toFixed(2)} ms, p95 ${sorted[Math.floor(sorted.length * 0.95)]!.toFixed(2)} ms; ${end.slice(0, 200)}`);
+  console.log(`  ${what}: ${times.length} calls, worst ${worst.toFixed(2)} ms, p95 ${sorted[Math.floor(sorted.length * 0.95)]!.toFixed(2)} ms; ${end.slice(0, 1500)}`);
   // (One sample over the limit in some hundreds is the host's jitter -- the same step runs under 2 ms the next time -- two are
   // not: the second worst must be under the limit and the worst under twice it.)
   const second = sorted.length > 1 ? sorted[sorted.length - 2]! : worst;

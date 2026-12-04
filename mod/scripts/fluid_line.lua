@@ -2328,7 +2328,7 @@ local function stage_options(rec, goal, home, avoid, k, block)
     local up = M.slot_blocks(block)[st.link_src.stage].fluid
     local l = up.link_outs[st.link_src.fluid]
     o.link_in = {tile = {x = l.x, y = l.y}, from = {x = up.machine.position.x, y = up.machine.position.y}}
-    o.blocked, o.near_pipes, o.keep = graph_sets(block, {[key(l.x, l.y)] = true}, nil)
+    o.exempt_keys = {[key(l.x, l.y)] = true} -- (the sets of tiles are made in the next call: finish_options)
     o.lanes_own = own_lanes(block)
     return o
   end
@@ -2363,7 +2363,7 @@ local function net_options(rec, goal, home, avoid, block, ni)
   end
   if net.kind == "pump" then
     o.pump = net.pump_entity
-    o.blocked, o.near_pipes, o.keep = graph_sets(block, exempt, nil)
+    o.exempt_keys = exempt
     return o
   end
   local up = slots[net.from.stage].fluid
@@ -2371,7 +2371,7 @@ local function net_options(rec, goal, home, avoid, block, ni)
   o.link_in = {tile = {x = l.x, y = l.y}, from = {x = up.machine.position.x, y = up.machine.position.y}}
   if net.kind == "link" then
     exempt[key(l.x, l.y)] = true
-    o.blocked, o.near_pipes, o.keep = graph_sets(block, exempt, nil)
+    o.exempt_keys = exempt
     return o
   end
   -- A merge: the nets of the consumer's input of this fluid (its own slot's pipes, or an earlier link net's) are joined, wherever the route touches them.
@@ -2385,35 +2385,49 @@ local function net_options(rec, goal, home, avoid, block, ni)
       o.join_port = o.join_port or F.port
     end
   end
-  exempt = {[key(l.x, l.y)] = true}
-  o.blocked, o.near_pipes, o.keep = graph_sets(block, exempt, join)
-  local own = {}
-  for _, p in ipairs(pipes) do own[key(p.x, p.y)] = true end
-  -- (The tiles beside the net, nearest the producer's port first; each asked of the reservations only when it is looked at, until enough are found.)
-  local cand, seen = {}, {}
-  for _, p in ipairs(pipes) do
-    for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
-      local x, y = p.x + v[1], p.y + v[2]
-      local k = key(x, y)
-      if not own[k] and not seen[k] and not o.blocked[k] then
-        seen[k] = true
-        cand[#cand + 1] = {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5, d = (x - l.x) ^ 2 + (y - l.y) ^ 2}
+  -- (The merge's end tiles are found with the sets of tiles, in the next call: finish_options.)
+  local pl = {}
+  for _, p in ipairs(pipes) do pl[#pl + 1] = {x = p.x, y = p.y} end
+  o.exempt_keys, o.join_slots, o.join_pipes = {[key(l.x, l.y)] = true}, join, pl
+  o.join_text = net.fluid .. " net of the " .. cons.machine.entity .. " at " .. serpent.line(util.pos(cons.machine.position))
+  return o
+end
+
+-- The second half of a graph search's options (a call of its own: the sets read every slot of the layout): the tiles kept off, and for a merge the
+-- tiles beside the net it joins, nearest the producer's port first, each asked of the reservations only when it is looked at. Nil and why when a
+-- merge has no tile to end on.
+local function finish_options(block, o)
+  o.blocked, o.near_pipes, o.keep = graph_sets(block, o.exempt_keys, o.join_slots)
+  o.exempt_keys = nil
+  if o.join_pipes then
+    local l = o.link_in.tile
+    local own = {}
+    for _, p in ipairs(o.join_pipes) do own[key(p.x, p.y)] = true end
+    local cand, seen = {}, {}
+    for _, p in ipairs(o.join_pipes) do
+      for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+        local x, y = p.x + v[1], p.y + v[2]
+        local k = key(x, y)
+        if not own[k] and not seen[k] and not o.blocked[k] then
+          seen[k] = true
+          cand[#cand + 1] = {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5, d = (x - l.x) ^ 2 + (y - l.y) ^ 2}
+        end
       end
     end
+    table.sort(cand, function(a, b)
+      if a.d ~= b.d then return a.d < b.d end
+      if a.x ~= b.x then return a.x < b.x end
+      return a.y < b.y
+    end)
+    local ends = {}
+    for _, c in ipairs(cand) do
+      if #ends < JOIN_ENDS and not inside_any(c, o.avoid) then ends[#ends + 1] = {x = c.x, y = c.y} end
+    end
+    if #ends == 0 then return nil, "no free tile beside the " .. o.join_text .. " to join" end
+    o.join = {ends = ends, port = o.join_port}
+    o.join_pipes, o.join_slots, o.join_text = nil, nil, nil
   end
-  table.sort(cand, function(a, b)
-    if a.d ~= b.d then return a.d < b.d end
-    if a.x ~= b.x then return a.x < b.x end
-    return a.y < b.y
-  end)
-  local ends = {}
-  for _, c in ipairs(cand) do
-    if #ends < JOIN_ENDS and not inside_any(c, o.avoid) then ends[#ends + 1] = c end
-  end
-  if #ends == 0 then return nil, "no free tile beside the " .. net.fluid .. " net of the " .. cons.machine.entity .. " at " .. serpent.line(util.pos(cons.machine.position)) .. " to join" end
-  local keep = {}
-  for i = 1, math.min(JOIN_ENDS, #ends) do keep[i] = {x = ends[i].x, y = ends[i].y} end
-  o.join = {ends = keep, port = o.join_port}
+  o.join_slots = nil
   return o
 end
 
@@ -2425,10 +2439,7 @@ local function start_stage_now(rec, goal, home, avoid, block, k)
   local list = {table.unpack(o.avoid or {})}
   for _, bx in ipairs(block.boxes) do list[#list + 1] = bx end
   o.avoid = list
-  local S = M.begin(o)
-  S.prep = 1
-  S.row = {block = block, k = k, chain = true}
-  goal.fluid_search = S
+  goal.fluid_search = {stage = "begin2", o = o, row = {block = block, k = k, chain = true}, steps = 0, work = 0}
   return nil
 end
 
@@ -2443,10 +2454,7 @@ local function start_net_now(rec, goal, home, avoid, block, k, ni)
     goal.fluid_search = {stage = "fail", code = "NO_PIPE_ROUTE", why = why, o = {}, row = {block = block, k = k, net = true, ni = ni}, steps = 0, work = 0}
     return nil
   end
-  local S = M.begin(o)
-  S.prep = 1
-  S.row = {block = block, k = k, net = true, ni = ni}
-  goal.fluid_search = S
+  goal.fluid_search = {stage = "begin2", o = o, row = {block = block, k = k, net = true, ni = ni}, steps = 0, work = 0}
   return nil
 end
 
@@ -2563,6 +2571,20 @@ function M.step(rec, goal, home, avoid, C)
     goal.fluid_search = nil
     if S.what == "stage" then return start_stage_now(rec, goal, home, avoid, S.block, S.k) end
     return start_net_now(rec, goal, home, avoid, S.block, S.k, S.ni)
+  end
+  if S.stage == "begin2" then
+    goal.fluid_search = nil
+    local o, why = S.o, nil
+    if o.exempt_keys then o, why = finish_options(S.row.block, o) end
+    if not o then
+      goal.fluid_search = {stage = "fail", code = "NO_PIPE_ROUTE", why = why, o = {}, row = S.row, steps = 0, work = 0}
+      return nil
+    end
+    local S2 = M.begin(o)
+    S2.prep = 1
+    S2.row = S.row
+    goal.fluid_search = S2
+    return nil
   end
   -- (A field line's network poles are the nearest to its well, found once the well is chosen: the line to the pumpjack and to the machine
   -- starts there, not at home.)
