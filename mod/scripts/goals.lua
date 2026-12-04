@@ -1949,6 +1949,7 @@ local function graph_build(p, goal)
   local head = stages[1]
   head.stages = total > 1 and {table.unpack(stages, 2)} or nil -- (one machine with nets has no stages)
   head.nets = #ordered > 0 and ordered or nil
+  head.units, head.ask_rate = total, p.rate
   if not head.pump_entity then return no("the first machine has no source for its " .. head.fluid) end
   return "fluid_line", head, nil, order[1]
 end

@@ -37,6 +37,8 @@ local MAX_SHORE_TILES = 2000
 local SHORE_RADII = {16, 32, 64, 128, 256}
 local MACHINE_REACH = 8 -- tiles from the pump (each way) a machine's center may be
 local MAX_MACHINES = 400 -- machine spots checked per pump
+-- (Which turns of its machines a graph's search may use, by variant: the first uses all four.)
+local VARIANT_DIRS = {{0, 2}, {1, 3}, {0, 1}, {2, 3}, {0, 3}, {1, 2}}
 local GRAPH_REACH = 18 -- a graph's machines are put this far (each way) from the machine they are fed by: the others stand round it
 local GRAPH_MACHINES = 1800 -- machine spots checked per feeding machine in a graph
 local MAX_ROUTES = 40
@@ -2341,6 +2343,7 @@ local function options(rec, goal, home, avoid, noground)
   o.link_out = F.link_out -- (a chain: the fluid this machine pipes on to the next one)
   o.link_outs = F.link_outs -- (a graph: the fluids this machine pipes on, each to its consumer)
   o.graph = F.graph
+  if o.graph and (goal.fluid_variant or 0) > 0 then o.dirs = VARIANT_DIRS[goal.fluid_variant] end
   if not noground then add_ground(rec, o) end
   return o, pipe
 end
@@ -2968,7 +2971,9 @@ function M.step(rec, goal, home, avoid, C)
   -- (A graph's layout has more parts to ask the map about in a step: a smaller share of the work, so no tick runs long.)
   if goal.fluid and goal.fluid.graph then work = work * GRAPH_WORK end
   -- (The reservation index is made a few goals a call before anything reads it; a layout already searched waits too.)
+  if pt then pt.stop(); rcon.print({"", "  [turn+take] ", pt}); pt.reset(); pt.restart() end
   if C.layout_ready and not C.layout_ready(e.surface.name, M.clock) then return nil end
+  if pt then pt.stop(); rcon.print({"", "  [layout_ready] ", pt}); pt.reset(); pt.restart() end
   local S = goal.fluid_search
   if not S then
     -- (A step each for what a search starts from, so none is long: its state, then other goals' fluid tiles, then the
@@ -3098,15 +3103,30 @@ function M.step(rec, goal, home, avoid, C)
     end
     -- (A branch that finds no room: what the first machines were planned beside may be taken since, by another goal committed in
     -- the meantime. The whole row is planned again, with what is reserved now, a few times before it is given up.)
+    -- A graph that can't be laid out tries again with its machines turned only some ways (the greedy placement of one variant leaves nets walled in; another
+    -- orientation of the machines often doesn't), a few variants, before it is given up.
+    if goal.fluid.graph and S.row and (goal.fluid_variant or 0) < #VARIANT_DIRS then
+      goal.fluid_variant = (goal.fluid_variant or 0) + 1
+      goal.row_retries = nil
+      return nil
+    end
     local same_world = S.row and S.row.net and (C.layout_rev and C.layout_rev(e.surface.name) or 0) == goal.fluid_rev
     if S.row and not same_world and (goal.row_retries or 0) < 4 then
       goal.row_retries = (goal.row_retries or 0) + 1
       return nil
     end
     goal.row_retries = nil
-    return nil, S.code, S.row and (S.row.net and ("net " .. S.row.ni .. " of " .. #goal.fluid.nets .. " (the " .. goal.fluid.nets[S.row.ni].fluid .. " of stage " .. goal.fluid.nets[S.row.ni].stage .. "): " .. S.why)
+    local variants = goal.fluid_variant
+    goal.fluid_variant = nil
+    local hint = ""
+    if goal.fluid.graph and (goal.fluid.units or 1) > 1 and goal.fluid.ask_rate then
+      -- (A layout of fewer machines: about the rate with one machine less.)
+      hint = "; ask for at most " .. util.rate_text_down(goal.fluid.ask_rate * (goal.fluid.units - 1) / goal.fluid.units) .. " (a layout of fewer machines)"
+    end
+    if variants and variants > 0 then hint = " (" .. (variants + 1) .. " layouts tried)" .. hint end
+    return nil, S.code, (S.row and (S.row.net and ("net " .. S.row.ni .. " of " .. #goal.fluid.nets .. " (the " .. goal.fluid.nets[S.row.ni].fluid .. " of stage " .. goal.fluid.nets[S.row.ni].stage .. "): " .. S.why)
       or S.row.chain and ("stage " .. S.row.k .. " of " .. (1 + #(goal.fluid.stages or {})) .. " of the chain: " .. S.why)
-      or ("machine " .. S.row.k .. " of " .. (goal.fluid.count or 1) .. " in the row: " .. S.why)) or S.why
+      or ("machine " .. S.row.k .. " of " .. (goal.fluid.count or 1) .. " in the row: " .. S.why)) or S.why) .. hint
   end
   if S.stage ~= "done" then return nil end
   -- (The layout found is made into slots in the next call.)

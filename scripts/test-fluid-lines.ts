@@ -261,9 +261,9 @@ const CASES: Case[] = [
     await lua(w, FL + POND + `storage.test_goals = {fake("a1"), fake("b1")} rcon.print(1)`);
     const ref = JSON.parse(lastLine(await lua(w, FL + `local g = storage.test_goals[2] local n = 0 for i = 1, 600 do local done = drive(g, 1) n = n + 1 if done then break end end ` +
       `local F = g.block.fluid rcon.print(helpers.table_to_json({n = n, pump = F.pump.position, machine = F.machine.position, dir = F.machine.direction, pipes = #F.pipes}))`)));
-    const mid = await lua(w, FL + `local g = storage.test_goals[1] for i = 1, 3 do FL.clock = 1000 + i local b = FL.step(rec, g, home, function() return {} end, C) end ` +
+    const mid = await lua(w, FL + `local g = storage.test_goals[1] for i = 1, 8 do FL.clock = 1000 + i local b = FL.step(rec, g, home, function() return {} end, C) end ` +
       `rcon.print(g.fluid_search and g.fluid_search.stage or "none")`);
-    console.log(`  after 3 steps, stage: ${lastLine(mid)}`);
+    console.log(`  after 8 steps, stage: ${lastLine(mid)}`);
     assert.ok(/^(shore|pumps|sites)$/.test(lastLine(mid)), `still planning: ${mid}`);
     const q = await lua(w, FL + `storage.outpost_turn = nil local a, b = storage.test_goals[1], fake("c1") FL.clock = 7000 ` +
       `local av = function() return {} end FL.step(rec, a, home, av, C) FL.step(rec, b, home, av, C) FL.step(rec, a, home, av, C) ` +
