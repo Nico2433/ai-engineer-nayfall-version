@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.41
+Date: 04. 12. 2026
+  Changes:
+    - Fluid graphs: a stage that needs several machines is a row of units (the first as any stage, each further one branching from tiles of the net the first is on, spread along it and clear of the machines), with a pump of its own per machine for its water and each maker of a fluid merged into the net of the stage that takes it. The plan for advanced oil at 120/min (two refineries) is planned and tested (test:game); the whole seven-machine layout in the crowded test world (`advanced-oil-row`, run by CASE=) still fails to route all its nets, so it is not part of the default run.
+    - Graph planner: machines stand up to 18 tiles from their feeder (routes within 24), three tiles of room round machines and three-tile stubs out from every port; a machine spot whose port can't be reached is turned down before a route is tried; an underground end keeps off only the tile its normal side faces; the layout's own pairs need only their spans apart; pair ends may stand in the rings round ports. Search steps in smaller calls (spot lists in column slices, a slot's tile sets in two calls with pipes in slices of forty).
+    - Water far from a machine: the water net of a placed machine finds a shore well beyond the usual window (tested with a shore forty tiles away: a 60-pipe line); when it can't, the failure says how far the nearest shore is.
+    - Rust: version synced.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.40
 Date: 04. 12. 2026
   Changes:
