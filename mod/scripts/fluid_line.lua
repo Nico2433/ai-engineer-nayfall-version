@@ -1619,9 +1619,10 @@ end
 -- Whether layout L can't be published now: it overlaps what others reserved (`fresh` boxes, built once for the layout), a
 -- fluid tile of theirs is on or beside one of its own, a fluid entity stands on or beside them on the map now, or a
 -- pair's lane has a compatible endpoint of someone else on its line (reserved by another goal, or standing).
-publish_clash = function(S, ctx, L, fresh)
+publish_clash = function(S, ctx, L, fresh, part)
+  -- (`part` 1, 2 or 3: a graph's layout is checked in three calls: the reservations, then the claims and tiles, then the map; nil: all at once.)
   local o = S.o
-  if fresh then
+  if fresh and (not part or part == 1) then
     local mine = M.layout_boxes(L, o)
     local area = L.area
     for _, a in ipairs(fresh) do
@@ -1631,6 +1632,7 @@ publish_clash = function(S, ctx, L, fresh)
       end
     end
   end
+  if part == 1 then return false end
   local tiles, targets = fluid_tiles(L, o)
   local function parse2(k)
     local x, y = k:match("^(-?%d+),(-?%d+)$")
@@ -1651,6 +1653,7 @@ publish_clash = function(S, ctx, L, fresh)
       end
     end
   end
+  if part == 2 then return false end
   local a = L.area
   local near, occupied = fluid_neighbourhood(ctx.surface, {{a.left_top.x - 2, a.left_top.y - 2}, {a.right_bottom.x + 2, a.right_bottom.y + 2}})
   for _, k in ipairs(tiles) do if near[k] then return true end end
@@ -1999,7 +2002,7 @@ local function sites_step(S, ctx, W)
         -- (Each tile's placeability test looks through the reserved boxes: a step costs more the more there are, as a spot's does.)
         -- (A graph's jump search runs over a crowded layout, every tile asked of many reservations: its calls take fewer tiles.)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
-        local n = o.graph and (S.phase == 2 and 3 or 16) or math.min(300, math.max(1, math.floor(W / per)))
+        local n = o.graph and (S.phase == 2 and 3 or 10) or math.min(300, math.max(1, math.floor(W / per)))
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         local path, used
         if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil) end
@@ -2058,7 +2061,14 @@ local function sites_step(S, ctx, W)
             -- Claims read again as the layout is published: what other goals (any owner's) reserved while this one
             -- searched, parts, pipes and poles included, their fluid tiles, their pairs' lanes, and what stands on the
             -- map now.
-            local clash = publish_clash(S, ctx, L, ctx.fresh and ctx.fresh(near_box(L.area)) or nil)
+            local clash
+            if o.graph then
+              att.cp = (att.cp or 0) + 1
+              clash = publish_clash(S, ctx, L, att.cp == 1 and ctx.fresh and ctx.fresh(near_box(L.area)) or nil, att.cp)
+              if not clash and att.cp < 3 then S.yielded = true return W end
+            else
+              clash = publish_clash(S, ctx, L, ctx.fresh and ctx.fresh(near_box(L.area)) or nil)
+            end
             if not clash then
               S.result, S.stage = L, "done"
               break
