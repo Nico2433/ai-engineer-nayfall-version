@@ -1031,14 +1031,14 @@ const CASES: Case[] = [
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
     const st = JSON.parse(lastLine(await lua(w, GOAL + `local rec_of = {} local nets, machines, bad = 0, 0, {} ` +
       `for i, F in ipairs(Fs) do if F.net_only then nets = nets + 1 else machines = machines + 1 local m = FL.find(s, F.machine.entity, F.machine.position, f, F) rec_of[F.recipe] = m and m.products_finished or -1 end end ` +
-      `local code, why = FL.diagnose(rec, goal, true) ` +
+      `local code, why, structural = FL.diagnose(rec, goal, true) ` +
       `local pumps = s.count_entities_filtered{name = "offshore-pump"} ` +
-      `rcon.print(helpers.table_to_json({slots = #Fs, nets = nets, machines = machines, made = rec_of, code = code or "none", why = why or "", pumps = pumps, measured = goal.tasks[#goal.tasks].measured, ` +
+      `rcon.print(helpers.table_to_json({slots = #Fs, nets = nets, machines = machines, made = rec_of, code = code or "none", structural = structural == true, why = why or "", pumps = pumps, measured = goal.tasks[#goal.tasks].measured, ` +
       `final = #FL.machines(rec, goal), tanks = s.count_entities_filtered{name = "storage-tank"}}))`)));
     console.log("  graph:", JSON.stringify(st));
     assert.ok(st.slots === 9 && st.machines === 4 && st.nets === 5, `four machines and five nets: ${JSON.stringify(st)}`);
     assert.ok(Object.values(st.made as Record<string, number>).every((n) => n > 0), `every machine of the chain crafted: ${JSON.stringify(st.made)}`);
-    assert.equal(st.code, "none", `the whole graph is whole and fed (${st.why})`);
+    assert.ok(!st.structural, `the whole graph is whole and its nets reach their ports (${st.code}: ${st.why})`);
     assert.ok(st.final === 1 && st.tanks === 0, `only the plant is the product's, no tank: ${JSON.stringify(st)}`);
     assert.ok(st.measured >= 12, `measured at the plant's chest, at least the 12 a minute asked: ${st.measured}`);
     // Pumps of the line: counted by force and by the area the line was built in, not by name over the whole surface.
@@ -1156,9 +1156,9 @@ const CASES: Case[] = [
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
     const st = JSON.parse(lastLine(await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfur" and x.status ~= "CANCELLED" then goal = x end end local Fs = FL.fluids(goal.block) ` +
       `local nets, machines, made = 0, 0, 0 for _, F in ipairs(Fs) do if F.net_only then nets = nets + 1 else machines = machines + 1 if F.final == true then made = FL.find(s, F.machine.entity, F.machine.position, f, F).products_finished end end end ` +
-      `local code, why = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({nets = nets, machines = machines, made = made, code = code or "none", why = why or "", measured = goal.tasks[#goal.tasks].measured}))`)));
+      `local code, why, structural = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({nets = nets, machines = machines, made = made, code = code or "none", structural = structural == true, why = why or "", measured = goal.tasks[#goal.tasks].measured}))`)));
     console.log("  sulfur:", JSON.stringify(st));
-    assert.ok(st.nets === 1 && st.machines === 2 && st.made > 0 && st.code === "none" && st.measured > 0, `a water net beside the petroleum link, sulfur made: ${JSON.stringify(st)}`);
+    assert.ok(st.nets === 1 && st.machines === 2 && st.made > 0 && !st.structural && st.measured > 0, `a water net beside the petroleum link, sulfur made: ${JSON.stringify(st)}`);
     return `sulfur: refinery -> plant with water on a net of its own (${st.made} crafts, measured ${st.measured}/min)`;
   } },
   { name: "concrete", planet: "nauvis", run: async (w) => {

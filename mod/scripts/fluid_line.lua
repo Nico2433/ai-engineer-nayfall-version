@@ -865,10 +865,19 @@ local function pump_rt(S, ctx)
     window = {math.min(window[1], math.floor(f.x) - FIXED_MARGIN), math.min(window[2], math.floor(f.y) - FIXED_MARGIN),
       math.max(window[3], math.floor(f.x) + FIXED_MARGIN), math.max(window[4], math.floor(f.y) + FIXED_MARGIN)}
   end
-  local fluidy, occupied = fluid_neighbourhood(ctx.surface, {{window[1] - 2, window[2] - 2}, {window[3] + 3, window[4] + 3}})
   -- (Other goals' fluid claims near the window only, asked now: not the whole surface's read and walked for every pump spot.)
   local near = {x0 = window[1] - 3, y0 = window[2] - 3, x1 = window[3] + 3, y1 = window[4] + 3}
-  for _, k in ipairs(ctx.claims and ctx.claims(near) or S.claims or {}) do
+  local claims
+  if o.graph then
+    -- (A graph's windows are wide: the claims are a call of their own, the entities of the window the next one.)
+    if not (S.pcl and S.pcl.pi == S.pi) then
+      S.pcl = {pi = S.pi, list = ctx.claims and ctx.claims(near) or S.claims or {}}
+      return nil, true
+    end
+    claims = S.pcl.list
+  end
+  local fluidy, occupied = fluid_neighbourhood(ctx.surface, {{window[1] - 2, window[2] - 2}, {window[3] + 3, window[4] + 3}})
+  for _, k in ipairs(claims or (ctx.claims and ctx.claims(near)) or S.claims or {}) do
     local x, y = k:match("^(-?%d+),(-?%d+)$")
     x, y = tonumber(x), tonumber(y)
     occupied[k] = true
@@ -1786,6 +1795,32 @@ local function start_avoid(avoid, home)
   return avoid({left_top = {x = home.x - START_REACH, y = home.y - START_REACH}, right_bottom = {x = home.x + START_REACH, y = home.y + START_REACH}})
 end
 
+-- Why the tiles round a route's two ends can't be piped: each with the sets that hold it (N beside another net, p beside a port, R reserved, X a part's,
+-- O another port's, F beside a fluid entity, Q one's, A reserved by someone, W not buildable), for the words of a failure.
+local function route_why(S, ctx, P, B, block, sx, sy, tx, ty)
+  local o = S.o
+  local function why(x, y)
+    local k = x .. "," .. y
+    local f = ""
+    if o.blocked and o.blocked[k] then f = f .. (o.near_pipes and o.near_pipes[k] and "N" or "p") end
+    if B.reserved[k] then f = f .. "R" end
+    if block[k] then f = f .. "X" end
+    if B.others[k] then f = f .. "O" end
+    if P.fluidy[k] then f = f .. "F" end
+    if P.occupied[k] then f = f .. "Q" end
+    if inside_any({x = x + 0.5, y = y + 0.5}, o.avoid) then f = f .. "A" end
+    if not can_build(S, ctx, o.pipe, {x = x + 0.5, y = y + 0.5}, 0) then f = f .. "W" end
+    return k .. ":" .. (f == "" and "free" or f)
+  end
+  local parts = {}
+  for _, e in ipairs({{sx, sy, "start"}, {tx, ty, "end"}}) do
+    local list = {e[3] .. " " .. why(e[1], e[2])}
+    for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do list[#list + 1] = why(e[1] + v[1], e[2] + v[2]) end
+    parts[#parts + 1] = table.concat(list, " ")
+  end
+  return table.concat(parts, " | ") .. " window " .. table.concat(P.window, ",")
+end
+
 local function sites_step(S, ctx, W)
   local o = S.o
   local R = rt(S)
@@ -1861,12 +1896,14 @@ local function sites_step(S, ctx, W)
           if parts then
             S.machine_fits = true
             -- (A route whose first or last tile is no pipe tile at all, beside another line's fluid tiles say, isn't a try.)
-            local okf = pump.output and route_ok(S, ctx, P, B, parts)
+            local okf, okblock
+            if pump.output then okf, okblock = route_ok(S, ctx, P, B, parts) end
             if okf and okf(math.floor(pump.output.x), math.floor(pump.output.y)) and okf(math.floor(B.T.x), math.floor(B.T.y)) then
               S.routes = S.routes + 1
               S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, o.fixed and MAX_NODES * 3 or MAX_NODES, S.phase == 2 and o.reach or nil)}
             else
               rej(S, "ends no pipe can use")
+              if not S.dbg and okf then S.dbg = route_why(S, ctx, P, B, okblock, math.floor(pump.output.x), math.floor(pump.output.y), math.floor(B.T.x), math.floor(B.T.y)) end
               S.ai = S.ai + 1
             end
           else
@@ -1884,28 +1921,7 @@ local function sites_step(S, ctx, W)
         if path == false then
           rej(S, S.phase == 2 and "no path even under ground" or "no path on the surface")
           -- (The first failure, once: why the tiles round its two ends can't be piped, for the words of the failure.)
-          if not S.dbg then
-            local function why(x, y)
-              local k = x .. "," .. y
-              local f = ""
-              if o.blocked and o.blocked[k] then f = f .. (o.near_pipes and o.near_pipes[k] and "N" or "p") end
-              if B.reserved[k] then f = f .. "R" end
-              if block[k] then f = f .. "X" end
-              if B.others[k] then f = f .. "O" end
-              if P.fluidy[k] then f = f .. "F" end
-              if P.occupied[k] then f = f .. "Q" end
-              if inside_any({x = x + 0.5, y = y + 0.5}, o.avoid) then f = f .. "A" end
-              if not can_build(S, ctx, o.pipe, {x = x + 0.5, y = y + 0.5}, 0) then f = f .. "W" end
-              return k .. ":" .. (f == "" and "free" or f)
-            end
-            local parts = {}
-            for _, e in ipairs({{att.R.sx, att.R.sy, "start"}, {att.R.tx, att.R.ty, "end"}}) do
-              local list = {e[3] .. " " .. why(e[1], e[2])}
-              for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do list[#list + 1] = why(e[1] + v[1], e[2] + v[2]) end
-              parts[#parts + 1] = table.concat(list, " ")
-            end
-            S.dbg = table.concat(parts, " | ") .. " window " .. table.concat(P.window, ",") .. " seen " .. tostring(att.R.seen)
-          end
+          if not S.dbg then S.dbg = route_why(S, ctx, P, B, block, att.R.sx, att.R.sy, att.R.tx, att.R.ty) .. " seen " .. tostring(att.R.seen) end
         end
         if path ~= nil then
           local L = path and publish(S, ctx, P, data, att, path)
