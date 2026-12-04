@@ -191,9 +191,10 @@ end
 
 -- How many of the cells' needs from other cells come by inserter (links, the parts belt).
 local function covered(b)
-  local p, linked = parts_for(b)
-  -- (A settled column (settle) counts the parts belt it kept: the belt is scored only where it can be built.)
-  if b.settled then p = b.parts end
+  -- (A settled column (settle) counts the parts belt it kept, with the links settle found: the belt is scored only where it can be built,
+  -- and parts_for is not run again.)
+  local p, linked
+  if b.settled then p, linked = b.parts, b.linked else p, linked = parts_for(b) end
   local n = p and #p.consumers or 0
   for _ in pairs(linked) do n = n + 1 end
   return n
@@ -237,7 +238,7 @@ end
 -- plain inserters too; else such a column gets no parts belt.
 -- (The span is in tiles down the column from its first cell, `along`; older saves' are map y.)
 settle = function(c, rise, can_long, west_ok)
-  c.parts = parts_for(c)
+  c.parts, c.linked = parts_for(c)
   local span
   if c.parts then
     span = {top = CELL_STEP * (c.parts.producers[1] - 1) + 1, bottom = CELL_STEP * (c.parts.consumers[#c.parts.consumers] - 1) - 1,
@@ -1709,15 +1710,12 @@ local NEIGHBOURS = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}}
 -- the inserter in the gap when there is one (`blocked`: something else stands there), and `tails`: the labs an inserter from another lab of the
 -- chain feeds (they get their packs by it). The labs are indexed by tile once, so finding a neighbour is four lookups, not a pass over the labs.
 function M.lab_chain(w, tech, head)
-  -- (Kept per head for a second: decisions come every few ticks, and the chain only changes when something is built or destroyed.)
+  -- (One entry per force, replaced whenever it is made again, kept a second: decisions come every few ticks and the chain only changes when
+  -- something is built or destroyed. A hit costs no scan of the group.)
   storage.lab_chains = storage.lab_chains or {}
+  local cached = storage.lab_chains[head.force.index]
+  if cached and cached.head == head.unit_number and cached.tech == tech.name and game.tick - cached.tick < 60 then return cached.chain end
   local group = M.lab_group(w, tech)
-  local cached = storage.lab_chains[head.unit_number]
-  if cached and cached.n == #group and cached.tech == tech.name and game.tick - cached.tick < 60 then
-    local fresh = true
-    for _, lab in ipairs(cached.chain.order) do if not lab.valid then fresh = false end end
-    if fresh then return cached.chain end
-  end
   local by_tile = {}
   for _, lab in ipairs(group) do
     if lab.surface == head.surface then by_tile[math.floor(lab.position.x * 2 + 0.5) .. "," .. math.floor(lab.position.y * 2 + 0.5)] = lab end
@@ -1745,7 +1743,7 @@ function M.lab_chain(w, tech, head)
     i = i + 1
   end
   local chain = {order = order, edges = edges, tails = tails}
-  storage.lab_chains[head.unit_number] = {tick = game.tick, n = #group, tech = tech.name, chain = chain}
+  storage.lab_chains[head.force.index] = {tick = game.tick, head = head.unit_number, tech = tech.name, chain = chain}
   return chain
 end
 
