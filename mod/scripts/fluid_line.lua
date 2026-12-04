@@ -37,8 +37,8 @@ local MAX_SHORE_TILES = 2000
 local SHORE_RADII = {16, 32, 64, 128, 256}
 local MACHINE_REACH = 8 -- tiles from the pump (each way) a machine's center may be
 local MAX_MACHINES = 400 -- machine spots checked per pump
-local GRAPH_REACH = 12 -- a graph's machines are put this far (each way) from the machine they are fed by: the others stand round it
-local GRAPH_MACHINES = 900 -- machine spots checked per feeding machine in a graph
+local GRAPH_REACH = 18 -- a graph's machines are put this far (each way) from the machine they are fed by: the others stand round it
+local GRAPH_MACHINES = 1800 -- machine spots checked per feeding machine in a graph
 local MAX_ROUTES = 40
 local MAX_NODES = 1200
 local WINDOW = 16 -- tiles from the pump (each way) a route may run
@@ -49,6 +49,7 @@ local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
 local BFS_ENGINE = 4 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
 local GRAPH_PREPS = 5 -- machine spots a graph's call looks at
+local GRAPH_WINDOW = 24 -- tiles from a graph machine's feeder a route may run
 local JOIN_ENDS = 3 -- tiles beside a net a merge may end on (nearest the producer's port)
 
 -- Directions 0-3 (north, east, south, west) as unit vectors; y grows southward.
@@ -929,7 +930,9 @@ local function pump_rt(S, ctx)
   local o = S.o
   local pump = S.spots[S.pi]
   local q = pump.position
-  local window = {math.floor(q.x) - WINDOW, math.floor(q.y) - WINDOW, math.floor(q.x) + WINDOW, math.floor(q.y) + WINDOW}
+  -- (A graph's machines stand further from the one that feeds them than a single line's, with room for the nets between: a wider window.)
+  local wr = o.graph and GRAPH_WINDOW or WINDOW
+  local window = {math.floor(q.x) - wr, math.floor(q.y) - wr, math.floor(q.x) + wr, math.floor(q.y) + wr}
   if o.fixed then
     -- (A net of a machine already placed: the window takes in the machine too, however far the shore is from it, with room to go round.)
     local f = o.fixed.position
