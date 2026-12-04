@@ -48,6 +48,7 @@ local GRAPH_STUB = 2 -- tiles kept clear straight out from each port of a graph'
 local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
 local BFS_ENGINE = 14 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
+local GRAPH_PREPS = 5 -- machine spots a graph's call looks at
 local JOIN_ENDS = 3 -- tiles beside a net a merge may end on (nearest the producer's port)
 
 -- Directions 0-3 (north, east, south, west) as unit vectors; y grows southward.
@@ -826,7 +827,7 @@ local function offsets_for(machine, dirs, reach)
   local name = machine .. "|" .. table.concat(dirs, "") .. "|" .. reach
   if OFFSETS[name] then return OFFSETS[name] end
   local mproto = prototypes.entity[machine]
-  local list = {}
+  local list, buckets = {}, {}
   for _, dir in ipairs(dirs) do
     local w, h = mproto.tile_width or 1, mproto.tile_height or 1
     if dir == 1 or dir == 3 then w, h = h, w end
@@ -834,11 +835,22 @@ local function offsets_for(machine, dirs, reach)
     for dx = -reach, reach do
       for dy = -reach, reach do
         local ax, ay = 2 * dx + fx - 1, 2 * dy + fy - 1 -- twice the offset from the pump's center
-        list[#list + 1] = (((ax * ax + ay * ay) * 256 + dx + 128) * 256 + dy + 128) * 4 + dir
+        local d2 = ax * ax + ay * ay
+        local b = buckets[d2]
+        if not b then b = {}; buckets[d2] = b end
+        b[#b + 1] = ((d2 * 256 + dx + 128) * 256 + dy + 128) * 4 + dir
       end
     end
   end
-  table.sort(list)
+  -- (By squared distance, then within it: the same order as sorting every number, with small sorts.)
+  local d2s = {}
+  for d2 in pairs(buckets) do d2s[#d2s + 1] = d2 end
+  table.sort(d2s)
+  for _, d2 in ipairs(d2s) do
+    local b = buckets[d2]
+    table.sort(b)
+    for _, v in ipairs(b) do list[#list + 1] = v end
+  end
   OFFSETS[name] = list
   return list
 end
@@ -1960,6 +1972,9 @@ local function sites_step(S, ctx, W)
         local data = prep(S, ctx, P, nc)
         -- (A spot turned down by the sets of tiles alone asked the map nothing: it costs next to nothing.)
         W = W - ((data == nil or data.cheap) and 0.2 or COST.cand * (1 + #o.avoid / 24))
+        -- (A graph's call looks at a few spots only, however little each was charged.)
+        S.np = (S.np or 0) + 1
+        if o.graph and S.np >= GRAPH_PREPS then S.yielded = true; return W end
         R.cur = {ci = S.ci, pi = S.pi, data = data}
         if data then S.tried = S.tried + 1 end
       end
@@ -2097,7 +2112,7 @@ end
 function M.advance(S, ctx, W)
   local start = W
   S.steps = (S.steps or 0) + 1
-  S.pw, S.eng, S.yielded = 0, 0, nil
+  S.pw, S.eng, S.yielded, S.np = 0, 0, nil, 0
   while W > 0 and S.stage ~= "done" and S.stage ~= "fail" and not S.yielded do
     if S.stage == "shore" then W = shore_step(S, ctx, W)
     elseif S.stage == "pumps" then W = pumps_step(S, ctx, W)
