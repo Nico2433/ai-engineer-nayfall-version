@@ -1550,7 +1550,7 @@ end
 -- A lab to build for `tech`: the vanilla lab on steam power when its recipe is enabled and it takes the
 -- packs (as before), else the first burner lab by name that does, whose recipe is enabled, that works here
 -- and that something obtainable fuels (near home, no poles). Nil, why and true when there's none.
-local function new_lab(rec, w, tech, h)
+local function new_lab(rec, w, tech, h, at, pole)
   local e = rec.entity
   local force, surface = e.force, e.surface
   local function enabled(proto)
@@ -1559,7 +1559,11 @@ local function new_lab(rec, w, tech, h)
     return r ~= nil and r.enabled
   end
   local vanilla = prototypes.entity["lab"]
-  if vanilla and lab_takes(vanilla, tech) and enabled(vanilla) then return h.powered_lab(rec, w) end
+  if vanilla and lab_takes(vanilla, tech) and enabled(vanilla) then
+    -- (`at`: the spot a chain asks for, one gap from its last lab, with the pole that powers the link between them.)
+    if at then h.state(rec).lab_spot = {poles = pole and {pole} or {}, lab = at} end
+    return h.powered_lab(rec, w)
+  end
   local names, why = {}, {}
   for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
   table.sort(names)
@@ -1572,7 +1576,10 @@ local function new_lab(rec, w, tech, h)
         if name ~= "lab" then why[#why + 1] = name .. " needs power (only the lab gets poles)" end
       -- (Around the same center M.burner_lab asks about, so what's chosen here gets built there.)
       elseif not reach.fuel_for(proto, surface, force, h.search_center(rec)) then why[#why + 1] = name .. " has no fuel here"
-      else return h.burner_lab(rec, w, name) end
+      else
+        if at then h.state(rec).burner_lab = {x = at.x, y = at.y, name = name} end
+        return h.burner_lab(rec, w, name)
+      end
     end
   end
   local packs = {}
@@ -1661,6 +1668,88 @@ function M.science_rate(rec, w, tech, pack, labs)
   return math.max(1, math.ceil(60 * M.lab_speed(rec, w, tech) / unit * math.max(labs or 1, 1) * amount - 1e-9))
 end
 
+-- Labs one gap (one tile) apart in a row or a column pass packs on by an inserter in the gap (inserters take packs out of a lab into the
+-- next): the point between two labs, the unit vector from a to b, and the one across it; nil when they aren't so placed.
+local function lab_gap(a, b)
+  local dx, dy = b.position.x - a.position.x, b.position.y - a.position.y
+  local mid = {x = (a.position.x + b.position.x) / 2, y = (a.position.y + b.position.y) / 2}
+  if math.abs(dy) < 0.1 and math.abs(math.abs(dx) - 4) < 0.1 then return mid, {dx > 0 and 1 or -1, 0}, {0, 1} end
+  if math.abs(dx) < 0.1 and math.abs(math.abs(dy) - 4) < 0.1 then return mid, {0, dy > 0 and 1 or -1}, {1, 0} end
+end
+
+-- The labs of the group as chains from `head` (breadth first): `order` (head first), each `edge` {from, to, mid, v, perp, inserter},
+-- the inserter in the gap when there is one, and `tails`: the labs an inserter from another lab of the chain feeds (they get packs by it).
+function M.lab_chain(w, tech, head)
+  local labs = M.lab_group(w, tech)
+  local order, seen, edges, tails = {head}, {[head.unit_number] = true}, {}, {}
+  local i = 1
+  while order[i] do
+    local from = order[i]
+    for _, to in ipairs(labs) do
+      if not seen[to.unit_number] then
+        local mid, v, perp = lab_gap(from, to)
+        if mid then
+          seen[to.unit_number] = true
+          order[#order + 1] = to
+          local ins = from.surface.find_entities_filtered{type = "inserter", position = mid, radius = 0.4}[1]
+          edges[#edges + 1] = {from = from, to = to, mid = mid, v = v, perp = perp, inserter = ins}
+          if ins and ins.pickup_target == from and ins.drop_target == to then tails[to.unit_number] = true end
+        end
+      end
+    end
+    i = i + 1
+  end
+  return {order = order, edges = edges, tails = tails}
+end
+
+-- The missing inserter between two labs that stand one gap apart (head to tail, so packs go on from the head the packs are put into), a pole
+-- beside it on a powered lab's side when no pole reaches it, a burner inserter primed with fuel: a steps job, or nil when every link is up
+-- (or a gap holds an inserter of another direction, left alone).
+function M.link_labs(rec, w, tech, h, head, chain)
+  chain = chain or M.lab_chain(w, tech, head)
+  local e = rec.entity
+  for _, edge in ipairs(chain.edges) do
+    if not edge.inserter then
+      local powered = edge.from.is_connected_to_electric_network() and edge.to.is_connected_to_electric_network()
+      local K = goals.cell_kit(e.force, powered)
+      if K and K.inserter then
+        local mid = edge.mid
+        local places = {{K.inserter, {position = mid, direction = inserter_toward(edge.v[1], edge.v[2])}}}
+        if powered and K.pole then
+          local near = e.surface.find_entities_filtered{type = "electric-pole", area = {{mid.x - 2.5, mid.y - 2.5}, {mid.x + 2.5, mid.y + 2.5}}}
+          if #near == 0 then table.insert(places, 1, {K.pole, {position = {x = mid.x + edge.perp[1], y = mid.y + edge.perp[2]}}}) end
+        end
+        local fuel = not powered and goals.fuel_item(e.surface, e.force) or nil
+        local action, waiting, steps = h.place_all(rec, w, places, fuel and {{fuel, util.PRIME_FUEL}} or nil, "lab link")
+        if not steps then return action, waiting end
+        if #steps > 0 then
+          if fuel then steps[#steps + 1] = {action = "insert", item = fuel, count = util.PRIME_FUEL, x = mid.x, y = mid.y} end
+          return {kind = "steps", describe = "linking two labs with an inserter, head to tail", args = {steps = steps}}
+        end
+      end
+    end
+  end
+end
+
+-- Where one more lab continues the chain: one gap past its last lab (a free spot in the direction the chain runs, else any side), and the
+-- pole beside the link between them for powered labs. Nil when no side is free.
+function M.chain_spot(rec, w, tech, head)
+  local chain = M.lab_chain(w, tech, head)
+  local tail = chain.order[#chain.order]
+  local last = chain.edges[#chain.edges]
+  local dirs = {}
+  if last then dirs[1] = last.v end
+  for _, v in ipairs({{1, 0}, {0, 1}, {-1, 0}, {0, -1}}) do dirs[#dirs + 1] = v end
+  for _, v in ipairs(dirs) do
+    local at = {x = tail.position.x + 4 * v[1], y = tail.position.y + 4 * v[2]}
+    if util.can_build(tail.surface, tail.force, tail.name, at, defines.direction.north) then
+      local perp = {v[2] ~= 0 and 1 or 0, v[1] ~= 0 and 1 or 0}
+      local powered = tail.is_connected_to_electric_network()
+      return at, powered and {x = tail.position.x + 2 * v[1] + perp[1], y = tail.position.y + 2 * v[2] + perp[2]} or nil
+    end
+  end
+end
+
 local LAB_MAX, GROW_STOCK, GROW_WAIT = 4, 20, 3600
 -- One more lab (keep-busy's research): when the packs pile up in the chests (the goal makes more than the labs take, 20 of each per
 -- lab there is), the group has fewer than four labs and the last one is not newer than a minute. The next lab's spot is chosen anew.
@@ -1673,8 +1762,13 @@ function M.grow_lab(rec, w, tech, h)
     for _, chest in ipairs(M.holding(rec, i.name)) do stock = stock + chest.get_item_count(i.name) end
     if stock < GROW_STOCK * n then return nil end
   end
+  -- (Labs standing one gap apart without an inserter are linked before another lab is built.)
+  local head = hand_lab(rec, w, h, tech)
+  local linked = head and M.link_labs(rec, w, tech, h, head)
+  if linked then return linked end
+  local at, pole = head and M.chain_spot(rec, w, tech, head)
   s.lab_spot, s.burner_lab = nil, nil
-  local action, why, stuck = new_lab(rec, w, tech, h)
+  local action, why, stuck = new_lab(rec, w, tech, h, at, pole)
   if action then s.lab_grown = game.tick end
   return action
 end
@@ -1694,6 +1788,14 @@ function M.in_lab(rec, w, tech, h, label)
   -- (Another technology under way: its lab isn't filled for this one, which waits its turn.)
   local current = force.current_research
   if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+  -- Labs one gap apart are chained by an inserter in the gap (head to tail): packs are put into the head only (the rest of the group, by hand
+  -- below, are the labs no inserter feeds).
+  local chain = {tails = {}}
+  if not belted then
+    chain = M.lab_chain(w, tech, lab)
+    local linked = M.link_labs(rec, w, tech, h, lab, chain)
+    if linked then return linked end
+  end
   -- Keep-busy's own research grows its lab group when the packs pile up.
   if label == "(keep-busy)" then
     local grown = M.grow_lab(rec, w, tech, h)
@@ -1722,7 +1824,7 @@ function M.in_lab(rec, w, tech, h, label)
     return have[name]
   end
   for _, each in ipairs(labs) do
-    for _, i in ipairs(tech.research_unit_ingredients) do
+    for _, i in ipairs(chain.tails[each.unit_number] and {} or tech.research_unit_ingredients) do
       local in_lab = each.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
       if not by_itself(w, belted, i.name) and in_lab < LAB_LOW then
         local n = stock(i.name)

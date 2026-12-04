@@ -1248,7 +1248,9 @@ kinds.place = {
     if e.get_item_count(args.item) == 0 then
       local recipe = e.force.recipes[args.item]
       if not (recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories)) then
-        util.fail("No " .. args.item .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or ""))
+        local labs = item.place_result.type == "lab" and util.makeable_labs(e.force, e.surface) or {}
+        util.fail("No " .. args.item .. " in inventory" .. (recipe and not recipe.enabled and ", and it isn't researched yet" or "") ..
+          (#labs > 0 and ("; the lab this planet can make is " .. table.concat(labs, ", ")) or ""))
       end
       craft_first = true
       if e.get_craftable_count(args.item) == 0 then
@@ -1302,6 +1304,25 @@ kinds.place = {
       local problem
       problem, note = check_drill_spot(rec.entity, item.place_result, snapped(item.place_result, args, direction), direction)
       if problem then util.fail(problem) end
+    end
+    -- A lab one gap (a tile) from a lab of this force, in a row or a column: packs pass from one to the next by an inserter in the gap, so only
+    -- the first needs packs put into it. Said with the spot and the direction, when no inserter is there yet.
+    if item.place_result.type == "lab" then
+      for _, other in ipairs(e.surface.find_entities_filtered{type = "lab", force = e.force, position = at, radius = 6}) do
+        local dx, dy = at.x - other.position.x, at.y - other.position.y
+        local vertical = math.abs(dx) < 0.1 and math.abs(math.abs(dy) - 4) < 0.1
+        if vertical or (math.abs(dy) < 0.1 and math.abs(math.abs(dx) - 4) < 0.1) then
+          local mid = {x = (at.x + other.position.x) / 2, y = (at.y + other.position.y) / 2}
+          if #e.surface.find_entities_filtered{type = "inserter", position = mid, radius = 0.4} == 0 then
+            local side = vertical and (dy > 0 and "north" or "south") or (dx > 0 and "west" or "east")
+            local hint = "it stands one gap from the " .. other.name .. " at " .. serpent.line(util.pos(other.position)) .. ": place an inserter at " ..
+              serpent.line(util.pos(mid)) .. " with direction " .. side .. " (it picks up on that side, from that lab) to pass science packs on to this one, " ..
+              "and put packs only into the first lab"
+            note = (note and (note .. "; ") or "") .. hint
+          end
+          break
+        end
+      end
     end
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.

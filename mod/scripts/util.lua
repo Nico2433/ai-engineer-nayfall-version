@@ -447,6 +447,26 @@ function M.labs_for(force, surface, tech)
   return compatible, all
 end
 
+-- Every lab type the force can make on this surface now (its recipe enabled, its surface conditions met), by name with the vanilla lab first:
+-- the planet's own lab (Lignumis's wood-lab) is named so nobody assumes the vanilla one. With `tech`, only the ones taking its packs.
+function M.makeable_labs(force, surface, tech)
+  local names, out = {}, {}
+  for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
+  table.sort(names, function(a, b) if (a == "lab") ~= (b == "lab") then return a == "lab" end return a < b end)
+  for _, name in ipairs(names) do
+    local proto = prototypes.entity[name]
+    local item = proto.items_to_place_this and proto.items_to_place_this[1]
+    local recipe = item and force.recipes[item.name]
+    local fits = true
+    for _, c in ipairs(proto.surface_conditions or {}) do
+      local ok, value = pcall(surface.get_property, c.property)
+      if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then fits = false end
+    end
+    if recipe and recipe.enabled and fits and (not tech or M.lab_takes(proto, tech)) then out[#out + 1] = name end
+  end
+  return out
+end
+
 -- The first lab (the vanilla one, then by name) the force can make here that takes `tech`'s packs: its recipe enabled and
 -- its surface conditions met. Nil and why when there's none (the packs it would need, what locks each).
 function M.lab_to_make(force, surface, tech)

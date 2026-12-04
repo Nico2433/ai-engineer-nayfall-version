@@ -866,8 +866,13 @@ tools.research = function(rec, args)
   end
   table.sort(available)
   table.sort(by_doing)
+  -- (The lab types makeable on this planet, by their own names: Lignumis's is the wood-lab, not the vanilla lab. And how many labs stand.)
+  local e = rec.entity
+  local types = util.makeable_labs(force, e.surface)
+  local own = e.surface.count_entities_filtered{type = "lab", force = force}
   return {current = current and current.name or nil, progress = current and math.floor(force.research_progress * 100) or nil,
     available_in_labs = #available > 0 and available or nil, unlock_by_doing = #by_doing > 0 and by_doing or nil,
+    lab_types_here = #types > 0 and types or nil, labs_built = own,
     note = current and lab_note(rec) or nil}
 end
 
