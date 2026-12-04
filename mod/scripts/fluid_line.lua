@@ -45,6 +45,7 @@ local GRAPH_WORK = 0.6 -- share of a step's work a graph goal's step takes
 local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local GRAPH_STUB = 2 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
+local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
 local JOIN_ENDS = 6 -- tiles beside a net a merge may end on (nearest the producer's port)
 
 -- Directions 0-3 (north, east, south, west) as unit vectors; y grows southward.
@@ -354,7 +355,7 @@ local function bfs_step(R, ok, n, jump)
                 v, d = tonumber(v), tonumber(d)
                 local px, py = parse(base)
                 local ax, ay = px + VEC[v][1], py + VEC[v][2]
-                table.insert(grounds, 1, {a = {x = ax + 0.5, y = ay + 0.5}, b = {x = ax + VEC[v][1] * d + 0.5, y = ay + VEC[v][2] * d + 0.5}, v = v})
+                table.insert(grounds, 1, {a = {x = ax + 0.5, y = ay + 0.5}, b = {x = ax + VEC[v][1] * d + 0.5, y = ay + VEC[v][2] * d + 0.5}, v = v, jk = pk})
                 k = base
               else
                 k = pk
@@ -1411,6 +1412,7 @@ local function route_jump(S, ctx, P, B, block)
   local u = ug_proto(o.ground)
   local R = memo(S)
   return function(x, y, v, d)
+    if S.banned and S.banned[x .. "," .. y .. "|" .. v .. "|" .. d] then return false end
     local ax, ay = x + VEC[v][1], y + VEC[v][2]
     local bx, by = ax + VEC[v][1] * d, ay + VEC[v][2] * d
     local function end_ok(tx, ty, toward)
@@ -1437,14 +1439,14 @@ local function ground_pairs(S, path, jumps)
   local out = {}
   for _, g in ipairs(jumps or {}) do
     local ka, kb = key(g.a.x, g.a.y), key(g.b.x, g.b.y)
-    if tiles[ka] or tiles[kb] then return nil, "an end on a tile of the route or of another pair (" .. (tiles[ka] and ka or kb) .. ")" end
+    if tiles[ka] or tiles[kb] then return nil, "an end on a tile of the route or of another pair (" .. (tiles[ka] and ka or kb) .. ")", g.jk end
     tiles[ka], tiles[kb] = true, true
     local horizontal = g.v == 1 or g.v == 3
     local lo, hi = math.min(horizontal and g.a.x or g.a.y, horizontal and g.b.x or g.b.y), math.max(horizontal and g.a.x or g.a.y, horizontal and g.b.x or g.b.y)
     local line = math.floor(horizontal and g.a.y or g.a.x)
     local axis = horizontal and "x" or "y"
     for _, other in ipairs(out) do
-      if other.axis == axis and other.line == line and other.hi >= lo and other.lo <= hi then return nil, "two lanes overlapping on line " .. line end
+      if other.axis == axis and other.line == line and other.hi >= lo and other.lo <= hi then return nil, "two lanes overlapping on line " .. line, g.jk end
     end
     out[#out + 1] = {a = g.a, b = g.b, dir_a = ground_dir(u, (g.v + 2) % 4), dir_b = ground_dir(u, g.v), axis = axis, line = line,
       lo = math.floor(lo), hi = math.floor(hi), cat = u.cat, cats = u.cats}
@@ -1461,8 +1463,8 @@ local function publish(S, ctx, P, data, att, path)
   local parts = att.parts
   -- (A branch's path starts on a header tile that is already a pipe: only the tiles after it are new.)
   if pseudo then table.remove(path, 1) end
-  local grounds, gwhy = ground_pairs(S, path, att.R.grounds)
-  if not grounds then S.gwhy = gwhy return nil end
+  local grounds, gwhy, gjk = ground_pairs(S, path, att.R.grounds)
+  if not grounds then S.gwhy, S.gjk = gwhy, gjk return nil end
   if parts.fixed then
     -- (A net of a placed machine: its pipes, the pairs and a pump; the machine, its port and box are the ones planned.)
     local all = {}
@@ -2011,7 +2013,17 @@ local function sites_step(S, ctx, W)
         end
         if path ~= nil then
           local L = path and publish(S, ctx, P, data, att, path)
-          if path and not L then rej(S, "routes whose pairs meet their own tiles: " .. tostring(S.gwhy)) end
+          local restart = false
+          if path and not L then
+            rej(S, "routes whose pairs meet their own tiles")
+            -- (The jump that made them meet is struck out and the same ends are routed again, a few times: the search over tiles can't see its own pairs.)
+            if S.gjk and (S.nbans or 0) < MAX_BANS then
+              S.banned = S.banned or {}
+              S.banned[S.gjk] = true
+              S.nbans = (S.nbans or 0) + 1
+              restart = true
+            end
+          end
           if L then
             -- Claims read again as the layout is published: what other goals (any owner's) reserved while this one
             -- searched, parts, pipes and poles included, their fluid tiles, their pairs' lanes, and what stands on the
@@ -2030,7 +2042,7 @@ local function sites_step(S, ctx, W)
             end
             S.memo, S.pc, R.cur = nil, nil, nil
           end
-          S.att, S.ai = nil, S.ai + 1
+          if restart then S.att = nil else S.att, S.ai = nil, S.ai + 1 end
         end
       end
     end
