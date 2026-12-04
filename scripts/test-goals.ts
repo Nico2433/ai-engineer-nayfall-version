@@ -157,7 +157,7 @@ try {
   let wallDone = false;
   for (let i = 0; i < 150 && !wallDone; i++) {
     await Bun.sleep(2000);
-    wallDone = (await lua('__ai-engineer__ for _,g in pairs(storage.goals[0].list) do if g.item=="stone-wall" and g.status=="COMPLETE" then rcon.print("yes") return end end rcon.print("no")')) === "yes";
+    wallDone = (await lua('__ai-engineer__ for _,g in pairs(storage.goals[0].list) do if g.item=="stone-wall" and g.status=="COMPLETE" then rcon.print("yes") return end end rcon.print("no")')).trim() === "yes";
   }
   const ledger = wallDone ? "" : await lua(
     '__ai-engineer__ local o={} for _,g in pairs(storage.goals[0].list) do o[#o+1]=g.id.." "..g.item.." "..g.status.." "..tostring(g.reason):sub(1,160) end ' +
