@@ -3037,7 +3037,7 @@ local function validate_step(rec, goal, avoid, C, S, ctx, work)
   local block = S.row.block
   local slots = M.slot_blocks(block)
   local rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
-  if S.rev ~= rev then S.rev, S.i = rev, 1 end
+  if S.rev ~= rev then S.rev, S.i, S.vp, S.vs = rev, 1, nil, nil end
   if S.i > #slots then
     goal.fluid_search, goal.row_retries = nil, nil
     goal.fluid_cache = nil
@@ -3045,11 +3045,18 @@ local function validate_step(rec, goal, avoid, C, S, ctx, work)
   end
   -- (What others reserve near the slot, read now: the runtime keeps nothing a decision depends on, so a loaded game decides as one that
   -- was not saved. Towers and the build order's plans change without the revision moving: they are read each call.)
-  local fresh = type(avoid) == "function" and avoid(near_box(slots[S.i].area)) or avoid
+  -- (A slot is checked in parts, a call each, as a found route's layout is: the reservations, the claims read, the claims compared, the map.)
+  local vp = S.vp or 1
+  local fresh = vp == 1 and (type(avoid) == "function" and avoid(near_box(slots[S.i].area)) or avoid) or nil
   -- (Each slot as its own machine's options: a chain's stages differ in machine and tank, and the last search's options are the last stage's.)
   local F = slots[S.i].fluid
   local ov = setmetatable({machine = F.machine.entity, pump = F.own_pump and F.pump.entity or block.fluid.pump.entity, tank = F.outlet and F.outlet.entity or false}, {__index = S.o})
-  if publish_clash({o = ov}, ctx, layout_of(slots[S.i], S.i == 1), fresh) then
+  -- (The options have a metatable, which the save doesn't keep: they are made again each call, what a part hands the next is kept in the state.)
+  S.vs = S.vs or {}
+  local ps = {o = ov, cl_list = S.vs.cl_list}
+  local clash = publish_clash(ps, ctx, layout_of(slots[S.i], S.i == 1), fresh, vp)
+  S.vs.cl_list = ps.cl_list
+  if clash then
     goal.fluid_search = nil
     goal.row_retries = (goal.row_retries or 0) + 1
     if goal.row_retries > 4 then
@@ -3058,6 +3065,8 @@ local function validate_step(rec, goal, avoid, C, S, ctx, work)
     end
     return nil
   end
+  if vp < (S.o.graph and 4 or 3) then S.vp = vp + 1 return nil end
+  S.vp, S.vs = nil, nil
   S.i = S.i + 1
   return nil
 end
