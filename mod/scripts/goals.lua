@@ -2305,10 +2305,11 @@ end
 
 -- A new goal to automate `item` at `rate` per minute, or the same one if it's already there.
 -- origin: "PLAYER" (the owner asked) or "AUTONOMOUS" (keep-busy chose it).
-function M.add(rec, item, rate, origin, recipe)
+function M.add(rec, item, rate, origin, recipe, tag)
   local e = rec.entity
   rate = rate or DEFAULT_RATE
-  local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "")
+  -- (`tag`: a stable identity of keep-busy's own extra goals for the same item and rate, so they never collapse into another goal with that rate.)
+  local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "") .. (tag and ("#" .. tag) or "")
   local book = ledger(rec.owner)
   -- (Sources count around home, where the build order's mine jobs search from.)
   local home = (rec.auto and rec.auto.home) or e.position

@@ -1659,7 +1659,7 @@ function M.lab_group(w, tech)
   return out
 end
 
--- Research speed of the lab that does `tech` here: the engineer's own, else the vanilla lab or the first
+-- Research speed of the lab that would do `tech` here: the engineer's own, else the vanilla lab or the first
 -- lab prototype (by name) that takes it, else 1; times the force's lab speed bonus.
 function M.lab_speed(rec, w, tech)
   local proto = (M.lab_group(w, tech)[1] or {}).prototype
@@ -1679,16 +1679,25 @@ function M.lab_speed(rec, w, tech)
     * (1 + (rec.entity.force.laboratory_speed_modifier or 0))
 end
 
--- The packs per minute of `pack` that `labs` labs use researching `tech`: lab speed over the unit time, times the pack's amount per unit.
+-- The summed research speed of the labs at work on `tech` (each lab's own speed, with the force's bonus): one hypothetical lab's when none stands yet.
+function M.group_speed(rec, w, tech)
+  local labs = M.lab_group(w, tech)
+  if #labs == 0 then return M.lab_speed(rec, w, tech) end
+  local bonus, speed = 1 + (rec.entity.force.laboratory_speed_modifier or 0), 0
+  for _, lab in ipairs(labs) do speed = speed + (lab.prototype.researching_speed or 1) * bonus end
+  return speed
+end
+
+-- The packs per minute of `pack` the labs use researching `tech`: their summed speed over the unit time, times the pack's amount per unit.
 -- At least 1. This sizes keep-busy's own science goals (an owner's goal keeps its own rate).
-function M.science_rate(rec, w, tech, pack, labs)
+function M.science_rate(rec, w, tech, pack)
   local unit = (tech.research_unit_energy or 0) / 60
   local amount
   for _, i in ipairs(tech.research_unit_ingredients or {}) do
     if i.name == pack then amount = i.amount end
   end
   if not amount or unit <= 0 then return nil end
-  return math.max(1, math.ceil(60 * M.lab_speed(rec, w, tech) / unit * math.max(labs or 1, 1) * amount - 1e-9))
+  return math.max(1, math.ceil(60 * M.group_speed(rec, w, tech) / unit * amount - 1e-9))
 end
 
 -- Labs one gap (one tile) apart in a row or a column pass packs on by an inserter in the gap (inserters take packs out of a lab into the

@@ -5156,8 +5156,46 @@ end
 
 -- What keep-busy's own science goal for `pack` makes per minute for `labs` labs researching `tech`: the labs' use (cells.science_rate),
 -- GENERAL_RATE for what isn't a pack of the technology.
-function M.autonomous_rate(rec, w, tech, pack, labs)
-  return tech and cells.science_rate(rec, w, tech, pack, labs) or M.GENERAL_RATE
+function M.autonomous_rate(rec, w, tech, pack)
+  return tech and cells.science_rate(rec, w, tech, pack) or M.GENERAL_RATE
+end
+
+-- Whether the owner has a goal of their own for `item` here (not cancelled): keep-busy never sizes or adds anything for that item.
+function M.player_goal_for(rec, item)
+  local surface = rec.entity.surface.name
+  for _, g in ipairs(goals.list(rec.owner)) do
+    if g.item == item and g.surface == surface and g.origin == "PLAYER" and g.status ~= "CANCELLED" then return true end
+  end
+  return false
+end
+
+-- Keep the packs keep-busy's own goals make equal to what the labs at work on `tech` use (their summed speeds): called while a pack goal runs
+-- and the lab research is the target. The first goal was sized for the labs there were; when the labs use more, one more goal of the difference
+-- is added under its own tag (an autonomous one: never the owner's, whatever rate key it would have), tried once per size wanted.
+function M.reconcile_science(rec, w, tech)
+  if not tech then return end
+  local s = state(rec)
+  s.scaled = s.scaled or {}
+  for _, i in ipairs(tech.research_unit_ingredients or {}) do
+    local pack = i.name
+    local base = M.goal_making(rec, pack)
+    if base and base.origin ~= "PLAYER" and (base.status == "ACTIVE" or base.status == "COMPLETE") and not M.player_goal_for(rec, pack) then
+      local want = M.autonomous_rate(rec, w, tech, pack)
+      local have = M.autonomous_total(rec, pack)
+      if want > have and s.scaled[pack] ~= want then
+        s.scaled[pack] = want
+        local extras = 0
+        for _, g in ipairs(goals.list(rec.owner)) do
+          if g.tag and g.item == pack then extras = extras + 1 end
+        end
+        local ok, added = pcall(goals.add, rec, pack, want - have, "AUTONOMOUS", nil, "scale" .. extras)
+        if ok and added then added.tag = "scale" .. extras end
+        if ok and added and added.status == "ACTIVE" then
+          tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(want - have) .. " more.")
+        end
+      end
+    end
+  end
 end
 
 -- The rate per minute of the goals keep-busy added for `item` on this surface (not cancelled or blocked).
@@ -5195,27 +5233,11 @@ function M.carry_out(rec, w, intent)
     s.replanned = s.replanned or {}
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       s.replanned[intent.pack] = rev
-      local rate = M.autonomous_rate(rec, w, tech, intent.pack, 1)
+      local rate = M.autonomous_rate(rec, w, tech, intent.pack)
       local ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS")
       if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added) end
       goal = added
       if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
-    elseif goal.origin ~= "PLAYER" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and tech then
-      -- Another lab in the group (cells.grow_lab): the goals keep-busy added for the pack make up what the labs use, one more goal for the
-      -- difference. The owner's goal for it is never touched.
-      local labs = #cells.lab_group(w, tech)
-      s.scaled = s.scaled or {}
-      if labs > 1 and s.scaled[intent.pack] ~= labs then
-        local want = M.autonomous_rate(rec, w, tech, intent.pack, labs)
-        local have = M.autonomous_total(rec, intent.pack)
-        s.scaled[intent.pack] = labs
-        if want > have then
-          local ok, added = pcall(goals.add, rec, intent.pack, want - have, "AUTONOMOUS")
-          if ok and added and added.status == "ACTIVE" then
-            tell(rec, "Next: " .. labs .. " labs use " .. util.rate_text(want) .. " of " .. intent.pack .. ": making " .. util.rate_text(want - have) .. " more.")
-          end
-        end
-      end
     end
     if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
       return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
@@ -5234,6 +5256,7 @@ function M.carry_out(rec, w, intent)
     -- The technology first, then a lab that takes all its packs; the force's research is never reordered.
     local current = force.current_research
     if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+    M.reconcile_science(rec, w, tech)
     local action, why, stuck = cells.in_lab(rec, w, tech, H, "(keep-busy)")
     if action then return action end
     return nil, why, stuck and why or nil
