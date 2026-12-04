@@ -190,23 +190,28 @@ local function parts_for(b)
 end
 
 -- How many of the cells' needs from other cells come by inserter (links, the parts belt).
-local function covered(b, long)
+local function covered(b)
   local p, linked = parts_for(b)
-  -- (A parts belt counts only where the kit can build the long inserters that let outputs cross it: else settle() would take it away again.)
-  local n = (long and p) and #p.consumers or 0
+  -- (A settled column (settle) counts the parts belt it kept: the belt is scored only where it can be built.)
+  if b.settled then p = b.parts end
+  local n = p and #p.consumers or 0
   for _ in pairs(linked) do n = n + 1 end
   return n
 end
 
 -- The order of a column's cells (indices into `recipes`) that covers the most: swaps of two cells while
 -- one covers more.
-local function arrange(recipes, machines, long)
+local settle -- (below)
+local function arrange(recipes, machines, long, west_ok)
   local order = {}
   for i = 1, #recipes do order[i] = i end
   local function score()
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
-    return covered(column({x = 0.5, y = 0.5}, rs, nil, ms), long)
+    -- (Settled as it will be built: the parts belt is scored only if long inserters or west outputs make it possible.)
+    local c = column({x = 0.5, y = 0.5}, rs, nil, ms)
+    settle(c, false, long, west_ok)
+    return covered(c)
   end
   local best, improved, rounds = score(), #order > 2, 0
   while improved and rounds < 10 do
@@ -230,7 +235,7 @@ end
 -- beside it, the area 1 tile wider), so one producer feeds many consumers over the parts belt with the burner kit's
 -- plain inserters too; else such a column gets no parts belt.
 -- (The span is in tiles down the column from its first cell, `along`; older saves' are map y.)
-local function settle(c, rise, can_long, west_ok)
+settle = function(c, rise, can_long, west_ok)
   c.parts = parts_for(c)
   local span
   if c.parts then
@@ -257,6 +262,7 @@ local function settle(c, rise, can_long, west_ok)
     end
   end
   c.span = span
+  c.settled = true
   if c.west_out and c.parts then
     c.area = frame.box(c.m, c.o, -3.5, -(c.top or 2.5), 4.5, CELL_STEP * (c.n - 1 + GROWTH_CELLS) + 3.5)
   elseif c.west_out then
@@ -1182,7 +1188,7 @@ local function build(rec, w, goal, h)
     for i, t in ipairs(list) do recipes[i], machines[i] = t.target, t.machine end
     -- Cells in the order that passes the most between them by inserter.
     -- (A parts belt counts with or without long inserters: off the bus, outputs go out on the west side without them, see settle.)
-    local order = arrange(recipes, machines, true)
+    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan))
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local product = goal.recipe
