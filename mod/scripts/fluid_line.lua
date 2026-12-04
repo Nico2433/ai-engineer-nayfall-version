@@ -2637,15 +2637,33 @@ local function stage_options(rec, goal, home, avoid, k, block)
         if F.port then ex[key(F.port.x, F.port.y)] = true end
       end
     end
-    local hp = hs.machine.position
-    table.sort(tiles, function(a, c)
-      local da, dc = (a.x - hp.x) ^ 2 + (a.y - hp.y) ^ 2, (c.x - hp.x) ^ 2 + (c.y - hp.y) ^ 2
-      if da ~= dc then return da < dc end
-      if a.x ~= c.x then return a.x < c.x end
-      return a.y < c.y
-    end)
+    -- (Starts spread along the net, in the order its pipes run, and only tiles a few tiles from every machine: beside the machines it is all ports, stubs and
+    -- parts, and a machine put there could not be reached. The first tiles, nearest the machine, only when none is further.)
+    local boxes = {}
+    for _, sb in ipairs(slots) do
+      local F = sb.fluid
+      if not F.net_only then
+        local ft = footprint_tiles(F.machine.entity, F.machine.position, F.machine.direction)
+        local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+        for _, t in ipairs(ft) do x0, y0, x1, y1 = math.min(x0, t[1]), math.min(y0, t[2]), math.max(x1, t[1]), math.max(y1, t[2]) end
+        boxes[#boxes + 1] = {x0, y0, x1, y1}
+      end
+    end
+    local function clear_of_machines(t, margin)
+      local tx, ty = math.floor(t.x), math.floor(t.y)
+      for _, b in ipairs(boxes) do
+        local dx = math.max(b[1] - tx, 0, tx - b[3])
+        local dy = math.max(b[2] - ty, 0, ty - b[4])
+        if math.max(dx, dy) < margin then return false end
+      end
+      return true
+    end
+    local far = {}
+    for _, t in ipairs(tiles) do if clear_of_machines(t, 4) then far[#far + 1] = t end end
+    local pool = #far > 0 and far or tiles
     local starts = {}
-    for i = 1, math.min(BRANCH_STARTS, #tiles) do starts[i] = tiles[i] end
+    local m = math.min(BRANCH_STARTS, #pool)
+    for i = 1, m do starts[i] = pool[m == 1 and 1 or math.floor((#pool - 1) * (i - 1) / (m - 1) + 1.5)] end
     o.exempt_keys, o.join_slots = ex, join
     o.branch = {starts = starts, header = header, lanes = own_lanes(block)}
     o.lanes_own = o.branch.lanes
