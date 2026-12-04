@@ -106,32 +106,35 @@ end
 -- building, target = the tile a connecting entity stands on, toward = 0-3}}. The prototype is read once per box and
 -- direction (the offsets, kept in CONN: prototypes only, the same everywhere).
 local CONN = {}
--- (A machine's fluid boxes as plain data, read from the prototype once: `{index, conns = {{direction, positions or nil, type}}}` for each box.
--- Reading a box's connections through the API is slow the first time, so a machine type is read in one pass and every box, direction and
--- position comes from that.)
+-- (A machine's fluid boxes as plain data, read from the prototype: `{index, conns = {{direction, positions}}}`, a box at a time as it is asked for,
+-- all four directions from one read. Reading a box's connections through the API is slow the first time.)
 local FBD = {}
-local function fb_data(name)
+local function fb_box(name, index)
   local d = FBD[name]
-  if not d then
-    d = {}
-    local proto = prototypes.entity[name]
-    for i, b in ipairs(proto.fluidbox_prototypes or {}) do
-      local conns = {}
-      for _, c in ipairs(b.pipe_connections or {}) do
-        if (c.connection_type or "normal") == "normal" and c.direction then
-          local list
-          if c.positions then
-            list = {}
-            for k, pos in ipairs(c.positions) do list[k] = {pos.x or pos[1], pos.y or pos[2]} end
+  if not d then d = {list = prototypes.entity[name].fluidbox_prototypes or {}, boxes = {}}; FBD[name] = d end
+  local box = d.boxes[index]
+  if box == nil then
+    box = false
+    for i, b in ipairs(d.list) do
+      if (b.index or i) == index then
+        local conns = {}
+        for _, c in ipairs(b.pipe_connections or {}) do
+          if (c.connection_type or "normal") == "normal" and c.direction then
+            local list
+            if c.positions then
+              list = {}
+              for k, pos in ipairs(c.positions) do list[k] = {pos.x or pos[1], pos.y or pos[2]} end
+            end
+            conns[#conns + 1] = {direction = c.direction, positions = list}
           end
-          conns[#conns + 1] = {direction = c.direction, positions = list}
         end
+        box = {index = index, conns = conns}
+        break
       end
-      d[#d + 1] = {index = b.index or i, conns = conns}
     end
-    FBD[name] = d
+    d.boxes[index] = box
   end
-  return d
+  return box or nil
 end
 
 local function connections(name, index, p, dir)
@@ -139,10 +142,7 @@ local function connections(name, index, p, dir)
   local rel = CONN[k]
   if not rel then
     rel = {}
-    local fb
-    for _, b in ipairs(fb_data(name)) do
-      if b.index == index then fb = b; break end
-    end
+    local fb = fb_box(name, index)
     for _, c in ipairs(fb and fb.conns or {}) do
       local list = c.positions
       local pos = list and (list[dir + 1] or list[1])
@@ -2022,7 +2022,7 @@ local function sites_step(S, ctx, W)
       else
         local data = prep(S, ctx, P, nc)
         -- (A spot turned down by the sets of tiles alone asked the map nothing: it costs next to nothing.)
-        W = W - ((data == nil or data.cheap) and 0.2 or COST.cand * (1 + #o.avoid / 24))
+        W = W - ((o.graph and (data == nil or data.cheap)) and 0.2 or COST.cand * (1 + #o.avoid / 24))
         -- (A graph's call looks at a few spots only, however little each was charged.)
         S.np = (S.np or 0) + 1
         if o.graph and S.np >= GRAPH_PREPS then S.yielded = true; return W end
@@ -2133,7 +2133,7 @@ local function sites_step(S, ctx, W)
           if path and not L then
             rej(S, "routes whose pairs meet their own tiles")
             -- (The jump that made them meet is struck out and the same ends are routed again, a few times: the search over tiles can't see its own pairs.)
-            if S.gjk and (S.nbans or 0) < MAX_BANS then
+            if o.graph and S.gjk and (S.nbans or 0) < MAX_BANS then
               S.banned = S.banned or {}
               S.banned[S.gjk] = true
               S.nbans = (S.nbans or 0) + 1
