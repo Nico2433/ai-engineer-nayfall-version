@@ -43,6 +43,7 @@ local MAX_NODES = 1200
 local WINDOW = 16 -- tiles from the pump (each way) a route may run
 local GRAPH_WORK = 0.6 -- share of a step's work a graph goal's step takes
 local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
+local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
 local JOIN_ENDS = 6 -- tiles beside a net a merge may end on (nearest the producer's port)
 
 -- Directions 0-3 (north, east, south, west) as unit vectors; y grows southward.
@@ -2356,6 +2357,13 @@ local function graph_sets(block, exempt, join)
         end
       end
       for _, t in ipairs(F.outlet and F.outlet.targets or {}) do around(ports, t, true) around(keep, t, true) end
+      -- (Room round every machine: a machine put later stands two tiles off it, so the lines between them have a corridor to run in.)
+      local ft = footprint_tiles(F.machine.entity, F.machine.position, F.machine.direction)
+      local fx0, fy0, fx1, fy1 = math.huge, math.huge, -math.huge, -math.huge
+      for _, t in ipairs(ft) do fx0, fy0, fx1, fy1 = math.min(fx0, t[1]), math.min(fy0, t[2]), math.max(fx1, t[1]), math.max(fy1, t[2]) end
+      for x = fx0 - GRAPH_GAP, fx1 + GRAPH_GAP do
+        for y = fy0 - GRAPH_GAP, fy1 + GRAPH_GAP do keep[x .. "," .. y] = true end
+      end
       -- (The tile a link leaves its port by, and the ring round it: no other net runs beside it, and nothing is built there.)
       for _, l in pairs(F.link_outs or {}) do
         if l.ex and not exempt[key(l.x, l.y)] then
