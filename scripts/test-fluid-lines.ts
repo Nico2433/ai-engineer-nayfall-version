@@ -1443,9 +1443,14 @@ const CASES: Case[] = [
       `s.set_tiles({{name = LAND, position = {math.floor(mid.x), math.floor(mid.y)}}}) ` +
       `storage.test_foreign = (function() local e = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f} e.destructible = false return e.unit_number end)() ` +
       `pipe_at(F.pipes[3]).destroy() s.find_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4}[1].destroy() rcon.print(1)`);
-    await adv(1800);
-    const b = JSON.parse(lastLine(await lua(w, GOAL + `local gr = F.grounds[1] rcon.print(helpers.table_to_json({pipe = pipe_at(F.pipes[3]) ~= nil, end_back = s.count_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4} > 0, ` +
-      `code = goal.fluid_diag and goal.fluid_diag.code or "none"}))`)));
+    // (The engineer repairs when the helper polls, a wall-clock cadence: the wait is for the pipe, in slices, not for a fixed number of ticks.)
+    let b: any;
+    for (let round = 0; round < 6; round++) {
+      await adv(round === 0 ? 1800 : 600);
+      b = JSON.parse(lastLine(await lua(w, GOAL + `local gr = F.grounds[1] rcon.print(helpers.table_to_json({pipe = pipe_at(F.pipes[3]) ~= nil, end_back = s.count_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4} > 0, ` +
+        `code = goal.fluid_diag and goal.fluid_diag.code or "none"}))`)));
+      if (b.pipe) break;
+    }
     console.log("  two parts missing, foreign endpoint in the lane:", JSON.stringify(b));
     assert.ok(b.pipe && !b.end_back, `the pipe is put back and the end is not (${JSON.stringify(b)})`);
     await lua(w, GOAL + `for _, e in pairs(s.find_entities_filtered{name = "pipe-to-ground", force = f}) do if e.unit_number == storage.test_foreign then e.destroy() end end rcon.print(1)`);
