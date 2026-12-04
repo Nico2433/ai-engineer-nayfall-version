@@ -229,12 +229,9 @@ pub fn xdg_config_home(home: &Path, xdg: Option<&str>) -> PathBuf {
     }
 }
 
-/// The app icon (256 px), written next to the autostart entry so its `Icon=` can be an absolute path.
-const ICON_PNG: &[u8] = include_bytes!("../../ai-engineer-desktop/assets/png/icon-256.png");
-
-fn desktop_entry(exe: &Path, icon: &Path) -> String {
-    // (Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped.)
-    let quoted: String = exe
+/// Exec quoting per the Desktop Entry spec: double quotes, with \\ \" \` \$ escaped.
+pub fn exec_quote(exe: &Path) -> String {
+    let inner: String = exe
         .to_string_lossy()
         .chars()
         .flat_map(|c| {
@@ -245,9 +242,13 @@ fn desktop_entry(exe: &Path, icon: &Path) -> String {
             }
         })
         .collect();
-    let icon = icon.to_string_lossy().replace('\n', "");
+    format!("\"{inner}\"")
+}
+
+fn desktop_entry(exe: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=AI Engineer\nComment=Your Factorio AI engineer\nIcon={icon}\nExec=\"{quoted}\"\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=AI Engineer\nComment=Your Factorio AI engineer\nIcon=ai-engineer\nExec={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        exec_quote(exe)
     )
 }
 
@@ -276,7 +277,6 @@ pub fn linux_autostart_set(config_home: &Path, exe: &Path, on: bool) -> Result<A
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("Couldn't remove {}: {e}", file.display())),
         }
-        let _ = std::fs::remove_file(file.with_extension("png"));
         return Ok(Autostart::Disabled);
     }
     let service = systemd_service_path(config_home);
@@ -290,20 +290,7 @@ pub fn linux_autostart_set(config_home: &Path, exe: &Path, on: bool) -> Result<A
         return Err("The app's own path isn't known; can't add it to the login start.".into());
     }
     std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-    let icon = file.with_extension("png");
-    // (The icon is a nicety: the entry works without it.)
-    let icon_ok = std::fs::write(&icon, ICON_PNG).is_ok();
-    let entry = desktop_entry(exe, &icon);
-    let entry = if icon_ok {
-        entry
-    } else {
-        entry
-            .lines()
-            .filter(|l| !l.starts_with("Icon="))
-            .collect::<Vec<_>>()
-            .join("\n")
-            + "\n"
-    };
+    let entry = desktop_entry(exe);
     std::fs::write(&file, entry).map_err(|e| format!("Couldn't write {}: {e}", file.display()))?;
     Ok(Autostart::Enabled)
 }
@@ -337,7 +324,17 @@ pub fn set_start_with_os(options: &ConfigOptions, on: bool) -> Result<Autostart,
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     #[cfg(target_os = "linux")]
     {
-        linux_autostart_set(&os_config_home(options), &exe, on)
+        // (Inside an AppImage the program's own path is a temporary mount: start the AppImage file.)
+        let exe = crate::integration::launch_path(&exe, std::env::var("APPIMAGE").ok().as_deref());
+        let r = linux_autostart_set(&os_config_home(options), &exe, on);
+        // The launcher and icons the taskbar needs, unless the owner removed them (best effort).
+        if on
+            && r.is_ok()
+            && let Ok(app) = crate::integration::desktop_program()
+        {
+            crate::integration::ensure(options, &app);
+        }
+        r
     }
     #[cfg(windows)]
     {

@@ -328,6 +328,10 @@ impl InstallLayout {
 
     /// Err: why updating from the app is off (a package-managed install, a build that isn't a bundle, a folder others can change).
     pub fn detect(options: &ConfigOptions) -> Result<InstallLayout, String> {
+        // An AppImage runs from a temporary mount; it would update by replacing the .AppImage file, which isn't built yet.
+        if std::env::var_os("APPIMAGE").is_some_and(|a| !a.is_empty()) {
+            return Err("This copy is an AppImage: it doesn't update itself yet. Download the new .AppImage from the release page and replace the file.".into());
+        }
         let exe = std::env::current_exe()
             .and_then(|p| p.canonicalize())
             .map_err(|e| format!("Can't tell where the app is installed: {e}"))?;

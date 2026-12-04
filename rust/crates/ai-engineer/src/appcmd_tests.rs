@@ -154,6 +154,24 @@ fn autostart_adds_and_removes_our_own_entry_under_the_test_home() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn integrate_writes_and_removes_the_launcher_under_the_test_home() {
+    let fx = Fx::new("integrate", Some(CONFIG));
+    let entry = fx
+        .dir
+        .join("home/.local/share/applications/ai-engineer.desktop");
+    assert_eq!(fx.go(&["integrate", "sideways"]).code, 1);
+    // (The test binary has no desktop program next to it: a clear error, nothing written.)
+    let on = fx.go(&["integrate"]);
+    assert!(on.code == 1 || entry.exists(), "{}", on.text);
+    if on.code == 1 {
+        assert!(on.text.contains("ai-engineer-desktop") && !entry.exists());
+    }
+    assert_eq!(fx.go(&["integrate", "--remove"]).code, 0);
+    assert!(!entry.exists());
+}
+
 fn release(tag: &str) -> Hooks<'static> {
     Hooks {
         release: Some(Ok(

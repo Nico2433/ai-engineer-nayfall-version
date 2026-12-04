@@ -321,6 +321,15 @@ fn main() -> eframe::Result {
             Claim::Foreign => {}
         }
     }
+    // Linux: the launcher and icons a Wayland taskbar finds the icon from (not for a development build, which would
+    // register a path under target/; `ai-engineer integrate` does it on demand).
+    #[cfg(target_os = "linux")]
+    if live
+        && (!cfg!(debug_assertions) || flag("--integrate", "AIE_INTEGRATE"))
+        && let Ok(app) = engineer_core::integration::desktop_program()
+    {
+        engineer_core::integration::ensure(&opts, &app);
+    }
     let tray_host = live && (tray::has_host() || flag("--tray-host", "AIE_UI_TRAY_HOST"));
     let slot: std::rc::Rc<std::cell::RefCell<Option<Persist>>> = Default::default();
     let mut fixture = fixture;

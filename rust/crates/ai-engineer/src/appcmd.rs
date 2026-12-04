@@ -61,9 +61,10 @@ impl Default for Hooks<'_> {
     }
 }
 
-pub const COMMANDS: [&str; 9] = [
+pub const COMMANDS: [&str; 10] = [
     "settings",
     "autostart",
+    "integrate",
     "update",
     "logs",
     "activity",
@@ -81,6 +82,7 @@ pub const USAGE: &str = "  ai-engineer run                      (the default: co
   ai-engineer settings cheats <model> <on|off> | think <model> <on|off> | model-effort <model> <low|medium|high>
   ai-engineer settings name           (the engineer's name is set in game: /ai name <name>)
   ai-engineer autostart [status|on|off]   (start with the OS)
+  ai-engineer integrate [--remove]    (Linux: the launcher and icons the taskbar needs)
   ai-engineer update [check|apply|rollback|repair|secure|status|policy [auto|notify|off]]
   ai-engineer logs [path|tail [N]]
   ai-engineer activity [N]            (what happened since the latest run started)
@@ -186,6 +188,27 @@ pub fn autostart(args: &[&str], opts: &ConfigOptions) -> Out {
             Err(e) => fail(e),
         },
         _ => fail("Usage: ai-engineer autostart [status|on|off]"),
+    }
+}
+
+/// Linux: write (or `--remove`) the user-level launcher and icons the taskbar looks the app's icon up from.
+pub fn integrate(args: &[&str], opts: &ConfigOptions) -> Out {
+    #[cfg(target_os = "linux")]
+    {
+        let on = match args {
+            [] => true,
+            ["--remove"] => false,
+            _ => return fail("Usage: ai-engineer integrate [--remove]"),
+        };
+        match engineer_core::integration::integrate(opts, on) {
+            Ok(t) => ok(t),
+            Err(e) => fail(e),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (args, opts);
+        ok("Nothing to do here: Windows takes the icon from the program itself.")
     }
 }
 

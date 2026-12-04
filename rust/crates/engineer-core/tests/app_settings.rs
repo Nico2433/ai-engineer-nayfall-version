@@ -174,15 +174,13 @@ fn start_with_the_os_is_our_own_xdg_entry_never_next_to_a_systemd_service() {
         text.contains("Exec=\"/opt/ai engineer/ai-engineer\"") && text.contains("Type=Application"),
         "{text}"
     );
-    let icon = home.join("autostart/ai-engineer.png");
-    assert!(text.contains(&format!("Icon={}", icon.display())), "{text}");
-    assert!(std::fs::read(&icon).unwrap().starts_with(b"\x89PNG"));
+    assert!(text.contains("Icon=ai-engineer\n"), "{text}");
     assert_eq!(linux_autostart_state(home.path()), Autostart::Enabled);
     assert_eq!(
         linux_autostart_set(home.path(), exe, false).unwrap(),
         Autostart::Disabled
     );
-    assert!(!file.exists() && !icon.exists());
+    assert!(!file.exists());
     // Off again when it is already off is fine.
     assert_eq!(
         linux_autostart_set(home.path(), exe, false).unwrap(),

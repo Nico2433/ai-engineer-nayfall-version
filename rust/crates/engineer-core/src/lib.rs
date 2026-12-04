@@ -11,6 +11,7 @@ pub mod detect;
 pub mod game;
 pub mod http;
 pub mod instance;
+pub mod integration;
 pub mod js;
 pub mod modsettings;
 pub mod openai;
