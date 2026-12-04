@@ -47,7 +47,7 @@ local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local GRAPH_STUB = 2 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
-local BFS_ENGINE = 7 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
+local BFS_ENGINE = 4 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
 local GRAPH_PREPS = 5 -- machine spots a graph's call looks at
 local JOIN_ENDS = 3 -- tiles beside a net a merge may end on (nearest the producer's port)
 
@@ -919,12 +919,16 @@ local function pump_rt(S, ctx)
   if o.graph then
     -- (A graph's windows are wide: the claims are a call of their own, the entities of the window the next one.)
     if not (S.pcl and S.pcl.pi == S.pi) then
+      local pc = M.debug and helpers.create_profiler()
       S.pcl = {pi = S.pi, list = ctx.claims and ctx.claims(near) or S.claims or {}}
+      if pc then pc.stop(); rcon.print({"", "  [claims " .. #S.pcl.list .. "] ", pc}) end
       return nil, true
     end
     claims = S.pcl.list
   end
+  local pn = M.debug and helpers.create_profiler()
   local fluidy, occupied = fluid_neighbourhood(ctx.surface, {{window[1] - 2, window[2] - 2}, {window[3] + 3, window[4] + 3}})
+  if pn then pn.stop(); rcon.print({"", "  [neighbourhood] ", pn}) end
   for _, k in ipairs(claims or (ctx.claims and ctx.claims(near)) or S.claims or {}) do
     local x, y = k:match("^(-?%d+),(-?%d+)$")
     x, y = tonumber(x), tonumber(y)
