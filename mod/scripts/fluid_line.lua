@@ -2246,6 +2246,8 @@ local function net_options(rec, goal, home, avoid, block, ni)
   o.fluid, o.machine, o.recipe = net.fluid, cons.machine.entity, cons.recipe
   o.field, o.pump_pole, o.tank, o.out_fluid, o.link_out, o.link_outs, o.pole, o.supply, o.inputs, o.pump = nil, nil, nil, nil, nil, nil, nil, nil, 0, nil
   o.graph = true
+  -- (Surface pipes only: a net of a placed machine keeps clear of every other net by tiles; an underground pair's lane would need the same checks again.)
+  o.ground, o.ground_item, o.reach = nil, nil, nil
   o.fixed = {position = {x = cons.machine.position.x, y = cons.machine.position.y}, direction = cons.machine.direction}
   o.home = {x = cons.machine.position.x, y = cons.machine.position.y}
   -- (The consumer's own port for this fluid: where this net ends, exempt from the tiles kept clear round every port.)

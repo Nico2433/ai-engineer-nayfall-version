@@ -990,11 +990,31 @@ try {
   assert.ok(codes(ring).includes("UNSUPPORTED_LOOP"), `a ring of recipes is refused (${JSON.stringify(ring.blockers)})`);
   // One recipe taking a well's fluid and a pumped one (a second fluid input is a net of its own): planned by the graph path, no refusal.
   const duo = await game.testPlan({ fixture: wet({ recipes: [{ name: "duo", ingredients: [["crude", 10, "fluid"], ["water", 10, "fluid"]], products: [["goo", 1]], category: "mixing", enabled: true }],
-    fluid_sources: ["crude"], fluids: ["water", "crude"], tiles: ["water"], pumps: [{ name: "pump" }], imports: {}, machines: { mixing: { name: "wet-mixer", inputs: ["*", "*"], outputs: [] } } }), item: "goo", rate: 60 });
+    fluid_sources: ["crude"], fluid_miner: "pumpjack", fluids: ["water", "crude"], tiles: ["water"], pumps: [{ name: "pump" }], imports: {}, machines: { mixing: { name: "wet-mixer", inputs: ["*", "*"], outputs: [] } } }), item: "goo", rate: 60 });
   assert.deepEqual(list((duo.plan as any).refused), [], `one recipe with a second fluid input is built as a graph (${JSON.stringify((duo.plan as any).refused)})`);
-  // The layout is a graph now (commit 7): the executor no longer says a stage feeds or is fed by more than one other; whatever it still refuses (a
-  // fixture's made-up machines) is named by the graph's own words.
-  assert.ok(!list<any>(advPlan.refused).some((r) => /single chain/.test(r.text)), `the co-product topology is not refused as a branching chain (${JSON.stringify(advPlan.refused)})`);
+  assert.deepEqual((duo.plan as any).graph_shape?.nets, ["pump:water:1"], "its water is a net of its own");
+  // The layout is a graph now (commit 7), with a pumpjack for the crude oil: at a rate one refinery makes, nothing is refused, and the graph is four machines
+  // (refinery, heavy cracker, light cracker, plant), a pumped water net for each of the first three and a merge each for the light oil and the petroleum gas.
+  const graphPlan = await oilPlan({ fluid_miner: "pumpjack" }, true, 60);
+  assert.deepEqual(list(graphPlan.refused), [], `the co-product topology is built, not refused (${JSON.stringify(graphPlan.refused)})`);
+  assert.deepEqual(graphPlan.graph_shape?.stages, ["adv", "hcrack", "lcrack", "plast"], `four machines in dependency order (${JSON.stringify(graphPlan.graph_shape)})`);
+  assert.deepEqual([...(graphPlan.graph_shape?.nets ?? [])].sort(), ["join:gas:4", "join:light:3", "pump:water:1", "pump:water:2", "pump:water:3"], `a water pump per machine and two merges (${JSON.stringify(graphPlan.graph_shape)})`);
+  assert.deepEqual([...(graphPlan.graph_shape?.link_outs ?? [])].sort(), ["gas", "heavy", "light"], "the refinery pipes three fluids on");
+  // A rate one refinery can't make (1.03 machines' worth): refused with the most that can be asked, and that rate is built.
+  const tooMuch = await oilPlan({ fluid_miner: "pumpjack" }, true, 120);
+  const tooMuchRefused = list<any>(tooMuch.refused);
+  assert.ok(tooMuchRefused.length === 1 && tooMuchRefused[0].code === "RATE_LIMIT" && /needs 2 machines.*ask for at most [\d.]+\/s/.test(tooMuchRefused[0].text), `a stage of several machines is refused naming the most (${JSON.stringify(tooMuchRefused)})`);
+  const mostGraph = Number(String(tooMuchRefused[0]?.text).match(/ask for at most ([\d.]+)\/s/)?.[1]);
+  assert.deepEqual(list((await oilPlan({ fluid_miner: "pumpjack" }, true, mostGraph * 60)).refused), [], `the rate it names is built (${mostGraph}/s)`);
+  // Two machines taking one fluid: each net feeds one machine, refused by name, once.
+  const twoTake = await game.testPlan({ fixture: wet({ recipes: [
+    { name: "split", ingredients: [["crude", 10, "fluid"]], products: [["gas", 10, "fluid"]], category: "mixing", energy: 1, enabled: true },
+    { name: "aux", ingredients: [["gas", 5, "fluid"]], products: [["steam2", 5, "fluid"]], category: "mixing", energy: 1, enabled: true },
+    { name: "plast", ingredients: [["gas", 5, "fluid"], ["steam2", 5, "fluid"]], products: [["plastic", 1]], category: "mixing", energy: 1, enabled: true },
+  ], fluids: ["water", "crude", "gas", "steam2"], fluid_sources: ["crude"], fluid_miner: "pumpjack", tiles: ["water"], pumps: [{ name: "pump" }], imports: {},
+    machines: { mixing: { name: "mixer", inputs: ["*", "*"], outputs: ["*", "*"] } } }), item: "plastic", rate: 6 });
+  const twoRefused = list<any>((twoTake.plan as any).refused);
+  assert.ok(twoRefused.length === 1 && /taken by two stages/.test(twoRefused[0].text), `a fluid taken by two stages is refused once, by name (${JSON.stringify(twoRefused)})`);
 
   // The pump is asked of every line, one machine too: a real offshore pump moves 1200 units a second, a recipe taking 2000 a craft
   // at a craft a second is over it (RATE_LIMIT with the most that can be asked: 1200/2000 of a craft a second, 36/min), half of that is not.
@@ -1176,13 +1196,13 @@ try {
   assert.ok(!invented.ok && /recipes for it are: iron-gear-wheel/.test(invented.error), "an invented recipe is refused");
   for (const g of [chem, plates]) await tool("goal", { action: "cancel", id: g.id });
   // Oil products: crude oil is a fluid resource Nauvis places. Plastic is one chain (a pumpjack on a well, a refinery, a chemical plant: planned,
-  // the wells looked for when the layout is); sulfur takes water as well as the petroleum gas piped in, a second fluid net, and is refused so.
+  // the wells looked for when the layout is); sulfur takes water as well as the petroleum gas piped in: the water is a net of its own, with a pump of its own.
   const plastic = await tool("goal", { item: "plastic-bar" });
   assert.ok(plastic.status === "ACTIVE" && /pumpjack/.test(plastic.fed ?? ""), `plastic is planned as a chain from a pumpjack (${JSON.stringify(plastic).slice(0, 300)})`);
   await tool("goal", { action: "cancel", id: plastic.id });
   const sulfur = await tool("goal", { item: "sulfur" });
   // (A second fluid input is a net of its own to its bound port: water by a pump of its own beside the petroleum gas piped in.)
-  assert.ok(!/only one fluid going in is/.test(String(sulfur.reason)), `sulfur's second fluid is a net of its own, not refused (${sulfur.reason})`);
+  assert.ok(sulfur.status === "ACTIVE" && /pumpjack/.test(sulfur.fed ?? "") && /water net of stage 2/.test(sulfur.fed ?? ""), `sulfur is planned, its water a net of its own (${JSON.stringify(sulfur).slice(0, 400)})`);
   await tool("goal", { action: "cancel", id: sulfur.id });
 
   // The plan: from a fresh start, the next science pack; a technology goal; an item goal; a fuzzy goal.

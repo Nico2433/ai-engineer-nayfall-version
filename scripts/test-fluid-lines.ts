@@ -1036,28 +1036,99 @@ const CASES: Case[] = [
     assert.ok(st.slots === 9 && st.machines === 4 && st.nets === 5, `four machines and five nets: ${JSON.stringify(st)}`);
     assert.ok(Object.values(st.made as Record<string, number>).every((n) => n > 0), `every machine of the chain crafted: ${JSON.stringify(st.made)}`);
     assert.equal(st.code, "none", `the whole graph is whole and fed (${st.why})`);
-    assert.ok(st.pumps === 3 && st.final === 1 && st.tanks === 0, `three offshore pumps, only the plant is the product's, no tank: ${JSON.stringify(st)}`);
+    assert.ok(st.final === 1 && st.tanks === 0, `only the plant is the product's, no tank: ${JSON.stringify(st)}`);
     assert.ok(st.measured >= 12, `measured at the plant's chest, at least the 12 a minute asked: ${st.measured}`);
+    // Pumps of the line: counted by force and by the area the line was built in, not by name over the whole surface.
+    const pumps = Number(lastLine(await lua(w, FL + `rcon.print(s.count_entities_filtered{name = "offshore-pump", force = f, area = {{math.floor(o.x) + 10, math.floor(o.y) - 40}, {math.floor(o.x) + 90, math.floor(o.y) + 40}}})`)));
+    assert.equal(pumps, 3, "three offshore pumps of the engineer's, one per water net");
+    // One net per fluid edge: the seven nets (crude, three waters, heavy, light, petroleum gas) have seven distinct fluid segments; a merge is in the segment of the net it joins.
+    const segs = JSON.parse(lastLine(await lua(w, GOAL + `local ids, out, distinct, n = {}, {}, {}, 0 ` +
+      `for i, F in ipairs(Fs) do local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] local e = s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}[1] ` +
+      `local ok, id = pcall(e.get_fluid_segment_id, 1) ids[i] = ok and id or -1 if ids[i] ~= -1 and not distinct[ids[i]] then distinct[ids[i]] = true n = n + 1 end ` +
+      `out[#out + 1] = {i = i, net = F.net_only == true, join = F.join == true, stage = F.stage, fluid = F.fluid, id = ids[i]} end ` +
+      `rcon.print(helpers.table_to_json({slots = out, distinct = n}))`)));
+    console.log("  segments:", JSON.stringify(segs));
+    assert.ok(segs.slots.every((x: any) => x.id !== -1), `every slot's pipes have a segment: ${JSON.stringify(segs)}`);
+    assert.equal(segs.distinct, 7, `seven isolated nets (a merge shares the net it joins): ${JSON.stringify(segs)}`);
+    for (const j of segs.slots.filter((x: any) => x.join)) {
+      const target = segs.slots.find((x: any) => !x.join && x.stage === j.stage && x.fluid === j.fluid);
+      assert.ok(target && target.id === j.id, `the ${j.fluid} merge is on the net of stage ${j.stage}: ${JSON.stringify([j, target])}`);
+    }
+    // A foreign pipe beside a pumped net and beside a merge: EDGE_SHARED, naming that slot (and gone again afterwards: whole).
+    const slotOf = async (join: boolean) => Number(lastLine(await lua(w, GOAL + `for i, F in ipairs(Fs) do if F.net_only and (F.join == true) == ${join} then rcon.print(i) return end end rcon.print(0)`)));
+    for (const join of [false, true]) {
+      const idx = await slotOf(join);
+      assert.ok(idx > 4, `a ${join ? "merge" : "pumped net"} slot exists (${idx})`);
+      await lua(w, GOAL + `local F = Fs[${idx}] local mine = {} for _, sl in ipairs(Fs) do for _, p in ipairs(sl.pipes) do mine[p.x .. "," .. p.y] = true end end local made ` +
+        `for i = 1, #F.pipes do local p = F.pipes[i] for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do local q = {x = p.x + v[1], y = p.y + v[2]} ` +
+        `if not made and not mine[q.x .. "," .. q.y] and s.can_place_entity{name = "pipe", position = q, force = f} then made = s.create_entity{name = "pipe", position = q, force = f} end end end ` +
+        `storage.test_tap = made and made.valid and {x = made.position.x, y = made.position.y} or false rcon.print(1)`);
+      await lua(w, "game.speed = 20");
+      await Bun.sleep(1500);
+      await lua(w, "game.speed = 1");
+      const probe = JSON.parse(lastLine(await lua(w, GOAL + `local code, why, st, _, k = FL.diagnose(rec, goal, true) ` +
+        `for _, e in ipairs(s.find_entities_filtered{name = "pipe", position = storage.test_tap, radius = 0.4}) do e.destroy() end ` +
+        `rcon.print(helpers.table_to_json({code = code or "none", why = why or "", slot = k or 0, made = storage.test_tap ~= false}))`)));
+      console.log(`  a pipe beside the ${join ? "merge" : "pumped net"}:`, JSON.stringify(probe).slice(0, 300));
+      assert.ok(probe.made && probe.code === "EDGE_SHARED", `a foreign pipe on a ${join ? "merge" : "pumped net"} is named: ${JSON.stringify(probe)}`);
+      await lua(w, "game.speed = 20");
+      await Bun.sleep(1500);
+      await lua(w, "game.speed = 1");
+      const after = JSON.parse(lastLine(await lua(w, GOAL + `local code = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none"}))`)));
+      assert.equal(after.code, "none", `the line is whole again once the pipe is gone: ${JSON.stringify(after)}`);
+    }
+    // A destroyed pipe of a net is put back (the engineer repairs it) and the line is whole again.
+    const repairIdx = await slotOf(false);
+    const pipesBefore = Number(lastLine(await lua(w, GOAL + `rcon.print(s.count_entities_filtered{name = "pipe", force = f})`)));
+    await lua(w, GOAL + `local F = Fs[${repairIdx}] local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] for _, e in ipairs(s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}) do e.destroy() end goal.evaluated = nil rcon.print(1)`);
+    await w.server.until("the destroyed net pipe is put back", 240, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      await lua(w, "game.speed = 20");
+      const n = Number(lastLine(await lua(w, GOAL + `rcon.print(s.count_entities_filtered{name = "pipe", force = f})`)));
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `local code = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none"}))`)));
+      return n === pipesBefore && d.code === "none" ? d : null;
+    }, 600);
+    await lua(w, "game.speed = 1");
     // Heavy and light balance: over game minutes the refinery is never backed up for long (a full heavy or light output stops it and every product with it) and
     // the plant keeps its rate, with the coal supplier's chest standing in for the base.
-    await lua(w, GOAL + `local plant for _, F in ipairs(Fs) do if not F.net_only and F.final == true then plant = FL.find(s, F.machine.entity, F.machine.position, f, F) end end ` +
-      `storage.test_bal = {t0 = game.tick, made0 = plant.products_finished, samples = 0, stalled = 0} rcon.print(1)`);
+    await lua(w, GOAL + `local plant, chest for _, F in ipairs(Fs) do if not F.net_only and F.final == true then plant = FL.find(s, F.machine.entity, F.machine.position, f, F) ` +
+      `chest = s.find_entities_filtered{type = "container", position = F.chest, radius = 0.4}[1] end end ` +
+      `storage.test_bal = {t0 = game.tick, made0 = plant.products_finished, samples = 0, full = {}, chest0 = chest.get_item_count("plastic-bar")} rcon.print(1)`);
     await lua(w, "game.speed = 30");
     const WINDOW_TICKS = 5 * 3600;
     const bal = await w.server.until("five game minutes of the chain", 400, async () => {
       await w.game.poll(0, {}).catch(() => {});
-      const d = JSON.parse(lastLine(await lua(w, GOAL + `local B = storage.test_bal local ref, plant ` +
-        `for _, F in ipairs(Fs) do if not F.net_only then local m = FL.find(s, F.machine.entity, F.machine.position, f, F) if F.stage == 1 then ref = m end if F.final == true then plant = m end end end ` +
-        `B.samples = B.samples + 1 if ref and ref.status == defines.entity_status.full_output then B.stalled = B.stalled + 1 end ` +
-        `rcon.print(helpers.table_to_json({dt = game.tick - B.t0, samples = B.samples, stalled = B.stalled, crafts = plant.products_finished - B.made0}))`)));
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `local B = storage.test_bal local plant, chest ` +
+        `B.samples = B.samples + 1 for _, F in ipairs(Fs) do if not F.net_only then local m = FL.find(s, F.machine.entity, F.machine.position, f, F) ` +
+        `if m and m.status == defines.entity_status.full_output then B.full[F.stage] = (B.full[F.stage] or 0) + 1 end ` +
+        `if F.final == true then plant = m chest = s.find_entities_filtered{type = "container", position = F.chest, radius = 0.4}[1] end end end ` +
+        `rcon.print(helpers.table_to_json({dt = game.tick - B.t0, samples = B.samples, full = B.full, crafts = plant.products_finished - B.made0, chest = chest.get_item_count("plastic-bar") - B.chest0}))`)));
       return d.dt >= WINDOW_TICKS ? d : null;
     }, 500);
     await lua(w, "game.speed = 1");
     console.log("  balance:", JSON.stringify(bal));
     const barsPerMinute = (bal.crafts * 2) / (bal.dt / 3600);
     assert.ok(barsPerMinute >= 12 * 0.9, `the plant kept its rate over ${bal.dt / 3600} game minutes: ${barsPerMinute.toFixed(1)} bars a minute`);
-    assert.ok(bal.stalled <= bal.samples * 0.25, `the refinery wasn't backed up for long (heavy and light balanced): ${bal.stalled} of ${bal.samples} samples`);
-    return `advanced oil -> cracking -> plastic by one goal: 4 machines, 5 nets, measured ${st.measured}/min, ${barsPerMinute.toFixed(1)} bars a minute over ${(bal.dt / 3600).toFixed(1)} game minutes`;
+    // (Every machine of the chain, the refinery and both crackers included: a full heavy or light output stops it and everything after.)
+    for (const [stage, n] of Object.entries(bal.full as Record<string, number>)) {
+      assert.ok(n <= bal.samples * 0.25, `stage ${stage} wasn't backed up for long (heavy and light balanced): ${n} of ${bal.samples} samples`);
+    }
+    assert.ok(bal.chest > 0 && bal.chest >= bal.crafts * 2 * 0.5, `the plant's chest filled while it ran: +${bal.chest} bars for ${bal.crafts} crafts`);
+    // An owner mines a pipe of a net: said (OWNER_REMOVED), never put back.
+    const ownerIdx = await slotOf(false);
+    await lua(w, GOAL + `local F = Fs[${ownerIdx}] local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] local ent = s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}[1] ` +
+      `storage.test_mined = {x = p.x, y = p.y} G.part_removed(ent) ent.destroy() goal.evaluated = nil rcon.print(1)`);
+    await lua(w, "game.speed = 20");
+    const mined = await w.server.until("OWNER_REMOVED is said for the net's pipe", 90, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `local code = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none"}))`)));
+      return d.code === "OWNER_REMOVED" ? d : null;
+    }, 400);
+    await Bun.sleep(4000);
+    await lua(w, "game.speed = 1");
+    const back = Number(lastLine(await lua(w, GOAL + `rcon.print(s.count_entities_filtered{name = "pipe", position = storage.test_mined, radius = 0.4})`)));
+    assert.equal(back, 0, `the pipe the owner mined is not put back (${mined.code})`);
+    return `advanced oil -> cracking -> plastic by one goal: 4 machines, 5 nets, measured ${st.measured}/min, ${barsPerMinute.toFixed(1)} bars a minute over ${(bal.dt / 3600).toFixed(1)} game minutes, the line repaired and isolated`;
   } },
   // Sulfur (commit 7 follow-up): a second fluid input. A pumpjack and a refinery (basic oil processing) make petroleum gas, piped to a chemical plant whose water
   // comes by a pump of its own on a net of its own (two nets, never joined).
