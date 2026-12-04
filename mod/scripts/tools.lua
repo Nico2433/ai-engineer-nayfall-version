@@ -1157,8 +1157,8 @@ local function lab_advisory(rec, args)
   if e.surface.count_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5} == 0 then return nil end
   for _, goal in ipairs(goals.list(rec.owner)) do
     if goal.item == args.item and goal.surface == e.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
-      return "Goal " .. goal.id .. " already makes " .. args.item .. " and feeds the labs by itself: keep research running with it (goal " .. goal.id ..
-        " shows its status; ask goal to change the rate) instead of inserting packs in bulk. This insert goes ahead because it was asked for"
+      return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..
+        "(ask goal to change its rate if research is too slow). This insert goes ahead because it was asked for"
     end
   end
 end

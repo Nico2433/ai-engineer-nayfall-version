@@ -323,6 +323,16 @@ end
 local BITER_RADIUS = 24 -- biters this close stop a mine job
 local ROAMING = {"unit", "spider-unit", "segmented-unit"}
 
+-- A finished hand-mine: counted per item in the autopilot's record (`rec.auto.hand_mined`, what a recurring raw demand is made of), from the job's
+-- own result, not from what the inventory held before and after.
+local function mined_result(rec, result)
+  if result.item and (result.mined or 0) > 0 and rec.auto then
+    rec.auto.hand_mined = rec.auto.hand_mined or {}
+    rec.auto.hand_mined[result.item] = (rec.auto.hand_mined[result.item] or 0) + 1
+  end
+  return result
+end
+
 kinds.mine = {
   start = function(rec, args)
     local names, item = M.resolve(args.name)
@@ -362,9 +372,9 @@ kinds.mine = {
       engineer.halt(rec)
       -- A small model mined 250 ore and waited for a furnace to smelt it from its inventory.
       local plate = job.named and job.item and smelts_into(e.force, job.item)
-      return {mined = progress, item = job.item, next = plate and ("It's in your inventory, which no furnace takes from. To get " ..
+      return mined_result(rec, {mined = progress, item = job.item, next = plate and ("It's in your inventory, which no furnace takes from. To get " ..
         plate .. ", insert the " .. job.item .. " into a fueled furnace, then take the " .. plate ..
-        " out; or call give or insert with " .. plate .. " and a count, which does all of that") or nil}
+        " out; or call give or insert with " .. plate .. " and a count, which does all of that") or nil})
     end
     -- Biters roaming close (not just nests): stop and go back before they kill the engineer, which
     -- once died hand-mining a rock far from base.
@@ -381,7 +391,7 @@ kinds.mine = {
         local function at(p) return string.format("{x = %d, y = %d}", math.floor(p.x + 0.5), math.floor(p.y + 0.5)) end
         local why = "biters came within " .. BITER_RADIUS .. " tiles at " .. at(job.fleeing) ..
           ", so the engineer went back to " .. at(job.home)
-        if progress > 0 then return {mined = progress, item = job.item, note = "Stopped early: " .. why} end
+        if progress > 0 then return mined_result(rec, {mined = progress, item = job.item, note = "Stopped early: " .. why}) end
         util.fail("Stopped mining: " .. why)
       end
     end
@@ -410,7 +420,7 @@ kinds.mine = {
         engineer.halt(rec)
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
-        if progress > 0 then return {mined = progress, item = job.item, note = "nothing left nearby"} end
+        if progress > 0 then return mined_result(rec, {mined = progress, item = job.item, note = "nothing left nearby"}) end
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then util.fail(plant .. " near home still growing, ready in " .. math.ceil(soon / 60) .. " s") end

@@ -326,7 +326,7 @@ try {
         'if t and t.type=="container" then t.destroy() d.destroy() end end ' +
         'local ch=game.surfaces[1].find_entities_filtered{type="character"}[1] ch.clear_items_inside() ' +
         'local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
-        'local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.auto.hand_mined={stone=3} rec.auto.mining_issued={} rec.auto.outlet_planning=nil ' +
+        'local rec=storage.engineers[0] rec.auto=rec.auto or {fails={},skip={},skipped={}} rec.auto.hand_mined={stone=3} rec.auto.outlet_planning=nil ' +
         'local ok,res=pcall(function() return AP.recurring_outlet(rec,AP.survey(rec),"stone",5) end) ' +
         'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(res):sub(1,200) or "",kind=type(res)=="table" and (res.describe or res.kind) or "nil",planning=rec.auto.outlet_planning==true}))',
     ),

@@ -4709,21 +4709,15 @@ function M.fuel_drill(rec, w)
   end
 end
 
--- Raw item `item` hand-mined again and again (three finished hand-mines, counted by what was gained, not by planner calls): one drill into a chest
+-- Raw item `item` hand-mined again and again (three finished hand-mine jobs, counted by jobs.lua from each job's result): one drill into a chest
 -- of its own on its patch, built once, so the next asks are collected from the chest or waited for. Not planned while its own materials are being
 -- acquired (building it asks for stone, which must not plan it again): `s.outlet_planning`. Nil when it isn't recurring yet, an outlet is up, or none
--- can be built; the caller mines then (and this notes what the engineer held, to count the mine when it is done).
+-- can be built (then it is not planned again until another hand-mine finished); the caller mines then.
 M.RECURRING = 3
 function M.recurring_outlet(rec, w, item, count)
   local s, e = state(rec), rec.entity
-  s.hand_mined, s.mining_issued = s.hand_mined or {}, s.mining_issued or {}
-  local issued = s.mining_issued[item]
-  if issued ~= nil then
-    if e.get_item_count(item) > issued then s.hand_mined[item] = (s.hand_mined[item] or 0) + 1 end
-    s.mining_issued[item] = nil
-  end
-  local due = s.hand_mined[item] and s.hand_mined[item] >= M.RECURRING and (w.count["chest:" .. item] or 0) == 0
-    and #M.outlets(rec, item) == 0
+  local due = (s.hand_mined or {})[item] and s.hand_mined[item] >= M.RECURRING and (w.count["chest:" .. item] or 0) == 0
+    and #M.outlets(rec, item) == 0 and (s.outlet_fails or {})[item] ~= (s.hand_mined[item] or 0)
   if due and not s.outlet_planning and M.ore_patch_near(rec, item) and unlocked(e.force, {DRILL, CHEST}) then
     s.outlet_planning = true
     local ok, action = pcall(build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
@@ -4733,8 +4727,10 @@ function M.recurring_outlet(rec, w, item, count)
       action.describe = "recurring " .. item .. " by hand: " .. action.describe
       return action
     end
+    -- (Nothing could be planned: not tried again until another hand-mine finished.)
+    s.outlet_fails = s.outlet_fails or {}
+    s.outlet_fails[item] = s.hand_mined[item]
   end
-  s.mining_issued[item] = e.get_item_count(item)
   return nil
 end
 
