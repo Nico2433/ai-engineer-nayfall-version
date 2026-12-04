@@ -1166,6 +1166,14 @@ tools.insert = function(rec, args)
   local result = jobs.start(rec, "insert", args)
   local advisory = lab_advisory(rec, args)
   if advisory and type(result) == "table" then result.advisory = advisory end
+  -- DEBUG (remove): why none
+  if not advisory and type(result) == "table" then
+    local item = type(args.item) == "string" and prototypes.item[args.item]
+    local labs = rec.entity.surface.count_entities_filtered{type = "lab", position = {args.x or 0, args.y or 0}, radius = 0.5}
+    local gl = {}
+    for _, g in ipairs(goals.list(rec.owner)) do gl[#gl + 1] = g.id .. ":" .. tostring(g.item) .. ":" .. tostring(g.status) .. ":" .. tostring(g.surface) end
+    result.debug = {item_type = item and item.type, x = type(args.x), labs = labs, surface = rec.entity.surface.name, goals = table.concat(gl, ",")}
+  end
   return result
 end
 tools.take = function(rec, args) return jobs.start(rec, "take", args) end
