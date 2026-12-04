@@ -2010,7 +2010,9 @@ local function sites_step(S, ctx, W)
     if not pump then
       if S.machine_fits then
         fail(S, "NO_PIPE_ROUTE", "no pipe route from " .. (o.branch and "the line's header" or o.pump and ("a " .. o.pump .. " on the " .. o.fluid .. " shore") or "the " .. o.fluid .. " output of the machine before it") .. " to " ..
-          (o.join and ("the " .. o.fluid .. " net beside the " .. o.machine) or ("a " .. o.machine .. "'s input")) .. " near it (" .. (S.surface_routes or 0) + S.routes .. " tried" .. (S.phase == 2 and (", surface pipes first, then " .. o.ground .. " jumps of up to " .. o.reach .. " tiles") or "") ..
+          (o.join and ("the " .. o.fluid .. " net beside the " .. o.machine) or ("a " .. o.machine .. "'s input")) ..
+          -- (A pumped net of a placed machine: how far its nearest shore was, so a reach that is too long says so.)
+          ((o.fixed and o.pump and S.spots[1] and S.spots[1].d and S.spots[1].d > WINDOW) and (" (the nearest shore is " .. math.floor(S.spots[1].d + 0.5) .. " tiles away)") or " near it") .. " (" .. (S.surface_routes or 0) + S.routes .. " tried" .. (S.phase == 2 and (", surface pipes first, then " .. o.ground .. " jumps of up to " .. o.reach .. " tiles") or "") ..
           "; pipes keep clear of other fluid systems, the machine's other ports and reserved areas" ..
           cold_text(ctx.surface, ", and stay warm") .. ")")
       elseif S.unpowered then

@@ -1222,6 +1222,34 @@ const CASES: Case[] = [
     assert.ok(st.finals >= 2 && st.measured >= 120 * 0.8, `measured at the plants' chests at least 80% of the 120 a minute asked: ${st.measured}`);
     return `advanced oil at 2 bars a second: ${st.machines} machines in rows (${st.finals} plants), ${st.nets} nets, ${st.distinct} fluid segments, measured ${st.measured}/min`;
   } },
+  // Water far from the refinery (docs/plans/fluids-complex.md): the only shore is some forty tiles from the well, so the water net of the plant is a long line (surface
+  // first, pairs where it has to cross) from a pump on that shore, not a net within the usual window of the machine.
+  { name: "sulfur-far", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `for _, r in ipairs({"oil-refinery", "basic-oil-processing", "pumpjack"}) do f.recipes[r].enabled = true end ` +
+      `local t = {} for x = 10, 90 do for y = -40, 40 do t[#t + 1] = {name = (x >= 72 and x < 82 and y >= -6 and y < 6) and "water" or "grass-1", position = {math.floor(o.x) + x, math.floor(o.y) + y}} end end s.set_tiles(t) ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 300000, force = "neutral"} ` +
+      `for k, v in pairs({pumpjack = 1, ["oil-refinery"] = 1, ["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 300, ["pipe-to-ground"] = 20, inserter = 8, ["wooden-chest"] = 8, ["small-electric-pole"] = 80}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "sulfur", per_second: 0.1 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    let g: any;
+    try {
+      g = await until(w, r.result.id as string);
+    } catch (error) {
+      console.log("  at the failure:", await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfur" and x.status ~= "CANCELLED" then goal = x end end ` +
+        `local S = goal.fluid_search rcon.print(serpent.line({status = goal.status, problem = goal.fluid_problem, why = S and S.why, search = S and {stage = S.stage, code = S.code, row = S.row and S.row.k, rej = S.rej} or false}, {comment = false}):sub(1, 1800))`));
+      throw error;
+    }
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const st = JSON.parse(lastLine(await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfur" and x.status ~= "CANCELLED" then goal = x end end local Fs = FL.fluids(goal.block) ` +
+      `local net for _, F in ipairs(Fs) do if F.net_only then net = F end end local pn = #net.pipes local grounds = #(net.grounds or {}) ` +
+      `local code, why, structural = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({pipes = pn, grounds = grounds, code = code or "none", structural = structural == true, why = why or "", measured = goal.tasks[#goal.tasks].measured}))`)));
+    console.log("  far water:", JSON.stringify(st));
+    assert.ok(st.pipes >= 25 && !st.structural && st.measured > 0, `a long water line, whole, sulfur made: ${JSON.stringify(st)}`);
+    return `sulfur with the shore forty tiles away: a water line of ${st.pipes} pipes${st.grounds ? ` and ${st.grounds} pair(s)` : ""}, measured ${st.measured}/min`;
+  } },
   // Sulfur (commit 7 follow-up): a second fluid input. A pumpjack and a refinery (basic oil processing) make petroleum gas, piped to a chemical plant whose water
   // comes by a pump of its own on a net of its own (two nets, never joined).
   { name: "sulfur", planet: "nauvis", run: async (w) => {
