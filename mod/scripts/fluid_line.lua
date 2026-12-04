@@ -293,10 +293,10 @@ end
 local SURFACE_COST = 4
 local function jump_cost(d) return SURFACE_COST * (d + 2) + 20 + d end
 
-local function bfs_new(S, T, window, budget, reach)
+local function bfs_new(S, T, window, budget, reach, astar)
   local sx, sy, tx, ty = math.floor(S.x), math.floor(S.y), math.floor(T.x), math.floor(T.y)
   return {sx = sx, sy = sy, tx = tx, ty = ty, window = window, budget = budget, prev = {[sx .. "," .. sy] = false},
-    dist = {[sx .. "," .. sy] = 0}, bx = {[0] = {sx}}, by = {[0] = {sy}}, bh = {[0] = 1}, cc = 0, maxc = 0, done = {}, seen = 1, reach = reach}
+    dist = {[sx .. "," .. sy] = 0}, bx = {[0] = {sx}}, by = {[0] = {sy}}, bh = {[0] = 1}, cc = 0, maxc = 0, done = {}, seen = 1, reach = reach, astar = astar}
 end
 
 local function push(R, x, y, c)
@@ -365,7 +365,10 @@ local function bfs_step(R, ok, n, jump)
           R.grounds = grounds
           return path, used
         end
-        local here = R.cc
+        -- (With `astar` the buckets are by cost so far plus the straight distance still to go, which never overestimates: the same cheapest route, far fewer
+        -- tiles looked at. `dist` holds the cost so far.)
+        local here = R.astar and R.dist[xk] or R.cc
+        local tx, ty = R.tx, R.ty
         for d = 0, 3 do
           local nx, ny = x + VEC[d][1], y + VEC[d][2]
           local k = nx .. "," .. ny
@@ -377,7 +380,7 @@ local function bfs_step(R, ok, n, jump)
               R.prev[k] = xk
               R.dist[k] = c
               if fresh then R.seen = R.seen + 1 end
-              push(R, nx, ny, c)
+              push(R, nx, ny, R.astar and (c + SURFACE_COST * (math.abs(nx - tx) + math.abs(ny - ty))) or c)
             else
               R.prev[k] = true -- (tried: not again)
             end
@@ -396,7 +399,7 @@ local function bfs_step(R, ok, n, jump)
                   if fresh then R.seen = R.seen + 1 end
                   R.prev[k] = xk .. "|" .. v .. "|" .. d
                   R.dist[k] = c
-                  push(R, nx, ny, c)
+                  push(R, nx, ny, R.astar and (c + SURFACE_COST * (math.abs(nx - tx) + math.abs(ny - ty))) or c)
                 end
               end
             end
@@ -1971,7 +1974,7 @@ local function sites_step(S, ctx, W)
             if pump.output then okf, okblock = route_ok(S, ctx, P, B, parts) end
             if okf and okf(math.floor(pump.output.x), math.floor(pump.output.y)) and okf(math.floor(B.T.x), math.floor(B.T.y)) then
               S.routes = S.routes + 1
-              S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, (o.fixed and S.phase ~= 2) and MAX_NODES * 3 or MAX_NODES, S.phase == 2 and o.reach or nil)}
+              S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, (o.fixed and S.phase ~= 2) and MAX_NODES * 3 or MAX_NODES, S.phase == 2 and o.reach or nil, o.graph)}
             else
               rej(S, "ends no pipe can use")
               if not S.dbg and okf then S.dbg = route_why(S, ctx, P, B, okblock, math.floor(pump.output.x), math.floor(pump.output.y), math.floor(B.T.x), math.floor(B.T.y)) end
@@ -1986,7 +1989,7 @@ local function sites_step(S, ctx, W)
         -- (Each tile's placeability test looks through the reserved boxes: a step costs more the more there are, as a spot's does.)
         -- (A graph's jump search runs over a crowded layout, every tile asked of many reservations: its calls take fewer tiles.)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
-        local n = math.min(300, math.max(1, math.floor(W / per)))
+        local n = math.min(o.graph and (S.phase == 2 and 6 or 40) or 300, math.max(1, math.floor(W / per)))
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         local path, used
         if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil) end
