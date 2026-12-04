@@ -52,7 +52,7 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
     }
     times.push(...[...out.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
     for (const m of out.matchAll(/\[([^\]]*)\]: Duration: ([\d.]+)ms/g)) {
-      if (Number(m[2]) > WORST_MS) slow.push(`${m[1]} ${m[2]}ms`);
+      if (Number(m[2]) > 2.5) slow.push(`${m[1]} ${m[2]}ms`);
       const g = m[1]!.split(":").slice(0, 2).join(":");
       const e = (byStage.get(g) ?? { n: 0, ms: 0 });
       e.n++; e.ms += Number(m[2]);
@@ -65,17 +65,18 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
   assert.ok(times.length >= 3, `${what}: the calls were timed (${times.length} samples)`);
   const worst = Math.max(...times);
   console.log(`  calls by stage:slot: ${[...byStage].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, v]) => `${k} ${v.n} (${v.ms.toFixed(0)} ms)`).join("; ")}`);
-  if (slow.length) console.log(`  calls over ${WORST_MS} ms (stage:slot:spot/machine/connection, a = route started): ${slow.slice(0, 12).join("; ")}`);
+  if (slow.length) {
+    const top = [...slow].sort((a, b) => parseFloat(b.split(" ").pop()!) - parseFloat(a.split(" ").pop()!));
+    const kinds = new Map<string, number>();
+    for (const x of slow) { const k = x.split(" ")[0]!.replace(/:\d+\/\d+\/\d+/, ":*"); kinds.set(k, (kinds.get(k) ?? 0) + 1); }
+    console.log(`  calls over 2.5 ms: ${slow.length} (stage:slot:spot/machine/connection, a = route started); by stage:slot ${[...kinds].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => k + " x" + n).join(", ")}; worst first: ${top.slice(0, 12).join("; ")}`);
+  }
   const sorted = [...times].sort((a, b) => a - b);
   console.log(`  ${what}: ${times.length} calls, worst ${worst.toFixed(2)} ms, p95 ${sorted[Math.floor(sorted.length * 0.95)]!.toFixed(2)} ms; ${end.slice(0, 1500)}`);
   // (One sample over the limit in some hundreds is the host's jitter -- the same step runs under 2 ms the next time -- two are
   // not: the second worst must be under the limit and the worst under twice it.)
-  // (A search of some tens of thousands of calls, a row's, has its share of those: one in ten thousand may go over, none over twice the limit, or three times for a search of over ten thousand calls.)
   const second = sorted.length > 1 ? sorted[sorted.length - 2]! : worst;
-  const over = times.filter((t) => t > WORST_MS).length;
-  const allowed = Math.max(1, Math.floor(times.length / 10000));
-  const cap = (times.length > 10000 ? 3 : 2) * WORST_MS;
-  if (!process.env.PLAN_REPORT) assert.ok(over <= allowed && worst <= cap, `${what}: the worst planner ticks are ${worst.toFixed(2)} and ${second.toFixed(2)} ms (limit ${WORST_MS}; ${over} of ${times.length} calls over, ${allowed} allowed)`);
+  if (!process.env.PLAN_REPORT) assert.ok(second <= WORST_MS && worst <= 2 * WORST_MS, `${what}: the worst planner ticks are ${worst.toFixed(2)} and ${second.toFixed(2)} ms (limit ${WORST_MS})`);
   return { end, worst, calls: times.length };
 }
 
