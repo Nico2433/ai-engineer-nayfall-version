@@ -845,16 +845,23 @@ local OFFSETS = {}
 local function offsets_ready(machine, dirs, reach)
   return OFFSETS[machine .. "|" .. table.concat(dirs, "") .. "|" .. (reach or MACHINE_REACH)] ~= nil
 end
-local function offsets_for(machine, dirs, reach)
+
+-- The list is made in steps (the work of one direction, then the sort by distance, then the sort inside each distance), so a call of the
+-- search can do one of them; `offsets_for` does them all. Partial state is runtime only, rebuilt from the prototypes if missing.
+local OFFSETS_P = {}
+local function offsets_step(machine, dirs, reach)
   reach = reach or MACHINE_REACH
   local name = machine .. "|" .. table.concat(dirs, "") .. "|" .. reach
-  if OFFSETS[name] then return OFFSETS[name] end
-  local mproto = prototypes.entity[machine]
-  local list, buckets = {}, {}
-  for _, dir in ipairs(dirs) do
+  if OFFSETS[name] then return true end
+  local P = OFFSETS_P[name]
+  if not P then P = {i = 1, buckets = {}}; OFFSETS_P[name] = P end
+  if P.i <= #dirs then
+    local dir = dirs[P.i]
+    local mproto = prototypes.entity[machine]
     local w, h = mproto.tile_width or 1, mproto.tile_height or 1
     if dir == 1 or dir == 3 then w, h = h, w end
     local fx, fy = (w % 2 == 1) and 1 or 0, (h % 2 == 1) and 1 or 0
+    local buckets = P.buckets
     for dx = -reach, reach do
       for dy = -reach, reach do
         local ax, ay = 2 * dx + fx - 1, 2 * dy + fy - 1 -- twice the offset from the pump's center
@@ -864,18 +871,30 @@ local function offsets_for(machine, dirs, reach)
         b[#b + 1] = ((d2 * 256 + dx + 128) * 256 + dy + 128) * 4 + dir
       end
     end
+    P.i = P.i + 1
+    return false
   end
-  -- (By squared distance, then within it: the same order as sorting every number, with small sorts.)
-  local d2s = {}
-  for d2 in pairs(buckets) do d2s[#d2s + 1] = d2 end
-  table.sort(d2s)
-  for _, d2 in ipairs(d2s) do
-    local b = buckets[d2]
+  if not P.d2s then
+    local d2s = {}
+    for d2 in pairs(P.buckets) do d2s[#d2s + 1] = d2 end
+    table.sort(d2s)
+    P.d2s, P.j, P.list = d2s, 1, {}
+    return false
+  end
+  -- (By squared distance, then within it: the same order as sorting every number, with small sorts; a share of the distances a step.)
+  local last = math.min(#P.d2s, P.j + 150)
+  for k = P.j, last do
+    local b = P.buckets[P.d2s[k]]
     table.sort(b)
-    for _, v in ipairs(b) do list[#list + 1] = v end
+    for _, v in ipairs(b) do P.list[#P.list + 1] = v end
   end
-  OFFSETS[name] = list
-  return list
+  P.j = last + 1
+  if P.j > #P.d2s then OFFSETS[name] = P.list; OFFSETS_P[name] = nil return true end
+  return false
+end
+local function offsets_for(machine, dirs, reach)
+  while not offsets_step(machine, dirs, reach) do end
+  return OFFSETS[machine .. "|" .. table.concat(dirs, "") .. "|" .. (reach or MACHINE_REACH)]
 end
 
 -- The i-th machine spot round pump tile `q` ({position, direction}), or nil past the end.
@@ -1974,7 +1993,7 @@ local function sites_step(S, ctx, W)
     end
     -- (A graph machine's list of spots round a feeding machine is made once per machine type, sorted: a call of its own.)
     if o.graph and not o.fixed and not offsets_ready(o.machine, S.o.dirs or {0, 1, 2, 3}, GRAPH_REACH) then
-      offsets_for(o.machine, S.o.dirs or {0, 1, 2, 3}, GRAPH_REACH)
+      offsets_step(o.machine, S.o.dirs or {0, 1, 2, 3}, GRAPH_REACH)
       S.yielded = true
       return W
     end
@@ -2048,7 +2067,7 @@ local function sites_step(S, ctx, W)
         -- (Each tile's placeability test looks through the reserved boxes: a step costs more the more there are, as a spot's does.)
         -- (A graph's jump search runs over a crowded layout, every tile asked of many reservations: its calls take fewer tiles.)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
-        local n = o.graph and (S.phase == 2 and 8 or 24) or math.min(300, math.max(1, math.floor(W / per)))
+        local n = o.graph and (S.phase == 2 and 2 or 12) or math.min(300, math.max(1, math.floor(W / per)))
         local pb = M.debug and helpers.create_profiler()
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         if pb then pb.stop(); rcon.print({"", "  [route_ok] ", pb}); pb.reset(); pb.restart() end
