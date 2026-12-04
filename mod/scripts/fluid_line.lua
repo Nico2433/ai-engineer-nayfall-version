@@ -2027,7 +2027,15 @@ local function sites_step(S, ctx, W)
     else
       local data = cur.data
       local pa = M.debug and helpers.create_profiler()
-      local B = base_ctx(P, data, data.actives[S.ai])
+      -- (Made once for a spot and connection, not each call: it is big for a graph's machine, and garbage for the collector.)
+      local B
+      local bc = R.Bc
+      if bc and bc.data == data and bc.ai == S.ai and bc.ci == S.ci and bc.pi == S.pi then
+        B = bc.B
+      else
+        B = base_ctx(P, data, data.actives[S.ai])
+        R.Bc = {data = data, ai = S.ai, ci = S.ci, pi = S.pi, B = B}
+      end
       if pa then pa.stop(); rcon.print({"", "  [base_ctx] ", pa}) end
       if not S.att then
         -- This connection of the input box: the parts, then the route.
