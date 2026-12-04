@@ -36,6 +36,8 @@ local MAX_SHORE_TILES = 2000
 local SHORE_RADII = {16, 32, 64, 128, 256}
 local MACHINE_REACH = 8 -- tiles from the pump (each way) a machine's center may be
 local MAX_MACHINES = 400 -- machine spots checked per pump
+local GRAPH_REACH = 12 -- a graph's machines are put this far (each way) from the machine they are fed by: the others stand round it
+local GRAPH_MACHINES = 900 -- machine spots checked per feeding machine in a graph
 local MAX_ROUTES = 40
 local MAX_NODES = 1200
 local WINDOW = 16 -- tiles from the pump (each way) a route may run
@@ -598,7 +600,18 @@ function M.begin(o)
   return S
 end
 
-local function fail(S, code, why) S.stage, S.code, S.why = "fail", code, why end
+-- (Why machine spots and routes were turned down, counted for the failure's words: plain data in the search state.)
+local function rej(S, why) S.rej = S.rej or {}; S.rej[why] = (S.rej[why] or 0) + 1 end
+local function rej_text(S)
+  local names = {}
+  for k in pairs(S.rej or {}) do names[#names + 1] = k end
+  table.sort(names)
+  local out = {}
+  for _, k in ipairs(names) do out[#out + 1] = S.rej[k] .. " " .. k end
+  return #out > 0 and (" [turned down: " .. table.concat(out, ", ") .. "]") or ""
+end
+
+local function fail(S, code, why) S.stage, S.code, S.why = "fail", code, why .. rej_text(S) end
 
 local function cold_text(surface, extra) return site.cold(surface) and extra or "" end
 
@@ -767,8 +780,9 @@ end
 -- then its offset in x and y, then the direction: ties by x, y, direction), one list per machine and directions
 -- tried, from the prototypes alone (so shared by every search; a pump stands at a tile's center).
 local OFFSETS = {}
-local function offsets_for(machine, dirs)
-  local name = machine .. "|" .. table.concat(dirs, "")
+local function offsets_for(machine, dirs, reach)
+  reach = reach or MACHINE_REACH
+  local name = machine .. "|" .. table.concat(dirs, "") .. "|" .. reach
   if OFFSETS[name] then return OFFSETS[name] end
   local mproto = prototypes.entity[machine]
   local list = {}
@@ -776,8 +790,8 @@ local function offsets_for(machine, dirs)
     local w, h = mproto.tile_width or 1, mproto.tile_height or 1
     if dir == 1 or dir == 3 then w, h = h, w end
     local fx, fy = (w % 2 == 1) and 1 or 0, (h % 2 == 1) and 1 or 0
-    for dx = -MACHINE_REACH, MACHINE_REACH do
-      for dy = -MACHINE_REACH, MACHINE_REACH do
+    for dx = -reach, reach do
+      for dy = -reach, reach do
         local ax, ay = 2 * dx + fx - 1, 2 * dy + fy - 1 -- twice the offset from the pump's center
         list[#list + 1] = (((ax * ax + ay * ay) * 256 + dx + 128) * 256 + dy + 128) * 4 + dir
       end
@@ -795,7 +809,7 @@ local function cand_at(S, P, i)
     if i ~= 1 then return nil end
     return {position = {x = S.o.fixed.position.x, y = S.o.fixed.position.y}, direction = S.o.fixed.direction}
   end
-  local K = offsets_for(S.o.machine, S.o.dirs or {0, 1, 2, 3})[i]
+  local K = offsets_for(S.o.machine, S.o.dirs or {0, 1, 2, 3}, S.o.graph and GRAPH_REACH or nil)[i]
   if not K then return nil end
   local dir = K % 4
   K = (K - dir) / 4
@@ -858,10 +872,10 @@ local function prep(S, ctx, P, c)
   -- (A fixed machine is planned, not built: it stands in the layout's own boxes and isn't asked of the map again.)
   -- (A graph machine on a tile kept for a net still to come, the ends of earlier machines' nets and their ring, is no spot.)
   if o.keep and not o.fixed then
-    for k in pairs(taken) do if o.keep[k] then data.reject = true; return data end end
+    for k in pairs(taken) do if o.keep[k] then rej(S, "spots on tiles kept for other ports") data.reject = true; return data end end
   end
   if not o.fixed then
-    if overlaps_any(foot, o.avoid) or not can_build(S, ctx, o.machine, m, dir) then data.reject = true; return data end
+    if overlaps_any(foot, o.avoid) or not can_build(S, ctx, o.machine, m, dir) then rej(S, "spots on taken or unbuildable ground") data.reject = true; return data end
     if not warm_at(S, ctx, o.machine, m, dir) then S.cold = true; data.reject = true; return data end
   end
   -- Every connection's target tile (kept free of pipes: they'd connect there); one already holding a fluid entity
@@ -873,7 +887,7 @@ local function prep(S, ctx, P, c)
       targets[k] = true
       if P.occupied[k] then foreign = true end
       -- (A graph machine's port tile beside another net's pipe would join it: no spot for the machine there.)
-      if o.graph and o.near_pipes and o.near_pipes[k] and not o.fixed then data.reject = true; return data end
+      if o.graph and o.near_pipes and o.near_pipes[k] and not o.fixed then rej(S, "spots with a port beside another net") data.reject = true; return data end
       if o.graph then
         local tx, ty = math.floor(oc.target.x), math.floor(oc.target.y)
         nbrs[k] = {key(tx + 1, ty), key(tx - 1, ty), key(tx, ty + 1), key(tx, ty - 1)}
@@ -1764,7 +1778,7 @@ local function sites_step(S, ctx, W)
           " shore near home without crossing its own parts" .. cold_text(ctx.surface, " (or staying warm)"))
       else
         fail(S, "NO_FLUID_SITE", "no room for a " .. o.machine .. " with its output inserter and chest within " .. MACHINE_REACH ..
-          " tiles of " .. (o.branch and "the line's header" or ("a " .. o.fluid .. " shore near home")) .. (S.cold and " (the spots found would leave it frozen: it needs heat)" or ""))
+          " tiles of " .. (o.branch and "the line's header" or o.link_in and "the machine before it" or ("a " .. o.fluid .. " shore near home")) .. (S.cold and " (the spots found would leave it frozen: it needs heat)" or ""))
       end
       break
     end
@@ -1782,7 +1796,7 @@ local function sites_step(S, ctx, W)
       -- The next spot (a spot with the pump or its output on it isn't a try).
       S.ci, S.ai, S.att = S.ci + 1, 1, nil
       local nc = cand_at(S, P, S.ci)
-      if not nc or S.tried >= MAX_MACHINES then
+      if not nc or S.tried >= (o.graph and GRAPH_MACHINES or MAX_MACHINES) then
         S.pi, S.ci, S.tried = S.pi + 1, 0, 0
         R.cur = nil
       else
@@ -1809,6 +1823,7 @@ local function sites_step(S, ctx, W)
             return W
           end
           if unpowered then S.unpowered = true end
+          if not parts then rej(S, "spots without room for the parts and output tiles") end
           if parts then
             S.machine_fits = true
             -- (A route whose first or last tile is no pipe tile at all, beside another line's fluid tiles say, isn't a try.)
@@ -1817,6 +1832,7 @@ local function sites_step(S, ctx, W)
               S.routes = S.routes + 1
               S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, MAX_NODES, S.phase == 2 and o.reach or nil)}
             else
+              rej(S, "ends no pipe can use")
               S.ai = S.ai + 1
             end
           else
@@ -2284,22 +2300,27 @@ local function net_options(rec, goal, home, avoid, block, ni)
   o.blocked, o.near_pipes, o.keep = graph_sets(block, exempt, join)
   local own = {}
   for _, p in ipairs(pipes) do own[key(p.x, p.y)] = true end
-  local ends, seen = {}, {}
+  -- (The tiles beside the net, nearest the producer's port first; each asked of the reservations only when it is looked at, until enough are found.)
+  local cand, seen = {}, {}
   for _, p in ipairs(pipes) do
     for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
       local x, y = p.x + v[1], p.y + v[2]
       local k = key(x, y)
-      if not own[k] and not seen[k] and not o.blocked[k] and not inside_any({x = x, y = y}, o.avoid) then
+      if not own[k] and not seen[k] and not o.blocked[k] then
         seen[k] = true
-        ends[#ends + 1] = {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5, d = (x - l.x) ^ 2 + (y - l.y) ^ 2}
+        cand[#cand + 1] = {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5, d = (x - l.x) ^ 2 + (y - l.y) ^ 2}
       end
     end
   end
-  table.sort(ends, function(a, b)
+  table.sort(cand, function(a, b)
     if a.d ~= b.d then return a.d < b.d end
     if a.x ~= b.x then return a.x < b.x end
     return a.y < b.y
   end)
+  local ends = {}
+  for _, c in ipairs(cand) do
+    if #ends < JOIN_ENDS and not inside_any(c, o.avoid) then ends[#ends + 1] = c end
+  end
   if #ends == 0 then return nil, "no free tile beside the " .. net.fluid .. " net of the " .. cons.machine.entity .. " at " .. serpent.line(util.pos(cons.machine.position)) .. " to join" end
   local keep = {}
   for i = 1, math.min(JOIN_ENDS, #ends) do keep[i] = {x = ends[i].x, y = ends[i].y} end
@@ -2309,7 +2330,7 @@ end
 
 -- Starts the search for stage `k` of the chain of goal `goal` (the stages before it in `block`): its pipe starts where the one before gives its
 -- fluid out, the layout so far kept clear of. The same stepped search, `S.row = {chain = true}` saying whose stage it is.
-local function start_stage(rec, goal, home, avoid, block, k)
+local function start_stage_now(rec, goal, home, avoid, block, k)
   local av = type(avoid) == "function" and avoid(grown_box(block.area, 40)) or avoid
   local o = stage_options(rec, goal, home, av, k, block)
   local list = {table.unpack(o.avoid or {})}
@@ -2324,7 +2345,7 @@ end
 
 -- Starts the search for net `ni` of the graph of goal `goal` (slot `k` of its block, after every machine): the same stepped search with the
 -- consumer `fixed`, `S.row.net` saying whose it is. A merge with no tile to end on fails at once, named.
-local function start_net(rec, goal, home, avoid, block, k, ni)
+local function start_net_now(rec, goal, home, avoid, block, k, ni)
   local av = type(avoid) == "function" and avoid(grown_box(block.area, 40)) or avoid
   local list = {table.unpack(av or {})}
   for _, bx in ipairs(block.boxes) do list[#list + 1] = bx end
@@ -2337,6 +2358,17 @@ local function start_net(rec, goal, home, avoid, block, k, ni)
   S.prep = 1
   S.row = {block = block, k = k, net = true, ni = ni}
   goal.fluid_search = S
+  return nil
+end
+
+-- (The options of a stage or a net read the whole layout so far: that is a call of its own, so the call that finished the machine before
+-- only records what comes next, `stage = "begin"`, and M.step makes the search in the following one.)
+local function start_stage(rec, goal, home, avoid, block, k)
+  goal.fluid_search = {stage = "begin", what = "stage", block = block, k = k, o = {}, steps = 0, work = 0}
+  return nil
+end
+local function start_net(rec, goal, home, avoid, block, k, ni)
+  goal.fluid_search = {stage = "begin", what = "net", block = block, k = k, ni = ni, o = {}, steps = 0, work = 0}
   return nil
 end
 
@@ -2435,6 +2467,11 @@ function M.step(rec, goal, home, avoid, C)
     -- (The layout revision this plan starts from: a net that fails with it unchanged would fail the same way again.)
     goal.fluid_rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
     return nil
+  end
+  if S.stage == "begin" then
+    goal.fluid_search = nil
+    if S.what == "stage" then return start_stage_now(rec, goal, home, avoid, S.block, S.k) end
+    return start_net_now(rec, goal, home, avoid, S.block, S.k, S.ni)
   end
   -- (A field line's network poles are the nearest to its well, found once the well is chosen: the line to the pumpjack and to the machine
   -- starts there, not at home.)

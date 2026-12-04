@@ -1022,7 +1022,7 @@ const CASES: Case[] = [
     } catch (error) {
       console.log("  at the failure:", await lua(w, GOAL + `local out = {} for i, F in ipairs(Fs) do local m = FL.find(s, F.machine.entity, F.machine.position, f, F) ` +
         `out[#out + 1] = {i = i, m = F.machine.entity, net = F.net_only, fluid = F.fluid, pipes = #F.pipes, status = m and m.status, made = m and not F.net_only and m.products_finished or nil} end ` +
-        `local code, why = FL.diagnose(rec, goal, true) rcon.print(serpent.line({slots = out, code = code, why = why, problem = goal.fluid_problem, status = goal.status, search = goal.fluid_search and {stage = goal.fluid_search.stage, code = goal.fluid_search.code, why = goal.fluid_search.why} or false}, {comment = false}):sub(1, 1800))`));
+        `local code, why = FL.diagnose(rec, goal, true) rcon.print(serpent.line({slots = out, code = code, why = why, problem = goal.fluid_problem, status = goal.status, search = goal.fluid_search and {stage = goal.fluid_search.stage, code = goal.fluid_search.code, why = goal.fluid_search.why, row = goal.fluid_search.row and goal.fluid_search.row.k, ni = goal.fluid_search.row and goal.fluid_search.row.ni, rej = goal.fluid_search.rej, pi = goal.fluid_search.pi, ci = goal.fluid_search.ci, routes = goal.fluid_search.routes, steps = goal.fluid_search.steps, retries = goal.row_retries, problem = goal.fluid_problem} or false}, {comment = false}):sub(1, 1800))`));
       throw error;
     }
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
@@ -1141,7 +1141,15 @@ const CASES: Case[] = [
       `for k, v in pairs({pumpjack = 1, ["oil-refinery"] = 1, ["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 200, ["pipe-to-ground"] = 10, inserter = 8, ["wooden-chest"] = 8, ["small-electric-pole"] = 60}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
     const r = (await w.game.tool("goal", { item: "sulfur", per_second: 0.1 })) as any;
     assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
-    const g = await until(w, r.result.id as string);
+    let g: any;
+    try {
+      g = await until(w, r.result.id as string);
+    } catch (error) {
+      console.log("  at the failure:", await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfur" and x.status ~= "CANCELLED" then goal = x end end ` +
+        `local S = goal.fluid_search rcon.print(serpent.line({status = goal.status, slots = goal.block and #FL.fluids(goal.block) or 0, problem = goal.fluid_problem, retries = goal.row_retries, ` +
+        `search = S and {stage = S.stage, code = S.code, why = S.why, row = S.row and S.row.k, ni = S.row and S.row.ni, rej = S.rej, pi = S.pi, ci = S.ci, routes = S.routes, steps = S.steps, work = S.work} or false}, {comment = false}):sub(1, 1800))`));
+      throw error;
+    }
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
     const st = JSON.parse(lastLine(await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfur" and x.status ~= "CANCELLED" then goal = x end end local Fs = FL.fluids(goal.block) ` +
       `local nets, machines, made = 0, 0, 0 for _, F in ipairs(Fs) do if F.net_only then nets = nets + 1 else machines = machines + 1 if F.final == true then made = FL.find(s, F.machine.entity, F.machine.position, f, F).products_finished end end end ` +
