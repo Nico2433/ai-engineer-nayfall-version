@@ -6,7 +6,7 @@ use crate::api::{ApiError, MessagesApi, Signal};
 use crate::config::redact_url;
 use crate::game::{Game, Poll, PollItem, PollOptions};
 use crate::js;
-use crate::prompt::{WorldFacts, by_priority, world_key};
+use crate::prompt::{WorldFacts, by_priority, world_facts, world_key};
 use crate::tips::{TIP_MAX, TIPS_MAX, fit_tips};
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -1336,19 +1336,7 @@ impl Runner {
         let Ok(w) = self.game.world().await else {
             return false;
         };
-        let planet = w.world["planet"]
-            .as_str()
-            .or_else(|| w.world["surface"].as_str())
-            .map(String::from);
-        let facts = WorldFacts {
-            planet,
-            brief: w.brief.clone(),
-            tips: None,
-            patches: w.world["static"]["patches"].as_bool(),
-            unavailable: w.world["static"]["unavailable_tools"]
-                .as_array()
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()),
-        };
+        let facts = world_facts(&w.world, w.brief.clone(), None);
         let key = world_key(Some(&facts));
         let pending_key = world_key(self.inner.borrow().pending_world.as_ref());
         if key != pending_key && key != self.agent.world_key() {

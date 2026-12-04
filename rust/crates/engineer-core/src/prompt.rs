@@ -63,7 +63,34 @@ pub fn hidden_tools_now(facts: Option<&WorldFacts>, now: &[String]) -> HashSet<S
     out
 }
 
-/// What decides the world notes besides the tips: they're fetched again only when this changes.
+/// The tool ids the world hides for a local model: the mod's `static.unavailable_tools`, else (an older mod) mine_patch where `patches` is
+/// false. None when the world says nothing.
+pub fn effective_unavailable(f: &WorldFacts) -> Option<Vec<String>> {
+    match (&f.unavailable, f.patches) {
+        (Some(ids), _) => Some(ids.clone()),
+        (None, Some(false)) => Some(vec!["mine_patch".to_string()]),
+        _ => None,
+    }
+}
+
+/// The one parser of the mod's world answer (`world` json and the brief), for pairing and refresh alike: planet (or surface), `static.patches` and
+/// `static.unavailable_tools` (the effective hidden ids), with the tips given.
+pub fn world_facts(world: &serde_json::Value, brief: Option<String>, tips: Option<Vec<Tip>>) -> WorldFacts {
+    let mut facts = WorldFacts {
+        planet: world["planet"].as_str().or_else(|| world["surface"].as_str()).map(String::from),
+        brief,
+        tips,
+        patches: world["static"]["patches"].as_bool(),
+        unavailable: world["static"]["unavailable_tools"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()),
+    };
+    facts.unavailable = effective_unavailable(&facts);
+    facts
+}
+
+/// What decides the world notes besides the tips: they're fetched again only when this changes (the planet, the brief and the hidden tool ids,
+/// as the TS app's `worldKey`).
 pub fn world_key(facts: Option<&WorldFacts>) -> String {
     match facts {
         None => String::new(),
@@ -71,7 +98,7 @@ pub fn world_key(facts: Option<&WorldFacts>) -> String {
             "{}\n{}\n{}",
             f.planet.as_deref().unwrap_or(""),
             f.brief.as_deref().unwrap_or(""),
-            f.patches.map(|p| p.to_string()).unwrap_or_default()
+            effective_unavailable(f).unwrap_or_default().join(",")
         ),
     }
 }

@@ -5,7 +5,7 @@ use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{Config, ConfigOptions, config_path, data_dir};
 use engineer_core::detect::{DetectionSource, ModelCatalog, RealDeps};
 use engineer_core::game::{RconGame, protocol_mismatch};
-use engineer_core::prompt::WorldFacts;
+use engineer_core::prompt::{WorldFacts, world_facts};
 use engineer_core::rcon::{Rcon, RconOptions};
 use engineer_core::runner::{
     Backend, FileStore, ProfileSwitcher, Runner, RunnerOptions, room_warning,
@@ -232,16 +232,11 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
             let tips = engineer_core::game::Game::tips(&*game)
                 .await
                 .unwrap_or_default();
-            Some(WorldFacts {
-                planet: w.world["planet"]
-                    .as_str()
-                    .or_else(|| w.world["surface"].as_str())
-                    .map(String::from),
-                brief: w.brief.clone(),
-                tips: Some(fit_tips(&tips, TIP_MAX, TIPS_MAX)),
-                patches: None,
-                unavailable: None,
-            })
+            Some(world_facts(
+                &w.world,
+                w.brief.clone(),
+                Some(fit_tips(&tips, TIP_MAX, TIPS_MAX)),
+            ))
         }
         None => None,
     };
