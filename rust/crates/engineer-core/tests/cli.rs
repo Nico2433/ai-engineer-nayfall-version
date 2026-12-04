@@ -11,6 +11,7 @@ use engineer_core::api::Signal;
 use engineer_core::cli::backends::*;
 use engineer_core::cli::driver::*;
 use engineer_core::cli::mcp::{McpResult, McpServer, Tools};
+#[cfg(unix)]
 use engineer_core::cli::proc::*;
 use engineer_core::cli::resolve::*;
 use engineer_core::config::CliKind;
@@ -76,6 +77,7 @@ impl CliGame for Game {
     }
 }
 
+#[cfg(unix)]
 async fn until(check: impl Fn() -> bool, ms: u64) -> bool {
     let end = std::time::Instant::now() + Duration::from_millis(ms);
     while !check() && std::time::Instant::now() < end {
@@ -1126,6 +1128,7 @@ async fn a_run_the_run_directory_is_0700_and_holds_only_the_clis_own_per_run_fil
     .await;
 }
 
+#[cfg(unix)]
 fn pids(file: &Path) -> Option<(u32, u32, String)> {
     let text = std::fs::read_to_string(file).ok()?;
     let mut parts = text.trim().split(' ');

@@ -120,3 +120,11 @@ user can't write.
   default Windows. If the ACL can't be read or contains an entry kind the check doesn't understand, self-update is refused with
   that reason (a manual update still works). The evaluation (`acl_problem`) is unit-tested with synthetic ACEs; reading the real ACL
   is Windows-only code that has only been compiled here.
+
+## One version
+
+`mod/info.json` is the source of truth; `package.json` must agree. After bumping them run `rust/tools/sync-version.sh` (sets
+`rust/Cargo.toml` `[workspace.package]` and the three crates in `Cargo.lock`; `--check` only verifies). That one number is what
+`ai-engineer cli version`, the desktop About, the bundle / AppImage file names (`package.sh`, `appimage.sh` read `Cargo.toml`)
+and the Windows exe's Details tab (generated in `ai-engineer-desktop/build.rs`) show. `engineer-core/tests/version_sync.rs` fails if
+they drift, so run `sync-version.sh --check` (or `cargo test`) before tagging.
