@@ -47,6 +47,7 @@ local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local GRAPH_STUB = 2 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
+local BFS_ENGINE = 14 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
 local JOIN_ENDS = 3 -- tiles beside a net a merge may end on (nearest the producer's port)
 
 -- Directions 0-3 (north, east, south, west) as unit vectors; y grows southward.
@@ -315,7 +316,7 @@ end
 -- With R.reach and `jump(x, y, v, d)` a tile also reaches the tile 2 + d further on in direction v (0-3) by an
 -- underground pair standing on the tiles v and d + 1 further on (entrance, then exit, d apart; at least 2), when
 -- jump says the pair can stand there and its lane is clear; the path then has `R.grounds`: {a, b, v} tile centers.
-local function bfs_step(R, ok, n, jump)
+local function bfs_step(R, ok, n, jump, stop)
   if not R.started then
     R.started = true
     if not (ok(R.sx, R.sy) and ok(R.tx, R.ty)) then return false, 1 end
@@ -337,7 +338,7 @@ local function bfs_step(R, ok, n, jump)
     if x then
       local xk = x .. "," .. y
       if not R.done[xk] then
-        if used >= n then
+        if used >= n or (stop and used > 0 and stop()) then
           R.bh[R.cc] = R.bh[R.cc] - 1 -- (not taken: the next call starts with it)
           return nil, used
         end
@@ -1373,6 +1374,7 @@ local function line_endpoints(S, ctx, P, horizontal, line)
   local R = memo(S)
   local k = (horizontal and "h" or "v") .. line .. ":" .. table.concat(P.window, ",")
   if R.lanes[k] then return R.lanes[k] end
+  S.eng = (S.eng or 0) + 4 -- (an area read)
   local o = S.o
   local u = ug_proto(o.ground)
   local w = P.window
@@ -2002,10 +2004,11 @@ local function sites_step(S, ctx, W)
         -- (Each tile's placeability test looks through the reserved boxes: a step costs more the more there are, as a spot's does.)
         -- (A graph's jump search runs over a crowded layout, every tile asked of many reservations: its calls take fewer tiles.)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
-        local n = o.graph and (S.phase == 2 and 3 or 10) or math.min(300, math.max(1, math.floor(W / per)))
+        local n = o.graph and (S.phase == 2 and 8 or 24) or math.min(300, math.max(1, math.floor(W / per)))
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         local path, used
-        if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil) end
+        if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil,
+          o.graph and function() return (S.eng or 0) >= BFS_ENGINE end or nil) end
         W = W - math.max(1, used) * per
         -- (A route found is published in the next call: the claims, the map and the reservations are read then.)
         if path and not att.found and o.graph then
