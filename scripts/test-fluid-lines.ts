@@ -1059,6 +1059,26 @@ const CASES: Case[] = [
     assert.ok(bal.stalled <= bal.samples * 0.25, `the refinery wasn't backed up for long (heavy and light balanced): ${bal.stalled} of ${bal.samples} samples`);
     return `advanced oil -> cracking -> plastic by one goal: 4 machines, 5 nets, measured ${st.measured}/min, ${barsPerMinute.toFixed(1)} bars a minute over ${(bal.dt / 3600).toFixed(1)} game minutes`;
   } },
+  // Sulfur (commit 7 follow-up): a second fluid input. A pumpjack and a refinery (basic oil processing) make petroleum gas, piped to a chemical plant whose water
+  // comes by a pump of its own on a net of its own (two nets, never joined).
+  { name: "sulfur", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `for _, r in ipairs({"oil-refinery", "basic-oil-processing", "pumpjack"}) do f.recipes[r].enabled = true end ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 300000, force = "neutral"} ` +
+      `for k, v in pairs({pumpjack = 1, ["oil-refinery"] = 1, ["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 200, ["pipe-to-ground"] = 10, inserter = 8, ["wooden-chest"] = 8, ["small-electric-pole"] = 60}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "sulfur", per_second: 0.1 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    const g = await until(w, r.result.id as string);
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const st = JSON.parse(lastLine(await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfur" and x.status ~= "CANCELLED" then goal = x end end local Fs = FL.fluids(goal.block) ` +
+      `local nets, machines, made = 0, 0, 0 for _, F in ipairs(Fs) do if F.net_only then nets = nets + 1 else machines = machines + 1 if F.final == true then made = FL.find(s, F.machine.entity, F.machine.position, f, F).products_finished end end end ` +
+      `local code, why = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({nets = nets, machines = machines, made = made, code = code or "none", why = why or "", measured = goal.tasks[#goal.tasks].measured}))`)));
+    console.log("  sulfur:", JSON.stringify(st));
+    assert.ok(st.nets === 1 && st.machines === 2 && st.made > 0 && st.code === "none" && st.measured > 0, `a water net beside the petroleum link, sulfur made: ${JSON.stringify(st)}`);
+    return `sulfur: refinery -> plant with water on a net of its own (${st.made} crafts, measured ${st.measured}/min)`;
+  } },
   { name: "concrete", planet: "nauvis", run: async (w) => {
     await lua(w, FL + POND + `for _, r in ipairs({"concrete", "assembling-machine-2"}) do f.recipes[r].enabled = true end ` +
       `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 36, math.floor(o.y) + 12}, 10, 1, true) ` +

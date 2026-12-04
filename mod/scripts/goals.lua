@@ -1753,10 +1753,8 @@ local function graph_shape(entry, p, goal)
   for k = 2, n do
     if next(deps[order[k]]) == nil then return no("more than one stage nothing feeds") end
   end
-  local crafts_ok = true
   local nets, stages = {}, {}
   local ins = goal and goal.kit and goal.kit.inserter and prototypes.item[goal.kit.inserter] and prototypes.item[goal.kit.inserter].place_result
-  local tank_unused
   for i = 1, n do
     local e = p.recipes[order[i]]
     -- Fluids in and out of this stage.
@@ -1860,7 +1858,7 @@ local function graph_shape(entry, p, goal)
   end
   if order[1] ~= (function() for i, e in ipairs(p.recipes) do if e == entry then return i end end end)() then return "fluid_stage" end
   local head = stages[1]
-  head.stages = {table.unpack(stages, 2)}
+  head.stages = n > 1 and {table.unpack(stages, 2)} or nil -- (one machine with nets has no stages)
   head.nets = ordered
   if not head.pump_entity then return no("the first machine has no source for its " .. head.fluid) end
   return "fluid_line", head
@@ -1900,6 +1898,10 @@ local function fluid_shape(entry, p, goal)
     head.stages = {table.unpack(shapes, 2)}
     return "fluid_line", head
   end
+  -- One recipe taking several fluids: the first by its source, each other a net of its own.
+  local nfin = 0
+  for _, x in ipairs(entry.ins or {}) do if x.kind == "fluid" then nfin = nfin + 1 end end
+  if nfin > 1 then return graph_shape(entry, p, goal) end
   return fluid_stage(entry, p, goal, {first = true, last = true})
 end
 

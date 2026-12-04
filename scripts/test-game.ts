@@ -988,6 +988,10 @@ try {
     { name: "plast", ingredients: [["gas", 20, "fluid"], ["coal", 1]], products: [["plastic", 2]], category: "chem", energy: 1, enabled: true },
   ] });
   assert.ok(codes(ring).includes("UNSUPPORTED_LOOP"), `a ring of recipes is refused (${JSON.stringify(ring.blockers)})`);
+  // One recipe taking a well's fluid and a pumped one (a second fluid input is a net of its own): planned by the graph path, no refusal.
+  const duo = await game.testPlan({ fixture: wet({ recipes: [{ name: "duo", ingredients: [["crude", 10, "fluid"], ["water", 10, "fluid"]], products: [["goo", 1]], category: "mixing", enabled: true }],
+    fluid_sources: ["crude"], fluids: ["water", "crude"], tiles: ["water"], pumps: [{ name: "pump" }], imports: {}, machines: { mixing: { name: "wet-mixer", inputs: ["*", "*"], outputs: [] } } }), item: "goo", rate: 60 });
+  assert.deepEqual(list((duo.plan as any).refused), [], `one recipe with a second fluid input is built as a graph (${JSON.stringify((duo.plan as any).refused)})`);
   // The layout is a graph now (commit 7): the executor no longer says a stage feeds or is fed by more than one other; whatever it still refuses (a
   // fixture's made-up machines) is named by the graph's own words.
   assert.ok(!list<any>(advPlan.refused).some((r) => /single chain/.test(r.text)), `the co-product topology is not refused as a branching chain (${JSON.stringify(advPlan.refused)})`);

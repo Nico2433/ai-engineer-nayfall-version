@@ -746,7 +746,13 @@ local function pumps_step(S, ctx, W)
     for _, sp in ipairs(S.spots) do
       if sp.position.x == q.x and sp.position.y == q.y and sp.direction == dir then dup = true end
     end
-    if not dup and ctx.surface.can_place_entity{name = o.pump, position = q, direction = util.direction_arg(dir), force = ctx.force,
+    local kept = false
+    if o.keep then
+      for _, t in ipairs(footprint_tiles(o.pump, q, dir)) do
+        if o.keep[t[1] .. "," .. t[2]] then kept = true end
+      end
+    end
+    if not dup and not kept and ctx.surface.can_place_entity{name = o.pump, position = q, direction = util.direction_arg(dir), force = ctx.force,
         build_check_type = defines.build_check_type.manual} and not inside_any(q, o.avoid) and warm(ctx.surface, o.pump, q, dir) then
       local conn = connections(o.pump, 1, q, dir)[1]
       if conn or not out_conn then
@@ -846,25 +852,36 @@ local function prep(S, ctx, P, c)
   for _, t in ipairs(tiles) do taken[t[1] .. "," .. t[2]] = true end
   if taken[P.pk] or (P.sk and taken[P.sk]) then return nil end
   for k in pairs(P.pump_tiles or {}) do if taken[k] then return nil end end
-  local data = {m = m, dir = dir, w = w, h = h, taken = taken, graph = o.graph}
+  local data = {m = m, dir = dir, w = w, h = h, taken = taken, graph = o.graph, keep = o.keep}
   local foot = box(m.x - w / 2, m.y - h / 2, m.x + w / 2, m.y + h / 2)
   data.foot = foot
   -- (A fixed machine is planned, not built: it stands in the layout's own boxes and isn't asked of the map again.)
+  -- (A graph machine on a tile kept for a net still to come, the ends of earlier machines' nets and their ring, is no spot.)
+  if o.keep and not o.fixed then
+    for k in pairs(taken) do if o.keep[k] then data.reject = true; return data end end
+  end
   if not o.fixed then
     if overlaps_any(foot, o.avoid) or not can_build(S, ctx, o.machine, m, dir) then data.reject = true; return data end
     if not warm_at(S, ctx, o.machine, m, dir) then S.cold = true; data.reject = true; return data end
   end
   -- Every connection's target tile (kept free of pipes: they'd connect there); one already holding a fluid entity
   -- rules the spot out (it would join that system).
-  local targets, foreign = {}, false
+  local targets, foreign, nbrs = {}, false, {}
   for _, i in ipairs(box_ids(o.machine)) do
     for _, oc in ipairs(connections(o.machine, i, m, dir)) do
       local k = key(oc.target.x, oc.target.y)
       targets[k] = true
       if P.occupied[k] then foreign = true end
+      -- (A graph machine's port tile beside another net's pipe would join it: no spot for the machine there.)
+      if o.graph and o.near_pipes and o.near_pipes[k] and not o.fixed then data.reject = true; return data end
+      if o.graph then
+        local tx, ty = math.floor(oc.target.x), math.floor(oc.target.y)
+        nbrs[k] = {key(tx + 1, ty), key(tx - 1, ty), key(tx, ty + 1), key(tx, ty - 1)}
+      end
     end
   end
   data.targets = targets
+  data.nbrs = nbrs
   if o.join then
     -- (The end tiles beside the net that is joined: each a place the route may end.)
     local list = {}
@@ -886,13 +903,10 @@ local function base_ctx(P, data, active)
   if data.graph then
     -- (A graph's machine has several nets: a pipe beside another port's tile would join the net that comes there, so those tiles are
     -- kept clear too, but for the tiles of the route's own end.)
-    for k in pairs(data.targets) do
+    for k, list in pairs(data.nbrs or {}) do
       if k ~= tk then
-        local x, y = k:match("^(-?%d+),(-?%d+)$")
-        x, y = tonumber(x), tonumber(y)
-        for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
-          local nk2 = (x + v[1]) .. "," .. (y + v[2])
-          if nk2 ~= tk and not (data.exempt and data.exempt[nk2]) then others[nk2] = true end
+        for _, nk2 in ipairs(list) do
+          if nk2 ~= tk then others[nk2] = true end
         end
       end
     end
@@ -901,7 +915,7 @@ local function base_ctx(P, data, active)
   for k in pairs(P.pump_tiles or {}) do reserved[k] = true end
   for k in pairs(data.taken) do reserved[k] = true end
   return {T = T, tk = tk, others = others, reserved = reserved,
-    free = function(k) return not (reserved[k] or others[k] or k == tk or k == P.sk) end}
+    free = function(k) return not (reserved[k] or others[k] or k == tk or k == P.sk or (data.keep and data.keep[k])) end}
 end
 
 -- The output inserter and chest on the first side that fits (south, east, west, north of the machine), with, for an
@@ -1144,7 +1158,7 @@ local function find_link_outs(S, ctx, P, data, B)
       for _, u in ipairs(used) do
         if math.abs(u.x - oc.target.x) + math.abs(u.y - oc.target.y) < 1.5 then touching = true end
       end
-      if not pick and not touching and not (B.reserved[k] or k == B.tk or k == P.pk or k == P.sk or P.occupied[k] or P.fluidy[k] or data.taken[k]) then
+      if not pick and not touching and not (o.near_pipes and o.near_pipes[k]) and not (B.reserved[k] or k == B.tk or k == P.pk or k == P.sk or P.occupied[k] or P.fluidy[k] or data.taken[k]) then
         if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil end
         if can_build(S, ctx, o.pipe, oc.target, 0) and warm_at(S, ctx, o.pipe, oc.target, 0) then
           pick = {x = oc.target.x, y = oc.target.y, tile = k}
@@ -2006,12 +2020,13 @@ local function block_of(rec, goal, L, home, pipe, o)
       inserter = {item = kit.inserter, position = L.inserter.position, direction = L.inserter.direction}, chest = L.chest,
       pole = L.pole, line = L.line, home = {x = home.x, y = home.y}, units = {}, pump_pole = L.pump_pole, pump_line = L.pump_line,
       field = F.field and {resource = F.field.resource, need = F.field.need, margin = F.field.margin, x = L.field and L.field.x, y = L.field and L.field.y} or nil,
-      inputs = inputs_of(L, goal, kit), outlet = outlet_of(L, goal, o), link_out = L.link_out, link_outs = L.link_outs, stage = goal.fluid.stages and 1 or nil,
+      inputs = inputs_of(L, goal, kit), outlet = outlet_of(L, goal, o), link_out = L.link_out, link_outs = L.link_outs, stage = (goal.fluid.stages or goal.fluid.nets) and 1 or nil,
       ground = #(L.grounds or {}) > 0 and {item = o.ground_item, entity = o.ground} or nil, grounds = #(L.grounds or {}) > 0 and L.grounds or nil},
     cells = {L.machine.position}, machines = {F.machine}, recipes = {F.recipe},
     outputs = not goal.fluid.stages and {{inserter = L.inserter.position, chest = L.chest}} or {}, area = L.area, boxes = M.layout_boxes(L, o), kit = kit}
   -- (`final` false, not nil, for a stage that isn't the last: `x and false or nil` is nil, and only a stage that says so is counted as the product's.)
-  if goal.fluid.stages then b.fluid.final = false end
+  if goal.fluid.stages then b.fluid.final = false
+  elseif goal.fluid.nets then b.fluid.final = true end -- (one machine with nets: it is the product's)
   return b
 end
 
@@ -2148,32 +2163,45 @@ local function chain_blocked(block, link)
   return set
 end
 
--- The tiles a graph's next net may not take (a graph is several nets that never touch but where a merge says so): every tile on or beside a
--- pipe or an underground end of the layout so far, and every machine's connection targets with the four tiles round each, but for the
--- tiles `exempt` names (a set of keys: the net's own start and end ports) and the nets of the slots in `join` (a set of slot indexes: the
--- net a merge ends on, which it may touch anywhere). Keys.
-local function graph_blocked(block, exempt, join)
-  local set = {}
-  local function put(x, y) local k = key(x, y) if not exempt[k] then set[k] = true end end
-  local function around(p)
-    for _, v in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do put(p.x + v[1], p.y + v[2]) end
+-- The tiles a graph's next search keeps off (a graph is several nets that never touch but where a merge says so), as three sets of keys
+-- (`o.blocked`, `o.near_pipes`, `o.keep`):
+--   near_pipes: every tile on or beside a pipe or an underground end of the layout so far (but the nets of the slots in `join`, the net a merge
+--     ends on, which it may touch anywhere). Never exempt: a route's own start and end tiles can't be beside another net's pipe either, and a
+--     machine's port tile or a link-out tile beside one is no spot for it.
+--   ports: every tile of every placed machine's connections and the four tiles round it, but those of the ports `exempt` names (the route's own
+--     start and end: the tile only, not what is round it).
+--   keep: the ports' tiles and their ring (the exempt ports' own tile still): what no part (machine, inserter, chest, pole, pump) may take, so
+--     the nets still to come have their ends.
+-- blocked = near_pipes + ports: what a route may not take.
+local function graph_sets(block, exempt, join)
+  local pipes, ports, keep = {}, {}, {}
+  local function around(into, p, ring)
+    into[key(p.x, p.y)] = true
+    if ring then
+      for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do into[key(p.x + v[1], p.y + v[2])] = true end
+    end
   end
   for i, sb in ipairs(M.slot_blocks(block)) do
     local F = sb.fluid
     if not (join and join[i]) then
-      for _, p in ipairs(F.pipes) do around(p) end
-      for _, g in ipairs(F.grounds or {}) do around(g.a) around(g.b) end
+      for _, p in ipairs(F.pipes) do around(pipes, p, true) end
+      for _, g in ipairs(F.grounds or {}) do around(pipes, g.a, true) around(pipes, g.b, true) end
     end
     if not F.net_only then
       for _, bi in ipairs(box_ids(F.machine.entity)) do
         for _, c in ipairs(connections(F.machine.entity, bi, F.machine.position, F.machine.direction)) do
-          if not exempt[key(c.target.x, c.target.y)] then around(c.target) end
+          local own = exempt[key(c.target.x, c.target.y)]
+          around(keep, c.target, not own)
+          if not own then around(ports, c.target, true) end
         end
       end
-      for _, t in ipairs(F.outlet and F.outlet.targets or {}) do around(t) end
+      for _, t in ipairs(F.outlet and F.outlet.targets or {}) do around(ports, t, true) around(keep, t, true) end
     end
   end
-  return set
+  local blocked = {}
+  for k in pairs(pipes) do blocked[k] = true end
+  for k in pairs(ports) do blocked[k] = true end
+  return blocked, pipes, keep
 end
 
 -- The options of stage `k` (2 and up) of a chain: its own machine, recipe and fluid; no pump or field; the pipe starts on the tile outside the
@@ -2197,7 +2225,7 @@ local function stage_options(rec, goal, home, avoid, k, block)
     local up = M.slot_blocks(block)[st.link_src.stage].fluid
     local l = up.link_outs[st.link_src.fluid]
     o.link_in = {tile = {x = l.x, y = l.y}, from = {x = up.machine.position.x, y = up.machine.position.y}}
-    o.blocked = graph_blocked(block, {[key(l.x, l.y)] = true}, nil)
+    o.blocked, o.near_pipes, o.keep = graph_sets(block, {[key(l.x, l.y)] = true}, nil)
     return o
   end
   local up = M.slot_blocks(block)[k - 1].fluid
@@ -2226,10 +2254,9 @@ local function net_options(rec, goal, home, avoid, block, ni)
   for _, c in ipairs(sbox and connections(cons.machine.entity, sbox, cons.machine.position, cons.machine.direction) or {}) do
     exempt[key(c.target.x, c.target.y)] = true
   end
-  local join
   if net.kind == "pump" then
     o.pump = net.pump_entity
-    o.blocked = graph_blocked(block, exempt, nil)
+    o.blocked, o.near_pipes, o.keep = graph_sets(block, exempt, nil)
     return o
   end
   local up = slots[net.from.stage].fluid
@@ -2237,11 +2264,11 @@ local function net_options(rec, goal, home, avoid, block, ni)
   o.link_in = {tile = {x = l.x, y = l.y}, from = {x = up.machine.position.x, y = up.machine.position.y}}
   if net.kind == "link" then
     exempt[key(l.x, l.y)] = true
-    o.blocked = graph_blocked(block, exempt, nil)
+    o.blocked, o.near_pipes, o.keep = graph_sets(block, exempt, nil)
     return o
   end
   -- A merge: the nets of the consumer's input of this fluid (its own slot's pipes, or an earlier link net's) are joined, wherever the route touches them.
-  join = {}
+  local join = {}
   local pipes = {}
   for i, sb in ipairs(slots) do
     local F = sb.fluid
@@ -2252,7 +2279,7 @@ local function net_options(rec, goal, home, avoid, block, ni)
     end
   end
   exempt = {[key(l.x, l.y)] = true}
-  o.blocked = graph_blocked(block, exempt, join)
+  o.blocked, o.near_pipes, o.keep = graph_sets(block, exempt, join)
   local own = {}
   for _, p in ipairs(pipes) do own[key(p.x, p.y)] = true end
   local ends, seen = {}, {}
@@ -2403,6 +2430,8 @@ function M.step(rec, goal, home, avoid, C)
     S = M.begin(o)
     S.prep = 1
     goal.fluid_search = S
+    -- (The layout revision this plan starts from: a net that fails with it unchanged would fail the same way again.)
+    goal.fluid_rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
     return nil
   end
   -- (A field line's network poles are the nearest to its well, found once the well is chosen: the line to the pumpjack and to the machine
@@ -2440,13 +2469,14 @@ function M.step(rec, goal, home, avoid, C)
     goal.fluid_search = nil
     -- (A branch that finds no room: what the first machines were planned beside may be taken since, by another goal committed in
     -- the meantime. The whole row is planned again, with what is reserved now, a few times before it is given up.)
-    if S.row and (goal.row_retries or 0) < 4 then
+    local same_world = S.row and S.row.net and (C.layout_rev and C.layout_rev(e.surface.name) or 0) == goal.fluid_rev
+    if S.row and not same_world and (goal.row_retries or 0) < 4 then
       goal.row_retries = (goal.row_retries or 0) + 1
       return nil
     end
     goal.row_retries = nil
     return nil, S.code, S.row and (S.row.net and ("net " .. S.row.ni .. " of " .. #goal.fluid.nets .. " (the " .. goal.fluid.nets[S.row.ni].fluid .. " of stage " .. goal.fluid.nets[S.row.ni].stage .. "): " .. S.why)
-      or S.row.chain and ("stage " .. S.row.k .. " of " .. (1 + #goal.fluid.stages) .. " of the chain: " .. S.why)
+      or S.row.chain and ("stage " .. S.row.k .. " of " .. (1 + #(goal.fluid.stages or {})) .. " of the chain: " .. S.why)
       or ("machine " .. S.row.k .. " of " .. (goal.fluid.count or 1) .. " in the row: " .. S.why)) or S.why
   end
   if S.stage ~= "done" then return nil end
@@ -2460,7 +2490,7 @@ function M.step(rec, goal, home, avoid, C)
     local sb = S.row.net and net_slot_block(goal, S.result, block, S.o, S.row.k, goal.fluid.nets[S.row.ni]) or slot_block(goal, S.result, block, S.o, S.row.k)
     block.row[#block.row + 1] = sb
     local chain = S.row.chain or S.row.net
-    count = chain and (1 + #goal.fluid.stages) or count
+    count = chain and (1 + #(goal.fluid.stages or {})) or count
     local total = count + #(goal.fluid.nets or {})
     -- (The boxes of the slot join the layout's at once: the next branch keeps clear of them, and what is reserved is the whole row.)
     for _, bx in ipairs(sb.boxes) do block.boxes[#block.boxes + 1] = bx end
@@ -2477,6 +2507,7 @@ function M.step(rec, goal, home, avoid, C)
   end
   local block = block_of(rec, goal, S.result, home, pipe, S.o)
   if goal.fluid.stages then return start_stage(rec, goal, home, avoid, block, 2) end
+  if goal.fluid.nets and #goal.fluid.nets > 0 then return start_net(rec, goal, home, avoid, block, 2, 1) end
   if count > 1 then return start_branch(rec, goal, home, avoid, block, 2) end
   goal.row_retries = nil
   return block
@@ -3109,7 +3140,7 @@ local function verdict(rec, goal, F, b, D)
         return "WRONG_MATE", "the " .. F.ground.entity .. " at " .. at(g.a) .. " and the one at " .. at(g.b) .. " aren't paired with each other", true
       end
     end
-    local state = M.port_state(F, src, cm, F.feed and F.feed.live or nil)
+    local state = M.port_state(F, src, cm, F.feed and F.feed.live or (F.own_pump and 1) or nil)
     if state == "shared" then
       return "EDGE_SHARED", "the " .. F.fluid .. " pipes from the " .. what .. " to the " .. F.machine.entity .. " also reach another port: the net isn't alone", true
     elseif state == "wrong" then
@@ -3401,8 +3432,8 @@ function M.diagnose(rec, goal, mode, depth)
       if wait then pending = true
       else
         local F = sg.block.fluid
-        r = {code = code, why = code and ("machine " .. k .. " of " .. n .. ", the " .. F.machine.entity .. " at " ..
-          serpent.line(util.pos(F.machine.position)) .. ": " .. tostring(why)) or nil, structural = st}
+        r = {code = code, why = code and ((F.net_only and ("net " .. k .. " of " .. n .. " (" .. F.fluid .. " into the ") or ("machine " .. k .. " of " .. n .. ", the ")) .. F.machine.entity .. " at " ..
+          serpent.line(util.pos(F.machine.position)) .. (F.net_only and ")" or "") .. ": " .. tostring(why)) or nil, structural = st}
         if kept then kept[k] = r end
       end
     end
