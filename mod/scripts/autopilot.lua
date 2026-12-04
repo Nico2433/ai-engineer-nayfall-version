@@ -174,6 +174,8 @@ local function survey(rec)
   for id, entity in pairs(rec.built or {}) do
     if not entity.valid then
       rec.built[id] = nil
+    elseif entity.surface ~= rec.entity.surface then
+      -- (Built on another surface: not part of this one's survey, so no lab, chest, drill or furnace of it is chosen, fed or counted here.)
     elseif line_at[key_of(entity.position)] == entity.name then
       if entity.type == "furnace" then w.line_furnaces[#w.line_furnaces + 1] = entity
       elseif entity.type == "container" then w.plate_chests[#w.plate_chests + 1] = entity
@@ -5302,7 +5304,7 @@ end
 function M.held(rec, item)
   local n = rec.entity.get_item_count(item)
   for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "container" then n = n + entity.get_item_count(item) end
+    if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface then n = n + entity.get_item_count(item) end
   end
   return n
 end

@@ -1538,7 +1538,7 @@ end
 function M.holding(rec, item)
   local out = {}
   for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "container" and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
+    if entity.valid and entity.type == "container" and entity.surface == rec.entity.surface and entity.get_item_count(item) > 0 then out[#out + 1] = entity end
   end
   return out
 end
@@ -1708,8 +1708,17 @@ local NEIGHBOURS = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}}
 -- the inserter in the gap when there is one (`blocked`: something else stands there), and `tails`: the labs an inserter from another lab of the
 -- chain feeds (they get their packs by it). The labs are indexed by tile once, so finding a neighbour is four lookups, not a pass over the labs.
 function M.lab_chain(w, tech, head)
+  -- (Kept per head for a second: decisions come every few ticks, and the chain only changes when something is built or destroyed.)
+  storage.lab_chains = storage.lab_chains or {}
+  local group = M.lab_group(w, tech)
+  local cached = storage.lab_chains[head.unit_number]
+  if cached and cached.n == #group and cached.tech == tech.name and game.tick - cached.tick < 60 then
+    local fresh = true
+    for _, lab in ipairs(cached.chain.order) do if not lab.valid then fresh = false end end
+    if fresh then return cached.chain end
+  end
   local by_tile = {}
-  for _, lab in ipairs(M.lab_group(w, tech)) do
+  for _, lab in ipairs(group) do
     if lab.surface == head.surface then by_tile[math.floor(lab.position.x * 2 + 0.5) .. "," .. math.floor(lab.position.y * 2 + 0.5)] = lab end
   end
   local order, seen, edges, tails = {head}, {[head.unit_number] = true}, {}, {}
@@ -1734,7 +1743,9 @@ function M.lab_chain(w, tech, head)
     end
     i = i + 1
   end
-  return {order = order, edges = edges, tails = tails}
+  local chain = {order = order, edges = edges, tails = tails}
+  storage.lab_chains[head.unit_number] = {tick = game.tick, n = #group, tech = tech.name, chain = chain}
+  return chain
 end
 
 -- The missing inserter between two labs that stand one gap apart (head to tail, so packs go on from the head the packs are put into), a pole
@@ -1804,7 +1815,7 @@ end
 function M.placed_labs(rec, tech)
   local n = 0
   for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "lab" and lab_takes(entity.prototype, tech) then n = n + 1 end
+    if entity.valid and entity.type == "lab" and entity.surface == rec.entity.surface and lab_takes(entity.prototype, tech) then n = n + 1 end
   end
   return n
 end
