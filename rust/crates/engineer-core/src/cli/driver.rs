@@ -23,11 +23,43 @@ use tokio::io::AsyncReadExt;
 pub const TURN: Duration = Duration::from_secs(10 * 60);
 
 /// What the engineer says when OpenCode's free model hit its usage limit.
-pub const RATE_LIMIT_CHAT: &str =
-    "OpenCode's free model is rate-limited; pick another model with --setup.";
+pub const RATE_LIMIT_CHAT: &str = "OpenCode's free quota is used up. Sign in to a provider for OpenCode (Model & keys, or `ai-engineer opencode login`), or use it with your local server.";
+
+/// Added to the log line when OpenCode's free quota ran out (after what OpenCode itself said).
+pub const RATE_LIMIT_HINT: &str = " OpenCode's free quota is used up. Sign in to a provider for OpenCode in Model & keys (it stays separate from your own OpenCode; console: `ai-engineer opencode login`), or use OpenCode with your local server.";
 
 /// What the engineer says in the game when its CLI failed.
 pub const CHAT_FAILURE: &str = "The engineer's CLI backend failed (see the app log).";
+
+/// What follows a CLI's own failure message in the log: the way out of OpenCode's used-up free quota, or the login to do.
+pub fn failure_hint(kind: CliKind, limited: bool, failure: &str) -> String {
+    if limited && kind == CliKind::OpenCode {
+        RATE_LIMIT_HINT.to_string()
+    } else if LOGIN.is_match(failure) {
+        format!(" Log in with `{}` first.", login_hint(kind))
+    } else {
+        String::new()
+    }
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::*;
+
+    #[test]
+    fn opencodes_used_up_free_quota_gets_the_way_out_and_other_failures_keep_theirs() {
+        let h = failure_hint(CliKind::OpenCode, true, "Free usage limit reached");
+        assert!(
+            h.contains("Model & keys")
+                && h.contains("opencode login")
+                && h.contains("local server"),
+            "{h}"
+        );
+        assert!(!h.contains("sk-"));
+        assert_eq!(failure_hint(CliKind::OpenCode, false, "boom"), "");
+        assert!(failure_hint(CliKind::Codex, true, "please log in").contains("Log in with"));
+    }
+}
 
 /// What went wrong with a CLI run. Its message is for the app's log only (redacted and bounded: `redact`); the game's chat
 /// gets `chat` or `CHAT_FAILURE`, never what the CLI printed.
@@ -655,12 +687,8 @@ impl CliDriver {
             None => None,
         };
         if let Some(failure) = failure {
-            let hint = if LOGIN.is_match(&failure) {
-                format!(" Log in with `{}` first.", login_hint(self.kind))
-            } else {
-                String::new()
-            };
             let limited = w.finished.as_ref().and_then(|f| f.1).unwrap_or(false);
+            let hint = failure_hint(self.kind, limited, &failure);
             let chat =
                 (limited && self.kind == CliKind::OpenCode).then(|| RATE_LIMIT_CHAT.to_string());
             return Err(fail(

@@ -714,6 +714,60 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
         }
     });
     ui.add_space(8.0);
+    // OpenCode, apart from the owner's own: its free models share a small quota; a provider signed in to adds its own.
+    if view.opencode.installed {
+        let oc = &view.opencode;
+        let rect = card(ui, |ui| {
+            section_title(ui, "OpenCode");
+            label_small(
+                ui,
+                "OpenCode runs in a space of its own inside this app: your own OpenCode (login, database, settings) is never used or changed.",
+            );
+            label_small(
+                ui,
+                "Its free models share a small quota that can run out. Sign in to a provider to use your own account, or use OpenCode with your local server.",
+            );
+            if oc.providers.is_empty() {
+                ui.label(muted("Signed in to: no provider yet"));
+            } else {
+                ui.label(format!("Signed in to: {}", oc.providers.join(", ")));
+            }
+            let row = ui.horizontal(|ui| {
+                if accent_button(ui, "Sign in to a provider…").clicked() {
+                    actions.push(Action::OpenCodeLogin);
+                }
+                if !oc.providers.is_empty() && button(ui, "Sign out…").clicked() {
+                    actions.push(Action::OpenCodeLogout);
+                }
+                if button(ui, "Refresh").clicked() {
+                    actions.push(Action::OpenCodeRefresh);
+                }
+            });
+            if !oc.has_terminal {
+                label_small(
+                    ui,
+                    "No terminal program was found to open: in a terminal, run `ai-engineer opencode login`.",
+                );
+            } else {
+                label_small(
+                    ui,
+                    "A terminal opens for the sign-in; this page updates when you are done.",
+                );
+            }
+            let _ = row;
+            ui.min_rect()
+        });
+        if st.scroll_to.as_deref() == Some("opencode") {
+            st.scroll_to = None;
+            ui.scroll_to_rect_animation(
+                rect,
+                Some(egui::Align::BOTTOM),
+                egui::style::ScrollAnimation::none(),
+            );
+            ui.ctx().request_discard("fixture scroll");
+        }
+        ui.add_space(8.0);
+    }
     // The local server in use.
     if let Some(server) = o.server.as_ref().filter(|s| s.backend == Backend::Local) {
         let (title, slot) = match server.backend {

@@ -77,6 +77,7 @@ impl Persist {
             }
             Update::Stopped => self.view.stopped(),
             Update::WizardDone => self.ui.wizard = None,
+            Update::OpenCode(info) => self.view.opencode = info,
             Update::Models { target, result } => match target {
                 ModelsTarget::Wizard => {
                     if let Some(w) = &mut self.ui.wizard {

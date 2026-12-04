@@ -74,6 +74,15 @@ pub struct ViewState {
     /// When the release check last ran (for "checked N min ago").
     pub update_checked: Option<std::time::Instant>,
     pub self_update: SelfUpdate,
+    /// OpenCode in its own home: installed, the providers signed in to there, whether a terminal can be opened for sign-in.
+    pub opencode: OpenCodeInfo,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpenCodeInfo {
+    pub installed: bool,
+    pub providers: Vec<String>,
+    pub has_terminal: bool,
 }
 
 /// What the updater knows (Settings > App & updates).
@@ -135,6 +144,7 @@ impl ViewState {
             update: None,
             update_checked: None,
             self_update: SelfUpdate::default(),
+            opencode: OpenCodeInfo::default(),
         }
     }
 
@@ -348,6 +358,10 @@ pub enum Action {
     InstallUpdate,
     Rollback,
     RefreshModels,
+    /// OpenCode's own sign-in / sign-out, in a terminal; and a fresh look at what is signed in.
+    OpenCodeLogin,
+    OpenCodeLogout,
+    OpenCodeRefresh,
     DetectGame,
     /// The wizard's last step; `start`: also start the app.
     Wizard {

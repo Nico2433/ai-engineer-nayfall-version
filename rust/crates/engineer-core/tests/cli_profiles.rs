@@ -392,9 +392,11 @@ async fn a_rate_limited_free_opencode_model_is_said_plainly_in_the_game_other_fa
         game.push("message", json!({"text": "hi"}));
         runner.tick().await.unwrap();
         runner.idle().await;
-        assert_eq!(
-            game.said_texts(),
-            ["OpenCode's free model is rate-limited; pick another model with --setup."]
+        assert_eq!(game.said_texts(), [RATE_LIMIT_CHAT]);
+        assert!(
+            RATE_LIMIT_CHAT.contains("free quota is used up")
+                && RATE_LIMIT_CHAT.contains("opencode login"),
+            "{RATE_LIMIT_CHAT}"
         );
     })
     .await;

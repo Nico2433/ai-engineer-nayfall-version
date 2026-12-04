@@ -3,7 +3,7 @@
 use engineer_core::agent::Agent;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{Config, ConfigOptions, config_path, data_dir};
-use engineer_core::detect::{DetectionSource, ModelCatalog, RealDeps};
+use engineer_core::detect::{DetectionSource, ModelCatalog};
 use engineer_core::game::{RconGame, protocol_mismatch};
 use engineer_core::prompt::WorldFacts;
 use engineer_core::rcon::{Rcon, RconOptions};
@@ -48,10 +48,7 @@ impl Shell {
     /// detection runs in the background (so this must be called where `spawn_local` works), the first answer a moment
     /// after the start, and the game's list follows it.
     pub fn new(config: Config, options: ConfigOptions, backend: Backend) -> Rc<Shell> {
-        let deps = RealDeps {
-            options: options.clone(),
-            opencode_env: None,
-        };
+        let deps = crate::opencode::real_deps(options.clone());
         let found: Rc<dyn DetectionSource> =
             Rc::new(ModelCatalog::with_clock(config.clone(), Rc::new(deps)));
         Shell::with_detection(config, options, backend, found)

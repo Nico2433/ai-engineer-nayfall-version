@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 20] = [
+pub const SCENARIOS: [&str; 21] = [
     "stopped",
     "running",
     "unpaired",
@@ -19,6 +19,7 @@ pub const SCENARIOS: [&str; 20] = [
     "model-openai",
     "model-openai-actions",
     "model-providers-open",
+    "model-opencode",
     "wizard-openai",
     "claude-key",
     "settings",
@@ -273,6 +274,16 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
         "model-providers-open" => {
             ui.page = Page::Model;
             ui.open_dropdown = Some("provider".into());
+        }
+        // OpenCode installed, one provider signed in to in its own home, a terminal available.
+        "model-opencode" => {
+            ui.page = Page::Model;
+            v.opencode = OpenCodeInfo {
+                installed: true,
+                providers: vec!["OpenRouter".into()],
+                has_terminal: true,
+            };
+            ui.scroll_to = Some("opencode".into());
         }
         "claude-key" => {
             ui.page = Page::Model;

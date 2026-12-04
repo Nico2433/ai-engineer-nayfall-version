@@ -12,7 +12,7 @@ use engineer_core::applog;
 use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
-use engineer_core::detect::{DetectionSource, ModelCatalog, RealDeps};
+use engineer_core::detect::{DetectionSource, ModelCatalog};
 use engineer_core::profiles::active_name;
 use engineer_core::settings::*;
 use engineer_core::setup::{Host, KeyCheck, read_rcon};
@@ -40,6 +40,7 @@ pub enum Update {
     Error(String),
     Stopped,
     WizardDone,
+    OpenCode(OpenCodeInfo),
     /// The answer to `Action::ListModels`.
     Models {
         target: ModelsTarget,
@@ -90,11 +91,24 @@ fn make_catalog(opts: &ConfigOptions) -> Rc<ModelCatalog> {
         .ok()
         .flatten()
         .unwrap_or_default();
-    let deps = RealDeps {
-        options: opts.clone(),
-        opencode_env: None,
-    };
+    // (OpenCode's models are asked in its app-owned home: a provider signed in to there adds its models.)
+    let deps = ai_engineer::opencode::real_deps(opts.clone());
     ModelCatalog::with_clock(config, Rc::new(deps))
+}
+
+/// OpenCode as the window shows it: installed, and the providers signed in to in its own home.
+fn read_opencode() -> OpenCodeInfo {
+    use ai_engineer::opencode as oc;
+    let Some(path) = oc::find(None) else {
+        return OpenCodeInfo::default();
+    };
+    OpenCodeInfo {
+        installed: true,
+        providers: oc::home(None)
+            .map(|h| oc::providers(&path, &h))
+            .unwrap_or_default(),
+        has_terminal: oc::has_terminal(),
+    }
 }
 
 async fn run(
@@ -201,6 +215,9 @@ impl Worker {
             let catalog = me.catalog.borrow().clone();
             catalog.refresh().await;
             me.push_overview();
+            if let Ok(info) = tokio::task::spawn_blocking(read_opencode).await {
+                me.send(Update::OpenCode(info));
+            }
         });
     }
 
@@ -320,6 +337,9 @@ impl Worker {
                 self.push_self_update();
             }
             Action::RefreshModels => self.refresh_models(),
+            Action::OpenCodeRefresh => self.refresh_models(),
+            Action::OpenCodeLogin => self.opencode_terminal("login"),
+            Action::OpenCodeLogout => self.opencode_terminal("logout"),
             Action::DetectGame => self.send(Update::Factorio(detect_factorio())),
             Action::Wizard { input, start } => {
                 if let Brain::Claude { key, .. } = &input.brain {
@@ -350,6 +370,41 @@ impl Worker {
                     }
                     Err(e) => self.send(Update::WizardError(e)),
                 }
+            }
+        }
+    }
+
+    /// OpenCode's own sign-in or sign-out in a terminal (interactive; its home is the app's, not the owner's), then a look every
+    /// few seconds until what is signed in changes, so the provider picker follows.
+    fn opencode_terminal(self: &Rc<Self>, verb: &'static str) {
+        use ai_engineer::opencode as oc;
+        let Some(path) = oc::find(None) else {
+            return self.notice(Err("OpenCode isn't installed.".into()));
+        };
+        let home = match oc::home(None) {
+            Ok(h) => h,
+            Err(e) => return self.notice(Err(e)),
+        };
+        let before = oc::providers(&path, &home);
+        match oc::open_terminal(&path, &home, &["auth", verb]) {
+            Err(e) => self.notice(Err(e)),
+            Ok(term) => {
+                self.notice(Ok(format!(
+                    "A terminal ({term}) opened for OpenCode's own {}. It stays apart from your own OpenCode.",
+                    if verb == "login" { "sign-in" } else { "sign-out" }
+                )));
+                let me = self.clone();
+                tokio::task::spawn_local(async move {
+                    for _ in 0..60 {
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                        if let Ok(info) = tokio::task::spawn_blocking(read_opencode).await
+                            && info.providers != before
+                        {
+                            me.refresh_models();
+                            break;
+                        }
+                    }
+                });
             }
         }
     }

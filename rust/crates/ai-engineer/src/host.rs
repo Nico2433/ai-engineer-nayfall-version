@@ -112,21 +112,8 @@ impl ConsoleHost {
     fn opencode_isolated(
         &self,
     ) -> Result<(std::collections::BTreeMap<String, String>, PathBuf, PathBuf), String> {
-        let root = self
-            .opencode_root
-            .clone()
-            .unwrap_or_else(engineer_core::cli::driver::cli_root);
-        let (home, db) = engineer_core::cli::driver::opencode_login(&root);
-        engineer_core::cli::proc::ensure_private_dir(&home, &root)
-            .map_err(|e| format!("OpenCode's login folder isn't private to this user: {e}"))?;
-        let extra = [("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned())].into();
-        let env = engineer_core::cli::backends::child_env(
-            &engineer_core::cli::backends::process_env(),
-            &home.to_string_lossy(),
-            false,
-            &extra,
-        );
-        Ok((env, std::env::temp_dir(), home))
+        let h = crate::opencode::home(self.opencode_root.as_deref())?;
+        Ok((h.env, h.cwd, h.home))
     }
 }
 
