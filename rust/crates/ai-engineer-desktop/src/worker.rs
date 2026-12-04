@@ -417,26 +417,7 @@ impl Worker {
                     use ai_engineer::{opencode as oc, opencode_api as api};
                     let path = oc::find(None).ok_or("OpenCode isn't installed.")?;
                     let home = oc::home(None)?;
-                    let out = engineer_core::cli::resolve::run_quiet(
-                        std::path::Path::new(&path),
-                        &["auth", "list", "--format", "json", "--standalone"],
-                        &home.env,
-                        &home.cwd,
-                        Duration::from_secs(30),
-                    )
-                    .filter(|(c, _)| *c == 0)
-                    .map(|(_, o)| o)
-                    .ok_or("OpenCode's list couldn't be read.")?;
-                    let creds: Vec<String> = api::credentials_of(&out)
-                        .into_iter()
-                        .filter(|(i, _, _)| *i == id)
-                        .flat_map(|(_, _, c)| c)
-                        .collect();
-                    let server = api::Server::start(&path, &home)?;
-                    for c in creds {
-                        server.remove_credential(&c)?;
-                    }
-                    Ok::<(), String>(())
+                    api::sign_out(&path, &home, &id)
                 })
                 .await
                 .unwrap_or_else(|_| Err("The sign-out couldn't be done.".into()));
