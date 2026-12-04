@@ -2133,8 +2133,14 @@ local function sites_step(S, ctx, W)
             local clash
             if o.graph then
               att.cp = (att.cp or 0) + 1
-              clash = publish_clash(S, ctx, L, att.cp == 1 and ctx.fresh and ctx.fresh(near_box(L.area)) or nil, att.cp)
-              if not clash and att.cp < 3 then S.yielded = true return W end
+              if att.cp == 1 then
+                -- (What others reserve near the layout, read now: a call of its own.)
+                att.fresh = ctx.fresh and ctx.fresh(near_box(L.area)) or {}
+                S.yielded = true
+                return W
+              end
+              clash = publish_clash(S, ctx, L, att.cp == 2 and att.fresh or nil, att.cp - 1)
+              if not clash and att.cp < 4 then S.yielded = true return W end
             else
               clash = publish_clash(S, ctx, L, ctx.fresh and ctx.fresh(near_box(L.area)) or nil)
             end
