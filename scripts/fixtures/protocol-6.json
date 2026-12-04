@@ -1,0 +1,142 @@
+{
+  "badTool": {
+    "error": "Unknown tool no_such_tool",
+    "ok": false
+  },
+  "hello": {
+    "a": {
+      "cheats_allowed": false,
+      "mod_version": "<s>",
+      "ok": true,
+      "paired": true,
+      "pairing": "<n>",
+      "protocol": 6,
+      "session": "<s>",
+      "tick": "<n>"
+    },
+    "b": {
+      "cheats_allowed": false,
+      "mod_version": "<s>",
+      "ok": true,
+      "paired": true,
+      "pairing": "<n>",
+      "protocol": 6,
+      "session": "<s>",
+      "tick": "<n>"
+    },
+    "c": {
+      "cheats_allowed": false,
+      "mod_version": "<s>",
+      "ok": true,
+      "paired": false,
+      "protocol": 6,
+      "session": "<s>",
+      "tick": "<n>"
+    },
+    "unknown": {
+      "cheats_allowed": false,
+      "mod_version": "<s>",
+      "ok": true,
+      "paired": false,
+      "protocol": 6,
+      "session": "<s>",
+      "tick": "<n>"
+    }
+  },
+  "log": {
+    "ok": true
+  },
+  "pollA": {
+    "alive": true,
+    "autopilot": true,
+    "busy": true,
+    "cheats_allowed": false,
+    "items": [
+      {
+        "id": "<n>",
+        "kind": "message",
+        "tick": "<n>"
+      },
+      {
+        "id": "<n>",
+        "kind": "message",
+        "tick": "<n>"
+      },
+      {
+        "id": "<n>",
+        "kind": "task_started",
+        "tick": "<n>"
+      }
+    ],
+    "models_known": true,
+    "name": "Test engineer",
+    "ok": true,
+    "owner_online": false,
+    "paired": true,
+    "pairing": "<n>",
+    "seq": "<n>",
+    "surface": "nauvis",
+    "tick": "<n>",
+    "unavailable_tools": [
+      "recover_corpse"
+    ],
+    "world_rev": "<n>"
+  },
+  "pollB": {
+    "alive": true,
+    "autopilot": true,
+    "build_log": "<log>",
+    "busy": true,
+    "cheats_allowed": false,
+    "items": [
+      {
+        "id": "<n>",
+        "kind": "reminder",
+        "tick": "<n>"
+      },
+      {
+        "id": "<n>",
+        "kind": "reminder",
+        "tick": "<n>"
+      }
+    ],
+    "model_request": {
+      "id": "<n>",
+      "name": "mini"
+    },
+    "models_known": true,
+    "name": "Second engineer",
+    "ok": true,
+    "owner_online": false,
+    "paired": true,
+    "pairing": "<n>",
+    "seq": "<n>",
+    "surface": "nauvis",
+    "tick": "<n>",
+    "unavailable_tools": [
+      "recover_corpse"
+    ],
+    "world_rev": "<n>"
+  },
+  "say": {
+    "ok": true
+  },
+  "status": {
+    "ok": true
+  },
+  "stop": {
+    "ok": true,
+    "result": {}
+  },
+  "unpaired": {
+    "ok": true,
+    "paired": false
+  },
+  "worldKeys": [
+    "brief",
+    "ok",
+    "status",
+    "world",
+    "world_rev"
+  ]
+}

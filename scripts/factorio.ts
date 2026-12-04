@@ -108,7 +108,17 @@ export function modZips(names: string[], dir = modsDir()): Map<string, string> {
 // mod settings (name -> value, e.g. {"aps-planet": "fulgora"}), written to mod-settings.dat before the map is
 // created and read back once the server runs (throws if the game has another value).
 export async function startServer(
-  options: { spaceAge?: boolean; port?: number; save?: string; mods?: string[]; startup?: Record<string, StartupValue> } = {},
+  options: {
+    spaceAge?: boolean;
+    port?: number;
+    save?: string;
+    mods?: string[];
+    startup?: Record<string, StartupValue>;
+    /** Another copy of the mod's folder than this tree's `mod/` (an older release, to build a save with its code). */
+    modDir?: string;
+    /** Replaces `version` in the copied mod's info.json, so loading an older save runs on_configuration_changed. */
+    modVersion?: string;
+  } = {},
 ) {
   const binary = factorioBinary();
   const root = join(ROOT, ".local", "test-server", String(Date.now()));
@@ -130,7 +140,11 @@ export async function startServer(
   // Anything failing from here on (a missing mod, map creation, a server that never answers, a startup setting
   // read back wrong) stops the process it started and removes the test's folder, so no server holds the ports.
   try {
-    cpSync(join(ROOT, "mod"), join(mods, "ai-engineer"), { recursive: true });
+    cpSync(options.modDir ?? join(ROOT, "mod"), join(mods, "ai-engineer"), { recursive: true });
+    if (options.modVersion) {
+      const info = join(mods, "ai-engineer", "info.json");
+      writeFileSync(info, readFileSync(info, "utf8").replace(/"version":\s*"[^"]*"/, `"version": "${options.modVersion}"`));
+    }
     const extra = modZips(options.mods ?? []);
     // (Absolute, so a symlink still points at it from the test's folder when FACTORIO_MODS is relative.)
     for (const path of extra.values()) linkZip(resolve(path), join(mods, path.split(/[\\/]/).at(-1)!));
