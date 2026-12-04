@@ -166,6 +166,43 @@ try {
   const furnaceStone = Number(await lua('local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type="furnace",force="player"}) do n=n+f.get_item_count("stone") end rcon.print(n)'));
   assert.ok(fed, "the wall assembler was given bricks from the engineer's stock");
   assert.ok(stoneAfter <= stoneBefore && furnaceStone === 0, `no stone was mined or put into the brick furnace while bricks are held (inventory ${stoneBefore} -> ${stoneAfter}, furnaces hold ${furnaceStone})`);
+  // Lab chains: a lab placed one gap from another says where the link inserter goes; with it placed, packs put into the first lab reach the second
+  // and both research.
+  await lua(
+    'local s=game.surfaces[1] local f=game.forces.player s.create_entity{name="lab",position={-4.5,40.5},force=f} ' +
+      's.create_entity{name="small-electric-pole",position={-6.5,42.5},force=f} ' +
+      'local c=s.find_entities_filtered{type="character"}[1] c.insert{name="lab",count=1} c.insert{name="inserter",count=2} ' +
+      'c.insert{name="automation-science-pack",count=60} f.technologies["logistic-science-pack"].researched=false rcon.print("chain")',
+  );
+  const second = await tool("place", { item: "lab", x: -4.5, y: 44.5 });
+  console.log("second lab:", JSON.stringify(second));
+  let chainNote = "";
+  for (let i = 0; i < 40 && !chainNote; i++) {
+    await Bun.sleep(1500);
+    const poll = await game.poll(after);
+    for (const item of poll.items ?? []) {
+      after = Math.max(after, item.id);
+      const text = JSON.stringify(item);
+      if (/place an inserter at/.test(text)) chainNote = text;
+    }
+    if (!chainNote && (await lua('rcon.print(#game.surfaces[1].find_entities_filtered{type="lab",force="player",position={-4.5,44.5},radius=1})')) === "1") {
+      chainNote = JSON.stringify(second);
+    }
+  }
+  assert.match(chainNote, /place an inserter at/, "placing a lab one gap from another says where the inserter goes");
+  await tool("place", { item: "inserter", x: -4.5, y: 42.5, direction: "north" });
+  await tool("insert", { x: -4.5, y: 40.5, item: "automation-science-pack", count: 40 });
+  await tool("research", { technology: "logistic-science-pack" });
+  let chained = false;
+  for (let i = 0; i < 60 && !chained; i++) {
+    await Bun.sleep(1500);
+    chained = (await lua(
+      'local s=game.surfaces[1] local a=s.find_entities_filtered{type="lab",position={-4.5,40.5},radius=1}[1] local b=s.find_entities_filtered{type="lab",position={-4.5,44.5},radius=1}[1] ' +
+        'local ok=a and b and b.get_inventory(defines.inventory.lab_input).get_item_count("automation-science-pack")>0 and b.status==defines.entity_status.working ' +
+        'rcon.print(ok and "yes" or "no")',
+    )) === "yes";
+  }
+  assert.ok(chained, "the second lab, fed only through the inserter from the first, holds packs and researches");
   // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer to the
   // goal; the same insert asked again (the owner's explicit request) goes through.
   await lua(
