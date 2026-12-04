@@ -1982,7 +1982,16 @@ local function route_why(S, ctx, P, B, block, sx, sy, tx, ty)
     for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do list[#list + 1] = why(e[1] + v[1], e[2] + v[2]) end
     parts[#parts + 1] = table.concat(list, " ")
   end
-  return table.concat(parts, " | ") .. " window " .. table.concat(P.window, ",")
+  -- (Whose pipes are beside the start: slot and tile, for a start the sets turn down.)
+  local owners = {}
+  if M.debug and S.row and S.row.block then
+    for i, sb in ipairs(M.slot_blocks(S.row.block)) do
+      for _, p in ipairs(sb.fluid.pipes or {}) do
+        if math.abs(math.floor(p.x) - sx) <= 1 and math.abs(math.floor(p.y) - sy) <= 1 then owners[#owners + 1] = i .. "@" .. math.floor(p.x) .. "," .. math.floor(p.y) .. (sb.fluid.net_only and "n" or "") end
+      end
+    end
+  end
+  return table.concat(parts, " | ") .. " window " .. table.concat(P.window, ",") .. " pipes-near-start " .. table.concat(owners, ";")
 end
 
 -- Whether the tiles straight out from a connection's target (its stub) are in the set a route may not take.
