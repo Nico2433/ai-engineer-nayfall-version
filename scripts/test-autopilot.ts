@@ -334,6 +334,17 @@ try {
   assert.ok(recursion.ok, `planning the stone outlet with an empty inventory didn't blow the stack: ${recursion.err}`);
   assert.equal(recursion.planning, false, "the planning flag is cleared after the call");
   console.log("recurring stone outlet with an empty inventory:", JSON.stringify(recursion));
+  // keep-busy's science scaling runs without a nil call (it once called a deleted helper): reconcile for a tech with no pack goal does nothing, and the
+  // autonomous total of a pack with no goal is 0.
+  const reconcile = JSON.parse(
+    await lua(
+      '__ai-engineer__ local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
+        'local rec=storage.engineers[0] local ok,err=pcall(function() AP.reconcile_science(rec,AP.survey(rec),game.forces.player.technologies["logistic-science-pack"]) end) ' +
+        'rcon.print(helpers.table_to_json({ok=ok,err=(not ok) and tostring(err):sub(1,200) or "",total=AP.autonomous_total(rec,"no-such-pack")}))',
+    ),
+  );
+  assert.ok(reconcile.ok, `reconcile_science runs: ${reconcile.err}`);
+  assert.equal(reconcile.total, 0, "no autonomous rate for a pack with no goal");
   console.log("AUTOPILOT TEST PASSED");
 } catch (error) {
   console.error(server.log().slice(-3000));

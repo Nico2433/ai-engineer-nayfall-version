@@ -5160,6 +5160,15 @@ function M.autonomous_rate(rec, w, tech, pack)
   return tech and cells.science_rate(rec, w, tech, pack) or M.GENERAL_RATE
 end
 
+-- The rate per minute of the goals keep-busy added for `item` on this surface (not cancelled or blocked).
+function M.autonomous_total(rec, item)
+  local total, surface = 0, rec.entity.surface.name
+  for _, g in ipairs(goals.list(rec.owner)) do
+    if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED" then total = total + g.rate end
+  end
+  return total
+end
+
 -- Whether the owner has a goal of their own for `item` here (not cancelled): keep-busy never sizes or adds anything for that item.
 function M.player_goal_for(rec, item)
   local surface = rec.entity.surface.name
