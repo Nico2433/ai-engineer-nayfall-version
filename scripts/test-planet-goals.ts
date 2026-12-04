@@ -728,18 +728,20 @@ async function peatDrillAndScienceRate({ world }: After) {
     `local f=game.forces.player local s=game.surfaces[${S}] local tech=f.current_research or f.technologies["burner-automation"] ` +
       `local speed=0 local labs=0 for _,l in pairs(s.find_entities_filtered{type="lab",force=f}) do speed=speed+l.prototype.get_researching_speed()*(1+(f.laboratory_speed_modifier or 0)) labs=labs+1 end ` +
       `local unit=tech.research_unit_energy/60 local want={} for _,i in pairs(tech.research_unit_ingredients) do want[i.name]=math.max(1,math.ceil(60*speed/unit*i.amount-1e-9)) end ` +
+      `local top={} for _,t in pairs({tech,f.technologies["burner-automation"]}) do local u=t.research_unit_energy/60 for _,i in pairs(t.research_unit_ingredients) do ` +
+      `top[i.name]=math.max(top[i.name] or 0,math.max(1,math.ceil(60*speed/u*i.amount-1e-9))) end end ` +
       `local have={} local base={} local players=0 for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.origin=="PLAYER" and g.status~="CANCELLED" then players=players+1 end ` +
       `if g.origin=="AUTONOMOUS" and g.status~="CANCELLED" and g.status~="BLOCKED" and want[g.item] then have[g.item]=(have[g.item] or 0)+g.rate ` +
       `if not (g.tag and g.tag:find("^scale")) then base[g.item]=(base[g.item] or 0)+g.rate end end end ` +
-      `rcon.print(helpers.table_to_json({want=want,have=have,base=base,labs=labs,players=players,tech=tech.name}))`)) as any;
+      `rcon.print(helpers.table_to_json({want=want,top=top,have=have,base=base,labs=labs,players=players,tech=tech.name}))`)) as any;
   const exact = (r: any) => Object.entries(r.want).filter(([k, v]) => (r.have[k] ?? 0) !== Math.max(r.base[k] ?? 0, v as number)).map(([k, v]) => `${k} have ${r.have[k] ?? 0}, base ${r.base[k] ?? 0}, wanted ${v}`);
   const sums = (r: any) => Object.entries(r.want).map(([k, v]) => `${k} ${r.have[k] ?? 0}/${v}`).join(", ");
   const enough = (r: any) => Object.keys(r.want).length > 0 && Object.entries(r.want).every(([k, v]) => (r.have[k] ?? 0) >= (v as number));
   let one = await read();
   for (let i = 0; i < 30 && !enough(one); i++) { await Bun.sleep(3000); one = await read(); }
   assert.ok(one.labs >= 1 && enough(one), `the autonomous goals make what ${one.labs} lab(s) use (${sums(one)})`);
-  const over = (r: any) => Object.entries(r.want).filter(([k, v]) => (r.have[k] ?? 0) > (v as number) * 2 + 1).map(([k, v]) => `${k} ${r.have[k]}/${v}`);
-  assert.deepEqual(over(one), [], "no big overproduction: the goals make at most about twice what the labs use");
+  const over = (r: any) => Object.entries(r.want).filter(([k, v]) => (r.have[k] ?? 0) > Math.max(v as number, r.top[k] ?? 0) * 2 + 1).map(([k, v]) => `${k} ${r.have[k]}/${v}`);
+  assert.deepEqual(over(one), [], "no big overproduction: the goals make at most about twice the most the labs used (the goal keeps the size of the research that started it; it is never sized down)");
   assert.equal(one.players, 0, "no goal of the owner's was touched or created");
   // From one lab whatever the run reached: the others and the inserters feeding labs are taken away, so the growth below starts from one lab.
   await lua(
