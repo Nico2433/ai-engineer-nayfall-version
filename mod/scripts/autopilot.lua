@@ -5474,7 +5474,7 @@ function M.settle(rec, r, st, reason, action)
   return nil, "keep-busy here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
 end
 
-local function run(id, rec, keep_busy)
+local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
   local vanilla = s.route == "vanilla"
@@ -5509,7 +5509,7 @@ local function run(id, rec, keep_busy)
   end
   if rec.job and not rec.job.auto then return M.fuel_order(rec, s) end
   if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
-  local ai = (storage.ai_turn or {})[id]
+  local ai = (storage.ai_turn or {})[eid]
   if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
   if not rec.adopted then adopt(rec) end
   if not s.home then
@@ -5632,11 +5632,11 @@ goals.on_change = function(rec, goal, text)
 end
 
 function M.tick()
-  for id, rec in pairs(storage.engineers) do
-    local keep_busy = (storage.keep_busy or {})[id] == true
+  for eid, rec in pairs(storage.engineers) do
+    local keep_busy = (storage.keep_busy or {})[eid] == true
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then
-      local ok, err = pcall(run, id, rec, keep_busy)
+      local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then
         local s = state(rec)
         s.status = "error: " .. (type(err) == "table" and tostring(err.message) or tostring(err))
@@ -5663,15 +5663,15 @@ function M.reset(rec, on)
 end
 
 -- For the app's poll: whether the build order or a goal still has work to do (so the AI isn't woken to pick some).
-function M.active(id, rec)
+function M.active(eid, rec)
   if not rec then return false end
   if rec.starter or rec.held_order then return true end
-  local keep_busy = (storage.keep_busy or {})[id] == true
+  local keep_busy = (storage.keep_busy or {})[eid] == true
   if rec.entity and rec.entity.valid and goals.has_work(rec, keep_busy) then return true end
   if not keep_busy then return false end
   -- Off Nauvis: working or waiting (explained) is keep-busy's own work; needing the owner or having nothing
   -- left isn't (the AI was woken once for it by an event, M.settle).
-  local st = M.keep_busy_state(id, rec)
+  local st = M.keep_busy_state(eid, rec)
   if st then return st == "working" or st == "waiting" end
   -- Holding back for pollution is work too: the AI isn't woken to build more.
   if rec.entity and rec.entity.valid and pollution.limited(rec, (rec.auto and rec.auto.home) or rec.entity.position) then return true end
@@ -5680,23 +5680,23 @@ end
 
 -- Keep-busy's state off Nauvis for poll (working, waiting, needs_owner, nothing_left) and why; nil on the
 -- vanilla route, with keep-busy off, or before its first decision on this surface.
-function M.keep_busy_state(id, rec)
-  if not (rec and rec.entity and rec.entity.valid and (storage.keep_busy or {})[id]) then return nil end
+function M.keep_busy_state(eid, rec)
+  if not (rec and rec.entity and rec.entity.valid and (storage.keep_busy or {})[eid]) then return nil end
   if (rec.auto or {}).route ~= "general" then return nil end
-  local r = M.milestones.record_of(id, rec.entity.surface)
+  local r = M.milestones.record_of(eid, rec.entity.surface)
   if not (r and r.state) then return nil end
   return r.state, r.reason
 end
 
 -- For observe: what the build order is doing.
-function M.describe(id, rec)
-  if not (storage.keep_busy or {})[id] then return nil end
+function M.describe(eid, rec)
+  if not (storage.keep_busy or {})[eid] then return nil end
   local s = rec.auto or {}
   local room = s.plant and s.plant.room and power.growth_area(s.plant)
   -- (Off Nauvis: the milestone record of this surface, never the vanilla preview.)
   local general = s.route == "general" and rec.entity and rec.entity.valid
   local progress = s.progress
-  if general then progress = M.milestones.lines(M.milestones.record_of(id, rec.entity.surface), game.tick) end
+  if general then progress = M.milestones.lines(M.milestones.record_of(eid, rec.entity.surface), game.tick) end
   return {who = "the game's own build order does all of this by itself, not you: report it as it is here, never guess",
     doing = s.status or "starting", last = s.news, base_progress = progress,
     keep_clear = room and {power_plant_room = {util.pos(room.left_top), util.pos(room.right_bottom)}}}
