@@ -796,7 +796,9 @@ local function pumps_step(S, ctx, W)
     if not dup and not kept and ctx.surface.can_place_entity{name = o.pump, position = q, direction = util.direction_arg(dir), force = ctx.force,
         build_check_type = defines.build_check_type.manual} and not inside_any(q, o.avoid) and warm(ctx.surface, o.pump, q, dir) then
       local conn = connections(o.pump, 1, q, dir)[1]
-      if conn or not out_conn then
+      -- (A graph net's pump whose output tile is beside another net's pipe would join it: not a spot, so the nearest ones that can be used are kept.)
+      local joined = conn and o.near_pipes and o.near_pipes[key(conn.target.x, conn.target.y)]
+      if (conn or not out_conn) and not joined then
         S.spots[#S.spots + 1] = {position = q, direction = dir, output = conn and conn.target, d = util.distance(q, o.home)}
       end
     end
