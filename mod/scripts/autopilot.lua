@@ -4620,6 +4620,33 @@ function M.from_drills(rec, w, item, count)
   if got > 0 then return route(rec, todo, "collecting " .. item .. " from the drills' chests and furnaces") end
 end
 
+-- A drill of its own on the world's fuel patch (Lignumis's peat), into a chest, once the engineer runs a few burner machines on it: built primed
+-- with fuel (10 of it, enough for its first run), kept running by the ordinary refueling (it is one of the burners, refueled before
+-- anything is mined), and emptied by maintenance's fuel step (from_chests) before it mines fuel by hand. Only on the general route, where
+-- there is no coal loop; one drill; retried at most every 30 s. Nil when it isn't due or can't be built.
+M.FUEL_DRILL_BURNERS = 3
+function M.fuel_drill(rec, w)
+  local s, e = state(rec), rec.entity
+  if M.route(rec) ~= "general" or #w.burners < M.FUEL_DRILL_BURNERS then return nil end
+  if game.tick < (s.fuel_drill_at or 0) then return nil end
+  local fuel_item = goals.fuel_item(e.surface, e.force)
+  if not fuel_item or fuel_item == "coal" or not jobs.from_patch(fuel_item, rec) then return nil end
+  -- (The resource that gives it: the entity the drill is placed on.)
+  local names = {}
+  for _, src in ipairs(M.sources.of(fuel_item)) do
+    if src.resource then names[#names + 1] = src.name end
+  end
+  local res = (M.sources.by_yield(fuel_item, names) or names)[1]
+  if not res or (w.count["chest:" .. res] or 0) > 0 then return nil end
+  s.fuel_drill_at = game.tick + 1800
+  local action = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
+  if action then
+    action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
+    s.fuel_drill_at = nil
+    return action
+  end
+end
+
 -- Raw item `item` hand-mined again and again (three asks): one drill into a chest of its own on its patch, built once, so the next asks are
 -- collected from the chest (from_chests) or waited for. Nil when it isn't recurring yet, an outlet is up, or none can be built.
 M.RECURRING = 3
@@ -5237,6 +5264,8 @@ function M.general(rec, w)
     end
   end
   local action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
+  if action then return M.settle(rec, r, "working", nil, action) end
+  action = M.fuel_drill(rec, w)
   if action then return M.settle(rec, r, "working", nil, action) end
   for _ = 1, 4 do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.owner))
