@@ -1810,7 +1810,13 @@ local function route_why(S, ctx, P, B, block, sx, sy, tx, ty)
     if B.others[k] then f = f .. "O" end
     if P.fluidy[k] then f = f .. "F" end
     if P.occupied[k] then f = f .. "Q" end
-    if inside_any({x = x + 0.5, y = y + 0.5}, o.avoid) then f = f .. "A" end
+    for i, a in ipairs(o.avoid) do
+      local px, py = x + 0.5, y + 0.5
+      if px > a.left_top.x and px < a.right_bottom.x and py > a.left_top.y and py < a.right_bottom.y then
+        f = f .. "A#" .. i .. "[" .. a.left_top.x .. "," .. a.left_top.y .. "," .. a.right_bottom.x .. "," .. a.right_bottom.y .. "]"
+        break
+      end
+    end
     if not can_build(S, ctx, o.pipe, {x = x + 0.5, y = y + 0.5}, 0) then f = f .. "W" end
     return k .. ":" .. (f == "" and "free" or f)
   end
