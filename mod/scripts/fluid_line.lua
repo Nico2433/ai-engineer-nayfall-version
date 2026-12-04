@@ -1469,14 +1469,14 @@ local function lane_ok(S, ctx, P, v, ax, ay, bx, by)
   local line = horizontal and ay or ax
   local lo, hi = math.min(horizontal and ax or ay, horizontal and bx or by), math.max(horizontal and ax or ay, horizontal and bx or by)
   for _, pos in ipairs(line_endpoints(S, ctx, P, horizontal, line)) do
-    if pos >= lo - u.reach and pos <= hi + u.reach then return false end
+    if pos >= lo - u.reach and pos <= hi + u.reach then S.lwhy = "standing" return false end
   end
   for _, lane in ipairs(S.lanes or {}) do
     -- (The layout's own pairs need only their spans apart: the ends of a pair face each other, so a pair wholly outside another's span has nothing to pair
     -- with; another goal's or a standing pair is kept a reach away.)
     local r = lane.own and 0 or u.reach
     if lane.axis == (horizontal and "x" or "y") and lane.line == line and cats_share(lane.cats, u.cats)
-        and lane.hi + r >= lo and lane.lo - r <= hi then return false end
+        and lane.hi + r >= lo and lane.lo - r <= hi then S.lwhy = lane.own and "own-lane" or "other-lane" return false end
   end
   return true
 end
@@ -1505,7 +1505,7 @@ local function route_jump(S, ctx, P, B, block)
     local e1 = end_ok(ax, ay, (v + 2) % 4)
     local e2 = e1 and end_ok(bx, by, v)
     local lok = e2 and lane_ok(S, ctx, P, v, ax, ay, bx, by)
-    if M.debug and e2 and not lok then S.jrej = S.jrej or {}; S.jrej.lane = (S.jrej.lane or 0) + 1 end
+    if M.debug and e2 and not lok then S.jrej = S.jrej or {}; S.jrej[S.lwhy or "lane"] = (S.jrej[S.lwhy or "lane"] or 0) + 1 end
     return e1 and e2 and lok
   end
 end
