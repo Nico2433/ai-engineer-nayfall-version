@@ -1881,10 +1881,11 @@ local function graph_build(p, goal)
     if i == 1 then shape.graph = true end
     stages[i] = shape
   end
-  -- Pumps and links first, merges after (a merge ends on the net it joins), each group in stage order.
+  -- The short nets between machines first (a merge ends on the net it joins, which a machine's own input route has made), then the links, the long
+  -- lines from the shore last, so they go round and under what is there; each group in stage order.
   local ordered = {}
-  for _, k in ipairs({false, true}) do
-    for _, net in ipairs(nets) do if (net.after or false) == k then net.after = nil; ordered[#ordered + 1] = net end end
+  for _, kind in ipairs({"join", "link", "pump"}) do
+    for _, net in ipairs(nets) do if net.kind == kind then net.after = nil; ordered[#ordered + 1] = net end end
   end
   local head = stages[1]
   head.stages = n > 1 and {table.unpack(stages, 2)} or nil -- (one machine with nets has no stages)
