@@ -1207,7 +1207,7 @@ end
 -- {fluid = {x, y, tile}}; nil when one has none.
 local function find_link_outs(S, ctx, P, data, B)
   local o = S.o
-  local got, used = {}, {}
+  local got, used, claimed = {}, {}, {}
   for _, f in ipairs(o.link_outs) do
     local lb = S.link_boxes[f]
     local pick
@@ -1217,16 +1217,23 @@ local function find_link_outs(S, ctx, P, data, B)
       for _, u in ipairs(used) do
         if math.abs(u.x - oc.target.x) + math.abs(u.y - oc.target.y) < 1.5 then touching = true end
       end
-      if not pick and not touching and not (o.near_pipes and o.near_pipes[k]) and not (B.reserved[k] or k == B.tk or k == P.pk or k == P.sk or P.occupied[k] or P.fluidy[k] or data.taken[k]) then
+      -- (The tile beyond it, straight out from the port: the line has to leave the tile that way, so it is free too and kept for it.)
+      local ex, ey = oc.target.x + VEC[oc.toward][1], oc.target.y + VEC[oc.toward][2]
+      local ek = key(ex, ey)
+      local exit_free = not (B.reserved[ek] or data.taken[ek] or ek == B.tk or ek == P.pk or ek == P.sk or P.occupied[ek] or P.fluidy[ek] or claimed[ek] or claimed[k] or
+        (o.near_pipes and o.near_pipes[ek]) or (o.blocked and o.blocked[ek]) or B.others[ek])
+      if not pick and not touching and exit_free and not (o.near_pipes and o.near_pipes[k]) and not (B.reserved[k] or k == B.tk or k == P.pk or k == P.sk or P.occupied[k] or P.fluidy[k] or data.taken[k]) then
         if (S.eng or 0) >= ENGINE_LIMIT then S.yield = true return nil end
-        if can_build(S, ctx, o.pipe, oc.target, 0) and warm_at(S, ctx, o.pipe, oc.target, 0) then
-          pick = {x = oc.target.x, y = oc.target.y, tile = k}
+        if can_build(S, ctx, o.pipe, oc.target, 0) and warm_at(S, ctx, o.pipe, oc.target, 0)
+            and can_build(S, ctx, o.pipe, {x = ex, y = ey}, 0) and warm_at(S, ctx, o.pipe, {x = ex, y = ey}, 0) then
+          pick = {x = oc.target.x, y = oc.target.y, tile = k, exit = ek}
         end
       end
     end
     if not pick then return nil end
     got[f] = pick
     used[#used + 1] = pick
+    claimed[pick.tile], claimed[pick.exit] = true, true
   end
   return got
 end
@@ -1241,7 +1248,7 @@ local function find_parts(S, ctx, data, B, P, inner)
     if not links then return nil, false end
     local base1 = B
     B = setmetatable({free = function(k)
-      for _, l in pairs(links) do if l.tile == k then return false end end
+      for _, l in pairs(links) do if l.tile == k or l.exit == k then return false end end
       return base1.free(k)
     end}, {__index = base1})
     local parts, unpowered = find_parts(S, ctx, data, B, P, true)
