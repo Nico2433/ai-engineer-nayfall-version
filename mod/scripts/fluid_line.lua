@@ -49,6 +49,7 @@ local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local GRAPH_STUB = 3 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 3 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
+local BFS_JUMPS = 8 -- the jump probes of a graph's search a call (each asks the layout's reservations, in Lua)
 local BFS_ENGINE_ALL = 10 -- the same for any other line
 local BFS_ENGINE = 4 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
 local GRAPH_PREPS = 5 -- machine spots a graph's call looks at
@@ -329,7 +330,9 @@ local function jumps_from(R, ok, jump, stop, x, y, xk, here, tx, ty)
       if R.prev[k] ~= true and (R.dist[k] == nil or c < R.dist[k]) and nx >= window[1] and nx <= window[3] and ny >= window[2] and ny <= window[4] then
         local fresh = R.dist[k] == nil
         if fresh and R.seen >= R.budget then return "budget" end
-        if ok(nx, ny) and jump(x, y, v, d) then
+        R.jcnt = (R.jcnt or 0) + 1 -- (the probes of Lua work a call may do: the caller's `stop` counts them)
+        local okn = ok(nx, ny)
+        if okn and jump(x, y, v, d) then
           if fresh then R.seen = R.seen + 1 end
           R.prev[k] = xk .. "|" .. v .. "|" .. d
           R.dist[k] = c
@@ -356,6 +359,7 @@ local function bfs_step(R, ok, n, jump, stop)
     if not (ok(R.sx, R.sy) and ok(R.tx, R.ty)) then return false, 1 end
   end
   local window, used = R.window, 0
+  R.jcnt = 0
   if R.jn then
     -- (A node whose jumps were cut short by the last call: the rest of them first.)
     local rx, ry = parse(R.jn)
@@ -1718,6 +1722,17 @@ publish_clash = function(S, ctx, L, fresh, part)
   end
   if part == 1 then return false end
   local pcl = M.debug and helpers.create_profiler()
+  -- (A graph's layout: the claims near it are read in a call of their own, kept for the next, which checks them.)
+  local cpart, mpart = 2, 2
+  if o.graph then
+    cpart, mpart = 3, 3
+    if part == 2 then
+      local at = L.area
+      S.cl_list = ctx.claims and ctx.claims({x0 = math.floor(at.left_top.x) - 4, y0 = math.floor(at.left_top.y) - 4, x1 = math.floor(at.right_bottom.x) + 4, y1 = math.floor(at.right_bottom.y) + 4}) or {}
+      if pcl then pcl.stop(); rcon.print({"", "  [claims read] ", pcl}) end
+      return false
+    end
+  end
   local tiles, targets = fluid_tiles(L, o)
   if pcl then pcl.stop(); rcon.print({"", "  [fluid_tiles part " .. tostring(part) .. " pipes " .. #L.pipes .. "] ", pcl}); pcl.reset(); pcl.restart() end
   local function parse2(k)
@@ -1727,20 +1742,36 @@ publish_clash = function(S, ctx, L, fresh, part)
   -- (Only what is near the layout: its area and a margin; the claims and lanes of every goal on the surface aren't read.)
   local at = L.area
   local near_claims = {x0 = math.floor(at.left_top.x) - 4, y0 = math.floor(at.left_top.y) - 4, x1 = math.floor(at.right_bottom.x) + 4, y1 = math.floor(at.right_bottom.y) + 4}
-  if ctx.claims and (not part or part == 2) then
-    local claimed = {}
-    for _, k in ipairs(ctx.claims(near_claims)) do claimed[k] = true end
-    for _, list in ipairs({tiles, targets}) do
-      for _, k in ipairs(list) do
-        local x, y = parse2(k)
-        for _, v in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
-          if claimed[(x + v[1]) .. "," .. (y + v[2])] then return true end
+  if ctx.claims and (not part or part == cpart) then
+    local list_of = o.graph and S.cl_list
+    S.cl_list = nil
+    if list_of and #list_of == 0 then
+      -- (Nothing is claimed near: nothing to build or compare.)
+    elseif list_of then
+      -- (A graph's: the layout's few tiles and their neighbours as a set, the long list of claims walked once: no big set made, none for the collector.)
+      local mine = {}
+      for _, list in ipairs({tiles, targets}) do
+        for _, k in ipairs(list) do
+          local x, y = parse2(k)
+          for _, v in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do mine[(x + v[1]) .. "," .. (y + v[2])] = true end
+        end
+      end
+      for _, k in ipairs(list_of) do if mine[k] then return true end end
+    else
+      local claimed = {}
+      for _, k in ipairs(ctx.claims(near_claims)) do claimed[k] = true end
+      for _, list in ipairs({tiles, targets}) do
+        for _, k in ipairs(list) do
+          local x, y = parse2(k)
+          for _, v in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+            if claimed[(x + v[1]) .. "," .. (y + v[2])] then return true end
+          end
         end
       end
     end
   end
-  if pcl then pcl.stop(); rcon.print({"", "  [claims section] ", pcl}); pcl.reset(); pcl.restart() end
-  if part == 2 then return false end
+  if pcl then pcl.stop(); rcon.print({"", "  [claims section " .. #tiles .. "/" .. #targets .. " pre " .. tostring(o.graph and "g") .. "] ", pcl}); pcl.reset(); pcl.restart() end
+  if part == mpart then return false end
   local a = L.area
   local near, occupied = fluid_neighbourhood(ctx.surface, {{a.left_top.x - 2, a.left_top.y - 2}, {a.right_bottom.x + 2, a.right_bottom.y + 2}})
   if pcl then pcl.stop(); rcon.print({"", "  [neighbourhood " .. tostring(part) .. "] ", pcl}); pcl.reset(); pcl.restart() end
@@ -2131,13 +2162,13 @@ local function sites_step(S, ctx, W)
         -- (Each tile's placeability test looks through the reserved boxes: a step costs more the more there are, as a spot's does.)
         -- (A graph's jump search runs over a crowded layout, every tile asked of many reservations: its calls take fewer tiles.)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
-        local n = o.graph and (S.phase == 2 and 2 or 12) or math.min(300, math.max(1, math.floor(W / per)))
+        local n = o.graph and (S.phase == 2 and 1 or 12) or math.min(300, math.max(1, math.floor(W / per)))
         local pb = M.debug and helpers.create_profiler()
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         if pb then pb.stop(); rcon.print({"", "  [route_ok] ", pb}); pb.reset(); pb.restart() end
         local path, used
         if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil,
-          function() return (S.eng or 0) >= (o.graph and BFS_ENGINE or BFS_ENGINE_ALL) end) end
+          function() return (S.eng or 0) >= (o.graph and BFS_ENGINE or BFS_ENGINE_ALL) or (o.graph and (att.R.jcnt or 0) >= BFS_JUMPS) end) end
         if pb then pb.stop(); rcon.print({"", "  [bfs " .. tostring(used) .. " eng " .. tostring(S.eng) .. "] ", pb}) end
         W = W - math.max(1, used) * per
         -- (A route found is published in the next call: the claims, the map and the reservations are read then.)
@@ -2171,7 +2202,9 @@ local function sites_step(S, ctx, W)
         if path ~= nil then
           local L = att.L
           if not L and path then
+            local pp = M.debug and helpers.create_profiler()
             L = publish(S, ctx, P, data, att, path)
+            if pp then pp.stop(); rcon.print({"", "  [publish] ", pp}) end
             -- (The layout is made now and checked against the map and the reservations in the next call: that read is the long part.)
             if L then
               att.L = L
@@ -2197,14 +2230,16 @@ local function sites_step(S, ctx, W)
             -- (The check of the layout found in calls of its own: what others reserve near it (not for a graph, whose whole layout is checked against the
             -- reservations at the end), then the claims and tiles, then the map.)
             local clash
+            local pq = M.debug and helpers.create_profiler()
             att.cp = (att.cp or 0) + 1
-            local last = o.graph and 2 or 3
+            local last = 3
             local part = o.graph and att.cp + 1 or att.cp
             if part == 1 then
               clash = publish_clash(S, ctx, L, ctx.fresh and ctx.fresh(near_box(L.area)) or nil, 1)
             else
               clash = publish_clash(S, ctx, L, nil, part)
             end
+            if pq then pq.stop(); rcon.print({"", "  [clash " .. att.cp .. "] ", pq}) end
             if not clash and att.cp < last then S.yielded = true return W end
             if not clash then
               S.result, S.stage = L, "done"
