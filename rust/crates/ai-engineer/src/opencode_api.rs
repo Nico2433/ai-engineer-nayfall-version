@@ -104,6 +104,18 @@ fn send_over(
     path: &str,
     body: Option<&str>,
 ) -> Result<(u16, String), String> {
+    send_over_for(addr, alive, auth, method, path, body, REQUEST_TIME)
+}
+
+fn send_over_for(
+    addr: std::net::SocketAddr,
+    alive: impl FnOnce() -> bool,
+    auth: &str,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    limit: Duration,
+) -> Result<(u16, String), String> {
     use std::io::{Read, Write};
     let connected = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5));
     if !alive() {
@@ -112,8 +124,7 @@ fn send_over(
         return Err(ENDED.into());
     }
     let mut stream = connected.map_err(|_| "OpenCode's server didn't answer.".to_string())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_write_timeout(Some(limit));
     let mut request = format!(
         "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: {auth}\r\nAccept: application/json\r\nConnection: close\r\n",
         addr.port()
@@ -127,22 +138,81 @@ fn send_over(
         None => request.push_str("\r\n"),
     }
     let down = || "OpenCode's server didn't answer.".to_string();
+    // One deadline for the whole exchange (the write and every read), not a timeout per read.
+    let deadline = Instant::now() + limit;
     stream.write_all(request.as_bytes()).map_err(|_| down())?;
-    let mut raw = Vec::new();
-    // `take`: a server that never stops can't fill the memory.
-    stream
-        .take(MAX_RESPONSE as u64)
-        .read_to_end(&mut raw)
-        .map_err(|_| down())?;
-    parse_response(&raw).ok_or_else(down)
+    let mut raw: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        match parse_partial(&raw, false) {
+            Parsed::Done(status, body) => return Ok((status, body)),
+            Parsed::Bad => return Err(down()),
+            Parsed::More => {}
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(down());
+        }
+        let _ = stream.set_read_timeout(Some(left));
+        match stream.read(&mut chunk) {
+            Ok(0) => {
+                // The end of the stream: the only way a body without a length ends.
+                return match parse_partial(&raw, true) {
+                    Parsed::Done(status, body) => Ok((status, body)),
+                    _ => Err(down()),
+                };
+            }
+            Ok(n) => {
+                if raw.len() + n > MAX_RESPONSE {
+                    return Err("OpenCode's answer was too big.".into());
+                }
+                raw.extend_from_slice(&chunk[..n]);
+            }
+            Err(_) => return Err(down()),
+        }
+    }
 }
 
-/// The status and the body of a complete HTTP/1.x response (a chunked body is joined; a short body is an error).
-fn parse_response(raw: &[u8]) -> Option<(u16, String)> {
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let head = std::str::from_utf8(&raw[..split]).ok()?;
+/// How long one request may take in all.
+const REQUEST_TIME: Duration = Duration::from_secs(30);
+
+/// What the bytes read so far say.
+#[derive(Debug, PartialEq)]
+enum Parsed {
+    /// A whole response: its status and body.
+    Done(u16, String),
+    /// Not all of it yet.
+    More,
+    /// Not a response this app reads (malformed, or cut short at the end of the stream).
+    Bad,
+}
+
+/// The first `\r\n` at or after `from`.
+fn crlf_at(buf: &[u8], from: usize) -> Option<usize> {
+    buf.get(from..)?
+        .windows(2)
+        .position(|w| w == b"\r\n")
+        .map(|p| p + from)
+}
+
+/// Reads an HTTP/1.x response as far as `raw` goes: the head, then a body framed by chunks or by Content-Length, or (with no
+/// framing) by the end of the stream (`eof`). Never indexes past what it has: a short or odd answer is `More` or `Bad`.
+fn parse_partial(raw: &[u8], eof: bool) -> Parsed {
+    let short = if eof { Parsed::Bad } else { Parsed::More };
+    let Some(split) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return short;
+    };
+    let Ok(head) = std::str::from_utf8(&raw[..split]) else {
+        return Parsed::Bad;
+    };
     let mut lines = head.split("\r\n");
-    let status: u16 = lines.next()?.split_whitespace().nth(1)?.parse().ok()?;
+    let Some(status) = lines
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+    else {
+        return Parsed::Bad;
+    };
     let header = |name: &str| {
         lines
             .clone()
@@ -156,32 +226,63 @@ fn parse_response(raw: &[u8]) -> Option<(u16, String)> {
     let body: Vec<u8> =
         if header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")) {
             let mut out = Vec::new();
-            let mut at = 0;
+            let mut at = 0usize;
             loop {
-                let eol = rest[at..].windows(2).position(|w| w == b"\r\n")? + at;
-                let size = usize::from_str_radix(
-                    std::str::from_utf8(&rest[at..eol])
-                        .ok()?
-                        .split(';')
-                        .next()?
-                        .trim(),
-                    16,
-                )
-                .ok()?;
-                at = eol + 2;
+                let Some(eol) = crlf_at(rest, at) else {
+                    return short;
+                };
+                let Some(size) = std::str::from_utf8(&rest[at..eol])
+                    .ok()
+                    .and_then(|l| l.split(';').next())
+                    .and_then(|l| usize::from_str_radix(l.trim(), 16).ok())
+                else {
+                    return Parsed::Bad;
+                };
+                let data = eol + 2;
                 if size == 0 {
-                    break;
+                    // The last chunk: the blank line that ends the message (no trailers are taken).
+                    return match rest.get(data..data + 2) {
+                        Some(b"\r\n") => {
+                            Parsed::Done(status, String::from_utf8_lossy(&out).into_owned())
+                        }
+                        Some(_) => Parsed::Bad,
+                        None => short,
+                    };
                 }
-                out.extend_from_slice(rest.get(at..at + size)?);
-                at += size + 2;
+                let Some(end) = data.checked_add(size) else {
+                    return Parsed::Bad;
+                };
+                if out.len().saturating_add(size) > MAX_RESPONSE {
+                    return Parsed::Bad;
+                }
+                let Some(piece) = rest.get(data..end) else {
+                    return short;
+                };
+                match rest.get(end..end.saturating_add(2)) {
+                    Some(b"\r\n") => {}
+                    Some(_) => return Parsed::Bad,
+                    None => return short,
+                }
+                out.extend_from_slice(piece);
+                at = end + 2;
             }
-            out
-        } else if let Some(n) = header("content-length").and_then(|v| v.parse::<usize>().ok()) {
-            rest.get(..n)?.to_vec()
-        } else {
+        } else if let Some(v) = header("content-length") {
+            let Ok(n) = v.parse::<usize>() else {
+                return Parsed::Bad;
+            };
+            if n > MAX_RESPONSE {
+                return Parsed::Bad;
+            }
+            match rest.get(..n) {
+                Some(b) => b.to_vec(),
+                None => return short,
+            }
+        } else if eof {
             rest.to_vec()
+        } else {
+            return Parsed::More;
         };
-    Some((status, String::from_utf8_lossy(&body).into_owned()))
+    Parsed::Done(status, String::from_utf8_lossy(&body).into_owned())
 }
 
 /// A private OpenCode server for the moment: stopped when dropped (its process tree goes with it, and with the app if the
@@ -269,8 +370,9 @@ impl Server {
         };
         let until = Instant::now() + Duration::from_secs(20);
         while Instant::now() < until {
-            match server.request("GET", "/api/info", None) {
-                Ok(_) => return Ok(server),
+            match server.request_data("/api/info") {
+                Ok(v) if v.is_object() => return Ok(server),
+                Ok(_) => return Err("OpenCode's server gave an unexpected answer.".into()),
                 Err(e) if e == ENDED => return Err(e),
                 Err(_) => std::thread::sleep(Duration::from_millis(200)),
             }
@@ -297,9 +399,22 @@ impl Server {
             text.as_deref(),
         )?;
         if (200..300).contains(&status) {
-            return Ok(serde_json::from_str(&answer).unwrap_or(Value::Null));
+            // An empty answer is fine (a connect or a delete says nothing); anything else must be JSON.
+            if answer.trim().is_empty() {
+                return Ok(Value::Null);
+            }
+            return serde_json::from_str(&answer)
+                .map_err(|_| "OpenCode's answer wasn't in a form this app reads.".to_string());
         }
         Err(refusal(status).into())
+    }
+
+    /// A request whose answer is data: an empty answer is an error too.
+    fn request_data(&self, path: &str) -> Result<Value, String> {
+        match self.request("GET", path, None)? {
+            Value::Null => Err("OpenCode's answer was empty.".into()),
+            v => Ok(v),
+        }
     }
 
     /// Waits (up to a minute) until OpenCode has loaded its catalog of providers (it does that after it starts).
@@ -307,8 +422,8 @@ impl Server {
         let until = Instant::now() + Duration::from_secs(60);
         while Instant::now() < until {
             let ready = match id {
-                Some(i) => self.request("GET", &format!("/api/integration/{i}"), None),
-                None => self.request("GET", "/api/integration", None),
+                Some(i) => self.request_data(&format!("/api/integration/{i}")),
+                None => self.request_data("/api/integration"),
             };
             match ready {
                 Ok(v)
@@ -327,19 +442,16 @@ impl Server {
     /// Every provider OpenCode offers.
     pub fn integrations(&self) -> Result<Vec<Integration>, String> {
         self.wait_catalog(None)?;
-        Ok(parse_integrations(&self.request(
-            "GET",
-            "/api/integration",
-            None,
-        )?))
+        let list = self.request_data("/api/integration")?;
+        if !list["data"].is_array() {
+            return Err("OpenCode's provider list wasn't in a form this app reads.".into());
+        }
+        Ok(parse_integrations(&list))
     }
 
     /// Signs in to `id` with an API key (the key goes in the request body only).
     pub fn connect_key(&self, id: &str, key: &str) -> Result<(), String> {
-        if !id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        {
+        if !plain_id(id, true) {
             return Err("That isn't a provider id.".into());
         }
         let key = key.trim();
@@ -357,15 +469,22 @@ impl Server {
 
     /// Removes one saved credential (an id from `opencode auth list`, which never shows a key).
     pub fn remove_credential(&self, credential: &str) -> Result<(), String> {
-        if !credential
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
-        {
+        if !plain_id(credential, false) {
             return Err("That isn't a credential id.".into());
         }
         self.request("DELETE", &format!("/api/credential/{credential}"), None)
             .map(|_| ())
     }
+}
+
+/// An id that is safe in a URL path: letters, digits, `-` and `_` (and `.` when `dots`), not empty, and never only dots (`.`
+/// and `..` are path steps).
+fn plain_id(id: &str, dots: bool) -> bool {
+    !id.is_empty()
+        && !id.chars().all(|c| c == '.')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_') || (dots && c == '.'))
 }
 
 const ENDED: &str = "OpenCode's server ended.";
@@ -835,30 +954,208 @@ srv.serve_forever()
         assert!(send_over(dead, || true, "x", "GET", "/", None).is_err());
     }
 
+    fn whole(raw: &[u8]) -> Option<(u16, String)> {
+        match parse_partial(raw, true) {
+            Parsed::Done(s, b) => Some((s, b)),
+            _ => None,
+        }
+    }
+
     #[test]
     fn responses_are_read_by_length_chunks_or_to_the_end_and_a_cut_one_is_an_error() {
         assert_eq!(
-            parse_response(b"HTTP/1.1 404 Not Found\r\nContent-Length: 3\r\n\r\nabc"),
+            whole(b"HTTP/1.1 404 Not Found\r\nContent-Length: 3\r\n\r\nabc"),
             Some((404, "abc".to_string()))
         );
         assert_eq!(
-            parse_response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"),
+            whole(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"),
             Some((200, "abcde".to_string()))
         );
         assert_eq!(
-            parse_response(b"HTTP/1.0 200 OK\r\n\r\nrest"),
+            whole(b"HTTP/1.0 200 OK\r\n\r\nrest"),
             Some((200, "rest".to_string()))
         );
         // Cut short: fewer bytes than promised, or a chunk that never ends.
         assert_eq!(
-            parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc"),
+            whole(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc"),
             None
         );
         assert_eq!(
-            parse_response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab"),
+            whole(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab"),
             None
         );
-        assert_eq!(parse_response(b"not http"), None);
+        assert_eq!(whole(b"not http"), None);
+    }
+
+    #[test]
+    fn the_chunked_parser_never_panics_on_truncated_huge_or_unterminated_chunks() {
+        let head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let with = |tail: &[u8]| [head.as_slice(), tail].concat();
+        // A size that would overflow when added to the offset: refused, no panic.
+        assert_eq!(
+            parse_partial(&with(b"ffffffffffffffff\r\nxx"), false),
+            Parsed::Bad
+        );
+        assert_eq!(
+            parse_partial(&with(b"ffffffffffffffff\r\nxx"), true),
+            Parsed::Bad
+        );
+        // Huge but representable: more is wanted (and at the end of the stream it is an error), never a slice past the end.
+        assert_eq!(
+            parse_partial(&with(b"7fffffffffffffff\r\nxx"), false),
+            Parsed::Bad
+        );
+        // Truncated in every place: waiting, or an error at the end of the stream.
+        for tail in [
+            &b"3"[..],
+            b"3\r",
+            b"3\r\nab",
+            b"3\r\nabc",
+            b"3\r\nabc\r",
+            b"3\r\nabc\r\n0",
+            b"3\r\nabc\r\n0\r\n",
+        ] {
+            assert_eq!(parse_partial(&with(tail), false), Parsed::More, "{tail:?}");
+            assert_eq!(parse_partial(&with(tail), true), Parsed::Bad, "{tail:?}");
+        }
+        // No CRLF after a chunk's data, or after the last chunk: malformed.
+        assert_eq!(parse_partial(&with(b"3\r\nabcXY"), false), Parsed::Bad);
+        assert_eq!(
+            parse_partial(&with(b"3\r\nabc\r\n0\r\nXY"), false),
+            Parsed::Bad
+        );
+        // Not hex.
+        assert_eq!(parse_partial(&with(b"zz\r\n"), false), Parsed::Bad);
+        // A good one, with a chunk extension.
+        assert_eq!(
+            parse_partial(&with(b"3;ext=1\r\nabc\r\n0\r\n\r\n"), false),
+            Parsed::Done(200, "abc".into())
+        );
+        // Content-Length: not a number, and bigger than anything accepted.
+        assert_eq!(
+            parse_partial(b"HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\n", false),
+            Parsed::Bad
+        );
+        assert_eq!(
+            parse_partial(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+                    MAX_RESPONSE + 1
+                )
+                .as_bytes(),
+                false
+            ),
+            Parsed::Bad
+        );
+    }
+
+    #[test]
+    fn a_response_ends_at_its_length_or_last_chunk_without_waiting_for_the_stream_to_close() {
+        use std::io::Write;
+        // A server that answers and then keeps the connection open: the reply comes at once, not after a timeout.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let t = std::thread::spawn(move || {
+            let mut keepers = vec![];
+            for answer in [
+                &b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"[..],
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+            ] {
+                let (mut c, _) = l.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = std::io::Read::read(&mut c, &mut buf);
+                c.write_all(answer).unwrap();
+                // (Held open: the answer must not depend on the connection closing.)
+                keepers.push(std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    drop(c);
+                }));
+            }
+            for k in keepers {
+                let _ = k.join();
+            }
+        });
+        for _ in 0..2 {
+            let started = Instant::now();
+            assert_eq!(
+                send_over(addr, || true, "x", "GET", "/", None),
+                Ok((200, "{}".to_string()))
+            );
+            assert!(
+                started.elapsed() < Duration::from_millis(1200),
+                "{:?}",
+                started.elapsed()
+            );
+        }
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn one_deadline_covers_a_server_that_trickles_bytes() {
+        use std::io::Write;
+        // The head never ends: a byte every 300 ms. A per-read timeout would never fire; the whole request has a limit.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let t = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\n");
+            for _ in 0..40 {
+                std::thread::sleep(Duration::from_millis(300));
+                if c.write_all(b"X-A: b\r\n").is_err() {
+                    break;
+                }
+            }
+        });
+        let started = Instant::now();
+        let r = send_over_for(
+            addr,
+            || true,
+            "x",
+            "GET",
+            "/",
+            None,
+            Duration::from_millis(900),
+        );
+        assert!(r.is_err());
+        assert!(
+            started.elapsed() < Duration::from_millis(2500),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(t);
+    }
+
+    #[test]
+    fn a_body_with_no_length_over_the_limit_is_an_error_not_a_silent_cut() {
+        use std::io::Write;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let t = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = std::io::Read::read(&mut c, &mut buf);
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+            let junk = vec![b'a'; 1024 * 1024];
+            for _ in 0..(MAX_RESPONSE / (1024 * 1024) + 2) {
+                if c.write_all(&junk).is_err() {
+                    break;
+                }
+            }
+        });
+        let r = send_over(addr, || true, "x", "GET", "/", None);
+        assert_eq!(r, Err("OpenCode's answer was too big.".to_string()));
+        drop(t);
+    }
+
+    #[test]
+    fn ids_of_only_dots_or_empty_are_not_ids() {
+        for bad in ["", ".", "..", "...", "a/b", "a b", "../x", "a?b"] {
+            assert!(!plain_id(bad, true), "{bad:?}");
+        }
+        for good in ["opencode-go", "a.b", "x_1", "cred_23ee9f"] {
+            assert!(plain_id(good, true), "{good}");
+        }
+        assert!(!plain_id("a.b", false));
     }
 
     #[cfg(unix)]
