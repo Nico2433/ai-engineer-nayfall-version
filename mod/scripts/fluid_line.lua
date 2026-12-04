@@ -1314,6 +1314,14 @@ local function route_ok(S, ctx, P, B, parts)
     block[key(parts.pump_pole.x, parts.pump_pole.y)] = true
     for _, p in ipairs(parts.pump_line or {}) do block[key(p.x, p.y)] = true end
   end
+  -- (A graph machine's links leave by their exit tiles: this machine's own input route keeps off those and the tiles round them, or the line that
+  -- comes to leave there would find itself beside it.)
+  for _, l in pairs(parts.link_outs or {}) do
+    if l.ex then
+      block[key(l.ex, l.ey)] = true
+      for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do block[key(l.ex + v[1], l.ey + v[2])] = true end
+    end
+  end
   if parts.outlet then
     for k in pairs(parts.outlet.tiles) do block[k] = true end
     for _, t in ipairs(parts.outlet.targets) do block[key(t.x, t.y)] = true end
@@ -1943,7 +1951,7 @@ local function sites_step(S, ctx, W)
             if pump.output then okf, okblock = route_ok(S, ctx, P, B, parts) end
             if okf and okf(math.floor(pump.output.x), math.floor(pump.output.y)) and okf(math.floor(B.T.x), math.floor(B.T.y)) then
               S.routes = S.routes + 1
-              S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, o.fixed and MAX_NODES * 3 or MAX_NODES, S.phase == 2 and o.reach or nil)}
+              S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, (o.fixed and S.phase ~= 2) and MAX_NODES * 3 or MAX_NODES, S.phase == 2 and o.reach or nil)}
             else
               rej(S, "ends no pipe can use")
               if not S.dbg and okf then S.dbg = route_why(S, ctx, P, B, okblock, math.floor(pump.output.x), math.floor(pump.output.y), math.floor(B.T.x), math.floor(B.T.y)) end
