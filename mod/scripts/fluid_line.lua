@@ -32,6 +32,7 @@ local compat = require("scripts.compat.loader")
 local M = {}
 
 local MAX_PUMPS = 12
+local MAX_NET_PUMPS = 5 -- pump spots tried for a net of a machine already placed
 local MAX_SHORE_TILES = 2000
 local SHORE_RADII = {16, 32, 64, 128, 256}
 local MACHINE_REACH = 8 -- tiles from the pump (each way) a machine's center may be
@@ -772,7 +773,7 @@ local function pumps_step(S, ctx, W)
   local out_conn = connections(o.pump, 1, {x = 0, y = 0}, 0)[1]
   while W > 0 and S.stage == "pumps" do
     local K = S.cheap[S.pi]
-    if not K or #S.spots >= MAX_PUMPS then
+    if not K or #S.spots >= (o.fixed and MAX_NET_PUMPS or MAX_PUMPS) then
       if #S.spots > 0 then
         table.sort(S.spots, function(a, b)
           if a.d ~= b.d then return a.d < b.d end
@@ -1989,7 +1990,7 @@ local function sites_step(S, ctx, W)
         -- (Each tile's placeability test looks through the reserved boxes: a step costs more the more there are, as a spot's does.)
         -- (A graph's jump search runs over a crowded layout, every tile asked of many reservations: its calls take fewer tiles.)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
-        local n = math.min(o.graph and (S.phase == 2 and 6 or 40) or 300, math.max(1, math.floor(W / per)))
+        local n = o.graph and (S.phase == 2 and 3 or 16) or math.min(300, math.max(1, math.floor(W / per)))
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         local path, used
         if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil) end
@@ -2764,6 +2765,19 @@ function M.step(rec, goal, home, avoid, C)
     local from = C.anchors_step(rec, S, "net", S.field and {x = S.field.x, y = S.field.y} or (S.o.link_in and S.o.link_in.from) or home, 12)
     if not from then return nil end
     S.poles = from
+    -- (A graph's later machines start their power line from the poles the layout already has, usually much nearer than the network's: the machines are
+    -- put beside each other, and the earlier ones' lines reach the network.)
+    if S.row and S.o.graph and S.row.block then
+      local n = 0
+      for _, sb in ipairs(M.slot_blocks(S.row.block)) do
+        local F = sb.fluid
+        for _, list in ipairs({{F.pole}, F.line or {}, {F.pump_pole}, F.pump_line or {}}) do
+          for _, p in ipairs(list) do
+            if n < 40 then S.poles[#S.poles + 1] = {x = p.x, y = p.y}; n = n + 1 end
+          end
+        end
+      end
+    end
     S.prep = nil
     return nil
   end
