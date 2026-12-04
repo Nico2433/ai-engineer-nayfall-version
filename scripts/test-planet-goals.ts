@@ -531,7 +531,7 @@ const RUNS: Run[] = [
       return produces(g);
     } },
   // A rate that needs two or more assemblers of wood science: the column's consumers all deliver (no long inserters: west outputs).
-  { planet: "lignumis", item: "wood-science-pack", per_minute: 20, minutes: 40, after: manyConsumers,
+  { planet: "lignumis", item: "wood-science-pack", per_minute: 6, minutes: 40, after: manyConsumers,
     setup: async ({ lua }) => lua(`game.forces.player.technologies["burner-automation"].researched = true rcon.print("burner-automation by script")`),
     why: "COMPLETE with two or more assemblers, each having delivered", expect: complete },
   // iron-plate when the profile finds it makeable, else stone-brick; its rock plants grow for 5 minutes first.
@@ -783,13 +783,20 @@ async function manyConsumers({ world, created }: After) {
   const { lua, surface } = world;
   const S = JSON.stringify(surface);
   const got = JSON.parse(await lua(
-    `local s=game.surfaces[${S}] local o={asm=0,idle=0,west=0} ` +
-      `for _,m in pairs(s.find_entities_filtered{type="assembling-machine",force="player"}) do o.asm=o.asm+1 if m.products_finished==0 then o.idle=o.idle+1 end ` +
-      `for _,i in pairs(s.find_entities_filtered{type="inserter",force="player",position=m.position,radius=2.6}) do local t=i.drop_target if t and t.type=="container" and i.position.x<m.position.x-1.5 then o.west=o.west+1 end end end ` +
+    `local s=game.surfaces[${S}] local o={asm=0,idle={},west=0,sized={}} ` +
+      `for _,m in pairs(s.find_entities_filtered{type="assembling-machine",force="player"}) do o.asm=o.asm+1 local r=m.get_recipe() ` +
+      `o.sized[#o.sized+1]=(r and r.name or "-")..":"..m.products_finished ` +
+      `if m.products_finished==0 then local near={} for _,i in pairs(s.find_entities_filtered{type={"inserter"},position=m.position,radius=3.2,force="player"}) do ` +
+      `local p,d=i.pickup_target,i.drop_target near[#near+1]=i.name.."@"..i.position.x..","..i.position.y.." "..(p and p.name or "ground").."->"..(d and d.name or "ground").." "..tostring(i.status) end ` +
+      `local belts=s.count_entities_filtered{type="transport-belt",position=m.position,radius=4} local inv=m.get_inventory(defines.inventory.assembling_machine_input) ` +
+      `local have={} for _,c in pairs(inv.get_contents()) do have[#have+1]=c.name.."="..c.count end local fuel=m.get_fuel_inventory() ` +
+      `o.idle[#o.idle+1]={at=m.position.x..","..m.position.y,recipe=r and r.name or "-",status=tostring(m.status),input=table.concat(have," "),fuel=fuel and fuel.get_item_count() or "-",belts=belts,inserters=near} end ` +
+      `for _,i in pairs(s.find_entities_filtered{type="inserter",position=m.position,radius=2.6,force="player"}) do local t=i.drop_target ` +
+      `if t and t.type=="container" and i.position.x<m.position.x-1.5 then o.west=o.west+1 end end end ` +
       `rcon.print(helpers.table_to_json(o))`)) as any;
   assert.ok(got.asm >= 2, `two or more assemblers (${JSON.stringify(got)})`);
-  assert.ok(got.idle <= 1, `every consumer but at most the last delivered (COMPLETE, so the rate is met) (${JSON.stringify(got)}; plan ${JSON.stringify(created.plan ?? created.trace ?? "")})`);
-  return `assemblers ${got.asm}, none idle, ${got.west} west outputs`;
+  assert.equal(got.idle.length, 0, `every consumer delivered, none idle (${JSON.stringify(got)}; plan ${JSON.stringify(created.plan ?? created.trace ?? "")})`);
+  return `assemblers ${got.asm} (${got.sized.join(" ")}), none idle, ${got.west} west outputs`;
 }
 const KEEP_BUSY_RUNS: Run[] = [
   { planet: "lignumis", item: "keep-busy", per_minute: 0, keepBusy: true, minutes: 40, setup: async ({ lua }) => lua(KB_SETUP),
