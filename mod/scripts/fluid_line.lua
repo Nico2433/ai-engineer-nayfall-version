@@ -665,13 +665,17 @@ local function rej(S, why) S.rej = S.rej or {}; S.rej[why] = (S.rej[why] or 0) +
 local function rej_text(S)
   local names = {}
   for k in pairs(S.rej or {}) do names[#names + 1] = k end
-  table.sort(names)
+  -- (The three commonest, by count then name: a short word for the diagnosis, not the whole tally.)
+  table.sort(names, function(a, b)
+    if S.rej[a] ~= S.rej[b] then return S.rej[a] > S.rej[b] end
+    return a < b
+  end)
   local out = {}
-  for _, k in ipairs(names) do out[#out + 1] = S.rej[k] .. " " .. k end
+  for k = 1, math.min(3, #names) do out[#out + 1] = S.rej[names[k]] .. " " .. names[k] end
   return #out > 0 and (" [turned down: " .. table.concat(out, ", ") .. "]") or ""
 end
 
-local function fail(S, code, why) S.stage, S.code, S.why = "fail", code, why .. rej_text(S) .. (S.dbg and (" {first failed route: " .. S.dbg .. "}") or "") end
+local function fail(S, code, why) S.stage, S.code, S.why = "fail", code, why .. rej_text(S) end
 
 local function cold_text(surface, extra) return site.cold(surface) and extra or "" end
 
@@ -1953,8 +1957,9 @@ local function route_why(S, ctx, P, B, block, sx, sy, tx, ty)
         break
       end
     end
-    -- (The map is asked only when profiling: this runs in a call of the search, and a handful of questions is a few milliseconds.)
-    if M.debug and not can_build(S, ctx, o.pipe, {x = x + 0.5, y = y + 0.5}, 0) then f = f .. "W" end
+    -- (Test-only, M.debug, set by a test's script and by nothing in a real game: the map is asked directly, so the search's own counters and memo, which are
+    -- saved, are untouched.)
+    if M.debug and not util.can_build(ctx.surface, ctx.force, o.pipe, {x = x + 0.5, y = y + 0.5}, 0) then f = f .. "W" end
     return k .. ":" .. (f == "" and "free" or f)
   end
   local parts = {}
@@ -2069,7 +2074,7 @@ local function sites_step(S, ctx, W)
               if o.graph then S.yielded = true; return W end -- (the route itself is the next call's)
             else
               rej(S, "ends no pipe can use")
-              if not S.dbg and okf then S.dbg = route_why(S, ctx, P, B, okblock, math.floor(pump.output.x), math.floor(pump.output.y), math.floor(B.T.x), math.floor(B.T.y)) end
+              if M.debug and not S.dbg and okf then S.dbg = route_why(S, ctx, P, B, okblock, math.floor(pump.output.x), math.floor(pump.output.y), math.floor(B.T.x), math.floor(B.T.y)) end
               S.ai = S.ai + 1
             end
           else
@@ -2099,10 +2104,10 @@ local function sites_step(S, ctx, W)
         if path == false then
           rej(S, S.phase == 2 and "no path even under ground" or "no path on the surface")
           -- (The first failure, once: why the tiles round its two ends can't be piped, for the words of the failure.)
-          if not S.dbg then
+          if M.debug and not S.dbg then
             S.dbg = route_why(S, ctx, P, B, block, att.R.sx, att.R.sy, att.R.tx, att.R.ty) .. " seen " .. tostring(att.R.seen)
             -- (A search that got nowhere: the edge of what it reached, each tile it stopped at with what held the tiles beyond.)
-            if M.debug and (att.R.seen or 0) <= 12 then
+            if (att.R.seen or 0) <= 12 then
               local reached = {}
               for k in pairs(att.R.prev or {}) do reached[#reached + 1] = k end
               table.sort(reached)
@@ -2837,6 +2842,7 @@ function M.step(rec, goal, home, avoid, C)
     goal.fluid_search = S
     -- (The layout revision this plan starts from: a net that fails with it unchanged would fail the same way again.)
     goal.fluid_rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
+    goal.graph_log = nil -- (a new plan's log starts empty)
     return nil
   end
   if S.stage == "begin" then
@@ -2936,6 +2942,7 @@ function M.step(rec, goal, home, avoid, C)
   if S.o and S.o.graph and S.row then
     goal.graph_log = goal.graph_log or {}
     goal.graph_log[#goal.graph_log + 1] = {slot = S.row.k, steps = S.steps, work = math.floor(S.work or 0), rej = S.rej, dbg = S.dbg, routes = S.routes, phase = S.phase}
+    while #goal.graph_log > 8 do table.remove(goal.graph_log, 1) end
   end
   goal.fluid_search = nil
   local _, pipe = options(rec, goal, home, {})

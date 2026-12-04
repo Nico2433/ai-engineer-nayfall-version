@@ -1060,7 +1060,8 @@ const CASES: Case[] = [
     console.log("  graph:", JSON.stringify(st));
     assert.ok(st.slots === 9 && st.machines === 4 && st.nets === 5, `four machines and five nets: ${JSON.stringify(st)}`);
     assert.ok(Object.values(st.made as Record<string, number>).every((n) => n > 0), `every machine of the chain crafted: ${JSON.stringify(st.made)}`);
-    assert.ok(!st.structural, `the whole graph is whole and its nets reach their ports (${st.code}: ${st.why})`);
+    // (Right after the line completes, only the start-up's own words are allowed: a machine still filling its fluid. Over the five minutes below, starvation is counted.)
+    assert.ok(!st.structural && ["none", "FLUID_STARVED"].includes(st.code), `the whole graph is whole and its nets reach their ports (${st.code}: ${st.why})`);
     assert.ok(st.final === 1 && st.tanks === 0, `only the plant is the product's, no tank: ${JSON.stringify(st)}`);
     assert.ok(st.measured >= 12 * 0.9, `measured at the plant's chest, within the goal's own tolerance of the 12 a minute asked (the verify minute includes the start-up): ${st.measured}`);
     // Pumps of the line: counted by force and by the area the line was built in, not by name over the whole surface.
@@ -1118,7 +1119,7 @@ const CASES: Case[] = [
     // the plant keeps its rate, with the coal supplier's chest standing in for the base.
     await lua(w, GOAL + `local plant, chest for _, F in ipairs(Fs) do if not F.net_only and F.final == true then plant = FL.find(s, F.machine.entity, F.machine.position, f, F) ` +
       `chest = s.find_entities_filtered{type = "container", position = F.chest, radius = 0.4}[1] end end ` +
-      `storage.test_bal = {t0 = game.tick, made0 = plant.products_finished, samples = 0, full = {}, chest0 = chest.get_item_count("plastic-bar")} rcon.print(1)`);
+      `storage.test_bal = {t0 = game.tick, made0 = plant.products_finished, samples = 0, full = {}, starved = {}, chest0 = chest.get_item_count("plastic-bar")} rcon.print(1)`);
     await lua(w, "game.speed = 30");
     const WINDOW_TICKS = 5 * 3600;
     const bal = await w.server.until("five game minutes of the chain", 400, async () => {
@@ -1126,8 +1127,9 @@ const CASES: Case[] = [
       const d = JSON.parse(lastLine(await lua(w, GOAL + `local B = storage.test_bal local plant, chest ` +
         `B.samples = B.samples + 1 for _, F in ipairs(Fs) do if not F.net_only then local m = FL.find(s, F.machine.entity, F.machine.position, f, F) ` +
         `if m and m.status == defines.entity_status.full_output then B.full[F.stage] = (B.full[F.stage] or 0) + 1 end ` +
+        `if m then for _, n in ipairs({"fluid_ingredient_shortage", "no_input_fluid", "low_input_fluid", "item_ingredient_shortage", "no_ingredients", "no_fuel"}) do if defines.entity_status[n] and m.status == defines.entity_status[n] then B.starved[F.stage] = (B.starved[F.stage] or 0) + 1 break end end end ` +
         `if F.final == true then plant = m chest = s.find_entities_filtered{type = "container", position = F.chest, radius = 0.4}[1] end end end ` +
-        `rcon.print(helpers.table_to_json({dt = game.tick - B.t0, samples = B.samples, full = B.full, crafts = plant.products_finished - B.made0, chest = chest.get_item_count("plastic-bar") - B.chest0}))`)));
+        `rcon.print(helpers.table_to_json({dt = game.tick - B.t0, samples = B.samples, full = B.full, starved = B.starved, crafts = plant.products_finished - B.made0, chest = chest.get_item_count("plastic-bar") - B.chest0}))`)));
       return d.dt >= WINDOW_TICKS ? d : null;
     }, 500);
     await lua(w, "game.speed = 1");
@@ -1139,7 +1141,11 @@ const CASES: Case[] = [
     for (const [stage, n] of Object.entries(bal.full as Record<string, number>).filter(([k]) => Number(k) < 4)) {
       assert.ok(n <= bal.samples * 0.25, `stage ${stage} wasn't backed up for long (heavy and light balanced): ${n} of ${bal.samples} samples`);
     }
-    assert.ok(bal.chest > 0 && bal.chest >= bal.crafts * 2 * 0.5, `the plant's chest filled while it ran: +${bal.chest} bars for ${bal.crafts} crafts`);
+    // (Starved of a fluid, an item or fuel in most samples is a machine that isn't fed: each machine, the plant too, is fed in at least half of them.)
+    for (const [stage, n] of Object.entries((bal.starved ?? {}) as Record<string, number>)) {
+      assert.ok(n <= bal.samples * 0.5, `stage ${stage} was starved in ${n} of ${bal.samples} samples: not fed`);
+    }
+    assert.ok(bal.crafts > 0 && bal.chest >= bal.crafts * 2 * 0.8, `the plant's chest grew with what it made: +${bal.chest} bars for ${bal.crafts} crafts (at least 80% of ${bal.crafts * 2})`);
     // An owner mines a pipe of a net: said (OWNER_REMOVED), never put back.
     const ownerIdx = await slotOf(false);
     await lua(w, GOAL + `local F = Fs[${ownerIdx}] local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] local ent = s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}[1] ` +
