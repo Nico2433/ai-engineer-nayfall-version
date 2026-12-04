@@ -34,3 +34,18 @@ def svg(fg, outline, ow):
     return s+'  </g>\n</svg>\n'
 OW=int(sys.argv[1]) if len(sys.argv)>1 else 12
 open("icon.svg","w").write(svg("#ffffff","#1b1a19",OW))
+
+# The in-game shortcut-bar button (mod/graphics/shortcut-x56.png and -x24.png): a dark silhouette on transparent, like the
+# game's own shortcut icons. Written as shortcut.svg; the PNGs are 56 px + its 28 px mip side by side (84x56) and 24 px + 12 px
+# (36x24), exported with rsvg-convert and ImageMagick.
+sc = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">\n'
+for p in (d, letters):
+    sc += '  <path fill="#1b1b1b" fill-rule="evenodd" d="%s"/>\n' % p
+sc += '</svg>\n'
+open("shortcut.svg", "w").write(sc)
+# The 24 px one: the letters a little bolder and the hole's rim a little thinner, so "AI" holds at that size.
+sm = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">\n'
+sm += '  <path fill="#1b1b1b" fill-rule="evenodd" d="%s"/>\n' % d
+sm += '  <path fill="#1b1b1b" stroke="#1b1b1b" stroke-width="11" stroke-linejoin="round" fill-rule="evenodd" d="%s"/>\n' % letters
+sm += '</svg>\n'
+open("shortcut-small.svg", "w").write(sm)
