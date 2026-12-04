@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.40
+Date: 04. 12. 2026
+  Changes:
+    - Fluid graphs (docs/plans/fluids-complex.md commit 7): a machine with several fluid inputs or outputs, or stages feeding more than one other, is built as a graph. Stages in dependency order; each machine's primary input is the one it is placed by (a refinery's crude oil by its well, else the output of the earliest machine feeding it); every other input is a net of its own after the machines: a pump of its own near the machine (water), a second produced input, or a merge (a fluid two machines make: the later maker's line ends beside the first net). A refinery pipes its several outputs on, each from its own box with a free exit tile. Nets are slots after every machine (`net_only`), checked like the machines' own: source to the planned port through `port_state`, alone between them (EDGE_SHARED), repaired, OWNER_REMOVED kept. Verified on Nauvis: advanced oil processing -> heavy and light cracking -> plastic (four machines, three water pumps, two merges, seven isolated nets, measured over a minute and over five game minutes with no stage backed up), sulfur (a water net beside the petroleum link).
+    - The graph's planner keeps the tick: tiles of nets kept apart by sets (beside other nets' pipes, port rings and a two-tile stub out from every port, room round machines); routes by A*; underground pairs for nets (a route whose pairs meet is routed again with the offending jump struck out); every step of the search (options, the sets of tiles a slot a call, spot lists, the claims, a found route's check) in calls of its own with a few map questions each; the machine fluid boxes read once per type. 6700 calls, worst 2.3 ms in the advanced-oil test.
+    - RATE_LIMIT of a graph says "ask for at most X/s"; a stage taking its own output is UNSUPPORTED_LOOP; a goal's own fluid left over takes a tank; `fed` names the extra nets. `safe_part` asks the spot's own box, not half a tile (a pump's wider box beside the spot isn't in the way).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.39
 Date: 03. 12. 2026
   Changes:
