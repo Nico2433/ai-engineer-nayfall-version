@@ -40,8 +40,16 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
   const byStage = new Map<string, { n: number; ms: number }>();
   let end = "";
   for (let i = 0; i < batches && !end; i++) {
-    const out = await lua(w, FL + setup + `local goal = ${holder} local done, code, why = drive(goal, 40, ${avoidFn}) ` +
+    const out = await lua(w, FL + `FL.debug = ${process.env.PLAN_DEBUG ? "true" : "nil"} ` + setup + `local goal = ${holder} local done, code, why = drive(goal, 40, ${avoidFn}) ` +
       `if done or code then rcon.print("END " .. (done and "done" or tostring(code)) .. " | " .. tostring(why)) end`);
+    if (process.env.PLAN_DEBUG) {
+      const lines = out.split("\n");
+      let shown = 0;
+      lines.forEach((l, i) => {
+        const m = l.match(/call \d+ \[[^\]]*\]: Duration: ([\d.]+)ms/);
+        if (m && Number(m[1]) > WORST_MS && shown < 8) { shown++; console.log("  slow:", lines.slice(Math.max(0, i - 4), i + 1).map((x) => x.trim()).join(" | ")); }
+      });
+    }
     times.push(...[...out.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
     for (const m of out.matchAll(/\[([^\]]*)\]: Duration: ([\d.]+)ms/g)) {
       if (Number(m[2]) > WORST_MS) slow.push(`${m[1]} ${m[2]}ms`);

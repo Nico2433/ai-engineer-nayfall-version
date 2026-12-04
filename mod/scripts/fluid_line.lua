@@ -1980,7 +1980,9 @@ local function sites_step(S, ctx, W)
       end
     else
       local data = cur.data
+      local pa = M.debug and helpers.create_profiler()
       local B = base_ctx(P, data, data.actives[S.ai])
+      if pa then pa.stop(); rcon.print({"", "  [base_ctx] ", pa}) end
       if not S.att then
         -- This connection of the input box: the parts, then the route.
         if B.reserved[B.tk] or B.tk == P.pk then
@@ -2020,10 +2022,13 @@ local function sites_step(S, ctx, W)
         -- (A graph's jump search runs over a crowded layout, every tile asked of many reservations: its calls take fewer tiles.)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
         local n = o.graph and (S.phase == 2 and 8 or 24) or math.min(300, math.max(1, math.floor(W / per)))
+        local pb = M.debug and helpers.create_profiler()
         local ok, block = route_ok(S, ctx, P, B, att.parts)
+        if pb then pb.stop(); rcon.print({"", "  [route_ok] ", pb}); pb.reset(); pb.restart() end
         local path, used
         if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil,
           o.graph and function() return (S.eng or 0) >= BFS_ENGINE end or nil) end
+        if pb then pb.stop(); rcon.print({"", "  [bfs " .. tostring(used) .. " eng " .. tostring(S.eng) .. "] ", pb}) end
         W = W - math.max(1, used) * per
         -- (A route found is published in the next call: the claims, the map and the reservations are read then.)
         if path and not att.found and o.graph then
