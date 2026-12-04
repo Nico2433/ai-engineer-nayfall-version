@@ -1593,6 +1593,67 @@ local function research(rec, w, goal, h)
   return action, why
 end
 
+-- The labs of the engineer's that take `tech`'s packs (powered ones, then burner ones).
+function M.lab_group(w, tech)
+  local out = {}
+  for _, list in ipairs({w.labs or {}, w.burner_labs or {}}) do
+    for _, lab in ipairs(list) do
+      if lab.valid and lab_takes(lab.prototype, tech) then out[#out + 1] = lab end
+    end
+  end
+  return out
+end
+
+-- Research speed of the lab that does `tech` here: the engineer's own, else the vanilla lab or the first
+-- lab prototype (by name) that takes it, else 1; times the force's lab speed bonus.
+function M.lab_speed(rec, w, tech)
+  local proto = (M.lab_group(w, tech)[1] or {}).prototype
+  if not proto then
+    local vanilla = prototypes.entity["lab"]
+    if vanilla and lab_takes(vanilla, tech) then proto = vanilla
+    else
+      local names = {}
+      for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
+      table.sort(names)
+      for _, name in ipairs(names) do
+        if lab_takes(prototypes.entity[name], tech) then proto = prototypes.entity[name]; break end
+      end
+    end
+  end
+  return ((proto and proto.researching_speed) or 1)
+    * (1 + (rec.entity.force.laboratory_speed_modifier or 0))
+end
+
+-- The packs per minute of `pack` that `labs` labs use researching `tech`: lab speed over the unit time, times the pack's amount per unit.
+-- At least 1. This sizes keep-busy's own science goals (an owner's goal keeps its own rate).
+function M.science_rate(rec, w, tech, pack, labs)
+  local unit = (tech.research_unit_energy or 0) / 60
+  local amount
+  for _, i in ipairs(tech.research_unit_ingredients or {}) do
+    if i.name == pack then amount = i.amount end
+  end
+  if not amount or unit <= 0 then return nil end
+  return math.max(1, math.ceil(60 * M.lab_speed(rec, w, tech) / unit * math.max(labs or 1, 1) * amount - 1e-9))
+end
+
+local LAB_MAX, GROW_STOCK, GROW_WAIT = 4, 20, 3600
+-- One more lab (keep-busy's research): when the packs pile up in the chests (the goal makes more than the labs take, 20 of each per
+-- lab there is), the group has fewer than four labs and the last one is not newer than a minute. The next lab's spot is chosen anew.
+function M.grow_lab(rec, w, tech, h)
+  local n = #M.lab_group(w, tech)
+  local s = h.state(rec)
+  if n == 0 or n >= LAB_MAX or game.tick - (s.lab_grown or -GROW_WAIT) < GROW_WAIT then return nil end
+  for _, i in ipairs(tech.research_unit_ingredients) do
+    local stock = rec.entity.get_item_count(i.name)
+    for _, chest in ipairs(M.holding(rec, i.name)) do stock = stock + chest.get_item_count(i.name) end
+    if stock < GROW_STOCK * n then return nil end
+  end
+  s.lab_spot, s.burner_lab = nil, nil
+  local action, why, stuck = new_lab(rec, w, tech, h)
+  if action then s.lab_grown = game.tick end
+  return action
+end
+
 -- Researches `tech` in a lab that takes every pack it needs (one of the engineer's, else a new one), filled
 -- with packs from goals' chests or by hand. Never reorders the force's research: `tech` is added only when
 -- nothing is being researched. Returns a job, or nil and what it waits for (and true when no lab can be had).
@@ -1608,23 +1669,47 @@ function M.in_lab(rec, w, tech, h, label)
   -- (Another technology under way: its lab isn't filled for this one, which waits its turn.)
   local current = force.current_research
   if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+  -- Keep-busy's own research grows its lab group when the packs pile up.
+  if label == "(keep-busy)" then
+    local grown = M.grow_lab(rec, w, tech, h)
+    if grown then return grown end
+  end
   local progress = "researching " .. tech.name .. (label and (" " .. label) or "")
   -- Red science comes from the build order's science assembler, when there is one; other packs from the
-  -- chests other goals fill, else by hand.
-  local takes, todo, list = {}, {}, {}
-  for _, i in ipairs(tech.research_unit_ingredients) do
-    local in_lab = lab.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
-    if not by_itself(w, belted, i.name) and in_lab < LAB_LOW then
-      local have = e.get_item_count(i.name)
-      if have < PACK_BATCH then
-        for _, chest in ipairs(M.holding(rec, i.name)) do
-          local n = math.min(chest.get_item_count(i.name), 50)
-          takes[#takes + 1] = h.take(chest, i.name, n)
-          have = have + n
+  -- chests other goals fill, else by hand. Every lab of the group is filled.
+  local labs = {lab}
+  for _, other in ipairs(M.lab_group(w, tech)) do
+    if other ~= lab then labs[#labs + 1] = other end
+  end
+  local takes, todo, list, listed, have = {}, {}, {}, {}, {}
+  local function stock(name)
+    if have[name] == nil then
+      local n = e.get_item_count(name)
+      if n < PACK_BATCH then
+        for _, chest in ipairs(M.holding(rec, name)) do
+          local m = math.min(chest.get_item_count(name), 50)
+          takes[#takes + 1] = h.take(chest, name, m)
+          n = n + m
         end
       end
-      if have > 0 then todo[#todo + 1] = h.insert(lab, i.name, math.min(have, 50))
-      else list[#list + 1] = {i.name, PACK_BATCH} end
+      have[name] = n
+    end
+    return have[name]
+  end
+  for _, each in ipairs(labs) do
+    for _, i in ipairs(tech.research_unit_ingredients) do
+      local in_lab = each.get_inventory(defines.inventory.lab_input).get_item_count(i.name)
+      if not by_itself(w, belted, i.name) and in_lab < LAB_LOW then
+        local n = stock(i.name)
+        if n > 0 then
+          local give = math.min(n, 50)
+          have[i.name] = n - give
+          todo[#todo + 1] = h.insert(each, i.name, give)
+        elseif not listed[i.name] then
+          listed[i.name] = true
+          list[#list + 1] = {i.name, PACK_BATCH}
+        end
+      end
     end
   end
   if #todo > 0 then

@@ -143,6 +143,18 @@ try {
   assert.ok(smelted.fueled === smelted.furnaces, "every furnace has fuel");
   assert.ok(smelted.brick_link >= 1, "an inserter passes bricks from a furnace into the wall assembler");
   assert.ok(smelted.packs > 0, "military science collects in the output chest");
+  // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer to the
+  // goal; the same insert asked again (the owner's explicit request) goes through.
+  await lua(
+    'local s=game.surfaces[1] local lab=s.create_entity{name="lab",position={-4.5,30.5},force="player"} ' +
+      's.create_entity{name="small-electric-pole",position={-6.5,30.5},force="player"} ' +
+      'game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="military-science-pack",count=10} rcon.print("lab")',
+  );
+  const refused = await game.tool("insert", { x: -4.5, y: 30.5, item: "military-science-pack", count: 5 });
+  assert.ok(!refused.ok, "the first bulk insert of a pack a goal makes is refused");
+  assert.match(String(refused.error), /already makes military-science-pack/);
+  const allowed = await game.tool("insert", { x: -4.5, y: 30.5, item: "military-science-pack", count: 5 });
+  assert.ok(allowed.ok, "the same insert asked again goes through: " + JSON.stringify(allowed));
   console.log("GOALS TEST PASSED");
 } catch (error) {
   console.error(server.log().slice(-3000));

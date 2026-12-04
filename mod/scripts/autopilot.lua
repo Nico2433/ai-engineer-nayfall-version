@@ -5015,6 +5015,21 @@ function M.goal_making(rec, item)
   return best
 end
 
+-- What keep-busy's own science goal for `pack` makes per minute for `labs` labs researching `tech`: the labs' use (cells.science_rate),
+-- GENERAL_RATE for what isn't a pack of the technology.
+function M.autonomous_rate(rec, w, tech, pack, labs)
+  return tech and cells.science_rate(rec, w, tech, pack, labs) or M.GENERAL_RATE
+end
+
+-- The rate per minute of the goals keep-busy added for `item` on this surface (not cancelled or blocked).
+function M.autonomous_total(rec, item)
+  local total, surface = 0, rec.entity.surface.name
+  for _, g in ipairs(goals.list(rec.owner)) do
+    if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED" then total = total + g.rate end
+  end
+  return total
+end
+
 -- Carries out a milestone intent: a job, or nil, what it waits for, and why it gives up on it here (then
 -- M.general skips it and chooses again) with a code when there is one (unlock.lua's, or CANCELLED).
 function M.carry_out(rec, w, intent)
@@ -5041,10 +5056,27 @@ function M.carry_out(rec, w, intent)
     s.replanned = s.replanned or {}
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       s.replanned[intent.pack] = rev
-      local ok, added = pcall(goals.add, rec, intent.pack, M.GENERAL_RATE, "AUTONOMOUS")
+      local rate = M.autonomous_rate(rec, w, tech, intent.pack, 1)
+      local ok, added = pcall(goals.add, rec, intent.pack, rate, "AUTONOMOUS")
       if not ok then return nil, nil, "can't plan " .. intent.pack .. ": " .. tostring(type(added) == "table" and added.message or added) end
       goal = added
-      if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(M.GENERAL_RATE) .. ") for " .. intent.tech .. ".") end
+      if goal.status == "ACTIVE" then tell(rec, "Next: automating " .. intent.pack .. " (" .. util.rate_text(rate) .. ") for " .. intent.tech .. ".") end
+    elseif goal.origin ~= "PLAYER" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and tech then
+      -- Another lab in the group (cells.grow_lab): the goals keep-busy added for the pack make up what the labs use, one more goal for the
+      -- difference. The owner's goal for it is never touched.
+      local labs = #cells.lab_group(w, tech)
+      s.scaled = s.scaled or {}
+      if labs > 1 and s.scaled[intent.pack] ~= labs then
+        local want = M.autonomous_rate(rec, w, tech, intent.pack, labs)
+        local have = M.autonomous_total(rec, intent.pack)
+        s.scaled[intent.pack] = labs
+        if want > have then
+          local ok, added = pcall(goals.add, rec, intent.pack, want - have, "AUTONOMOUS")
+          if ok and added and added.status == "ACTIVE" then
+            tell(rec, "Next: " .. labs .. " labs use " .. util.rate_text(want) .. " of " .. intent.pack .. ": making " .. util.rate_text(want - have) .. " more.")
+          end
+        end
+      end
     end
     if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
       return nil, "automating " .. intent.pack .. " (" .. goal.id .. " " .. goal.status:lower() .. ")"
