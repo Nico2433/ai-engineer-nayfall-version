@@ -1135,7 +1135,8 @@ const CASES: Case[] = [
     const barsPerMinute = (bal.crafts * 2) / (bal.dt / 3600);
     assert.ok(barsPerMinute >= 12 * 0.9, `the plant kept its rate over ${bal.dt / 3600} game minutes: ${barsPerMinute.toFixed(1)} bars a minute`);
     // (Every machine of the chain, the refinery and both crackers included: a full heavy or light output stops it and everything after.)
-    for (const [stage, n] of Object.entries(bal.full as Record<string, number>)) {
+    // (The plant, the last stage, waits for its output inserter by the plastic it makes: its chest filling is checked below, the heavy and light balance is the other three's.)
+    for (const [stage, n] of Object.entries(bal.full as Record<string, number>).filter(([k]) => Number(k) < 4)) {
       assert.ok(n <= bal.samples * 0.25, `stage ${stage} wasn't backed up for long (heavy and light balanced): ${n} of ${bal.samples} samples`);
     }
     assert.ok(bal.chest > 0 && bal.chest >= bal.crafts * 2 * 0.5, `the plant's chest filled while it ran: +${bal.chest} bars for ${bal.crafts} crafts`);
