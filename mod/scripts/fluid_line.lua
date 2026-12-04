@@ -2461,7 +2461,15 @@ local function net_options(rec, goal, home, avoid, block, ni)
   -- (The merge's end tiles are found with the sets of tiles, in the next call: finish_options.)
   local pl = {}
   for _, p in ipairs(pipes) do pl[#pl + 1] = {x = p.x, y = p.y} end
-  o.exempt_keys, o.join_slots, o.join_pipes = {[key(l.x, l.y)] = true}, join, pl
+  -- (The ends of the net that is joined are the same net's: its source tile and the consumer's port tile are exempt from the rings round ports, so a merge may
+  -- end beside them.)
+  local ex = {[key(l.x, l.y)] = true}
+  for i in pairs(join) do
+    local F = slots[i].fluid
+    if F.feed then ex[key(F.feed.x, F.feed.y)] = true end
+    if F.port then ex[key(F.port.x, F.port.y)] = true end
+  end
+  o.exempt_keys, o.join_slots, o.join_pipes = ex, join, pl
   o.join_text = net.fluid .. " net of the " .. cons.machine.entity .. " at " .. serpent.line(util.pos(cons.machine.position))
   return o
 end
