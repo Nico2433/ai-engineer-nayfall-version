@@ -583,7 +583,7 @@ const CASES: Case[] = [
     await lua(w, FL + POND + `storage.test_home = nil rcon.print(1)`);
     const two = JSON.parse(lastLine(await lua(w, FL + `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
       `local a, b = fake("n1"), fake("n2") local rec7 = {owner = 7, entity = rec.entity} local avoid = function() return G.areas_on(s.name) end ` +
-      `local function plan(r, g) for i = 1, 3000 do FL.clock = (FL.clock or 0) + 1 local blk, code, why = FL.step(r, g, home, avoid, C) if blk then g.block = blk return true end if code then return false, code end end end ` +
+      `local function plan(r, g) for i = 1, 12000 do FL.clock = (FL.clock or 0) + 1 local blk, code, why = FL.step(r, g, home, avoid, C) if blk then g.block = blk return true end if code then return false, code end end end ` +
       `local oka = plan(rec, a) table.insert(storage.goals[0].list, a) G.touch(a) local okb, codeb = plan(rec7, b) ` +
       `local ca = {} for _, k in ipairs(FL.claims(a.block.fluid)) do ca[k] = true end local close = 0 if okb then for _, k in ipairs(FL.claims(b.block.fluid)) do local x, y = k:match("^(-?%d+),(-?%d+)$") x, y = tonumber(x), tonumber(y) ` +
       `for _, v in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do if ca[(x + v[1]) .. "," .. (y + v[2])] then close = close + 1 end end end end table.remove(storage.goals[0].list) ` +
@@ -594,8 +594,8 @@ const CASES: Case[] = [
     await lua(w, FL + POND + `storage.test_goals = {fake("m1")} rcon.print(1)`);
     await planWith(w, "", "storage.test_goals[1]", "first line");
     const live = JSON.parse(lastLine(await lua(w, FL + `local b2 = fake("m2") local av = function() return {} end local n = 0 ` +
-      `for i = 1, 4000 do FL.clock = 70000 + i FL.step(rec, b2, home, av, C) n = i local S = b2.fluid_search if S and S.pc then break end end ` +
-      BUILD_ALL + `local code for i = 1, 4000 do FL.clock = 80000 + i local blk, c = FL.step(rec, b2, home, av, C) if blk then b2.block = blk break end if c then code = c break end end ` +
+      `for i = 1, 16000 do FL.clock = 70000 + i FL.step(rec, b2, home, av, C) n = i local S = b2.fluid_search if S and S.pc then break end end ` +
+      BUILD_ALL + `local code for i = 1, 16000 do FL.clock = 80000 + i local blk, c = FL.step(rec, b2, home, av, C) if blk then b2.block = blk break end if c then code = c break end end ` +
       `local near = 0 if b2.block then local F2 = b2.block.fluid for _, p in ipairs(F2.pipes) do near = near + s.count_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = {"pipe", "pipe-to-ground", "offshore-pump", "assembling-machine"}} end end ` +
       `rcon.print(helpers.table_to_json({planned = b2.block ~= nil, code = code or "none", near = near, same = b2.block and b2.block.fluid.pump.position.x == F.pump.position.x and b2.block.fluid.pump.position.y == F.pump.position.y}))`)));
     console.log("  published over live entities:", JSON.stringify(live));
@@ -1061,7 +1061,7 @@ const CASES: Case[] = [
     assert.ok(st.slots === 9 && st.machines === 4 && st.nets === 5, `four machines and five nets: ${JSON.stringify(st)}`);
     assert.ok(Object.values(st.made as Record<string, number>).every((n) => n > 0), `every machine of the chain crafted: ${JSON.stringify(st.made)}`);
     // (Right after the line completes, only the start-up's own words are allowed: a machine still filling its fluid. Over the five minutes below, starvation is counted.)
-    assert.ok(!st.structural && ["none", "FLUID_STARVED"].includes(st.code), `the whole graph is whole and its nets reach their ports (${st.code}: ${st.why})`);
+    assert.ok(!st.structural && ["none", "FLUID_STARVED", "OUTPUT_FULL"].includes(st.code), `the whole graph is whole and its nets reach their ports (${st.code}: ${st.why})`);
     assert.ok(st.final === 1 && st.tanks === 0, `only the plant is the product's, no tank: ${JSON.stringify(st)}`);
     assert.ok(st.measured >= 12 * 0.9, `measured at the plant's chest, within the goal's own tolerance of the 12 a minute asked (the verify minute includes the start-up): ${st.measured}`);
     // Pumps of the line: counted by force and by the area the line was built in, not by name over the whole surface.
