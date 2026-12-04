@@ -2065,6 +2065,7 @@ local function sites_step(S, ctx, W)
             if okf and okf(math.floor(pump.output.x), math.floor(pump.output.y)) and okf(math.floor(B.T.x), math.floor(B.T.y)) then
               S.routes = S.routes + 1
               S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, (o.fixed and S.phase ~= 2) and MAX_NODES * 3 or MAX_NODES, S.phase == 2 and o.reach or nil, o.graph)}
+              if o.graph then S.yielded = true; return W end -- (the route itself is the next call's)
             else
               rej(S, "ends no pipe can use")
               if not S.dbg and okf then S.dbg = route_why(S, ctx, P, B, okblock, math.floor(pump.output.x), math.floor(pump.output.y), math.floor(B.T.x), math.floor(B.T.y)) end
@@ -2166,6 +2167,8 @@ local function sites_step(S, ctx, W)
             S.memo, S.pc, R.cur = nil, nil, nil
           end
           if restart then S.att = nil else S.att, S.ai = nil, S.ai + 1 end
+          -- (A graph's call ends with a route: the next spot's parts, with a power line to find, are the next call's.)
+          if o.graph then S.yielded = true; return W end
         end
       end
     end
