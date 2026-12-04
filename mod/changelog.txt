@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.38
+Date: 03. 12. 2026
+  Changes:
+    - The owner's window is as wide as its body again: the provider and model drop-downs moved from the title bar to a row of their own under it (the model list takes the width the chat has, its label cut with the full text in the tooltip), so the title bar fits the smallest window and nothing makes the frame wider than the chat (and the tasks panel when shown). Guests' windows are unchanged.
+    - Choosing a provider shows its active model, else its first, in the model list (it was empty).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.37
 Date: 03. 12. 2026
   Changes:

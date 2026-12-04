@@ -6,7 +6,7 @@
 local util = require("scripts.util")
 local M = {}
 local PANEL = "aie_panel"
-local LAYOUT = 15 -- bump when the element tree changes; panels from older versions are rebuilt
+local LAYOUT = 16 -- bump when the element tree changes; panels from older versions are rebuilt
 local LOG_LIMIT = 100
 local NOTE_MAX = 300 -- characters of an app log line (tool calls carry their whole JSON input)
 local ROW_HEIGHT = 28
@@ -92,8 +92,9 @@ end
 -- The app's models for `owner` ({names, labels, providers = {{id, label, entries = {{name, label, model, model_label}}}},
 -- active, pending}, or nil before the app published them); set by bridge.lua, which keeps them (gui can't require bridge).
 M.models_of = function() return nil end
-local PROVIDER_WIDTH = 150
-local MODEL_WIDTH = 260
+-- (A row of their own under the title bar, as wide as the body: two drop-downs in the title bar made the window wider than the chat.)
+local PROVIDER_WIDTH = 130
+local MODEL_MIN_WIDTH = 150
 local CAPTION_MAX = 44
 
 -- A caption cut to fit its drop-down or label (the full text stays in the tooltip).
@@ -112,19 +113,21 @@ local function fill_model_list(list, view, provider_index)
   end
   list.items = items
   list.tags = {names = names}
-  list.selected_index = 0
+  -- (The active model when it is among them, else the first: never an empty selection.)
+  list.selected_index = #names > 0 and 1 or 0
   for i, n in ipairs(names) do if n == view.active then list.selected_index = i end end
 end
 
 -- Fills the owner's two lists: the providers, then the models of the provider shown (the active model's, at first);
 -- the model being switched to beside them, apart, by its label.
-local function fill_models(player, titlebar)
-  local providers, list, pending = titlebar.aie_provider, titlebar.aie_model, titlebar.model_pending
+local function fill_models(player, row)
+  local providers, list, pending = row.aie_provider, row.aie_model, row.model_pending
   if not (providers and list and pending) then return end
   local view = M.models_of(player.index)
   providers.visible = view ~= nil and #view.providers > 1
   list.visible = view ~= nil and #view.names > 0
   pending.visible = false
+  row.visible = list.visible
   if not list.visible then return end
   local items, ids, shown = {}, {}, 1
   for i, p in ipairs(view.providers) do
@@ -155,7 +158,7 @@ function M.provider_choice(player, element)
   local frame = player.gui.screen[PANEL]
   if not (frame and frame.valid and not frame.tags.guest) then return true end
   local view = M.models_of(player.index)
-  local list = frame.titlebar.aie_model
+  local list = frame.models.aie_model
   if view and list and element.selected_index > 0 then fill_model_list(list, {providers = view.providers, active = view.active}, element.selected_index) end
   return true
 end
@@ -341,18 +344,6 @@ build = function(player, location)
       state = (storage.keep_busy or {})[player.index] == true,
       tooltip = "Between your requests, the engineer builds and grows a burner base by itself (iron, a coal loop, stone, copper, then more of each), keeps it fueled and crafts basic parts into a chest. Your requests always come first."}
     -- The model the app uses, and the one it's switching to (the owner's window only: guests never see either).
-    local providers = titlebar.add{type = "drop-down", name = "aie_provider"}
-    providers.style.width = PROVIDER_WIDTH
-    providers.style.height = 24
-    local list = titlebar.add{type = "drop-down", name = "aie_model"}
-    list.style.width = MODEL_WIDTH
-    list.style.height = 24
-    local pending = titlebar.add{type = "label", name = "model_pending"}
-    pending.style.font = "default-small"
-    pending.style.font_color = {1, 0.85, 0.5}
-    pending.style.left_margin = 2
-    pending.drag_target = frame
-    fill_models(player, titlebar)
   end
   local cost = titlebar.add{type = "label", name = "cost", caption = guest and "" or cost_of(storage.status[player.index]),
     tooltip = "Estimated API cost for this save"}
@@ -369,6 +360,26 @@ build = function(player, location)
     tooltip = "Commands and settings (also /ai help)"}
   titlebar.add{type = "sprite-button", name = "aie_close", sprite = "utility/close", style = "frame_action_button",
     tooltip = "Close (reopen with /ai)"}
+
+  -- The model the app uses, and the one it's switching to (the owner's window only: guests never see either): a row under the title bar, its
+  -- model list taking the width the chat has, so the window is as wide as the body.
+  if not guest then
+    local row = frame.add{type = "flow", name = "models", direction = "horizontal"}
+    row.style.horizontal_spacing = 8
+    row.style.vertical_align = "center"
+    row.style.horizontally_stretchable = true
+    local providers = row.add{type = "drop-down", name = "aie_provider"}
+    providers.style.width = PROVIDER_WIDTH
+    providers.style.height = 24
+    local list = row.add{type = "drop-down", name = "aie_model"}
+    list.style.minimal_width = MODEL_MIN_WIDTH
+    list.style.horizontally_stretchable = true
+    list.style.height = 24
+    local pending = row.add{type = "label", name = "model_pending"}
+    pending.style.font = "default-small"
+    pending.style.font_color = {1, 0.85, 0.5}
+    fill_models(player, row)
+  end
 
   -- The log and, under it, a footer bar with the input, inside one inset panel like the game's own windows.
   -- The chat (log and input) and, to its right, the tasks panel when it's open.
@@ -486,7 +497,7 @@ function M.show_models(owner)
   local player = owner > 0 and game.get_player(owner) or nil
   local frame = player and player.gui.screen[PANEL]
   if not (frame and frame.valid and frame.tags.layout == LAYOUT and not frame.tags.guest) then return end
-  fill_models(player, frame.titlebar)
+  fill_models(player, frame.models)
 end
 
 -- The model name picked in the owner's list (by the name its row stood for when drawn), else nil: another
