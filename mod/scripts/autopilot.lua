@@ -586,6 +586,7 @@ local function maintenance(rec, w, refuel_only)
       -- (Not coal: a belt line's fuel feeder before mining by hand, as get_coal's last branch does.)
       local action = fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE))
         or M.feeder_fuel(rec, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
+        or M.from_chests(rec, w, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
         or mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel")
       if action then return action end
     end
@@ -813,6 +814,26 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   }}}
 end
 
+-- Whether one of the engineer's own drills is delivering `ore` into a chest and working (a burner drill with fuel in it or burning, an electric one
+-- on the network): an outlet that makes the item by itself, which is collected from or waited for, never mined by hand beside.
+function M.outlet_productive(rec, ore)
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and entity.type == "mining-drill" then
+      local target = util.drill_target(entity)
+      if target and target.valid and target.type == "container" and ore_under(entity) == ore then
+        local burner = entity.burner
+        local fi = burner and entity.get_fuel_inventory()
+        if burner then
+          if burner.remaining_burning_fuel > 0 or (fi and not fi.is_empty()) then return true end
+        elseif entity.is_connected_to_electric_network() then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- One job toward the missing raw materials, or nil and what it's waiting for.
 local function acquire(rec, w, raw)
   local s, e = state(rec), rec.entity
@@ -829,8 +850,8 @@ local function acquire(rec, w, raw)
     -- (w.chests are the engineer's own: survey reads rec.built. What they hold is taken even when short;
     -- the rest is mined on the next decision.)
     if got > 0 then return route(rec, todo, "collecting stone") end
-    -- After the base, stone comes from the stone drill (hand-mined only if there's none).
-    if s.base_done and (w.count["chest:stone"] or 0) > 0 then return nil, "waiting for stone from the stone drill" end
+    -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
+    if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
   if raw.wood then return M.from_drills(rec, w, "wood", raw.wood) or mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
@@ -4582,6 +4603,21 @@ function M.from_drills(rec, w, item, count)
     end
   end
   if got > 0 then return route(rec, todo, "collecting " .. item .. " from the drills' chests") end
+end
+
+-- What the engineer's own chests hold of `item` (a fuel drill's chest, a drill's output), taken before mining it by hand: a trip for what they hold,
+-- up to `count`. Nil when they hold none.
+function M.from_chests(rec, w, item, count)
+  local todo, got = {}, 0
+  for _, chest in ipairs(w.chests or {}) do
+    local n = chest.valid and chest.get_item_count(item) or 0
+    if n > 0 and got < count then
+      n = math.min(n, count - got)
+      todo[#todo + 1] = take(chest, item, n)
+      got = got + n
+    end
+  end
+  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the chests") end
 end
 
 -- A mine job for `count` of `item`, searching around the same center minable_near checked.

@@ -1517,6 +1517,21 @@ kinds.insert = {
         " (a drill holding it can't store what it mines, and wood is for power poles). Mine a few " .. accepted ..
         " by hand if you have none")
     end
+    -- Science packs into a lab while a goal for them runs: the goal makes the packs and feeds the labs by itself (cells' feed_labs). Said once,
+    -- pointing to it; the same insert asked again soon after (the owner's explicit request for N, say) goes through.
+    if target.type == "lab" and prototypes.item[args.item].type == "tool" then
+      local g
+      for _, goal in ipairs(goals.list(rec.owner)) do
+        if goal.item == args.item and goal.surface == target.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and not g then g = goal end
+      end
+      local key = args.item .. "@" .. target.unit_number
+      local hint = rec.lab_hint
+      if g and not (hint and hint.key == key and game.tick - hint.tick < 7200) then
+        rec.lab_hint = {key = key, tick = game.tick}
+        util.fail("A goal (" .. g.id .. ") already makes " .. args.item .. " and feeds the labs by itself: keep research running with it (goal status " .. g.id ..
+          "; ask goal for more or less) and don't insert packs in bulk. Bulk insert is for your owner's explicit request for N of them: then call insert again with the same count")
+      end
+    end
     local job = {target = target, item = args.item, count = args.count, describe = "putting " .. args.item .. " into " .. target.name}
     local have = rec.entity.get_item_count(args.item)
     -- With base_supply's setting on: the engineer's own buildings, then the force's production (never the

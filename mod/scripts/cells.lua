@@ -189,22 +189,23 @@ local function parts_for(b)
 end
 
 -- How many of the cells' needs from other cells come by inserter (links, the parts belt).
-local function covered(b)
+local function covered(b, long)
   local p, linked = parts_for(b)
-  local n = p and #p.consumers or 0
+  -- (A parts belt counts only where the kit can build the long inserters that let outputs cross it: else settle() would take it away again.)
+  local n = (long and p) and #p.consumers or 0
   for _ in pairs(linked) do n = n + 1 end
   return n
 end
 
 -- The order of a column's cells (indices into `recipes`) that covers the most: swaps of two cells while
 -- one covers more.
-local function arrange(recipes, machines)
+local function arrange(recipes, machines, long)
   local order = {}
   for i = 1, #recipes do order[i] = i end
   local function score()
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
-    return covered(column({x = 0.5, y = 0.5}, rs, nil, ms))
+    return covered(column({x = 0.5, y = 0.5}, rs, nil, ms), long)
   end
   local best, improved, rounds = score(), #order > 2, 0
   while improved and rounds < 10 do
@@ -453,6 +454,13 @@ local function can_long(force)
   local r = force.recipes[LONG]
   return r ~= nil and r.enabled
 end
+-- Whether the goal's own kit can build the long inserter a parts belt needs (a burner kit's own long one, else the vanilla one) now: a column is
+-- scored and laid out only with what its kit can really put up.
+local function can_long_kit(force, goal_kit)
+  local name = (goal_kit or goals.VANILLA_KIT).long
+  local r = name and force.recipes[name]
+  return r ~= nil and r.enabled == true
+end
 
 -- The science belt's lane for a column making `product` in slot k: science packs the labs use go up to
 -- the labs on the bus, one kind per lane. The south lane first; the north lane's way round is in the
@@ -621,7 +629,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
           local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
           if line then
             c.line = line
-            settle(c, false, can_long(e.force))
+            settle(c, false, can_long_kit(e.force, cells_kit))
             return c
           end
         end
@@ -1149,7 +1157,7 @@ local function build(rec, w, goal, h)
     local recipes, machines = {}, {}
     for i, t in ipairs(list) do recipes[i], machines[i] = t.target, t.machine end
     -- Cells in the order that passes the most between them by inserter.
-    local order = arrange(recipes, machines)
+    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit))
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local product = goal.recipe

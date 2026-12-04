@@ -1214,8 +1214,14 @@ impl Agent {
     }
 
     /// The catalog as offered to the model here: without the tools this world has no use for.
+    /// Only a small local model gets the filtered offer; Claude, the coding CLIs and OpenAI-compatible models always get it whole, so
+    /// their prompt prefix never moves with the planet or a corpse (as the TS app does).
     fn offered(&self) -> Catalog {
-        self.catalog.hiding(&hidden_tools(self.facts().as_ref()))
+        if self.provider().as_deref() == Some("local") {
+            self.catalog.hiding(&hidden_tools(self.facts().as_ref()))
+        } else {
+            self.catalog.clone()
+        }
     }
 
     /// The world notes as sent in the system prompt (for warming up a local model).
@@ -2285,7 +2291,11 @@ impl Agent {
     }
 
     fn offered_for(&self, s: &State) -> Catalog {
-        self.catalog.hiding(&hidden_tools(s.facts.as_ref()))
+        if s.config.provider.as_deref() == Some("local") {
+            self.catalog.hiding(&hidden_tools(s.facts.as_ref()))
+        } else {
+            self.catalog.clone()
+        }
     }
 
     /// A turn cut short (stop, crash) can leave tool calls without results, which the API rejects. Answer them by
