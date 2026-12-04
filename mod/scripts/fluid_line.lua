@@ -1971,6 +1971,16 @@ local function route_why(S, ctx, P, B, block, sx, sy, tx, ty)
   return table.concat(parts, " | ") .. " window " .. table.concat(P.window, ",")
 end
 
+-- Whether the tiles straight out from a connection's target (its stub) are in the set a route may not take.
+local function stub_blocked(o, act)
+  local v = VEC[act.toward]
+  if not v then return false end
+  for n = 1, GRAPH_STUB do
+    if o.blocked[key(act.target.x + v[1] * n, act.target.y + v[2] * n)] then return true end
+  end
+  return false
+end
+
 local function sites_step(S, ctx, W)
   local o = S.o
   local R = rt(S)
@@ -2050,6 +2060,10 @@ local function sites_step(S, ctx, W)
       if not S.att then
         -- This connection of the input box: the parts, then the route.
         if B.reserved[B.tk] or B.tk == P.pk then
+          S.ai = S.ai + 1
+        elseif o.graph and o.blocked and not o.fixed and not o.join and stub_blocked(o, data.actives[S.ai]) then
+          -- (A graph machine's port whose way in, the tiles straight out from it, is held by the rings round other nets and ports: no route could come to it.)
+          rej(S, "spots whose port can't be reached")
           S.ai = S.ai + 1
         else
           -- (Each placeability test looks through the reserved boxes: the cost grows with how many there are.)
