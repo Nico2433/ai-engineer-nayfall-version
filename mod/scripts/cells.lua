@@ -137,7 +137,8 @@ local function column(o, recipes, product, machines, m, left, top)
     end
   end
   local area = frame.box(m, o, -(left or 2.5), -(top or 2.5), 4.5, CELL_STEP * (n - 1 + GROWTH_CELLS) + 3.5)
-  return {cells = cells, poles = poles, outputs = outputs, recipes = recipes, machines = machines, area = area, growth = "south", m = m}
+  return {cells = cells, poles = poles, outputs = outputs, recipes = recipes, machines = machines, area = area, growth = "south", m = m,
+    o = o, top = top, n = n}
 end
 
 ---------------------------------------------------------------------------
@@ -224,9 +225,12 @@ end
 
 -- Settles a column's parts belt and outputs: an output where the parts belt runs past (or that goes up to
 -- the bus's labs, `rise`) uses a long-handed inserter reaching over it, into a chest 4 tiles out (or onto the
--- riser belt there). Without long-handed inserters such a column gets no parts belt.
+-- riser belt there). Without long-handed inserters a column off the bus (`west_ok`) takes such outputs out on its
+-- west side instead (an inserter 2 tiles west of the machine's center into a chest at 3, `out.west`, with a pole
+-- beside it, the area 1 tile wider), so one producer feeds many consumers over the parts belt with the burner kit's
+-- plain inserters too; else such a column gets no parts belt.
 -- (The span is in tiles down the column from its first cell, `along`; older saves' are map y.)
-local function settle(c, rise, can_long)
+local function settle(c, rise, can_long, west_ok)
   c.parts = parts_for(c)
   local span
   if c.parts then
@@ -236,10 +240,16 @@ local function settle(c, rise, can_long)
   for _, out in ipairs(c.outputs) do
     local y = CELL_STEP * (out.cell - 1)
     local cell = c.cells[out.cell]
-    out.long, out.chest = nil, off(c, cell, 3, 0)
+    out.long, out.west, out.inserter, out.chest = nil, nil, off(c, cell, 2, 0), off(c, cell, 3, 0)
     if rise or (span and y >= span.top and y <= span.bottom) then
       if not can_long then
-        c.parts, span = nil, nil
+        -- (West only where the machine reaches that side: a 2x2 furnace's output stays on the east.)
+        if west_ok and not rise and on_machine(c, out.cell, off(c, cell, -1, 0)) then
+          out.west, out.inserter, out.chest = true, off(c, cell, -2, 0), off(c, cell, -3, 0)
+          c.west_out = true
+        else
+          c.parts, span = nil, nil
+        end
       else
         out.long = true
         out.chest = not rise and off(c, cell, 4, 0) or nil
@@ -247,6 +257,18 @@ local function settle(c, rise, can_long)
     end
   end
   c.span = span
+  if c.west_out and c.parts then
+    c.area = frame.box(c.m, c.o, -3.5, -(c.top or 2.5), 4.5, CELL_STEP * (c.n - 1 + GROWTH_CELLS) + 3.5)
+  elseif c.west_out then
+    -- (The parts belt was dropped after all: outputs back on the east side.)
+    for _, out in ipairs(c.outputs) do
+      if out.west then
+        local cell = c.cells[out.cell]
+        out.west, out.inserter, out.chest = nil, off(c, cell, 2, 0), off(c, cell, 3, 0)
+      end
+    end
+    c.west_out = nil
+  end
 end
 
 -- The parts belt's places: the belt, and the inserters onto it and off it.
@@ -599,8 +621,8 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
     for _, d in ipairs(h.offsets()) do
       if d[1] % 2 == 0 and d[2] % 2 == 0 then
         local c = column({x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}, recipes, product, machines)
+        settle(c, false, cells_kit.long ~= nil, true)
         if clear(e, c.area, avoid) then
-          settle(c, false, cells_kit.long ~= nil)
           c.line = {}
           return c
         end
@@ -625,11 +647,11 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
         local o = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
         local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
         local c = try and column(o, recipes, product, machines)
+        if c then settle(c, false, can_long_kit(e.force, cells_kit), true) end
         if c and clear(e, c.area, avoid) then
           local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
           if line then
             c.line = line
-            settle(c, false, can_long_kit(e.force, cells_kit))
             return c
           end
         end
@@ -676,8 +698,10 @@ local function block_places(b, list)
   -- pick up whatever passes and hold it, waiting for a machine that doesn't take it.
   for _, f in ipairs(b.feeds or {}) do places[#places + 1] = {K.inserter, f} end
   for _, out in ipairs(b.outputs) do
-    places[#places + 1] = {out.long and (K.long or LONG) or K.inserter, {position = out.inserter, direction = toward(b, 1, 0)}}
+    places[#places + 1] = {out.long and (K.long or LONG) or K.inserter, {position = out.inserter, direction = toward(b, out.west and -1 or 1, 0)}}
     if out.chest then places[#places + 1] = {K.chest, {position = out.chest}} end
+    -- (A west output's electric inserter is out of the east pole's reach: a pole beside it.)
+    if out.west and K.pole then places[#places + 1] = {K.pole, {position = off(b, b.cells[out.cell], -2, 1)}} end
   end
   for _, link in ipairs(links(b)) do places[#places + 1] = {K.inserter, link} end
   for _, pl in ipairs(parts_places(b)) do places[#places + 1] = pl end
@@ -1157,7 +1181,8 @@ local function build(rec, w, goal, h)
     local recipes, machines = {}, {}
     for i, t in ipairs(list) do recipes[i], machines[i] = t.target, t.machine end
     -- Cells in the order that passes the most between them by inserter.
-    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit))
+    -- (A parts belt counts with or without long inserters: off the bus, outputs go out on the west side without them, see settle.)
+    local order = arrange(recipes, machines, true)
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local product = goal.recipe
