@@ -1099,8 +1099,8 @@ const CASES: Case[] = [
       await lua(w, "game.speed = 20");
       await Bun.sleep(1500);
       await lua(w, "game.speed = 1");
-      const after = JSON.parse(lastLine(await lua(w, GOAL + `local code = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none"}))`)));
-      assert.equal(after.code, "none", `the line is whole again once the pipe is gone: ${JSON.stringify(after)}`);
+      const after = JSON.parse(lastLine(await lua(w, GOAL + `local code, _, structural = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none", structural = structural == true}))`)));
+      assert.ok(!after.structural, `the line is whole again once the pipe is gone (no structural verdict; starvation while it refills isn't one): ${JSON.stringify(after)}`);
     }
     // A destroyed pipe of a net is put back (the engineer repairs it) and the line is whole again.
     const repairIdx = await slotOf(false);
@@ -1110,8 +1110,8 @@ const CASES: Case[] = [
       await w.game.poll(0, {}).catch(() => {});
       await lua(w, "game.speed = 20");
       const n = Number(lastLine(await lua(w, GOAL + `rcon.print(s.count_entities_filtered{name = "pipe", force = f})`)));
-      const d = JSON.parse(lastLine(await lua(w, GOAL + `local code = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none"}))`)));
-      return n === pipesBefore && d.code === "none" ? d : null;
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `local code, _, structural = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none", structural = structural == true}))`)));
+      return n === pipesBefore && !d.structural ? d : null;
     }, 600);
     await lua(w, "game.speed = 1");
     // Heavy and light balance: over game minutes the refinery is never backed up for long (a full heavy or light output stops it and every product with it) and
@@ -1146,7 +1146,7 @@ const CASES: Case[] = [
     await lua(w, "game.speed = 20");
     const mined = await w.server.until("OWNER_REMOVED is said for the net's pipe", 90, async () => {
       await w.game.poll(0, {}).catch(() => {});
-      const d = JSON.parse(lastLine(await lua(w, GOAL + `local code = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none"}))`)));
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `local code, _, structural = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({code = code or "none", structural = structural == true}))`)));
       return d.code === "OWNER_REMOVED" ? d : null;
     }, 400);
     await Bun.sleep(4000);
