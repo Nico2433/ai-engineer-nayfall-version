@@ -2555,10 +2555,10 @@ local function around(into, p, ring)
 end
 
 -- One slot's share of the sets, added to `acc` ({pipes, ports, keep, gap}): a call of the search does one slot, so none is long.
-local function graph_sets_slot(acc, i, sb, exempt, join)
+local function graph_sets_slot(acc, i, sb, exempt, join, sub)
   local pipes, ports, keep, gap, core = acc.pipes, acc.ports, acc.keep, acc.gap, acc.core
     local F = sb.fluid
-    if not (join and join[i]) then
+    if (not sub or sub == 1) and not (join and join[i]) then
       for _, p in ipairs(F.pipes) do around(pipes, p, true) end
       for _, g in ipairs(F.grounds or {}) do
         -- (An end of a pair connects only on its normal side, the tile its own route runs on: its tile, and that tile's ring, are the net's; the tiles beside the end
@@ -2570,7 +2570,7 @@ local function graph_sets_slot(acc, i, sb, exempt, join)
         around(pipes, {x = g.b.x + sx, y = g.b.y + sy}, true)
       end
     end
-    if not F.net_only then
+    if (not sub or sub == 2) and not F.net_only then
       for _, bi in ipairs(box_ids(F.machine.entity)) do
         for _, c in ipairs(connections(F.machine.entity, bi, F.machine.position, F.machine.direction)) do
           local own = exempt[key(c.target.x, c.target.y)]
@@ -2968,8 +2968,10 @@ function M.step(rec, goal, home, avoid, C)
       local slots = M.slot_blocks(S.row.block)
       S.gs = S.gs or {pipes = {}, ports = {}, keep = {}, gap = {}, core = {}, i = 1}
       local acc = S.gs
-      graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots)
-      acc.i = acc.i + 1
+      -- (A slot in two calls: its pipes' rings, then its machine's ports, stubs and room.)
+      acc.sub = acc.sub or 1
+      graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots, acc.sub)
+      if acc.sub == 1 and not slots[acc.i].fluid.net_only then acc.sub = 2 else acc.sub = 1; acc.i = acc.i + 1 end
       if acc.i <= #slots then return nil end
       o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets_finish(acc)
       if o.branch then
