@@ -540,14 +540,11 @@ async function checkOil(name: PlanetName, world: Awaited<ReturnType<typeof start
   const r = (await world.game.tool("goal", { item: "plastic-bar", per_second: 0.2 })) as any;
   const goal = r.ok ? r.result : r;
   const text = JSON.stringify(goal);
-  const trace = String(((await world.lua(`__ai-engineer__ local g = storage.goals[0] and storage.goals[0].list[1] rcon.print(g and serpent.line(g.trace, {comment = false}):sub(1, 3000) or "none")`)) as string));
+  const trace = String(((await world.lua(`__ai-engineer__ local g for _, x in ipairs(storage.goals[0] and storage.goals[0].list or {}) do if x.item == "plastic-bar" then g = x end end rcon.print(g and serpent.line(g.trace, {comment = false}):sub(1, 3000) or "none")`)) as string));
   assert.ok(!/crude-oil: [\d.]+\/s mined from crude-oil/.test(trace) && !/NEEDS_IMPORT: needs (crude-oil|petroleum-gas)/.test(text), `no crude oil mined or imported for plastic on ${name} (${trace.slice(0, 300)})`);
   if (name === "gleba" || name === "gleba-reborn") {
     // (Gleba makes plastic its own way, through the biochamber: blocked there by what it names, never by crude oil from elsewhere.)
-    // (Or, since the co-product plan (0.2.37), a route that first needs research: ACTIVE with a research step and a named hand-harvest feed, never crude oil.)
-    const blocked = goal.status === "BLOCKED" && /NO_FUEL|UNKNOWN_CAPABILITY|NO_WELL|NO_SOURCE/.test(goal.reason);
-    const research = goal.status === "ACTIVE" && goal.research_needed > 0 && /^\[available\] research /.test(goal.next ?? "") && /harvests existing/.test(goal.fed ?? "");
-    assert.ok(blocked || research, `plastic on Gleba is blocked by something it names, or waits on named research (${text})`);
+    assert.ok(goal.status === "BLOCKED" && /NO_FUEL|UNKNOWN_CAPABILITY|NO_WELL|NO_SOURCE/.test(goal.reason), `plastic on Gleba is blocked by something it names (${text}) TRACE ${trace}`);
   }
   if (goal.id) await world.game.tool("goal", { action: "cancel", id: goal.id });
   return `plastic goal on ${name}: ${goal.status}${goal.reason ? ` (${String(goal.reason).slice(0, 220)})` : ""}`;
