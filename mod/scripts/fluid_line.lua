@@ -2973,9 +2973,9 @@ function M.step(rec, goal, home, avoid, C)
   if not S then
     -- (A step each for what a search starts from, so none is long: its state, then other goals' fluid tiles, then the
     -- network's poles near home for an electric machine, found once, plain positions kept in the state.)
-    local o = options(rec, goal, home, start_avoid(avoid, home), true)
-    -- (The options and the search's state are separate calls: each reads prototypes the first time.)
-    goal.fluid_search = {stage = "begin3", o = o, steps = 0, work = 0}
+    -- (What others reserve near home, the options, the underground pipe and the search's state are calls of their own: each reads the reservations or the
+    -- prototypes the first time.)
+    goal.fluid_search = {stage = "begin3", step = 0, steps = 0, work = 0}
     -- (The layout revision this plan starts from: a net that fails with it unchanged would fail the same way again.)
     goal.fluid_rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
     goal.graph_log = nil -- (a new plan's log starts empty)
@@ -2983,7 +2983,9 @@ function M.step(rec, goal, home, avoid, C)
   end
   if S.stage == "begin3" then
     -- (The underground pipe's prototype read first, the search's state in the next call.)
-    if not S.grounded then add_ground(rec, S.o); S.grounded = true; return nil end
+    if S.step == 0 then S.avoid, S.step = start_avoid(avoid, home), 1 return nil end
+    if S.step == 1 then S.o, S.step = options(rec, goal, home, S.avoid, true), 2; S.avoid = nil return nil end
+    if S.step == 2 then add_ground(rec, S.o); S.step = 3 return nil end
     goal.fluid_search = nil
     local S2 = M.begin(S.o)
     S2.prep = 1
