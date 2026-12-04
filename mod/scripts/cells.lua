@@ -1714,7 +1714,12 @@ function M.lab_chain(w, tech, head)
   -- something is built or destroyed. A hit costs no scan of the group.)
   storage.lab_chains = storage.lab_chains or {}
   local cached = storage.lab_chains[head.force.index]
-  if cached and cached.head == head.unit_number and cached.tech == tech.name and game.tick - cached.tick < 60 then return cached.chain end
+  if cached and cached.head == head.unit_number and cached.tech == tech.name and game.tick - cached.tick < 60 then
+    -- (Only while every lab of it still stands: a destroyed one rebuilds the chain.)
+    local fresh = head.valid
+    for _, lab in ipairs(cached.chain.order) do if not lab.valid then fresh = false; break end end
+    if fresh then return cached.chain end
+  end
   local group = M.lab_group(w, tech)
   local by_tile = {}
   for _, lab in ipairs(group) do
