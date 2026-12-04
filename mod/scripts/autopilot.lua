@@ -870,11 +870,11 @@ function M.outlet_productive(rec, ore)
   end
   if not running then s.outlet_wait[ore] = nil; return false end
   local w = s.outlet_wait[ore]
-  if not w or game.tick - w.seen > 600 or w.held ~= held then
-    s.outlet_wait[ore] = {held = held, since = game.tick, seen = game.tick}
+  -- (The deadline runs from when the chest's count last changed, across whatever jobs came between: only a change, or the drill stopping, restarts it.)
+  if not w or w.held ~= held then
+    s.outlet_wait[ore] = {held = held, since = game.tick}
     return true
   end
-  w.seen = game.tick
   return game.tick - w.since <= 3600
 end
 
