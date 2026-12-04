@@ -1972,7 +1972,24 @@ local function sites_step(S, ctx, W)
         if path == false then
           rej(S, S.phase == 2 and "no path even under ground" or "no path on the surface")
           -- (The first failure, once: why the tiles round its two ends can't be piped, for the words of the failure.)
-          if not S.dbg then S.dbg = route_why(S, ctx, P, B, block, att.R.sx, att.R.sy, att.R.tx, att.R.ty) .. " seen " .. tostring(att.R.seen) end
+          if not S.dbg then
+            S.dbg = route_why(S, ctx, P, B, block, att.R.sx, att.R.sy, att.R.tx, att.R.ty) .. " seen " .. tostring(att.R.seen)
+            -- (A search that got nowhere: the edge of what it reached, each tile it stopped at with what held the tiles beyond.)
+            if (att.R.seen or 0) <= 12 then
+              local reached = {}
+              for k in pairs(att.R.prev or {}) do reached[#reached + 1] = k end
+              table.sort(reached)
+              local edge = {}
+              for _, k in ipairs(reached) do
+                local x, y = k:match("^(-?%d+),(-?%d+)$")
+                x, y = tonumber(x), tonumber(y)
+                for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+                  if att.R.prev[(x + v[1]) .. "," .. (y + v[2])] == nil then edge[#edge + 1] = k .. "->" .. route_why(S, ctx, P, B, block, x + v[1], y + v[2], x + v[1], y + v[2]):match("^start ([^ ]+)") end
+                end
+              end
+              S.dbg = S.dbg .. " reached " .. table.concat(reached, ";") .. " edge " .. table.concat(edge, ";")
+            end
+          end
         end
         if path ~= nil then
           local L = path and publish(S, ctx, P, data, att, path)
