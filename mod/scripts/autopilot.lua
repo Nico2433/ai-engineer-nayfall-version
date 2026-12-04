@@ -839,24 +839,41 @@ local function bootstrap(rec, w, plate, wanted, recipe)
   }}}
 end
 
--- Whether one of the engineer's own drills is delivering `ore` into a chest and working (a burner drill with fuel in it or burning, an electric one
--- on the network): an outlet that makes the item by itself, which is collected from or waited for, never mined by hand beside.
-function M.outlet_productive(rec, ore)
-  for _, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.type == "mining-drill" then
+-- The engineer's own outlets for `ore`: its drills (burner or electric) on this surface that drop into a chest of its own, with that chest. The one
+-- list both waiting for an outlet and collecting from it read.
+function M.outlets(rec, ore)
+  local out, built, surface = {}, rec.built or {}, rec.entity.surface
+  for _, entity in pairs(built) do
+    if entity.valid and entity.type == "mining-drill" and entity.surface == surface then
       local target = util.drill_target(entity)
-      if target and target.valid and target.type == "container" and ore_under(entity) == ore then
-        local burner = entity.burner
-        local fi = burner and entity.get_fuel_inventory()
-        if burner then
-          if burner.remaining_burning_fuel > 0 or (fi and not fi.is_empty()) then return true end
-        elseif entity.is_connected_to_electric_network() then
-          return true
-        end
+      if target and target.valid and target.type == "container" and target.unit_number and built[target.unit_number] == target
+          and ore_under(entity) == ore then
+        out[#out + 1] = {drill = entity, chest = target}
       end
     end
   end
-  return false
+  return out
+end
+
+-- Whether an owned outlet for `ore` is making it: a drill that is working now (fuel in a burner one, power for an electric one), and not for long
+-- without the chest's count changing (a bounded wait of 60 s: then the caller mines by hand or builds again).
+function M.outlet_productive(rec, ore)
+  local s = state(rec)
+  s.outlet_wait = s.outlet_wait or {}
+  local running, held = false, 0
+  local status = defines.entity_status
+  for _, o in ipairs(M.outlets(rec, ore)) do
+    held = held + o.chest.get_item_count(ore)
+    if o.drill.status == status.working then running = true end
+  end
+  if not running then s.outlet_wait[ore] = nil; return false end
+  local w = s.outlet_wait[ore]
+  if not w or game.tick - w.seen > 600 or w.held ~= held then
+    s.outlet_wait[ore] = {held = held, since = game.tick, seen = game.tick}
+    return true
+  end
+  w.seen = game.tick
+  return game.tick - w.since <= 3600
 end
 
 -- One job toward the missing raw materials, or nil and what it's waiting for.
@@ -4623,8 +4640,12 @@ function M.from_drills(rec, w, item, count)
     if pair.chest then chests[#chests + 1] = pair.chest end
   end
   for _, chest in ipairs(w.mine_chests or {}) do chests[#chests + 1] = chest end
+  -- (And every owned outlet of the item, burner or electric: the same records the wait reads.)
+  for _, o in ipairs(M.outlets(rec, item)) do chests[#chests + 1] = o.chest end
+  local counted = {}
   for _, chest in ipairs(chests) do
-    local own = chest.valid and chest.unit_number and built[chest.unit_number] == chest
+    local own = chest.valid and chest.unit_number and built[chest.unit_number] == chest and not counted[chest.unit_number]
+    if own then counted[chest.unit_number] = true end
     local n = own and chest.get_item_count(item) or 0
     if n > 0 and got < count then
       n = math.min(n, count - got)
@@ -4672,20 +4693,33 @@ function M.fuel_drill(rec, w)
   end
 end
 
--- Raw item `item` hand-mined again and again (three asks): one drill into a chest of its own on its patch, built once, so the next asks are
--- collected from the chest (from_chests) or waited for. Nil when it isn't recurring yet, an outlet is up, or none can be built.
+-- Raw item `item` hand-mined again and again (three finished hand-mines, counted by what was gained, not by planner calls): one drill into a chest
+-- of its own on its patch, built once, so the next asks are collected from the chest or waited for. Not planned while its own materials are being
+-- acquired (building it asks for stone, which must not plan it again): `s.outlet_planning`. Nil when it isn't recurring yet, an outlet is up, or none
+-- can be built; the caller mines then (and this notes what the engineer held, to count the mine when it is done).
 M.RECURRING = 3
 function M.recurring_outlet(rec, w, item, count)
-  local s = state(rec)
-  s.hand_mined = s.hand_mined or {}
-  s.hand_mined[item] = (s.hand_mined[item] or 0) + 1
-  if s.hand_mined[item] < M.RECURRING or (w.count["chest:" .. item] or 0) > 0 then return nil end
-  if not (M.ore_patch_near(rec, item) and unlocked(rec.entity.force, {DRILL, CHEST})) then return nil end
-  local action = build(rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
-  if action then
-    action.describe = "recurring " .. item .. " by hand: " .. action.describe
-    return action
+  local s, e = state(rec), rec.entity
+  s.hand_mined, s.mining_issued = s.hand_mined or {}, s.mining_issued or {}
+  local issued = s.mining_issued[item]
+  if issued ~= nil then
+    if e.get_item_count(item) > issued then s.hand_mined[item] = (s.hand_mined[item] or 0) + 1 end
+    s.mining_issued[item] = nil
   end
+  local due = s.hand_mined[item] and s.hand_mined[item] >= M.RECURRING and (w.count["chest:" .. item] or 0) == 0
+    and #M.outlets(rec, item) == 0
+  if due and not s.outlet_planning and M.ore_patch_near(rec, item) and unlocked(e.force, {DRILL, CHEST}) then
+    s.outlet_planning = true
+    local ok, action = pcall(build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
+    s.outlet_planning = nil
+    if not ok then error(action, 0) end
+    if action then
+      action.describe = "recurring " .. item .. " by hand: " .. action.describe
+      return action
+    end
+  end
+  s.mining_issued[item] = e.get_item_count(item)
+  return nil
 end
 
 -- What the engineer's own chests hold of `item` (a fuel drill's chest, a drill's output), taken before mining it by hand: a trip for what they hold,
