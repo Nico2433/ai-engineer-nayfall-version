@@ -1981,7 +1981,8 @@ local function sites_step(S, ctx, W)
       else
         local att = S.att
         -- (Each tile's placeability test looks through the reserved boxes: a step costs more the more there are, as a spot's does.)
-        local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48)
+        -- (A graph's jump search runs over a crowded layout, every tile asked of many reservations: its calls take fewer tiles.)
+        local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
         local n = math.min(300, math.max(1, math.floor(W / per)))
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         local path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil)
@@ -2010,6 +2011,7 @@ local function sites_step(S, ctx, W)
         end
         if path ~= nil then
           local L = path and publish(S, ctx, P, data, att, path)
+          if path and not L then rej(S, "routes whose pairs meet their own tiles") end
           if L then
             -- Claims read again as the layout is published: what other goals (any owner's) reserved while this one
             -- searched, parts, pipes and poles included, their fluid tiles, their pairs' lanes, and what stands on the
@@ -2019,6 +2021,7 @@ local function sites_step(S, ctx, W)
               S.result, S.stage = L, "done"
               break
             end
+            rej(S, "routes that clash with what others hold at publishing")
             -- (Carried on with the claims as they are now.)
             if ctx.fresh then
               local list = {table.unpack(o.avoid or {})}
