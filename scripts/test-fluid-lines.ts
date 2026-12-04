@@ -582,7 +582,7 @@ const CASES: Case[] = [
     // Two owners on one pond: the second keeps its fluid tiles apart from the first's reserved ones.
     await lua(w, FL + POND + `storage.test_home = nil rcon.print(1)`);
     const two = JSON.parse(lastLine(await lua(w, FL + `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
-      `local a, b = fake("n1"), fake("n2") local rec7 = {owner = 7, entity = rec.entity} local avoid = function() return G.areas_on(s.name) end ` +
+      `local a, b = fake("n1"), fake("n2") local rec7 = {id = 7, owner = 7, entity = rec.entity} local avoid = function() return G.areas_on(s.name) end ` +
       `local function plan(r, g) for i = 1, 3000 do FL.clock = (FL.clock or 0) + 1 local blk, code, why = FL.step(r, g, home, avoid, C) if blk then g.block = blk return true end if code then return false, code end end end ` +
       `local oka = plan(rec, a) table.insert(storage.goals[0].list, a) G.touch(a) local okb, codeb = plan(rec7, b) ` +
       `local ca = {} for _, k in ipairs(FL.claims(a.block.fluid)) do ca[k] = true end local close = 0 if okb then for _, k in ipairs(FL.claims(b.block.fluid)) do local x, y = k:match("^(-?%d+),(-?%d+)$") x, y = tonumber(x), tonumber(y) ` +
@@ -631,9 +631,9 @@ const CASES: Case[] = [
     const parts: string[] = [];
     let state = "";
     for (let batch = 0; batch < 80 && !/all planned/.test(state); batch++) {
-      const out = await lua(w, FL + `local O for k, v in pairs(package.loaded) do if k:find("scripts.outpost") then O = v end end local rec7, rec9 = {owner = 7, entity = rec.entity}, {owner = 9, entity = rec.entity} ` +
+      const out = await lua(w, FL + `local O for k, v in pairs(package.loaded) do if k:find("scripts.outpost") then O = v end end local rec7, rec9 = {id = 7, owner = 7, entity = rec.entity}, {id = 9, owner = 9, entity = rec.entity} ` +
         `storage.combo = storage.combo or {fake("c1"), fake("c2"), fake("c3")} for _, g in ipairs(storage.combo) do g.kit.pole = "small-electric-pole" end local recs = {rec, rec7, rec9} ` +
-        `local og for _, x in ipairs(storage.goals[0].list) do if x.id == "${outpost}" then og = x end end local lines = {{rec, storage.goals[0].list[1]}} for _, x in ipairs(storage.goals[8].list) do lines[#lines + 1] = {{owner = 8, entity = rec.entity}, x} end ` +
+        `local og for _, x in ipairs(storage.goals[0].list) do if x.id == "${outpost}" then og = x end end local lines = {{rec, storage.goals[0].list[1]}} for _, x in ipairs(storage.goals[8].list) do lines[#lines + 1] = {{id = 8, owner = 8, entity = rec.entity}, x} end ` +
         `local avoid = function() return G.areas_on(s.name) end storage.tick_n = storage.tick_n or 0 ` +
         `for i = 1, 25 do storage.tick_n = storage.tick_n + 1 local clock = 200000 + storage.tick_n FL.clock, O.clock = clock, clock local p, pf, po, pd = helpers.create_profiler(), helpers.create_profiler(true), helpers.create_profiler(true), helpers.create_profiler(true) ` +
         `pf.reset() po.reset() pd.reset() pf.stop() po.stop() pd.stop() ` +
@@ -1485,7 +1485,7 @@ const CASES: Case[] = [
     // The two owners' plans alternate, a step each, both searching at once on one pond (the first to finish is committed and the
     // other's whole row is checked against it before it is: a clash plans that row again); never one after the other.
     const two = JSON.parse(lastLine(await lua(w, FL + `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} storage.goals[7] = storage.goals[7] or {next = 1, list = {}} ` +
-      `local a, b = fake("o1"), fake("o2") a.fluid.count, b.fluid.count = 2, 2 local rec7 = {owner = 7, entity = rec.entity} local avoid = function() return G.areas_on(s.name) end ` +
+      `local a, b = fake("o1"), fake("o2") a.fluid.count, b.fluid.count = 2, 2 local rec7 = {id = 7, owner = 7, entity = rec.entity} local avoid = function() return G.areas_on(s.name) end ` +
       `local done, why, both = {}, {}, 0 local pairs_ = {{a, rec, 0}, {b, rec7, 7}} ` +
       `for i = 1, 20000 do FL.clock = (FL.clock or 0) + 1 if a.fluid_search and b.fluid_search then both = both + 1 end ` +
       `for k, pr in ipairs(pairs_) do local g, r, owner = pr[1], pr[2], pr[3] if not done[k] then local blk, code, w2 = FL.step(r, g, home, avoid, C) ` +

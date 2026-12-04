@@ -303,7 +303,7 @@ async function useTheBase() {
   assert.equal((taskEnd.data as any).result?.inserted, 60, JSON.stringify(taskEnd.data));
   // Cancel and Stop while an order waits for its drills: the task is cancelled (cancel) or goes back to the front
   // with the queue paused (stop), the starter is gone, and the order isn't started again afterwards.
-  const taskStatus = (id: number) => run(`for _, t in ipairs(storage.tasks[rec.owner].list) do if t.id == ${id} then rcon.print(t.status .. " " .. tostring(storage.tasks[rec.owner].paused == true)) end end`);
+  const taskStatus = (id: number) => run(`for _, t in ipairs(storage.tasks[rec.id].list) do if t.id == ${id} then rcon.print(t.status .. " " .. tostring(storage.tasks[rec.id].paused == true)) end end`);
   for (const how of ["cancel", "stop"]) {
     await game.tool("queue", { action: "resume" });
     await game.tool("queue", { tool: "insert", args: { x: 230.5, y: -10.5, item: "stone", count: 60 }, title: `stone, then ${how}` });
@@ -713,7 +713,7 @@ try {
   const leak = JSON.parse(await lua(
     `__ai-engineer__ local K for k, v in pairs(package.loaded) do if k:find("scripts.marks") then K = v end end ` +
       `local s = game.surfaces[1] settings.global["ai-engineer-access"] = {value = "everyone"} ` +
-      `local c = s.create_entity{name = "character", position = {5, 5}, force = "player"} storage.engineers[7] = {entity = c, owner = 7} ` +
+      `local c = s.create_entity{name = "character", position = {5, 5}, force = "player"} storage.engineers[7] = {id = 7, entity = c, owner = 7} ` +
       `local who = {index = 0, name = "Owner", force = game.forces.player, surface = s} ` +
       `K.record(who, "[gps=7,7]", 0) local private = #((storage.pings or {})[7] or {}) ` +
       `K.record(who, "[gps=8,8]") local public = #((storage.pings or {})[7] or {}) ` +

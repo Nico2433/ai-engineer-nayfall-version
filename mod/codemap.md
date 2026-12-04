@@ -69,7 +69,7 @@ The association is per owner. Map settings in `settings.lua` (admins change them
 | `ai-engineer-teleport-when-stuck` | `bool-setting`, `runtime-global`, order `a` | `true` | `scripts/jobs.lua` checks `settings.global[...] .value` to allow teleportation when it cannot resolve movement. |
 | `ai-engineer-use-force-production` | `bool-setting`, `runtime-global`, order `g` | `false` | `scripts/base_supply.lua` (`on`): engineers take from the force's automated production within 64 tiles; off, only from their own storage and machines as before. |
 
-Autopilot is considered disabled if `storage.keep_busy[owner]` is not exactly `true`; its checkbox and commands modify per-owner state, not this global setting.
+Autopilot is considered disabled if `storage.keep_busy[engineer id]` is not exactly `true`; its checkbox and commands modify per-engineer state, not this global setting.
 
 ## GUI and runtime modules
 

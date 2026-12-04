@@ -351,7 +351,7 @@ try {
   const blocked = JSON.parse(
     await lua(
       '__ai-engineer__ local AP for k,v in pairs(package.loaded) do if k:find("scripts.autopilot") then AP=v end end ' +
-        'local rec=storage.engineers[0] local list=storage.goals[rec.owner].list local surface=rec.entity.surface.name ' +
+        'local rec=storage.engineers[0] local list=storage.goals[rec.id].list local surface=rec.entity.surface.name ' +
         'for _,item in pairs({"space-science-pack","utility-science-pack"}) do list[#list+1]={id="fake-"..item,item=item,surface=surface,origin="AUTONOMOUS",status="ACTIVE",rate=1,tasks={},key="fake:"..item} end ' +
         'local tech={name="fake-tech",research_unit_energy=3600,research_unit_ingredients={{name="space-science-pack",amount=1},{name="utility-science-pack",amount=1}}} ' +
         'local function pass() pcall(function() AP.reconcile_science(rec,AP.survey(rec),tech) end) for _,m in pairs(rec.auto.science_sized or {}) do if type(m)=="table" then m.tick=(m.tick or 0)-400000 end end end ' +

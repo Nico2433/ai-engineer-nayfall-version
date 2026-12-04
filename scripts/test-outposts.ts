@@ -617,7 +617,7 @@ const CASES: Case[] = [
   { name: "reserve", planet: "nauvis", run: async (world) => {
     const out = await world.lua(MOD(`if k:find("scripts.autopilot") then M.A = v elseif k:find("scripts.cells") then M.C = v elseif k:find("scripts.goals") then M.G = v end`) +
       `local rec = storage.engineers[0] storage.goals = storage.goals or {} local function box(x) return {left_top = {x = x, y = 500}, right_bottom = {x = x + 3, y = 503}} end ` +
-      `storage.engineers[7] = {entity = rec.entity, owner = 7, auto = {ore_plan = {box = box(900), places = {}, done = true}, plant = {room = {left_top = {x = 910, y = 500}, right_bottom = {x = 913, y = 503}}}}} ` +
+      `storage.engineers[7] = {id = 7, entity = rec.entity, owner = 7, auto = {ore_plan = {box = box(900), places = {}, done = true}, plant = {room = {left_top = {x = 910, y = 500}, right_bottom = {x = 913, y = 503}}}}} ` +
       `storage.goals[7] = {next = 2, list = {{id = "g1", status = "ACTIVE", surface = rec.entity.surface.name, outpost = {boxes = {box(920)}}}, ` +
       `{id = "g2", status = "ACTIVE", surface = "elsewhere", outpost = {boxes = {box(930)}}}}} ` +
       `local keep = M.C.keep_out(rec, M.A.H.state(rec), M.A.H) local have = {} for _, b in ipairs(keep) do have[math.floor(b.left_top.x)] = true end ` +
