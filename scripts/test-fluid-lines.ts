@@ -984,6 +984,81 @@ const CASES: Case[] = [
     await lua(w, "game.speed = 1");
     return `plastic from crude oil by one goal: a pumpjack on a well, a refinery, a chemical plant on a link of its own (${st.plastic} plastic bars in the chest, measured ${st.measured}/min)`;
   } },
+  // Advanced oil processing -> heavy and light cracking -> plastic on Nauvis, one unpinned goal (commit 7): a pumpjack on a well and a refinery taking crude oil
+  // and water (a pump of its own), a heavy cracker (the refinery's heavy oil, its own water), a light cracker (the refinery's light oil and the heavy cracker's on one net,
+  // its own water) and a chemical plant (the refinery's petroleum gas and the light cracker's on one net, coal from a supplier's chest). One net per fluid edge, merged only
+  // where two machines make the same fluid. Measured at the plant's chest against the target, then over game minutes with no machine backed up.
+  { name: "advanced-oil", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `for _, r in ipairs({"plastic-bar", "oil-refinery", "advanced-oil-processing", "heavy-oil-cracking", "light-oil-cracking", "pumpjack"}) do f.recipes[r].enabled = true end ` +
+      `f.recipes["basic-oil-processing"].enabled = false ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `local c = s.create_entity{name = "wooden-chest", position = {math.floor(o.x) + 14.5, math.floor(o.y) + 20.5}, force = "player"} c.insert{name = "coal", count = 800} ` +
+      `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
+      `table.insert(storage.goals[0].list, {id = "s1", item = "coal", origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = c.position.x, y = c.position.y}}}}}) ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 300000, force = "neutral"} ` +
+      `for k, v in pairs({pumpjack = 1, ["oil-refinery"] = 1, ["chemical-plant"] = 3, ["offshore-pump"] = 3, pipe = 300, ["pipe-to-ground"] = 20, inserter = 12, ["wooden-chest"] = 12, ["small-electric-pole"] = 80}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "plastic-bar", per_second: 0.2 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    console.log("  goal:", JSON.stringify(r.result).slice(0, 400));
+    const id = r.result.id as string;
+    const GOAL = FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" and x.status ~= "CANCELLED" then goal = x end end local b = goal.block local Fs = b and FL.fluids(b) or {} `;
+    // The planned topology: four machines (refinery, heavy cracker, light cracker, plant) and five nets (the water of each of the first three, the two merges).
+    const shape = JSON.parse(lastLine(await lua(w, GOAL + `local kinds = {} for _, n in ipairs(goal.fluid.nets) do kinds[#kinds + 1] = n.kind .. ":" .. n.fluid end ` +
+      `local st = {goal.fluid.recipe} for _, s2 in ipairs(goal.fluid.stages) do st[#st + 1] = s2.recipe end ` +
+      `rcon.print(helpers.table_to_json({stages = st, kinds = kinds, outs = goal.fluid.link_outs, graph = goal.fluid.graph == true}))`)));
+    console.log("  graph:", JSON.stringify(shape));
+    assert.deepEqual(shape.stages, ["advanced-oil-processing", "heavy-oil-cracking", "light-oil-cracking", "plastic-bar"], `four machines in dependency order: ${JSON.stringify(shape)}`);
+    assert.deepEqual([...shape.kinds].sort(), ["join:light-oil", "join:petroleum-gas", "pump:water", "pump:water", "pump:water"], `three pumped water nets and two merges: ${JSON.stringify(shape.kinds)}`);
+    assert.ok(shape.graph && [...shape.outs].sort().join() === "heavy-oil,light-oil,petroleum-gas", `the refinery pipes three fluids on: ${JSON.stringify(shape.outs)}`);
+    await lua(w, FL + `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.pause_until = game.tick + 100000000 rcon.print(1)`);
+    const planned = await planWith(w, "", `(function() for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then return x end end end)()`, "graph: refinery, crackers, plant, nets", 600);
+    await lua(w, FL + `for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then G.touch(x, 0) end end rec.auto.pause_until = nil FL.clock = nil rcon.print(1)`);
+    console.log("  graph planned:", planned.calls, "calls, worst", planned.worst.toFixed(2), "ms");
+    let g: any;
+    try {
+      g = await until(w, id);
+    } catch (error) {
+      console.log("  at the failure:", await lua(w, GOAL + `local out = {} for i, F in ipairs(Fs) do local m = FL.find(s, F.machine.entity, F.machine.position, f, F) ` +
+        `out[#out + 1] = {i = i, m = F.machine.entity, net = F.net_only, fluid = F.fluid, pipes = #F.pipes, status = m and m.status, made = m and not F.net_only and m.products_finished or nil} end ` +
+        `local code, why = FL.diagnose(rec, goal, true) rcon.print(serpent.line({slots = out, code = code, why = why, problem = goal.fluid_problem, status = goal.status, search = goal.fluid_search and {stage = goal.fluid_search.stage, code = goal.fluid_search.code, why = goal.fluid_search.why} or false}, {comment = false}):sub(1, 1800))`));
+      throw error;
+    }
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const st = JSON.parse(lastLine(await lua(w, GOAL + `local rec_of = {} local nets, machines, bad = 0, 0, {} ` +
+      `for i, F in ipairs(Fs) do if F.net_only then nets = nets + 1 else machines = machines + 1 local m = FL.find(s, F.machine.entity, F.machine.position, f, F) rec_of[F.recipe] = m and m.products_finished or -1 end end ` +
+      `local code, why = FL.diagnose(rec, goal, true) ` +
+      `local pumps = s.count_entities_filtered{name = "offshore-pump"} ` +
+      `rcon.print(helpers.table_to_json({slots = #Fs, nets = nets, machines = machines, made = rec_of, code = code or "none", why = why or "", pumps = pumps, measured = goal.tasks[#goal.tasks].measured, ` +
+      `final = #FL.machines(rec, goal), tanks = s.count_entities_filtered{name = "storage-tank"}}))`)));
+    console.log("  graph:", JSON.stringify(st));
+    assert.ok(st.slots === 9 && st.machines === 4 && st.nets === 5, `four machines and five nets: ${JSON.stringify(st)}`);
+    assert.ok(Object.values(st.made as Record<string, number>).every((n) => n > 0), `every machine of the chain crafted: ${JSON.stringify(st.made)}`);
+    assert.equal(st.code, "none", `the whole graph is whole and fed (${st.why})`);
+    assert.ok(st.pumps === 3 && st.final === 1 && st.tanks === 0, `three offshore pumps, only the plant is the product's, no tank: ${JSON.stringify(st)}`);
+    assert.ok(st.measured >= 12, `measured at the plant's chest, at least the 12 a minute asked: ${st.measured}`);
+    // Heavy and light balance: over game minutes the refinery is never backed up for long (a full heavy or light output stops it and every product with it) and
+    // the plant keeps its rate, with the coal supplier's chest standing in for the base.
+    await lua(w, GOAL + `local plant for _, F in ipairs(Fs) do if not F.net_only and F.final == true then plant = FL.find(s, F.machine.entity, F.machine.position, f, F) end end ` +
+      `storage.test_bal = {t0 = game.tick, made0 = plant.products_finished, samples = 0, stalled = 0} rcon.print(1)`);
+    await lua(w, "game.speed = 30");
+    const WINDOW_TICKS = 5 * 3600;
+    const bal = await w.server.until("five game minutes of the chain", 400, async () => {
+      await w.game.poll(0, {}).catch(() => {});
+      const d = JSON.parse(lastLine(await lua(w, GOAL + `local B = storage.test_bal local ref, plant ` +
+        `for _, F in ipairs(Fs) do if not F.net_only then local m = FL.find(s, F.machine.entity, F.machine.position, f, F) if F.stage == 1 then ref = m end if F.final == true then plant = m end end end ` +
+        `B.samples = B.samples + 1 if ref and ref.status == defines.entity_status.full_output then B.stalled = B.stalled + 1 end ` +
+        `rcon.print(helpers.table_to_json({dt = game.tick - B.t0, samples = B.samples, stalled = B.stalled, crafts = plant.products_finished - B.made0}))`)));
+      return d.dt >= WINDOW_TICKS ? d : null;
+    }, 500);
+    await lua(w, "game.speed = 1");
+    console.log("  balance:", JSON.stringify(bal));
+    const barsPerMinute = (bal.crafts * 2) / (bal.dt / 3600);
+    assert.ok(barsPerMinute >= 12 * 0.9, `the plant kept its rate over ${bal.dt / 3600} game minutes: ${barsPerMinute.toFixed(1)} bars a minute`);
+    assert.ok(bal.stalled <= bal.samples * 0.25, `the refinery wasn't backed up for long (heavy and light balanced): ${bal.stalled} of ${bal.samples} samples`);
+    return `advanced oil -> cracking -> plastic by one goal: 4 machines, 5 nets, measured ${st.measured}/min, ${barsPerMinute.toFixed(1)} bars a minute over ${(bal.dt / 3600).toFixed(1)} game minutes`;
+  } },
   { name: "concrete", planet: "nauvis", run: async (w) => {
     await lua(w, FL + POND + `for _, r in ipairs({"concrete", "assembling-machine-2"}) do f.recipes[r].enabled = true end ` +
       `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 36, math.floor(o.y) + 12}, 10, 1, true) ` +
