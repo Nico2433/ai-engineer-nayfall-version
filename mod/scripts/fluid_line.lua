@@ -943,6 +943,11 @@ local function prep(S, ctx, P, c)
         local v = VEC[oc.toward]
         for n = 1, GRAPH_STUB do
           local sx, sy = tx + v[1] * n, ty + v[2] * n
+          -- (A port's stub across a tile kept for the nets of the machines before it, but for the tile its own line starts from, is no spot.)
+          local sk2 = key(sx, sy)
+          if o.keep and o.keep[sk2] and not o.fixed and not (o.link_in and sk2 == key(o.link_in.tile.x, o.link_in.tile.y)) then
+            rej(S, "spots with a port stub on kept tiles") data.reject = true; return data
+          end
           list[#list + 1] = key(sx, sy)
           list[#list + 1] = key(sx + 1, sy)
           list[#list + 1] = key(sx - 1, sy)
