@@ -4693,18 +4693,20 @@ function M.fuel_drill(rec, w)
   s.fuel_drill_at = game.tick + 1800
   -- A drill of its own already stands there without its chest (placement was cut short): the chest first, even at the cap of new drills.
   for _, u in ipairs(w.unfed) do
-    if u.ore == res and u.drill.valid and (s.fuel_drill_repairs or 0) < M.FUEL_DRILL_TRIES then
+    s.fuel_drill_repairs = s.fuel_drill_repairs or {}
+    if u.ore == res and u.drill.valid and (s.fuel_drill_repairs[u.drill.unit_number] or 0) < M.FUEL_DRILL_TRIES then
       local p = u.drill.drop_position
       if e.get_item_count(CHEST) == 0 then
         if e.get_craftable_count(CHEST) == 0 then return nil end
         craft(rec, CHEST, 1)
       end
-      s.fuel_drill_repairs = (s.fuel_drill_repairs or 0) + 1
+      -- (A budget per drill: one that can't be finished doesn't use up the next one's.)
+      s.fuel_drill_repairs[u.drill.unit_number] = (s.fuel_drill_repairs[u.drill.unit_number] or 0) + 1
       return {kind = "steps", describe = "finishing the " .. fuel_item .. " drill: its chest", args = {steps = {
         {action = "place", item = CHEST, x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}}}}
     end
   end
-  if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES then return nil end
+  if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES or s.skipped["chest:" .. res] then return nil end
   local action = build(rec, w, {kind = "chest", ore = res, target = 1, label = fuel_item .. " drill and chest", fuel = {drill = 10, furnace = 0}})
   if action then
     action.describe = "burner demand has started: " .. action.describe .. " (its own " .. fuel_item .. ")"
@@ -4721,7 +4723,7 @@ M.RECURRING = 3
 function M.recurring_outlet(rec, w, item, count)
   local s, e = state(rec), rec.entity
   local due = (s.hand_mined or {})[item] and s.hand_mined[item] >= M.RECURRING and (w.count["chest:" .. item] or 0) == 0
-    and #M.outlets(rec, item) == 0 and (s.outlet_fails or {})[item] ~= (s.hand_mined[item] or 0)
+    and #M.outlets(rec, item) == 0 and (s.outlet_fails or {})[item] ~= (s.hand_mined[item] or 0) and not s.skipped["chest:" .. item]
   if due and not s.outlet_planning and M.ore_patch_near(rec, item) and unlocked(e.force, {DRILL, CHEST}) then
     s.outlet_planning = true
     local ok, action = pcall(build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
