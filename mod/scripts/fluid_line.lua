@@ -41,6 +41,7 @@ local GRAPH_MACHINES = 900 -- machine spots checked per feeding machine in a gra
 local MAX_ROUTES = 40
 local MAX_NODES = 1200
 local WINDOW = 16 -- tiles from the pump (each way) a route may run
+local GRAPH_WORK = 0.6 -- share of a step's work a graph goal's step takes
 local JOIN_ENDS = 6 -- tiles beside a net a merge may end on (nearest the producer's port)
 
 -- Directions 0-3 (north, east, south, west) as unit vectors; y grows southward.
@@ -98,24 +99,50 @@ end
 -- building, target = the tile a connecting entity stands on, toward = 0-3}}. The prototype is read once per box and
 -- direction (the offsets, kept in CONN: prototypes only, the same everywhere).
 local CONN = {}
+-- (A machine's fluid boxes as plain data, read from the prototype once: `{index, conns = {{direction, positions or nil, type}}}` for each box.
+-- Reading a box's connections through the API is slow the first time, so a machine type is read in one pass and every box, direction and
+-- position comes from that.)
+local FBD = {}
+local function fb_data(name)
+  local d = FBD[name]
+  if not d then
+    d = {}
+    local proto = prototypes.entity[name]
+    for i, b in ipairs(proto.fluidbox_prototypes or {}) do
+      local conns = {}
+      for _, c in ipairs(b.pipe_connections or {}) do
+        if (c.connection_type or "normal") == "normal" and c.direction then
+          local list
+          if c.positions then
+            list = {}
+            for k, pos in ipairs(c.positions) do list[k] = {pos.x or pos[1], pos.y or pos[2]} end
+          end
+          conns[#conns + 1] = {direction = c.direction, positions = list}
+        end
+      end
+      d[#d + 1] = {index = b.index or i, conns = conns}
+    end
+    FBD[name] = d
+  end
+  return d
+end
+
 local function connections(name, index, p, dir)
   local k = name .. "|" .. index .. "|" .. dir
   local rel = CONN[k]
   if not rel then
     rel = {}
-    local proto = prototypes.entity[name]
     local fb
-    for i, b in ipairs(proto.fluidbox_prototypes or {}) do
-      if (b.index or i) == index then fb = b; break end
+    for _, b in ipairs(fb_data(name)) do
+      if b.index == index then fb = b; break end
     end
-    for _, c in ipairs(fb and fb.pipe_connections or {}) do
-      if (c.connection_type or "normal") == "normal" and c.direction then
-        local list = c.positions
-        local pos = list and (list[dir + 1] or list[1])
-        local px, py = pos.x or pos[1], pos.y or pos[2]
-        if not (list and list[dir + 1]) then px, py = rot(px, py, dir) end
-        rel[#rel + 1] = {px = px, py = py, toward = (math.floor(c.direction / 4) + dir) % 4}
-      end
+    for _, c in ipairs(fb and fb.conns or {}) do
+      local list = c.positions
+      local pos = list and (list[dir + 1] or list[1])
+      local px, py
+      px, py = pos and pos[1] or 0, pos and pos[2] or 0
+      if not (list and list[dir + 1]) then px, py = rot(px, py, dir) end
+      rel[#rel + 1] = {px = px, py = py, toward = (math.floor(c.direction / 4) + dir) % 4}
     end
     CONN[k] = rel
   end
@@ -611,7 +638,7 @@ local function rej_text(S)
   return #out > 0 and (" [turned down: " .. table.concat(out, ", ") .. "]") or ""
 end
 
-local function fail(S, code, why) S.stage, S.code, S.why = "fail", code, why .. rej_text(S) end
+local function fail(S, code, why) S.stage, S.code, S.why = "fail", code, why .. rej_text(S) .. (S.dbg and (" {first failed route: " .. S.dbg .. "}") or "") end
 
 local function cold_text(surface, extra) return site.cold(surface) and extra or "" end
 
@@ -1847,7 +1874,32 @@ local function sites_step(S, ctx, W)
         local ok, block = route_ok(S, ctx, P, B, att.parts)
         local path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil)
         W = W - math.max(1, used) * per
-        if path == false then rej(S, S.phase == 2 and "no path even under ground" or "no path on the surface") end
+        if path == false then
+          rej(S, S.phase == 2 and "no path even under ground" or "no path on the surface")
+          -- (The first failure, once: why the tiles round its two ends can't be piped, for the words of the failure.)
+          if not S.dbg then
+            local function why(x, y)
+              local k = x .. "," .. y
+              local f = ""
+              if o.blocked and o.blocked[k] then f = f .. (o.near_pipes and o.near_pipes[k] and "N" or "p") end
+              if B.reserved[k] then f = f .. "R" end
+              if block[k] then f = f .. "X" end
+              if B.others[k] then f = f .. "O" end
+              if P.fluidy[k] then f = f .. "F" end
+              if P.occupied[k] then f = f .. "Q" end
+              if inside_any({x = x + 0.5, y = y + 0.5}, o.avoid) then f = f .. "A" end
+              if not can_build(S, ctx, o.pipe, {x = x + 0.5, y = y + 0.5}, 0) then f = f .. "W" end
+              return k .. ":" .. (f == "" and "free" or f)
+            end
+            local parts = {}
+            for _, e in ipairs({{att.R.sx, att.R.sy, "start"}, {att.R.tx, att.R.ty, "end"}}) do
+              local list = {e[3] .. " " .. why(e[1], e[2])}
+              for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do list[#list + 1] = why(e[1] + v[1], e[2] + v[2]) end
+              parts[#parts + 1] = table.concat(list, " ")
+            end
+            S.dbg = table.concat(parts, " | ") .. " window " .. table.concat(P.window, ",") .. " seen " .. tostring(att.R.seen)
+          end
+        end
         if path ~= nil then
           local L = path and publish(S, ctx, P, data, att, path)
           if L then
@@ -2466,6 +2518,8 @@ function M.step(rec, goal, home, avoid, C)
   if goal.id and not util.turn(rec.owner .. ":" .. goal.id, M.clock, util.budget_left(M.clock) >= 4) then return nil end
   local work = util.take(M.WORK, M.clock)
   if work < 1 then return nil end
+  -- (A graph's layout has more parts to ask the map about in a step: a smaller share of the work, so no tick runs long.)
+  if goal.fluid and goal.fluid.graph then work = work * GRAPH_WORK end
   -- (The reservation index is made a few goals a call before anything reads it; a layout already searched waits too.)
   if C.layout_ready and not C.layout_ready(e.surface.name, M.clock) then return nil end
   local S = goal.fluid_search
