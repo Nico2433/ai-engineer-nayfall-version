@@ -933,6 +933,8 @@ local function prep(S, ctx, P, c)
       if P.occupied[k] then foreign = true end
       -- (A graph machine's port tile beside another net's pipe would join it: no spot for the machine there.)
       if o.graph and o.near_pipes and o.near_pipes[k] and not o.fixed then rej(S, "spots with a port beside another net") data.reject = true; return data end
+      -- (A port tile on a tile kept for the nets of the machines before it would put its pipe beside theirs.)
+      if o.graph and o.keep and o.keep[k] and not o.fixed then rej(S, "spots with a port on tiles kept for other nets") data.reject = true; return data end
       if o.graph then
         local tx, ty = math.floor(oc.target.x), math.floor(oc.target.y)
         nbrs[k] = {key(tx + 1, ty), key(tx - 1, ty), key(tx, ty + 1), key(tx, ty - 1)}
