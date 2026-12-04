@@ -867,7 +867,10 @@ local function offsets_step(machine, dirs, reach)
     if dir == 1 or dir == 3 then w, h = h, w end
     local fx, fy = (w % 2 == 1) and 1 or 0, (h % 2 == 1) and 1 or 0
     local buckets = P.buckets
-    for dx = -reach, reach do
+    -- (Eight columns a step.)
+    local from = P.dx or -reach
+    local to = math.min(reach, from + 7)
+    for dx = from, to do
       for dy = -reach, reach do
         local ax, ay = 2 * dx + fx - 1, 2 * dy + fy - 1 -- twice the offset from the pump's center
         local d2 = ax * ax + ay * ay
@@ -876,7 +879,7 @@ local function offsets_step(machine, dirs, reach)
         b[#b + 1] = ((d2 * 256 + dx + 128) * 256 + dy + 128) * 4 + dir
       end
     end
-    P.i = P.i + 1
+    if to >= reach then P.i, P.dx = P.i + 1, nil else P.dx = to + 1 end
     return false
   end
   if not P.d2s then
@@ -887,7 +890,7 @@ local function offsets_step(machine, dirs, reach)
     return false
   end
   -- (By squared distance, then within it: the same order as sorting every number, with small sorts; a share of the distances a step.)
-  local last = math.min(#P.d2s, P.j + 150)
+  local last = math.min(#P.d2s, P.j + 60)
   for k = P.j, last do
     local b = P.buckets[P.d2s[k]]
     table.sort(b)
@@ -2559,7 +2562,12 @@ local function graph_sets_slot(acc, i, sb, exempt, join, sub)
   local pipes, ports, keep, gap, core = acc.pipes, acc.ports, acc.keep, acc.gap, acc.core
     local F = sb.fluid
     if (not sub or sub == 1) and not (join and join[i]) then
-      for _, p in ipairs(F.pipes) do around(pipes, p, true) end
+      -- (Forty pipes a call at most: with `sub`, the place is kept in acc.pc and the call says it isn't done.)
+      local from = sub and acc.pc or 1
+      local to = sub and math.min(#F.pipes, from + 39) or #F.pipes
+      for pi = from, to do around(pipes, F.pipes[pi], true) end
+      if sub and to < #F.pipes then acc.pc = to + 1 return false end
+      acc.pc = nil
       for _, g in ipairs(F.grounds or {}) do
         -- (An end of a pair connects only on its normal side, the tile its own route runs on: its tile, and that tile's ring, are the net's; the tiles beside the end
         -- itself are no part of the net, so a line may stand there.)
@@ -2971,7 +2979,9 @@ function M.step(rec, goal, home, avoid, C)
       -- (A slot in two calls: its pipes' rings, then its machine's ports, stubs and room.)
       acc.sub = acc.sub or 1
       graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots, acc.sub)
-      if acc.sub == 1 and not slots[acc.i].fluid.net_only then acc.sub = 2 else acc.sub = 1; acc.i = acc.i + 1 end
+      if not acc.pc then
+        if acc.sub == 1 and not slots[acc.i].fluid.net_only then acc.sub = 2 else acc.sub = 1; acc.i = acc.i + 1 end
+      end
       if acc.i <= #slots then return nil end
       o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets_finish(acc)
       if o.branch then
