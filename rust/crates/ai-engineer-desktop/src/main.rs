@@ -77,6 +77,15 @@ impl Persist {
             }
             Update::Stopped => self.view.stopped(),
             Update::WizardDone => self.ui.wizard = None,
+            Update::OpenCode(info) => {
+                // (The provider list asked for before stays: it is only asked again on request.)
+                let kept = std::mem::take(&mut self.view.opencode.integrations);
+                self.view.opencode = OpenCodeInfo {
+                    integrations: kept,
+                    ..info
+                };
+            }
+            Update::OpenCodeProviders(list) => self.view.opencode.integrations = list,
             Update::Models { target, result } => match target {
                 ModelsTarget::Wizard => {
                     if let Some(w) = &mut self.ui.wizard {
@@ -114,6 +123,12 @@ impl Persist {
             match a {
                 Action::Quit => self.shared.quit.store(true, Ordering::SeqCst),
                 Action::DismissError => self.view.error = None,
+                Action::RestartIntoUpdate => {
+                    if let Some(p) = self.view.self_update.restart.clone() {
+                        *RESTART_INTO.lock().unwrap() = Some(p);
+                        self.shared.quit.store(true, Ordering::SeqCst);
+                    }
+                }
                 other => {
                     // (A fixture has no core to ask.)
                     self.send(other);
@@ -429,9 +444,17 @@ fn main() -> eframe::Result {
     // An update (or rollback) waiting is put in place by the staged copy once this process has ended.
     if live {
         engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
+        // An AppImage update the user chose to restart into: started once this process (and its single-instance guard) is gone.
+        if let Some(p) = RESTART_INTO.lock().unwrap().take() {
+            let vars: Vec<(String, String)> = std::env::vars().collect();
+            let _ = engineer_core::updater_appimage::relaunch_command(&p, &vars).spawn();
+        }
     }
     result
 }
+
+/// The saved AppImage to start when this window has quit (set by "Restart now").
+static RESTART_INTO: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 mod tests;

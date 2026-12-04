@@ -74,6 +74,28 @@ pub struct ViewState {
     /// When the release check last ran (for "checked N min ago").
     pub update_checked: Option<std::time::Instant>,
     pub self_update: SelfUpdate,
+    /// OpenCode in its own home: installed, the providers signed in to there, whether a terminal can be opened for sign-in.
+    pub opencode: OpenCodeInfo,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpenCodeInfo {
+    pub installed: bool,
+    /// Signed in to in OpenCode's own home: (id, name).
+    pub signed: Vec<(String, String)>,
+    pub has_terminal: bool,
+    /// What OpenCode can sign in to (asked on request: it takes a few seconds).
+    pub integrations: Vec<ai_engineer::opencode_api::Integration>,
+}
+
+/// A secret on its way to the core: never shown, even by `{:?}`.
+#[derive(Clone, PartialEq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Secret(..)")
+    }
 }
 
 /// What the updater knows (Settings > App & updates).
@@ -85,6 +107,8 @@ pub struct SelfUpdate {
     pub available: Option<String>,
     /// Downloaded and checked, installed when the app is quit.
     pub staged: Option<String>,
+    /// An AppImage update was saved here (the new file's path): offer to restart into it.
+    pub restart: Option<std::path::PathBuf>,
     /// The previous bundle kept for a rollback.
     pub previous: Option<String>,
     /// An update was interrupted and not repaired yet (`ai-engineer update repair`).
@@ -135,6 +159,7 @@ impl ViewState {
             update: None,
             update_checked: None,
             self_update: SelfUpdate::default(),
+            opencode: OpenCodeInfo::default(),
         }
     }
 
@@ -346,8 +371,23 @@ pub enum Action {
     SetUpdatePolicy(UpdatePolicy),
     CheckUpdates,
     InstallUpdate,
+    /// Start the AppImage that was just saved and quit this one.
+    RestartIntoUpdate,
     Rollback,
     RefreshModels,
+    /// OpenCode's own sign-in / sign-out, in a terminal; and a fresh look at what is signed in.
+    OpenCodeLogin,
+    OpenCodeRefresh,
+    /// Ask OpenCode for the providers it can sign in to.
+    OpenCodeLoadProviders,
+    /// Sign in to a provider with an API key (the key goes to OpenCode's private server in a request body).
+    OpenCodeConnect {
+        integration: String,
+        key: Secret,
+    },
+    OpenCodeSignOut {
+        integration: String,
+    },
     DetectGame,
     /// The wizard's last step; `start`: also start the app.
     Wizard {

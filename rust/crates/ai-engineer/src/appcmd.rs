@@ -61,9 +61,10 @@ impl Default for Hooks<'_> {
     }
 }
 
-pub const COMMANDS: [&str; 10] = [
+pub const COMMANDS: [&str; 11] = [
     "settings",
     "autostart",
+    "opencode",
     "integrate",
     "update",
     "logs",
@@ -82,6 +83,7 @@ pub const USAGE: &str = "  ai-engineer run                      (the default: co
   ai-engineer settings cheats <model> <on|off> | think <model> <on|off> | model-effort <model> <low|medium|high>
   ai-engineer settings name           (the engineer's name is set in game: /ai name <name>)
   ai-engineer autostart [status|on|off]   (start with the OS)
+  ai-engineer opencode [status|login|logout]   (OpenCode's own sign-in for this app, apart from yours)
   ai-engineer integrate [--remove]    (Linux: the launcher and icons the taskbar needs)
   ai-engineer update [check|apply|rollback|repair|secure|status|policy [auto|notify|off]]
   ai-engineer logs [path|tail [N]]
@@ -188,6 +190,43 @@ pub fn autostart(args: &[&str], opts: &ConfigOptions) -> Out {
             Err(e) => fail(e),
         },
         _ => fail("Usage: ai-engineer autostart [status|on|off]"),
+    }
+}
+
+/// OpenCode's providers signed in to for this app (in its own home, never the owner's OpenCode): `status`, `login`, `logout`.
+pub fn opencode(args: &[&str], opts: &ConfigOptions) -> Out {
+    use crate::opencode as oc;
+    let Some(path) = oc::find(opts.cli_path.as_deref()) else {
+        return fail("OpenCode isn't installed (no `opencode` on the PATH).");
+    };
+    let root = opts.data_dir.as_ref().map(|d| d.join("cli"));
+    let home = match oc::home(root.as_deref()) {
+        Ok(h) => h,
+        Err(e) => return fail(e),
+    };
+    let status = |home: &oc::Home| {
+        let p = oc::providers(&path, home);
+        if p.is_empty() {
+            "OpenCode for this app: no provider signed in (only its free models, which share a small quota).".to_string()
+        } else {
+            format!("OpenCode for this app: signed in to {}.", p.join(", "))
+        }
+    };
+    match args {
+        [] | ["status"] => ok(status(&home)),
+        [verb @ ("login" | "logout")] => {
+            println!("(This is OpenCode's own sign-in, kept apart from your own OpenCode.)");
+            let done = oc::run_inline(&path, &home, &["auth", verb]);
+            if done {
+                ok(status(&home))
+            } else {
+                fail(format!(
+                    "`opencode auth {verb}` didn't finish. {}",
+                    status(&home)
+                ))
+            }
+        }
+        _ => fail("Usage: ai-engineer opencode [status|login|logout]"),
     }
 }
 

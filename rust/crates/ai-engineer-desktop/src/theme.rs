@@ -21,6 +21,8 @@ pub const ACCENT_PRESS: Color32 = Color32::from_rgb(0xc9, 0x82, 0x1c);
 pub const DANGER_HOVER: Color32 = Color32::from_rgb(0x3a, 0x1f, 0x1c);
 pub const DANGER_PRESS: Color32 = Color32::from_rgb(0x24, 0x10, 0x0e);
 pub const HOVER_FILL: Color32 = Color32::from_rgb(0x36, 0x32, 0x2e);
+/// A disabled button: a plain grey fill with the muted text (a dimmed amber with dark text was unreadable).
+pub const DISABLED_FILL: Color32 = Color32::from_rgb(0x2f, 0x2c, 0x29);
 pub const ACCENT_BG: Color32 = Color32::from_rgb(0x3a, 0x2a, 0x12);
 
 pub fn apply(ctx: &egui::Context) {
@@ -64,6 +66,8 @@ pub fn apply(ctx: &egui::Context) {
     v.widgets.active.fg_stroke = Stroke::new(1.5_f32, TEXT);
     // The keyboard focus ring: 2 px, light.
     v.selection.stroke = Stroke::new(2.0_f32, FOCUS);
+    // egui's own disabled widgets (`add_enabled_ui`) fade less than the default half, so their text stays readable.
+    v.disabled_alpha = 0.75;
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);

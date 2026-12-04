@@ -344,6 +344,7 @@ pub async fn run_with(
         ["cli", "status"] => cli_status(None),
         ["settings", rest @ ..] => app::settings(rest, opts),
         ["autostart", rest @ ..] => app::autostart(rest, opts),
+        ["opencode", rest @ ..] => app::opencode(rest, opts),
         ["integrate", rest @ ..] => app::integrate(rest, opts),
         ["update", rest @ ..] => app::update(rest, opts, hooks).await,
         ["logs", rest @ ..] => app::logs(rest, opts),

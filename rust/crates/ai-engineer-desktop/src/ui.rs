@@ -43,6 +43,9 @@ pub struct UiState {
     pub claude_key: String,
     pub claude_key_open: bool,
     pub confirm: Option<Confirm>,
+    /// OpenCode's provider picked for a key, and the key typed (never kept past Connect).
+    pub oc_provider: String,
+    pub oc_key: String,
     /// For fixtures and captures: scroll an anchor into view once (`openai-actions`), open a dropdown once (`provider`).
     pub scroll_to: Option<String>,
     pub open_dropdown: Option<String>,
@@ -67,6 +70,8 @@ impl UiState {
             claude_key: String::new(),
             claude_key_open: false,
             confirm: None,
+            oc_provider: String::new(),
+            oc_key: String::new(),
             scroll_to: None,
             open_dropdown: None,
             synced_for: String::new(),
@@ -714,6 +719,128 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
         }
     });
     ui.add_space(8.0);
+    // OpenCode, apart from the owner's own: its free models share a small quota; a provider signed in to adds its own.
+    if view.opencode.installed {
+        let oc = &view.opencode;
+        let rect = card(ui, |ui| {
+            section_title(ui, "OpenCode");
+            label_small(
+                ui,
+                "OpenCode runs in a space of its own inside this app: your own OpenCode (login, database, settings) is never used or changed.",
+            );
+            label_small(
+                ui,
+                "Its free models share a small quota that can run out. Sign in to a provider to use your own account, or use OpenCode with your local server.",
+            );
+            if oc.signed.is_empty() {
+                ui.label(muted("Signed in to: no provider yet"));
+            }
+            for (id, name) in &oc.signed {
+                ui.horizontal(|ui| {
+                    ui.label(format!("Signed in to {name}"));
+                    if button(ui, "Sign out").clicked() {
+                        actions.push(Action::OpenCodeSignOut {
+                            integration: id.clone(),
+                        });
+                    }
+                });
+            }
+            ui.add_space(4.0);
+            label_small(ui, "Sign in to a provider with an API key");
+            if oc.integrations.is_empty() {
+                if button(ui, "Load the provider list").clicked() {
+                    actions.push(Action::OpenCodeLoadProviders);
+                }
+                label_small(ui, "OpenCode takes a few seconds to list its providers.");
+            } else {
+                if !oc.integrations.iter().any(|i| i.id == st.oc_provider) {
+                    st.oc_provider = oc.integrations[0].id.clone();
+                }
+                let picked = oc.integrations.iter().find(|i| i.id == st.oc_provider);
+                {
+                    egui::ComboBox::from_id_salt("oc-provider")
+                        .width(200.0)
+                        .selected_text(picked.map(|p| p.name.clone()).unwrap_or_default())
+                        .show_ui(ui, |ui| {
+                            for i in &oc.integrations {
+                                let text = if i.key_ok {
+                                    i.name.clone()
+                                } else {
+                                    format!("{} (terminal)", i.name)
+                                };
+                                if ui
+                                    .selectable_label(st.oc_provider == i.id, text)
+                                    .hand()
+                                    .clicked()
+                                {
+                                    st.oc_provider = i.id.clone();
+                                }
+                            }
+                        })
+                        .response
+                        .hand();
+                    if picked.is_some_and(|p| p.key_ok) {
+                        ui.horizontal(|ui| {
+                            ui.add(field(&mut st.oc_key, "API key", 240.0).password(true));
+                            let ready = !st.oc_key.trim().is_empty();
+                            if ui
+                                .add_enabled_ui(ready, |ui| accent_button(ui, "Connect"))
+                                .inner
+                                .clicked()
+                            {
+                                actions.push(Action::OpenCodeConnect {
+                                    integration: st.oc_provider.clone(),
+                                    key: Secret(std::mem::take(&mut st.oc_key)),
+                                });
+                            }
+                        });
+                    }
+                }
+                if picked.is_some_and(|p| !p.key_ok) {
+                    label_small(
+                        ui,
+                        "This one signs in with an account or more than a key: use the terminal button below.",
+                    );
+                }
+                label_small(
+                    ui,
+                    "The key goes straight to OpenCode in its own space and is never shown again.",
+                );
+            }
+            ui.add_space(4.0);
+            let row = ui.horizontal(|ui| {
+                if button(ui, "Sign in with a terminal…").clicked() {
+                    actions.push(Action::OpenCodeLogin);
+                }
+                if button(ui, "Refresh").clicked() {
+                    actions.push(Action::OpenCodeRefresh);
+                }
+            });
+            if !oc.has_terminal {
+                label_small(
+                    ui,
+                    "No terminal program was found to open: in a terminal, run `ai-engineer opencode login`.",
+                );
+            } else {
+                label_small(
+                    ui,
+                    "For account sign-ins (OpenCode's own, GitHub…): a terminal opens; this page updates when you are done.",
+                );
+            }
+            let _ = row;
+            ui.min_rect()
+        });
+        if st.scroll_to.as_deref() == Some("opencode") {
+            st.scroll_to = None;
+            ui.scroll_to_rect_animation(
+                rect,
+                Some(egui::Align::BOTTOM),
+                egui::style::ScrollAnimation::none(),
+            );
+            ui.ctx().request_discard("fixture scroll");
+        }
+        ui.add_space(8.0);
+    }
     // The local server in use.
     if let Some(server) = o.server.as_ref().filter(|s| s.backend == Backend::Local) {
         let (title, slot) = match server.backend {
@@ -990,7 +1117,7 @@ fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
     if let Some(v) = &su.available {
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("Version {v} is available.")).color(ACCENT));
-            let can = su.off.is_none() && su.staged.is_none();
+            let can = su.off.is_none() && su.staged.is_none() && su.restart.is_none();
             if ui
                 .add_enabled_ui(can, |ui| accent_button(ui, "Install update"))
                 .inner
@@ -1004,6 +1131,15 @@ fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
         ui.label(
             RichText::new(format!("Ready: {s} is installed when you quit the app.")).color(OK),
         );
+    }
+    if let Some(path) = &su.restart {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("The new AppImage is saved and verified.").color(OK));
+            if accent_button(ui, "Restart now").clicked() {
+                actions.push(Action::RestartIntoUpdate);
+            }
+        });
+        label_small(ui, &path.display().to_string());
     }
     if su.interrupted {
         ui.label(

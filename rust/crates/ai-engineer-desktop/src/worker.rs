@@ -12,11 +12,12 @@ use engineer_core::applog;
 use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
-use engineer_core::detect::{DetectionSource, ModelCatalog, RealDeps};
+use engineer_core::detect::{DetectionSource, ModelCatalog};
 use engineer_core::profiles::active_name;
 use engineer_core::settings::*;
 use engineer_core::setup::{Host, KeyCheck, read_rcon};
 use engineer_core::updater;
+use engineer_core::updater_appimage;
 use engineer_core::updates;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -40,12 +41,39 @@ pub enum Update {
     Error(String),
     Stopped,
     WizardDone,
+    OpenCode(OpenCodeInfo),
+    OpenCodeProviders(Vec<ai_engineer::opencode_api::Integration>),
     /// The answer to `Action::ListModels`.
     Models {
         target: ModelsTarget,
         result: Result<Vec<String>, String>,
     },
     WizardError(String),
+}
+
+/// How often, and for how long, the window looks for the end of an OpenCode terminal sign-in.
+const OPENCODE_POLL_EVERY: Duration = Duration::from_secs(5);
+const OPENCODE_POLL_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// Looks (one look at a time, `every` apart) until `changed` says the value is new, or `limit` has passed in all (reads
+/// included): the value that changed, or None.
+async fn poll_until<T>(
+    mut read: impl AsyncFnMut() -> T,
+    changed: impl Fn(&T) -> bool,
+    every: Duration,
+    limit: Duration,
+) -> Option<T> {
+    tokio::time::timeout(limit, async {
+        loop {
+            tokio::time::sleep(every).await;
+            let v = read().await;
+            if changed(&v) {
+                return v;
+            }
+        }
+    })
+    .await
+    .ok()
 }
 
 /// The time of day, as the log's lines have it (`hh:mm:ss`).
@@ -63,6 +91,8 @@ pub struct Worker {
     catalog: RefCell<Rc<ModelCatalog>>,
     run: RefCell<Option<tokio::task::JoinHandle<()>>>,
     su: RefCell<crate::model::SelfUpdate>,
+    /// The one look-until-it-changes after an OpenCode terminal sign-in (replaced, never doubled; ended with the app).
+    oc_poll: RefCell<Option<tokio::task::JoinHandle<()>>>,
 }
 
 pub fn spawn(
@@ -90,11 +120,25 @@ fn make_catalog(opts: &ConfigOptions) -> Rc<ModelCatalog> {
         .ok()
         .flatten()
         .unwrap_or_default();
-    let deps = RealDeps {
-        options: opts.clone(),
-        opencode_env: None,
-    };
+    // (OpenCode's models are asked in its app-owned home: a provider signed in to there adds its models.)
+    let deps = ai_engineer::opencode::real_deps(opts.clone());
     ModelCatalog::with_clock(config, Rc::new(deps))
+}
+
+/// OpenCode as the window shows it: installed, and the providers signed in to in its own home.
+fn read_opencode() -> OpenCodeInfo {
+    use ai_engineer::opencode as oc;
+    let Some(path) = oc::find(None) else {
+        return OpenCodeInfo::default();
+    };
+    OpenCodeInfo {
+        installed: true,
+        signed: oc::home(None)
+            .map(|h| oc::signed_in(&path, &h))
+            .unwrap_or_default(),
+        has_terminal: oc::has_terminal(),
+        integrations: vec![],
+    }
 }
 
 async fn run(
@@ -110,6 +154,7 @@ async fn run(
         catalog: RefCell::new(make_catalog(&opts)),
         run: RefCell::new(None),
         su: RefCell::new(Default::default()),
+        oc_poll: RefCell::new(None),
     });
     // What the running app says goes to the window (and to the log file, as the console does).
     let sink_tx = tx.clone();
@@ -145,6 +190,9 @@ async fn run(
                 }
             }
         }
+    }
+    if let Some(h) = w.oc_poll.borrow_mut().take() {
+        h.abort();
     }
     if let Some(h) = w.run.borrow_mut().take() {
         h.abort();
@@ -201,6 +249,9 @@ impl Worker {
             let catalog = me.catalog.borrow().clone();
             catalog.refresh().await;
             me.push_overview();
+            if let Ok(info) = tokio::task::spawn_blocking(read_opencode).await {
+                me.send(Update::OpenCode(info));
+            }
         });
     }
 
@@ -308,6 +359,8 @@ impl Worker {
                 let me = self.clone();
                 tokio::task::spawn_local(async move { me.check_updates(false).await });
             }
+            // Handled by the window (it quits first, then starts the new file).
+            Action::RestartIntoUpdate => {}
             Action::InstallUpdate => {
                 let me = self.clone();
                 tokio::task::spawn_local(async move { me.install_update().await });
@@ -320,6 +373,58 @@ impl Worker {
                 self.push_self_update();
             }
             Action::RefreshModels => self.refresh_models(),
+            Action::OpenCodeRefresh => self.refresh_models(),
+            Action::OpenCodeLogin => self.opencode_terminal("login"),
+            Action::OpenCodeLoadProviders => {
+                self.send(Update::Busy(Some(
+                    "Asking OpenCode for its providers (a few seconds)".into(),
+                )));
+                let r = tokio::task::spawn_blocking(|| {
+                    use ai_engineer::{opencode as oc, opencode_api as api};
+                    let path = oc::find(None).ok_or("OpenCode isn't installed.")?;
+                    let home = oc::home(None)?;
+                    api::Server::start(&path, &home)?.integrations()
+                })
+                .await
+                .unwrap_or_else(|_| Err("OpenCode's provider list couldn't be read.".into()));
+                self.send(Update::Busy(None));
+                match r {
+                    Ok(list) => self.send(Update::OpenCodeProviders(list)),
+                    Err(e) => self.notice(Err(e)),
+                }
+            }
+            Action::OpenCodeConnect { integration, key } => {
+                self.send(Update::Busy(Some("Signing in for OpenCode".into())));
+                let id = integration.clone();
+                let r = tokio::task::spawn_blocking(move || {
+                    use ai_engineer::{opencode as oc, opencode_api as api};
+                    let path = oc::find(None).ok_or("OpenCode isn't installed.")?;
+                    let home = oc::home(None)?;
+                    api::Server::start(&path, &home)?.connect_key(&id, &key.0)
+                })
+                .await
+                .unwrap_or_else(|_| Err("The sign-in couldn't be done.".into()));
+                self.send(Update::Busy(None));
+                self.notice(r.map(|()| {
+                    format!("Signed in to {integration} for OpenCode (its own space, apart from your own OpenCode).")
+                }));
+                self.refresh_models();
+            }
+            Action::OpenCodeSignOut { integration } => {
+                self.send(Update::Busy(Some("Signing out for OpenCode".into())));
+                let id = integration.clone();
+                let r = tokio::task::spawn_blocking(move || {
+                    use ai_engineer::{opencode as oc, opencode_api as api};
+                    let path = oc::find(None).ok_or("OpenCode isn't installed.")?;
+                    let home = oc::home(None)?;
+                    api::sign_out(&path, &home, &id)
+                })
+                .await
+                .unwrap_or_else(|_| Err("The sign-out couldn't be done.".into()));
+                self.send(Update::Busy(None));
+                self.notice(r.map(|()| format!("Signed out of {integration} for OpenCode.")));
+                self.refresh_models();
+            }
             Action::DetectGame => self.send(Update::Factorio(detect_factorio())),
             Action::Wizard { input, start } => {
                 if let Brain::Claude { key, .. } = &input.brain {
@@ -354,10 +459,66 @@ impl Worker {
         }
     }
 
+    /// OpenCode's own sign-in or sign-out in a terminal (interactive; its home is the app's, not the owner's), then a look every
+    /// few seconds until what is signed in changes, so the provider picker follows.
+    fn opencode_terminal(self: &Rc<Self>, verb: &'static str) {
+        use ai_engineer::opencode as oc;
+        let Some(path) = oc::find(None) else {
+            return self.notice(Err("OpenCode isn't installed.".into()));
+        };
+        let home = match oc::home(None) {
+            Ok(h) => h,
+            Err(e) => return self.notice(Err(e)),
+        };
+        let before = oc::signed_in(&path, &home);
+        match oc::open_terminal(&path, &home, &["auth", verb]) {
+            Err(e) => self.notice(Err(e)),
+            Ok(term) => {
+                self.notice(Ok(format!(
+                    "A terminal ({term}) opened for OpenCode's own {}. It stays apart from your own OpenCode.",
+                    if verb == "login" { "sign-in" } else { "sign-out" }
+                )));
+                // One look at a time, ending five minutes after the terminal opened; a new sign-in replaces it.
+                if let Some(old) = self.oc_poll.borrow_mut().take() {
+                    old.abort();
+                }
+                let me = self.clone();
+                *self.oc_poll.borrow_mut() = Some(tokio::task::spawn_local(async move {
+                    let changed = poll_until(
+                        async || {
+                            tokio::task::spawn_blocking(read_opencode)
+                                .await
+                                .map(|i| i.signed)
+                                .ok()
+                        },
+                        |now| now.as_ref().is_some_and(|n| *n != before),
+                        OPENCODE_POLL_EVERY,
+                        OPENCODE_POLL_FOR,
+                    )
+                    .await;
+                    if changed.is_some() {
+                        me.refresh_models();
+                    }
+                }));
+            }
+        }
+    }
+
     /// What the updater knows, for Settings.
     fn push_self_update(&self) {
         let layout = updating::layout(&self.opts);
         let mut su = self.su.borrow_mut();
+        if updater_appimage::running_appimage().is_some() {
+            // An AppImage updates by saving the new file next to itself; there is no staged bundle or rollback.
+            su.off = updater::UPDATE_PUBLIC_KEY
+                .trim()
+                .is_empty()
+                .then(|| updating::NO_KEY.to_string());
+            su.previous = None;
+            su.staged = None;
+            self.send(Update::SelfUpdate(su.clone()));
+            return;
+        }
         match &layout {
             Err(why) => {
                 su.off = Some(why.clone());
@@ -406,9 +567,7 @@ impl Worker {
                 self.su.borrow_mut().available = Some(i.latest.clone());
                 if policy == UpdatePolicy::Auto {
                     match self.stage(&release).await {
-                        Ok(v) => format!(
-                            "Version {v} is downloaded and checked: it is installed when you quit the app."
-                        ),
+                        Ok(v) => staged_text(&v),
                         Err(e) => format!(
                             "Version {} is available. It can't be installed from here: {e}",
                             i.latest
@@ -432,6 +591,30 @@ impl Worker {
     }
 
     async fn stage(&self, release: &serde_json::Value) -> Result<String, String> {
+        if let Some(running) = updater_appimage::running_appimage() {
+            // Already downloaded and saved for this very version: don't fetch it again.
+            let tag = release["tag_name"]
+                .as_str()
+                .map(|t| t.trim_start_matches('v'));
+            if let (Some(v), Some(saved)) = (tag, self.su.borrow().restart.clone())
+                && saved.is_file()
+                && saved.file_name().and_then(|n| n.to_str())
+                    == Some(updater_appimage::appimage_asset(v).as_str())
+            {
+                return Ok(v.to_string());
+            }
+            let (v, path) = updater_appimage::install_appimage(
+                &updater::HttpFetcher,
+                updater::UPDATE_PUBLIC_KEY,
+                release,
+                updates::UPDATE_REPO,
+                &running,
+                engineer_core::VERSION,
+            )
+            .await?;
+            self.su.borrow_mut().restart = Some(path);
+            return Ok(v);
+        }
         let layout = updating::layout(&self.opts)?;
         updating::stage_release(
             &updater::HttpFetcher,
@@ -451,7 +634,7 @@ impl Worker {
             Err(e) => Err(format!("Couldn't check for updates: {e}")),
         };
         self.send(Update::Busy(None));
-        self.notice(r.map(|v| format!("Version {v} is downloaded and checked: it is installed when you quit the app. The version you have now is kept.")));
+        self.notice(r.map(|v| staged_text(&v)));
         self.push_self_update();
     }
 
@@ -546,4 +729,62 @@ fn open_folder(dir: &std::path::Path) {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
+}
+
+/// What to tell after an update was downloaded and checked (a bundle installs on quit; an AppImage is saved beside the old one).
+fn staged_text(v: &str) -> String {
+    if updater_appimage::running_appimage().is_some() {
+        format!(
+            "Version {v} is downloaded, signature-checked and saved next to this AppImage (the old file stays). Restart to use it."
+        )
+    } else {
+        format!(
+            "Version {v} is downloaded and checked: it is installed when you quit the app. The version you have now is kept."
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_sign_in_look_is_one_at_a_time_ends_at_its_deadline_and_stops_when_it_changed() {
+        // Never changes: ends at the limit, and no two reads overlap.
+        let (reading, overlaps, reads) = (Cell::new(false), Cell::new(0), Cell::new(0));
+        let none = poll_until(
+            async || {
+                if reading.replace(true) {
+                    overlaps.set(overlaps.get() + 1);
+                }
+                tokio::time::sleep(Duration::from_millis(3)).await;
+                reads.set(reads.get() + 1);
+                reading.set(false);
+                0
+            },
+            |v| *v != 0,
+            Duration::from_millis(10),
+            Duration::from_millis(120),
+        )
+        .await;
+        assert!(none.is_none());
+        assert_eq!(overlaps.get(), 0);
+        assert!(reads.get() >= 3 && reads.get() <= 12, "{}", reads.get());
+        // Changes on the third look: returned at once, no more looks.
+        let n = Cell::new(0);
+        let got = poll_until(
+            async || {
+                n.set(n.get() + 1);
+                n.get()
+            },
+            |v| *v == 3,
+            Duration::from_millis(5),
+            Duration::from_secs(5),
+        )
+        .await;
+        assert_eq!(got, Some(3));
+        assert_eq!(n.get(), 3);
+        assert_eq!(OPENCODE_POLL_FOR, Duration::from_secs(300));
+    }
 }

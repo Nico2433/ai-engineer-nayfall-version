@@ -172,6 +172,63 @@ fn integrate_writes_and_removes_the_launcher_under_the_test_home() {
     assert!(!entry.exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn opencode_status_login_and_logout_use_the_apps_own_home_never_the_owners() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fx::new("opencode", Some(CONFIG));
+    let bin = fx.dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let seen = fx.dir.join("seen");
+    let signed = fx.dir.join("signed");
+    std::fs::write(
+        bin.join("opencode"),
+        format!(
+            "#!/bin/sh\necho \"$1 $2 HOME=$HOME DB=$OPENCODE_DB\" >> {seen}\ncase \"$1 $2\" in\n  \"auth list\") [ -f {signed} ] && echo '[{{\"name\":\"OpenRouter\"}}]' || echo '[]';;\n  \"auth login\") touch {signed};;\n  \"auth logout\") rm -f {signed};;\nesac\n",
+            seen = seen.display(),
+            signed = signed.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("opencode"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut opts = fx.opts.clone();
+    opts.cli_path = Some(bin.to_string_lossy().into_owned());
+    let go = |args: &[&str]| {
+        let a: Vec<&str> = args.to_vec();
+        crate::appcmd::opencode(&a, &opts)
+    };
+    assert!(go(&["status"]).text.contains("no provider signed in"));
+    let login = go(&["login"]);
+    assert_eq!(login.code, 0, "{}", login.text);
+    assert!(
+        login.text.contains("signed in to OpenRouter"),
+        "{}",
+        login.text
+    );
+    let out = go(&["logout"]);
+    assert!(out.text.contains("no provider signed in"), "{}", out.text);
+    assert_eq!(go(&["sideways"]).code, 1);
+    // Every run had OpenCode's own home and database under the test's data folder, not the real home.
+    let log = std::fs::read_to_string(&seen).unwrap();
+    let own = fx.dir.join("cli/login/opencode");
+    assert!(
+        log.lines().all(
+            |l| l.contains(&format!("HOME={}", own.join("home").display()))
+                && l.contains(&format!("DB={}", own.join("opencode.db").display()))
+        ),
+        "{log}"
+    );
+    assert!(log.contains("auth login"), "{log}");
+    // No opencode on the PATH: said, nothing run.
+    let mut none = fx.opts.clone();
+    none.cli_path = Some(fx.dir.join("empty").to_string_lossy().into_owned());
+    assert!(
+        crate::appcmd::opencode(&["status"], &none)
+            .text
+            .contains("isn't installed")
+    );
+}
+
 fn release(tag: &str) -> Hooks<'static> {
     Hooks {
         release: Some(Ok(

@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 20] = [
+pub const SCENARIOS: [&str; 21] = [
     "stopped",
     "running",
     "unpaired",
@@ -19,6 +19,7 @@ pub const SCENARIOS: [&str; 20] = [
     "model-openai",
     "model-openai-actions",
     "model-providers-open",
+    "model-opencode",
     "wizard-openai",
     "claude-key",
     "settings",
@@ -274,6 +275,32 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             ui.page = Page::Model;
             ui.open_dropdown = Some("provider".into());
         }
+        // OpenCode installed, one provider signed in to in its own home, a terminal available.
+        "model-opencode" => {
+            use ai_engineer::opencode_api::Integration;
+            ui.page = Page::Model;
+            let int = |id: &str, name: &str, key_ok: bool, connected: bool| Integration {
+                id: id.into(),
+                name: name.into(),
+                key_ok,
+                connected,
+            };
+            v.opencode = OpenCodeInfo {
+                installed: true,
+                signed: vec![("openrouter".into(), "OpenRouter".into())],
+                has_terminal: true,
+                integrations: vec![
+                    int("opencode", "OpenCode", true, false),
+                    int("opencode-go", "OpenCode Go", true, false),
+                    int("anthropic", "Anthropic", true, false),
+                    int("openai", "OpenAI", true, false),
+                    int("openrouter", "OpenRouter", true, true),
+                    int("cloud-x", "Cloud X", false, false),
+                ],
+            };
+            ui.oc_provider = "opencode-go".into();
+            ui.scroll_to = Some("opencode".into());
+        }
         "claude-key" => {
             ui.page = Page::Model;
             ui.claude_key_open = true;
@@ -298,6 +325,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 available: Some("0.2.20".into()),
                 staged: (name == "update-ready").then(|| "update 0.2.20".into()),
                 previous: Some("0.2.18".into()),
+                restart: None,
                 interrupted: false,
             };
         }

@@ -9,6 +9,8 @@ pub mod commands;
 mod commands_tests;
 pub mod events;
 pub mod host;
+pub mod opencode;
+pub mod opencode_api;
 pub mod session;
 pub mod updating;
 #[cfg(test)]
