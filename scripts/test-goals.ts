@@ -143,6 +143,29 @@ try {
   assert.ok(smelted.fueled === smelted.furnaces, "every furnace has fuel");
   assert.ok(smelted.brick_link >= 1, "an inserter passes bricks from a furnace into the wall assembler");
   assert.ok(smelted.packs > 0, "military science collects in the output chest");
+  // Stone isn't wasted: with plenty of bricks in the engineer's inventory, the brick furnace's raw input is not refilled (no stone mined for it)
+  // and the wall assembler is given bricks by hand instead.
+  await lua(
+    'local s=game.surfaces[1] local c=s.find_entities_filtered{type="character"}[1] ' +
+      'for _,f in pairs(s.find_entities_filtered{type="furnace",force="player"}) do ' +
+      'f.get_inventory(defines.inventory.furnace_source).clear() f.get_output_inventory().clear() end ' +
+      'for _,m in pairs(s.find_entities_filtered{type="assembling-machine",force="player"}) do local r=m.get_recipe() ' +
+      'if r and r.name=="stone-wall" then m.get_inventory(defines.inventory.assembling_machine_input).clear() end end ' +
+      'c.remove_item{name="stone",count=100000} c.insert{name="stone-brick",count=600} rcon.print("bricks")',
+  );
+  const stoneBefore = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone"))'));
+  let fed = false;
+  for (let i = 0; i < 40 && !fed; i++) {
+    await Bun.sleep(1500);
+    fed = (await lua(
+      'local s=game.surfaces[1] local n=0 for _,m in pairs(s.find_entities_filtered{type="assembling-machine",force="player"}) do local r=m.get_recipe() ' +
+        'if r and r.name=="stone-wall" then n=n+m.get_inventory(defines.inventory.assembling_machine_input).get_item_count("stone-brick") end end rcon.print(n>0 and "yes" or "no")',
+    )) === "yes";
+  }
+  const stoneAfter = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone"))'));
+  const furnaceStone = Number(await lua('local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type="furnace",force="player"}) do n=n+f.get_item_count("stone") end rcon.print(n)'));
+  assert.ok(fed, "the wall assembler was given bricks from the engineer's stock");
+  assert.ok(stoneAfter <= stoneBefore && furnaceStone === 0, `no stone was mined or put into the brick furnace while bricks are held (inventory ${stoneBefore} -> ${stoneAfter}, furnaces hold ${furnaceStone})`);
   // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer to the
   // goal; the same insert asked again (the owner's explicit request) goes through.
   await lua(

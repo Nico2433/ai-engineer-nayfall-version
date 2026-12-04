@@ -1366,9 +1366,26 @@ local function feed(rec, w, goal, h)
   end
   -- (Machines given an input from stock, and their other hand-fed inputs to top up on the same trip.)
   local stocked, topup = {}, {}
+  -- What the goal's cells use of `item` for FEED_CRAFTS crafts each, and whether the engineer carries that much already: then a cell making it
+  -- (a brick furnace) isn't refilled with its raw input (stone is not mined for bricks held), and the cells using it are given it by hand.
+  local ample_cache = {}
+  local function ample(item)
+    if ample_cache[item] == nil then
+      local need_here = 0
+      for _, c2 in ipairs(machines) do
+        for _, i in ipairs(c2.recipe.ingredients) do
+          if i.name == item then need_here = need_here + i.amount * FEED_CRAFTS end
+        end
+      end
+      ample_cache[item] = need_here > 0 and e.get_item_count(item) >= need_here
+    end
+    return ample_cache[item]
+  end
   for _, c in ipairs(machines) do
     local m = c.entity
     local st, since = m.status, starved_since(m)
+    local product = c.recipe.products and c.recipe.products[1] and c.recipe.products[1].name
+    local stocked_up = product and m.type == "furnace" and ample(product)
     for _, i in ipairs(c.recipe.ingredients) do
       -- On the bus, plates come to assemblers by belt.
       local by_belt = (b.bus and m.type == "assembling-machine" and bus.PLATES[i.name]) or linked[c.cell .. ":" .. i.name]
@@ -1379,7 +1396,7 @@ local function feed(rec, w, goal, h)
       -- (Not topped up while it can't use it: its output full, or stopped for something else with this
       -- input still enough for two crafts.)
       local idle = st == defines.entity_status.full_output or (have >= i.amount * 2 and st ~= defines.entity_status.working
-        and st ~= defines.entity_status.low_power)
+        and st ~= defines.entity_status.low_power) or stocked_up
       if not idle and not by_belt and have < full then
         topup[#topup + 1] = {machine = m, item = i.name, want = full - have}
       end
@@ -1395,7 +1412,7 @@ local function feed(rec, w, goal, h)
           gatherable[i.name] = true
         end
       elseif linked[c.cell .. ":" .. i.name] and not m.is_crafting() and have < i.amount
-        and (belted[c.cell .. ":" .. i.name] and m.products_finished == 0 or since <= game.tick - STARVED) then
+        and (belted[c.cell .. ":" .. i.name] and m.products_finished == 0 or since <= game.tick - STARVED or ample(i.name)) then
         -- A machine fed by inserter from other cells that hasn't made anything yet (off the parts belt: the
         -- parts can all be taken upstream), or has waited a while for this input: one craft's worth from
         -- what the engineer has, this goal's machines made or a chest holds (not an owner's goal's output),
