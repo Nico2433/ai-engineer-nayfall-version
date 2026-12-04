@@ -1,8 +1,9 @@
 -- The chat panel: a small movable window with an engineer's conversation and an input.
--- Each player's window is their own (player.gui). An engineer has one conversation (storage.chat_log[owner]),
+-- Each player's window is their own (player.gui). An engineer has one conversation (storage.chat_log[engineer id]),
 -- shared by its owner and every player the map settings let talk to it (guests, see guest_of), each line
 -- with its speaker's name; nobody else ever sees it. Only the owner has its controls (autopilot, cost, stop,
--- new chat, the tasks panel's buttons).
+-- new chat, the tasks panel's buttons). A window shows one engineer: a guest's (storage.chat_guest[player] = its id),
+-- else the player's own first one.
 local util = require("scripts.util")
 local M = {}
 local PANEL = "aie_panel"
@@ -36,28 +37,29 @@ local MIN_WIDTH, MIN_LOG = 470, 120 -- the smallest still fits every title bar b
 local CHROME = 110
 
 -- A guest is a player without an engineer whom the map settings let talk to another player's engineer
--- (storage.chat_guest[player] = that engineer's owner). A guest's window shows that engineer's shared
+-- (storage.chat_guest[player] = that engineer's id). A guest's window shows that engineer's shared
 -- conversation and tasks, without the owner's controls.
 local function guest_of(player)
   return (storage.chat_guest or {})[player.index]
 end
 
--- Whether `player` may see `owner`'s engineer's chat: it exists and the map settings let them talk to it
+-- Whether `player` may see engineer `id`'s chat: it exists and the map settings let them talk to it
 -- (checked every time: admins change the settings mid-game).
-local function allowed(player, owner)
-  return storage.engineers[owner] ~= nil and util.may_talk(owner, player)
+local function allowed(player, id)
+  local rec = storage.engineers[id]
+  return rec ~= nil and util.may_talk(rec.owner, player)
 end
 
--- An engineer's conversation, by its owner's index.
-local function log_of(owner)
-  storage.chat_log[owner] = storage.chat_log[owner] or {}
-  return storage.chat_log[owner]
+-- An engineer's conversation, by its id.
+local function log_of(id)
+  storage.chat_log[id] = storage.chat_log[id] or {}
+  return storage.chat_log[id]
 end
 
 -- The guest's title: the engineer's name, its owner in the tooltip.
-local function guest_title(owner)
-  local rec = storage.engineers[owner]
-  local p = owner > 0 and game.get_player(owner) or nil
+local function guest_title(id)
+  local rec = storage.engineers[id]
+  local p = rec and rec.owner > 0 and game.get_player(rec.owner) or nil
   return rec and rec.name or "Engineer", p and (p.name .. "'s engineer. Its owner's controls stay with them.") or nil
 end
 
@@ -236,22 +238,23 @@ local function panel(player)
   return frame
 end
 
--- The engineer whose chat a window shows: the guest's, else the player's own.
+-- The engineer whose chat a window shows: the guest's, else the player's own (first), nil when they have none.
 local function shown(player, frame)
-  return frame.tags.guest or player.index
+  return frame.tags.guest or util.first_engineer(player.index)
 end
 
 local SELF_COLOR, PLAYER_COLOR = "0.6,1,0.6", "1,0.85,0.5"
 -- `viewer` sees their own lines as "You" and other players' by name. (Lines from before the chat was
 -- shared: "You" is the owner.)
-local function add_line(list, entry, width, viewer, owner)
+local function add_line(list, entry, width, viewer, id)
   -- Ignored by the mouse, so hovering the text counts as hovering the log (which holds the scrolling).
   -- Log lines (the app's terminal, the build order's notes) are small grey text without a name.
   local who, color = entry.who, entry.color
   local by = entry.by
   if not by and who == "You" then
-    by = owner
-    local p = owner > 0 and game.get_player(owner) or nil
+    local rec = storage.engineers[id]
+    by = rec and rec.owner
+    local p = by and by > 0 and game.get_player(by) or nil
     who = p and p.name or "Owner"
   end
   if by then
@@ -283,10 +286,10 @@ end
 -- Fills the log from the stored conversation (without the app's log lines when the player hid them).
 local function fill_log(player, log, width)
   local quiet = flag(player, "quiet")
-  local owner = guest_of(player) or player.index
-  if owner ~= player.index and not allowed(player, owner) then return end
-  for _, entry in ipairs(log_of(owner)) do
-    if not (quiet and entry.log) then add_line(log, entry, width, player, owner) end
+  local id = guest_of(player) or util.first_engineer(player.index)
+  if not id or (guest_of(player) and not allowed(player, id)) then return end
+  for _, entry in ipairs(log_of(id)) do
+    if not (quiet and entry.log) then add_line(log, entry, width, player, id) end
   end
 end
 
@@ -341,11 +344,11 @@ build = function(player, location)
     autopilot.style.left_margin = 2
     autopilot.style.right_margin = 2
     autopilot.add{type = "checkbox", name = "aie_keep_busy", caption = "Autopilot",
-      state = (storage.keep_busy or {})[player.index] == true,
+      state = (storage.keep_busy or {})[util.first_engineer(player.index) or -1] == true,
       tooltip = "Between your requests, the engineer builds and grows a burner base by itself (iron, a coal loop, stone, copper, then more of each), keeps it fueled and crafts basic parts into a chest. Your requests always come first."}
     -- The model the app uses, and the one it's switching to (the owner's window only: guests never see either).
   end
-  local cost = titlebar.add{type = "label", name = "cost", caption = guest and "" or cost_of(storage.status[player.index]),
+  local cost = titlebar.add{type = "label", name = "cost", caption = guest and "" or cost_of(storage.status[util.first_engineer(player.index) or -1]),
     tooltip = "Estimated API cost for this save"}
   cost.drag_target = frame
   cost.style.font = "default-small"
@@ -480,16 +483,16 @@ function M.toggle(player, guest)
   if frame then frame.destroy() else M.open(player, guest) end
 end
 
--- A guest's window now talks to `owner`'s engineer (the nearest one they may talk to changed): it's rebuilt
+-- A guest's window now talks to engineer `id` (the nearest one they may talk to changed): it's rebuilt
 -- with that engineer's chat.
-function M.retarget(player, owner)
-  if guest_of(player) == nil or guest_of(player) == owner then return end
-  if player.gui.screen[PANEL] then M.open(player, owner) else storage.chat_guest[player.index] = owner end
+function M.retarget(player, id)
+  if guest_of(player) == nil or guest_of(player) == id then return end
+  if player.gui.screen[PANEL] then M.open(player, id) else storage.chat_guest[player.index] = id end
 end
 
--- The owner of the engineer whose chat the player's window shows (or would show).
-function M.shown_owner(player)
-  return guest_of(player) or player.index
+-- The id of the engineer whose chat the player's window shows (or would show), nil when they have none.
+function M.shown_engineer(player)
+  return guest_of(player) or util.first_engineer(player.index)
 end
 
 -- The owner's window shows the app's models again (published, chosen or refused). Guests' windows have no list.
@@ -517,30 +520,31 @@ function M.guest_open(player)
   return frame ~= nil and frame.valid and frame.tags.guest ~= nil
 end
 
--- The players whose open window shows `owner`'s engineer, with their windows: the owner's own and the guests'
+-- The players whose open window shows engineer `id`, with their windows: its owner's own and the guests'
 -- the map settings still allow (panel drops the others). In player order, the same on every peer.
-function M.viewers(owner)
+function M.viewers(id)
   local list = {}
+  local rec = storage.engineers[id]
   for _, p in pairs(game.players) do
     local frame = p.gui.screen[PANEL] and panel(p)
-    if frame and shown(p, frame) == owner and (frame.tags.guest or p.index == owner) then
+    if frame and rec and shown(p, frame) == id and (frame.tags.guest or p.index == rec.owner) then
       list[#list + 1] = {player = p, frame = frame}
     end
   end
   return list
 end
 
--- Adds a line to `owner`'s engineer's conversation and to every window showing it.
-local function push(owner, entry)
-  local views = M.viewers(owner) -- before the entry is stored, so a rebuilt panel doesn't show it twice
-  local list = log_of(owner)
+-- Adds a line to engineer `id`'s conversation and to every window showing it.
+local function push(id, entry)
+  local views = M.viewers(id) -- before the entry is stored, so a rebuilt panel doesn't show it twice
+  local list = log_of(id)
   list[#list + 1] = entry
   while #list > LOG_LIMIT do table.remove(list, 1) end
   for _, v in ipairs(views) do
     local player, frame = v.player, v.frame
     if not (entry.log and flag(player, "quiet")) then
       local log = frame.body.content.log
-      add_line(log, entry, (fit(player)), player, owner)
+      add_line(log, entry, (fit(player)), player, id)
       while #log.children > LOG_LIMIT do log.children[1].destroy() end
       -- Log lines and progress notes arrive all the time: they scroll the log only while following, so the
       -- player can read back. Messages (anyone's, replies) always do.
@@ -549,18 +553,14 @@ local function push(owner, entry)
   end
 end
 
--- A line in the conversation of `player`'s engineer (player is its owner). "You" is the owner speaking.
-function M.log(player, who, text, progress)
-  if who == "You" then
-    push(player.index, {who = player.name, by = player.index, text = text})
-  else
-    push(player.index, {who = who, text = text, progress = progress or nil, color = "0.6,0.85,1"})
-  end
+-- A line in the conversation of engineer `id`, said by `who` (its own name, the app, the build order).
+function M.log(id, who, text, progress)
+  push(id, {who = who, text = text, progress = progress or nil, color = "0.6,0.85,1"})
 end
 
--- `speaker` (a guest) said `text` to `owner`'s engineer: a line of its shared conversation, by name.
-function M.said(owner, speaker, text)
-  push(owner, {who = speaker.name, by = speaker.index, text = text})
+-- `speaker` (its owner or a guest) said `text` to engineer `id`: a line of its shared conversation, by name.
+function M.said(id, speaker, text)
+  push(id, {who = speaker.name, by = speaker.index, text = text})
 end
 
 -- A line only for this player's open window (not stored, nobody else sees it): help or world for a guest.
@@ -575,9 +575,9 @@ end
 
 -- A log line: what the app prints in its terminal, or a build order note, so viewers of a recording
 -- can follow what's going on.
-function M.note(player, text)
+function M.note(id, text)
   if #text > NOTE_MAX then text = text:sub(1, NOTE_MAX - 3) .. "..." end
-  push(player.index, {text = text, log = true})
+  push(id, {text = text, log = true})
 end
 
 -- Hovering the log holds its scrolling (from the tick the mouse came in, for HOVER_HOLD).
@@ -598,9 +598,9 @@ end
 
 -- red: fighting, dead or the base attacked; yellow: the app's turn is running; green: a job or crafting;
 -- blue: idle.
-local function light_of(index)
-  local rec = storage.engineers[index]
-  local status = storage.status[index] or ""
+local function light_of(id)
+  local rec = storage.engineers[id]
+  local status = storage.status[id] or ""
   if rec then
     if rec.shooting or not (rec.entity and rec.entity.valid) then return "alert" end
     for _, a in ipairs(rec.auto and rec.auto.attacks or {}) do
@@ -621,7 +621,7 @@ function M.tick()
       local frame = player.gui.screen[PANEL]
       if frame and frame.valid and frame.tags.layout == LAYOUT then
         -- (A guest's window shows the light of the engineer it talks to.)
-        local light = light_of(frame.tags.guest or player.index)
+        local light = light_of(shown(player, frame))
         if storage.chat_light[player.index] ~= light then
           storage.chat_light[player.index] = light
           frame.titlebar.light.sprite, frame.titlebar.light.tooltip = LIGHTS[light][1], LIGHTS[light][2]
@@ -725,12 +725,14 @@ function M.migrate()
 end
 
 -- A player removed from the game: their chat window state goes too.
-local PLAYER_KEYS = {"chat_log", "chat_step", "chat_follow", "chat_quiet", "chat_scroll", "chat_hover", "chat_light",
+local PLAYER_KEYS = {"chat_step", "chat_follow", "chat_quiet", "chat_scroll", "chat_hover", "chat_light",
   "chat_view", "clear_armed", "chat_guest"}
 function M.player_removed(index)
   for _, key in ipairs(PLAYER_KEYS) do
     if storage[key] then storage[key][index] = nil end
   end
+  -- (Their engineers' conversations: kept per engineer, dropped with their owner.)
+  for _, id in ipairs(util.engineer_ids(index)) do storage.chat_log[id] = nil end
 end
 
 -- Opens or closes the tasks panel to the right of the chat; returns "tasks" when it's now open.
@@ -872,10 +874,10 @@ function M.show_tasks(player, v, readonly)
   end
 end
 
--- Empties the engineer's conversation in every window showing it (its owner started a new chat).
-function M.clear(player)
-  local views = M.viewers(player.index)
-  storage.chat_log[player.index] = {}
+-- Empties engineer `id`'s conversation in every window showing it (its owner started a new chat).
+function M.clear(id)
+  local views = M.viewers(id)
+  storage.chat_log[id] = {}
   for _, v in ipairs(views) do v.frame.body.content.log.clear() end
 end
 
@@ -884,10 +886,13 @@ function M.set_keep_busy(player, on)
   if frame and frame.titlebar.autopilot then frame.titlebar.autopilot.aie_keep_busy.state = on end
 end
 
-function M.status(player, text)
-  storage.status[player.index] = text
-  local frame = panel(player)
-  if frame and not frame.tags.guest then
+-- The app's status line for engineer `id`: its owner's window shows the cost part.
+function M.status(id, text)
+  storage.status[id] = text
+  local rec = storage.engineers[id]
+  local player = rec and rec.owner > 0 and game.get_player(rec.owner) or nil
+  local frame = player and panel(player)
+  if frame and not frame.tags.guest and shown(player, frame) == id then
     local cost = frame.titlebar.cost
     cost.caption = cost_of(text)
     cost.visible = cost.caption ~= ""

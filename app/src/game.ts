@@ -199,6 +199,14 @@ export class Game {
   testBuilt(name: string, position: { x: number; y: number }, as: number) {
     return this.call("test_built", { name, position, as });
   }
+  /** Test-only: an engineer of player index `owner` with engineer id `id` (an app is paired to the owner with `test_pair`). */
+  testEngineer(owner: number, id: number, name?: string, position?: { x: number; y: number }) {
+    return this.call("test_engineer", { owner, id, ...(name ? { name } : {}), ...(position ? { position } : {}) }) as Promise<{
+      id: number;
+      owner: number;
+      position: { x: number; y: number };
+    }>;
+  }
   testMessage(text: string) {
     return this.call("test_message", { text });
   }
@@ -206,9 +214,18 @@ export class Game {
   testPlan(payload: { fixture: unknown; item: string; rate?: number; recipe?: string; supplied?: string[] }) {
     return this.call("test_plan", payload) as Promise<{ plan: any }>;
   }
-  /** Test-only: a player-less engineer. Fails when `surface` doesn't exist; returns where it really is. */
-  testSpawn(position?: { x: number; y: number }, surface?: string) {
-    return this.call("test_spawn", { ...(position ? { position } : {}), ...(surface ? { surface } : {}) }) as Promise<{
+  /**
+   * Test-only: a player-less engineer. Fails when `surface` doesn't exist; returns where it really is. `engineerId` (the first
+   * spawn only): the engineer's id, 0 by default, which the tests' own Lua addresses it by (TEST_ENGINEER_ID sets another).
+   */
+  testSpawn(position?: { x: number; y: number }, surface?: string, engineerId?: number) {
+    const fromEnv = Bun.env.TEST_ENGINEER_ID;
+    const id = engineerId ?? (fromEnv ? Number(fromEnv) : undefined);
+    return this.call("test_spawn", {
+      ...(position ? { position } : {}),
+      ...(surface ? { surface } : {}),
+      ...(id !== undefined ? { engineer_id: id } : {}),
+    }) as Promise<{
       surface: string;
       /** Missing on a surface without a planet. */
       planet?: string;
