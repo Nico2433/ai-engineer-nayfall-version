@@ -5396,9 +5396,11 @@ function M.general(rec, w)
       state(rec).replanned = {}
     end
   end
-  local action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
+  -- (The fuel drill first: goal work keeps the engineer busy for long stretches, and the drill is what makes its burners' fuel by itself.)
+  local action = M.fuel_drill(rec, w)
   if action then return M.settle(rec, r, "working", nil, action) end
-  action = M.fuel_drill(rec, w)
+  local goal_why
+  action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
   if action then return M.settle(rec, r, "working", nil, action) end
   for _ = 1, 4 do
     local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.owner))
