@@ -205,12 +205,15 @@ end
 -- Whether the parts belt itself can be built here now: its recipe enabled and what it takes obtainable on this surface (Lignumis lists the transport
 -- belt but has no iron to make it). Kept for the tick: it is asked for every candidate place of a column.
 local belt_cache = {}
-local function belt_makeable(force, surface, center)
-  local key = force.index .. ":" .. surface.index
+local function belt_makeable(force, surface, center, strict)
+  local key = force.index .. ":" .. surface.index .. (strict and "s" or "")
   local c = belt_cache[key]
   if c and c.tick == game.tick then return c.value end
   local r = force.recipes["transport-belt"]
-  local value = r ~= nil and r.enabled == true and reach.makeable(reach.context(force, surface, center or force.get_spawn_position(surface)), "transport-belt") or false
+  -- (Strict, for a burner kit (Lignumis): the belt must also be makeable from what the surface gives. An electric kit has the base's plates and
+  -- the force's production behind it, ore near home or not: its recipe being enabled is enough.)
+  local value = r ~= nil and r.enabled == true
+  if value and strict then value = reach.makeable(reach.context(force, surface, center or force.get_spawn_position(surface)), "transport-belt") or false end
   belt_cache[key] = {tick = game.tick, value = value}
   return value
 end
@@ -645,7 +648,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
     for _, d in ipairs(h.offsets()) do
       if d[1] % 2 == 0 and d[2] % 2 == 0 then
         local c = column({x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}, recipes, product, machines)
-        local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position)
+        local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position, true)
         settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
         if clear(e, c.area, avoid) then
           c.line = {}
@@ -673,7 +676,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
         local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
         local c = try and column(o, recipes, product, machines)
         if c then
-          local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position)
+          local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position, cells_kit and not cells_kit.pole)
           settle(c, false, can_long_kit(e.force, cells_kit), belt_ok, belt_ok)
         end
         if c and clear(e, c.area, avoid) then
@@ -1215,8 +1218,9 @@ local function build(rec, w, goal, h)
       product = {}
       for _, r in ipairs(goal.products) do product[r] = true end
     end
-    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, s.home or e.position), product,
-      belt_makeable(e.force, e.surface, s.home or e.position))
+    local burner_kit = goal.kit ~= nil and not goal.kit.pole
+    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, s.home or e.position, burner_kit), product,
+      belt_makeable(e.force, e.surface, s.home or e.position, burner_kit))
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
