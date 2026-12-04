@@ -45,7 +45,7 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
     for (const m of out.matchAll(/\[([^\]]*)\]: Duration: ([\d.]+)ms/g)) if (Number(m[2]) > WORST_MS) slow.push(`${m[1]} ${m[2]}ms`);
     end = out.match(/END .*/)?.[0] ?? "";
   }
-  if (!end) console.log("  not ended:", lastLine(await lua(w, FL + `local goal = ${holder} local S = goal.fluid_search rcon.print(serpent.line(S and {stage = S.stage, row = S.row and S.row.k, ni = S.row and S.row.ni, pi = S.pi, ci = S.ci, ai = S.ai, tried = S.tried, routes = S.routes, steps = S.steps, work = S.work, rej = S.rej, att = S.att ~= nil, phase = S.phase, retries = goal.row_retries} or "no search", {comment = false}))`)));
+  if (!end) console.log("  not ended:", lastLine(await lua(w, FL + `local goal = ${holder} local S = goal.fluid_search rcon.print(serpent.line(S and {stage = S.stage, row = S.row and S.row.k, ni = S.row and S.row.ni, pi = S.pi, ci = S.ci, ai = S.ai, tried = S.tried, routes = S.routes, steps = S.steps, work = S.work, rej = S.rej, att = S.att ~= nil, phase = S.phase, retries = goal.row_retries, dbg = S.dbg} or "no search", {comment = false}))`)));
   assert.ok(end, `${what}: the search ended`);
   assert.ok(times.length >= 3, `${what}: the calls were timed (${times.length} samples)`);
   const worst = Math.max(...times);
