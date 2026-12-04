@@ -47,6 +47,7 @@ local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local GRAPH_STUB = 3 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 3 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
+local BFS_ENGINE_ALL = 10 -- the same for any other line
 local BFS_ENGINE = 4 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
 local GRAPH_PREPS = 5 -- machine spots a graph's call looks at
 local GRAPH_WINDOW = 24 -- tiles from a graph machine's feeder a route may run
@@ -2134,11 +2135,11 @@ local function sites_step(S, ctx, W)
         if pb then pb.stop(); rcon.print({"", "  [route_ok] ", pb}); pb.reset(); pb.restart() end
         local path, used
         if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil,
-          o.graph and function() return (S.eng or 0) >= BFS_ENGINE end or nil) end
+          function() return (S.eng or 0) >= (o.graph and BFS_ENGINE or BFS_ENGINE_ALL) end) end
         if pb then pb.stop(); rcon.print({"", "  [bfs " .. tostring(used) .. " eng " .. tostring(S.eng) .. "] ", pb}) end
         W = W - math.max(1, used) * per
         -- (A route found is published in the next call: the claims, the map and the reservations are read then.)
-        if path and not att.found and o.graph then
+        if path and not att.found then
           att.found = path
           S.yielded = true
           return W
@@ -2170,7 +2171,7 @@ local function sites_step(S, ctx, W)
           if not L and path then
             L = publish(S, ctx, P, data, att, path)
             -- (The layout is made now and checked against the map and the reservations in the next call: that read is the long part.)
-            if L and o.graph then
+            if L then
               att.L = L
               S.yielded = true
               return W
@@ -2191,16 +2192,18 @@ local function sites_step(S, ctx, W)
             -- Claims read again as the layout is published: what other goals (any owner's) reserved while this one
             -- searched, parts, pipes and poles included, their fluid tiles, their pairs' lanes, and what stands on the
             -- map now.
+            -- (The check of the layout found in calls of its own: what others reserve near it (not for a graph, whose whole layout is checked against the
+            -- reservations at the end), then the claims and tiles, then the map.)
             local clash
-            if o.graph then
-              -- (The reservations near it aren't read again here: the whole layout is checked against them, slot by slot, once every net is found.
-              -- The claims and tiles are one call, the map the next.)
-              att.cp = (att.cp or 0) + 1
-              clash = publish_clash(S, ctx, L, nil, att.cp + 1)
-              if not clash and att.cp < 2 then S.yielded = true return W end
+            att.cp = (att.cp or 0) + 1
+            local last = o.graph and 2 or 3
+            local part = o.graph and att.cp + 1 or att.cp
+            if part == 1 then
+              clash = publish_clash(S, ctx, L, ctx.fresh and ctx.fresh(near_box(L.area)) or nil, 1)
             else
-              clash = publish_clash(S, ctx, L, ctx.fresh and ctx.fresh(near_box(L.area)) or nil)
+              clash = publish_clash(S, ctx, L, nil, part)
             end
+            if not clash and att.cp < last then S.yielded = true return W end
             if not clash then
               S.result, S.stage = L, "done"
               break
@@ -2316,7 +2319,9 @@ end
 
 -- The search options for a goal with `goal.fluid` (goals.lua) near `home` out of `avoid`: its entities and, for an
 -- electric machine, the pole.
-local function options(rec, goal, home, avoid)
+-- The force's underground pipe in the options (a prototype read: a call of its own for the first search).
+local add_ground
+local function options(rec, goal, home, avoid, noground)
   local F, kit = goal.fluid, goal.kit
   local pipe = pipe_item(rec.entity.force)
   local o = {home = {x = home.x, y = home.y}, fluid = F.fluid, pump = F.pump_entity, machine = F.machine, recipe = F.recipe,
@@ -2336,11 +2341,15 @@ local function options(rec, goal, home, avoid)
   o.link_out = F.link_out -- (a chain: the fluid this machine pipes on to the next one)
   o.link_outs = F.link_outs -- (a graph: the fluids this machine pipes on, each to its consumer)
   o.graph = F.graph
-  -- Underground pipes only when the force can make some (an enabled recipe): its entity and reach.
+  if not noground then add_ground(rec, o) end
+  return o, pipe
+end
+
+-- Underground pipes only when the force can make some (an enabled recipe): its entity and reach.
+add_ground = function(rec, o)
   local ground = ground_item(rec.entity.force)
   local u = ground and ug_proto(entity_of(ground))
   if u and u.reach >= 2 then o.ground, o.ground_item, o.reach = entity_of(ground), ground, u.reach end
-  return o, pipe
 end
 
 -- The power line from the network to a pole tile: the network's poles near home (`poles`, positions), the nearest
@@ -2550,12 +2559,18 @@ end
 --   keep: the ports' tiles and their ring (the exempt ports' own tile still): what no part (machine, inserter, chest, pole, pump) may take, so
 --     the nets still to come have their ends.
 -- blocked = near_pipes + ports: what a route may not take.
-local function around(into, p, ring)
-  into[key(p.x, p.y)] = true
+local V4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+local function around_xy(into, x, y, ring)
+  local fx, fy = math.floor(x), math.floor(y)
+  into[fx .. "," .. fy] = true
   if ring then
-    for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do into[key(p.x + v[1], p.y + v[2])] = true end
+    into[(fx + 1) .. "," .. fy] = true
+    into[(fx - 1) .. "," .. fy] = true
+    into[fx .. "," .. (fy + 1)] = true
+    into[fx .. "," .. (fy - 1)] = true
   end
 end
+local function around(into, p, ring) around_xy(into, p.x, p.y, ring) end
 
 -- One slot's share of the sets, added to `acc` ({pipes, ports, keep, gap}): a call of the search does one slot, so none is long.
 local function graph_sets_slot(acc, i, sb, exempt, join, sub)
@@ -2594,13 +2609,16 @@ local function graph_sets_slot(acc, i, sb, exempt, join, sub)
             -- beside it meanwhile.)
             local v = VEC[c.toward]
             for n = 1, GRAPH_STUB do
-              local sp = {x = c.target.x + v[1] * n, y = c.target.y + v[2] * n}
-              around(ports, sp, true)
-              around(keep, sp, true)
+              local sx, sy = c.target.x + v[1] * n, c.target.y + v[2] * n
+              around_xy(ports, sx, sy, true)
+              around_xy(keep, sx, sy, true)
             end
           end
         end
       end
+    end
+    -- (The machine's room and the exits of its links: a call of their own.)
+    if (not sub or sub == 3) and not F.net_only then
       for _, t in ipairs(F.outlet and F.outlet.targets or {}) do around(ports, t, true) around(keep, t, true) end
       -- (Room round every machine, `gap`: a machine put later stands two tiles off it, so the lines between them have a corridor to run in; parts and poles may stand in it.)
       local ft = footprint_tiles(F.machine.entity, F.machine.position, F.machine.direction)
@@ -2955,8 +2973,8 @@ function M.step(rec, goal, home, avoid, C)
   if not S then
     -- (A step each for what a search starts from, so none is long: its state, then other goals' fluid tiles, then the
     -- network's poles near home for an electric machine, found once, plain positions kept in the state.)
-    local o = options(rec, goal, home, start_avoid(avoid, home))
-    -- (The options and the search's state are two calls: each reads prototypes the first time.)
+    local o = options(rec, goal, home, start_avoid(avoid, home), true)
+    -- (The options and the search's state are separate calls: each reads prototypes the first time.)
     goal.fluid_search = {stage = "begin3", o = o, steps = 0, work = 0}
     -- (The layout revision this plan starts from: a net that fails with it unchanged would fail the same way again.)
     goal.fluid_rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
@@ -2964,6 +2982,8 @@ function M.step(rec, goal, home, avoid, C)
     return nil
   end
   if S.stage == "begin3" then
+    -- (The underground pipe's prototype read first, the search's state in the next call.)
+    if not S.grounded then add_ground(rec, S.o); S.grounded = true; return nil end
     goal.fluid_search = nil
     local S2 = M.begin(S.o)
     S2.prep = 1
@@ -2986,7 +3006,7 @@ function M.step(rec, goal, home, avoid, C)
       acc.sub = acc.sub or 1
       graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots, acc.sub)
       if not acc.pc then
-        if acc.sub == 1 and not slots[acc.i].fluid.net_only then acc.sub = 2 else acc.sub = 1; acc.i = acc.i + 1 end
+        if acc.sub < 3 and not slots[acc.i].fluid.net_only then acc.sub = acc.sub + 1 else acc.sub = 1; acc.i = acc.i + 1 end
       end
       if acc.i <= #slots then return nil end
       o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets_finish(acc)
