@@ -964,7 +964,7 @@ local function supply_done(rec, job, ph)
     ph.taken = ph.taken + got.taken
     ph.receipts[#ph.receipts + 1] = got.receipt
     local player = rec.owner > 0 and game.get_player(rec.owner)
-    if player and player.connected then gui.note(player, got.receipt) end
+    if player and player.connected then gui.note(rec.id, got.receipt) end
   else
     ph.changed = why
   end
@@ -2708,7 +2708,7 @@ kinds.steps = {
       -- A long make (give's or insert's) says how it's going in the chat window, so it doesn't look stuck.
       local player = job.label and rec.owner > 0 and game.get_player(rec.owner)
       if player and player.connected then
-        gui.note(player, job.label .. ": step " .. job.index .. " of " .. #job.steps .. ", " .. sub.describe)
+        gui.note(rec.id, job.label .. ": step " .. job.index .. " of " .. #job.steps .. ", " .. sub.describe)
       end
     end
     local ok, result = pcall(kinds[job.current.kind].tick, rec, job.current)
@@ -2808,7 +2808,7 @@ local function finish(rec, job, ok, result)
   end
   if job.quiet and M.on_quiet_finished then return M.on_quiet_finished(rec, job, ok, result) end
   if job.task and M.on_task_finished then return M.on_task_finished(rec, job, ok, result) end
-  util.emit(rec.owner, ok and "job_done" or "job_failed",
+  util.emit(rec.id, ok and "job_done" or "job_failed",
     {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
 end
 
@@ -2843,13 +2843,13 @@ function M.tick()
     if rec.crafting and e and e.valid and e.crafting_queue_size == 0 then
       rec.crafting = false
       if not rec.crafting_quiet then
-        util.emit(rec.owner, "crafting_done", {inventory = util.contents(e.get_main_inventory()), unlocked = rec.unlocked})
+        util.emit(rec.id, "crafting_done", {inventory = util.contents(e.get_main_inventory()), unlocked = rec.unlocked})
         rec.unlocked = nil
       end
       rec.crafting_quiet = nil
     end
     if rec.remind and game.tick >= rec.remind.tick then
-      util.emit(rec.owner, "reminder", {note = rec.remind.note})
+      util.emit(rec.id, "reminder", {note = rec.remind.note})
       rec.remind = nil
     end
   end

@@ -170,27 +170,27 @@ function M.skip(cache, key, why, sticky)
   return true
 end
 
-local function cache_of(owner)
+local function cache_of(id)
   storage.milestones = storage.milestones or {}
-  local cache = storage.milestones[owner] or {}
-  storage.milestones[owner] = cache
+  local cache = storage.milestones[id] or {}
+  storage.milestones[id] = cache
   return cache
 end
 
--- Forgets the owner's choice: everything when the player is removed; with `retry` (keep-busy turned off or
+-- Forgets engineer `id`'s choice: everything when its owner is removed; with `retry` (keep-busy turned off or
 -- on: an explicit retry) the choice and skips only, the records kept with their requests reopened (what
 -- was told is remembered, so the same request isn't told again).
-function M.forget(owner, retry)
-  local cache = storage.milestones and storage.milestones[owner]
+function M.forget(id, retry)
+  local cache = storage.milestones and storage.milestones[id]
   if not cache then return end
-  if not retry then storage.milestones[owner] = nil; return end
+  if not retry then storage.milestones[id] = nil; return end
   local records = cache.records
   for _, r in pairs(records or {}) do r.requests, r.state, r.woken = {}, nil, nil end
-  storage.milestones[owner] = {records = records}
+  storage.milestones[id] = {records = records}
 end
 
 ---------------------------------------------------------------------------
--- The milestone record (plan step 5): per owner and surface, what keep-busy is after and how it stands,
+-- The milestone record (plan step 5): per engineer and surface, what keep-busy is after and how it stands,
 -- rendered in observe's build_order (base_progress, doing) and poll (keep_busy_state). Requests: what the
 -- owner was asked to bring (an import), kept until delivered, research changes, or an explicit retry.
 
@@ -209,8 +209,8 @@ local function inputs()
 end
 
 -- The owner's record for `surface` (by name: a surface's index can be reused), made when missing.
-function M.record(owner, surface)
-  local cache = cache_of(owner)
+function M.record(id, surface)
+  local cache = cache_of(id)
   cache.records = cache.records or {}
   local r = cache.records[surface.name]
   if not r then
@@ -222,8 +222,8 @@ function M.record(owner, surface)
 end
 
 -- The record on the owner's current surface, or nil (read-only: for observe and poll).
-function M.record_of(owner, surface)
-  local cache = storage.milestones and storage.milestones[owner]
+function M.record_of(id, surface)
+  local cache = storage.milestones and storage.milestones[id]
   return cache and cache.records and cache.records[surface.name]
 end
 
@@ -338,8 +338,8 @@ function M.forget_surface(surface_index)
 end
 
 -- Lets intent `key` be chosen again (a request delivered).
-function M.unskip(owner, key)
-  local cache = cache_of(owner)
+function M.unskip(id, key)
+  local cache = cache_of(id)
   if cache.skip then cache.skip[key] = nil end
   cache.till = 0
 end
@@ -359,7 +359,7 @@ function M.lines(r, tick)
 end
 
 -- The intent for the owner's engineer around `center`: goals of its (ACTIVE or COMPLETE, this surface)
--- count as automated. Owner-scoped in storage.milestones[owner].
+-- count as automated. Engineer-scoped in storage.milestones[id].
 function M.current(rec, center, goal_list)
   local e = rec.entity
   local force, surface = e.force, e.surface
@@ -374,7 +374,7 @@ function M.current(rec, center, goal_list)
   -- (The place is the key, so the current target carries over a change of goals; the goals move the revision.)
   local key = force.index .. ":" .. surface.index .. ":" .. math.floor(center.x) .. "," .. math.floor(center.y)
   local rev = M.research_rev(force) .. "/" .. world.rev(force, surface) .. "|" .. table.concat(names, ",")
-  return M.next(cache_of(rec.owner), key, rev, game.tick, function()
+  return M.next(cache_of(rec.id), key, rev, game.tick, function()
     local snap = world.frontier_facts(force, surface, center)
     snap.automated = automated
     return snap
@@ -382,8 +382,8 @@ function M.current(rec, center, goal_list)
 end
 
 -- What was given up on here and why ("<key>: <why>"), sorted, at most `n`.
-function M.skipped(owner, n)
-  local cache = storage.milestones and storage.milestones[owner]
+function M.skipped(id, n)
+  local cache = storage.milestones and storage.milestones[id]
   local out = {}
   for k, v in pairs(cache and cache.skip or {}) do out[#out + 1] = k .. ": " .. tostring(v.why) end
   table.sort(out)
@@ -393,7 +393,7 @@ end
 
 -- Skips `key` for the owner's engineer (M.skip on its cache).
 function M.skip_for(rec, key, why, sticky)
-  return M.skip(cache_of(rec.owner), key, why, sticky)
+  return M.skip(cache_of(rec.id), key, why, sticky)
 end
 
 return M

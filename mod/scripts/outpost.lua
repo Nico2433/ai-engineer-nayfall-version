@@ -165,13 +165,13 @@ function M.add(rec, args)
   local at = args.x and {x = args.x, y = args.y} or {x = home.x, y = home.y}
   local mode = args.drills and ("d" .. args.drills) or args.whole and "whole" or string.format("r%.3f", args.rate_s)
   local key_ = "mine:" .. res.name .. ":" .. surface.name .. ":" .. (args.x and (math.floor(args.x) .. "," .. math.floor(args.y)) or "-") .. ":" .. mode
-  for _, goal in ipairs(goals.list(rec.owner)) do
+  for _, goal in ipairs(goals.list(rec.id)) do
     if goal.key == key_ and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" then
       if goal.status == "PAUSED" then goal.status, goal.reason = goal.paused_from or "ACTIVE", nil end
       return goal, true
     end
     -- (A blocked one is planned again: the world may have changed.)
-    if goal.key == key_ and goal.status == "BLOCKED" then goal.status = "CANCELLED" goals.touch(goal, rec.owner) end
+    if goal.key == key_ and goal.status == "BLOCKED" then goal.status = "CANCELLED" goals.touch(goal, rec.id) end
   end
   local props = res.mineable_properties
   local product = props and props.products and props.products[1]
@@ -1087,7 +1087,7 @@ function M.step(rec, goal, avoid, C)
   -- The tick's budget is shared with fluid-line searches, sweeps and verdicts (util.take): a step takes OUTPOST_UNITS of it, and
   -- with too little left the goal keeps its place in the queue and waits.
   if goal.id then
-    if not my_turn(rec.owner .. ":" .. goal.id, util.budget_left(M.clock) >= OUTPOST_UNITS) then return nil end
+    if not my_turn(rec.id .. ":" .. goal.id, util.budget_left(M.clock) >= OUTPOST_UNITS) then return nil end
     if not util.afford(OUTPOST_UNITS, M.clock) then return nil end
   end
   if not O.seed then
@@ -1181,7 +1181,7 @@ function M.step(rec, goal, avoid, C)
       if not clash then
         S.stage = "done"
         finish_layout(O, L, cand)
-        goals.touch(goal, rec.owner)
+        goals.touch(goal, rec.id)
         -- (`whole`: what fitted is what's asked of the drills and measured against.)
         if O.whole then O.n, O.expect_s = cand.n, cand.n * O.per end
         goal.rate = O.expect_s * 60
@@ -1251,7 +1251,7 @@ local function tell_once(rec, goal, code, text)
   O.told = O.told or {}
   if O.told[code] then return end
   O.told[code] = true
-  if goal.origin == "PLAYER" then util.emit(rec.owner, "goal_blocked", {goal = goal.id, item = goal.item, result = code .. ": " .. text}) end
+  if goal.origin == "PLAYER" then util.emit(rec.id, "goal_blocked", {goal = goal.id, item = goal.item, result = code .. ": " .. text}) end
 end
 local function clear_told(O, code)
   if O.told then O.told[code] = nil end
@@ -1268,7 +1268,7 @@ end
 function M.placed(rec, entity)
   if not (entity and entity.valid) then return end
   local p = entity.position
-  for _, goal in ipairs(goals.list(rec.owner)) do
+  for _, goal in ipairs(goals.list(rec.id)) do
     local O = goal.outpost
     if O and O.places and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
       for i, pl in ipairs(O.places) do

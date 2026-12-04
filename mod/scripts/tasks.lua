@@ -18,12 +18,12 @@ for _, def in ipairs(catalog.list) do
 end
 M.QUEUEABLE = QUEUEABLE
 
-local function queue_of(owner)
+local function queue_of(id)
   storage.tasks = storage.tasks or {}
-  local q = storage.tasks[owner]
+  local q = storage.tasks[id]
   if not q then
     q = {next_id = 1, list = {}}
-    storage.tasks[owner] = q
+    storage.tasks[id] = q
   end
   return q
 end
@@ -51,19 +51,19 @@ local function view(t)
     result = t.result, reason = t.reason}
 end
 
-function M.list(owner)
-  local q = queue_of(owner)
+function M.list(id)
+  local q = queue_of(id)
   local out = {}
   for _, t in ipairs(q.list) do out[#out + 1] = view(t) end
   return {paused = q.paused or nil, tasks = #out > 0 and out or nil}
 end
 
 -- Queue a job tool call. `by`: "ai" or "owner".
-function M.add(owner, tool, args, title, by)
+function M.add(id, tool, args, title, by)
   if not QUEUEABLE[tool] then
     util.fail("Only tools that start a job can be queued (not " .. tostring(tool) .. "; follow_me never ends)")
   end
-  local q = queue_of(owner)
+  local q = queue_of(id)
   local queued = 0
   for _, t in ipairs(q.list) do if open(t) then queued = queued + 1 end end
   if queued >= MAX_QUEUED then util.fail("The queue is full (" .. MAX_QUEUED .. " tasks)") end
@@ -74,21 +74,21 @@ function M.add(owner, tool, args, title, by)
     status = "queued", created = game.tick}
   q.next_id = q.next_id + 1
   q.list[#q.list + 1] = t
-  M.changed(owner)
+  M.changed(id)
   return view(t)
 end
 
 -- Owner and AI controls. `action`: cancel, pause, resume (the queue), clear (every open task),
 -- up, down, now (move a task; now puts it first and starts it once the engineer is free).
-function M.act(owner, action, id)
-  local q = queue_of(owner)
+function M.act(engineer_id, action, id)
+  local q = queue_of(engineer_id)
   if action == "pause" then q.paused = true
   elseif action == "resume" then q.paused = nil
   elseif action == "clear" then
     for _, t in ipairs(q.list) do
       if t.status == "queued" then t.status = "cancelled" end
     end
-    local rec = storage.engineers[owner]
+    local rec = storage.engineers[engineer_id]
     if rec and rec.job and rec.job.task then
       local running = find(q, rec.job.task)
       if running then running.status = "cancelled" end
@@ -106,7 +106,7 @@ function M.act(owner, action, id)
     if not t then util.fail("No task " .. tostring(id)) end
     if action == "cancel" then
       if not open(t) then util.fail("Task " .. t.id .. " is already " .. t.status) end
-      local rec = storage.engineers[owner]
+      local rec = storage.engineers[engineer_id]
       if t.status == "running" and rec and rec.job and rec.job.task == t.id then
         rec.job.task = nil
         jobs.cancel(rec)
@@ -124,41 +124,41 @@ function M.act(owner, action, id)
     end
   end
   trim(q)
-  M.changed(owner)
-  return M.list(owner)
+  M.changed(engineer_id)
+  return M.list(engineer_id)
 end
 
 -- Every 30 ticks, after the corpse and before keep-busy's build order: start the next task when the engineer
 -- is free (or only doing build-order work, which a task replaces like any request of the owner's).
 function M.tick()
-  for owner, q in pairs(storage.tasks or {}) do
-    local rec = storage.engineers[owner]
+  for eid, q in pairs(storage.tasks or {}) do
+    local rec = storage.engineers[eid]
     local e = rec and rec.entity
     if not q.paused and e and e.valid and not rec.starter and not rec.held_order and (not rec.job or rec.job.auto) then
       for _, t in ipairs(q.list) do
         if t.status == "queued" then
           local before = rec.job
-          local ok, err = pcall(M.run_tool, owner, t.tool, t.args)
+          local ok, err = pcall(M.run_tool, eid, t.tool, t.args)
           if ok and rec.job and rec.job ~= before then
             t.status = "running"
             rec.job.task = t.id
-            util.emit(owner, "task_started", {id = t.id, title = t.title})
+            util.emit(eid, "task_started", {id = t.id, title = t.title})
           elseif not ok and type(err) == "table" and err.pending and rec.starter then
             -- Drills first (jobs' wait_for_drills): the task runs on with the order, which keeps its id and
             -- finishes it with its own result (autopilot's M.start_order).
             t.status = "running"
             rec.starter.task = t.id
-            util.emit(owner, "task_started", {id = t.id, title = t.title})
+            util.emit(eid, "task_started", {id = t.id, title = t.title})
           elseif ok then
             -- Finished at once (nothing to do): counts as done.
             t.status, t.result = "done", "nothing left to do"
           else
             t.status, t.reason = "failed", type(err) == "table" and err.message or tostring(err)
             q.paused = true
-            util.emit(owner, "task_failed", {id = t.id, title = t.title, reason = t.reason, note = "The queue is paused."})
+            util.emit(eid, "task_failed", {id = t.id, title = t.title, reason = t.reason, note = "The queue is paused."})
           end
           trim(q)
-          M.changed(owner)
+          M.changed(eid)
           break
         end
       end
@@ -168,49 +168,49 @@ end
 
 -- The task's job ended (jobs.lua's finish).
 jobs.on_task_finished = function(rec, job, ok, result)
-  local q = queue_of(rec.owner)
+  local q = queue_of(rec.id)
   local t = find(q, job.task)
   if not t then return end
   if ok then
     t.status, t.result = "done", result
-    util.emit(rec.owner, "task_done", {id = t.id, title = t.title, result = result})
+    util.emit(rec.id, "task_done", {id = t.id, title = t.title, result = result})
     local left = false
     for _, other in ipairs(q.list) do if other.status == "queued" then left = true; break end end
-    if not left then util.emit(rec.owner, "queue_done", {last = t.title}) end
+    if not left then util.emit(rec.id, "queue_done", {last = t.title}) end
   else
     t.status, t.reason = "failed", result
     q.paused = true
-    util.emit(rec.owner, "task_failed", {id = t.id, title = t.title, reason = result, note = "The queue is paused."})
+    util.emit(rec.id, "task_failed", {id = t.id, title = t.title, reason = result, note = "The queue is paused."})
   end
   trim(q)
-  M.changed(rec.owner)
+  M.changed(rec.id)
 end
 
 -- Whether the task is still running (jobs.task_running, for an order restarted after its drills).
 jobs.task_running = function(rec, id)
-  local t = find(queue_of(rec.owner), id)
+  local t = find(queue_of(rec.id), id)
   return t ~= nil and t.status == "running"
 end
 
 -- A direct job replaced the task's (back to the front of the queue), or stop cancelled it (and pauses the queue).
 jobs.on_task_interrupted = function(rec, job, stopped)
-  local q = queue_of(rec.owner)
+  local q = queue_of(rec.id)
   local t, i = find(q, job.task)
   if not t then return end
   t.status = "queued"
   table.remove(q.list, i)
   table.insert(q.list, 1, t)
   if stopped then q.paused = true end
-  M.changed(rec.owner)
+  M.changed(rec.id)
 end
 
--- Set by tools.lua (which requires this file): runs a tool call for an owner, as the app's `tool` op does.
+-- Set by tools.lua (which requires this file): runs a tool call for engineer `id`, as the app's `tool` op does.
 M.run_tool = nil
 
 -- Set by gui.lua: redraw the owner's task list.
 M.on_changed = nil
-function M.changed(owner)
-  if M.on_changed then M.on_changed(owner) end
+function M.changed(id)
+  if M.on_changed then M.on_changed(id) end
 end
 
 return M

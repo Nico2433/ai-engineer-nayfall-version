@@ -11,7 +11,7 @@ local RECHECK = 60 * 60 -- ticks between checks of a corpse found unsafe (enemie
 
 local function tell(rec, text)
   local player = rec.owner > 0 and game.get_player(rec.owner) or nil
-  if player and player.connected then gui.log(player, rec.name or "Engineer", text, true) end
+  if player and player.connected then gui.log(rec.id, rec.name or "Engineer", text, true) end
 end
 
 -- on_entity_died: where it died, for danger.lua and to find the corpse in on_post_entity_died.
@@ -56,7 +56,7 @@ function M.tick()
             c.warned = true
             tell(rec, "My corpse at " .. serpent.line(c.position) .. " has my things, but getting there is " ..
               danger.describe(a) .. ". I'll leave it for now; tell me if I should arm myself and try.")
-            util.emit(rec.owner, "corpse_unsafe", {position = c.position, danger = danger.describe(a)})
+            util.emit(rec.id, "corpse_unsafe", {position = c.position, danger = danger.describe(a)})
           end
         end
       end
@@ -68,12 +68,12 @@ end
 jobs.on_quiet_finished = function(rec, job, ok, result)
   if ok then
     tell(rec, "Got my things back from my corpse (" .. tostring(result.recovered) .. " items).")
-    util.emit(rec.owner, "corpse_recovered", {recovered = result.recovered})
+    util.emit(rec.id, "corpse_recovered", {recovered = result.recovered})
   else
     local c = rec.corpse
     if c then c.next_check, c.warned = game.tick + RECHECK, true end
     tell(rec, "Didn't get to my corpse: " .. tostring(result) .. ". Tell me if I should arm myself and try.")
-    util.emit(rec.owner, "corpse_failed", {reason = result})
+    util.emit(rec.id, "corpse_failed", {reason = result})
   end
 end
 

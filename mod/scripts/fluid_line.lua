@@ -2825,7 +2825,7 @@ function M.step(rec, goal, home, avoid, C)
   local pt = M.debug and helpers.create_profiler()
   local e = rec.entity
   -- (The tick's budget is shared with sweeps and verdicts: with too little left this goal keeps its place and waits.)
-  if goal.id and not util.turn(rec.owner .. ":" .. goal.id, M.clock, util.budget_left(M.clock) >= 4) then return nil end
+  if goal.id and not util.turn(rec.id .. ":" .. goal.id, M.clock, util.budget_left(M.clock) >= 4) then return nil end
   local work = util.take(M.WORK, M.clock)
   if work < 1 then return nil end
   -- (A graph's layout has more parts to ask the map about in a step: a smaller share of the work, so no tick runs long.)
@@ -3007,7 +3007,7 @@ function M.places(b, surface, force, goal, rec)
     local function spec(name, p, kind, gi, extra)
       local sp = extra or {}
       sp.position = p
-      if surface and goal and rec then sp.guard = {owner = rec.owner, goal = goal.id, kind = kind, name = name, x = p.x, y = p.y, gi = gi, slot = slot} end
+      if surface and goal and rec then sp.guard = {engineer = rec.id, goal = goal.id, kind = kind, name = name, x = p.x, y = p.y, gi = gi, slot = slot} end
       return sp
     end
     local function ok(name, p, kind, gi)

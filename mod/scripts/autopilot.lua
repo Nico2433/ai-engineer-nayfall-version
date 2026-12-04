@@ -110,7 +110,7 @@ local function note(rec, text, told)
   s.log[#s.log + 1] = {n = s.log_n, text = text}
   if #s.log > LOG_KEEP then table.remove(s.log, 1) end
   local player = not told and rec.owner > 0 and game.get_player(rec.owner) or nil
-  if player then gui.note(player, "build order: " .. text) end
+  if player then gui.note(rec.id, "build order: " .. text) end
 end
 
 -- Tell the owner in the chat window (as a grey progress line), and keep it for observe.
@@ -119,7 +119,7 @@ local function tell(rec, text)
   s.news = text
   note(rec, text, true)
   local player = rec.owner > 0 and game.get_player(rec.owner) or nil
-  if player then gui.log(player, rec.name or "Engineer", text, true) end
+  if player then gui.log(rec.id, rec.name or "Engineer", text, true) end
 end
 
 ---------------------------------------------------------------------------
@@ -484,7 +484,7 @@ local function fill_to(b) return b.type == "boiler" and BOILER_FILL or FILL end
 function M.feeder_fuel(rec, fuel, want)
   local e = rec.entity
   local s = e.surface
-  for _, goal in ipairs(goals.list(rec.owner)) do
+  for _, goal in ipairs(goals.list(rec.id)) do
     local B = goal.status ~= "CANCELLED" and goal.surface == s.name and goal.line and goal.line.fuel == fuel
       and goal.block and goal.block.belt
     local F = B and B.feeder
@@ -972,7 +972,7 @@ local function get_items(rec, w, list, label, opts)
   local e = rec.entity
   local todo, taking = {}, {}
   local sources = stash.chests(rec, state(rec))
-  for _, goal in ipairs(goals.list(rec.owner)) do
+  for _, goal in ipairs(goals.list(rec.id)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
       local chest = out.chest and e.surface.find_entities_filtered{name = CHEST, force = e.force, position = out.chest, radius = 0.5}[1]
       if chest then sources[#sources + 1] = chest end
@@ -1293,7 +1293,7 @@ local function steam(rec, w)
       or can_place(e.surface, e.force, "boiler", spot.boiler.position, spot.boiler.direction))) then
     -- (Out of fluid lines' blocks, a tile round: a steam pipe beside a line's would join the two.)
     local fluid_areas = {}
-    for _, goal in ipairs(goals.list(rec.owner)) do
+    for _, goal in ipairs(goals.list(rec.id)) do
       local a = goal.status ~= "CANCELLED" and goal.block and goal.block.fluid and goal.block.area
       if a then
         fluid_areas[#fluid_areas + 1] = {left_top = {x = a.left_top.x - 1, y = a.left_top.y - 1},
@@ -4353,7 +4353,7 @@ local GUARD_RETRY = 10 * 3600
 
 -- control.lua calls this when biters destroy something of the player force.
 function M.attacked(entity)
-  for owner, rec in pairs(storage.engineers) do
+  for _, rec in pairs(storage.engineers) do
     local s = rec.auto
     if s and rec.entity and rec.entity.valid and entity.force == rec.entity.force and entity.surface == rec.entity.surface
       and util.distance(entity.position, s.home or rec.entity.position) < 200 then
@@ -5154,7 +5154,7 @@ M.GENERAL_RATE = 5
 function M.goal_making(rec, item)
   local best, best_rank
   local surface = rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.owner)) do
+  for _, g in ipairs(goals.list(rec.id)) do
     -- (Scale goals (reconcile_science) are extras: never the goal that makes the pack.)
     if g.item == item and g.surface == surface and g.status ~= "CANCELLED" and not M.is_scale(g) then
       local rank = ((g.status == "ACTIVE" or g.status == "COMPLETE") and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
@@ -5173,7 +5173,7 @@ end
 -- The rate per minute of the goals keep-busy added for `item` on this surface (not cancelled or blocked).
 function M.autonomous_total(rec, item, without_scale)
   local total, surface = 0, rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.owner)) do
+  for _, g in ipairs(goals.list(rec.id)) do
     if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED"
         and not (without_scale and M.is_scale(g)) then total = total + g.rate end
   end
@@ -5183,7 +5183,7 @@ end
 -- Whether the owner has a goal of their own for `item` here (not cancelled): keep-busy never sizes or adds anything for that item.
 function M.player_goal_for(rec, item)
   local surface = rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.owner)) do
+  for _, g in ipairs(goals.list(rec.id)) do
     if g.item == item and g.surface == surface and g.origin == "PLAYER" and g.status ~= "CANCELLED" then return true end
   end
   return false
@@ -5206,7 +5206,7 @@ function M.reconcile_science(rec, w, tech)
     if base and base.origin ~= "PLAYER" and (base.status == "ACTIVE" or base.status == "COMPLETE") and not M.player_goal_for(rec, pack) then
       -- The scale goals for the pack here: one the owner paused or cancelled (ours are marked `replaced` when we replace them) is final.
       local scales, pending, final, n = {}, nil, false, 0
-      for _, g in ipairs(goals.list(rec.owner)) do
+      for _, g in ipairs(goals.list(rec.id)) do
         if M.is_scale(g) and g.item == pack and g.surface == surface then
           n = n + 1
           if g.status == "PAUSED" or (g.status == "CANCELLED" and not g.replaced) then final = true end
@@ -5233,7 +5233,7 @@ function M.reconcile_science(rec, w, tech)
             -- A scale goal with nothing built is replaced at the rate that makes up the difference (its own counted when it was active).
             rate = needed + (pending.status == "ACTIVE" and pending.rate or 0)
             pending.status, pending.replaced = "CANCELLED", true
-            goals.touch(pending, rec.owner)
+            goals.touch(pending, rec.id)
           end
           -- (A built one stays as it is: the difference is a further scale goal with its own index.)
           local tag = "scale" .. (n + 1)
@@ -5261,7 +5261,7 @@ function M.carry_out(rec, w, intent)
     return nil, why, code and why or nil, code
   elseif intent.kind == "automate" then
     -- (A goal for it the owner cancelled here: never added again.)
-    for _, g in ipairs(goals.list(rec.owner)) do
+    for _, g in ipairs(goals.list(rec.id)) do
       if g.item == intent.pack and g.surface == rec.entity.surface.name and g.origin == "PLAYER" and g.status == "CANCELLED"
           and not M.goal_making(rec, intent.pack) then
         return nil, nil, "you cancelled your goal for " .. intent.pack .. " here; left alone", "CANCELLED"
@@ -5271,7 +5271,7 @@ function M.carry_out(rec, w, intent)
     -- replaced); keep-busy's own is added once, and planned again once per change of research or goals
     -- while blocked.
     local goal = M.goal_making(rec, intent.pack)
-    local rev = (storage.milestones and storage.milestones[rec.owner] or {}).rev
+    local rev = (storage.milestones and storage.milestones[rec.id] or {}).rev
     s.replanned = s.replanned or {}
     if not goal or (goal.origin ~= "PLAYER" and goal.status == "BLOCKED" and s.replanned[intent.pack] ~= rev) then
       s.replanned[intent.pack] = rev
@@ -5387,7 +5387,7 @@ end
 M.STICKY = {UNSUPPORTED = true, NO_RECIPE = true}
 function M.general(rec, w)
   local e = rec.entity
-  local r = M.milestones.record(rec.owner, e.surface)
+  local r = M.milestones.record(rec.id, e.surface)
   -- Requests: looked at again when research changed (the research revision, not a recomputed world status),
   -- and their delivery looked for now and then. A delivery lets the intent be tried again once per research
   -- revision; whether it was enough shows when it's tried (M.milestones.after).
@@ -5399,7 +5399,7 @@ function M.general(rec, w)
   elseif next(r.requests) and game.tick >= (r.check_at or 0) then
     r.check_at = game.tick + M.milestones.CHECK_TICKS
     for _, key in ipairs(M.milestones.delivered(r, function(item) return M.held(rec, item) end, research)) do
-      M.milestones.unskip(rec.owner, key)
+      M.milestones.unskip(rec.id, key)
       state(rec).replanned = {}
     end
   end
@@ -5410,7 +5410,7 @@ function M.general(rec, w)
   action, goal_why = goal_work(rec, w, "AUTONOMOUS", true)
   if action then return M.settle(rec, r, "working", nil, action) end
   for _ = 1, 4 do
-    local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.owner))
+    local intent = M.milestones.current(rec, M.search_center(rec), goals.list(rec.id))
     if intent.kind == "idle" then
       r.tech, r.input, r.progress, r.next_check = nil, nil, nil, nil
       local asks = {}
@@ -5419,12 +5419,12 @@ function M.general(rec, w)
       table.sort(keys)
       for _, k in ipairs(keys) do asks[#asks + 1] = M.milestones.request_text(r.requests[k]) end
       if #asks > 0 then return M.settle(rec, r, "needs_owner", table.concat(asks, "; ")) end
-      local skipped = M.milestones.skipped(rec.owner, 3)
+      local skipped = M.milestones.skipped(rec.id, 3)
       return M.settle(rec, r, "nothing_left", "nothing left it can research or automate here by itself" ..
         (#skipped > 0 and (" (left: " .. table.concat(skipped, "; ") .. ")") or ""))
     end
     r.tech, r.input = intent.tech, intent.pack or intent.target or (intent.needs and table.concat(intent.needs, ", "))
-    r.ordinal = M.milestones.ordinal(goals.list(rec.owner), e.surface.name)
+    r.ordinal = M.milestones.ordinal(goals.list(rec.id), e.surface.name)
     r.next_check = intent.ready_at
     local act, why, give_up, code, ask = M.carry_out(rec, w, intent)
     r.progress = M.progress_of(rec, intent)
@@ -5467,14 +5467,14 @@ function M.settle(rec, r, st, reason, action)
   if (st == "needs_owner" or st == "nothing_left") and r.woken ~= st then
     r.woken = st
     -- (A request was told in the chat window already: the AI is told so, not to say it again.)
-    util.emit(rec.owner, st == "needs_owner" and "keep_busy_needs_owner" or "keep_busy_done",
+    util.emit(rec.id, st == "needs_owner" and "keep_busy_needs_owner" or "keep_busy_done",
       {surface = rec.entity.surface.name, reason = reason, told_owner = st == "needs_owner" or nil})
   end
   if action then return action end
   return nil, "keep-busy here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
 end
 
-local function run(owner, rec, keep_busy)
+local function run(id, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
   local vanilla = s.route == "vanilla"
@@ -5509,7 +5509,7 @@ local function run(owner, rec, keep_busy)
   end
   if rec.job and not rec.job.auto then return M.fuel_order(rec, s) end
   if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
-  local ai = (storage.ai_turn or {})[owner]
+  local ai = (storage.ai_turn or {})[id]
   if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
   if not rec.adopted then adopt(rec) end
   if not s.home then
@@ -5573,7 +5573,7 @@ function M.finished(rec, job, ok, result)
     local reason = tostring(result)
     s.status = job.describe .. " failed: " .. reason
     s.fails[key] = (s.fails[key] or 0) + 1
-    local goal = goals.get(rec.owner, info.goal_id)
+    local goal = goals.get(rec.id, info.goal_id)
     if goal and s.fails[key] >= MAX_FAILS and goal.status == "COMPLETE" then
       -- (Filling in a finished goal's missing parts: it still works, so it isn't blocked, only left till the
       -- next check.)
@@ -5626,17 +5626,17 @@ jobs.on_auto_finished = M.finished
 goals.on_change = function(rec, goal, text)
   tell(rec, text:sub(1, 1):upper() .. text:sub(2) .. ".")
   if goal.origin == "PLAYER" then
-    util.emit(rec.owner, goal.status == "COMPLETE" and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = text,
+    util.emit(rec.id, goal.status == "COMPLETE" and "goal_done" or "goal_blocked", {goal = goal.id, item = goal.item, result = text,
       ask_owner = goal.status ~= "COMPLETE" and goal.ask_owner or nil})
   end
 end
 
 function M.tick()
-  for owner, rec in pairs(storage.engineers) do
-    local keep_busy = (storage.keep_busy or {})[owner] == true
+  for id, rec in pairs(storage.engineers) do
+    local keep_busy = (storage.keep_busy or {})[id] == true
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then
-      local ok, err = pcall(run, owner, rec, keep_busy)
+      local ok, err = pcall(run, id, rec, keep_busy)
       if not ok then
         local s = state(rec)
         s.status = "error: " .. (type(err) == "table" and tostring(err.message) or tostring(err))
@@ -5659,19 +5659,19 @@ function M.reset(rec, on)
   if not on then pollution.release(rec, function(text) tell(rec, text) end) end
   -- (Off Nauvis the next milestone is chosen afresh, what was given up on and asked for tried again: an
   -- explicit retry.)
-  M.milestones.forget(rec.owner, true)
+  M.milestones.forget(rec.id, true)
 end
 
 -- For the app's poll: whether the build order or a goal still has work to do (so the AI isn't woken to pick some).
-function M.active(owner, rec)
+function M.active(id, rec)
   if not rec then return false end
   if rec.starter or rec.held_order then return true end
-  local keep_busy = (storage.keep_busy or {})[owner] == true
+  local keep_busy = (storage.keep_busy or {})[id] == true
   if rec.entity and rec.entity.valid and goals.has_work(rec, keep_busy) then return true end
   if not keep_busy then return false end
   -- Off Nauvis: working or waiting (explained) is keep-busy's own work; needing the owner or having nothing
   -- left isn't (the AI was woken once for it by an event, M.settle).
-  local st = M.keep_busy_state(owner, rec)
+  local st = M.keep_busy_state(id, rec)
   if st then return st == "working" or st == "waiting" end
   -- Holding back for pollution is work too: the AI isn't woken to build more.
   if rec.entity and rec.entity.valid and pollution.limited(rec, (rec.auto and rec.auto.home) or rec.entity.position) then return true end
@@ -5680,23 +5680,23 @@ end
 
 -- Keep-busy's state off Nauvis for poll (working, waiting, needs_owner, nothing_left) and why; nil on the
 -- vanilla route, with keep-busy off, or before its first decision on this surface.
-function M.keep_busy_state(owner, rec)
-  if not (rec and rec.entity and rec.entity.valid and (storage.keep_busy or {})[owner]) then return nil end
+function M.keep_busy_state(id, rec)
+  if not (rec and rec.entity and rec.entity.valid and (storage.keep_busy or {})[id]) then return nil end
   if (rec.auto or {}).route ~= "general" then return nil end
-  local r = M.milestones.record_of(owner, rec.entity.surface)
+  local r = M.milestones.record_of(id, rec.entity.surface)
   if not (r and r.state) then return nil end
   return r.state, r.reason
 end
 
 -- For observe: what the build order is doing.
-function M.describe(owner, rec)
-  if not (storage.keep_busy or {})[owner] then return nil end
+function M.describe(id, rec)
+  if not (storage.keep_busy or {})[id] then return nil end
   local s = rec.auto or {}
   local room = s.plant and s.plant.room and power.growth_area(s.plant)
   -- (Off Nauvis: the milestone record of this surface, never the vanilla preview.)
   local general = s.route == "general" and rec.entity and rec.entity.valid
   local progress = s.progress
-  if general then progress = M.milestones.lines(M.milestones.record_of(owner, rec.entity.surface), game.tick) end
+  if general then progress = M.milestones.lines(M.milestones.record_of(id, rec.entity.surface), game.tick) end
   return {who = "the game's own build order does all of this by itself, not you: report it as it is here, never guess",
     doing = s.status or "starting", last = s.news, base_progress = progress,
     keep_clear = room and {power_plant_room = {util.pos(room.left_top), util.pos(room.right_bottom)}}}
@@ -5783,7 +5783,7 @@ function M.order_failed(rec, st, reason)
   if st.task and jobs.on_task_finished then
     jobs.on_task_finished(rec, {task = st.task}, false, reason)
   else
-    util.emit(rec.owner, "job_failed", {job = st.order.kind .. " " .. tostring(st.order.args.item), reason = reason})
+    util.emit(rec.id, "job_failed", {job = st.order.kind .. " " .. tostring(st.order.args.item), reason = reason})
   end
 end
 

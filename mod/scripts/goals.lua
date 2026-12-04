@@ -370,7 +370,7 @@ function M.suppliers(surface, owner)
         end
         if #chests > 0 and item and goal.item ~= "mall" then
           local list = out[item] or {}
-          list[#list + 1] = {owner = o, goal = goal.id, chests = chests}
+          list[#list + 1] = {engineer = o, goal = goal.id, chests = chests}
           out[item] = list
         end
       end
@@ -1085,19 +1085,19 @@ function M.fixture_graph(f)
 end
 
 ---------------------------------------------------------------------------
--- The ledger: storage.goals[owner] = {next = n, list = {goal, ...}}
+-- The ledger: storage.goals[engineer id] = {next = n, list = {goal, ...}}. Goal ids (g1, ...) are the engineer's own.
 
-local function ledger(owner)
+local function ledger(id)
   storage.goals = storage.goals or {}
-  storage.goals[owner] = storage.goals[owner] or {next = 1, list = {}}
-  return storage.goals[owner]
+  storage.goals[id] = storage.goals[id] or {next = 1, list = {}}
+  return storage.goals[id]
 end
 
-function M.list(owner) return ledger(owner).list end
+function M.list(id) return ledger(id).list end
 
 -- A goal another module made (outposts: goal.outpost): given its id here, its tasks' ids, and put in the ledger.
 function M.add_custom(rec, goal)
-  local book = ledger(rec.owner)
+  local book = ledger(rec.id)
   goal.id = "g" .. book.next
   book.next = book.next + 1
   for _, t in ipairs(goal.tasks) do
@@ -1105,7 +1105,7 @@ function M.add_custom(rec, goal)
     t.parent, t.status = goal.id, "AVAILABLE"
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal, rec.owner)
+  M.touch(goal, rec.id)
   return goal
 end
 
@@ -1471,7 +1471,7 @@ end
 -- lines, bound to it by unit number (fluid_line.bound).
 function M.part_placed(rec, entity)
   if not (entity and entity.valid) then return end
-  for _, goal in ipairs(ledger(rec.owner).list) do
+  for _, goal in ipairs(ledger(rec.id).list) do
     local b = goal.block
     if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
       for _, F in ipairs(fluid_line.fluids(b)) do fluid_line.bound(F, b.kit, entity) end
@@ -1484,7 +1484,8 @@ end
 -- nothing foreign at the spot, no foreign endpoint in a pair's lane, no other network's pipe beside a pipe). True, or false
 -- and why.
 function M.place_guard(rec, guard)
-  local goal = M.get(guard.owner, guard.goal)
+  -- (A guard saved by 0.2.40 names its engineer `owner`: its key is the migrated id.)
+  local goal = M.get(guard.engineer or guard.owner, guard.goal)
   local b = goal and goal.block
   if not (b and b.fluid) or goal.status == "CANCELLED" then return false, "its goal is gone" end
   if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return false, "its goal is " .. goal.status:lower() end
@@ -1497,11 +1498,13 @@ end
 -- and the owner's removal there is cleared. Only the owner's own goals: another player's building is nobody's part.
 function M.part_rebuilt(entity, player_index)
   if not (entity and entity.valid and player_index) then return end
-  local book = storage.goals and storage.goals[player_index]
-  for _, goal in ipairs(book and book.list or {}) do
-    local b = goal.block
-    if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and fluid_line.restored(b, entity) then
-      goal.evaluated = nil
+  for _, id in ipairs(util.engineer_ids(player_index)) do
+    local book = storage.goals and storage.goals[id]
+    for _, goal in ipairs(book and book.list or {}) do
+      local b = goal.block
+      if b and b.fluid and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and fluid_line.restored(b, entity) then
+        goal.evaluated = nil
+      end
     end
   end
 end
@@ -2470,7 +2473,7 @@ local function add_farm(rec, book, key, rate, origin, farm)
     t.parent, t.status = goal.id, "AVAILABLE"
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal, rec.owner)
+  M.touch(goal, rec.id)
   return goal, false
 end
 
@@ -2525,7 +2528,7 @@ function M.add_farm_at(rec, item, at, rate, origin)
   end
   -- Claimed already: any owner's goal (not cancelled) farming this tower, by its unit number or its position
   -- (farm.at, or a farm's own site). The same owner's for the same seed is that goal; anything else is refused.
-  local book = ledger(rec.owner)
+  local book = ledger(rec.id)
   local tp = util.pos(tower.position)
   local function same(p) return p and math.abs(p.x - tp.x) < 0.6 and math.abs(p.y - tp.y) < 0.6 end
   local owners = {}
@@ -2537,10 +2540,10 @@ function M.add_farm_at(rec, item, at, rate, origin)
       -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
       -- cancelled, as a blocked goal asked for again is.)
       local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
-      if stale and o == rec.owner then goal.status = "CANCELLED" M.touch(goal, o) end
+      if stale and o == rec.id then goal.status = "CANCELLED" M.touch(goal, o) end
       if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
           and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
-        if o ~= rec.owner then
+        if o ~= rec.id then
           util.fail("The " .. tower.name .. " at " .. where .. " is already farmed by another player's engineer")
         end
         if F.seed ~= seed then
@@ -2587,7 +2590,7 @@ function M.add(rec, item, rate, origin, recipe, tag)
   rate = rate or DEFAULT_RATE
   -- (`tag`: a stable identity of keep-busy's own extra goals for the same item and rate, so they never collapse into another goal with that rate.)
   local key = "automate:" .. item .. ":" .. rate .. ":" .. e.surface.name .. (recipe and (":" .. recipe) or "") .. (tag and ("#" .. tag) or "")
-  local book = ledger(rec.owner)
+  local book = ledger(rec.id)
   -- (Sources count around home, where the build order's mine jobs search from.)
   local home = (rec.auto and rec.auto.home) or e.position
   -- A seed an enabled recipe makes here (or a recipe asked for): a goal for the seed itself, never the farm
@@ -2610,7 +2613,7 @@ function M.add(rec, item, rate, origin, recipe, tag)
   end
   for _, goal in ipairs(book.list) do
     -- A blocked goal is planned again: the world may have changed since.
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.owner) end
+    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
     if goal.key == key and goal.status ~= "CANCELLED" then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
@@ -2637,7 +2640,7 @@ function M.add(rec, item, rate, origin, recipe, tag)
     end
   end
   if #wanted > 0 then
-    local by_goal = M.suppliers(e.surface.name, rec.owner)
+    local by_goal = M.suppliers(e.surface.name, rec.id)
     local more = {}
     for k in pairs(supplied) do more[k] = true end
     local any = false
@@ -2685,7 +2688,7 @@ function M.add(rec, item, rate, origin, recipe, tag)
       -- A blocked farm of the same product here is planned again: this one replaces it.
       for _, goal in ipairs(book.list) do
         if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
-          goal.status = "CANCELLED" M.touch(goal, rec.owner)
+          goal.status = "CANCELLED" M.touch(goal, rec.id)
         end
       end
       return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
@@ -2776,7 +2779,7 @@ function M.add(rec, item, rate, origin, recipe, tag)
     goal.trace[#goal.trace + 1] = "blocked: " .. goal.reason
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal, rec.owner)
+  M.touch(goal, rec.id)
   return goal, false
 end
 
@@ -2785,9 +2788,9 @@ end
 function M.add_mall(rec, origin)
   local e = rec.entity
   local key = "mall:" .. e.surface.name
-  local book = ledger(rec.owner)
+  local book = ledger(rec.id)
   for _, goal in ipairs(book.list) do
-    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.owner) end
+    if goal.key == key and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
     if goal.key == key and goal.status ~= "CANCELLED" then
       if goal.status == "PAUSED" and origin == "PLAYER" then goal.status, goal.reason = "ACTIVE", nil end
       if origin == "PLAYER" then goal.origin = "PLAYER" end
@@ -2830,7 +2833,7 @@ function M.add_mall(rec, origin)
     goal.status, goal.reason = "BLOCKED", table.concat(texts, "; ")
   end
   book.list[#book.list + 1] = goal
-  M.touch(goal, rec.owner)
+  M.touch(goal, rec.id)
   return goal, false
 end
 
@@ -2856,7 +2859,7 @@ function M.cell_recipe(rec, entity)
   end
   if entity.type ~= "furnace" then return nil end
   local p = entity.position
-  for _, goal in ipairs(ledger(rec.owner).list) do
+  for _, goal in ipairs(ledger(rec.id).list) do
     local b = goal.block
     for i in ipairs(b and b.machines or {}) do
       local at = M.machine_pos(b, i)
@@ -3082,7 +3085,7 @@ end
 function M.runnable(rec, keep_busy)
   local out = {}
   for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
-    for _, goal in ipairs(ledger(rec.owner).list) do
+    for _, goal in ipairs(ledger(rec.id).list) do
       if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE")
         and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
         out[#out + 1] = goal
@@ -3101,7 +3104,7 @@ function M.has_work(rec, keep_busy)
 end
 
 function M.any_player_goal(rec)
-  for _, goal in ipairs(ledger(rec.owner).list) do
+  for _, goal in ipairs(ledger(rec.id).list) do
     if goal.origin == "PLAYER" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then return true end
   end
   return false
@@ -3109,7 +3112,7 @@ end
 
 -- Keep-busy changed: its own goals pause when it's off and carry on when it's on again.
 function M.keep_busy_changed(rec, on)
-  for _, goal in ipairs(ledger(rec.owner).list) do
+  for _, goal in ipairs(ledger(rec.id).list) do
     if goal.origin == "AUTONOMOUS" then
       if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
         goal.paused_from, goal.status = goal.status, "PAUSED"
@@ -3122,7 +3125,7 @@ end
 
 -- The owner said stop: their goals pause too (the goal tool resumes them).
 function M.pause_all(rec)
-  for _, goal in ipairs(ledger(rec.owner).list) do
+  for _, goal in ipairs(ledger(rec.id).list) do
     if goal.status == "ACTIVE" or goal.status == "COMPLETE" then goal.paused_from, goal.status = goal.status, "PAUSED" end
   end
 end
@@ -3140,7 +3143,7 @@ local RETRY_TICKS, RETRIES = 5 * 3600, 3
 -- by hand: the rest wait for the bus (true as the second result when that's why there's none). The third
 -- result is a blocked goal just taken up again.
 function M.next_autonomous(rec, on_bus, wait_for_bus)
-  local book = ledger(rec.owner)
+  local book = ledger(rec.id)
   -- (Even while another is under way: a blocked bus goal may be what the rest wait on.)
   for _, goal in ipairs(book.list) do
     if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" and tostring(goal.reason):find("^EXECUTOR_ERROR")
@@ -3180,8 +3183,8 @@ end
 
 -- Forget keep-busy's blocked goals, so turning it on again tries them again.
 function M.retry_blocked(rec)
-  for _, goal in ipairs(ledger(rec.owner).list) do
-    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.owner) end
+  for _, goal in ipairs(ledger(rec.id).list) do
+    if goal.origin == "AUTONOMOUS" and goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id) end
   end
 end
 

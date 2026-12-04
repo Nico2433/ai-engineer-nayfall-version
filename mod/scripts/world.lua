@@ -761,9 +761,9 @@ function M.frontier_facts(force, surface, center)
 end
 
 -- The profile of `surface` for `force`, around `center` (home, the engineer, or the force's spawn), worked
--- out afresh (`static`: the cached static part, when the caller has it; `owner`: whose engineer's inventory
+-- out afresh (`static`: the cached static part, when the caller has it; `engineer`: whose (the id) inventory
 -- counts as held seeds and towers, nil for none). M.get caches it.
-function M.profile(force, surface, center, static, owner)
+function M.profile(force, surface, center, static, engineer)
   center = util.pos(center)
   static = static or static_facts(surface)
   local rctx = reach.context(force, surface, center, {fluids = true})
@@ -860,8 +860,8 @@ function M.profile(force, surface, center, static, owner)
       local inv = c.get_inventory(defines.inventory.chest)
       for _, s in ipairs(inv and inv.get_contents() or NONE) do supplies.chest[s.name] = true end
     end
-    -- (Held: only the asking owner's engineer, owner isolation; no owner, nothing held.)
-    local rec = owner and storage.engineers and storage.engineers[owner]
+    -- (Held: only the asking engineer's, owner isolation; no engineer, nothing held.)
+    local rec = engineer and storage.engineers and storage.engineers[engineer]
     local e = rec and rec.entity
     if e and e.valid and e.force == force and e.surface == surface then
       local inv = e.get_main_inventory()
@@ -1207,7 +1207,7 @@ end
 -- Caches (B2b), all in storage and on game ticks, so every peer has the same:
 -- - storage.world_static[surface index]: the static part. Cleared when the mods change and when the surface
 --   is deleted or cleared; not kept while fewer than 49 chunks (7x7) around home are generated.
--- - storage.world_dynamic[force index][surface index][center tile "|" owner]: {dynamic, status, till, stale}, kept
+-- - storage.world_dynamic[force index][surface index][center tile "|" engineer id]: {dynamic, status, till, stale}, kept
 --   DYNAMIC_TICKS (5 game minutes), stale once research finishes or is reversed (control.lua) or the
 --   engineer changes surface (poll). Recomputed only inside the `world` op and /ai world (RCON and commands
 --   run in a tick on every peer). Goals and the autopilot never read these.
@@ -1285,8 +1285,8 @@ function M.static(surface, center)
 end
 
 -- The profile with its status text, from the caches when they're fresh: what the world op answers.
--- (`owner`: the asking owner, for held seeds; part of the cache key, so owners never see each other's inventory.)
-function M.get(force, surface, center, owner)
+-- (`engineer`: the asking engineer's id, for held seeds; part of the cache key, so engineers never see each other's inventory.)
+function M.get(force, surface, center, engineer)
   center = util.pos(center)
   local static = M.static(surface, center)
   storage.world_dynamic = storage.world_dynamic or {}
@@ -1294,13 +1294,13 @@ function M.get(force, surface, center, owner)
   storage.world_dynamic[force.index] = by_force
   local by_center = by_force[surface.index] or {}
   by_force[surface.index] = by_center
-  local key = tile_key(center) .. "|" .. tostring(owner or "-")
+  local key = tile_key(center) .. "|" .. tostring(engineer or "-")
   local c = by_center[key]
   if c and not c.stale and game.tick < c.till then
     return {surface = surface.name, planet = surface.planet and surface.planet.name or nil, center = center,
       static = static, dynamic = c.dynamic}, c.status
   end
-  local p = M.profile(force, surface, center, static, owner)
+  local p = M.profile(force, surface, center, static, engineer)
   local status = M.status(p)
   if c and c.status ~= status and not c.stale then bump(force.index, surface.index) end
   for k, old in pairs(by_center) do

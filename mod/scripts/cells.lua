@@ -754,7 +754,7 @@ local function build_line(rec, w, goal, h)
     else b, why = lines.place(rec, goal, s.home or e.position, keep_out(rec, s, h)) end
     if not b and belt and not code then return nil, "planning the " .. goal.item .. " belt line" end
     if not b then return nil, why, true, code end
-    goal.block = b goals.touch(goal, rec.owner)
+    goal.block = b goals.touch(goal, rec.id)
     if belt then
       local fuel_from = L.fuel_drills and (" from " .. L.fuel_drills .. " drills on the " .. L.fuel_resource .. " beside its head")
         or " from a chest at its head that I keep filled"
@@ -896,7 +896,7 @@ local function build_fluid(rec, w, goal, h)
     local b, code, why = fluid_line.step(rec, goal, home, function(near) return keep_out(rec, s, h, nil, near) end, M)
     if code then return nil, why, true, code end
     if not b then return nil, "planning the " .. goal.item .. " fluid line" end
-    goal.block = b goals.touch(goal, rec.owner)
+    goal.block = b goals.touch(goal, rec.id)
     local F = b.fluid
     h.tell(rec, "Building the " .. goal.item .. " fluid line: " .. (F.pump.entity:find("^[aeiou]") and "an " or "a ") .. F.pump.entity .. " on the " .. F.fluid .. " at " ..
       serpent.line(util.pos(F.pump.position)) .. ", " .. #F.pipes .. " pipe" .. (#F.pipes == 1 and "" or "s") .. " to " .. (F.machine.entity:find("^[aeiou]") and "an " or "a ") ..
@@ -997,8 +997,8 @@ local function supply_for(rec, goal, item)
   -- (A search: the owner's goals, a chest looked for each, paid from the budget; with none left, what is kept stands.)
   if not util.afford(SUPPLY_SEARCH) then return kept and (chests_of(kept.list)) or {} end
   local list = {}
-  for _, sup in ipairs(goals.suppliers(e.surface.name, rec.owner)[item] or {}) do
-    if not (sup.goal == goal.id and sup.owner == rec.owner) then
+  for _, sup in ipairs(goals.suppliers(e.surface.name, rec.id)[item] or {}) do
+    if not (sup.goal == goal.id and sup.engineer == rec.id) then
       local refs = {}
       for _, cp in ipairs(sup.chests) do
         local c = e.surface.find_entities_filtered{type = "container", position = cp, radius = 0.6, force = e.force}[1]
@@ -1226,7 +1226,7 @@ local function build(rec, w, goal, h)
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
     if not c then return nil, why, true end
     c.kit = goal.kit
-    goal.block = c goals.touch(goal, rec.owner)
+    goal.block = c goals.touch(goal, rec.id)
     if c.science then
       s.science_lanes = s.science_lanes or {}
       s.science_lanes[c.science.pack] = c.science.lane
@@ -1465,7 +1465,7 @@ local function feed(rec, w, goal, h)
   local function owners_output(chest)
     if not owners then
       owners = {}
-      for _, g in ipairs(goals.list(rec.owner)) do
+      for _, g in ipairs(goals.list(rec.id)) do
         local gb = g.block
         if g ~= goal and g.origin == "PLAYER" and g.item ~= "mall" and gb and gb.kit then
           local spots = {gb.fluid and gb.fluid.chest}
@@ -2200,7 +2200,7 @@ function M.decide(rec, w, goal, h)
       local stuck, code
       action, why, stuck, code = build(rec, w, goal, h)
       if stuck then
-        goal.block = nil goals.touch(goal, rec.owner)
+        goal.block = nil goals.touch(goal, rec.id)
         goals.block(rec, goal, code or "NO_PLACEMENT", why)
         return nil, why
       end

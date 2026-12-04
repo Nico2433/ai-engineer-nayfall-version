@@ -65,7 +65,7 @@ M.tower_of = tower_of -- (tests)
 function M.placed(rec, entity)
   if not (entity and entity.valid and entity.unit_number) then return end
   local p = entity.position
-  for _, goal in ipairs(goals.list(rec.owner)) do
+  for _, goal in ipairs(goals.list(rec.id)) do
     local F = goal.farm
     local at = F and F.site and F.site.tower
     if at and F.bind and not F.unit and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name
@@ -363,7 +363,7 @@ local function out_of_seeds(rec, goal, h, left)
     (left > 0 and (" (the tower still has " .. left .. " to plant)") or "")
   h.tell(rec, "The " .. goal.item .. " farm: " .. F.out_of_seeds .. ".")
   if goal.origin == "PLAYER" then
-    util.emit(rec.owner, "goal_blocked", {goal = goal.id, item = goal.item, result = "seeds running out: " .. F.out_of_seeds})
+    util.emit(rec.id, "goal_blocked", {goal = goal.id, item = goal.item, result = "seeds running out: " .. F.out_of_seeds})
   end
 end
 
@@ -452,7 +452,7 @@ function M.decide(rec, w, goal, h, C)
       return nil, why
     end
     F.site, F.area = s, site.tower_box(prototypes.entity[F.entity], s.tower)
-    goals.touch(goal, rec.owner)
+    goals.touch(goal, rec.id)
     if s.existing then
       -- What runs by itself and what doesn't, said plainly.
       h.tell(rec, "Farming " .. goal.item .. " with the " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ": " .. s.cells ..

@@ -179,7 +179,7 @@ tools.observe = function(rec, args)
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
       job = jobs.describe(rec),
       crafting_queue = e.crafting_queue_size > 0 and e.crafting_queue_size or nil,
-      build_order = autopilot.describe(rec.owner, rec), goals = goals.summary(rec.owner)},
+      build_order = autopilot.describe(rec.id, rec), goals = goals.summary(rec.id)},
     radius = radius,
   }
   local owner = rec.owner > 0 and game.get_player(rec.owner) or nil
@@ -1009,9 +1009,9 @@ tools.goal = function(rec, args)
   end
   if not args.id then
     if action ~= "status" then util.fail("Say which goal (id), e.g. g1") end
-    return {goals = goals.summary(rec.owner) or "none"}
+    return {goals = goals.summary(rec.id) or "none"}
   end
-  local goal = goals.get(rec.owner, args.id)
+  local goal = goals.get(rec.id, args.id)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
   if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
     goal.paused_from, goal.status = goal.status, "PAUSED"
@@ -1019,7 +1019,7 @@ tools.goal = function(rec, args)
     -- (PAUSED_BY_OWNER, an outpost whose part the owner took away: only an explicit resume puts it back.)
     goal.status, goal.paused_from, goal.reason, goal.evaluated = goal.paused_from or "ACTIVE", nil, nil, nil
   elseif action == "cancel" then
-    goal.status = "CANCELLED" goals.touch(goal, rec.owner)
+    goal.status = "CANCELLED" goals.touch(goal, rec.id)
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)
   end
@@ -1160,7 +1160,7 @@ local function lab_advisory(rec, args)
     if input == args.item then takes = true end
   end
   if not takes then return nil end
-  for _, goal in ipairs(goals.list(rec.owner)) do
+  for _, goal in ipairs(goals.list(rec.id)) do
     if goal.item == args.item and goal.surface == e.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
       return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..
         "(ask goal to change its rate if research is too slow). This insert goes ahead because it was asked for"
@@ -1182,11 +1182,11 @@ tools.queue = function(rec, args)
   local action = args.action or (args.tool and "add") or "list"
   if action == "add" then
     if type(args.tool) ~= "string" then util.fail("add needs tool: the job tool to queue") end
-    local added = tasks.add(rec.owner, args.tool, args.args, args.title, "ai")
-    return {queued = added, queue = tasks.list(rec.owner)}
+    local added = tasks.add(rec.id, args.tool, args.args, args.title, "ai")
+    return {queued = added, queue = tasks.list(rec.id)}
   end
-  if action == "list" then return tasks.list(rec.owner) end
-  return tasks.act(rec.owner, action, args.id)
+  if action == "list" then return tasks.list(rec.id) end
+  return tasks.act(rec.id, action, args.id)
 end
 
 -- Ghosts around a point, built one by one (jobs' kind "ghosts"): items got like the build order gets them.
@@ -1269,7 +1269,7 @@ end
 
 ---------------------------------------------------------------------------
 
-tasks.run_tool = function(owner, name, args) return M.run(owner, name, args) end
+tasks.run_tool = function(id, name, args) return M.run(id, name, args) end
 
 -- One handler per catalog entry: a tool the AI is offered but can't run, or one it can't see, stops the mod loading.
 do
@@ -1297,10 +1297,10 @@ local NAME_ARGS = {find = {name = SOURCE}, recipes = {item = {"item", "fluid"}},
   insert = {item = ITEM}, take = {item = ITEM}, give = {item = ITEM}, build_ghosts = {name = {"entity", "item", "tile"}},
   cheat_items = {item = ITEM}}
 
-function M.run(owner, name, args)
+function M.run(id, name, args)
   local handler = tools[name]
   if not handler then util.fail("Unknown tool " .. tostring(name)) end
-  local rec = engineer.require(owner)
+  local rec = engineer.require(id)
   local st = rec.starter
   if st and BUSY_WITH_ORDER[name] then
     util.fail("You're still building the drills for your " .. st.order.kind .. " of " .. tostring(st.order.args.count) ..
