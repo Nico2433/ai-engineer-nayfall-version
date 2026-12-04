@@ -178,7 +178,7 @@ try {
   );
   const first = await game.tool("insert", { x: -4.5, y: 30.5, item: "military-science-pack", count: 5 });
   assert.ok(first.ok, "the insert goes ahead: " + JSON.stringify(first));
-  assert.match(JSON.stringify(first.result), /makes military-science-pack: a science goal keeps labs supplied/, "the result carries the advisory pointing to the goal");
+  assert.match(JSON.stringify(first.result), /makes military-science-pack: a science goal keeps labs supplied/, `the result carries the advisory pointing to the goal (${JSON.stringify(first)})`);
   // (Packs reached the lab: nothing was refused, so the owner's explicit request is honoured at once, and an internal feeding step has no advisory.)
   let inLab = 0;
   for (let i = 0; i < 40 && inLab < 5; i++) {
