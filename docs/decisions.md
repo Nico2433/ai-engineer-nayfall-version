@@ -101,3 +101,7 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-12-03: Rust app calls the provider APIs directly
 
 **Decision (owner).** The Rust app talks to Claude and OpenAI-compatible APIs with its own HTTP client (reqwest + ring, no redirects, lossless JSON, SSE decoded in-house) instead of the SDKs: neither threatflux-anthropic-sdk nor async-openai accepts a non-redirecting client, and following a redirect could send the key to another server. threatflux stays only for its API_VERSION constant (or can be dropped).
+
+## 2026-12-04: The Rust app is the only app
+
+**Decision (owner).** The Bun/TypeScript app is no longer developed; new features (multi-engineer first) go to the mod and the Rust app only. The TS code stays only as far as the test harness and the eval need it (scripts/test-*.ts, scripts/eval-planets.ts); Rust becomes the source of truth for prompts and tool descriptions, and the TS↔Rust parity tests are frozen or removed accordingly. A Bun app connecting to a mod with a newer protocol is refused with a clear message.
