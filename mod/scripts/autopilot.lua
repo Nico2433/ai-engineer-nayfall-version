@@ -852,6 +852,8 @@ local function acquire(rec, w, raw)
     if got > 0 then return route(rec, todo, "collecting stone") end
     -- Stone comes from an owned drill into a chest while one works (base or not): collected above, waited for here; hand-mined only if there's none.
     if M.outlet_productive(rec, "stone") then return nil, "waiting for stone from the stone drill" end
+    local outlet = M.recurring_outlet(rec, w, "stone", raw.stone)
+    if outlet then return outlet end
     return mine("stone", math.max(raw.stone, 10), "mining stone", M.search_center(rec))
   end
   if raw.wood then return M.from_drills(rec, w, "wood", raw.wood) or mine("wood", raw.wood, "getting wood", M.search_center(rec)) end
@@ -866,6 +868,9 @@ local function acquire(rec, w, raw)
   for _, item in ipairs(rest) do order[#order + 1] = item end
   for _, plate in ipairs(order) do
     local wanted = raw[plate]
+    -- (What an owned drill's furnace already finished of an item that isn't a plate of an ore, bricks: collected first.)
+    local finished = wanted and not ORE_OF[plate] and M.from_drills(rec, w, plate, wanted)
+    if finished then return finished end
     -- (Any smelting recipe here: what's already smelted is collected even when no more ingredient is left.
     -- Iron and copper plates come from pairs on their ore's patch, or like the rest where there's none.)
     local paired = ORE_OF[plate] and M.ore_patch_near(rec, ORE_OF[plate])
@@ -4602,7 +4607,33 @@ function M.from_drills(rec, w, item, count)
       got = got + n
     end
   end
-  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the drills' chests") end
+  -- (And what their furnaces finished: bricks from a stone drill into a furnace, plates of a pair.)
+  for _, pair in ipairs(w.burner_pairs or {}) do
+    local f = pair.furnace
+    local own = f and f.valid and f.unit_number and built[f.unit_number] == f
+    local n = own and f.get_output_inventory().get_item_count(item) or 0
+    if n > 0 and got < count then
+      todo[#todo + 1] = take(f)
+      got = got + n
+    end
+  end
+  if got > 0 then return route(rec, todo, "collecting " .. item .. " from the drills' chests and furnaces") end
+end
+
+-- Raw item `item` hand-mined again and again (three asks): one drill into a chest of its own on its patch, built once, so the next asks are
+-- collected from the chest (from_chests) or waited for. Nil when it isn't recurring yet, an outlet is up, or none can be built.
+M.RECURRING = 3
+function M.recurring_outlet(rec, w, item, count)
+  local s = state(rec)
+  s.hand_mined = s.hand_mined or {}
+  s.hand_mined[item] = (s.hand_mined[item] or 0) + 1
+  if s.hand_mined[item] < M.RECURRING or (w.count["chest:" .. item] or 0) > 0 then return nil end
+  if not (M.ore_patch_near(rec, item) and unlocked(rec.entity.force, {DRILL, CHEST})) then return nil end
+  local action = build(rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
+  if action then
+    action.describe = "recurring " .. item .. " by hand: " .. action.describe
+    return action
+  end
 end
 
 -- What the engineer's own chests hold of `item` (a fuel drill's chest, a drill's output), taken before mining it by hand: a trip for what they hold,
@@ -4812,7 +4843,13 @@ function M.obtain(rec, w, item, count)
     if n > 0 then held, why = held + n, why or ("waiting for " .. from .. " to spoil into " .. item) end
   end
   if held >= count then return nil, why end
-  if M.minable_near(rec, item) then return M.from_drills(rec, w, item, count - held) or M.mine_near(rec, item, count - held) end
+  if M.minable_near(rec, item) then
+    local from = M.from_drills(rec, w, item, count - held)
+    if from then return from end
+    -- (An owned drill into a chest that works makes it: waited for, never mined beside; a recurring ask gets one.)
+    if M.outlet_productive(rec, item) then return nil, "waiting for " .. item .. " from the drill" end
+    return M.recurring_outlet(rec, w, item, count - held) or M.mine_near(rec, item, count - held)
+  end
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, 1, true) then
       local want = e.get_item_count(from) + count - held
