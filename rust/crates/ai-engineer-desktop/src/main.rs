@@ -123,6 +123,12 @@ impl Persist {
             match a {
                 Action::Quit => self.shared.quit.store(true, Ordering::SeqCst),
                 Action::DismissError => self.view.error = None,
+                Action::RestartIntoUpdate => {
+                    if let Some(p) = self.view.self_update.restart.clone() {
+                        *RESTART_INTO.lock().unwrap() = Some(p);
+                        self.shared.quit.store(true, Ordering::SeqCst);
+                    }
+                }
                 other => {
                     // (A fixture has no core to ask.)
                     self.send(other);
@@ -438,9 +444,16 @@ fn main() -> eframe::Result {
     // An update (or rollback) waiting is put in place by the staged copy once this process has ended.
     if live {
         engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
+        // An AppImage update the user chose to restart into: started once this process (and its single-instance guard) is gone.
+        if let Some(p) = RESTART_INTO.lock().unwrap().take() {
+            let _ = std::process::Command::new(p).spawn();
+        }
     }
     result
 }
+
+/// The saved AppImage to start when this window has quit (set by "Restart now").
+static RESTART_INTO: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 mod tests;

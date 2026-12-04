@@ -107,6 +107,8 @@ pub struct SelfUpdate {
     pub available: Option<String>,
     /// Downloaded and checked, installed when the app is quit.
     pub staged: Option<String>,
+    /// An AppImage update was saved here (the new file's path): offer to restart into it.
+    pub restart: Option<String>,
     /// The previous bundle kept for a rollback.
     pub previous: Option<String>,
     /// An update was interrupted and not repaired yet (`ai-engineer update repair`).
@@ -369,6 +371,8 @@ pub enum Action {
     SetUpdatePolicy(UpdatePolicy),
     CheckUpdates,
     InstallUpdate,
+    /// Start the AppImage that was just saved and quit this one.
+    RestartIntoUpdate,
     Rollback,
     RefreshModels,
     /// OpenCode's own sign-in / sign-out, in a terminal; and a fresh look at what is signed in.

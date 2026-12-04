@@ -29,8 +29,8 @@ pub const UPDATE_PUBLIC_KEY: &str = "";
 
 pub const MARKER: &str = "bundle.json";
 const MAX_MANIFEST: u64 = 64 * 1024;
-const MAX_SIGNATURE: u64 = 4 * 1024;
-const MAX_FILE: u64 = 300 * 1024 * 1024;
+pub(crate) const MAX_SIGNATURE: u64 = 4 * 1024;
+pub(crate) const MAX_FILE: u64 = 300 * 1024 * 1024;
 const INTERRUPTED: &str = "interrupted";
 
 pub fn current_target() -> &'static str {
@@ -328,9 +328,9 @@ impl InstallLayout {
 
     /// Err: why updating from the app is off (a package-managed install, a build that isn't a bundle, a folder others can change).
     pub fn detect(options: &ConfigOptions) -> Result<InstallLayout, String> {
-        // An AppImage runs from a temporary mount; it would update by replacing the .AppImage file, which isn't built yet.
+        // An AppImage runs from a temporary mount; it updates by saving a new .AppImage file (updater_appimage.rs), not as a bundle.
         if std::env::var_os("APPIMAGE").is_some_and(|a| !a.is_empty()) {
-            return Err("This copy is an AppImage: it doesn't update itself yet. Download the new .AppImage from the release page and replace the file.".into());
+            return Err("This copy is an AppImage: it updates from the app window (Settings > App & updates), not from this command.".into());
         }
         let exe = std::env::current_exe()
             .and_then(|p| p.canonicalize())
@@ -471,7 +471,7 @@ pub trait Fetcher {
     async fn get(&self, url: &str, max: u64) -> Result<Vec<u8>, String>;
 }
 
-fn asset_url(release: &Value, name: &str, repo: &str) -> Result<String, String> {
+pub(crate) fn asset_url(release: &Value, name: &str, repo: &str) -> Result<String, String> {
     let url = release["assets"]
         .as_array()
         .and_then(|a| a.iter().find(|x| x["name"] == name))

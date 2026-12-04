@@ -128,3 +128,13 @@ user can't write.
 `ai-engineer cli version`, the desktop About, the bundle / AppImage file names (`package.sh`, `appimage.sh` read `Cargo.toml`)
 and the Windows exe's Details tab (generated in `ai-engineer-desktop/build.rs`) show. `engineer-core/tests/version_sync.rs` fails if
 they drift, so run `sync-version.sh --check` (or `cargo test`) before tagging.
+
+## AppImage self-update
+
+An AppImage (`$APPIMAGE` set) updates from the desktop window only (Settings > App & updates), not as a bundle. Release assets:
+`AI-Engineer-<version>-x86_64.AppImage` and `AI-Engineer-<version>-x86_64.AppImage.minisig`; `MINISIGN_KEY=... rust/tools/appimage.sh`
+signs it with trusted comment `ai-engineer <version> appimage-x86_64`. The app downloads both (same host rules as bundles: the
+release's own address, redirects only to GitHub's release-asset hosts), verifies the signature with the built-in key, requires the
+trusted comment to name the release tag's version (a replayed older signed file is refused) and a strictly newer version, then
+writes the new file next to the running one (exclusive temp + rename, executable; the old file stays as the way back) and offers
+**Restart now**. With the placeholder (empty) key everything is refused, as for bundles. Tests: `engineer-core/src/updater_appimage.rs`.

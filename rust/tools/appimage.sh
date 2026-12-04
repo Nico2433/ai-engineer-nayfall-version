@@ -80,6 +80,15 @@ if [ -n "$TOOL" ]; then
   rm -f "$IMG"
   ARCH=x86_64 "$TOOL" "$A" "$IMG"
   echo "Built $IMG"
+  # The app's self-update checks this signature (its trusted comment names the version) with the key built into it.
+  rm -f "$IMG.minisig"
+  if [ -n "${MINISIGN_KEY:-}" ]; then
+    command -v minisign >/dev/null 2>&1 || { echo "MINISIGN_KEY is set but the minisign program isn't installed" >&2; exit 1; }
+    minisign -S -s "$MINISIGN_KEY" -m "$IMG" -x "$IMG.minisig" -t "ai-engineer $VERSION appimage-x86_64"
+    echo "signed $IMG (attach both files to the release)"
+  else
+    echo "NOT SIGNED: set MINISIGN_KEY to your minisign secret key; AppImages don't self-update without $IMG.minisig"
+  fi
 else
   echo "appimagetool isn't installed, so only the AppDir was made (nothing was downloaded)."
   echo "Install appimagetool (and squashfs-tools), then run:  ARCH=x86_64 appimagetool \"$A\" \"$IMG\""

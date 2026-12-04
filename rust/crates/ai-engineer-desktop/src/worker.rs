@@ -17,6 +17,7 @@ use engineer_core::profiles::active_name;
 use engineer_core::settings::*;
 use engineer_core::setup::{Host, KeyCheck, read_rcon};
 use engineer_core::updater;
+use engineer_core::updater_appimage;
 use engineer_core::updates;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -358,6 +359,8 @@ impl Worker {
                 let me = self.clone();
                 tokio::task::spawn_local(async move { me.check_updates(false).await });
             }
+            // Handled by the window (it quits first, then starts the new file).
+            Action::RestartIntoUpdate => {}
             Action::InstallUpdate => {
                 let me = self.clone();
                 tokio::task::spawn_local(async move { me.install_update().await });
@@ -524,6 +527,17 @@ impl Worker {
     fn push_self_update(&self) {
         let layout = updating::layout(&self.opts);
         let mut su = self.su.borrow_mut();
+        if updater_appimage::running_appimage().is_some() {
+            // An AppImage updates by saving the new file next to itself; there is no staged bundle or rollback.
+            su.off = updater::UPDATE_PUBLIC_KEY
+                .trim()
+                .is_empty()
+                .then(|| updating::NO_KEY.to_string());
+            su.previous = None;
+            su.staged = None;
+            self.send(Update::SelfUpdate(su.clone()));
+            return;
+        }
         match &layout {
             Err(why) => {
                 su.off = Some(why.clone());
@@ -572,9 +586,7 @@ impl Worker {
                 self.su.borrow_mut().available = Some(i.latest.clone());
                 if policy == UpdatePolicy::Auto {
                     match self.stage(&release).await {
-                        Ok(v) => format!(
-                            "Version {v} is downloaded and checked: it is installed when you quit the app."
-                        ),
+                        Ok(v) => staged_text(&v),
                         Err(e) => format!(
                             "Version {} is available. It can't be installed from here: {e}",
                             i.latest
@@ -598,6 +610,19 @@ impl Worker {
     }
 
     async fn stage(&self, release: &serde_json::Value) -> Result<String, String> {
+        if let Some(running) = updater_appimage::running_appimage() {
+            let (v, path) = updater_appimage::install_appimage(
+                &updater::HttpFetcher,
+                updater::UPDATE_PUBLIC_KEY,
+                release,
+                updates::UPDATE_REPO,
+                &running,
+                engineer_core::VERSION,
+            )
+            .await?;
+            self.su.borrow_mut().restart = Some(path.display().to_string());
+            return Ok(v);
+        }
         let layout = updating::layout(&self.opts)?;
         updating::stage_release(
             &updater::HttpFetcher,
@@ -617,7 +642,7 @@ impl Worker {
             Err(e) => Err(format!("Couldn't check for updates: {e}")),
         };
         self.send(Update::Busy(None));
-        self.notice(r.map(|v| format!("Version {v} is downloaded and checked: it is installed when you quit the app. The version you have now is kept.")));
+        self.notice(r.map(|v| staged_text(&v)));
         self.push_self_update();
     }
 
@@ -712,6 +737,19 @@ fn open_folder(dir: &std::path::Path) {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
+}
+
+/// What to tell after an update was downloaded and checked (a bundle installs on quit; an AppImage is saved beside the old one).
+fn staged_text(v: &str) -> String {
+    if updater_appimage::running_appimage().is_some() {
+        format!(
+            "Version {v} is downloaded, signature-checked and saved next to this AppImage (the old file stays). Restart to use it."
+        )
+    } else {
+        format!(
+            "Version {v} is downloaded and checked: it is installed when you quit the app. The version you have now is kept."
+        )
+    }
 }
 
 #[cfg(test)]
