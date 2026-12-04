@@ -46,7 +46,7 @@ local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local GRAPH_STUB = 2 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
-local JOIN_ENDS = 6 -- tiles beside a net a merge may end on (nearest the producer's port)
+local JOIN_ENDS = 3 -- tiles beside a net a merge may end on (nearest the producer's port)
 
 -- Directions 0-3 (north, east, south, west) as unit vectors; y grows southward.
 local VEC = {[0] = {0, -1}, {1, 0}, {0, 1}, {-1, 0}}
@@ -920,7 +920,7 @@ local function prep(S, ctx, P, c)
   -- (A fixed machine is planned, not built: it stands in the layout's own boxes and isn't asked of the map again.)
   -- (A graph machine on a tile kept for a net still to come, the ends of earlier machines' nets and their ring, is no spot.)
   if o.keep and not o.fixed then
-    for k in pairs(taken) do if o.keep[k] or (o.gap and o.gap[k]) then rej(S, "spots on tiles kept for other ports") data.reject = true; return data end end
+    for k in pairs(taken) do if o.keep[k] or (o.gap and o.gap[k]) then rej(S, "spots on tiles kept for other ports") data.reject, data.cheap = true, true; return data end end
   end
   if not o.fixed then
     if overlaps_any(foot, o.avoid) or not can_build(S, ctx, o.machine, m, dir) then rej(S, "spots on taken or unbuildable ground") data.reject = true; return data end
@@ -935,9 +935,9 @@ local function prep(S, ctx, P, c)
       targets[k] = true
       if P.occupied[k] then foreign = true end
       -- (A graph machine's port tile beside another net's pipe would join it: no spot for the machine there.)
-      if o.graph and o.near_pipes and o.near_pipes[k] and not o.fixed then rej(S, "spots with a port beside another net") data.reject = true; return data end
+      if o.graph and o.near_pipes and o.near_pipes[k] and not o.fixed then rej(S, "spots with a port beside another net") data.reject, data.cheap = true, true; return data end
       -- (A port tile on a tile kept for the nets of the machines before it would put its pipe beside theirs.)
-      if o.graph and o.keep and o.keep[k] and not o.fixed then rej(S, "spots with a port on tiles kept for other nets") data.reject = true; return data end
+      if o.graph and o.keep and o.keep[k] and not o.fixed then rej(S, "spots with a port on tiles kept for other nets") data.reject, data.cheap = true, true; return data end
       if o.graph then
         local tx, ty = math.floor(oc.target.x), math.floor(oc.target.y)
         local list = {key(tx + 1, ty), key(tx - 1, ty), key(tx, ty + 1), key(tx, ty - 1)}
@@ -947,7 +947,7 @@ local function prep(S, ctx, P, c)
           -- (A port's stub across a tile kept for the nets of the machines before it, but for the tile its own line starts from, is no spot.)
           local sk2 = key(sx, sy)
           if o.keep and o.keep[sk2] and not o.fixed and not (o.link_in and sk2 == key(o.link_in.tile.x, o.link_in.tile.y)) then
-            rej(S, "spots with a port stub on kept tiles") data.reject = true; return data
+            rej(S, "spots with a port stub on kept tiles") data.reject, data.cheap = true, true; return data
           end
           list[#list + 1] = key(sx, sy)
           list[#list + 1] = key(sx + 1, sy)
@@ -1939,8 +1939,9 @@ local function sites_step(S, ctx, W)
         S.pi, S.ci, S.tried = S.pi + 1, 0, 0
         R.cur = nil
       else
-        W = W - COST.cand * (1 + #o.avoid / 24)
         local data = prep(S, ctx, P, nc)
+        -- (A spot turned down by the sets of tiles alone asked the map nothing: it costs next to nothing.)
+        W = W - ((data == nil or data.cheap) and 0.2 or COST.cand * (1 + #o.avoid / 24))
         R.cur = {ci = S.ci, pi = S.pi, data = data}
         if data then S.tried = S.tried + 1 end
       end
@@ -1987,8 +1988,15 @@ local function sites_step(S, ctx, W)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
         local n = math.min(300, math.max(1, math.floor(W / per)))
         local ok, block = route_ok(S, ctx, P, B, att.parts)
-        local path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil)
+        local path, used
+        if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil) end
         W = W - math.max(1, used) * per
+        -- (A route found is published in the next call: the claims, the map and the reservations are read then.)
+        if path and not att.found and o.graph then
+          att.found = path
+          S.yielded = true
+          return W
+        end
         if path == false then
           rej(S, S.phase == 2 and "no path even under ground" or "no path on the surface")
           -- (The first failure, once: why the tiles round its two ends can't be piped, for the words of the failure.)
@@ -2365,15 +2373,16 @@ end
 --   keep: the ports' tiles and their ring (the exempt ports' own tile still): what no part (machine, inserter, chest, pole, pump) may take, so
 --     the nets still to come have their ends.
 -- blocked = near_pipes + ports: what a route may not take.
-local function graph_sets(block, exempt, join)
-  local pipes, ports, keep, gap = {}, {}, {}, {}
-  local function around(into, p, ring)
-    into[key(p.x, p.y)] = true
-    if ring then
-      for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do into[key(p.x + v[1], p.y + v[2])] = true end
-    end
+local function around(into, p, ring)
+  into[key(p.x, p.y)] = true
+  if ring then
+    for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do into[key(p.x + v[1], p.y + v[2])] = true end
   end
-  for i, sb in ipairs(M.slot_blocks(block)) do
+end
+
+-- One slot's share of the sets, added to `acc` ({pipes, ports, keep, gap}): a call of the search does one slot, so none is long.
+local function graph_sets_slot(acc, i, sb, exempt, join)
+  local pipes, ports, keep, gap = acc.pipes, acc.ports, acc.keep, acc.gap
     local F = sb.fluid
     if not (join and join[i]) then
       for _, p in ipairs(F.pipes) do around(pipes, p, true) end
@@ -2413,11 +2422,19 @@ local function graph_sets(block, exempt, join)
         end
       end
     end
-  end
+end
+
+local function graph_sets_finish(acc)
   local blocked = {}
-  for k in pairs(pipes) do blocked[k] = true end
-  for k in pairs(ports) do blocked[k] = true end
-  return blocked, pipes, keep, gap
+  for k in pairs(acc.pipes) do blocked[k] = true end
+  for k in pairs(acc.ports) do blocked[k] = true end
+  return blocked, acc.pipes, acc.keep, acc.gap
+end
+
+local function graph_sets(block, exempt, join)
+  local acc = {pipes = {}, ports = {}, keep = {}, gap = {}}
+  for i, sb in ipairs(M.slot_blocks(block)) do graph_sets_slot(acc, i, sb, exempt, join) end
+  return graph_sets_finish(acc)
 end
 
 -- The lanes of the underground pairs the layout has so far (a compatible end of a new pair on one of their lines would steal a mate).
@@ -2527,7 +2544,7 @@ end
 -- tiles beside the net it joins, nearest the producer's port first, each asked of the reservations only when it is looked at. Nil and why when a
 -- merge has no tile to end on.
 local function finish_options(block, o)
-  o.blocked, o.near_pipes, o.keep, o.gap = graph_sets(block, o.exempt_keys, o.join_slots)
+  if not o.blocked then o.blocked, o.near_pipes, o.keep, o.gap = graph_sets(block, o.exempt_keys, o.join_slots) end
   o.exempt_keys = nil
   if o.join_pipes then
     local l = o.link_in.tile
@@ -2675,6 +2692,11 @@ end
 -- on, or nil, a code and why when it can't be built. `avoid`: the areas other goals keep clear (or a function giving
 -- them, called when needed, and again as the layout is published). `C` is cells.lua (power lines). `M.clock` (tests)
 -- stands in for game.tick in the turn.
+local function o_graph_done(S)
+  if S.o and S.o.graph and not S.done_noted then S.done_noted = true return true end
+  return false
+end
+
 function M.step(rec, goal, home, avoid, C)
   local e = rec.entity
   -- (The tick's budget is shared with sweeps and verdicts: with too little left this goal keeps its place and waits.)
@@ -2703,13 +2725,24 @@ function M.step(rec, goal, home, avoid, C)
     return start_net_now(rec, goal, home, avoid, S.block, S.k, S.ni)
   end
   if S.stage == "begin2" then
-    goal.fluid_search = nil
     local o, why = S.o, nil
-    if o.exempt_keys then o, why = finish_options(S.row.block, o) end
+    if o.exempt_keys then
+      -- (The sets of tiles a slot a call; once every slot is in, the rest of the options.)
+      local slots = M.slot_blocks(S.row.block)
+      S.gs = S.gs or {pipes = {}, ports = {}, keep = {}, gap = {}, i = 1}
+      local acc = S.gs
+      graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots)
+      acc.i = acc.i + 1
+      if acc.i <= #slots then return nil end
+      o.blocked, o.near_pipes, o.keep, o.gap = graph_sets_finish(acc)
+      S.gs = nil
+      o, why = finish_options(S.row.block, o)
+    end
     if not o then
       goal.fluid_search = {stage = "fail", code = "NO_PIPE_ROUTE", why = why, o = {}, row = S.row, steps = 0, work = 0}
       return nil
     end
+    goal.fluid_search = nil
     local S2 = M.begin(o)
     S2.prep = 1
     S2.row = S.row
@@ -2762,6 +2795,8 @@ function M.step(rec, goal, home, avoid, C)
       or ("machine " .. S.row.k .. " of " .. (goal.fluid.count or 1) .. " in the row: " .. S.why)) or S.why
   end
   if S.stage ~= "done" then return nil end
+  -- (The layout found is made into slots in the next call.)
+  if o_graph_done(S) then return nil end
   goal.fluid_search = nil
   local _, pipe = options(rec, goal, home, {})
   local count = goal.fluid.count or 1
