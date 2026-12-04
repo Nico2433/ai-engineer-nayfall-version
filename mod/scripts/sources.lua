@@ -127,6 +127,29 @@ local function seen_near(surface, key, center, count)
   return found
 end
 
+-- How many entities in `names` stand within REACH of `center`, up to `limit` (a count stops there: the caller asks whether enough stand, so the
+-- work is bounded by what is asked). Kept in storage like `present`, per surface, center tile and key; an answer that reached its limit holds
+-- for any smaller limit, one below its limit is exact.
+function M.count_near(surface, key, names, center, limit)
+  if #names == 0 then return 0 end
+  storage.sources_counts = storage.sources_counts or {}
+  local seen = storage.sources_counts
+  local k = surface.name .. "|" .. math.floor(center.x) .. "," .. math.floor(center.y) .. "|" .. key
+  local hit = seen[k]
+  if hit and game.tick < hit.till and (hit.n < hit.limit or hit.limit >= limit) then return math.min(hit.n, limit) end
+  for old, v in pairs(seen) do
+    if game.tick >= v.till then seen[old] = nil end
+  end
+  local budget = M.cold_budget
+  if budget then
+    if budget.left <= 0 then error(M.YIELD, 0) end
+    budget.left = budget.left - 1
+  end
+  local n = surface.count_entities_filtered{name = names, position = center, radius = M.REACH, limit = limit}
+  seen[k] = {n = n, limit = limit, till = game.tick + PRESENT_TICKS}
+  return n
+end
+
 function M.present(surface, key, names, center)
   if #names == 0 then return false end
   return seen_near(surface, key, center, function()

@@ -30,6 +30,8 @@ M.SUPPLIED = {["iron-plate"] = true, ["copper-plate"] = true, coal = true, stone
 local IMPORT_MINUTES = 10
 -- A plant source's text (step E): goals harvest grown plants and wait for growing ones, but nothing plants or
 -- replants a farm yet, so no goal claims a self-running planting line.
+-- How long, in game seconds, wild plants must cover a goal's rate before harvesting them counts as a source.
+local PLANT_HORIZON = 1800
 local function harvest_text(plant) return "harvested from existing " .. plant .. " near home (nothing plants or replants them)" end
 
 -- M.SUPPLIED without `except`, keeping only what this surface's base can supply (`g`, a game graph): what
@@ -653,6 +655,24 @@ function M.resolve(g, item, rate, opts)
   local raw = {}
   for _, key in ipairs(ctx.raw_order) do
     local r = ctx.raw[key]
+    -- Wild plants are a finite patch: harvesting existing ones feeds the plan only when the plants standing near home cover PLANT_HORIZON of the
+    -- rate (so many items over 30 game minutes, from what each plant gives); else NO_SOURCE naming the shortfall and how to plant them. The count
+    -- stops at what is needed (sources.count_near, cached), so a plan costs one bounded scan per plant kind.
+    local src = r.source
+    if src and src.plant and g.rctx and not r.supplied and not r.fluid then
+      local per_plant = math.max(sources.yield(src.entity, r.item), 0.01)
+      local items = r.rate / 60 * PLANT_HORIZON
+      local needed = math.max(1, math.ceil(items / per_plant))
+      local have = sources.count_near(g.rctx.surface, "plants:" .. src.entity, {src.entity}, g.rctx.center, needed)
+      if have < needed then
+        local hint = reach.plant_hint(g.rctx, r.item)
+        local way = hint and (hint.tower_unlocked and ("build a " .. hint.tower .. " and plant " .. hint.seed .. " (the farm step: `goal` for " .. hint.seed .. ")")
+          or ("research agriculture and build a " .. hint.tower .. " to plant " .. hint.seed))
+          or "research agriculture and build an agricultural tower to plant it"
+        blockers[#blockers + 1] = {code = "NO_SOURCE", what = r.item, text = "only " .. have .. " " .. src.entity .. " near home, " ..
+          util.per_s(r.rate) .. "/s of " .. r.item .. " needs " .. needed .. " for " .. math.floor(PLANT_HORIZON / 60) .. " min: " .. way}
+      end
+    end
     raw[#raw + 1] = r
     trace[#trace + 1] = r.item .. ": " .. util.rate_text(r.rate) .. " " .. (r.supplied and "from the base" or
       (r.source and r.source.text) or "with no source")
