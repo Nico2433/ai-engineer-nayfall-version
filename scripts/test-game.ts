@@ -988,8 +988,9 @@ try {
     { name: "plast", ingredients: [["gas", 20, "fluid"], ["coal", 1]], products: [["plastic", 2]], category: "chem", energy: 1, enabled: true },
   ] });
   assert.ok(codes(ring).includes("UNSUPPORTED_LOOP"), `a ring of recipes is refused (${JSON.stringify(ring.blockers)})`);
-  // The machines aren't built yet: refused by name (a fluid made by two recipes feeding one machine, a second fluid input).
-  assert.ok(list<any>(advPlan.refused).length > 0, "the executor refuses what it can't pipe yet, by name");
+  // The layout is a graph now (commit 7): the executor no longer says a stage feeds or is fed by more than one other; whatever it still refuses (a
+  // fixture's made-up machines) is named by the graph's own words.
+  assert.ok(!list<any>(advPlan.refused).some((r) => /single chain/.test(r.text)), `the co-product topology is not refused as a branching chain (${JSON.stringify(advPlan.refused)})`);
 
   // The pump is asked of every line, one machine too: a real offshore pump moves 1200 units a second, a recipe taking 2000 a craft
   // at a craft a second is over it (RATE_LIMIT with the most that can be asked: 1200/2000 of a craft a second, 36/min), half of that is not.
@@ -1176,9 +1177,8 @@ try {
   assert.ok(plastic.status === "ACTIVE" && /pumpjack/.test(plastic.fed ?? ""), `plastic is planned as a chain from a pumpjack (${JSON.stringify(plastic).slice(0, 300)})`);
   await tool("goal", { action: "cancel", id: plastic.id });
   const sulfur = await tool("goal", { item: "sulfur" });
-  const sulfurCodes = [...String(sulfur.reason).matchAll(/(?:^|; )([A-Z_]+):/g)].map((m) => m[1]);
-  assert.deepEqual(sulfurCodes, ["UNKNOWN_CAPABILITY"], `sulfur is blocked by its second fluid (${sulfur.reason})`);
-  assert.match(String(sulfur.reason), /only one fluid going in is/, "and says which");
+  // (A second fluid input is a net of its own to its bound port: water by a pump of its own beside the petroleum gas piped in.)
+  assert.ok(!/only one fluid going in is/.test(String(sulfur.reason)), `sulfur's second fluid is a net of its own, not refused (${sulfur.reason})`);
   await tool("goal", { action: "cancel", id: sulfur.id });
 
   // The plan: from a fresh start, the next science pack; a technology goal; an item goal; a fuzzy goal.
