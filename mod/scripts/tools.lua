@@ -1148,7 +1148,26 @@ tools.place = function(rec, args)
   return jobs.start(rec, "place", args)
 end
 tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", args) end
-tools.insert = function(rec, args) return jobs.start(rec, "insert", args) end
+-- Science packs put into a lab while a goal makes them: the insert goes ahead (an explicit request for N is honoured) and the result carries an
+-- advisory pointing to the goal, which feeds the labs by itself. Only here, at the tool boundary: the engineer's own feeding steps never get one.
+local function lab_advisory(rec, args)
+  local item = type(args.item) == "string" and prototypes.item[args.item]
+  if not (item and item.type == "tool" and type(args.x) == "number" and type(args.y) == "number") then return nil end
+  local e = rec.entity
+  if e.surface.count_entities_filtered{type = "lab", position = {args.x, args.y}, radius = 0.5} == 0 then return nil end
+  for _, goal in ipairs(goals.list(rec.owner)) do
+    if goal.item == args.item and goal.surface == e.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
+      return "Goal " .. goal.id .. " already makes " .. args.item .. " and feeds the labs by itself: keep research running with it (goal " .. goal.id ..
+        " shows its status; ask goal to change the rate) instead of inserting packs in bulk. This insert goes ahead because it was asked for"
+    end
+  end
+end
+tools.insert = function(rec, args)
+  local result = jobs.start(rec, "insert", args)
+  local advisory = lab_advisory(rec, args)
+  if advisory and type(result) == "table" then result.advisory = advisory end
+  return result
+end
 tools.take = function(rec, args) return jobs.start(rec, "take", args) end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
 -- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses

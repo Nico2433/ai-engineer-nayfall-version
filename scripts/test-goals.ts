@@ -210,11 +210,16 @@ try {
       's.create_entity{name="small-electric-pole",position={-6.5,30.5},force="player"} ' +
       'game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="military-science-pack",count=10} rcon.print("lab")',
   );
-  const refused = await game.tool("insert", { x: -4.5, y: 30.5, item: "military-science-pack", count: 5 });
-  assert.ok(!refused.ok, "the first bulk insert of a pack a goal makes is refused");
-  assert.match(String(refused.error), /already makes military-science-pack/);
-  const allowed = await game.tool("insert", { x: -4.5, y: 30.5, item: "military-science-pack", count: 5 });
-  assert.ok(allowed.ok, "the same insert asked again goes through: " + JSON.stringify(allowed));
+  const first = await game.tool("insert", { x: -4.5, y: 30.5, item: "military-science-pack", count: 5 });
+  assert.ok(first.ok, "the insert goes ahead: " + JSON.stringify(first));
+  assert.match(JSON.stringify(first.result), /already makes military-science-pack/, "the result carries the advisory pointing to the goal");
+  // (Packs reached the lab: nothing was refused, so the owner's explicit request is honoured at once, and an internal feeding step has no advisory.)
+  let inLab = 0;
+  for (let i = 0; i < 40 && inLab < 5; i++) {
+    await Bun.sleep(1000);
+    inLab = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="lab",position={-4.5,30.5},radius=1}[1].get_inventory(defines.inventory.lab_input).get_item_count("military-science-pack"))'));
+  }
+  assert.ok(inLab >= 5, `the packs reached the lab (${inLab})`);
   console.log("GOALS TEST PASSED");
 } catch (error) {
   console.error(server.log().slice(-3000));
