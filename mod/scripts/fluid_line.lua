@@ -1437,14 +1437,14 @@ local function ground_pairs(S, path, jumps)
   local out = {}
   for _, g in ipairs(jumps or {}) do
     local ka, kb = key(g.a.x, g.a.y), key(g.b.x, g.b.y)
-    if tiles[ka] or tiles[kb] then return nil end
+    if tiles[ka] or tiles[kb] then return nil, "an end on a tile of the route or of another pair (" .. (tiles[ka] and ka or kb) .. ")" end
     tiles[ka], tiles[kb] = true, true
     local horizontal = g.v == 1 or g.v == 3
     local lo, hi = math.min(horizontal and g.a.x or g.a.y, horizontal and g.b.x or g.b.y), math.max(horizontal and g.a.x or g.a.y, horizontal and g.b.x or g.b.y)
     local line = math.floor(horizontal and g.a.y or g.a.x)
     local axis = horizontal and "x" or "y"
     for _, other in ipairs(out) do
-      if other.axis == axis and other.line == line and other.hi >= lo and other.lo <= hi then return nil end
+      if other.axis == axis and other.line == line and other.hi >= lo and other.lo <= hi then return nil, "two lanes overlapping on line " .. line end
     end
     out[#out + 1] = {a = g.a, b = g.b, dir_a = ground_dir(u, (g.v + 2) % 4), dir_b = ground_dir(u, g.v), axis = axis, line = line,
       lo = math.floor(lo), hi = math.floor(hi), cat = u.cat, cats = u.cats}
@@ -1461,8 +1461,8 @@ local function publish(S, ctx, P, data, att, path)
   local parts = att.parts
   -- (A branch's path starts on a header tile that is already a pipe: only the tiles after it are new.)
   if pseudo then table.remove(path, 1) end
-  local grounds = ground_pairs(S, path, att.R.grounds)
-  if not grounds then return nil end
+  local grounds, gwhy = ground_pairs(S, path, att.R.grounds)
+  if not grounds then S.gwhy = gwhy return nil end
   if parts.fixed then
     -- (A net of a placed machine: its pipes, the pairs and a pump; the machine, its port and box are the ones planned.)
     local all = {}
@@ -2011,7 +2011,7 @@ local function sites_step(S, ctx, W)
         end
         if path ~= nil then
           local L = path and publish(S, ctx, P, data, att, path)
-          if path and not L then rej(S, "routes whose pairs meet their own tiles") end
+          if path and not L then rej(S, "routes whose pairs meet their own tiles: " .. tostring(S.gwhy)) end
           if L then
             -- Claims read again as the layout is published: what other goals (any owner's) reserved while this one
             -- searched, parts, pipes and poles included, their fluid tiles, their pairs' lanes, and what stands on the
