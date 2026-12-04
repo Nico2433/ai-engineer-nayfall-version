@@ -723,7 +723,7 @@ async function peatDrillAndScienceRate({ world }: After) {
   // (The mod's own storage: the plain /sc the harness sends sees the scenario's, so the goals ledger is read through the mod's namespace.)
   const read = async () => JSON.parse(await lua(MOD("") +
     `local f=game.forces.player local s=game.surfaces[${S}] local tech=f.current_research or f.technologies["burner-automation"] ` +
-      `local speed=0 local labs=0 for _,l in pairs(s.find_entities_filtered{type="lab",force=f}) do speed=speed+l.prototype.researching_speed*(1+(f.laboratory_speed_modifier or 0)) labs=labs+1 end ` +
+      `local speed=0 local labs=0 for _,l in pairs(s.find_entities_filtered{type="lab",force=f}) do speed=speed+l.prototype.get_researching_speed()*(1+(f.laboratory_speed_modifier or 0)) labs=labs+1 end ` +
       `local unit=tech.research_unit_energy/60 local want={} for _,i in pairs(tech.research_unit_ingredients) do want[i.name]=math.max(1,math.ceil(60*speed/unit*i.amount-1e-9)) end ` +
       `local have={} local base={} local players=0 for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.origin=="PLAYER" and g.status~="CANCELLED" then players=players+1 end ` +
       `if g.origin=="AUTONOMOUS" and g.status~="CANCELLED" and g.status~="BLOCKED" and want[g.item] then have[g.item]=(have[g.item] or 0)+g.rate ` +

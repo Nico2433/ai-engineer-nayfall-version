@@ -143,16 +143,13 @@ try {
   assert.ok(smelted.fueled === smelted.furnaces, "every furnace has fuel");
   assert.ok(smelted.brick_link >= 1, "an inserter passes bricks from a furnace into the wall assembler");
   assert.ok(smelted.packs > 0, "military science collects in the output chest");
-  // Stone isn't wasted: with plenty of bricks in the engineer's inventory, the brick furnace's raw input is not refilled (no stone mined for it)
-  // and the wall assembler is given bricks by hand instead.
+  // Stone isn't wasted: a stone-wall goal (bricks into walls) started while the engineer holds plenty of bricks: the brick furnace's raw input is
+  // not refilled (no stone mined for it) and the wall assembler is given bricks by hand instead. (The finished military goal is no longer fed.)
   await lua(
     'local s=game.surfaces[1] local c=s.find_entities_filtered{type="character"}[1] ' +
-      'for _,f in pairs(s.find_entities_filtered{type="furnace",force="player"}) do ' +
-      'f.get_inventory(defines.inventory.furnace_source).clear() f.get_output_inventory().clear() end ' +
-      'for _,m in pairs(s.find_entities_filtered{type="assembling-machine",force="player"}) do local r=m.get_recipe() ' +
-      'if r and r.name=="stone-wall" then m.get_inventory(defines.inventory.assembling_machine_input).clear() end end ' +
-      'c.remove_item{name="stone",count=100000} c.insert{name="stone-brick",count=600} rcon.print("bricks")',
+      'c.remove_item{name="stone",count=100000} c.insert{name="stone-brick",count=600} c.insert{name="iron-plate",count=200} c.insert{name="copper-plate",count=100} rcon.print("bricks")',
   );
+  await tool("goal", { item: "stone-wall", per_minute: 10 });
   const stoneBefore = Number(await lua('rcon.print(game.surfaces[1].find_entities_filtered{type="character"}[1].get_item_count("stone"))'));
   let fed = false;
   for (let i = 0; i < 40 && !fed; i++) {

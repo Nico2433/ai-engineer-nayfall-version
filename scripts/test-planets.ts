@@ -544,7 +544,10 @@ async function checkOil(name: PlanetName, world: Awaited<ReturnType<typeof start
   assert.ok(!/crude-oil: [\d.]+\/s mined from crude-oil/.test(trace) && !/NEEDS_IMPORT: needs (crude-oil|petroleum-gas)/.test(text), `no crude oil mined or imported for plastic on ${name} (${trace.slice(0, 300)})`);
   if (name === "gleba" || name === "gleba-reborn") {
     // (Gleba makes plastic its own way, through the biochamber: blocked there by what it names, never by crude oil from elsewhere.)
-    assert.ok(goal.status === "BLOCKED" && /NO_FUEL|UNKNOWN_CAPABILITY|NO_WELL|NO_SOURCE/.test(goal.reason), `plastic on Gleba is blocked by something it names (${text})`);
+    // (Or, since the co-product plan (0.2.37), a route that first needs research: ACTIVE with a research step and a named hand-harvest feed, never crude oil.)
+    const blocked = goal.status === "BLOCKED" && /NO_FUEL|UNKNOWN_CAPABILITY|NO_WELL|NO_SOURCE/.test(goal.reason);
+    const research = goal.status === "ACTIVE" && goal.research_needed > 0 && /^\[available\] research /.test(goal.next ?? "") && /harvests existing/.test(goal.fed ?? "");
+    assert.ok(blocked || research, `plastic on Gleba is blocked by something it names, or waits on named research (${text})`);
   }
   if (goal.id) await world.game.tool("goal", { action: "cancel", id: goal.id });
   return `plastic goal on ${name}: ${goal.status}${goal.reason ? ` (${String(goal.reason).slice(0, 220)})` : ""}`;

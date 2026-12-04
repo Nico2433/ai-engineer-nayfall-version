@@ -202,6 +202,11 @@ end
 
 -- The order of a column's cells (indices into `recipes`) that covers the most: swaps of two cells while
 -- one covers more.
+-- Whether the parts belt itself can be built now (Lignumis has no transport belt): a column's belt is planned only then.
+local function belt_makeable(force)
+  local r = force.recipes["transport-belt"]
+  return r ~= nil and r.enabled == true
+end
 local settle -- (below)
 local function arrange(recipes, machines, long, west_ok, product)
   local order = {}
@@ -239,6 +244,8 @@ end
 -- (The span is in tiles down the column from its first cell, `along`; older saves' are map y.)
 settle = function(c, rise, can_long, west_ok)
   c.parts, c.linked = parts_for(c)
+  -- (No parts belt where it can't be built, or where outputs can't cross it: a burner kit without belts or long inserters.)
+  if not can_long and not west_ok then c.parts = nil end
   local span
   if c.parts then
     span = {top = CELL_STEP * (c.parts.producers[1] - 1) + 1, bottom = CELL_STEP * (c.parts.consumers[#c.parts.consumers] - 1) - 1,
@@ -629,7 +636,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
     for _, d in ipairs(h.offsets()) do
       if d[1] % 2 == 0 and d[2] % 2 == 0 then
         local c = column({x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}, recipes, product, machines)
-        settle(c, false, cells_kit.long ~= nil, true)
+        settle(c, false, cells_kit.long ~= nil, belt_makeable(e.force))
         if clear(e, c.area, avoid) then
           c.line = {}
           return c
@@ -655,7 +662,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
         local o = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
         local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
         local c = try and column(o, recipes, product, machines)
-        if c then settle(c, false, can_long_kit(e.force, cells_kit), true) end
+        if c then settle(c, false, can_long_kit(e.force, cells_kit), belt_makeable(e.force)) end
         if c and clear(e, c.area, avoid) then
           local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
           if line then
@@ -1195,7 +1202,7 @@ local function build(rec, w, goal, h)
       product = {}
       for _, r in ipairs(goal.products) do product[r] = true end
     end
-    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan), product)
+    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force), product)
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
@@ -1661,6 +1668,13 @@ function M.lab_group(w, tech)
   return out
 end
 
+-- A lab prototype's research speed (a method in 2.x).
+function M.proto_speed(proto)
+  if not proto then return nil end
+  local ok, v = pcall(function() return proto.get_researching_speed() end)
+  return ok and v or nil
+end
+
 -- Research speed of the lab that would do `tech` here: the engineer's own, else the vanilla lab or the first
 -- lab prototype (by name) that takes it, else 1; times the force's lab speed bonus.
 function M.lab_speed(rec, w, tech)
@@ -1677,7 +1691,7 @@ function M.lab_speed(rec, w, tech)
       end
     end
   end
-  return ((proto and proto.researching_speed) or 1)
+  return (M.proto_speed(proto) or 1)
     * (1 + (rec.entity.force.laboratory_speed_modifier or 0))
 end
 
@@ -1686,7 +1700,7 @@ function M.group_speed(rec, w, tech)
   local labs = M.lab_group(w, tech)
   if #labs == 0 then return M.lab_speed(rec, w, tech) end
   local bonus, speed = 1 + (rec.entity.force.laboratory_speed_modifier or 0), 0
-  for _, lab in ipairs(labs) do speed = speed + (lab.prototype.researching_speed or 1) * bonus end
+  for _, lab in ipairs(labs) do speed = speed + (M.proto_speed(lab.prototype) or 1) * bonus end
   return speed
 end
 

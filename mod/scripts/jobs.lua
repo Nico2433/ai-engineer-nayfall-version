@@ -2585,6 +2585,8 @@ kinds.ghosts = {
           return nil
         end
         sub.kind = action.kind
+        -- (A trip to collect from the engineer's own drills' chests is progress, not a failed try: the drills make it slowly, a trip at a time.)
+        if action.kind == "steps" and tostring(action.describe or ""):find("^collecting ") then job.tries[key] = job.tries[key] - 1 end
         job.making, job.making_since, job.walk, job.waiting_since = sub, game.tick, nil, nil
         return nil
       end
