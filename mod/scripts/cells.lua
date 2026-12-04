@@ -202,10 +202,17 @@ end
 
 -- The order of a column's cells (indices into `recipes`) that covers the most: swaps of two cells while
 -- one covers more.
--- Whether the parts belt itself can be built now (Lignumis has no transport belt): a column's belt is planned only then.
-local function belt_makeable(force)
+-- Whether the parts belt itself can be built here now: its recipe enabled and what it takes obtainable on this surface (Lignumis lists the transport
+-- belt but has no iron to make it). Kept for the tick: it is asked for every candidate place of a column.
+local belt_cache = {}
+local function belt_makeable(force, surface, center)
+  local key = force.index .. ":" .. surface.index
+  local c = belt_cache[key]
+  if c and c.tick == game.tick then return c.value end
   local r = force.recipes["transport-belt"]
-  return r ~= nil and r.enabled == true
+  local value = r ~= nil and r.enabled == true and reach.makeable(reach.context(force, surface, center or force.get_spawn_position(surface)), "transport-belt") or false
+  belt_cache[key] = {tick = game.tick, value = value}
+  return value
 end
 local settle -- (below)
 local function arrange(recipes, machines, long, west_ok, product)
@@ -636,7 +643,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
     for _, d in ipairs(h.offsets()) do
       if d[1] % 2 == 0 and d[2] % 2 == 0 then
         local c = column({x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}, recipes, product, machines)
-        settle(c, false, cells_kit.long ~= nil, belt_makeable(e.force))
+        settle(c, false, cells_kit.long ~= nil, belt_makeable(e.force, e.surface, s.home or e.position))
         if clear(e, c.area, avoid) then
           c.line = {}
           return c
@@ -662,7 +669,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
         local o = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
         local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
         local c = try and column(o, recipes, product, machines)
-        if c then settle(c, false, can_long_kit(e.force, cells_kit), belt_makeable(e.force)) end
+        if c then settle(c, false, can_long_kit(e.force, cells_kit), belt_makeable(e.force, e.surface, s.home or e.position)) end
         if c and clear(e, c.area, avoid) then
           local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
           if line then
@@ -1202,7 +1209,7 @@ local function build(rec, w, goal, h)
       product = {}
       for _, r in ipairs(goal.products) do product[r] = true end
     end
-    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force), product)
+    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, s.home or e.position), product)
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)

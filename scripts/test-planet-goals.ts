@@ -716,7 +716,10 @@ async function peatDrillAndScienceRate({ world }: After) {
   const peatCount = async () => Number(await lua(
     `local n=0 for _,d in pairs(game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill"}) do local t=d.drop_target local m=d.mining_target ` +
       `if t and t.type=="container" and m then for _,p in pairs(m.prototype.mineable_properties.products or {}) do if p.name=="peat" then n=n+1 end end end end rcon.print(n)`));
-  assert.equal(await peatCount(), 1, "exactly one burner drill on the peat patch drops into an owned chest once burner demand started");
+  const drills = async () => await lua(
+    `local o={} for _,d in pairs(game.surfaces[${S}].find_entities_filtered{type="mining-drill"}) do local t=d.drop_target local m=d.mining_target ` +
+      `o[#o+1]=d.name.."@"..d.position.x..","..d.position.y.." on "..(m and m.name or "-").." into "..(t and t.name or "ground").." "..tostring(d.status) end rcon.print(table.concat(o," | "))`);
+  assert.equal(await peatCount(), 1, `exactly one burner drill on the peat patch drops into an owned chest once burner demand started (drills: ${await drills()})`);
   await Bun.sleep(20000);
   assert.equal(await peatCount(), 1, "still exactly one after more decisions");
   // The labs' use of the packs of the technology under research (burner-automation when none): per pack, what the autonomous goals make vs the formula.
