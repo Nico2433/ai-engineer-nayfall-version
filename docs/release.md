@@ -140,3 +140,5 @@ writes the new file next to the running one (exclusive temp + rename, executable
 **Restart now**. With the placeholder (empty) key everything is refused, as for bundles. Tests: `engineer-core/src/updater_appimage.rs`.
 
 $APPIMAGE is only trusted when the running executable is under $APPDIR and that is a mount (or /tmp/.mount_*); the restart runs with a cleaned environment (no APPIMAGE/APPDIR/OWD/ARGV0, PATH without the old mount).
+
+Only the kernel's mount list is believed: an AppImage run with `--appimage-extract-and-run` (no mount) does not self-update. The restart keeps `AI_ENGINEER_*`, `TERMINAL`, display/session, proxy, `SSL_CERT_*`, `SSH_AUTH_SOCK` and `TZ` variables (path-valued ones lose entries inside the old mount) and drops the rest.

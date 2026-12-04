@@ -1983,7 +1983,18 @@ fn a_path_entry_others_can_write_to_is_not_searched() {
         "world-writable entry skipped"
     );
     assert!(which("prog-y", &p(&closed)).is_some());
-    assert!(which("prog-y", &p(&sticky)).is_some(), "sticky is accepted");
+    assert_eq!(
+        which("prog-y", &p(&sticky)),
+        None,
+        "sticky o+w is refused too"
+    );
+    let (found, skipped) = which_report("prog-y", &p(&open));
+    assert!((found.is_none()) && skipped == [open.clone()]);
+    let group = mk("group", 0o775);
+    assert!(
+        which("prog-y", &p(&group)).is_some(),
+        "group-writable (umask 002) is fine"
+    );
     // The unsafe entry doesn't hide a later safe one.
     let both = format!("{}:{}", p(&open), p(&closed));
     assert_eq!(which("prog-y", &both).unwrap(), closed.join("prog-y"));

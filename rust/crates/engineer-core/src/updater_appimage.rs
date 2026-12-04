@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// The running AppImage file, when this process really is one: `$APPIMAGE` is only believed when this executable is under
-/// `$APPDIR` and `$APPDIR` is a mount point (or the runtime's `/tmp/.mount_*`), so a stray environment can't aim updates (or the
+/// `$APPDIR` and `$APPDIR` is a mount point in /proc/self/mountinfo, so a stray environment can't aim updates (or the
 /// restart) at some other file.
 pub fn running_appimage() -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
@@ -44,17 +44,38 @@ pub fn trusted_appimage(
     if !appdir.is_absolute() || !exe.starts_with(&appdir) {
         return None;
     }
-    let runtime_mount = appdir.parent().is_some_and(|p| p == Path::new("/tmp"))
-        && appdir
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with(".mount_"));
+    // Only the kernel's own list of mounts is believed (an extract-and-run AppImage has no mount, so it doesn't self-update).
     let mounted = mountinfo.lines().any(|l| {
         l.split(' ')
             .nth(4)
-            .is_some_and(|m| Path::new(&m.replace("\\040", " ")) == appdir)
+            .is_some_and(|m| Path::new(&unescape_mountinfo(m)) == appdir)
     });
-    (runtime_mount || mounted).then(|| appimage.to_path_buf())
+    mounted.then(|| appimage.to_path_buf())
+}
+
+/// mountinfo writes space, tab, newline and backslash in a path as `\NNN` (octal): back to the characters.
+fn unescape_mountinfo(field: &str) -> String {
+    let b = field.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\'
+            && i + 3 < b.len()
+            && b[i + 1..=i + 3].iter().all(|c| (b'0'..=b'7').contains(c))
+        {
+            let n = (b[i + 1] - b'0') as u32 * 64
+                + (b[i + 2] - b'0') as u32 * 8
+                + (b[i + 3] - b'0') as u32;
+            if n < 256 {
+                out.push(n as u8);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub fn appimage_asset(version: &str) -> String {
@@ -76,7 +97,13 @@ fn check_comment(comment: &str, version: &str, current: &str) -> Result<(), Stri
         .strip_prefix(&prefix)
         .and_then(strict_version)
         .ok_or("The AppImage's signature is for a different version, file or pre-release: not installing.")?;
-    if strict_version(current).is_none_or(|c| c < min) {
+    let Some(cur) = strict_version(current) else {
+        return Err(
+            "This is a development build (its version isn't x.y.z): it doesn't update itself."
+                .into(),
+        );
+    };
+    if cur < min {
         return Err("This version is too old to update straight to the new one: download the new AppImage by hand.".into());
     }
     Ok(())
@@ -139,7 +166,8 @@ pub async fn install_appimage<F: Fetcher>(
     Ok((version, target))
 }
 
-/// Variables the restarted app may keep; everything else (notably `APPIMAGE`, `APPDIR`, `OWD`, `ARGV0`, `LD_*`) is dropped.
+/// Variables the restarted app may keep; everything else (notably `APPIMAGE`, `APPDIR`, `OWD`, `ARGV0`, `LD_*`, `MESA_*`,
+/// `LIBGL_*`, `__GLX_*`) is dropped. Also kept by prefix: `LC_*` and `AI_ENGINEER_*` (keys, RCON password, settings home).
 const KEEP_ENV: &[&str] = &[
     "HOME",
     "USER",
@@ -147,13 +175,17 @@ const KEEP_ENV: &[&str] = &[
     "LANG",
     "LANGUAGE",
     "TERM",
+    "TERMINAL",
     "SHELL",
+    "TZ",
     "DISPLAY",
     "WAYLAND_DISPLAY",
     "XAUTHORITY",
     "XDG_RUNTIME_DIR",
     "XDG_SESSION_TYPE",
+    "XDG_SESSION_DESKTOP",
     "XDG_CURRENT_DESKTOP",
+    "DESKTOP_SESSION",
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
     "XDG_CACHE_HOME",
@@ -161,8 +193,35 @@ const KEEP_ENV: &[&str] = &[
     "XDG_DATA_DIRS",
     "XDG_CONFIG_DIRS",
     "DBUS_SESSION_BUS_ADDRESS",
-    "AI_ENGINEER_HOME",
+    "XCURSOR_THEME",
+    "XCURSOR_SIZE",
+    "XMODIFIERS",
+    "GTK_IM_MODULE",
+    "QT_IM_MODULE",
+    "SSH_AUTH_SOCK",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
     "PATH",
+];
+
+/// Kept variables whose value is a path or list of paths: entries under the old mount are removed.
+const PATHY: &[&str] = &[
+    "PATH",
+    "XDG_DATA_DIRS",
+    "XDG_CONFIG_DIRS",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "SSH_AUTH_SOCK",
+    "XAUTHORITY",
+    "XDG_RUNTIME_DIR",
 ];
 
 /// `list` (a PATH-like `a:b:c`) without any entry inside the old AppImage mount (`appdir`) or the runtime's `/tmp/.mount_*`.
@@ -177,8 +236,8 @@ fn strip_mount(list: &str, appdir: Option<&str>) -> String {
         .join(":")
 }
 
-/// The command that starts the saved AppImage with a clean environment: only `KEEP_ENV` (plus `LC_*`) is passed on, and
-/// PATH / XDG lists lose every entry under the old mount, so nothing in the old (temporary, possibly hijackable) mount
+/// The command that starts the saved AppImage with a clean environment: only `KEEP_ENV` (plus `LC_*`, `AI_ENGINEER_*`) is
+/// passed on, and PATH-like values (`PATHY`) lose every entry under the old mount, so nothing in the old (temporary, possibly hijackable) mount
 /// leads the new process. `vars` is the current process's environment.
 pub fn relaunch_command(new: &Path, vars: &[(String, String)]) -> std::process::Command {
     let appdir = vars
@@ -189,14 +248,17 @@ pub fn relaunch_command(new: &Path, vars: &[(String, String)]) -> std::process::
     cmd.env_clear();
     let mut path = None;
     for (k, v) in vars {
-        if !(KEEP_ENV.contains(&k.as_str()) || k.starts_with("LC_")) {
+        if !(KEEP_ENV.contains(&k.as_str())
+            || k.starts_with("LC_")
+            || k.starts_with("AI_ENGINEER_"))
+        {
             continue;
         }
-        if k == "PATH" || (k.starts_with("XDG_") && k.ends_with("_DIRS")) {
+        if PATHY.contains(&k.as_str()) {
             let kept = strip_mount(v, appdir);
             if k == "PATH" {
                 path = Some(kept).filter(|p| !p.is_empty());
-            } else {
+            } else if !kept.is_empty() {
                 cmd.env(k, kept);
             }
         } else {
@@ -334,6 +396,11 @@ mod tests {
                 ("XDG_DATA_DIRS", "/tmp/.mount_aiAbc/usr/share:/usr/share"),
                 ("HOME", "/home/u"),
                 ("LC_ALL", "C"),
+                ("AI_ENGINEER_RCON_PASSWORD", "pw"),
+                ("TERMINAL", "kitty"),
+                ("HTTPS_PROXY", "http://p:3128"),
+                ("SSL_CERT_FILE", "/tmp/.mount_aiAbc/etc/ca.pem"),
+                ("MESA_LOADER_DRIVER_OVERRIDE", "x"),
                 ("SECRET", "no"),
             ]),
         );
@@ -342,6 +409,13 @@ mod tests {
         assert_eq!(got["XDG_DATA_DIRS"], "/usr/share");
         assert_eq!(got["HOME"], "/home/u");
         assert_eq!(got["LC_ALL"], "C");
+        assert_eq!(got["AI_ENGINEER_RCON_PASSWORD"], "pw");
+        assert_eq!(got["TERMINAL"], "kitty");
+        assert_eq!(got["HTTPS_PROXY"], "http://p:3128");
+        assert!(
+            !got.contains_key("SSL_CERT_FILE"),
+            "a path inside the old mount is dropped"
+        );
         for gone in [
             "APPIMAGE",
             "APPDIR",
@@ -375,7 +449,15 @@ mod tests {
             !t("/run/nope", "/run/nope/usr/bin/x", mounts),
             "not a mount"
         );
-        assert!(t("/tmp/.mount_aiX", "/tmp/.mount_aiX/usr/bin/x", ""));
+        assert!(
+            !t("/tmp/.mount_aiX", "/tmp/.mount_aiX/usr/bin/x", ""),
+            "no mountinfo line, no trust"
+        );
+        assert!(t(
+            "/run/my app",
+            "/run/my app/usr/bin/x",
+            "1 2 0:1 / /run/my\\040app rw - squashfs x ro\n"
+        ));
         assert!(!t("/tmp/evil", "/tmp/evil/usr/bin/x", ""));
     }
 
