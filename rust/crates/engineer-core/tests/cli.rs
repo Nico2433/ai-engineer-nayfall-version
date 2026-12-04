@@ -1961,6 +1961,35 @@ fn which_gives_an_absolute_path_even_for_a_relative_path_entry() {
     assert!(found.ends_with(format!("{rel}/prog-x")));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_path_entry_others_can_write_to_is_not_searched() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::temp_dir().join(format!("aie-path-{}", std::process::id()));
+    let mk = |name: &str, mode: u32| {
+        let d = base.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("prog-y");
+        std::fs::write(&f, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(mode)).unwrap();
+        d
+    };
+    let (open, closed, sticky) = (mk("open", 0o777), mk("closed", 0o755), mk("sticky", 0o1777));
+    let p = |d: &Path| d.to_string_lossy().into_owned();
+    assert_eq!(
+        which("prog-y", &p(&open)),
+        None,
+        "world-writable entry skipped"
+    );
+    assert!(which("prog-y", &p(&closed)).is_some());
+    assert!(which("prog-y", &p(&sticky)).is_some(), "sticky is accepted");
+    // The unsafe entry doesn't hide a later safe one.
+    let both = format!("{}:{}", p(&open), p(&closed));
+    assert_eq!(which("prog-y", &both).unwrap(), closed.join("prog-y"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn a_short_secret_is_removed_too_and_a_cut_of_the_tail_never_leaves_a_piece_of_one() {
     local(async {

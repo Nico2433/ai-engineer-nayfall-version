@@ -592,6 +592,17 @@ impl Worker {
 
     async fn stage(&self, release: &serde_json::Value) -> Result<String, String> {
         if let Some(running) = updater_appimage::running_appimage() {
+            // Already downloaded and saved for this very version: don't fetch it again.
+            let tag = release["tag_name"]
+                .as_str()
+                .map(|t| t.trim_start_matches('v'));
+            if let (Some(v), Some(saved)) = (tag, self.su.borrow().restart.clone())
+                && saved.is_file()
+                && saved.file_name().and_then(|n| n.to_str())
+                    == Some(updater_appimage::appimage_asset(v).as_str())
+            {
+                return Ok(v.to_string());
+            }
             let (v, path) = updater_appimage::install_appimage(
                 &updater::HttpFetcher,
                 updater::UPDATE_PUBLIC_KEY,
@@ -601,7 +612,7 @@ impl Worker {
                 engineer_core::VERSION,
             )
             .await?;
-            self.su.borrow_mut().restart = Some(path.display().to_string());
+            self.su.borrow_mut().restart = Some(path);
             return Ok(v);
         }
         let layout = updating::layout(&self.opts)?;

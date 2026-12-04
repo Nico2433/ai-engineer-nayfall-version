@@ -108,7 +108,7 @@ pub struct SelfUpdate {
     /// Downloaded and checked, installed when the app is quit.
     pub staged: Option<String>,
     /// An AppImage update was saved here (the new file's path): offer to restart into it.
-    pub restart: Option<String>,
+    pub restart: Option<std::path::PathBuf>,
     /// The previous bundle kept for a rollback.
     pub previous: Option<String>,
     /// An update was interrupted and not repaired yet (`ai-engineer update repair`).

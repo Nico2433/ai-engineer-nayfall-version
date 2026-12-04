@@ -446,14 +446,15 @@ fn main() -> eframe::Result {
         engineer_core::updater::spawn_pending_switch(&ConfigOptions::default());
         // An AppImage update the user chose to restart into: started once this process (and its single-instance guard) is gone.
         if let Some(p) = RESTART_INTO.lock().unwrap().take() {
-            let _ = std::process::Command::new(p).spawn();
+            let vars: Vec<(String, String)> = std::env::vars().collect();
+            let _ = engineer_core::updater_appimage::relaunch_command(&p, &vars).spawn();
         }
     }
     result
 }
 
 /// The saved AppImage to start when this window has quit (set by "Restart now").
-static RESTART_INTO: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static RESTART_INTO: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 mod tests;

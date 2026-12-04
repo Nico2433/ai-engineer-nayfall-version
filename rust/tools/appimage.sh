@@ -28,6 +28,7 @@ while [ $# -gt 0 ]; do
 done
 T=x86_64-unknown-linux-gnu
 MEMORY_MAX="${MEMORY_MAX:-2G}"; JOBS="${JOBS:-2}"
+"$RUST/tools/sync-version.sh" --check || exit 1   # one version for the mod and the app (docs/release.md)
 VERSION="$(awk '/^\[workspace.package\]/{p=1;next} p&&/^version *=/{gsub(/[" ]/,"",$3);print $3;exit}' "$RUST/Cargo.toml")"
 limited() {
   if command -v systemd-run >/dev/null 2>&1; then
@@ -84,7 +85,7 @@ if [ -n "$TOOL" ]; then
   rm -f "$IMG.minisig"
   if [ -n "${MINISIGN_KEY:-}" ]; then
     command -v minisign >/dev/null 2>&1 || { echo "MINISIGN_KEY is set but the minisign program isn't installed" >&2; exit 1; }
-    minisign -S -s "$MINISIGN_KEY" -m "$IMG" -x "$IMG.minisig" -t "ai-engineer $VERSION appimage-x86_64"
+    minisign -S -s "$MINISIGN_KEY" -m "$IMG" -x "$IMG.minisig" -t "ai-engineer $VERSION appimage-x86_64 min=${MIN_VERSION:-0.2.19}${PRERELEASE:+ pre}"
     echo "signed $IMG (attach both files to the release)"
   else
     echo "NOT SIGNED: set MINISIGN_KEY to your minisign secret key; AppImages don't self-update without $IMG.minisig"

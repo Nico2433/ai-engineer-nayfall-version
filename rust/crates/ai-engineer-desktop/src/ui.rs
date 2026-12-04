@@ -1139,7 +1139,7 @@ fn update_controls(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
                 actions.push(Action::RestartIntoUpdate);
             }
         });
-        label_small(ui, path);
+        label_small(ui, &path.display().to_string());
     }
     if su.interrupted {
         ui.label(

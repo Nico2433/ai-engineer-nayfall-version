@@ -94,6 +94,9 @@ pub fn which(command: &str, path: &str) -> Option<PathBuf> {
         vec![String::new()]
     };
     for dir in std::env::split_paths(path) {
+        if !path_entry_trusted(&dir) {
+            continue;
+        }
         for ext in &exts {
             let candidate = dir.join(format!("{command}{ext}"));
             if is_executable(&candidate) {
@@ -104,6 +107,29 @@ pub fn which(command: &str, path: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// A PATH entry is searched only when its folder belongs to this user or root and nobody else can add files to it (a
+/// world-writable folder is accepted only when sticky). Entries that can't be examined (missing) are skipped as well.
+/// Unix only; elsewhere the OS's own rules apply.
+pub fn path_entry_trusted(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let Ok(m) = std::fs::metadata(dir) else {
+            return false;
+        };
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        let mode = m.permissions().mode();
+        let others_write = mode & 0o022 != 0 && mode & 0o1000 == 0;
+        (m.uid() == me || m.uid() == 0) && !others_write
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        true
+    }
 }
 
 fn is_executable(path: &Path) -> bool {

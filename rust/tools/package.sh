@@ -35,6 +35,7 @@ done
 MEMORY_MAX="${MEMORY_MAX:-2G}"
 JOBS="${JOBS:-2}"
 
+"$RUST/tools/sync-version.sh" --check || exit 1   # one version for the mod and the app (docs/release.md)
 VERSION="$(awk '/^\[workspace.package\]/{p=1;next} p&&/^version *=/{gsub(/[" ]/,"",$3);print $3;exit}' "$RUST/Cargo.toml")"
 [ -n "$VERSION" ] || { echo "can't read the version from rust/Cargo.toml" >&2; exit 1; }
 
