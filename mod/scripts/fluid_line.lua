@@ -918,7 +918,7 @@ local function prep(S, ctx, P, c)
   -- (A fixed machine is planned, not built: it stands in the layout's own boxes and isn't asked of the map again.)
   -- (A graph machine on a tile kept for a net still to come, the ends of earlier machines' nets and their ring, is no spot.)
   if o.keep and not o.fixed then
-    for k in pairs(taken) do if o.keep[k] then rej(S, "spots on tiles kept for other ports") data.reject = true; return data end end
+    for k in pairs(taken) do if o.keep[k] or (o.gap and o.gap[k]) then rej(S, "spots on tiles kept for other ports") data.reject = true; return data end end
   end
   if not o.fixed then
     if overlaps_any(foot, o.avoid) or not can_build(S, ctx, o.machine, m, dir) then rej(S, "spots on taken or unbuildable ground") data.reject = true; return data end
@@ -2335,7 +2335,7 @@ end
 --     the nets still to come have their ends.
 -- blocked = near_pipes + ports: what a route may not take.
 local function graph_sets(block, exempt, join)
-  local pipes, ports, keep = {}, {}, {}
+  local pipes, ports, keep, gap = {}, {}, {}, {}
   local function around(into, p, ring)
     into[key(p.x, p.y)] = true
     if ring then
@@ -2357,12 +2357,12 @@ local function graph_sets(block, exempt, join)
         end
       end
       for _, t in ipairs(F.outlet and F.outlet.targets or {}) do around(ports, t, true) around(keep, t, true) end
-      -- (Room round every machine: a machine put later stands two tiles off it, so the lines between them have a corridor to run in.)
+      -- (Room round every machine, `gap`: a machine put later stands two tiles off it, so the lines between them have a corridor to run in; parts and poles may stand in it.)
       local ft = footprint_tiles(F.machine.entity, F.machine.position, F.machine.direction)
       local fx0, fy0, fx1, fy1 = math.huge, math.huge, -math.huge, -math.huge
       for _, t in ipairs(ft) do fx0, fy0, fx1, fy1 = math.min(fx0, t[1]), math.min(fy0, t[2]), math.max(fx1, t[1]), math.max(fy1, t[2]) end
       for x = fx0 - GRAPH_GAP, fx1 + GRAPH_GAP do
-        for y = fy0 - GRAPH_GAP, fy1 + GRAPH_GAP do keep[x .. "," .. y] = true end
+        for y = fy0 - GRAPH_GAP, fy1 + GRAPH_GAP do gap[x .. "," .. y] = true end
       end
       -- (The tile a link leaves its port by, and the ring round it: no other net runs beside it, and nothing is built there.)
       for _, l in pairs(F.link_outs or {}) do
@@ -2376,7 +2376,7 @@ local function graph_sets(block, exempt, join)
   local blocked = {}
   for k in pairs(pipes) do blocked[k] = true end
   for k in pairs(ports) do blocked[k] = true end
-  return blocked, pipes, keep
+  return blocked, pipes, keep, gap
 end
 
 -- The lanes of the underground pairs the layout has so far (a compatible end of a new pair on one of their lines would steal a mate).
@@ -2486,7 +2486,7 @@ end
 -- tiles beside the net it joins, nearest the producer's port first, each asked of the reservations only when it is looked at. Nil and why when a
 -- merge has no tile to end on.
 local function finish_options(block, o)
-  o.blocked, o.near_pipes, o.keep = graph_sets(block, o.exempt_keys, o.join_slots)
+  o.blocked, o.near_pipes, o.keep, o.gap = graph_sets(block, o.exempt_keys, o.join_slots)
   o.exempt_keys = nil
   if o.join_pipes then
     local l = o.link_in.tile
