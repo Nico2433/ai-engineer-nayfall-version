@@ -313,6 +313,35 @@ local function push(R, x, y, c)
   if c > R.maxc then R.maxc = c end
 end
 
+-- The underground jumps from tile (x, y) (node `xk`, cost so far `here`), tried in order (direction, then length); with `stop` the probes may end
+-- the call after any one, the place kept in R.jv, R.jd, and the next call goes on from there (R.jn names the node). "done", "stop" or "budget".
+local function jumps_from(R, ok, jump, stop, x, y, xk, here, tx, ty)
+  local window = R.window
+  for v = R.jv or 0, 3 do
+    for d = (v == (R.jv or 0) and R.jd) or 2, R.reach do
+      local nx, ny = x + VEC[v][1] * (d + 2), y + VEC[v][2] * (d + 2)
+      local k = nx .. "," .. ny
+      local c = here + jump_cost(d)
+      if R.prev[k] ~= true and (R.dist[k] == nil or c < R.dist[k]) and nx >= window[1] and nx <= window[3] and ny >= window[2] and ny <= window[4] then
+        local fresh = R.dist[k] == nil
+        if fresh and R.seen >= R.budget then return "budget" end
+        if ok(nx, ny) and jump(x, y, v, d) then
+          if fresh then R.seen = R.seen + 1 end
+          R.prev[k] = xk .. "|" .. v .. "|" .. d
+          R.dist[k] = c
+          push(R, nx, ny, R.astar and (c + SURFACE_COST * (math.abs(nx - tx) + math.abs(ny - ty))) or c)
+        end
+        if stop and stop() then
+          if d < R.reach then R.jv, R.jd = v, d + 1 elseif v < 3 then R.jv, R.jd = v + 1, 2 else R.jv, R.jd = nil, nil; return "done" end
+          return "stop"
+        end
+      end
+    end
+  end
+  R.jv, R.jd = nil, nil
+  return "done"
+end
+
 -- Up to `n` tiles expanded: the path, or false when there is none, or nil when there's more to do; and the tiles used.
 -- With R.reach and `jump(x, y, v, d)` a tile also reaches the tile 2 + d further on in direction v (0-3) by an
 -- underground pair standing on the tiles v and d + 1 further on (entrance, then exit, d apart; at least 2), when
@@ -323,6 +352,14 @@ local function bfs_step(R, ok, n, jump, stop)
     if not (ok(R.sx, R.sy) and ok(R.tx, R.ty)) then return false, 1 end
   end
   local window, used = R.window, 0
+  if R.jn then
+    -- (A node whose jumps were cut short by the last call: the rest of them first.)
+    local rx, ry = parse(R.jn)
+    local st = jumps_from(R, ok, jump, stop, rx, ry, R.jn, R.astar and R.dist[R.jn] or R.cc, R.tx, R.ty)
+    if st == "budget" then return false, 0 end
+    if st == "stop" then return nil, 0 end
+    R.jn = nil
+  end
   while true do
     -- (The cheapest tile not yet expanded.)
     local bx = R.bx[R.cc]
@@ -390,23 +427,9 @@ local function bfs_step(R, ok, n, jump, stop)
           end
         end
         if R.reach and jump then
-          for v = 0, 3 do
-            for d = 2, R.reach do
-              local nx, ny = x + VEC[v][1] * (d + 2), y + VEC[v][2] * (d + 2)
-              local k = nx .. "," .. ny
-              local c = here + jump_cost(d)
-              if R.prev[k] ~= true and (R.dist[k] == nil or c < R.dist[k]) and nx >= window[1] and nx <= window[3] and ny >= window[2] and ny <= window[4] then
-                local fresh = R.dist[k] == nil
-                if fresh and R.seen >= R.budget then return false, used end
-                if ok(nx, ny) and jump(x, y, v, d) then
-                  if fresh then R.seen = R.seen + 1 end
-                  R.prev[k] = xk .. "|" .. v .. "|" .. d
-                  R.dist[k] = c
-                  push(R, nx, ny, R.astar and (c + SURFACE_COST * (math.abs(nx - tx) + math.abs(ny - ty))) or c)
-                end
-              end
-            end
-          end
+          local st = jumps_from(R, ok, jump, stop, x, y, xk, here, tx, ty)
+          if st == "budget" then return false, used end
+          if st == "stop" then R.jn = xk; return nil, used end
         end
       end
     end
