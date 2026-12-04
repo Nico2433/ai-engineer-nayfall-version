@@ -5172,21 +5172,25 @@ end
 -- is added under its own tag (an autonomous one: never the owner's, whatever rate key it would have), tried once per size wanted.
 function M.reconcile_science(rec, w, tech)
   if not tech then return end
-  local s = state(rec)
-  s.scaled = s.scaled or {}
+  local s, surface = state(rec), rec.entity.surface.name
+  -- (`science_sized`: per surface and pack, the rate last wanted and the ledger revision it was tried at; not the old `scaled`, which counted labs.)
+  s.science_sized = s.science_sized or {}
   for _, i in ipairs(tech.research_unit_ingredients or {}) do
     local pack = i.name
     local base = M.goal_making(rec, pack)
     if base and base.origin ~= "PLAYER" and (base.status == "ACTIVE" or base.status == "COMPLETE") and not M.player_goal_for(rec, pack) then
       local want = M.autonomous_rate(rec, w, tech, pack)
       local have = M.autonomous_total(rec, pack)
-      if want > have and s.scaled[pack] ~= want then
-        s.scaled[pack] = want
+      local key = surface .. "|" .. pack
+      local mark, rev = s.science_sized[key], (storage.layout_revs or {})[surface] or 0
+      if want > have and not (mark and mark.want == want and mark.rev == rev) then
         local extras = 0
         for _, g in ipairs(goals.list(rec.owner)) do
-          if g.tag and g.item == pack then extras = extras + 1 end
+          if g.tag and g.item == pack and g.surface == surface then extras = extras + 1 end
         end
         local ok, added = pcall(goals.add, rec, pack, want - have, "AUTONOMOUS", nil, "scale" .. extras)
+        -- (Written once the add was tried, with the ledger revision after it: tried again when the ledger changes, never every decision.)
+        s.science_sized[key] = {want = want, rev = (storage.layout_revs or {})[surface] or 0}
         if ok and added then added.tag = "scale" .. extras end
         if ok and added and added.status == "ACTIVE" then
           tell(rec, "Next: the labs use " .. util.rate_text(want) .. " of " .. pack .. ": making " .. util.rate_text(want - have) .. " more.")
@@ -5194,15 +5198,6 @@ function M.reconcile_science(rec, w, tech)
       end
     end
   end
-end
-
--- The rate per minute of the goals keep-busy added for `item` on this surface (not cancelled or blocked).
-function M.autonomous_total(rec, item)
-  local total, surface = 0, rec.entity.surface.name
-  for _, g in ipairs(goals.list(rec.owner)) do
-    if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED" then total = total + g.rate end
-  end
-  return total
 end
 
 -- Carries out a milestone intent: a job, or nil, what it waits for, and why it gives up on it here (then
