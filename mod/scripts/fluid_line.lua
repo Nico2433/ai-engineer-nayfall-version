@@ -817,6 +817,9 @@ end
 -- then its offset in x and y, then the direction: ties by x, y, direction), one list per machine and directions
 -- tried, from the prototypes alone (so shared by every search; a pump stands at a tile's center).
 local OFFSETS = {}
+local function offsets_ready(machine, dirs, reach)
+  return OFFSETS[machine .. "|" .. table.concat(dirs, "") .. "|" .. (reach or MACHINE_REACH)] ~= nil
+end
 local function offsets_for(machine, dirs, reach)
   reach = reach or MACHINE_REACH
   local name = machine .. "|" .. table.concat(dirs, "") .. "|" .. reach
@@ -1925,6 +1928,12 @@ local function sites_step(S, ctx, W)
       end
       break
     end
+    -- (A graph machine's list of spots round a feeding machine is made once per machine type, sorted: a call of its own.)
+    if o.graph and not o.fixed and not offsets_ready(o.machine, S.o.dirs or {0, 1, 2, 3}, GRAPH_REACH) then
+      offsets_for(o.machine, S.o.dirs or {0, 1, 2, 3}, GRAPH_REACH)
+      S.yielded = true
+      return W
+    end
     local P, built = pump_rt(S, ctx)
     -- (A spot's surroundings read is a call of its own: its candidates start in the next one.)
     if built then return W - COST.pump end
@@ -2024,7 +2033,16 @@ local function sites_step(S, ctx, W)
           end
         end
         if path ~= nil then
-          local L = path and publish(S, ctx, P, data, att, path)
+          local L = att.L
+          if not L and path then
+            L = publish(S, ctx, P, data, att, path)
+            -- (The layout is made now and checked against the map and the reservations in the next call: that read is the long part.)
+            if L and o.graph then
+              att.L = L
+              S.yielded = true
+              return W
+            end
+          end
           local restart = false
           if path and not L then
             rej(S, "routes whose pairs meet their own tiles")
