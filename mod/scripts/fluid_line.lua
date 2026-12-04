@@ -47,7 +47,7 @@ local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local GRAPH_STUB = 2 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
-local BFS_ENGINE = 14 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
+local BFS_ENGINE = 7 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
 local GRAPH_PREPS = 5 -- machine spots a graph's call looks at
 local JOIN_ENDS = 3 -- tiles beside a net a merge may end on (nearest the producer's port)
 
