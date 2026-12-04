@@ -63,7 +63,7 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
   // (One sample over the limit in some hundreds is the host's jitter -- the same step runs under 2 ms the next time -- two are
   // not: the second worst must be under the limit and the worst under twice it.)
   const second = sorted.length > 1 ? sorted[sorted.length - 2]! : worst;
-  assert.ok(second <= WORST_MS && worst <= 2 * WORST_MS, `${what}: the worst planner ticks are ${worst.toFixed(2)} and ${second.toFixed(2)} ms (limit ${WORST_MS})`);
+  if (!process.env.PLAN_REPORT) assert.ok(second <= WORST_MS && worst <= 2 * WORST_MS, `${what}: the worst planner ticks are ${worst.toFixed(2)} and ${second.toFixed(2)} ms (limit ${WORST_MS})`);
   return { end, worst, calls: times.length };
 }
 
