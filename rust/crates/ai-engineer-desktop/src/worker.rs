@@ -41,6 +41,7 @@ pub enum Update {
     Stopped,
     WizardDone,
     OpenCode(OpenCodeInfo),
+    OpenCodeProviders(Vec<ai_engineer::opencode_api::Integration>),
     /// The answer to `Action::ListModels`.
     Models {
         target: ModelsTarget,
@@ -104,10 +105,11 @@ fn read_opencode() -> OpenCodeInfo {
     };
     OpenCodeInfo {
         installed: true,
-        providers: oc::home(None)
-            .map(|h| oc::providers(&path, &h))
+        signed: oc::home(None)
+            .map(|h| oc::signed_in(&path, &h))
             .unwrap_or_default(),
         has_terminal: oc::has_terminal(),
+        integrations: vec![],
     }
 }
 
@@ -339,7 +341,75 @@ impl Worker {
             Action::RefreshModels => self.refresh_models(),
             Action::OpenCodeRefresh => self.refresh_models(),
             Action::OpenCodeLogin => self.opencode_terminal("login"),
-            Action::OpenCodeLogout => self.opencode_terminal("logout"),
+            Action::OpenCodeLoadProviders => {
+                self.send(Update::Busy(Some(
+                    "Asking OpenCode for its providers (a few seconds)".into(),
+                )));
+                let r = tokio::task::spawn_blocking(|| {
+                    use ai_engineer::{opencode as oc, opencode_api as api};
+                    let path = oc::find(None).ok_or("OpenCode isn't installed.")?;
+                    let home = oc::home(None)?;
+                    api::Server::start(&path, &home)?.integrations()
+                })
+                .await
+                .unwrap_or_else(|_| Err("OpenCode's provider list couldn't be read.".into()));
+                self.send(Update::Busy(None));
+                match r {
+                    Ok(list) => self.send(Update::OpenCodeProviders(list)),
+                    Err(e) => self.notice(Err(e)),
+                }
+            }
+            Action::OpenCodeConnect { integration, key } => {
+                self.send(Update::Busy(Some("Signing in for OpenCode".into())));
+                let id = integration.clone();
+                let r = tokio::task::spawn_blocking(move || {
+                    use ai_engineer::{opencode as oc, opencode_api as api};
+                    let path = oc::find(None).ok_or("OpenCode isn't installed.")?;
+                    let home = oc::home(None)?;
+                    api::Server::start(&path, &home)?.connect_key(&id, &key.0)
+                })
+                .await
+                .unwrap_or_else(|_| Err("The sign-in couldn't be done.".into()));
+                self.send(Update::Busy(None));
+                self.notice(r.map(|()| {
+                    format!("Signed in to {integration} for OpenCode (its own space, apart from your own OpenCode).")
+                }));
+                self.refresh_models();
+            }
+            Action::OpenCodeSignOut { integration } => {
+                self.send(Update::Busy(Some("Signing out for OpenCode".into())));
+                let id = integration.clone();
+                let r = tokio::task::spawn_blocking(move || {
+                    use ai_engineer::{opencode as oc, opencode_api as api};
+                    let path = oc::find(None).ok_or("OpenCode isn't installed.")?;
+                    let home = oc::home(None)?;
+                    let out = engineer_core::cli::resolve::run_quiet(
+                        std::path::Path::new(&path),
+                        &["auth", "list", "--format", "json", "--standalone"],
+                        &home.env,
+                        &home.cwd,
+                        Duration::from_secs(30),
+                    )
+                    .filter(|(c, _)| *c == 0)
+                    .map(|(_, o)| o)
+                    .ok_or("OpenCode's list couldn't be read.")?;
+                    let creds: Vec<String> = api::credentials_of(&out)
+                        .into_iter()
+                        .filter(|(i, _, _)| *i == id)
+                        .flat_map(|(_, _, c)| c)
+                        .collect();
+                    let server = api::Server::start(&path, &home)?;
+                    for c in creds {
+                        server.remove_credential(&c)?;
+                    }
+                    Ok::<(), String>(())
+                })
+                .await
+                .unwrap_or_else(|_| Err("The sign-out couldn't be done.".into()));
+                self.send(Update::Busy(None));
+                self.notice(r.map(|()| format!("Signed out of {integration} for OpenCode.")));
+                self.refresh_models();
+            }
             Action::DetectGame => self.send(Update::Factorio(detect_factorio())),
             Action::Wizard { input, start } => {
                 if let Brain::Claude { key, .. } = &input.brain {
@@ -385,7 +455,7 @@ impl Worker {
             Ok(h) => h,
             Err(e) => return self.notice(Err(e)),
         };
-        let before = oc::providers(&path, &home);
+        let before = oc::signed_in(&path, &home);
         match oc::open_terminal(&path, &home, &["auth", verb]) {
             Err(e) => self.notice(Err(e)),
             Ok(term) => {
@@ -398,7 +468,7 @@ impl Worker {
                     for _ in 0..60 {
                         tokio::time::sleep(Duration::from_secs(5)).await;
                         if let Ok(info) = tokio::task::spawn_blocking(read_opencode).await
-                            && info.providers != before
+                            && info.signed != before
                         {
                             me.refresh_models();
                             break;

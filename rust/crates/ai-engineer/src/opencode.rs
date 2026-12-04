@@ -64,7 +64,25 @@ pub fn parse_providers(out: &str) -> Vec<String> {
     names
 }
 
-/// The providers signed in to in OpenCode's app-owned home (empty when none, or when it can't be asked).
+/// The providers signed in to in OpenCode's app-owned home, as (id, name) (empty when none, or when it can't be asked).
+pub fn signed_in(path: &str, h: &Home) -> Vec<(String, String)> {
+    match run_quiet(
+        Path::new(path),
+        &["auth", "list", "--format", "json", "--standalone"],
+        &h.env,
+        &h.cwd,
+        Duration::from_secs(30),
+    ) {
+        Some((0, out)) => crate::opencode_api::credentials_of(&out)
+            .into_iter()
+            .filter(|(_, _, creds)| !creds.is_empty())
+            .map(|(id, name, _)| (id, name))
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// The providers signed in to (names only).
 pub fn providers(path: &str, h: &Home) -> Vec<String> {
     match run_quiet(
         Path::new(path),

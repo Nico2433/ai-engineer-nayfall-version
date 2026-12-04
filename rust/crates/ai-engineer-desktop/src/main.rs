@@ -77,7 +77,15 @@ impl Persist {
             }
             Update::Stopped => self.view.stopped(),
             Update::WizardDone => self.ui.wizard = None,
-            Update::OpenCode(info) => self.view.opencode = info,
+            Update::OpenCode(info) => {
+                // (The provider list asked for before stays: it is only asked again on request.)
+                let kept = std::mem::take(&mut self.view.opencode.integrations);
+                self.view.opencode = OpenCodeInfo {
+                    integrations: kept,
+                    ..info
+                };
+            }
+            Update::OpenCodeProviders(list) => self.view.opencode.integrations = list,
             Update::Models { target, result } => match target {
                 ModelsTarget::Wizard => {
                     if let Some(w) = &mut self.ui.wizard {

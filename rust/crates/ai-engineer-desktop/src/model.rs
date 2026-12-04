@@ -81,8 +81,21 @@ pub struct ViewState {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OpenCodeInfo {
     pub installed: bool,
-    pub providers: Vec<String>,
+    /// Signed in to in OpenCode's own home: (id, name).
+    pub signed: Vec<(String, String)>,
     pub has_terminal: bool,
+    /// What OpenCode can sign in to (asked on request: it takes a few seconds).
+    pub integrations: Vec<ai_engineer::opencode_api::Integration>,
+}
+
+/// A secret on its way to the core: never shown, even by `{:?}`.
+#[derive(Clone, PartialEq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Secret(..)")
+    }
 }
 
 /// What the updater knows (Settings > App & updates).
@@ -360,8 +373,17 @@ pub enum Action {
     RefreshModels,
     /// OpenCode's own sign-in / sign-out, in a terminal; and a fresh look at what is signed in.
     OpenCodeLogin,
-    OpenCodeLogout,
     OpenCodeRefresh,
+    /// Ask OpenCode for the providers it can sign in to.
+    OpenCodeLoadProviders,
+    /// Sign in to a provider with an API key (the key goes to OpenCode's private server in a request body).
+    OpenCodeConnect {
+        integration: String,
+        key: Secret,
+    },
+    OpenCodeSignOut {
+        integration: String,
+    },
     DetectGame,
     /// The wizard's last step; `start`: also start the app.
     Wizard {

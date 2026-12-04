@@ -277,12 +277,28 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
         }
         // OpenCode installed, one provider signed in to in its own home, a terminal available.
         "model-opencode" => {
+            use ai_engineer::opencode_api::Integration;
             ui.page = Page::Model;
+            let int = |id: &str, name: &str, key_ok: bool, connected: bool| Integration {
+                id: id.into(),
+                name: name.into(),
+                key_ok,
+                connected,
+            };
             v.opencode = OpenCodeInfo {
                 installed: true,
-                providers: vec!["OpenRouter".into()],
+                signed: vec![("openrouter".into(), "OpenRouter".into())],
                 has_terminal: true,
+                integrations: vec![
+                    int("opencode", "OpenCode", true, false),
+                    int("opencode-go", "OpenCode Go", true, false),
+                    int("anthropic", "Anthropic", true, false),
+                    int("openai", "OpenAI", true, false),
+                    int("openrouter", "OpenRouter", true, true),
+                    int("cloud-x", "Cloud X", false, false),
+                ],
             };
+            ui.oc_provider = "opencode-go".into();
             ui.scroll_to = Some("opencode".into());
         }
         "claude-key" => {
