@@ -234,7 +234,14 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState, actions: &m
                 .inner_margin(Margin::symmetric(40, 20)),
         )
         .show(ctx, |ui| {
+            // (No bar rail while nothing overflows: a sub-pixel overshoot would draw an empty one.)
+            let vis = if st.overflow_y <= 1.0 {
+                egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+            } else {
+                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+            };
             let out = egui::ScrollArea::vertical()
+                .scroll_bar_visibility(vis)
                 .auto_shrink([false; 2])
                 .show(ui, |ui| {
                     ui.vertical_centered(|ui| {

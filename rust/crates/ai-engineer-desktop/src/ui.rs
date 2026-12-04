@@ -43,6 +43,9 @@ pub struct UiState {
     pub claude_key: String,
     pub claude_key_open: bool,
     pub confirm: Option<Confirm>,
+    /// For fixtures and captures: scroll an anchor into view once (`openai-actions`), open a dropdown once (`provider`).
+    pub scroll_to: Option<String>,
+    pub open_dropdown: Option<String>,
     /// What the forms were last filled from: they refill when the saved settings change underneath.
     synced_for: String,
     pub copied: bool,
@@ -64,6 +67,8 @@ impl UiState {
             claude_key: String::new(),
             claude_key_open: false,
             confirm: None,
+            scroll_to: None,
+            open_dropdown: None,
             synced_for: String::new(),
             copied: false,
             overflow_x: 0.0,
@@ -195,6 +200,7 @@ fn sidebar(ui: &mut Ui, st: &mut UiState, view: &ViewState) {
             edge_width: 1.0,
             text: if on { TEXT } else { MUTED },
             radius: 6,
+            left: true,
         };
         let r = styled_button(ui, label, Vec2::new(ui.available_width(), 34.0), &look);
         r.widget_info(|| {
@@ -212,7 +218,7 @@ fn sidebar(ui: &mut Ui, st: &mut UiState, view: &ViewState) {
                 egui::Label::new(RichText::new(format!(">> {p}")).small().color(WARN)).truncate(),
             );
         }
-        ui.add(egui::Label::new(muted(view.model_line()).small()).truncate());
+        ui.add(egui::Label::new(muted(view.sidebar_model_line()).small()).wrap());
         ui.horizontal(|ui| {
             dot(ui, state_color(view));
             ui.label(RichText::new(view.state_word()).strong());
@@ -399,6 +405,11 @@ fn provider_model_pickers(
             .unwrap_or_default();
     }
     let selected = o.providers.iter().find(|p| p.id == st.provider);
+    if st.open_dropdown.as_deref() == Some("provider") {
+        st.open_dropdown = None;
+        let id = ui.make_persistent_id("provider").with("popup");
+        egui::Popup::open_id(ui.ctx(), id);
+    }
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             label_small(ui, "Provider");
@@ -671,7 +682,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             None,
             actions,
         );
-        ui.horizontal(|ui| {
+        let actions_row = ui.horizontal(|ui| {
             if accent_button(ui, "Use this API").clicked() {
                 match st.openai.problem() {
                     Some(p) => st.openai.error = Some(p),
@@ -685,6 +696,10 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
                 st.confirm = Some(Confirm::RemoveKey(Slot::Openai));
             }
         });
+        if st.scroll_to.as_deref() == Some("openai-actions") {
+            st.scroll_to = None;
+            ui.scroll_to_rect(actions_row.response.rect, Some(egui::Align::BOTTOM));
+        }
     });
     ui.add_space(8.0);
     // The local server in use.

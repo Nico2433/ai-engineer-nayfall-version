@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 18] = [
+pub const SCENARIOS: [&str; 20] = [
     "stopped",
     "running",
     "unpaired",
@@ -17,6 +17,8 @@ pub const SCENARIOS: [&str; 18] = [
     "model",
     "model-missing-key",
     "model-openai",
+    "model-openai-actions",
+    "model-providers-open",
     "wizard-openai",
     "claude-key",
     "settings",
@@ -77,6 +79,12 @@ fn overview() -> Overview {
                 label: "Claude API".into(),
                 models: vec![],
                 unavailable: Some("needs an API key".into()),
+            },
+            ProviderView {
+                id: "openai".into(),
+                label: "OpenAI-compatible API".into(),
+                models: vec![],
+                unavailable: Some("set it up below".into()),
             },
             ProviderView {
                 id: "local".into(),
@@ -210,7 +218,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             ui.provider = "claude".into();
         }
         // An OpenAI-compatible API (OpenRouter) is set up, its key saved and one of its models in use.
-        "model-openai" => {
+        "model-openai" | "model-openai-actions" => {
             ui.page = Page::Model;
             let o = &mut v.overview;
             o.active_profile = "openai-openai-gpt-5-mini".into();
@@ -226,6 +234,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 effort: Some("medium".into()),
             });
             o.openai = o.server.clone();
+            o.providers.retain(|p| p.id != "openai");
             o.providers.insert(
                 1,
                 ProviderView {
@@ -256,6 +265,14 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 "google/gemini-2.5-pro".into(),
                 "openai/gpt-5-mini".into(),
             ];
+            if name == "model-openai-actions" {
+                ui.scroll_to = Some("openai-actions".into());
+            }
+        }
+        // The provider list open, with the greyed OpenAI-compatible entry (nothing set up for it yet).
+        "model-providers-open" => {
+            ui.page = Page::Model;
+            ui.open_dropdown = Some("provider".into());
         }
         "claude-key" => {
             ui.page = Page::Model;
@@ -347,6 +364,12 @@ pub fn from_env() -> Option<(String, ViewState, UiState)> {
         std::process::exit(2)
     });
     let mut ui = ui;
+    if let Some(a) = arg_value("--scroll-to", "AIE_UI_SCROLL_TO") {
+        ui.scroll_to = Some(a);
+    }
+    if let Some(d) = arg_value("--open-dropdown", "AIE_UI_OPEN_DROPDOWN") {
+        ui.open_dropdown = Some(d);
+    }
     if let Some(page) = arg_value("--page", "AIE_UI_PAGE") {
         ui.page = match page.as_str() {
             "status" => Page::Status,

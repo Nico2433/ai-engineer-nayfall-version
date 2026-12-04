@@ -71,6 +71,8 @@ pub struct Look {
     pub edge_width: f32,
     pub text: Color32,
     pub radius: u8,
+    /// Text at the left edge (the sidebar's items) instead of centred.
+    pub left: bool,
 }
 
 /// A button drawn here (egui's own can't change its fill on hover once a fill is set): lighter fill and accent edge on
@@ -112,7 +114,14 @@ pub fn styled_button(ui: &mut Ui, text: &str, min: Vec2, look: &Look) -> Respons
         egui::FontId::proportional(13.5),
         dim(look.text),
     );
-    let at = rect.center() - galley.size() / 2.0;
+    let at = if look.left {
+        egui::pos2(
+            rect.left() + ui.spacing().button_padding.x + 4.0,
+            rect.center().y - galley.size().y / 2.0,
+        )
+    } else {
+        rect.center() - galley.size() / 2.0
+    };
     ui.painter().galley(at, galley, look.text);
     if r.has_focus() {
         ui.painter().rect_stroke(
@@ -135,6 +144,7 @@ pub fn accent_look() -> Look {
         edge_width: 1.0,
         text: ON_ACCENT,
         radius: 6,
+        left: false,
     }
 }
 
@@ -153,6 +163,7 @@ pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
         edge_width: 1.5,
         text: ERROR,
         radius: 6,
+        left: false,
     };
     styled_button(ui, text, Vec2::new(90.0, 36.0), &look)
 }
@@ -287,6 +298,7 @@ pub fn segmented(ui: &mut Ui, current: &mut usize, labels: &[&str]) -> bool {
                 edge_width: 1.0,
                 text: if on { ON_ACCENT } else { TEXT },
                 radius: 0,
+                left: false,
             };
             let r = styled_button(ui, text, Vec2::new(86.0, 32.0), &look);
             r.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, *text));

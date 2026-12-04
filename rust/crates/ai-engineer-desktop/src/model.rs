@@ -283,6 +283,19 @@ impl ViewState {
         }
     }
 
+    /// The model line for the narrow sidebar: a shorter provider name, so the model's name has room.
+    pub fn sidebar_model_line(&self) -> String {
+        let o = &self.overview;
+        if o.active_model.is_empty() {
+            "No model yet".into()
+        } else {
+            let provider = o
+                .active_provider
+                .replace("OpenAI-compatible API", "OpenAI API");
+            format!("{provider} · {}", o.active_model)
+        }
+    }
+
     /// The last five actions, newest first.
     pub fn recent(&self) -> Vec<&str> {
         self.activity

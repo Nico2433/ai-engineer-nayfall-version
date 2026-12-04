@@ -129,6 +129,8 @@ impl OpenaiForm {
             }
         };
         let compact = advanced.is_some();
+        // (In the wizard's grid the controls never wrap: they would run under the next row at the narrowest window.)
+        let w = if compact { 270.0 } else { 330.0 };
         // (The wizard has to stay on one screen: a grid of label and control. The page stacks them, for its narrower card.)
         let rows = |ui: &mut Ui, me: &mut OpenaiForm, actions: &mut Vec<Action>| {
             let row = |ui: &mut Ui, label: &str, hint: &str| {
@@ -144,8 +146,15 @@ impl OpenaiForm {
                 }
             };
             row(ui, "API address", "Includes /v1.");
-            ui.horizontal_wrapped(|ui| {
-                ui.add(field(&mut me.url, OPENAI_URL, 330.0));
+            let line = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+                if compact {
+                    ui.horizontal(|ui| add(ui));
+                } else {
+                    ui.horizontal_wrapped(|ui| add(ui));
+                }
+            };
+            line(ui, &mut |ui| {
+                ui.add(field(&mut me.url, OPENAI_URL, w));
                 if button(ui, "OpenAI").clicked() {
                     me.url = OPENAI_URL.into();
                 }
@@ -157,17 +166,17 @@ impl OpenaiForm {
                 ui.end_row();
             }
             row(ui, "API key", note);
-            ui.add(field(&mut me.key, "", 330.0).password(true));
+            ui.add(field(&mut me.key, "", w).password(true));
             if compact {
                 ui.end_row();
             }
             row(ui, "Model", "");
-            ui.horizontal_wrapped(|ui| {
+            line(ui, &mut |ui| {
                 if me.models.is_empty() {
-                    ui.add(field(&mut me.model, "e.g. gpt-5-mini", 330.0));
+                    ui.add(field(&mut me.model, "e.g. gpt-5-mini", w));
                 } else {
                     egui::ComboBox::from_id_salt(format!("openai-model-{id}"))
-                        .width(330.0)
+                        .width(w)
                         .selected_text(if me.model.is_empty() {
                             "Choose a model".to_string()
                         } else {
