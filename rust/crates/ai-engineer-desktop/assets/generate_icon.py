@@ -1,4 +1,4 @@
-# Run from this folder (python3 generate_icon.py) to rewrite icon.svg, icon-tray.svg and icon-glyph.svg; the PNGs and icon.ico
+# Run from this folder (python3 generate_icon.py) to rewrite icon.svg (white gear, thin dark outline, transparent); the PNGs and icon.ico
 # are exported from them with rsvg-convert and ImageMagick (see ../../../docs).
 import math,sys
 C=128;RO=124;RR=102;RH=76;N=8
@@ -23,13 +23,14 @@ def poly(pts,ox,oy): return "M"+" L".join("%.1f %.1f"%(ox+x*K,oy+y*K) for x,y in
 Aouter=[(0,68),(24,0),(40,0),(64,68),(47,68),(43,54),(21,54),(17,68)]
 Ahole=[(25.5,41),(38.5,41),(32,17)]
 letters=poly(Aouter,x0,y0)+" "+poly(Ahole,x0,y0)+" M%.1f %.1f h%.1f v%.1f h-%.1f Z"%(x0+76*K,y0,17*K,68*K,17*K)
-def svg(tile,fg,bg=None):
+def svg(fg, outline, ow):
+    """A gear and letters in `fg` on transparent, with a thin `outline` around every edge (drawn first, wider)."""
     s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">\n'
-    if bg: s+='  <rect width="256" height="256" rx="48" fill="%s"/>\n'%bg
-    s+='  <g%s>\n'%(' transform="translate(12.8 12.8) scale(.9)"' if bg else '')
-    s+='  <path fill="%s" fill-rule="evenodd" d="%s"/>\n'%(fg,d)
-    s+='  <path fill="%s" fill-rule="evenodd" d="%s"/>\n  </g>\n</svg>\n'%(fg,letters)
-    return s
-open("icon.svg","w").write(svg(1,"#000000","#ffffff"))
-open("icon-tray.svg","w").write(svg(0,"#ffffff"))
-open("icon-glyph.svg","w").write(svg(0,"#000000"))
+    s+='  <g transform="translate(128 128) scale(.94) translate(-128 -128)">\n'
+    for p in (d, letters):
+        s+='    <path fill="%s" stroke="%s" stroke-width="%s" stroke-linejoin="round" fill-rule="evenodd" d="%s"/>\n'%(outline,outline,ow,p)
+    for p in (d, letters):
+        s+='    <path fill="%s" fill-rule="evenodd" d="%s"/>\n'%(fg,p)
+    return s+'  </g>\n</svg>\n'
+OW=int(sys.argv[1]) if len(sys.argv)>1 else 12
+open("icon.svg","w").write(svg("#ffffff","#1b1a19",OW))

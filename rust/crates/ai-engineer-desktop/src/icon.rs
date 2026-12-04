@@ -1,10 +1,11 @@
-//! The app icon (assets/icon.svg: a black gear with "AI" on a white tile; assets/icon-tray.svg: the same in white on
-//! transparent, for dark Linux panels). The PNG exports are compiled in; nothing is read from disk at run time.
+//! The app icon (assets/icon.svg: a white gear with "AI" on a transparent background, with a thin dark outline so it reads on
+//! dark and light panels alike). One icon everywhere: window, taskbar, tray, launcher, AppImage, the Windows exe.
+//! The PNG exports are compiled in; nothing is read from disk at run time.
 use eframe::egui::IconData;
 
 const WINDOW_PNG: &[u8] = include_bytes!("../assets/png/icon-256.png");
 #[cfg(target_os = "linux")]
-const TRAY_PNG: &[u8] = include_bytes!("../assets/tray/tray-64.png");
+const TRAY_PNG: &[u8] = include_bytes!("../assets/png/icon-64.png");
 #[cfg(windows)]
 const WIN_TRAY_PNG: &[u8] = include_bytes!("../assets/png/icon-32.png");
 
@@ -24,7 +25,7 @@ pub fn tray_argb() -> (i32, i32, Vec<u8>) {
     (d.width as i32, d.height as i32, out)
 }
 
-/// Windows tray: RGBA of the tile variant (it reads on light and dark taskbars).
+/// Windows tray: RGBA of the same icon.
 #[cfg(windows)]
 pub fn tray_rgba() -> (Vec<u8>, u32, u32) {
     let d = eframe::icon_data::from_png_bytes(WIN_TRAY_PNG).unwrap_or_default();

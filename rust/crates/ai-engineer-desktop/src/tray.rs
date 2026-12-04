@@ -162,7 +162,7 @@ mod windows_tray {
         quit: MenuItem,
     }
 
-    /// The tile icon (black gear on white), which reads on light and dark taskbars.
+    /// The app icon (white gear, thin dark outline, transparent): it reads on light and dark taskbars.
     fn icon() -> Option<Icon> {
         let (rgba, w, h) = crate::icon::tray_rgba();
         Icon::from_rgba(rgba, w, h).ok()

@@ -115,10 +115,13 @@ pub fn remove(data_home: &Path) -> Result<bool, String> {
     Ok(any)
 }
 
-/// The launcher is there and points at `exe`.
+/// The launcher is there and points at `exe`, and every icon is this version's (a new icon overwrites the old files).
 pub fn is_current(data_home: &Path, exe: &Path) -> bool {
+    let same = |p: &Path, bytes: &[u8]| std::fs::read(p).is_ok_and(|b| b == bytes);
+    let paths = icon_paths(data_home);
     std::fs::read_to_string(desktop_path(data_home)).is_ok_and(|t| t == desktop_file(exe))
-        && icon_paths(data_home).iter().all(|p| p.exists())
+        && PNGS.iter().zip(&paths).all(|((_, png), p)| same(p, png))
+        && same(paths.last().unwrap(), SVG.as_bytes())
 }
 
 /// Asks the desktop to notice the new files. Best effort: a missing tool or a failing one is not an error.
