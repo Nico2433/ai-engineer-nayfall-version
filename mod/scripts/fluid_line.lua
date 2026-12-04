@@ -49,10 +49,11 @@ local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
 local GRAPH_STUB = 3 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 3 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
-local BFS_JUMPS = 8 -- the jump probes of a graph's search a call (each asks the layout's reservations, in Lua)
+local BFS_SPINS = 30 -- buckets and stale entries a graph's search passes in a call
+local BFS_JUMPS = 10 -- the jump probes of a graph's search a call (each asks the layout's reservations, in Lua)
 local BFS_ENGINE_ALL = 10 -- the same for any other line
-local BFS_ENGINE = 4 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
-local GRAPH_PREPS = 5 -- machine spots a graph's call looks at
+local BFS_ENGINE = 3 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
+local GRAPH_PREPS = 7 -- units of machine-spot work a graph's call does (a spot is 1, a no-spot 3, each map question 4)
 local GRAPH_WINDOW = 24 -- tiles from a graph machine's feeder a route may run
 local JOIN_ENDS = 3 -- tiles beside a net a merge may end on (nearest the producer's port)
 
@@ -330,9 +331,13 @@ local function jumps_from(R, ok, jump, stop, x, y, xk, here, tx, ty)
       if R.prev[k] ~= true and (R.dist[k] == nil or c < R.dist[k]) and nx >= window[1] and nx <= window[3] and ny >= window[2] and ny <= window[4] then
         local fresh = R.dist[k] == nil
         if fresh and R.seen >= R.budget then return "budget" end
-        R.jcnt = (R.jcnt or 0) + 1 -- (the probes of Lua work a call may do: the caller's `stop` counts them)
+        R.jcnt = (R.jcnt or 0) + (R.jw or 1) -- (the probes of Lua work a call may do: the caller's `stop` counts them)
         local okn = ok(nx, ny)
-        if okn and jump(x, y, v, d) then
+        if okn == nil then R.jv, R.jd = v, d; return "stop" end
+        if okn then R.nj = (R.nj or 0) + 1 end
+        local jr = okn and jump(x, y, v, d)
+        if okn and jr == nil then R.jv, R.jd = v, d; return "stop" end -- (the probe waits for the next call)
+        if jr then
           if fresh then R.seen = R.seen + 1 end
           R.prev[k] = xk .. "|" .. v .. "|" .. d
           R.dist[k] = c
@@ -355,20 +360,30 @@ end
 -- jump says the pair can stand there and its lane is clear; the path then has `R.grounds`: {a, b, v} tile centers.
 local function bfs_step(R, ok, n, jump, stop)
   if not R.started then
+    local a = ok(R.sx, R.sy)
+    local b = a and ok(R.tx, R.ty)
+    if a == nil or b == nil then return nil, 0 end -- (the map's questions of this call are spent: the ends are looked at in the next)
     R.started = true
-    if not (ok(R.sx, R.sy) and ok(R.tx, R.ty)) then return false, 1 end
+    if not (a and b) then return false, 1 end
   end
   local window, used = R.window, 0
-  R.jcnt = 0
+  R.jcnt, R.nj = 0, 0
   if R.jn then
     -- (A node whose jumps were cut short by the last call: the rest of them first.)
     local rx, ry = parse(R.jn)
+    local pj = M.debug and helpers.create_profiler()
     local st = jumps_from(R, ok, jump, stop, rx, ry, R.jn, R.astar and R.dist[R.jn] or R.cc, R.tx, R.ty)
+    if pj then pj.stop(); rcon.print({"", "  [jumps resumed " .. tostring(st) .. " nj " .. tostring(R.nj) .. "] ", pj}) end
     if st == "budget" then return false, 0 end
     if st == "stop" then return nil, 0 end
     R.jn = nil
   end
+  local spins = 0
+  local pq = M.debug and helpers.create_profiler()
   while true do
+    -- (A graph's call also stops after a number of buckets and stale entries looked at: a search over a long reach has many of them between two expansions.)
+    spins = spins + 1
+    if R.astar and spins > BFS_SPINS then return nil, used end
     -- (The cheapest tile not yet expanded.)
     local bx = R.bx[R.cc]
     local x, y
@@ -417,6 +432,8 @@ local function bfs_step(R, ok, n, jump, stop)
         -- tiles looked at. `dist` holds the cost so far.)
         local here = R.astar and R.dist[xk] or R.cc
         local tx, ty = R.tx, R.ty
+        if pq then pq.stop(); rcon.print({"", "  [pop spins " .. spins .. "] ", pq}); pq = nil end
+        local pn = M.debug and helpers.create_profiler()
         for d = 0, 3 do
           local nx, ny = x + VEC[d][1], y + VEC[d][2]
           local k = nx .. "," .. ny
@@ -424,7 +441,14 @@ local function bfs_step(R, ok, n, jump, stop)
           if R.prev[k] ~= true and (R.dist[k] == nil or c < R.dist[k]) and nx >= window[1] and nx <= window[3] and ny >= window[2] and ny <= window[4] then
             local fresh = R.dist[k] == nil
             if fresh and R.seen >= R.budget then return false, used end
-            if ok(nx, ny) then
+            local okk = ok(nx, ny)
+            if okk == nil then
+              -- (The quota of the map's questions is spent: this tile is expanded again, from its first neighbour not yet looked at, in the next call.)
+              R.done[xk] = nil
+              R.bh[R.cc] = R.bh[R.cc] - 1
+              return nil, used - 1
+            end
+            if okk then
               R.prev[k] = xk
               R.dist[k] = c
               if fresh then R.seen = R.seen + 1 end
@@ -434,8 +458,11 @@ local function bfs_step(R, ok, n, jump, stop)
             end
           end
         end
+        if pn then pn.stop(); rcon.print({"", "  [neighbours] ", pn}) end
         if R.reach and jump then
+          local pj = M.debug and helpers.create_profiler()
           local st = jumps_from(R, ok, jump, stop, x, y, xk, here, tx, ty)
+          if pj then pj.stop(); rcon.print({"", "  [jumps " .. tostring(st) .. " nj " .. tostring(R.nj) .. "] ", pj}) end
           if st == "budget" then return false, used end
           if st == "stop" then R.jn = xk; return nil, used end
         end
@@ -692,15 +719,30 @@ local function can_build(S, ctx, name, p, dir)
   local R = memo(S)
   local k = name .. "|" .. p.x .. "," .. p.y .. "|" .. (dir or 0)
   if R.can[k] == nil then
-    S.eng = (S.eng or 0) + 1
-    R.can[k] = util.can_build(ctx.surface, ctx.force, name, p, dir or 0) and not inside_any(p, S.o.avoid) or false
+    local G = S.o.gcache
+    local e = G and G.can[k]
+    if e == nil then
+      S.eng = (S.eng or 0) + 1
+      e = util.can_build(ctx.surface, ctx.force, name, p, dir or 0) and true or false
+      if G then G.can[k] = e end
+    end
+    R.can[k] = e and not inside_any(p, S.o.avoid) or false
   end
   return R.can[k]
 end
 local function warm_at(S, ctx, name, p, dir)
   local R = memo(S)
   local k = name .. "|" .. p.x .. "," .. p.y .. "|" .. (dir or 0)
-  if R.warm[k] == nil then S.eng = (S.eng or 0) + 1; R.warm[k] = warm(ctx.surface, name, p, dir) end
+  if R.warm[k] == nil then
+    local G = S.o.gcache
+    local e = G and G.warm[k]
+    if e == nil then
+      S.eng = (S.eng or 0) + 1
+      e = warm(ctx.surface, name, p, dir) and true or false
+      if G then G.warm[k] = e end
+    end
+    R.warm[k] = e
+  end
   return R.warm[k]
 end
 
@@ -897,7 +939,7 @@ local function offsets_step(machine, dirs, reach)
     return false
   end
   -- (By squared distance, then within it: the same order as sorting every number, with small sorts; a share of the distances a step.)
-  local last = math.min(#P.d2s, P.j + 60)
+  local last = math.min(#P.d2s, P.j + 15)
   for k = P.j, last do
     local b = P.buckets[P.d2s[k]]
     table.sort(b)
@@ -1404,7 +1446,7 @@ end
 
 -- Tiles a pipe may not take besides the machine spot's own: the parts' tiles and, via `fluidy`, other systems.
 -- Second result: the parts' tiles (a set).
-local function route_ok(S, ctx, P, B, parts)
+local function route_ok(S, ctx, P, B, parts, gate)
   local o = S.o
   local R = memo(S)
   local block = parts.inserter and {[key(parts.inserter.x, parts.inserter.y)] = true, [key(parts.chest.x, parts.chest.y)] = true} or {}
@@ -1435,8 +1477,12 @@ local function route_ok(S, ctx, P, B, parts)
     if blocked and blocked[k] then return false end
     if B.reserved[k] or block[k] or B.others[k] or P.fluidy[k] then return false end
     if R.pipe[k] == nil then
+      -- (A graph's search asks the map at most BFS_ENGINE questions a call: nil, later, with the quota spent and this answer missing.)
+      if gate and o.graph and (S.eng or 0) >= BFS_ENGINE then return nil end
       local p = {x = x + 0.5, y = y + 0.5}
-      R.pipe[k] = can_build(S, ctx, o.pipe, p, 0) and warm_at(S, ctx, o.pipe, p, 0)
+      local c = can_build(S, ctx, o.pipe, p, 0)
+      if c and gate and o.graph and (S.eng or 0) >= BFS_ENGINE then return nil end
+      R.pipe[k] = c and warm_at(S, ctx, o.pipe, p, 0)
     end
     return R.pipe[k]
   end, block
@@ -1498,6 +1544,9 @@ local function route_jump(S, ctx, P, B, block)
   local o = S.o
   local u = ug_proto(o.ground)
   local R = memo(S)
+  -- (A graph's probe asks the map at most BFS_ENGINE questions a call: with the call's quota spent, and an answer still missing, the probe says nil -- later, the
+  -- answers it has are kept -- and the search goes on from this probe in the next call.)
+  local function over() return o.graph and (S.eng or 0) >= BFS_ENGINE end
   return function(x, y, v, d)
     if S.banned and S.banned[x .. "," .. y .. "|" .. v .. "|" .. d] then return false end
     local ax, ay = x + VEC[v][1], y + VEC[v][2]
@@ -1511,12 +1560,20 @@ local function route_jump(S, ctx, P, B, block)
       local p = {x = tx + 0.5, y = ty + 0.5}
       local dir = ground_dir(u, toward)
       local mk = k .. "|" .. dir
-      if R.jump[mk] == nil then R.jump[mk] = can_build(S, ctx, o.ground, p, dir) and warm_at(S, ctx, o.ground, p, dir) end
+      if R.jump[mk] == nil then
+        if over() then return nil end
+        local c = can_build(S, ctx, o.ground, p, dir)
+        if c and over() then return nil end
+        R.jump[mk] = c and warm_at(S, ctx, o.ground, p, dir)
+      end
       if M.debug and not R.jump[mk] then S.jrej = S.jrej or {}; S.jrej.build = (S.jrej.build or 0) + 1 end
       return R.jump[mk]
     end
     local e1 = end_ok(ax, ay, (v + 2) % 4)
+    if e1 == nil then return nil end
     local e2 = e1 and end_ok(bx, by, v)
+    if e2 == nil then return nil end
+    if e2 and over() then return nil end
     local lok = e2 and lane_ok(S, ctx, P, v, ax, ay, bx, by)
     if M.debug and e2 and not lok then S.jrej = S.jrej or {}; S.jrej[S.lwhy or "lane"] = (S.jrej[S.lwhy or "lane"] or 0) + 1 end
     return e1 and e2 and lok
@@ -2097,11 +2154,15 @@ local function sites_step(S, ctx, W)
         S.pi, S.ci, S.tried = S.pi + 1, 0, 0
         R.cur = nil
       else
+        local pp0 = M.debug and helpers.create_profiler()
+        local eng0 = S.eng or 0
         local data = prep(S, ctx, P, nc)
+        if pp0 then pp0.stop(); rcon.print({"", "  [prep avoid " .. #o.avoid .. " eng " .. ((S.eng or 0) - eng0) .. " " .. (data == nil and "nil" or data.reject and "rej" or "ok") .. (data and data.cheap and "c" or "") .. "] ", pp0}) end
         -- (A spot turned down by the sets of tiles alone asked the map nothing: it costs next to nothing.)
         W = W - ((o.graph and (data == nil or data.cheap)) and 0.2 or COST.cand * (1 + #o.avoid / 24))
         -- (A graph's call looks at a few spots only, however little each was charged.)
-        S.np = (S.np or 0) + 1
+        -- (Measured: a spot turned down at once ~0.15 ms, one with a footprint no spot ~0.35, each question of the map ~0.5: the call's units, not a count of spots.)
+        S.np = (S.np or 0) + (data == nil and 3 or 1) + 4 * ((S.eng or 0) - eng0)
         if o.graph and S.np >= GRAPH_PREPS then S.yielded = true; return W end
         R.cur = {ci = S.ci, pi = S.pi, data = data}
         if data then S.tried = S.tried + 1 end
@@ -2147,6 +2208,8 @@ local function sites_step(S, ctx, W)
             if okf and okf(math.floor(pump.output.x), math.floor(pump.output.y)) and okf(math.floor(B.T.x), math.floor(B.T.y)) then
               S.routes = S.routes + 1
               S.att = {parts = parts, T = B.T, R = bfs_new(pump.output, B.T, P.window, (o.fixed and S.phase ~= 2) and MAX_NODES * 3 or MAX_NODES, S.phase == 2 and o.reach or nil, o.graph)}
+              -- (A probe asks every reservation: it weighs with how many there are.)
+              S.att.R.jw = 1 + #o.avoid / 40
               if o.graph then S.yielded = true; return W end -- (the route itself is the next call's)
             else
               rej(S, "ends no pipe can use")
@@ -2164,12 +2227,19 @@ local function sites_step(S, ctx, W)
         local per = (S.phase == 2 and COST.jump or COST.node) * (1 + #o.avoid / 48) * ((o.graph and S.phase == 2) and 3 or 1)
         local n = o.graph and (S.phase == 2 and 1 or 12) or math.min(300, math.max(1, math.floor(W / per)))
         local pb = M.debug and helpers.create_profiler()
-        local ok, block = route_ok(S, ctx, P, B, att.parts)
+        -- (The tile test and the jump test of a route are made once for it, not each call: the sets they hold are garbage for the collector otherwise.)
+        local okc = R.okc
+        if not (okc and okc.att == att and okc.phase == S.phase) then
+          local ok1, block1 = route_ok(S, ctx, P, B, att.parts, true)
+          okc = {att = att, phase = S.phase, ok = ok1, block = block1, jump = S.phase == 2 and route_jump(S, ctx, P, B, block1) or nil}
+          R.okc = okc
+        end
+        local ok, block = okc.ok, okc.block
         if pb then pb.stop(); rcon.print({"", "  [route_ok] ", pb}); pb.reset(); pb.restart() end
         local path, used
-        if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, S.phase == 2 and route_jump(S, ctx, P, B, block) or nil,
+        if att.found then path, used = att.found, 0 else path, used = bfs_step(att.R, ok, n, okc.jump,
           function() return (S.eng or 0) >= (o.graph and BFS_ENGINE or BFS_ENGINE_ALL) or (o.graph and (att.R.jcnt or 0) >= BFS_JUMPS) end) end
-        if pb then pb.stop(); rcon.print({"", "  [bfs " .. tostring(used) .. " eng " .. tostring(S.eng) .. "] ", pb}) end
+        if pb then pb.stop(); rcon.print({"", "  [bfs " .. tostring(used) .. " eng " .. tostring(S.eng) .. " jc " .. tostring(att.R.jcnt) .. " w " .. tostring(att.R.jw) .. " nj " .. tostring(att.R.nj) .. " av " .. #o.avoid .. " seen " .. tostring(att.R.seen) .. " cc " .. tostring(att.R.cc) .. "] ", pb}) end
         W = W - math.max(1, used) * per
         -- (A route found is published in the next call: the claims, the map and the reservations are read then.)
         if path and not att.found then
@@ -2378,6 +2448,11 @@ local function options(rec, goal, home, avoid, noground)
   o.link_out = F.link_out -- (a chain: the fluid this machine pipes on to the next one)
   o.link_outs = F.link_outs -- (a graph: the fluids this machine pipes on, each to its consumer)
   o.graph = F.graph
+  -- (A graph's nets ask the map about the same tiles: what it answered stays with the goal for the plan, in the state like the memo, and is dropped with the plan.)
+  if o.graph then
+    goal.fluid_cache = goal.fluid_cache or {can = {}, warm = {}}
+    o.gcache = goal.fluid_cache
+  end
   if o.graph and (goal.fluid_variant or 0) > 0 then o.dirs = VARIANT_DIRS[goal.fluid_variant] end
   if not noground then add_ground(rec, o) end
   return o, pipe
@@ -2965,6 +3040,7 @@ local function validate_step(rec, goal, avoid, C, S, ctx, work)
   if S.rev ~= rev then S.rev, S.i = rev, 1 end
   if S.i > #slots then
     goal.fluid_search, goal.row_retries = nil, nil
+    goal.fluid_cache = nil
     return finish_row(block)
   end
   -- (What others reserve near the slot, read now: the runtime keeps nothing a decision depends on, so a loaded game decides as one that
@@ -3019,6 +3095,7 @@ function M.step(rec, goal, home, avoid, C)
     -- (The layout revision this plan starts from: a net that fails with it unchanged would fail the same way again.)
     goal.fluid_rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
     goal.graph_log = nil -- (a new plan's log starts empty)
+    goal.fluid_cache = nil
     return nil
   end
   if S.stage == "begin3" then
@@ -3039,19 +3116,25 @@ function M.step(rec, goal, home, avoid, C)
   end
   if S.stage == "begin2" then
     local o, why = S.o, nil
-    if o.exempt_keys then
-      -- (The sets of tiles a slot a call; once every slot is in, the rest of the options.)
+    if o.exempt_keys and not S.fin then
+      -- (The sets of tiles a slot a call; once every slot is in, the rest of the options, a part a call.)
       local slots = M.slot_blocks(S.row.block)
       S.gs = S.gs or {pipes = {}, ports = {}, keep = {}, gap = {}, core = {}, i = 1}
       local acc = S.gs
-      -- (A slot in two calls: its pipes' rings, then its machine's ports, stubs and room.)
-      acc.sub = acc.sub or 1
-      graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots, acc.sub)
-      if not acc.pc then
-        if acc.sub < 3 and not slots[acc.i].fluid.net_only then acc.sub = acc.sub + 1 else acc.sub = 1; acc.i = acc.i + 1 end
+      if acc.i <= #slots then
+        -- (A slot in two calls: its pipes' rings, then its machine's ports, stubs and room.)
+        acc.sub = acc.sub or 1
+        graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots, acc.sub)
+        if not acc.pc then
+          if acc.sub < 3 and not slots[acc.i].fluid.net_only then acc.sub = acc.sub + 1 else acc.sub = 1; acc.i = acc.i + 1 end
+        end
+        return nil
       end
-      if acc.i <= #slots then return nil end
-      o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets_finish(acc)
+      if not S.fin1 then
+        o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets_finish(acc)
+        S.fin1 = true
+        return nil
+      end
       if o.branch then
         o.branch.blocked = o.blocked -- (a branch is kept off what a route is kept off)
         if o.branch.cand then
@@ -3070,12 +3153,18 @@ function M.step(rec, goal, home, avoid, C)
         end
       end
       S.gs = nil
+      S.fin = true
+      return nil
+    end
+    if o.exempt_keys and S.fin == true then
       o, why = finish_options(S.row.block, o)
+      if o then S.o, S.fin = o, 2; return nil end
     end
     if not o then
       goal.fluid_search = {stage = "fail", code = "NO_PIPE_ROUTE", why = why, o = {}, row = S.row, steps = 0, work = 0}
       return nil
     end
+    o = S.o
     goal.fluid_search = nil
     local S2 = M.begin(o)
     S2.prep = 1
@@ -3153,6 +3242,7 @@ function M.step(rec, goal, home, avoid, C)
     goal.row_retries = nil
     local variants = goal.fluid_variant
     goal.fluid_variant = nil
+    goal.fluid_cache = nil
     local hint = ""
     if goal.fluid.graph and (goal.fluid.units or 1) > 1 and goal.fluid.ask_rate then
       -- (A layout of fewer machines: about the rate with one machine less.)

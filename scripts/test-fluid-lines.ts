@@ -47,7 +47,7 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
       let shown = 0;
       lines.forEach((l, i) => {
         const m = l.match(/call \d+ \[[^\]]*\]: Duration: ([\d.]+)ms/);
-        if (m && Number(m[1]) > WORST_MS && shown < 8) { shown++; console.log("  slow:", lines.slice(Math.max(0, i - 4), i + 1).map((x) => x.trim()).join(" | ")); }
+        if (m && Number(m[1]) > 2.5 && shown < 2000) { shown++; console.log("  slow:", lines.slice(Math.max(0, i - 8), i + 1).map((x) => x.trim()).join(" | ")); }
       });
     }
     times.push(...[...out.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
@@ -1203,7 +1203,7 @@ const CASES: Case[] = [
     assert.equal(shape.stages.filter((x: string) => x === "advanced-oil-processing").length, 2, `the refinery stage is two machines: ${JSON.stringify(shape.stages)}`);
     assert.ok(shape.stages.filter((x: string) => x === "plastic-bar").length >= 2, `the plant stage is a row: ${JSON.stringify(shape.stages)}`);
     await lua(w, FL + `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.pause_until = game.tick + 100000000 rcon.print(1)`);
-    const planned = await planWith(w, "", `(function() for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then return x end end end)()`, "graph row: refineries, crackers, plants, nets", 2500);
+    const planned = await planWith(w, "", `(function() for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then return x end end end)()`, "graph row: refineries, crackers, plants, nets", 5000);
     await lua(w, FL + `for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then G.touch(x, 0) end end rec.auto.pause_until = nil FL.clock = nil rcon.print(1)`);
     console.log("  graph row planned:", planned.calls, "calls, worst", planned.worst.toFixed(2), "ms");
     console.log("  graph log:", lastLine(await lua(w, GOAL + `local t = {} for _, e in ipairs(goal.graph_log or {}) do t[#t + 1] = (e.failed and ("FAILED " .. e.failed .. " " .. tostring(e.why):sub(1, 90)) or ("ok " .. e.slot)) .. " | " .. (e.dbg or ""):sub(1, 900) end rcon.print(table.concat(t, " ## "))`)));
