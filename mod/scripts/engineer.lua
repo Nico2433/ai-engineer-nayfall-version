@@ -8,35 +8,83 @@ local imports = require("scripts.imports")
 local world = require("scripts.world")
 local M = {}
 
-function M.get(owner)
-  local rec = storage.engineers[owner]
+-- Identity (docs/plans/multi-engineer.md): `storage.engineers[id] = rec`, with `rec.id` (immutable, save-local, never
+-- recycled, `storage.next_engineer` the next one) and `rec.owner` (the player index it belongs to; 0 is the player-less
+-- test owner) distinct. Everything an engineer has of its own (job, goals, queue, chat, pings, keep-busy, milestones,
+-- events) is kept under its id; what belongs to a player or an app (pairing, models, options, windows) under the owner.
+-- A `unit_number` is not an id (a respawn replaces the entity). Lookups, rosters and authorization live here; never
+-- replace `rec.owner` by `rec.id` or the other way round outside these.
+
+-- The record of engineer `id`, with or without a body.
+function M.rec(id)
+  return id ~= nil and storage.engineers[id] or nil
+end
+
+-- The record of engineer `id` while it is in the world.
+function M.get(id)
+  local rec = M.rec(id)
   if rec and rec.entity and rec.entity.valid then return rec end
   return nil
 end
 
--- The nearest engineer on the player's surface, not their own, that the map settings let them talk to
--- (its owner's index), or nil. storage.engineers is iterated the same on every peer.
+-- The ids of the engineers `owner` has, in creation order (ids only grow), the same on every peer.
+function M.owned(owner)
+  return util.engineer_ids(owner)
+end
+
+-- The id of `owner`'s first engineer (the one its app drives for now), or nil.
+function M.id_of(owner)
+  return util.first_engineer(owner)
+end
+
+-- `owner`'s first engineer's record, with or without a body.
+function M.first_of(owner)
+  return M.rec(M.id_of(owner))
+end
+
+-- The owner player index of engineer `id`, or nil.
+function M.owner_of(id)
+  local rec = M.rec(id)
+  return rec and rec.owner or nil
+end
+
+-- Whether `player` may use `rec` (talk to it, hand it things): the map settings' policy (util.may_talk, by owner).
+function M.may_use(rec, player)
+  return rec ~= nil and util.may_talk(rec.owner, player)
+end
+
+-- The nearest engineer on the player's surface, not one of their own, that the map settings let them talk to
+-- (its id), or nil. storage.engineers is iterated in id order, the same on every peer.
 function M.talk_target(player)
   local best, best_d
-  for owner, rec in pairs(storage.engineers) do
-    if owner ~= player.index and util.may_talk(owner, player) and rec.entity and rec.entity.valid
+  for _, id in ipairs(M.ids()) do
+    local rec = storage.engineers[id]
+    if rec.owner ~= player.index and util.may_talk(rec.owner, player) and rec.entity and rec.entity.valid
       and rec.entity.surface == player.surface then
       local d = util.distance(rec.entity.position, player.position)
-      if not best_d or d < best_d then best, best_d = owner, d end
+      if not best_d or d < best_d then best, best_d = id, d end
     end
   end
   return best
 end
 
-function M.require(owner)
-  local rec = M.get(owner)
+-- Every engineer's id, ascending.
+function M.ids()
+  local ids = {}
+  for id in pairs(storage.engineers) do ids[#ids + 1] = id end
+  table.sort(ids)
+  return ids
+end
+
+function M.require(id)
+  local rec = M.get(id)
   if not rec then util.fail("Your engineer isn't in the world right now (it respawns when you're online)") end
   return rec
 end
 
 -- Name labels are drawn only for the owner: above its head and on the map.
-function M.decorate(owner)
-  local rec, player = storage.engineers[owner], owner > 0 and game.get_player(owner) or nil
+function M.decorate(rec)
+  local player = rec and rec.owner > 0 and game.get_player(rec.owner) or nil
   if not (rec and rec.entity and rec.entity.valid and player) then return end
   for _, key in ipairs({"label", "marker", "marker_name"}) do
     if rec[key] and rec[key].valid then rec[key].destroy() end
@@ -248,7 +296,7 @@ function M.care(rec)
       local stack = e.get_main_inventory().find_item_stack("light-armor")
       if stack and armor[1].transfer_stack(stack) then
         local player = rec.owner > 0 and game.get_player(rec.owner)
-        if player and player.connected then gui.note(player, "Put on light armor.") end
+        if player and player.connected then gui.note(rec.id, "Put on light armor.") end
       end
     elseif not rec.job and not rec.crafting and e.crafting_queue_size == 0 then
       local recipe = e.force.recipes["light-armor"]
@@ -272,19 +320,43 @@ function M.care(rec)
   end
 end
 
--- Create the engineer for owner index `owner` near `near`.
-function M.spawn_at(owner, surface, force, near, color, name)
+-- The id of a new engineer: monotonic, never recycled (`storage.next_engineer` is the next one to give). `want` (test
+-- worlds only: bridge.lua's test_spawn) asks for a particular free id.
+function M.allocate(want)
+  local id = want or storage.next_engineer or 1
+  if storage.engineers[id] then util.fail("Engineer id " .. id .. " is taken") end
+  storage.next_engineer = math.max(storage.next_engineer or 1, id + 1)
+  return id
+end
+
+-- A new character near `near` (fails when it can't be made: nothing else has changed then).
+local function new_body(surface, force, near, color)
   local position = surface.find_non_colliding_position("character", {x = near.x + 2, y = near.y}, 16, 0.5) or near
   local entity = surface.create_entity{name = "character", position = position, force = force}
   if not entity then util.fail("Could not create the engineer near " .. serpent.line(util.pos(near))) end
   entity.color = color
-  local rec = storage.engineers[owner] or {name = name}
-  rec.entity, rec.owner, rec.job, rec.crafting, rec.queued = entity, owner, nil, false, nil
-  storage.engineers[owner] = rec
+  return entity
+end
+
+-- Gives record `rec` that body: a respawn keeps id, name, goals, queue and kit.
+local function embody(rec, entity)
+  rec.entity, rec.job, rec.crafting, rec.queued = entity, nil, false, nil
   M.give_kit(rec)
   M.arm(rec)
-  M.decorate(owner)
+  M.decorate(rec)
   return rec
+end
+
+-- Put `owner`'s first engineer in the world near `near`: a new body for the record the owner already has, else a
+-- new record (the creation service of the roster).
+function M.spawn_at(owner, surface, force, near, color, name, want_id)
+  local entity = new_body(surface, force, near, color)
+  local rec = M.first_of(owner)
+  if not rec then
+    rec = {name = name, id = M.allocate(want_id), owner = owner, number = 1}
+    storage.engineers[rec.id] = rec
+  end
+  return embody(rec, entity)
 end
 
 function M.spawn(player)
@@ -298,8 +370,60 @@ end
 -- died on, like a player, never next to the owner (who may be somewhere dangerous).
 function M.respawn(player, rec)
   local surface = rec.died_on and game.surfaces[rec.died_on] or game.surfaces.nauvis or player.surface
-  return M.spawn_at(player.index, surface, player.force, player.force.get_spawn_position(surface), player.color,
-    player.name .. "'s engineer")
+  return embody(rec, new_body(surface, player.force, player.force.get_spawn_position(surface), player.color))
+end
+
+-- Saves: `storage.schema` 2 is this layout (one record per engineer under its own id, `rec.number`, events addressed by
+-- engineer). 0.2.40 and earlier kept the record, and everything else an engineer has, under its owner's player index.
+M.SCHEMA = 2
+
+-- The tables whose keys are engineer ids (goals' ledgers, task queues, milestones, pings, chat, keep-busy, the AI's turns, status).
+local BY_ENGINEER = {"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status"}
+
+-- The one-time migration (on_configuration_changed, before the GUI and goal migrations), deterministic and idempotent: run
+-- twice it changes nothing. The old owner key of an engineer becomes its id (the test owner 0 too), so everything keyed by
+-- it (ledgers, queues, milestones, pings, chat, in-flight jobs and paths, planner turns, event cursors) already stands under
+-- the right id; ids to come start above every key in use. Records stay the same tables (the pathfinder's requests and jobs
+-- refer to them). Derived caches are the caller's to drop.
+function M.migrate()
+  local top = 0
+  for key, rec in pairs(storage.engineers) do
+    rec.id = rec.id or key
+    rec.owner = rec.owner or key
+    if rec.id ~= key then util.fail("Engineer " .. tostring(key) .. " is stored under another id: " .. tostring(rec.id)) end
+    top = math.max(top, rec.id)
+  end
+  -- (An id is never given again: not one whose leftovers a ledger or a chat still holds.)
+  for _, name in ipairs(BY_ENGINEER) do
+    for key in pairs(storage[name] or {}) do
+      if type(key) == "number" then top = math.max(top, key) end
+    end
+  end
+  storage.next_engineer = math.max(storage.next_engineer or 1, top + 1)
+  -- Display numbers: #1 is the owner's first.
+  local seen = {}
+  for _, id in ipairs(M.ids()) do
+    local rec = storage.engineers[id]
+    seen[rec.owner] = (seen[rec.owner] or 0) + 1
+    rec.number = rec.number or seen[rec.owner]
+  end
+  -- Events are addressed by engineer (what the app reads); an event of an owner without one is nobody's.
+  local events = storage.events or {}
+  for i = #events, 1, -1 do
+    local ev = events[i]
+    if ev.engineer == nil then
+      local rec = ev.owner ~= nil and storage.engineers[ev.owner]
+      if rec and rec.owner == ev.owner then ev.engineer = rec.id else table.remove(events, i) end
+    end
+  end
+  -- Cameras and timelapses follow an engineer, not an owner.
+  for _, key in ipairs({"cams", "timelapses"}) do
+    for _, c in pairs(storage[key] or {}) do
+      if c.engineer == nil and c.owner ~= nil then c.engineer = util.first_engineer(c.owner) end
+      c.owner = nil
+    end
+  end
+  storage.schema = M.SCHEMA
 end
 
 function M.halt(rec)

@@ -168,12 +168,29 @@ function M.status_name(status)
   return status_names[status]
 end
 
--- Queue an event for the owner's helper app (job finished, engineer died, ...).
-function M.emit(owner, kind, data)
+-- Queue an event of engineer `id` for its owner's helper app (job finished, engineer died, ...): addressed by the
+-- engineer, with its owner kept for the app that reads them (bridge.lua).
+function M.emit(id, kind, data)
   storage.seq = storage.seq + 1
   local events = storage.events
-  events[#events + 1] = {id = storage.seq, owner = owner, kind = kind, data = data, tick = game.tick}
+  local rec = storage.engineers[id]
+  events[#events + 1] = {id = storage.seq, engineer = id, owner = rec and rec.owner or nil, kind = kind, data = data, tick = game.tick}
   while #events > 200 do table.remove(events, 1) end
+end
+
+-- The id of the first engineer of player index `owner` (what its app drives while there is one per owner), or nil.
+function M.first_engineer(owner)
+  return M.engineer_ids(owner)[1]
+end
+
+-- The ids of the engineers owned by player index `owner`, ascending (ids only grow: creation order).
+function M.engineer_ids(owner)
+  local ids = {}
+  for id, rec in pairs(storage.engineers) do
+    if rec.owner == owner then ids[#ids + 1] = id end
+  end
+  table.sort(ids)
+  return ids
 end
 
 -- Moving items without losing what they are (docs/plans/api-audit.md item 1): never removed by name and

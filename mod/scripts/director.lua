@@ -14,19 +14,17 @@ local RESOLUTION = {1920, 1080}
 local INTERVAL = 3           -- seconds between timelapse frames
 local QUALITY = 90           -- JPEG quality: a 1920x1080 frame is a few hundred KB, where a PNG was about 5 MB
 
--- The engineer filmed: `owner`'s (kept when filming starts), the player's own by default. A guest films the
--- engineer they may talk to, only while the map settings still allow it.
-local function target(player, owner)
-  owner = owner or player.index
-  if owner ~= player.index and not util.may_talk(owner, player) then return nil end
-  local rec = engineer.get(owner)
-  return rec and rec.entity
+-- The engineer filmed: engineer `id` (kept when filming starts), the player's own first one by default. A guest films
+-- the engineer they may talk to, only while the map settings still allow it.
+local function target(player, id)
+  local rec = engineer.get(id or engineer.id_of(player.index))
+  if not (rec and rec.entity and (rec.owner == player.index or util.may_talk(rec.owner, player))) then return nil end
+  return rec.entity
 end
 
--- Whose engineer a player films: their own, else the nearest one they may talk to.
-local function film_owner(player)
-  if storage.engineers[player.index] then return player.index end
-  return engineer.talk_target(player) or player.index
+-- Which engineer a player films: their own (the first), else the nearest one they may talk to; nil when none.
+local function film_engineer(player)
+  return engineer.id_of(player.index) or engineer.talk_target(player)
 end
 
 -- Saves from before filming existed load without on_configuration_changed when the version is the same.
@@ -44,13 +42,12 @@ local function cam_on(player, zoom)
   if player.controller_type ~= defines.controllers.character or not body then
     return "Go back to your own character first (close the map or remote view), then /ai-cam."
   end
-  local owner = film_owner(player)
-  local e = target(player, owner)
+  local id = film_engineer(player)
+  local e = id and target(player, id)
   if not e then
-    return owner == player.index and not storage.engineers[player.index] and "There's no engineer here you may use."
-      or "Your engineer isn't in the world right now."
+    return not id and "There's no engineer here you may use." or "Your engineer isn't in the world right now."
   end
-  storage.cams[player.index] = {body = body, destructible = body.destructible, x = e.position.x, y = e.position.y, owner = owner}
+  storage.cams[player.index] = {body = body, destructible = body.destructible, x = e.position.x, y = e.position.y, engineer = id}
   body.destructible = false
   body.walking_state = {walking = false}
   player.set_controller{type = defines.controllers.spectator}
@@ -125,7 +122,7 @@ function M.timelapse_command(player, parameter)
   local anchor = cam and cam.body and cam.body.valid and cam.body or player
   storage.timelapses[player.index] = {folder = folder, interval = math.floor(seconds * 60), next = game.tick,
     zoom = zoom, surface = anchor.surface.index, center = {x = anchor.position.x, y = anchor.position.y},
-    follows = 0, wides = 0, follow = shots.follow, wide = shots.wide, ext = "jpg", owner = film_owner(player)}
+    follows = 0, wides = 0, follow = shots.follow, wide = shots.wide, ext = "jpg", engineer = film_engineer(player)}
   player.print(string.format("Timelapse: %s, a frame every %g s. /ai-timelapse again to stop.",
     shots.follow and shots.wide and "following your engineer plus a wide shot centered here"
       or shots.wide and "a wide shot centered here" or "following your engineer", seconds))
@@ -135,7 +132,7 @@ local function shoot(player, tl)
   local shot = {player = player, by_player = player, resolution = RESOLUTION, daytime = 0, show_gui = false, quality = QUALITY}
   -- Timelapses started before the choice existed take both shots, as PNG.
   local both, ext = tl.follow == nil and tl.wide == nil, tl.ext or "png"
-  local e = (tl.follow or both) and target(player, tl.owner)
+  local e = (tl.follow or both) and target(player, tl.engineer)
   if e then
     tl.follows = tl.follows + 1
     -- The follow shot shows the screen's GUI too, chat window included, so viewers see what it's doing.
@@ -161,7 +158,7 @@ function M.tick(event)
       park(cam)
       storage.cams[index] = nil
     else
-      local e = target(player, cam.owner)
+      local e = target(player, cam.engineer)
       if e then
         local p = e.position
         local dx, dy = p.x - cam.x, p.y - cam.y

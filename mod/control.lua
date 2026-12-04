@@ -22,15 +22,16 @@ local function init_storage()
   storage.events = storage.events or {}
   storage.apps = storage.apps or {}            -- app id -> owner player index
   storage.pairing = storage.pairing or {}      -- code -> {app, tick}
-  storage.engineers = storage.engineers or {}  -- owner player index -> {entity, owner, name, job, ...}
+  storage.engineers = storage.engineers or {}  -- engineer id -> {id, owner (player index), entity, name, job, ...} (engineer.lua)
+  storage.next_engineer = storage.next_engineer or 1 -- the next engineer id (monotonic, never recycled)
   storage.path_requests = storage.path_requests or {}
   storage.chat_log = storage.chat_log or {}
   storage.status = storage.status or {}
-  storage.keep_busy = storage.keep_busy or {} -- owner index -> true
-  storage.options = storage.options or {}     -- owner index -> {cheats}, from the app's poll
+  storage.keep_busy = storage.keep_busy or {} -- engineer id -> true
+  storage.options = storage.options or {}     -- owner player index -> {cheats}, from the app's poll
   storage.models = storage.models or {}       -- app id -> {catalog, active, pending, request} (bridge.lua, protocol 5)
   storage.app_pairing = storage.app_pairing or {} -- app id -> pairing generation (bridge.lua), new on every pairing
-  storage.ai_turn = storage.ai_turn or {}     -- owner index -> tick the AI was last seen in a turn
+  storage.ai_turn = storage.ai_turn or {}     -- engineer id -> tick the AI was last seen in a turn
   storage.cams = storage.cams or {}           -- player index -> {body, ...} while /ai-cam follows the engineer
   storage.timelapses = storage.timelapses or {} -- player index -> {folder, interval, ...} while /ai-timelapse runs
   -- The world profile's caches and revisions (world.lua), and reach.fuel_for's answers.
@@ -42,9 +43,13 @@ local function init_storage()
   storage.session = storage.session or string.format("%x-%x", game.surfaces[1].map_gen_settings.seed, game.tick)
 end
 
-script.on_init(init_storage)
+script.on_init(function()
+  init_storage()
+  storage.schema = engineer.SCHEMA -- (a new game needs no migration)
+end)
 script.on_configuration_changed(function()
   init_storage()
+  engineer.migrate() -- first: the GUI and goal migrations and everything after address engineers by id
   gui.migrate()
   goals.migrate()
   -- Prototypes may have changed: cached world facts and fuels are worked out again.
@@ -52,7 +57,7 @@ script.on_configuration_changed(function()
   storage.fuel_for = {}
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
-  for owner, rec in pairs(storage.engineers) do engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(owner) end
+  for _, rec in pairs(storage.engineers) do engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(rec) end
 end)
 
 -- RCON only: the helper app's channel. Players (cmd.player_index set) are refused.
@@ -162,18 +167,23 @@ script.on_event(defines.events.on_gui_click, function(event)
   elseif element.name == "aie_log_lines" then
     gui.toggle_log_lines(player)
   elseif element.name == "aie_view" then
-    if gui.toggle_view(player) == "tasks" then bridge.refresh_tasks(gui.shown_owner(player)) end
+    if gui.toggle_view(player) == "tasks" then
+      local id = gui.shown_engineer(player)
+      if id then bridge.refresh_tasks(id) end
+    end
   elseif element.tags and (element.tags.aie_task or element.tags.aie_queue or element.tags.aie_goal)
     and not gui.guest_open(player) then
     -- The tasks view's buttons: the owner's own queue and goals only (the window is the owner's).
     local tags = element.tags
+    local id = gui.shown_engineer(player)
     local ok, err = pcall(function()
-      if tags.aie_queue then tasks.act(player.index, tags.aie_queue)
-      elseif tags.aie_task then tasks.act(player.index, tags.act, tags.aie_task)
-      else tools.run(player.index, "goal", {action = tags.act, id = tags.aie_goal}) end
+      if not id then return end
+      if tags.aie_queue then tasks.act(id, tags.aie_queue)
+      elseif tags.aie_task then tasks.act(id, tags.act, tags.aie_task)
+      else tools.run(id, "goal", {action = tags.act, id = tags.aie_goal}) end
     end)
     if not ok then player.print(type(err) == "table" and err.message or tostring(err)) end
-    bridge.refresh_tasks(player.index)
+    if id then bridge.refresh_tasks(id) end
   elseif element.name == "aie_help" then
     bridge.help(player)
   elseif element.name == "aie_clear" then
@@ -229,8 +239,8 @@ script.on_event(defines.events.on_player_removed, function(event)
   gui.player_removed(event.player_index)
   marks.player_removed(event.player_index)
   bridge.player_removed(event.player_index)
-  -- (Keep-busy's cached milestone off Nauvis, kept per owner.)
-  autopilot.milestones.forget(event.player_index)
+  -- (Keep-busy's cached milestone off Nauvis, kept per engineer.)
+  for _, id in ipairs(engineer.owned(event.player_index)) do autopilot.milestones.forget(id) end
 end)
 
 -- Buildings biters destroy (keep-busy puts turrets there), and the engineer dying.
@@ -244,12 +254,12 @@ script.on_event(defines.events.on_entity_died, function(event)
   if event.force and event.force.name == "enemy" then autopilot.attacked(entity) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   if entity.type ~= "character" then return end
-  for owner, rec in pairs(storage.engineers) do
+  for _, rec in pairs(storage.engineers) do
     if rec.entity == entity then
       rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
       local cause = event.cause and event.cause.valid and event.cause.name or nil
       corpse.died(rec, entity, cause)
-      util.emit(owner, "engineer_died", {position = util.pos(entity.position), cause = cause,
+      util.emit(rec.id, "engineer_died", {position = util.pos(entity.position), cause = cause,
         note = "Its inventory is in the corpse at that position. It respawns at the starting area and goes back for " ..
           "the corpse by itself when the way is safe; otherwise its owner decides (recover_corpse)."})
     end
@@ -293,9 +303,9 @@ script.on_event(defines.events.on_research_finished, function(event)
   world.stale(research.force)
   autopilot.milestones.research_changed(research.force) -- (keep-busy's requests and skips look again)
   storage.fuel_for = {}
-  for owner, rec in pairs(storage.engineers) do
+  for _, rec in pairs(storage.engineers) do
     if rec.entity and rec.entity.valid and rec.entity.force == research.force then
-      util.emit(owner, "research_finished", {name = research.name})
+      util.emit(rec.id, "research_finished", {name = research.name})
     end
   end
 end)
@@ -325,24 +335,23 @@ script.on_event(defines.events.on_force_reset, function(event)
 end)
 
 script.on_event(defines.events.on_player_died, function(event)
-  if not storage.engineers[event.player_index] then return end
-  util.emit(event.player_index, "owner_died", {cause = event.cause and event.cause.valid and event.cause.name or nil})
+  -- (Told to each engineer the dead player owns.)
+  for _, id in ipairs(engineer.owned(event.player_index)) do
+    util.emit(id, "owner_died", {cause = event.cause and event.cause.valid and event.cause.name or nil})
+  end
 end)
 
 -- A dead engineer comes back at the starting area once its owner is online. The tasks view is redrawn
 -- too (the current job and goals change without the queue changing).
 script.on_nth_tick(120, function()
   -- (Each engineer's view, for its owner and its guests, even with the owner offline.)
-  for _, player in pairs(game.connected_players) do
-    if not storage.engineers[player.index] then bridge.refresh_tasks(player.index) end
-  end
-  for owner in pairs(storage.engineers) do bridge.refresh_tasks(owner) end
-  for owner, rec in pairs(storage.engineers) do
+  for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
+  for _, rec in pairs(storage.engineers) do
     if not (rec.entity and rec.entity.valid) then
-      local player = game.get_player(owner)
+      local player = game.get_player(rec.owner)
       if player and player.connected and (player.character or player.controller_type == defines.controllers.remote) then
         engineer.respawn(player, rec)
-        util.emit(owner, "engineer_respawned", {position = util.pos(storage.engineers[owner].entity.position)})
+        util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position)})
       end
     end
   end
