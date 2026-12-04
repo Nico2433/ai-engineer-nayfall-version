@@ -3284,7 +3284,8 @@ function M.safe_part(surface, force, b, kind, name, p, gi, slot)
   -- A pipe and a pipe-to-ground replace each other when one is put on the other (fast replace): whatever fluid entity stands at the
   -- spot, of another name, is never destroyed by putting this part there.
   if kind == "pipe" or kind == "ground" then
-    for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 0.45, p.y - 0.45}, {p.x + 0.45, p.y + 0.45}}, type = FLUID_TYPES}) do
+    -- (The part's own box, a little under a tile: an offshore pump beside the tile has a box wider than its tile that a half-tile area would touch.)
+    for _, ent in ipairs(surface.find_entities_filtered{area = {{p.x - 0.3, p.y - 0.3}, {p.x + 0.3, p.y + 0.3}}, type = FLUID_TYPES}) do
       return false, "a " .. ent.name .. " that isn't this part stands at its spot at " .. serpent.line(util.pos(ent.position))
     end
   end
