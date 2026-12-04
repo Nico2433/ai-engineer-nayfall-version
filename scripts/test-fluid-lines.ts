@@ -23,7 +23,7 @@ const FL = `__ai-engineer__ local FL, C, G for k, v in pairs(package.loaded) do 
   `local function fake(id, fluid, recipe, pump) return {id = id, item = "sulfur", origin = "PLAYER", status = "ACTIVE", surface = s.name, kit = {inserter = "inserter", chest = "wooden-chest"}, ` +
   `fluid = {fluid = fluid or "water", pump_item = pump or "offshore-pump", pump_entity = pump or "offshore-pump", machine = "chemical-plant", machine_item = "chemical-plant", recipe = recipe or "sulfur"}, tasks = {}, rate = 10} end ` +
   `local function drive(goal, n, avoid) local done, code, why for i = 1, n do FL.clock = (FL.clock or 0) + 1 local S0 = goal.fluid_search local tag = S0 and (tostring(S0.stage) .. ":" .. tostring(S0.row and S0.row.k) .. ":" .. tostring(S0.pi) .. "/" .. tostring(S0.ci) .. "/" .. tostring(S0.ai) .. (S0.att and "a" or "") .. (S0.pcl and "L" or "") .. (S0.pc and "P" or "")) or "none" local p = helpers.create_profiler() ` +
-  `local b, c, w = FL.step(rec, goal, home, avoid or function() return {} end, C) p.stop() rcon.print({"", "call ", i, " [", tag, "]: ", p}) ` +
+  `local k0 = collectgarbage("count") local b, c, w = FL.step(rec, goal, home, avoid or function() return {} end, C) p.stop() rcon.print({"", "call ", i, " [", tag, "]: ", p, " kb ", math.floor(k0), ">", math.floor(collectgarbage("count"))}) ` +
   `if b then goal.block = b done = true break end if c then code, why = c, w break end end return done, code, why end `;
 
 const lua = async (w: World, code: string) => {
@@ -38,9 +38,11 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
   const times: number[] = [];
   const slow: string[] = [];
   const byStage = new Map<string, { n: number; ms: number }>();
+  const gc = { all: 0, allDrop: 0, slow: 0, slowDrop: 0, maxKb: 0, lastKb: 0 };
+  const growth = new Map<string, { n: number; kb: number }>();
   let end = "";
-  for (let i = 0; i < batches && !end; i++) {
-    const out = await lua(w, FL + `FL.debug = ${process.env.PLAN_DEBUG ? "true" : "nil"} ` + setup + `local goal = ${holder} local done, code, why = drive(goal, 40, ${avoidFn}) ` +
+  for (let i = 0; i < Math.min(batches, Number(process.env.BATCH_LIMIT ?? Infinity)) && !end; i++) {
+    const out = await lua(w, FL + `FL.debug = ${process.env.PLAN_DEBUG ? "true" : "nil"} ${process.env.GC_MODE ? `rcon.print("gc mode " .. tostring(pcall(collectgarbage, ${process.env.GC_MODE!.split(",").map((x) => (/^\d+$/.test(x) ? x : `"${x}"`)).join(", ")}))) ` : ""}` + setup + `local goal = ${holder} local done, code, why = drive(goal, 40, ${avoidFn}) ` +
       `if done or code then rcon.print("END " .. (done and "done" or tostring(code)) .. " | " .. tostring(why)) end`);
     if (process.env.PLAN_DEBUG) {
       const lines = out.split("\n");
@@ -50,7 +52,17 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
         if (m && Number(m[1]) > 2.5 && shown < 2000) { shown++; console.log("  slow:", lines.slice(Math.max(0, i - 8), i + 1).map((x) => x.trim()).join(" | ")); }
       });
     }
-    times.push(...[...out.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
+    times.push(...[...out.matchAll(/\]: Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
+    for (const m of out.matchAll(/\[([^\]]*)\]: Duration: ([\d.]+)ms kb (-?\d+)>(-?\d+)/g)) {
+      const drop = Number(m[4]) < Number(m[3]);
+      gc.all++; if (drop) gc.allDrop++;
+      gc.maxKb = Math.max(gc.maxKb, Number(m[4])); gc.lastKb = Number(m[4]);
+      const grow = Math.max(0, Number(m[4]) - Number(m[3]));
+      const kind = m[1]!.replace(/:\d+\/\d+\/\d+/, ":*").replace(/^(\w+):\d+/, "$1");
+      const g = growth.get(kind) ?? { n: 0, kb: 0 };
+      g.n++; g.kb += grow; growth.set(kind, g);
+      if (Number(m[2]) > 2.5) { gc.slow++; if (drop) gc.slowDrop++; }
+    }
     for (const m of out.matchAll(/\[([^\]]*)\]: Duration: ([\d.]+)ms/g)) {
       if (Number(m[2]) > 2.5) slow.push(`${m[1]} ${m[2]}ms`);
       const g = m[1]!.split(":").slice(0, 2).join(":");
@@ -61,9 +73,14 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
     end = out.match(/END .*/)?.[0] ?? "";
   }
   if (!end) console.log("  not ended:", lastLine(await lua(w, FL + `local goal = ${holder} local S = goal.fluid_search rcon.print(serpent.line(S and {stage = S.stage, row = S.row and S.row.k, ni = S.row and S.row.ni, pi = S.pi, ci = S.ci, ai = S.ai, tried = S.tried, routes = S.routes, steps = S.steps, work = S.work, rej = S.rej, att = S.att ~= nil, phase = S.phase, retries = goal.row_retries, dbg = S.dbg} or "no search", {comment = false}))`)));
-  assert.ok(end, `${what}: the search ended`);
+  assert.ok(end || process.env.BATCH_LIMIT, `${what}: the search ended`);
   assert.ok(times.length >= 3, `${what}: the calls were timed (${times.length} samples)`);
   const worst = Math.max(...times);
+  if (gc.all > 5000 && false) console.log("  storage census:", lastLine(await lua(w, `local seen, out = {}, {} local function walk(t, path, depth) if seen[t] then return 0 end seen[t] = true local n = 0 for k, v in pairs(t) do n = n + 1 if type(v) == "table" then n = n + walk(v, path .. "." .. tostring(k):sub(1, 14), depth + 1) end end if n > 3000 and depth <= 4 then out[#out + 1] = path .. "=" .. n end return n end ` +
+    `walk(storage, "s", 0) table.sort(out, function(a, b) return tonumber(a:match("=(%d+)$")) > tonumber(b:match("=(%d+)$")) end) rcon.print(table.concat(out, "; "):sub(1, 1800))`)));
+  console.log(`  growth by call kind (kb/call, calls): ${[...growth].sort((a, b) => b[1].kb - a[1].kb).slice(0, 10).map(([k, v]) => `${k} ${(v.kb / v.n).toFixed(1)} x${v.n}`).join("; ")}`);
+  console.log(`  memory in use: ${gc.lastKb} kb at the end, ${gc.maxKb} kb at most`);
+  console.log(`  memory: ${gc.allDrop} of ${gc.all} calls ended with less memory than they began with (a collector step); of the ${gc.slow} calls over 2.5 ms, ${gc.slowDrop} did`);
   console.log(`  calls by stage:slot: ${[...byStage].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, v]) => `${k} ${v.n} (${v.ms.toFixed(0)} ms)`).join("; ")}`);
   if (slow.length) {
     const top = [...slow].sort((a, b) => parseFloat(b.split(" ").pop()!) - parseFloat(a.split(" ").pop()!));
