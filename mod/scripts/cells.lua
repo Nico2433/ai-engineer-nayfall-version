@@ -1718,6 +1718,9 @@ function M.lab_chain(w, tech, head)
     -- (Only while every lab of it still stands: a destroyed one rebuilds the chain.)
     local fresh = head.valid
     for _, lab in ipairs(cached.chain.order) do if not lab.valid then fresh = false; break end end
+    for _, edge in ipairs(fresh and cached.chain.edges or {}) do
+      if edge.inserter and not edge.inserter.valid then fresh = false; break end
+    end
     if fresh then return cached.chain end
   end
   local group = M.lab_group(w, tech)

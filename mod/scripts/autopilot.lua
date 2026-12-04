@@ -5149,7 +5149,7 @@ function M.goal_making(rec, item)
   local surface = rec.entity.surface.name
   for _, g in ipairs(goals.list(rec.owner)) do
     -- (Scale goals (reconcile_science) are extras: never the goal that makes the pack.)
-    if g.item == item and g.surface == surface and g.status ~= "CANCELLED" and not (g.tag and g.tag:find("^scale")) then
+    if g.item == item and g.surface == surface and g.status ~= "CANCELLED" and not M.is_scale(g) then
       local rank = ((g.status == "ACTIVE" or g.status == "COMPLETE") and 0 or 2) + (g.origin == "PLAYER" and 0 or 1)
       if not best_rank or rank < best_rank then best, best_rank = g, rank end
     end
@@ -5168,7 +5168,7 @@ function M.autonomous_total(rec, item, without_scale)
   local total, surface = 0, rec.entity.surface.name
   for _, g in ipairs(goals.list(rec.owner)) do
     if g.item == item and g.surface == surface and g.origin ~= "PLAYER" and g.status ~= "CANCELLED" and g.status ~= "BLOCKED"
-        and not (without_scale and g.tag and g.tag:find("^scale")) then total = total + g.rate end
+        and not (without_scale and M.is_scale(g)) then total = total + g.rate end
   end
   return total
 end
@@ -5186,6 +5186,7 @@ end
 -- and the lab research is the target. The first goal was sized for the labs there were; when the labs use more, one more goal of the difference
 -- is added under its own tag (an autonomous one: never the owner's, whatever rate key it would have), tried once per size wanted.
 M.SCALE_BACKOFF = 3600
+M.SCALE_MAX = 8 -- scale goals per pack, cancelled ones counted
 function M.is_scale(g) return g.tag and g.tag:find("^scale") ~= nil end
 function M.reconcile_science(rec, w, tech)
   if not tech then return end
@@ -5205,13 +5206,14 @@ function M.reconcile_science(rec, w, tech)
           if g.status ~= "CANCELLED" then
             scales[#scales + 1] = g
             -- (Nothing placed yet, or blocked: it can still be replaced without abandoning a built column.)
-            if g.status == "BLOCKED" or (g.status == "ACTIVE" and not g.block) then pending = g end
+            -- (Only one with nothing placed: a built goal that later blocked is left to the autonomous goals' own retry, never cancelled here.)
+            if not g.block and (g.status == "BLOCKED" or g.status == "ACTIVE") then pending = g end
           end
         end
       end
       local want = M.autonomous_rate(rec, w, tech, pack)
       local needed = want - M.autonomous_total(rec, pack)
-      if needed > 0 and not final then
+      if needed > 0 and not final and (pending or n < M.SCALE_MAX) then
         local key = surface .. "|" .. pack
         local mark = type(s.science_sized[key]) == "table" and s.science_sized[key] or {}
         -- Tried again when the rate wanted changes or after a backoff that doubles each time it stays short (a blocked goal is not planned
