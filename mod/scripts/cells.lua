@@ -215,7 +215,7 @@ local function belt_makeable(force, surface, center)
   return value
 end
 local settle -- (below)
-local function arrange(recipes, machines, long, west_ok, product)
+local function arrange(recipes, machines, long, west_ok, product, belt_ok)
   local order = {}
   for i = 1, #recipes do order[i] = i end
   local function score()
@@ -224,7 +224,7 @@ local function arrange(recipes, machines, long, west_ok, product)
     -- (Settled as it will be built: the parts belt is scored only if long inserters or west outputs make it possible.)
     -- (With the goal's own product(s), so the trial column has the outputs settle decides about.)
     local c = column({x = 0.5, y = 0.5}, rs, product, ms)
-    settle(c, false, long, west_ok)
+    settle(c, false, long, west_ok, belt_ok)
     return covered(c)
   end
   local best, improved, rounds = score(), #order > 2, 0
@@ -249,8 +249,10 @@ end
 -- beside it, the area 1 tile wider), so one producer feeds many consumers over the parts belt with the burner kit's
 -- plain inserters too; else such a column gets no parts belt.
 -- (The span is in tiles down the column from its first cell, `along`; older saves' are map y.)
-settle = function(c, rise, can_long, west_ok)
+settle = function(c, rise, can_long, west_ok, belt_ok)
   c.parts, c.linked = parts_for(c)
+  -- (No parts belt at all where the belt itself can't be made here, with long inserters or without.)
+  if belt_ok == false then c.parts = nil end
   -- (No parts belt where it can't be built, or where outputs can't cross it: a burner kit without belts or long inserters.)
   if not can_long and not west_ok then c.parts = nil end
   local span
@@ -643,7 +645,8 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
     for _, d in ipairs(h.offsets()) do
       if d[1] % 2 == 0 and d[2] % 2 == 0 then
         local c = column({x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}, recipes, product, machines)
-        settle(c, false, cells_kit.long ~= nil, belt_makeable(e.force, e.surface, s.home or e.position))
+        local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position)
+        settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
         if clear(e, c.area, avoid) then
           c.line = {}
           return c
@@ -669,7 +672,10 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
         local o = {x = ax + off[1] + 0.5, y = ay + off[2] + 0.5}
         local try = (pass == 1 or (off[1] % 3 == 0 and off[2] % 3 == 0)) and util.distance({x = o.x + 2, y = o.y + 2}, anchor) <= reach
         local c = try and column(o, recipes, product, machines)
-        if c then settle(c, false, can_long_kit(e.force, cells_kit), belt_makeable(e.force, e.surface, s.home or e.position)) end
+        if c then
+          local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position)
+          settle(c, false, can_long_kit(e.force, cells_kit), belt_ok, belt_ok)
+        end
         if c and clear(e, c.area, avoid) then
           local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
           if line then
@@ -1209,7 +1215,8 @@ local function build(rec, w, goal, h)
       product = {}
       for _, r in ipairs(goal.products) do product[r] = true end
     end
-    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, s.home or e.position), product)
+    local order = arrange(recipes, machines, can_long_kit(e.force, goal.kit), not bus.geometry(s.ore_plan) and belt_makeable(e.force, e.surface, s.home or e.position), product,
+      belt_makeable(e.force, e.surface, s.home or e.position))
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
