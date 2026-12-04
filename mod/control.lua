@@ -1,4 +1,10 @@
 -- AI Engineer: a second engineer driven by Claude through the helper app.
+-- The memory collector in generational mode (docs/plans/fluids-complex.md, planner ticks): the planner's route calls churn a lot of small tables and strings,
+-- and the default (incremental) collector turned that into single calls of 3-9 ms (a row of seven machines: 25 of 174,000 calls over 2.5 ms; none, and 10 MB
+-- instead of 26, in this mode). Set in the main chunk, so it holds on a new game and on every load alike. Nothing in the simulation reads the collector (no
+-- __gc, no collectgarbage("count"), weak tables only for caches looked up by live keys: fluid_line RT, goals OWNERS and GRAPH_CACHE).
+pcall(collectgarbage, "generational")
+
 local util = require("scripts.util")
 local engineer = require("scripts.engineer")
 local jobs = require("scripts.jobs")
