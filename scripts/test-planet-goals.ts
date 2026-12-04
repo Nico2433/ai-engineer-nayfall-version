@@ -719,6 +719,8 @@ async function peatDrillAndScienceRate({ world }: After) {
   const drills = async () => await lua(
     `local o={} for _,d in pairs(game.surfaces[${S}].find_entities_filtered{type="mining-drill"}) do local t=d.drop_target local m=d.mining_target ` +
       `o[#o+1]=d.name.."@"..d.position.x..","..d.position.y.." on "..(m and m.name or "-").." into "..(t and t.name or "ground").." "..tostring(d.status) end rcon.print(table.concat(o," | "))`);
+  // (The run stops as soon as the packs are made: the drill may still be on its way, so it gets a little game time.)
+  for (let i = 0; i < 30 && (await peatCount()) === 0; i++) await Bun.sleep(3000);
   assert.equal(await peatCount(), 1, `exactly one burner drill on the peat patch drops into an owned chest once burner demand started (drills: ${await drills()}; fuel drill: ${await lua(MOD("") + "local r=storage.engineers[0] rcon.print(tostring(r and r.auto and r.auto.fuel_drill_note) .. \" tries=\" .. tostring(r and r.auto and r.auto.fuel_drill_tries))")})`);
   await Bun.sleep(20000);
   assert.equal(await peatCount(), 1, "still exactly one after more decisions");
