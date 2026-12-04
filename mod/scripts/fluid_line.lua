@@ -1953,7 +1953,8 @@ local function route_why(S, ctx, P, B, block, sx, sy, tx, ty)
         break
       end
     end
-    if not can_build(S, ctx, o.pipe, {x = x + 0.5, y = y + 0.5}, 0) then f = f .. "W" end
+    -- (The map is asked only when profiling: this runs in a call of the search, and a handful of questions is a few milliseconds.)
+    if M.debug and not can_build(S, ctx, o.pipe, {x = x + 0.5, y = y + 0.5}, 0) then f = f .. "W" end
     return k .. ":" .. (f == "" and "free" or f)
   end
   local parts = {}
@@ -2101,7 +2102,7 @@ local function sites_step(S, ctx, W)
           if not S.dbg then
             S.dbg = route_why(S, ctx, P, B, block, att.R.sx, att.R.sy, att.R.tx, att.R.ty) .. " seen " .. tostring(att.R.seen)
             -- (A search that got nowhere: the edge of what it reached, each tile it stopped at with what held the tiles beyond.)
-            if (att.R.seen or 0) <= 12 then
+            if M.debug and (att.R.seen or 0) <= 12 then
               local reached = {}
               for k in pairs(att.R.prev or {}) do reached[#reached + 1] = k end
               table.sort(reached)
