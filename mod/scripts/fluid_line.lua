@@ -2967,6 +2967,11 @@ function M.step(rec, goal, home, avoid, C)
   if pt then pt.stop(); rcon.print({"", "  [advance] ", pt}); pt.reset(); pt.restart() end
   if S.stage == "fail" then
     goal.fluid_search = nil
+    if M.debug then
+      goal.graph_log = goal.graph_log or {}
+      goal.graph_log[#goal.graph_log + 1] = {failed = S.row and S.row.k, why = S.why, dbg = S.dbg, rej = S.rej}
+      while #goal.graph_log > 8 do table.remove(goal.graph_log, 1) end
+    end
     -- (A branch that finds no room: what the first machines were planned beside may be taken since, by another goal committed in
     -- the meantime. The whole row is planned again, with what is reserved now, a few times before it is given up.)
     local same_world = S.row and S.row.net and (C.layout_rev and C.layout_rev(e.surface.name) or 0) == goal.fluid_rev

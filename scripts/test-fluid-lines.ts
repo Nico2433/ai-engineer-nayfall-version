@@ -1198,6 +1198,7 @@ const CASES: Case[] = [
     const planned = await planWith(w, "", `(function() for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then return x end end end)()`, "graph row: refineries, crackers, plants, nets", 2500);
     await lua(w, FL + `for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then G.touch(x, 0) end end rec.auto.pause_until = nil FL.clock = nil rcon.print(1)`);
     console.log("  graph row planned:", planned.calls, "calls, worst", planned.worst.toFixed(2), "ms");
+    console.log("  graph log:", lastLine(await lua(w, GOAL + `rcon.print(serpent.line(goal.graph_log, {comment = false}):sub(1, 5000))`)));
     let g: any;
     try {
       g = await until(w, id);
