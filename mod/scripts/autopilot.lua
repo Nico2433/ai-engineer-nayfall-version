@@ -4676,10 +4676,10 @@ M.FUEL_DRILL_BURNERS = 3
 M.FUEL_DRILL_TRIES = 3
 function M.fuel_drill(rec, w)
   local s, e = state(rec), rec.entity
-  s.fuel_drill_note = "route " .. M.route(rec) .. ", burners " .. #w.burners
   if M.route(rec) ~= "general" or #w.burners < M.FUEL_DRILL_BURNERS then return nil end
   if game.tick < (s.fuel_drill_at or 0) then return nil end
-  s.fuel_drill_note = "past cooldown"
+  -- (`fuel_drill_note`: the last time it was really asked, what came of it; not overwritten while the cooldown runs.)
+  s.fuel_drill_note = "asked at " .. game.tick .. " with " .. #w.burners .. " burners"
   local fuel_item = goals.fuel_item(e.surface, e.force)
   s.fuel_drill_note = "fuel " .. tostring(fuel_item)
   if not fuel_item or fuel_item == "coal" then return nil end

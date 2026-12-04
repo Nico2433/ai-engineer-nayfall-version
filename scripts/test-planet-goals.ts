@@ -795,7 +795,7 @@ async function manyConsumers({ world, created }: After) {
       `if t and t.type=="container" and i.position.x<m.position.x-1.5 then o.west=o.west+1 end end end ` +
       `rcon.print(helpers.table_to_json(o))`)) as any;
   assert.ok(got.asm >= 2, `two or more assemblers (${JSON.stringify(got)})`);
-  assert.equal(got.idle.length, 0, `every consumer delivered, none idle (${JSON.stringify(got)}; plan ${JSON.stringify(created.plan ?? created.trace ?? "")})`);
+  assert.equal(Array.isArray(got.idle) ? got.idle.length : Object.keys(got.idle).length, 0, `every consumer delivered, none idle (${JSON.stringify(got)}; plan ${JSON.stringify(created.plan ?? created.trace ?? "")})`);
   return `assemblers ${got.asm} (${got.sized.join(" ")}), none idle, ${got.west} west outputs`;
 }
 const KEEP_BUSY_RUNS: Run[] = [
