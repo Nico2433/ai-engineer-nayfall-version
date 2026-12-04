@@ -43,6 +43,7 @@ local MAX_NODES = 1200
 local WINDOW = 16 -- tiles from the pump (each way) a route may run
 local GRAPH_WORK = 0.6 -- share of a step's work a graph goal's step takes
 local FIXED_MARGIN = 8 -- tiles round a placed machine a net's window takes in
+local GRAPH_STUB = 2 -- tiles kept clear straight out from each port of a graph's machines
 local GRAPH_GAP = 2 -- tiles of room kept round every machine of a graph
 local JOIN_ENDS = 6 -- tiles beside a net a merge may end on (nearest the producer's port)
 
@@ -938,7 +939,17 @@ local function prep(S, ctx, P, c)
       if o.graph and o.keep and o.keep[k] and not o.fixed then rej(S, "spots with a port on tiles kept for other nets") data.reject = true; return data end
       if o.graph then
         local tx, ty = math.floor(oc.target.x), math.floor(oc.target.y)
-        nbrs[k] = {key(tx + 1, ty), key(tx - 1, ty), key(tx, ty + 1), key(tx, ty - 1)}
+        local list = {key(tx + 1, ty), key(tx - 1, ty), key(tx, ty + 1), key(tx, ty - 1)}
+        local v = VEC[oc.toward]
+        for n = 1, GRAPH_STUB do
+          local sx, sy = tx + v[1] * n, ty + v[2] * n
+          list[#list + 1] = key(sx, sy)
+          list[#list + 1] = key(sx + 1, sy)
+          list[#list + 1] = key(sx - 1, sy)
+          list[#list + 1] = key(sx, sy + 1)
+          list[#list + 1] = key(sx, sy - 1)
+        end
+        nbrs[k] = list
       end
     end
   end
@@ -2353,7 +2364,17 @@ local function graph_sets(block, exempt, join)
         for _, c in ipairs(connections(F.machine.entity, bi, F.machine.position, F.machine.direction)) do
           local own = exempt[key(c.target.x, c.target.y)]
           around(keep, c.target, not own)
-          if not own then around(ports, c.target, true) end
+          if not own then
+            around(ports, c.target, true)
+            -- (A stub straight out from the port, and the ring round it: the net that comes to the port has to be able to arrive, whatever is built or piped
+            -- beside it meanwhile.)
+            local v = VEC[c.toward]
+            for n = 1, GRAPH_STUB do
+              local sp = {x = c.target.x + v[1] * n, y = c.target.y + v[2] * n}
+              around(ports, sp, true)
+              around(keep, sp, true)
+            end
+          end
         end
       end
       for _, t in ipairs(F.outlet and F.outlet.targets or {}) do around(ports, t, true) around(keep, t, true) end
