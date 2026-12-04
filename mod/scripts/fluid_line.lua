@@ -2956,12 +2956,18 @@ function M.step(rec, goal, home, avoid, C)
     -- (A step each for what a search starts from, so none is long: its state, then other goals' fluid tiles, then the
     -- network's poles near home for an electric machine, found once, plain positions kept in the state.)
     local o = options(rec, goal, home, start_avoid(avoid, home))
-    S = M.begin(o)
-    S.prep = 1
-    goal.fluid_search = S
+    -- (The options and the search's state are two calls: each reads prototypes the first time.)
+    goal.fluid_search = {stage = "begin3", o = o, steps = 0, work = 0}
     -- (The layout revision this plan starts from: a net that fails with it unchanged would fail the same way again.)
     goal.fluid_rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
     goal.graph_log = nil -- (a new plan's log starts empty)
+    return nil
+  end
+  if S.stage == "begin3" then
+    goal.fluid_search = nil
+    local S2 = M.begin(S.o)
+    S2.prep = 1
+    goal.fluid_search = S2
     return nil
   end
   if S.stage == "begin" then
