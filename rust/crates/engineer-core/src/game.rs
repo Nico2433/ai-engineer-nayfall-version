@@ -116,7 +116,11 @@ impl Poll {
             keep_busy_state: v["keep_busy_state"].as_str().map(String::from),
             unavailable_tools: v["unavailable_tools"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default(),
             cheats_allowed: b("cheats_allowed"),
             build_log: v["build_log"]
@@ -281,7 +285,12 @@ impl RconGame {
     /// Sends one request. `scope`: the engineer's token, looked at again after the connection is won (a call queued behind
     /// another while its engineer is let go is never sent) and once the reply is in (a reply for a let-go engineer is dropped,
     /// and the error says the game may have acted).
-    async fn raw(&self, op: &str, payload: &[(&str, Value)], scope: Option<&std::cell::Cell<bool>>) -> Result<String, String> {
+    async fn raw(
+        &self,
+        op: &str,
+        payload: &[(&str, Value)],
+        scope: Option<&std::cell::Cell<bool>>,
+    ) -> Result<String, String> {
         let mut body = Map::new();
         body.insert("op".into(), json!(op));
         body.insert("app".into(), json!(self.app));
@@ -306,7 +315,12 @@ impl RconGame {
         reply
     }
 
-    async fn request(&self, op: &str, payload: &[(&str, Value)], scope: Option<&std::cell::Cell<bool>>) -> Result<Value, String> {
+    async fn request(
+        &self,
+        op: &str,
+        payload: &[(&str, Value)],
+        scope: Option<&std::cell::Cell<bool>>,
+    ) -> Result<Value, String> {
         let text = self.raw(op, payload, scope).await?;
         js::parse(&text).map_err(|_| {
             if text.contains("Unknown command") {
@@ -323,7 +337,11 @@ impl RconGame {
     /// An app-scope call (with the pairing generation when one is held).
     pub async fn call(&self, op: &str, payload: &[(&str, Value)]) -> Result<Value, String> {
         let mut all: Vec<(&str, Value)> = payload.to_vec();
-        if self.pairing.get() != 0 && !all.iter().any(|(k, _)| *k == "pairing") && op != "hello" && op != "pair" {
+        if self.pairing.get() != 0
+            && !all.iter().any(|(k, _)| *k == "pairing")
+            && op != "hello"
+            && op != "pair"
+        {
             all.push(("pairing", json!(self.pairing.get())));
         }
         let response = self.request(op, &all, None).await?;
@@ -337,16 +355,32 @@ impl RconGame {
         Ok(response)
     }
 
-    async fn raw_scoped(&self, op: &str, engineer: i64, pairing: i64, payload: &[(&str, Value)], scope: &std::cell::Cell<bool>) -> Result<String, String> {
-        let mut all: Vec<(&str, Value)> = vec![("engineer", json!(engineer)), ("pairing", json!(pairing))];
+    async fn raw_scoped(
+        &self,
+        op: &str,
+        engineer: i64,
+        pairing: i64,
+        payload: &[(&str, Value)],
+        scope: &std::cell::Cell<bool>,
+    ) -> Result<String, String> {
+        let mut all: Vec<(&str, Value)> =
+            vec![("engineer", json!(engineer)), ("pairing", json!(pairing))];
         all.extend(payload.iter().cloned());
         self.raw(op, &all, Some(scope)).await
     }
 
     /// An engineer-scope call: names the engineer and the pairing generation. The result is the whole response (`ok` told
     /// apart by the caller: tools report failures as results).
-    async fn scoped(&self, op: &str, engineer: i64, pairing: i64, payload: &[(&str, Value)], scope: &std::cell::Cell<bool>) -> Result<Value, String> {
-        let mut all: Vec<(&str, Value)> = vec![("engineer", json!(engineer)), ("pairing", json!(pairing))];
+    async fn scoped(
+        &self,
+        op: &str,
+        engineer: i64,
+        pairing: i64,
+        payload: &[(&str, Value)],
+        scope: &std::cell::Cell<bool>,
+    ) -> Result<Value, String> {
+        let mut all: Vec<(&str, Value)> =
+            vec![("engineer", json!(engineer)), ("pairing", json!(pairing))];
         all.extend(payload.iter().cloned());
         self.request(op, &all, Some(scope)).await
     }
@@ -440,7 +474,10 @@ impl ScopedGame {
 
     async fn call(&self, op: &str, payload: &[(&str, Value)]) -> Result<Value, String> {
         self.check()?;
-        let response = self.app.scoped(op, self.engineer, self.pairing, payload, &self.revoked).await?;
+        let response = self
+            .app
+            .scoped(op, self.engineer, self.pairing, payload, &self.revoked)
+            .await?;
         if response["ok"] != Value::Bool(true) {
             return Err(response["error"]
                 .as_str()
@@ -469,12 +506,17 @@ impl Game for ScopedGame {
         Ok(Poll::from_value(&r))
     }
     async fn say(&self, text: &str, progress: bool) -> Result<(), String> {
-        self.call("say", &[("text", json!(text)), ("progress", json!(progress))])
-            .await
-            .map(|_| ())
+        self.call(
+            "say",
+            &[("text", json!(text)), ("progress", json!(progress))],
+        )
+        .await
+        .map(|_| ())
     }
     async fn status(&self, text: &str) -> Result<(), String> {
-        self.call("status", &[("text", json!(text))]).await.map(|_| ())
+        self.call("status", &[("text", json!(text))])
+            .await
+            .map(|_| ())
     }
     async fn log(&self, text: &str) -> Result<(), String> {
         self.call("log", &[("text", json!(text))]).await.map(|_| ())
@@ -517,7 +559,10 @@ impl Game for ScopedGame {
     }
     async fn tips(&self) -> Result<Vec<Tip>, String> {
         self.check()?;
-        let text = self.app.raw_scoped("tips", self.engineer, self.pairing, &[], &self.revoked).await?;
+        let text = self
+            .app
+            .raw_scoped("tips", self.engineer, self.pairing, &[], &self.revoked)
+            .await?;
         parse_tips(&text)
     }
     async fn models(&self, payload: &Value) -> Result<(), String> {

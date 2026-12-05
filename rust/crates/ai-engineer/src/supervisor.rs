@@ -12,7 +12,8 @@ use engineer_core::game::{Bridge, EngineerGame, Game, Roster, RosterEntry, is_fo
 use engineer_core::inference::QueueSet;
 use engineer_core::prompt::{WorldFacts, world_facts};
 use engineer_core::runner::{
-    Backend, CatalogEntry, FileStore, Log, ProfileSwitcher, Runner, RunnerOptions, models_payload, room_warning,
+    Backend, CatalogEntry, FileStore, Log, ProfileSwitcher, Runner, RunnerOptions, models_payload,
+    room_warning,
 };
 use engineer_core::tips::{TIP_MAX, TIPS_MAX, fit_tips};
 use engineer_core::tools::Catalog;
@@ -21,7 +22,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-
 
 /// The model switch of the app: every runner asks this, which prepares the backend once (behind its endpoint's inference
 /// queue) and commits it once, whichever engineer's turn boundary comes first.
@@ -44,7 +44,11 @@ struct Round {
 }
 
 impl SharedSwitcher {
-    pub fn new(inner: Rc<dyn ProfileSwitcher>, queues: Rc<QueueSet>, current: Backend) -> Rc<SharedSwitcher> {
+    pub fn new(
+        inner: Rc<dyn ProfileSwitcher>,
+        queues: Rc<QueueSet>,
+        current: Backend,
+    ) -> Rc<SharedSwitcher> {
         Rc::new(SharedSwitcher {
             inner,
             queues,
@@ -199,7 +203,14 @@ pub enum Adoption {
 /// mod says this engineer is the one from before ids (`legacy`, the only one). The one-engineer app never wrote an owner, so its
 /// files can't be matched to anyone: they are left exactly where they are, and the engineer starts clean (the log says so). The
 /// files are renamed to the engineer's key, all or none; `<session>.adopted` is written only after they all moved.
-pub fn adopt_legacy(dir: &Path, session: &str, owner: i64, key: &str, entry: &RosterEntry, legacy_engineers: usize) -> Adoption {
+pub fn adopt_legacy(
+    dir: &Path,
+    session: &str,
+    owner: i64,
+    key: &str,
+    entry: &RosterEntry,
+    legacy_engineers: usize,
+) -> Adoption {
     let old = session_key(session);
     let marker = dir.join(format!("{old}.adopted"));
     if marker.exists() {
@@ -221,7 +232,9 @@ pub fn adopt_legacy(dir: &Path, session: &str, owner: i64, key: &str, entry: &Ro
             );
         }
         Some(o) if o != owner => {
-            return Adoption::Ambiguous(format!("the old saved conversation was kept for player {o}, not for this owner ({owner})"));
+            return Adoption::Ambiguous(format!(
+                "the old saved conversation was kept for player {o}, not for this owner ({owner})"
+            ));
         }
         Some(_) => {}
     }
@@ -365,7 +378,9 @@ impl Supervisor {
 
     /// Tells the window what every engineer is doing, when it changed since the last time.
     fn report(&self) {
-        let Some(f) = &self.env.on_engineers else { return };
+        let Some(f) = &self.env.on_engineers else {
+            return;
+        };
         let rows = self.rows();
         if self.reported.borrow().as_ref() != Some(&rows) {
             *self.reported.borrow_mut() = Some(rows.clone());
@@ -401,7 +416,13 @@ impl Supervisor {
 
     /// The pending switch (the one a request typed meanwhile left behind), for the next session.
     pub fn pending_request(&self) -> Option<(String, Option<i64>, Option<String>)> {
-        self.pending_model.borrow().clone().map(|n| (n, self.pending_pairing.get(), self.pending_session.borrow().clone()))
+        self.pending_model.borrow().clone().map(|n| {
+            (
+                n,
+                self.pending_pairing.get(),
+                self.pending_session.borrow().clone(),
+            )
+        })
     }
 
     /// One round: the roster, the hosts made to match it, the models, then every engineer's runner. Err: the connection is
@@ -416,13 +437,16 @@ impl Supervisor {
             match h.runner.tick().await {
                 Ok(()) => {}
                 // Not in the roster any more: it goes at the next round (and now, so nothing more is sent for it).
-                Err(e) if is_foreign_engineer(&e) => self.remove(h.id, "the game no longer lists it").await,
+                Err(e) if is_foreign_engineer(&e) => {
+                    self.remove(h.id, "the game no longer lists it").await
+                }
                 Err(e) => return Err(e),
             }
         }
         // A poll that went back in time (not the roster's): everything is made again from here, now.
         if self.rewound_to.get().is_some() {
-            self.drop_all_with("an earlier point of the save was loaded", true).await;
+            self.drop_all_with("an earlier point of the save was loaded", true)
+                .await;
             if let Some(t) = self.rewound_to.take() {
                 self.max_tick.set(t);
             }
@@ -441,7 +465,9 @@ impl Supervisor {
     /// only then does any engineer use it. If any staging or the commit fails, every history is put back as it was and the old model
     /// stays; the owner is told why.
     async fn drive_switch(&self) {
-        let Some(name) = self.pending_model.borrow().clone() else { return };
+        let Some(name) = self.pending_model.borrow().clone() else {
+            return;
+        };
         let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
         if hosts.is_empty() {
             return;
@@ -461,7 +487,9 @@ impl Supervisor {
             *self.pending_model.borrow_mut() = None;
             self.pending_pairing.set(None);
             *self.pending_session.borrow_mut() = None;
-            self.say(&format!("model: couldn't switch to {name}, every engineer stays on the previous one: {why}"));
+            self.say(&format!(
+                "model: couldn't switch to {name}, every engineer stays on the previous one: {why}"
+            ));
         };
         let backend = match self.switcher.prepare(&name).await {
             Ok(b) => b,
@@ -503,7 +531,14 @@ impl Supervisor {
     }
 
     /// Puts every staged engineer back as it was.
-    fn roll_back(&self, staged: Vec<(Rc<Host>, engineer_core::agent::AgentSnapshot, engineer_core::agent::SwitchOutcome)>) {
+    fn roll_back(
+        &self,
+        staged: Vec<(
+            Rc<Host>,
+            engineer_core::agent::AgentSnapshot,
+            engineer_core::agent::SwitchOutcome,
+        )>,
+    ) {
         for (h, before, _) in staged.into_iter().rev() {
             if let Err(e) = h.runner.rollback_switch(before) {
                 self.say(&format!("model: #{} {}'s conversation file couldn't be put back ({e}); it goes on with it in memory", h.number, h.name));
@@ -537,11 +572,17 @@ impl Supervisor {
             self.taken_request.set(None);
             self.published.borrow_mut().clear();
             // (An in-game model request belongs to the pairing it was made under.)
-            let other_save = self.pending_session.borrow().as_ref().is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
+            let other_save = self
+                .pending_session
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
             if let Some(p) = self.pending_pairing.get() {
                 if p != roster.pairing || other_save {
                     if let Some(n) = self.pending_model.borrow_mut().take() {
-                        self.say(&format!("model: dropped {n}, chosen in game before the app was paired again"));
+                        self.say(&format!(
+                            "model: dropped {n}, chosen in game before the app was paired again"
+                        ));
                     }
                     self.pending_pairing.set(None);
                     *self.pending_session.borrow_mut() = None;
@@ -550,8 +591,15 @@ impl Supervisor {
         }
         // An in-game model choice that was carried over (or made earlier) is bound to the pairing and save it was made under.
         {
-            let wrong_pairing = self.pending_pairing.get().is_some_and(|p| p != roster.pairing);
-            let wrong_save = self.pending_session.borrow().as_ref().is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
+            let wrong_pairing = self
+                .pending_pairing
+                .get()
+                .is_some_and(|p| p != roster.pairing);
+            let wrong_save = self
+                .pending_session
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
             if wrong_pairing || wrong_save {
                 if let Some(n) = self.pending_model.borrow_mut().take() {
                     self.say(&format!("model: dropped {n}, chosen in game before the app was paired again or another save was loaded"));
@@ -585,14 +633,21 @@ impl Supervisor {
 
     async fn reconcile(self: &Rc<Self>, roster: &Roster) {
         let wanted: Vec<i64> = roster.engineers.iter().map(|e| e.id).collect();
-        let gone: Vec<i64> = self.ids().into_iter().filter(|id| !wanted.contains(id)).collect();
+        let gone: Vec<i64> = self
+            .ids()
+            .into_iter()
+            .filter(|id| !wanted.contains(id))
+            .collect();
         for id in gone {
             self.remove(id, "removed").await;
         }
         for entry in &roster.engineers {
             if self.host(entry.id).is_none() {
                 if let Err(e) = self.spawn(roster, entry).await {
-                    self.say(&format!("engineer #{} {}: couldn't start: {e}", entry.number, entry.name));
+                    self.say(&format!(
+                        "engineer #{} {}: couldn't start: {e}",
+                        entry.number, entry.name
+                    ));
                 }
             }
         }
@@ -600,22 +655,45 @@ impl Supervisor {
 
     async fn spawn(self: &Rc<Self>, roster: &Roster, entry: &RosterEntry) -> Result<(), String> {
         let game = self.bridge.engineer(entry.id, roster.pairing);
-        let session = roster.session.clone().unwrap_or_else(|| self.session.borrow().clone().unwrap_or_default());
+        let session = roster
+            .session
+            .clone()
+            .unwrap_or_else(|| self.session.borrow().clone().unwrap_or_default());
         let key = engineer_key(&session, roster.owner, entry.id);
         if entry.number == 1 {
             let legacy = roster.engineers.iter().filter(|e| e.legacy).count();
-            match adopt_legacy(&self.env.conversations, &session, roster.owner, &key, entry, legacy) {
-                Adoption::Adopted => self.say(&format!("engineer #1 {}: took over the conversation of this save", entry.name)),
-                Adoption::Ambiguous(why) => self.say(&format!("engineer #1 {}: the old conversation of this save is left as it is: {why}", entry.name)),
+            match adopt_legacy(
+                &self.env.conversations,
+                &session,
+                roster.owner,
+                &key,
+                entry,
+                legacy,
+            ) {
+                Adoption::Adopted => self.say(&format!(
+                    "engineer #1 {}: took over the conversation of this save",
+                    entry.name
+                )),
+                Adoption::Ambiguous(why) => self.say(&format!(
+                    "engineer #1 {}: the old conversation of this save is left as it is: {why}",
+                    entry.name
+                )),
                 Adoption::None => {}
             }
         }
-        let world_game: Rc<dyn Game> = Rc::new(Observed { inner: game.clone(), sup: Rc::downgrade(self) });
+        let world_game: Rc<dyn Game> = Rc::new(Observed {
+            inner: game.clone(),
+            sup: Rc::downgrade(self),
+        });
         let here = world_game.world().await.ok();
         let world: Option<WorldFacts> = match &here {
             Some(w) => {
                 let tips = world_game.tips().await.unwrap_or_default();
-                Some(world_facts(&w.world, w.brief.clone(), Some(fit_tips(&tips, TIP_MAX, TIPS_MAX))))
+                Some(world_facts(
+                    &w.world,
+                    w.brief.clone(),
+                    Some(fit_tips(&tips, TIP_MAX, TIPS_MAX)),
+                ))
             }
             None => None,
         };
@@ -642,8 +720,15 @@ impl Supervisor {
             let (number, name, id) = (entry.number, entry.name.clone(), entry.id);
             let me = Rc::downgrade(self);
             move |line: &str| -> String {
-                let size = me.upgrade().map(|s| s.hosts.borrow().len().max(1)).unwrap_or(1);
-                let label = if size > 1 { crate::events::label(number, &name, id) } else { String::new() };
+                let size = me
+                    .upgrade()
+                    .map(|s| s.hosts.borrow().len().max(1))
+                    .unwrap_or(1);
+                let label = if size > 1 {
+                    crate::events::label(number, &name, id)
+                } else {
+                    String::new()
+                };
                 format!("{label}{line}")
             }
         };
@@ -667,13 +752,19 @@ impl Supervisor {
             RunnerOptions {
                 log: Some(log),
                 on_status,
-                store: Some(Box::new(FileStore(self.env.conversations.join(format!("{key}.state"))))),
+                store: Some(Box::new(FileStore(
+                    self.env.conversations.join(format!("{key}.state")),
+                ))),
                 profiles: Some(self.switcher.clone()),
                 app_models: true,
             },
         );
         if let Some(w) = &here {
-            runner.seed_world(w.world["surface"].as_str().map(String::from), w.world_rev, w.status.clone());
+            runner.seed_world(
+                w.world["surface"].as_str().map(String::from),
+                w.world_rev,
+                w.status.clone(),
+            );
         }
         // (A model switch that is pending holds the new engineer too: it joins the switch at the next boundary.)
         if self.pending_model.borrow().is_some() {
@@ -693,19 +784,27 @@ impl Supervisor {
                 doing,
             }),
         );
-        self.say(&format!("engineer #{} {} (id {}) is here", entry.number, entry.name, entry.id));
+        self.say(&format!(
+            "engineer #{} {} (id {}) is here",
+            entry.number, entry.name, entry.id
+        ));
         Ok(())
     }
 
     /// Lets one engineer go for good: the game scope is revoked first (nothing a late reply says reaches the game), its turn
     /// aborted (a request waiting for the model leaves the queue) and drained, and its conversation forgotten.
     pub async fn remove(&self, id: i64, why: &str) {
-        let Some(host) = self.hosts.borrow_mut().remove(&id) else { return };
+        let Some(host) = self.hosts.borrow_mut().remove(&id) else {
+            return;
+        };
         host.game.revoke();
         host.set_warm(None);
         let _ = host.runner.shutdown().await;
         forget_files(&self.env.conversations, &host.key);
-        self.say(&format!("engineer #{} {} (id {}) {why}: its conversation is closed", host.number, host.name, host.id));
+        self.say(&format!(
+            "engineer #{} {} (id {}) {why}: its conversation is closed",
+            host.number, host.name, host.id
+        ));
         self.report();
     }
 
@@ -716,7 +815,9 @@ impl Supervisor {
 
     /// `forget_state`: their saved state goes too (cursors, queued work, resume markers), so none of it is believed again.
     async fn drop_all_with(&self, why: &str, forget_state: bool) {
-        let hosts: Vec<Rc<Host>> = std::mem::take(&mut *self.hosts.borrow_mut()).into_values().collect();
+        let hosts: Vec<Rc<Host>> = std::mem::take(&mut *self.hosts.borrow_mut())
+            .into_values()
+            .collect();
         for h in &hosts {
             h.game.revoke();
             h.set_warm(None);
@@ -724,7 +825,8 @@ impl Supervisor {
         for h in hosts {
             let _ = h.runner.shutdown().await;
             if forget_state {
-                let _ = std::fs::remove_file(self.env.conversations.join(format!("{}.state", h.key)));
+                let _ =
+                    std::fs::remove_file(self.env.conversations.join(format!("{}.state", h.key)));
             }
         }
         self.say(&format!("engineers let go: {why}"));
@@ -738,7 +840,8 @@ impl Supervisor {
     /// The app's models: a request made in game is taken once (and acknowledged) and becomes the app's switch; the catalog is
     /// published when it changed or the mod doesn't hold it. A failed publish is tried again on the next round.
     async fn sync_models(&self, roster: &Roster) {
-        let (Some(catalog), Some(active)) = (self.switcher.catalog(), self.switcher.active()) else {
+        let (Some(catalog), Some(active)) = (self.switcher.catalog(), self.switcher.active())
+        else {
             return;
         };
         let mut ack = None;
@@ -750,7 +853,11 @@ impl Supervisor {
                     self.request_model(name, Some(roster.pairing));
                     self.say(&format!(
                         "model: {name} chosen in game{}",
-                        if self.busy() { "; switching as each turn ends" } else { "" }
+                        if self.busy() {
+                            "; switching as each turn ends"
+                        } else {
+                            ""
+                        }
                     ));
                 }
             }
@@ -783,7 +890,11 @@ struct Observed {
 
 #[async_trait(?Send)]
 impl Game for Observed {
-    async fn poll(&self, after: i64, o: engineer_core::game::PollOptions) -> Result<engineer_core::game::Poll, String> {
+    async fn poll(
+        &self,
+        after: i64,
+        o: engineer_core::game::PollOptions,
+    ) -> Result<engineer_core::game::Poll, String> {
         let poll = self.inner.poll(after, o).await?;
         if let (Some(t), Some(sup)) = (poll.tick, self.sup.upgrade()) {
             sup.observe(t);
@@ -799,7 +910,11 @@ impl Game for Observed {
     async fn log(&self, text: &str) -> Result<(), String> {
         self.inner.log(text).await
     }
-    async fn tool(&self, name: &str, args: &Value) -> Result<engineer_core::agent::ToolResult, String> {
+    async fn tool(
+        &self,
+        name: &str,
+        args: &Value,
+    ) -> Result<engineer_core::agent::ToolResult, String> {
         self.inner.tool(name, args).await
     }
     async fn world(&self) -> Result<engineer_core::game::WorldReply, String> {

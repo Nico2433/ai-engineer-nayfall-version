@@ -59,11 +59,21 @@ pub fn label(number: i64, name: &str, id: i64) -> String {
 
 /// A line without its engineer's label (the plain line the rest of the app knows how to read), and the label's `(number, id)`.
 pub fn split_label(line: &str) -> (Option<(i64, i64)>, &str) {
-    let Some(rest) = line.strip_prefix('#') else { return (None, line) };
-    let Some((number, rest)) = rest.split_once(' ') else { return (None, line) };
-    let Ok(number) = number.parse::<i64>() else { return (None, line) };
-    let Some((head, tail)) = rest.split_once("): ") else { return (None, line) };
-    let Some((_, id)) = head.rsplit_once(" (id ") else { return (None, line) };
+    let Some(rest) = line.strip_prefix('#') else {
+        return (None, line);
+    };
+    let Some((number, rest)) = rest.split_once(' ') else {
+        return (None, line);
+    };
+    let Ok(number) = number.parse::<i64>() else {
+        return (None, line);
+    };
+    let Some((head, tail)) = rest.split_once("): ") else {
+        return (None, line);
+    };
+    let Some((_, id)) = head.rsplit_once(" (id ") else {
+        return (None, line);
+    };
     match id.parse::<i64>() {
         Ok(id) => (Some((number, id)), tail),
         Err(_) => (None, line),

@@ -1,7 +1,10 @@
 //! The protocol 7 client against a fake RCON server standing in for the mod: what each call names, what a refusal looks like
 //! and that a revoked engineer's calls never reach the wire.
 use engineer_core::agent::ToolResult;
-use engineer_core::game::{Game, NOT_SENT, PROTOCOL, PollOptions, RconGame, SENT_UNHEARD, is_foreign_engineer, is_stale_pairing, reached_game};
+use engineer_core::game::{
+    Game, NOT_SENT, PROTOCOL, PollOptions, RconGame, SENT_UNHEARD, is_foreign_engineer,
+    is_stale_pairing, reached_game,
+};
 use engineer_core::rcon::{Rcon, RconOptions, encode};
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -62,7 +65,6 @@ fn rcon(port: u16, password: &str, timeout_ms: u64) -> Rcon {
     Rcon::new(o)
 }
 
-
 /// A mod that answers like protocol 7: pairing generation 5, owner 7's engineers 11 and 12; refuses a foreign engineer or a
 /// stale generation as the mod does. Every request body it saw is kept.
 async fn fake_mod() -> (u16, Arc<Mutex<Vec<Value>>>) {
@@ -93,7 +95,10 @@ async fn fake_mod() -> (u16, Arc<Mutex<Vec<Value>>>) {
 }
 
 fn local<F: std::future::Future>(f: F) -> F::Output {
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     tokio::task::LocalSet::new().block_on(&rt, f)
 }
 
@@ -109,17 +114,40 @@ fn every_call_names_the_protocol_and_an_engineers_calls_name_it_and_the_pairing_
         assert_eq!(game.pairing(), 5, "hello tells the generation");
         let roster = game.roster().await.unwrap();
         assert_eq!((roster.pairing, roster.revision, roster.owner), (5, 3, 7));
-        assert_eq!(roster.engineers.iter().map(|e| (e.id, e.number)).collect::<Vec<_>>(), vec![(11, 1), (12, 2)]);
-        assert_eq!(roster.model_request, Some((4, "big".to_string())), "the model request is the roster's (app scope)");
+        assert_eq!(
+            roster
+                .engineers
+                .iter()
+                .map(|e| (e.id, e.number))
+                .collect::<Vec<_>>(),
+            vec![(11, 1), (12, 2)]
+        );
+        assert_eq!(
+            roster.model_request,
+            Some((4, "big".to_string())),
+            "the model request is the roster's (app scope)"
+        );
         let beta = game.engineer(12, roster.pairing);
         let poll = beta.poll(0, PollOptions::default()).await.unwrap();
         assert!(poll.overflow && poll.items.len() == 1);
-        let ToolResult::Ok(v) = beta.tool("observe", &json!({})).await.unwrap() else { panic!("a tool result") };
+        let ToolResult::Ok(v) = beta.tool("observe", &json!({})).await.unwrap() else {
+            panic!("a tool result")
+        };
         assert_eq!(v["engineer"], 12);
         let sent = seen.lock().unwrap().clone();
-        assert!(sent.iter().all(|r| r["protocol"] == PROTOCOL), "every request names the protocol: {sent:?}");
+        assert!(
+            sent.iter().all(|r| r["protocol"] == PROTOCOL),
+            "every request names the protocol: {sent:?}"
+        );
         let last = sent.last().unwrap();
-        assert_eq!((last["op"].as_str(), last["engineer"].clone(), last["pairing"].clone()), (Some("tool"), json!(12), json!(5)));
+        assert_eq!(
+            (
+                last["op"].as_str(),
+                last["engineer"].clone(),
+                last["pairing"].clone()
+            ),
+            (Some("tool"), json!(12), json!(5))
+        );
         // The app-scope calls after hello carry the generation too; hello and pair don't.
         assert_eq!(sent[0]["op"], "hello");
         assert!(sent[0].get("pairing").is_none());
@@ -128,7 +156,8 @@ fn every_call_names_the_protocol_and_an_engineers_calls_name_it_and_the_pairing_
 }
 
 #[test]
-fn a_refused_call_is_an_error_of_the_app_not_a_failed_tool_and_a_revoked_engineer_never_reaches_the_wire() {
+fn a_refused_call_is_an_error_of_the_app_not_a_failed_tool_and_a_revoked_engineer_never_reaches_the_wire()
+ {
     local(async {
         let (port, seen) = fake_mod().await;
         let mut r = rcon(port, "pw", 2000);
@@ -139,7 +168,9 @@ fn a_refused_call_is_an_error_of_the_app_not_a_failed_tool_and_a_revoked_enginee
         let gone = game.engineer(99, 5);
         let e = gone.tool("observe", &json!({})).await.unwrap_err();
         assert!(is_foreign_engineer(&e), "{e}");
-        assert!(is_foreign_engineer(&gone.poll(0, PollOptions::default()).await.unwrap_err()));
+        assert!(is_foreign_engineer(
+            &gone.poll(0, PollOptions::default()).await.unwrap_err()
+        ));
         // A generation that isn't the app's current one.
         let old = game.engineer(11, 4);
         let e = old.say("hi", false).await.unwrap_err();
@@ -152,12 +183,19 @@ fn a_refused_call_is_an_error_of_the_app_not_a_failed_tool_and_a_revoked_enginee
         assert!(alpha.say("late reply", false).await.is_err());
         assert!(alpha.poll(0, PollOptions::default()).await.is_err());
         assert!(matches!(alpha.tool("observe", &json!({})).await, Err(_)));
-        assert_eq!(seen.lock().unwrap().len(), before, "a revoked engineer's calls never reach the game");
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            before,
+            "a revoked engineer's calls never reach the game"
+        );
     });
 }
 
 /// A server that holds the answer to the requests whose op is in `held` until `gate` opens, and keeps every body it saw.
-async fn gated_server(held: &'static [&'static str], gate: Arc<tokio::sync::Notify>) -> (u16, Arc<Mutex<Vec<Value>>>) {
+async fn gated_server(
+    held: &'static [&'static str],
+    gate: Arc<tokio::sync::Notify>,
+) -> (u16, Arc<Mutex<Vec<Value>>>) {
     let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
     let log = seen.clone();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -181,7 +219,9 @@ async fn gated_server(held: &'static [&'static str], gate: Arc<tokio::sync::Noti
             } else {
                 json!({"ok": true, "result": {"done": op}})
             };
-            s.write_all(&encode(id, 0, &reply.to_string())).await.unwrap();
+            s.write_all(&encode(id, 0, &reply.to_string()))
+                .await
+                .unwrap();
         }
     });
     (port, seen)
@@ -220,13 +260,25 @@ fn a_call_queued_behind_another_is_never_sent_when_its_engineer_is_let_go_meanwh
         slow.await.unwrap().unwrap();
         let e = queued.await.unwrap().unwrap_err();
         assert_eq!(e, NOT_SENT);
-        assert!(!reached_game(&e) && is_stale_pairing(&e), "nothing was sent: {e}");
-        assert_eq!(seen.lock().unwrap().iter().filter(|r| r["op"] == "tool").count(), 0, "the game never saw the call");
+        assert!(
+            !reached_game(&e) && is_stale_pairing(&e),
+            "nothing was sent: {e}"
+        );
+        assert_eq!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r["op"] == "tool")
+                .count(),
+            0,
+            "the game never saw the call"
+        );
     });
 }
 
 #[test]
-fn a_reply_that_comes_back_for_an_engineer_let_go_while_the_call_was_out_is_dropped_and_says_the_game_may_have_acted() {
+fn a_reply_that_comes_back_for_an_engineer_let_go_while_the_call_was_out_is_dropped_and_says_the_game_may_have_acted()
+ {
     local(async {
         let gate = Arc::new(tokio::sync::Notify::new());
         let (port, seen) = gated_server(&["tool"], gate.clone()).await;
@@ -240,7 +292,15 @@ fn a_reply_that_comes_back_for_an_engineer_let_go_while_the_call_was_out_is_drop
             tokio::task::spawn_local(async move { a.tool("build", &json!({})).await })
         };
         settle().await;
-        assert_eq!(seen.lock().unwrap().iter().filter(|r| r["op"] == "tool").count(), 1, "the call reached the game");
+        assert_eq!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r["op"] == "tool")
+                .count(),
+            1,
+            "the call reached the game"
+        );
         alpha.revoke();
         gate.notify_one();
         let e = out.await.unwrap().unwrap_err();
@@ -248,6 +308,11 @@ fn a_reply_that_comes_back_for_an_engineer_let_go_while_the_call_was_out_is_drop
         assert!(reached_game(&e), "the game may have acted on it");
         // Every call after hello is bound to the save hello named.
         let sent = seen.lock().unwrap().clone();
-        assert!(sent.iter().filter(|r| r["op"] != "hello").all(|r| r["session"] == "s"), "{sent:?}");
+        assert!(
+            sent.iter()
+                .filter(|r| r["op"] != "hello")
+                .all(|r| r["session"] == "s"),
+            "{sent:?}"
+        );
     });
 }

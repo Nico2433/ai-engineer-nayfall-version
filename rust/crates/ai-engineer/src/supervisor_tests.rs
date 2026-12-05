@@ -5,7 +5,9 @@ use async_trait::async_trait;
 use engineer_core::agent::{AgentConfig, ToolResult, format_of};
 use engineer_core::api::{ApiError, MessagesApi, Signal};
 use engineer_core::config::LocalModel;
-use engineer_core::game::{Bridge, EngineerGame, Game, Poll, PollItem, PollOptions, Roster, RosterEntry, WorldReply};
+use engineer_core::game::{
+    Bridge, EngineerGame, Game, Poll, PollItem, PollOptions, Roster, RosterEntry, WorldReply,
+};
 use engineer_core::inference::QueueSet;
 use engineer_core::runner::{Backend, CatalogEntry, ProfileSwitcher};
 use engineer_core::tips::Tip;
@@ -36,7 +38,13 @@ struct Model {
 impl MessagesApi for Model {
     async fn create(&self, request: &Value, signal: &Signal) -> Result<Value, ApiError> {
         let text = request.to_string();
-        let who = if text.contains("from-a") { "a" } else if text.contains("from-b") { "b" } else { "?" };
+        let who = if text.contains("from-a") {
+            "a"
+        } else if text.contains("from-b") {
+            "b"
+        } else {
+            "?"
+        };
         self.order.borrow_mut().push(who.into());
         self.active.set(self.active.get() + 1);
         self.max.set(self.max.get().max(self.active.get()));
@@ -48,7 +56,9 @@ impl MessagesApi for Model {
             return Err(ApiError::Other("aborted".into()));
         }
         self.done.borrow_mut().push(who.into());
-        Ok(json!({"id": "m", "stop_reason": "end_turn", "content": [{"type": "text", "text": format!("reply {who}")}], "usage": {}}))
+        Ok(
+            json!({"id": "m", "stop_reason": "end_turn", "content": [{"type": "text", "text": format!("reply {who}")}], "usage": {}}),
+        )
     }
 }
 
@@ -72,7 +82,12 @@ struct Eng {
 impl Eng {
     fn push(&self, kind: &str, data: Value) {
         self.seq.set(self.seq.get() + 1);
-        self.items.borrow_mut().push(PollItem { id: self.seq.get(), kind: kind.into(), data, tick: self.tick.get() });
+        self.items.borrow_mut().push(PollItem {
+            id: self.seq.get(),
+            kind: kind.into(),
+            data,
+            tick: self.tick.get(),
+        });
     }
     fn say_text(&self) -> Vec<String> {
         self.said.borrow().clone()
@@ -90,7 +105,13 @@ impl Game for Eng {
             paired: true,
             seq: Some(self.seq.get()),
             tick: Some(self.tick.get()),
-            items: self.items.borrow().iter().filter(|i| i.id > after).cloned().collect(),
+            items: self
+                .items
+                .borrow()
+                .iter()
+                .filter(|i| i.id > after)
+                .cloned()
+                .collect(),
             alive: Some(true),
             pairing: Some(self.pairing),
             overflow: self.overflow.get(),
@@ -155,7 +176,15 @@ impl FakeMod {
             pairing: 5,
             revision: 1,
             owner: 7,
-            engineers: entries.iter().map(|(id, number, name)| RosterEntry { id: *id, number: *number, name: name.to_string(), ..Default::default() }).collect(),
+            engineers: entries
+                .iter()
+                .map(|(id, number, name)| RosterEntry {
+                    id: *id,
+                    number: *number,
+                    name: name.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
             session: Some("save1".into()),
             tick: Some(1000),
             models_known: true,
@@ -165,7 +194,13 @@ impl FakeMod {
     }
     /// The latest scope made for engineer `id`.
     fn eng(&self, id: i64) -> Rc<Eng> {
-        self.scopes.borrow().iter().rev().find(|e| e.id == id).cloned().unwrap_or_else(|| panic!("no scope for {id}"))
+        self.scopes
+            .borrow()
+            .iter()
+            .rev()
+            .find(|e| e.id == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("no scope for {id}"))
     }
     fn scopes_of(&self, id: i64) -> usize {
         self.scopes.borrow().iter().filter(|e| e.id == id).count()
@@ -221,7 +256,10 @@ struct Profiles {
 impl ProfileSwitcher for Profiles {
     async fn prepare(&self, name: &str) -> Result<Backend, String> {
         self.prepared.borrow_mut().push(name.into());
-        self.backends.get(name).cloned().ok_or_else(|| format!("no profile {name}"))
+        self.backends
+            .get(name)
+            .cloned()
+            .ok_or_else(|| format!("no profile {name}"))
     }
     async fn commit(&self, backend: &Backend) -> Result<(), String> {
         if self.fail_commit.get() {
@@ -232,7 +270,16 @@ impl ProfileSwitcher for Profiles {
         Ok(())
     }
     fn catalog(&self) -> Option<Vec<CatalogEntry>> {
-        Some(self.backends.keys().map(|k| CatalogEntry { name: k.clone(), label: k.clone(), ..Default::default() }).collect())
+        Some(
+            self.backends
+                .keys()
+                .map(|k| CatalogEntry {
+                    name: k.clone(),
+                    label: k.clone(),
+                    ..Default::default()
+                })
+                .collect(),
+        )
     }
     fn active(&self) -> Option<String> {
         Some(self.active.borrow().clone())
@@ -244,10 +291,24 @@ fn backend(name: &str, model: Rc<Model>) -> Backend {
         provider: Some("local".into()),
         model: name.into(),
         effort: "medium".into(),
-        local: Some(LocalModel { url: Some(ENDPOINT.into()), model: Some(name.into()), context: Some(16384), ..Default::default() }),
+        local: Some(LocalModel {
+            url: Some(ENDPOINT.into()),
+            model: Some(name.into()),
+            context: Some(16384),
+            ..Default::default()
+        }),
         ..Default::default()
     };
-    Backend { name: name.into(), label: name.into(), family: format_of(Some("local")), api: model, settings, cli: None, notice: None, key: None }
+    Backend {
+        name: name.into(),
+        label: name.into(),
+        family: format_of(Some("local")),
+        api: model,
+        settings,
+        cli: None,
+        notice: None,
+        key: None,
+    }
 }
 
 struct Rig {
@@ -279,19 +340,29 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
     let modd = FakeMod::new(entries);
     let dir = dir(tag);
     let profiles = Rc::new(Profiles {
-        backends: HashMap::from([("small".to_string(), backend("small", model.clone())), ("big".to_string(), backend("big", big.clone()))]),
+        backends: HashMap::from([
+            ("small".to_string(), backend("small", model.clone())),
+            ("big".to_string(), backend("big", big.clone())),
+        ]),
         prepared: RefCell::new(vec![]),
         committed: RefCell::new(vec![]),
         active: RefCell::new("small".into()),
         fail_commit: Cell::new(false),
     });
     let queues = QueueSet::new(1);
-    let switcher = SharedSwitcher::new(profiles.clone(), queues.clone(), profiles.backends["small"].clone());
+    let switcher = SharedSwitcher::new(
+        profiles.clone(),
+        queues.clone(),
+        profiles.backends["small"].clone(),
+    );
     let log = Rc::new(RefCell::new(vec![]));
     let sink = log.clone();
     let reports = Rc::new(RefCell::new(vec![]));
     let told = reports.clone();
-    let tools: Vec<Value> = serde_json::from_str(include_str!("../../engineer-core/tests/fixtures/tools.json")).unwrap();
+    let tools: Vec<Value> = serde_json::from_str(include_str!(
+        "../../engineer-core/tests/fixtures/tools.json"
+    ))
+    .unwrap();
     let env = Env {
         conversations: dir.clone(),
         session: "save1".into(),
@@ -312,11 +383,24 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
     };
     let bridge: Rc<dyn Bridge> = Rc::new(FakeBridge(modd.clone()));
     let sup = Supervisor::new(bridge, env, switcher);
-    Rig { modd, model, big, sup, queues, profiles, dir, log, reports }
+    Rig {
+        modd,
+        model,
+        big,
+        sup,
+        queues,
+        profiles,
+        dir,
+        log,
+        reports,
+    }
 }
 
 fn run<F: std::future::Future>(f: F) -> F::Output {
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     tokio::task::LocalSet::new().block_on(&rt, f)
 }
 
@@ -334,7 +418,9 @@ impl Rig {
         settle().await;
     }
     fn say(&self, id: i64, who: &str) {
-        self.modd.eng(id).push("message", json!({"text": format!("from-{who}")}));
+        self.modd
+            .eng(id)
+            .push("message", json!({"text": format!("from-{who}")}));
     }
     fn queue(&self) -> Rc<engineer_core::inference::InferenceQueue> {
         self.queues.queue(ENDPOINT)
@@ -356,16 +442,32 @@ fn two_engineers_each_get_their_own_scope_runner_and_files_and_take_turns_at_the
         r.say(12, "b");
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(*r.model.order.borrow(), vec!["a"], "one request at the server");
+        assert_eq!(
+            *r.model.order.borrow(),
+            vec!["a"],
+            "one request at the server"
+        );
         assert_eq!(r.model.max.get(), 1);
-        assert_eq!((r.queue().in_flight(), r.queue().waiting()), (1, 1), "the other waits in line");
+        assert_eq!(
+            (r.queue().in_flight(), r.queue().waiting()),
+            (1, 1),
+            "the other waits in line"
+        );
         r.model.release.notify_one();
         settle().await;
-        assert_eq!(*r.model.order.borrow(), vec!["a", "b"], "first come, first served");
+        assert_eq!(
+            *r.model.order.borrow(),
+            vec!["a", "b"],
+            "first come, first served"
+        );
         assert_eq!(r.model.max.get(), 1, "never two at once");
         r.model.release.notify_one();
         settle().await;
-        assert_eq!(r.modd.eng(11).say_text(), vec!["reply a"], "each reply goes to its own engineer");
+        assert_eq!(
+            r.modd.eng(11).say_text(),
+            vec!["reply a"],
+            "each reply goes to its own engineer"
+        );
         assert_eq!(r.modd.eng(12).say_text(), vec!["reply b"]);
         // Conversations are saved per engineer under (save, owner, id).
         for id in [11, 12] {
@@ -377,7 +479,8 @@ fn two_engineers_each_get_their_own_scope_runner_and_files_and_take_turns_at_the
 }
 
 #[test]
-fn removing_an_engineer_while_its_request_is_queued_takes_it_out_of_the_line_and_closes_its_conversation() {
+fn removing_an_engineer_while_its_request_is_queued_takes_it_out_of_the_line_and_closes_its_conversation()
+ {
     run(async {
         let r = rig("queued", &TWO);
         r.model.hold.set(true);
@@ -395,17 +498,33 @@ fn removing_an_engineer_while_its_request_is_queued_takes_it_out_of_the_line_and
         assert_eq!(r.queue().waiting(), 0, "its request left the line");
         r.model.release.notify_one();
         settle().await;
-        assert_eq!(*r.model.order.borrow(), vec!["a"], "it never reached the server");
-        assert_eq!(r.modd.eng(11).say_text(), vec!["reply a"], "the sibling went on");
+        assert_eq!(
+            *r.model.order.borrow(),
+            vec!["a"],
+            "it never reached the server"
+        );
+        assert_eq!(
+            r.modd.eng(11).say_text(),
+            vec!["reply a"],
+            "the sibling went on"
+        );
         let eng12 = r.modd.eng(12);
-        assert!(eng12.revoked.get() && eng12.say_text().is_empty() && eng12.after_revoke.get() == 0, "nothing was said for the removed one");
+        assert!(
+            eng12.revoked.get() && eng12.say_text().is_empty() && eng12.after_revoke.get() == 0,
+            "nothing was said for the removed one"
+        );
         let key = engineer_key("save1", 7, 12);
-        assert!(!r.dir.join(format!("{key}.json")).exists() && !r.dir.join(format!("{key}.state")).exists(), "its files are gone");
+        assert!(
+            !r.dir.join(format!("{key}.json")).exists()
+                && !r.dir.join(format!("{key}.state")).exists(),
+            "its files are gone"
+        );
     });
 }
 
 #[test]
-fn removing_the_engineer_whose_request_is_in_flight_frees_the_slot_for_the_next_and_its_late_reply_is_never_told() {
+fn removing_the_engineer_whose_request_is_in_flight_frees_the_slot_for_the_next_and_its_late_reply_is_never_told()
+ {
     run(async {
         let r = rig("flight", &TWO);
         r.model.hold.set(true);
@@ -418,13 +537,24 @@ fn removing_the_engineer_whose_request_is_in_flight_frees_the_slot_for_the_next_
         r.modd.roster.borrow_mut().engineers.retain(|e| e.id != 11);
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(*r.model.order.borrow(), vec!["a", "b"], "the slot went to Beta");
+        assert_eq!(
+            *r.model.order.borrow(),
+            vec!["a", "b"],
+            "the slot went to Beta"
+        );
         r.model.release.notify_one();
         settle().await;
         let alpha = r.modd.eng(11);
-        assert!(alpha.say_text().is_empty() && alpha.after_revoke.get() == 0, "Alpha's aborted request told nothing");
+        assert!(
+            alpha.say_text().is_empty() && alpha.after_revoke.get() == 0,
+            "Alpha's aborted request told nothing"
+        );
         assert_eq!(r.modd.eng(12).say_text(), vec!["reply b"]);
-        assert!(r.model.done.borrow().iter().all(|w| w == "b"), "only Beta's request ever completed: {:?}", r.model.done.borrow());
+        assert!(
+            r.model.done.borrow().iter().all(|w| w == "b"),
+            "only Beta's request ever completed: {:?}",
+            r.model.done.borrow()
+        );
     });
 }
 
@@ -442,13 +572,36 @@ fn a_new_pairing_lets_every_host_go_and_a_reply_that_comes_late_never_reaches_th
         r.modd.roster.borrow_mut().pairing = 6;
         r.sup.tick().await.unwrap();
         settle().await;
-        let old = r.modd.scopes.borrow().iter().filter(|e| e.pairing == 5).cloned().collect::<Vec<_>>();
+        let old = r
+            .modd
+            .scopes
+            .borrow()
+            .iter()
+            .filter(|e| e.pairing == 5)
+            .cloned()
+            .collect::<Vec<_>>();
         assert_eq!(old.len(), 2);
-        assert!(old.iter().all(|e| e.revoked.get()), "the old scopes are revoked");
-        assert!(r.modd.scopes.borrow().iter().filter(|e| e.pairing == 6).count() == 2, "new hosts under the new generation");
+        assert!(
+            old.iter().all(|e| e.revoked.get()),
+            "the old scopes are revoked"
+        );
+        assert!(
+            r.modd
+                .scopes
+                .borrow()
+                .iter()
+                .filter(|e| e.pairing == 6)
+                .count()
+                == 2,
+            "new hosts under the new generation"
+        );
         r.model.release.notify_one();
         settle().await;
-        assert!(old.iter().all(|e| e.say_text().is_empty() && e.after_revoke.get() == 0), "the old turn's reply told nothing");
+        assert!(
+            old.iter()
+                .all(|e| e.say_text().is_empty() && e.after_revoke.get() == 0),
+            "the old turn's reply told nothing"
+        );
         assert!(r.log.borrow().iter().any(|l| l.contains("paired again")));
     });
 }
@@ -465,39 +618,78 @@ fn a_save_loaded_from_earlier_starts_every_cursor_again() {
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.modd.scopes_of(11), before + 1, "the host was made again");
-        assert!(r.modd.eng(11).items.borrow().is_empty(), "with a fresh stream");
-        assert!(r.log.borrow().iter().any(|l| l.contains("earlier point of the save")));
+        assert!(
+            r.modd.eng(11).items.borrow().is_empty(),
+            "with a fresh stream"
+        );
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("earlier point of the save"))
+        );
     });
 }
 
 fn legacy_entry(id: i64, number: i64, name: &str, legacy: bool) -> RosterEntry {
-    RosterEntry { id, number, name: name.into(), legacy, ..Default::default() }
+    RosterEntry {
+        id,
+        number,
+        name: name.into(),
+        legacy,
+        ..Default::default()
+    }
 }
 
 #[test]
 fn the_old_conversation_goes_to_the_one_engineer_the_mod_says_was_there_before_ids_and_only_once() {
     let d = dir("legacy");
     std::fs::write(d.join("save1.json"), "{}").unwrap();
-    std::fs::write(d.join("save1.state"), "{\"after\":3,\"autoTurns\":0,\"owner\":7}").unwrap();
+    std::fs::write(
+        d.join("save1.state"),
+        "{\"after\":3,\"autoTurns\":0,\"owner\":7}",
+    )
+    .unwrap();
     std::fs::write(d.join("save1.json.handoff"), "{}").unwrap();
     let k1 = engineer_key("save1", 7, 11);
     let k2 = engineer_key("save1", 7, 12);
     let alpha = legacy_entry(11, 1, "Alpha", true);
-    assert_eq!(adopt_legacy(&d, "save1", 7, &k1, &alpha, 1), Adoption::Adopted);
-    assert!(d.join(format!("{k1}.json")).exists() && d.join(format!("{k1}.state")).exists() && d.join(format!("{k1}.json.handoff")).exists());
+    assert_eq!(
+        adopt_legacy(&d, "save1", 7, &k1, &alpha, 1),
+        Adoption::Adopted
+    );
+    assert!(
+        d.join(format!("{k1}.json")).exists()
+            && d.join(format!("{k1}.state")).exists()
+            && d.join(format!("{k1}.json.handoff")).exists()
+    );
     assert!(!d.join("save1.json").exists() && !d.join("save1.state").exists());
-    assert!(d.join("save1.adopted").exists(), "the marker is written once everything moved");
-    assert_eq!(adopt_legacy(&d, "save1", 7, &k2, &legacy_entry(12, 2, "Beta", true), 1), Adoption::None, "nobody inherits it a second time");
+    assert!(
+        d.join("save1.adopted").exists(),
+        "the marker is written once everything moved"
+    );
+    assert_eq!(
+        adopt_legacy(&d, "save1", 7, &k2, &legacy_entry(12, 2, "Beta", true), 1),
+        Adoption::None,
+        "nobody inherits it a second time"
+    );
     assert!(!d.join(format!("{k2}.json")).exists());
     // A save with nothing old has nothing to adopt.
-    assert_eq!(adopt_legacy(&dir("legacy2"), "save1", 7, &k1, &alpha, 1), Adoption::None);
+    assert_eq!(
+        adopt_legacy(&dir("legacy2"), "save1", 7, &k1, &alpha, 1),
+        Adoption::None
+    );
 }
 
 #[test]
 fn an_old_conversation_whose_owner_cant_be_told_is_left_exactly_where_it_is() {
     let k = engineer_key("save1", 7, 11);
     let files = |d: &std::path::Path| {
-        let mut v: Vec<String> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        let mut v: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
         v.sort();
         v
     };
@@ -510,25 +702,37 @@ fn an_old_conversation_whose_owner_cant_be_told_is_left_exactly_where_it_is() {
     // The state records no owner (what the one-engineer app wrote): nobody can be shown to be its owner.
     let d = setup("amb0", "{\"after\":0,\"autoTurns\":0}");
     let before = files(&d);
-    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(w) if w.contains("doesn't record whose it is")));
+    assert!(
+        matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(w) if w.contains("doesn't record whose it is"))
+    );
     assert_eq!(files(&d), before, "untouched, no marker");
     // The engineer wasn't there before ids: not its to take.
     let d = setup("amb1", "{\"after\":0,\"autoTurns\":0,\"owner\":7}");
     let before = files(&d);
-    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", false), 1), Adoption::Ambiguous(_)));
+    assert!(matches!(
+        adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", false), 1),
+        Adoption::Ambiguous(_)
+    ));
     assert_eq!(files(&d), before, "untouched, no marker");
     // Two engineers of the save are from before ids (two owners in the save): whose conversation this machine kept is unknown.
     let d = setup("amb2", "{\"after\":0,\"autoTurns\":0,\"owner\":7}");
-    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 2), Adoption::Ambiguous(w) if w.contains("2 of them")));
+    assert!(
+        matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 2), Adoption::Ambiguous(w) if w.contains("2 of them"))
+    );
     assert!(d.join("save1.json").exists() && !d.join("save1.adopted").exists());
     // The old state was kept for another player: not this owner's.
     let d = setup("amb3", "{\"after\":0,\"autoTurns\":0,\"owner\":9}");
-    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(w) if w.contains("player 9")));
+    assert!(
+        matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(w) if w.contains("player 9"))
+    );
     assert!(d.join("save1.state").exists() && !d.join("save1.adopted").exists());
     // The engineer has a conversation of its own already.
     let d = setup("amb4", "{\"after\":0,\"autoTurns\":0,\"owner\":7}");
     std::fs::write(d.join(format!("{k}.json")), "{}").unwrap();
-    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(_)));
+    assert!(matches!(
+        adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1),
+        Adoption::Ambiguous(_)
+    ));
     assert!(d.join("save1.json").exists());
 }
 
@@ -536,7 +740,11 @@ fn an_old_conversation_whose_owner_cant_be_told_is_left_exactly_where_it_is() {
 fn a_failed_move_puts_every_file_back_and_writes_no_marker() {
     let d = dir("fail");
     std::fs::write(d.join("save1.json"), "{}").unwrap();
-    std::fs::write(d.join("save1.state"), "{\"after\":0,\"autoTurns\":0,\"owner\":7}").unwrap();
+    std::fs::write(
+        d.join("save1.state"),
+        "{\"after\":0,\"autoTurns\":0,\"owner\":7}",
+    )
+    .unwrap();
     let k = engineer_key("save1", 7, 11);
     // A directory where the history is to go: that rename fails after the state's (sorted before it) has moved.
     std::fs::create_dir_all(d.join(format!("{k}.state")).join("blocker")).ok();
@@ -545,24 +753,46 @@ fn a_failed_move_puts_every_file_back_and_writes_no_marker() {
     std::fs::write(d.join(format!("{k}.json")).join("x"), "x").unwrap();
     let r = adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1);
     assert!(matches!(r, Adoption::Ambiguous(_)), "{r:?}");
-    assert!(d.join("save1.json").exists() && d.join("save1.state").exists(), "both old files are back");
+    assert!(
+        d.join("save1.json").exists() && d.join("save1.state").exists(),
+        "both old files are back"
+    );
     assert!(!d.join(format!("{k}.state")).exists());
-    assert!(!d.join("save1.adopted").exists(), "no marker without success");
+    assert!(
+        !d.join("save1.adopted").exists(),
+        "no marker without success"
+    );
 }
 
 #[test]
-fn the_first_engineer_of_a_one_engineer_save_picks_up_its_old_conversation_when_the_mod_vouches_for_it() {
+fn the_first_engineer_of_a_one_engineer_save_picks_up_its_old_conversation_when_the_mod_vouches_for_it()
+ {
     run(async {
         let r = rig("adopt", &TWO);
         r.modd.roster.borrow_mut().engineers[0].legacy = true;
-        std::fs::write(r.dir.join("save1.state"), "{\"after\":0,\"autoTurns\":0,\"owner\":7}").unwrap();
+        std::fs::write(
+            r.dir.join("save1.state"),
+            "{\"after\":0,\"autoTurns\":0,\"owner\":7}",
+        )
+        .unwrap();
         r.start().await;
         let k1 = engineer_key("save1", 7, 11);
-        assert!(r.dir.join(format!("{k1}.state")).exists(), "#1 took it over");
+        assert!(
+            r.dir.join(format!("{k1}.state")).exists(),
+            "#1 took it over"
+        );
         assert!(!r.dir.join("save1.state").exists());
-        assert!(r.log.borrow().iter().any(|l| l.contains("took over the conversation")));
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("took over the conversation"))
+        );
         let k2 = engineer_key("save1", 7, 12);
-        assert!(!r.dir.join(format!("{k2}.json")).exists(), "#2 starts empty");
+        assert!(
+            !r.dir.join(format!("{k2}.json")).exists(),
+            "#2 starts empty"
+        );
     });
 }
 
@@ -573,12 +803,18 @@ fn without_the_mods_word_the_old_conversation_stays_and_the_owner_is_told() {
         std::fs::write(r.dir.join("save1.state"), "{\"after\":0,\"autoTurns\":0}").unwrap();
         r.start().await;
         assert!(r.dir.join("save1.state").exists(), "left where it is");
-        assert!(r.log.borrow().iter().any(|l| l.contains("left as it is") && l.contains("starts clean")));
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("left as it is") && l.contains("starts clean"))
+        );
     });
 }
 
 #[test]
-fn a_model_asked_for_in_game_switches_every_engineer_together_once_all_are_between_turns_and_is_committed_once() {
+fn a_model_asked_for_in_game_switches_every_engineer_together_once_all_are_between_turns_and_is_committed_once()
+ {
     run(async {
         let r = rig("models", &TWO);
         r.model.hold.set(true);
@@ -591,25 +827,57 @@ fn a_model_asked_for_in_game_switches_every_engineer_together_once_all_are_betwe
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.sup.pending_model().as_deref(), Some("big"));
-        assert!(r.profiles.committed.borrow().is_empty(), "not committed while Alpha is in its turn: Beta waits for it");
+        assert!(
+            r.profiles.committed.borrow().is_empty(),
+            "not committed while Alpha is in its turn: Beta waits for it"
+        );
         assert!(r.profiles.prepared.borrow().is_empty());
         // A message to Beta meanwhile waits too (the switch drains everyone first).
         r.say(12, "b");
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(*r.model.order.borrow(), vec!["a"], "Beta's turn doesn't start under the old model while a switch waits");
+        assert_eq!(
+            *r.model.order.borrow(),
+            vec!["a"],
+            "Beta's turn doesn't start under the old model while a switch waits"
+        );
         // Alpha's turn ends: every engineer switches, once, with the same backend, then Beta's message goes to the new model.
         r.model.release.notify_one();
         settle().await;
         r.sup.tick().await.unwrap();
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(*r.profiles.prepared.borrow(), vec!["big"], "prepared once for both");
-        assert_eq!(*r.profiles.committed.borrow(), vec!["big"], "committed once");
-        assert_eq!(r.sup.pending_model(), None, "every engineer is on the new model");
-        assert_eq!(r.big.order.borrow().len(), 1, "Beta's waiting message went to the new model");
-        assert_eq!(r.model.order.borrow().len(), 1, "and nothing more to the old");
-        let acked = r.modd.published.borrow().iter().any(|p| p["ack"] == json!(9));
+        assert_eq!(
+            *r.profiles.prepared.borrow(),
+            vec!["big"],
+            "prepared once for both"
+        );
+        assert_eq!(
+            *r.profiles.committed.borrow(),
+            vec!["big"],
+            "committed once"
+        );
+        assert_eq!(
+            r.sup.pending_model(),
+            None,
+            "every engineer is on the new model"
+        );
+        assert_eq!(
+            r.big.order.borrow().len(),
+            1,
+            "Beta's waiting message went to the new model"
+        );
+        assert_eq!(
+            r.model.order.borrow().len(),
+            1,
+            "and nothing more to the old"
+        );
+        let acked = r
+            .modd
+            .published
+            .borrow()
+            .iter()
+            .any(|p| p["ack"] == json!(9));
         assert!(acked, "{:?}", r.modd.published.borrow());
     });
 }
@@ -627,7 +895,15 @@ fn if_the_commit_fails_no_engineer_switches_and_the_owner_is_told_why() {
         assert_eq!(r.sup.pending_model(), None, "the request is over");
         assert!(r.profiles.committed.borrow().is_empty());
         assert_eq!(*r.profiles.active.borrow(), "small");
-        assert!(r.log.borrow().iter().any(|l| l.contains("every engineer stays on the previous one") && l.contains("can't be written")), "{:?}", r.log.borrow());
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("every engineer stays on the previous one")
+                    && l.contains("can't be written")),
+            "{:?}",
+            r.log.borrow()
+        );
         // Both go on with the old model, and the hold is released.
         r.say(11, "a");
         r.say(12, "b");
@@ -640,22 +916,36 @@ fn if_the_commit_fails_no_engineer_switches_and_the_owner_is_told_why() {
 }
 
 #[test]
-fn an_in_game_request_keeps_the_pairing_it_was_made_under_across_a_reconnect_and_dies_under_another() {
+fn an_in_game_request_keeps_the_pairing_it_was_made_under_across_a_reconnect_and_dies_under_another()
+ {
     run(async {
         let r = rig("pairing", &TWO);
         r.start().await;
         r.sup.request_model("big", Some(5));
-        assert_eq!(r.sup.pending_request(), Some(("big".to_string(), Some(5), Some("save1".to_string()))), "the next session gets the pairing too");
+        assert_eq!(
+            r.sup.pending_request(),
+            Some(("big".to_string(), Some(5), Some("save1".to_string()))),
+            "the next session gets the pairing too"
+        );
         // The app is paired again before it was applied: the request is dropped, not carried to the new pairing.
         r.modd.roster.borrow_mut().pairing = 6;
         r.sup.tick().await.unwrap();
         assert_eq!(r.sup.pending_model(), None);
-        assert!(r.log.borrow().iter().any(|l| l.contains("chosen in game before the app was paired again")));
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("chosen in game before the app was paired again"))
+        );
         // The terminal's request (no pairing) survives a re-pair.
         r.sup.request_model("big", None);
         r.modd.roster.borrow_mut().pairing = 7;
         r.sup.tick().await.unwrap();
-        assert_eq!(*r.profiles.committed.borrow(), vec!["big"], "the terminal's request survived the re-pair and was applied");
+        assert_eq!(
+            *r.profiles.committed.borrow(),
+            vec!["big"],
+            "the terminal's request survived the re-pair and was applied"
+        );
     });
 }
 
@@ -670,7 +960,10 @@ fn a_lost_connection_is_the_sessions_to_handle_and_a_stale_pairing_ends_the_roun
         assert!(r.sup.tick().await.is_err());
         r.sup.shutdown().await;
         assert!(r.sup.ids().is_empty());
-        assert!(r.modd.scopes.borrow().iter().all(|e| e.revoked.get()), "every scope is let go with the session");
+        assert!(
+            r.modd.scopes.borrow().iter().all(|e| e.revoked.get()),
+            "every scope is let go with the session"
+        );
     });
 }
 
@@ -680,7 +973,12 @@ fn engineers_added_to_the_roster_later_are_hosted_with_their_own_files_and_a_lab
         let r = rig("added", &[(11, 1, "Alpha")]);
         r.start().await;
         assert_eq!(r.sup.ids(), vec![11]);
-        r.modd.roster.borrow_mut().engineers.push(RosterEntry { id: 14, number: 2, name: "Gamma".into(), ..Default::default() });
+        r.modd.roster.borrow_mut().engineers.push(RosterEntry {
+            id: 14,
+            number: 2,
+            name: "Gamma".into(),
+            ..Default::default()
+        });
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.sup.ids(), vec![11, 14], "ids are the roster's, in order");
@@ -710,7 +1008,11 @@ fn a_clear_in_game_drops_the_running_turn_of_that_engineer_only_and_its_reply_is
         settle().await;
         r.sup.tick().await.unwrap();
         settle().await;
-        assert!(r.modd.eng(11).say_text().is_empty(), "the cleared conversation's reply isn't told: {:?}", r.modd.eng(11).say_text());
+        assert!(
+            r.modd.eng(11).say_text().is_empty(),
+            "the cleared conversation's reply isn't told: {:?}",
+            r.modd.eng(11).say_text()
+        );
         // Beta carries on as before.
         r.model.hold.set(false);
         r.say(12, "b");
@@ -721,7 +1023,8 @@ fn a_clear_in_game_drops_the_running_turn_of_that_engineer_only_and_its_reply_is
 }
 
 #[test]
-fn a_game_tick_that_goes_back_by_one_with_the_same_events_drops_what_was_queued_and_what_was_running() {
+fn a_game_tick_that_goes_back_by_one_with_the_same_events_drops_what_was_queued_and_what_was_running()
+ {
     run(async {
         let r = rig("rewind1", &TWO);
         r.model.hold.set(true);
@@ -738,14 +1041,26 @@ fn a_game_tick_that_goes_back_by_one_with_the_same_events_drops_what_was_queued_
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.modd.scopes_of(11), scopes + 1, "the host was made again");
-        assert!(r.log.borrow().iter().any(|l| l.contains("earlier point of the save")));
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("earlier point of the save"))
+        );
         let saved = std::fs::read_to_string(r.dir.join(format!("{key}.state"))).unwrap_or_default();
-        assert!(!saved.contains("queued") && !saved.contains("awaiting"), "no queued work or resume marker survives: {saved} (before: {had_state})");
+        assert!(
+            !saved.contains("queued") && !saved.contains("awaiting"),
+            "no queued work or resume marker survives: {saved} (before: {had_state})"
+        );
         r.model.release.notify_one();
         settle().await;
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(*r.model.order.borrow(), vec!["a"], "the turn of the other timeline wasn't run again");
+        assert_eq!(
+            *r.model.order.borrow(),
+            vec!["a"],
+            "the turn of the other timeline wasn't run again"
+        );
         assert!(r.modd.eng(11).say_text().is_empty());
     });
 }
@@ -766,7 +1081,10 @@ fn dropped_events_drop_the_stale_turn_and_the_engineer_starts_again_from_what_is
         r.modd.eng(11).overflow.set(false);
         r.model.release.notify_one();
         settle().await;
-        assert!(r.modd.eng(11).say_text().is_empty(), "the turn made from a stream with a hole is not told");
+        assert!(
+            r.modd.eng(11).say_text().is_empty(),
+            "the turn made from a stream with a hole is not told"
+        );
         assert!(r.log.borrow().iter().any(|l| l.contains("dropped events")));
         // It goes on from there.
         r.model.hold.set(false);
@@ -778,7 +1096,8 @@ fn dropped_events_drop_the_stale_turn_and_the_engineer_starts_again_from_what_is
 }
 
 #[test]
-fn a_clear_shows_in_the_polls_generation_even_when_its_event_was_never_seen_and_survives_a_restart() {
+fn a_clear_shows_in_the_polls_generation_even_when_its_event_was_never_seen_and_survives_a_restart()
+{
     run(async {
         let r = rig("cleargen", &[(11, 1, "Alpha")]);
         r.modd.clear_gen.set(2);
@@ -795,7 +1114,11 @@ fn a_clear_shows_in_the_polls_generation_even_when_its_event_was_never_seen_and_
         r.sup.tick().await.unwrap();
         settle().await;
         r.sup.tick().await.unwrap();
-        assert_eq!(host.agent.history_len(), 0, "the conversation started again");
+        assert_eq!(
+            host.agent.history_len(),
+            0,
+            "the conversation started again"
+        );
         // The app restarts while the game is at generation 4: the saved state knew 3, so the clear made meanwhile still applies.
         r.say(11, "a");
         r.sup.tick().await.unwrap();
@@ -808,7 +1131,11 @@ fn a_clear_shows_in_the_polls_generation_even_when_its_event_was_never_seen_and_
         r.sup.tick().await.unwrap();
         settle().await;
         let again = r.sup.host(11).unwrap();
-        assert_eq!(again.agent.history_len(), 0, "a clear made while the app was away is applied");
+        assert_eq!(
+            again.agent.history_len(),
+            0,
+            "a clear made while the app was away is applied"
+        );
     });
 }
 
@@ -818,11 +1145,18 @@ fn a_warm_up_belongs_to_its_engineer_and_goes_with_it_leaving_the_queue_free() {
         let r = rig_with("warm", &TWO, true);
         r.model.hold.set(true);
         r.start().await;
-        assert!(r.queue().in_flight() + r.queue().waiting() >= 1, "the warm-ups are in the queue");
+        assert!(
+            r.queue().in_flight() + r.queue().waiting() >= 1,
+            "the warm-ups are in the queue"
+        );
         r.modd.roster.borrow_mut().engineers.clear();
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!((r.queue().in_flight(), r.queue().waiting()), (0, 0), "no warm-up outlives its engineer");
+        assert_eq!(
+            (r.queue().in_flight(), r.queue().waiting()),
+            (0, 0),
+            "no warm-up outlives its engineer"
+        );
     });
 }
 
@@ -847,7 +1181,11 @@ fn a_message_a_clear_and_a_message_in_one_batch_keep_only_what_came_after_the_cl
         settle().await;
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(*r.model.order.borrow(), vec!["b"], "what was asked before the clear is gone, what came after stays");
+        assert_eq!(
+            *r.model.order.borrow(),
+            vec!["b"],
+            "what was asked before the clear is gone, what came after stays"
+        );
         assert_eq!(e.say_text(), vec!["reply b"]);
     });
 }
@@ -867,19 +1205,30 @@ fn a_poll_that_goes_back_in_time_while_the_roster_did_not_is_a_rewind_too() {
         r.modd.roster.borrow_mut().tick = Some(700);
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(r.modd.scopes_of(12), scopes + 1, "made again from the roster");
+        assert_eq!(
+            r.modd.scopes_of(12),
+            scopes + 1,
+            "made again from the roster"
+        );
         r.sup.tick().await.unwrap();
         r.sup.tick().await.unwrap();
         assert_eq!(r.modd.scopes_of(12), scopes + 1, "no second rewind");
-        assert!(r.log.borrow().iter().any(|l| l.contains("earlier point of the save")));
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("earlier point of the save"))
+        );
     });
 }
 
 #[test]
-fn a_model_chosen_in_game_is_dropped_when_another_save_is_loaded_even_under_the_same_pairing_number() {
+fn a_model_chosen_in_game_is_dropped_when_another_save_is_loaded_even_under_the_same_pairing_number()
+ {
     run(async {
         let r = rig("modelsave", &TWO);
-        r.sup.restore_request("big", Some(5), Some("another-save".into()));
+        r.sup
+            .restore_request("big", Some(5), Some("another-save".into()));
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.sup.pending_model(), None);
@@ -888,43 +1237,88 @@ fn a_model_chosen_in_game_is_dropped_when_another_save_is_loaded_even_under_the_
 }
 
 #[test]
-fn each_engineer_reports_idle_busy_or_waiting_for_the_model_and_its_lines_carry_number_name_and_id() {
+fn each_engineer_reports_idle_busy_or_waiting_for_the_model_and_its_lines_carry_number_name_and_id()
+{
     use crate::events::EngineerState::*;
     run(async {
         let r = rig("rows", &TWO);
         r.model.hold.set(true);
         r.start().await;
-        let states = |r: &Rig| r.sup.rows().iter().map(|x| (x.id, x.state)).collect::<Vec<_>>();
+        let states = |r: &Rig| {
+            r.sup
+                .rows()
+                .iter()
+                .map(|x| (x.id, x.state))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(states(&r), vec![(11, Idle), (12, Idle)]);
-        assert_eq!(r.reports.borrow().last().map(|v| v.len()), Some(2), "the window is told who is hosted");
+        assert_eq!(
+            r.reports.borrow().last().map(|v| v.len()),
+            Some(2),
+            "the window is told who is hosted"
+        );
         r.say(11, "a");
         r.say(12, "b");
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(states(&r), vec![(11, Busy), (12, Waiting)], "a holds the slot, b waits for it");
+        assert_eq!(
+            states(&r),
+            vec![(11, Busy), (12, Waiting)],
+            "a holds the slot, b waits for it"
+        );
         r.sup.tick().await.unwrap(); // (the window is told at the end of each round)
-        assert_eq!(r.reports.borrow().last().unwrap()[1].state, Waiting, "and the window is told");
+        assert_eq!(
+            r.reports.borrow().last().unwrap()[1].state,
+            Waiting,
+            "and the window is told"
+        );
         r.model.release.notify_one();
         settle().await;
-        assert_eq!(states(&r), vec![(11, Idle), (12, Busy)], "a is done; b got its slot");
+        assert_eq!(
+            states(&r),
+            vec![(11, Idle), (12, Busy)],
+            "a is done; b got its slot"
+        );
         r.model.release.notify_one();
         settle().await;
         r.sup.tick().await.unwrap();
         assert_eq!(states(&r), vec![(11, Idle), (12, Idle)]);
         let told = r.reports.borrow().len();
         r.sup.tick().await.unwrap();
-        assert_eq!(r.reports.borrow().len(), told, "nothing changed: nothing said");
+        assert_eq!(
+            r.reports.borrow().len(),
+            told,
+            "nothing changed: nothing said"
+        );
         // Lines of an engineer with siblings carry its label, which the window reads back.
         let lines = r.log.borrow().clone();
-        assert!(lines.iter().any(|l| l.starts_with("#2 Beta (id 12): ")), "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l.starts_with("#2 Beta (id 12): ")),
+            "{lines:?}"
+        );
         let (who, rest) = crate::events::split_label("#2 Beta (id 12): error: boom");
         assert_eq!((who, rest), (Some((2, 12)), "error: boom"));
-        assert_eq!(crate::events::split_label("#x Beta (id 12): hi"), (None, "#x Beta (id 12): hi"));
-        assert_eq!(crate::events::split_label("plain line"), (None, "plain line"));
+        assert_eq!(
+            crate::events::split_label("#x Beta (id 12): hi"),
+            (None, "#x Beta (id 12): hi")
+        );
+        assert_eq!(
+            crate::events::split_label("plain line"),
+            (None, "plain line")
+        );
         // One that goes leaves the list.
         r.modd.roster.borrow_mut().engineers.retain(|e| e.id != 12);
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(r.reports.borrow().last().unwrap().iter().map(|x| x.id).collect::<Vec<_>>(), vec![11]);
+        assert_eq!(
+            r.reports
+                .borrow()
+                .last()
+                .unwrap()
+                .iter()
+                .map(|x| x.id)
+                .collect::<Vec<_>>(),
+            vec![11]
+        );
     });
 }

@@ -1221,7 +1221,10 @@ impl Agent {
     /// their prompt prefix never moves with the planet or a corpse (as the TS app does).
     fn offered(&self) -> Catalog {
         if self.provider().as_deref() == Some("local") {
-            self.catalog.hiding(&hidden_tools_now(self.facts().as_ref(), &self.st.borrow().unavailable_now))
+            self.catalog.hiding(&hidden_tools_now(
+                self.facts().as_ref(),
+                &self.st.borrow().unavailable_now,
+            ))
         } else {
             self.catalog.clone()
         }
@@ -2300,7 +2303,8 @@ impl Agent {
 
     fn offered_for(&self, s: &State) -> Catalog {
         if s.config.provider.as_deref() == Some("local") {
-            self.catalog.hiding(&hidden_tools_now(s.facts.as_ref(), &s.unavailable_now))
+            self.catalog
+                .hiding(&hidden_tools_now(s.facts.as_ref(), &s.unavailable_now))
         } else {
             self.catalog.clone()
         }

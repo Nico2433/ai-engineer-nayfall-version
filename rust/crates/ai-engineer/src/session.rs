@@ -252,7 +252,9 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     // the pairing it was made in; the terminal's always.
     if let Some((name, pairing, save)) = shell.queued_model.borrow_mut().take() {
         // (A choice made in game belongs to the pairing and the save it was made in.)
-        let other_save = save.as_deref().is_some_and(|s| hello["session"].as_str() != Some(s));
+        let other_save = save
+            .as_deref()
+            .is_some_and(|s| hello["session"].as_str() != Some(s));
         if (pairing.is_some() && pairing != hello["pairing"].as_i64()) || other_save {
             log(&format!(
                 "model: dropped {name}, chosen in game before the app was paired again or another save was loaded"

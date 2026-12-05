@@ -75,15 +75,24 @@ pub fn effective_unavailable(f: &WorldFacts) -> Option<Vec<String>> {
 
 /// The one parser of the mod's world answer (`world` json and the brief), for pairing and refresh alike: planet (or surface), `static.patches` and
 /// `static.unavailable_tools` (the effective hidden ids), with the tips given.
-pub fn world_facts(world: &serde_json::Value, brief: Option<String>, tips: Option<Vec<Tip>>) -> WorldFacts {
+pub fn world_facts(
+    world: &serde_json::Value,
+    brief: Option<String>,
+    tips: Option<Vec<Tip>>,
+) -> WorldFacts {
     let mut facts = WorldFacts {
-        planet: world["planet"].as_str().or_else(|| world["surface"].as_str()).map(String::from),
+        planet: world["planet"]
+            .as_str()
+            .or_else(|| world["surface"].as_str())
+            .map(String::from),
         brief,
         tips,
         patches: world["static"]["patches"].as_bool(),
-        unavailable: world["static"]["unavailable_tools"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()),
+        unavailable: world["static"]["unavailable_tools"].as_array().map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        }),
     };
     facts.unavailable = effective_unavailable(&facts);
     facts

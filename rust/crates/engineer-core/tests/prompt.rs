@@ -94,7 +94,11 @@ fn owner_messages_come_last_in_priority_order() {
         tips: None,
         unavailable: None,
     };
-    assert_eq!(world_key(Some(&w)), "gleba\nb\nmine_patch", "an older mod's patches:false is mine_patch");
+    assert_eq!(
+        world_key(Some(&w)),
+        "gleba\nb\nmine_patch",
+        "an older mod's patches:false is mine_patch"
+    );
     assert!(hidden_tools(Some(&w)).contains("mine_patch") && hidden_tools(None).is_empty());
     // The mod's own ids (static, then the poll's now) are what hides tools; `patches` is only the older mod's way of saying mine_patch.
     let w = WorldFacts {
@@ -103,7 +107,11 @@ fn owner_messages_come_last_in_priority_order() {
         ..w
     };
     let hidden = hidden_tools_now(Some(&w), &["craft".to_string()]);
-    assert!(hidden.contains("recover_corpse") && hidden.contains("craft") && !hidden.contains("mine_patch"));
+    assert!(
+        hidden.contains("recover_corpse")
+            && hidden.contains("craft")
+            && !hidden.contains("mine_patch")
+    );
     assert!(hidden_tools_now(None, &["craft".to_string()]).contains("craft"));
 }
 
@@ -111,16 +119,27 @@ fn owner_messages_come_last_in_priority_order() {
 fn one_parser_reads_the_static_unavailable_ids_and_the_key_follows_them() {
     use serde_json::json;
     // Pairing and refresh share it: the mod's own ids, else an older mod's patches:false as mine_patch, else nothing.
-    let given = world_facts(&json!({"planet": "nauvis", "static": {"patches": true, "unavailable_tools": ["recover_corpse"]}}), Some("b".into()), None);
+    let given = world_facts(
+        &json!({"planet": "nauvis", "static": {"patches": true, "unavailable_tools": ["recover_corpse"]}}),
+        Some("b".into()),
+        None,
+    );
     assert_eq!(given.unavailable, Some(vec!["recover_corpse".to_string()]));
     assert!(hidden_tools(Some(&given)).contains("recover_corpse"));
-    let older = world_facts(&json!({"surface": "gleba", "static": {"patches": false}}), None, None);
+    let older = world_facts(
+        &json!({"surface": "gleba", "static": {"patches": false}}),
+        None,
+        None,
+    );
     assert_eq!(older.planet.as_deref(), Some("gleba"));
     assert_eq!(older.unavailable, Some(vec!["mine_patch".to_string()]));
     let none = world_facts(&json!({"planet": "nauvis"}), None, None);
     assert_eq!(none.unavailable, None);
     // The key moves with the hidden ids (so a changed list refetches the notes) and matches the TS app's: planet, brief, ids joined by commas.
     assert_eq!(world_key(Some(&given)), "nauvis\nb\nrecover_corpse");
-    let more = WorldFacts { unavailable: Some(vec!["recover_corpse".into(), "mine_patch".into()]), ..given.clone() };
+    let more = WorldFacts {
+        unavailable: Some(vec!["recover_corpse".into(), "mine_patch".into()]),
+        ..given.clone()
+    };
     assert_ne!(world_key(Some(&given)), world_key(Some(&more)));
 }

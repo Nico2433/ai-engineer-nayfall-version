@@ -221,7 +221,10 @@ mod tests {
     }
 
     fn run<F: std::future::Future>(f: F) -> F::Output {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         tokio::task::LocalSet::new().block_on(&rt, f)
     }
 
@@ -238,7 +241,10 @@ mod tests {
             let release = Rc::new(Notify::new());
             let queue = InferenceQueue::new(1);
             let api: Rc<dyn MessagesApi> = Rc::new(QueuedApi::new(
-                Rc::new(Gate { started: started.clone(), release: release.clone() }),
+                Rc::new(Gate {
+                    started: started.clone(),
+                    release: release.clone(),
+                }),
                 queue.clone(),
             ));
             let signals: Vec<Signal> = (0..3).map(|_| Signal::new()).collect();
@@ -246,10 +252,16 @@ mod tests {
             for (i, who) in ["a", "b", "c"].iter().enumerate() {
                 let (api, signal) = (api.clone(), signals[i].clone());
                 let who = who.to_string();
-                tasks.push(tokio::task::spawn_local(async move { api.create(&json!({"who": who}), &signal).await }));
+                tasks.push(tokio::task::spawn_local(async move {
+                    api.create(&json!({"who": who}), &signal).await
+                }));
                 settle().await;
             }
-            assert_eq!(*started.borrow(), vec!["a"], "one in flight, the others wait");
+            assert_eq!(
+                *started.borrow(),
+                vec!["a"],
+                "one in flight, the others wait"
+            );
             assert_eq!((queue.in_flight(), queue.waiting()), (1, 2));
             // b is cancelled while queued: it leaves the line without ever starting.
             signals[1].abort();
@@ -262,7 +274,10 @@ mod tests {
             assert_eq!(*started.borrow(), vec!["a", "c"]);
             release.notify_one();
             settle().await;
-            assert_eq!((queue.in_flight(), queue.waiting(), queue.served()), (0, 0, 2));
+            assert_eq!(
+                (queue.in_flight(), queue.waiting(), queue.served()),
+                (0, 0, 2)
+            );
         });
     }
 
@@ -272,7 +287,10 @@ mod tests {
             let started = Rc::new(RefCell::new(vec![]));
             let release = Rc::new(Notify::new());
             let queue = InferenceQueue::new(1);
-            let inner: Rc<dyn MessagesApi> = Rc::new(Gate { started: started.clone(), release: release.clone() });
+            let inner: Rc<dyn MessagesApi> = Rc::new(Gate {
+                started: started.clone(),
+                release: release.clone(),
+            });
             let api: Rc<dyn MessagesApi> = Rc::new(QueuedApi::new(inner, queue.clone()));
             let (s1, s2) = (Signal::new(), Signal::new());
             let (a1, a2) = (api.clone(), api.clone());
@@ -283,13 +301,18 @@ mod tests {
                 tokio::select! { r = a1.create(&request, &t1) => r, _ = t1.cancelled() => Err(ApiError::Other("aborted".into())) }
             });
             settle().await;
-            let second = tokio::task::spawn_local(async move { a2.create(&json!({"who": "b"}), &t2).await });
+            let second =
+                tokio::task::spawn_local(async move { a2.create(&json!({"who": "b"}), &t2).await });
             settle().await;
             assert_eq!((queue.in_flight(), queue.waiting()), (1, 1));
             s1.abort();
             settle().await;
             assert!(first.await.unwrap().is_err());
-            assert_eq!(*started.borrow(), vec!["a", "b"], "the slot went on to the next request");
+            assert_eq!(
+                *started.borrow(),
+                vec!["a", "b"],
+                "the slot went on to the next request"
+            );
             release.notify_one();
             assert!(second.await.unwrap().is_ok());
             drop(s2);
@@ -303,23 +326,33 @@ mod tests {
             let release = Rc::new(Notify::new());
             let queue = InferenceQueue::new(1);
             let api: Rc<dyn MessagesApi> = Rc::new(QueuedApi::new(
-                Rc::new(Gate { started: started.clone(), release: release.clone() }),
+                Rc::new(Gate {
+                    started: started.clone(),
+                    release: release.clone(),
+                }),
                 queue.clone(),
             ));
             let signal = Signal::new();
             // One engineer's two requests with another's between them.
             let (x, s) = (api.clone(), signal.clone());
-            let first = tokio::task::spawn_local(async move { x.create(&json!({"who": "a1"}), &s).await });
+            let first =
+                tokio::task::spawn_local(async move { x.create(&json!({"who": "a1"}), &s).await });
             settle().await;
             let (y, s) = (api.clone(), signal.clone());
-            let other = tokio::task::spawn_local(async move { y.create(&json!({"who": "b1"}), &s).await });
+            let other =
+                tokio::task::spawn_local(async move { y.create(&json!({"who": "b1"}), &s).await });
             settle().await;
             release.notify_one();
             first.await.unwrap().unwrap();
             let (x, s) = (api.clone(), signal.clone());
-            let second = tokio::task::spawn_local(async move { x.create(&json!({"who": "a2"}), &s).await });
+            let second =
+                tokio::task::spawn_local(async move { x.create(&json!({"who": "a2"}), &s).await });
             settle().await;
-            assert_eq!(*started.borrow(), vec!["a1", "b1"], "b took the slot a's first request freed, before a's second");
+            assert_eq!(
+                *started.borrow(),
+                vec!["a1", "b1"],
+                "b took the slot a's first request freed, before a's second"
+            );
             release.notify_one();
             other.await.unwrap().unwrap();
             settle().await;
@@ -335,17 +368,36 @@ mod tests {
             provider: Some("local".into()),
             model: "m".into(),
             effort: "high".into(),
-            local: Some(crate::config::LocalModel { url: Some("http://127.0.0.1:11434/".into()), ..Default::default() }),
+            local: Some(crate::config::LocalModel {
+                url: Some("http://127.0.0.1:11434/".into()),
+                ..Default::default()
+            }),
             openai: None,
             humor: None,
             cheats: None,
         };
-        assert_eq!(QueueSet::endpoint_of(&local).as_deref(), Some("http://127.0.0.1:11434"));
+        assert_eq!(
+            QueueSet::endpoint_of(&local).as_deref(),
+            Some("http://127.0.0.1:11434")
+        );
         local.provider = Some("openai".into());
-        local.openai = Some(crate::config::LocalModel { url: Some("https://api.example.com/v1".into()), ..Default::default() });
-        assert_eq!(QueueSet::endpoint_of(&local), None, "a hosted OpenAI-compatible API keeps its own limits");
-        local.openai = Some(crate::config::LocalModel { url: Some("http://192.168.1.5:8080/v1".into()), ..Default::default() });
-        assert!(QueueSet::endpoint_of(&local).is_some(), "a server on the local network is one endpoint");
+        local.openai = Some(crate::config::LocalModel {
+            url: Some("https://api.example.com/v1".into()),
+            ..Default::default()
+        });
+        assert_eq!(
+            QueueSet::endpoint_of(&local),
+            None,
+            "a hosted OpenAI-compatible API keeps its own limits"
+        );
+        local.openai = Some(crate::config::LocalModel {
+            url: Some("http://192.168.1.5:8080/v1".into()),
+            ..Default::default()
+        });
+        assert!(
+            QueueSet::endpoint_of(&local).is_some(),
+            "a server on the local network is one endpoint"
+        );
         local.provider = Some("claude".into());
         assert_eq!(QueueSet::endpoint_of(&local), None);
     }

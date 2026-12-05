@@ -180,8 +180,15 @@ fn to_fixed(n: f64, digits: usize) -> String {
 
 /// What the app tells the mod about its models: the bounded catalog (always with the active and the pending ones), the
 /// active name when it is in the catalog and the pending switch.
-pub fn models_payload(catalog: &[CatalogEntry], active: &str, pending: Option<&str>) -> Map<String, Value> {
-    let bounded = bound_catalog(catalog, &[Some(active.to_string()), pending.map(String::from)]);
+pub fn models_payload(
+    catalog: &[CatalogEntry],
+    active: &str,
+    pending: Option<&str>,
+) -> Map<String, Value> {
+    let bounded = bound_catalog(
+        catalog,
+        &[Some(active.to_string()), pending.map(String::from)],
+    );
     let mut payload = Map::new();
     payload.insert(
         "catalog".into(),
@@ -752,14 +759,19 @@ impl Runner {
 
     /// The first half of an app-wide model switch: the agent takes the backend (its history written or handed over), keeping what
     /// is needed to put it back. Only between turns (the supervisor holds and drains first).
-    pub fn begin_switch(&self, backend: &Backend) -> Result<(crate::agent::AgentSnapshot, SwitchOutcome), String> {
+    pub fn begin_switch(
+        &self,
+        backend: &Backend,
+    ) -> Result<(crate::agent::AgentSnapshot, SwitchOutcome), String> {
         if self.inner.borrow().turn.is_some() {
             return Err("a turn is running".into());
         }
         let before = self.agent.snapshot();
-        let outcome = self
-            .agent
-            .switch_backend(backend.api.clone(), backend.settings.clone(), backend.cli.clone())?;
+        let outcome = self.agent.switch_backend(
+            backend.api.clone(),
+            backend.settings.clone(),
+            backend.cli.clone(),
+        )?;
         Ok((before, outcome))
     }
 
@@ -780,7 +792,12 @@ impl Runner {
             }
         ));
         if let Some(profiles) = self.profiles.clone() {
-            if let Some(warning) = room_warning(&self.agent, &profiles.settings_path().unwrap_or_else(|| "config.json".into())) {
+            if let Some(warning) = room_warning(
+                &self.agent,
+                &profiles
+                    .settings_path()
+                    .unwrap_or_else(|| "config.json".into()),
+            ) {
                 self.note(&warning);
             }
             if let Some(notice) = &backend.notice {
@@ -797,7 +814,11 @@ impl Runner {
 
     /// Whether the running turn's request waits for the model server (another engineer's request holds its slot).
     pub fn waiting(&self) -> bool {
-        self.inner.borrow().abort.as_ref().is_some_and(|a| a.waiting())
+        self.inner
+            .borrow()
+            .abort
+            .as_ref()
+            .is_some_and(|a| a.waiting())
     }
 
     /// Wait for the running turn (tests, shutdown).
@@ -932,13 +953,10 @@ impl Runner {
                 i.world_told = saved["world"].as_str().map(String::from);
                 i.owner_asked_last = saved["ownerAsked"] == true;
                 // Work taken past the cursor but not into the conversation before the stop, unless it's gone stale.
-                if let Some(q) = saved["queued"]
-                    .as_object()
-                    .filter(|q| {
-                        let t = q.get("tick").and_then(Value::as_i64).unwrap_or(i64::MIN);
-                        t >= recent && t <= poll.tick.unwrap_or(i64::MAX)
-                    })
-                {
+                if let Some(q) = saved["queued"].as_object().filter(|q| {
+                    let t = q.get("tick").and_then(Value::as_i64).unwrap_or(i64::MIN);
+                    t >= recent && t <= poll.tick.unwrap_or(i64::MAX)
+                }) {
                     i.messages = q
                         .get("messages")
                         .and_then(Value::as_array)
@@ -1016,7 +1034,9 @@ impl Runner {
         // Events were dropped after the cursor (the engineer's stream is bounded): what is queued or running was made from a stream
         // with a hole in it. It is dropped, and the engineer goes on from what the game still holds (these items, its view).
         if poll.overflow {
-            (self.log)("the game dropped events this engineer hadn't read: starting again from what is left");
+            (self.log)(
+                "the game dropped events this engineer hadn't read: starting again from what is left",
+            );
             if let Some(a) = self.inner.borrow().abort.clone() {
                 a.abort();
             }
