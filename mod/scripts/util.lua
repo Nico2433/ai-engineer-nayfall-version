@@ -168,6 +168,14 @@ function M.status_name(status)
   return status_names[status]
 end
 
+-- The owner's roster changed (an engineer added or renamed): the revision the roster op reports moves.
+function M.roster_changed()
+  storage.roster_rev = (storage.roster_rev or 0) + 1
+end
+
+-- Events kept per engineer: past this the oldest go, and the app is told (poll's overflow) when it hadn't read them.
+M.EVENTS_PER_ENGINEER = 100
+
 -- Queue an event of engineer `id` for its owner's helper app (job finished, engineer died, ...): addressed by the
 -- engineer, with its owner kept for the app that reads them (bridge.lua).
 function M.emit(id, kind, data)
@@ -175,7 +183,18 @@ function M.emit(id, kind, data)
   local events = storage.events
   local rec = storage.engineers[id]
   events[#events + 1] = {id = storage.seq, engineer = id, owner = rec and rec.owner or nil, kind = kind, data = data, tick = game.tick}
-  while #events > 200 do table.remove(events, 1) end
+  -- (Each engineer's own stream is bounded, so one that floods doesn't push another's events out.)
+  local n = 0
+  for i = #events, 1, -1 do
+    if events[i].engineer == id then
+      n = n + 1
+      if n > M.EVENTS_PER_ENGINEER then
+        storage.event_lost = storage.event_lost or {}
+        storage.event_lost[id] = math.max(storage.event_lost[id] or 0, events[i].id)
+        table.remove(events, i)
+      end
+    end
+  end
 end
 
 -- The id of the first engineer of player index `owner` (what its app drives while there is one per owner), or nil.

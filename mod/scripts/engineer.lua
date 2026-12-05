@@ -362,6 +362,7 @@ function M.create(owner, surface, force, near, color, name, want_id)
   local entity = new_body(surface, force, near, color)
   local rec = {name = name, id = M.allocate(want_id), owner = owner, number = #util.engineer_ids(owner) + 1}
   storage.engineers[rec.id] = rec
+  util.roster_changed()
   return embody(rec, entity)
 end
 

@@ -81,8 +81,10 @@ export type ModelsPayload = {
 };
 export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
 
-/** The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua. */
+/** The `/aie` protocol version this (frozen) app speaks: the mod now speaks 7, so it refuses it with the usual message. */
 export const PROTOCOL = 6;
+/** What the test harness' `Game` speaks to the current mod (docs/protocol-7.md); against a protocol 6 mod it speaks 6. */
+export const HARNESS_PROTOCOL = 7;
 
 /** Why this app can't talk to the mod that answered `hello`, naming the side to update; undefined when they match. */
 export function protocolMismatch(hello: { protocol?: unknown }): string | undefined {
@@ -100,7 +102,49 @@ export class Game {
     readonly app: string,
   ) {}
 
+  /** The pairing generation and first engineer of this app's owner, as protocol 7 wants every call to name them; undefined until asked. */
+  private scope?: { legacy: boolean; pairing?: number; engineer?: number };
+
+  /** Forgets what was learned of the pairing and roster (the test ops that change them call this). */
+  forget() {
+    this.scope = undefined;
+  }
+
+  private async scoped(op: string, payload: Record<string, unknown>) {
+    const ENGINEER = ["poll", "tool", "world", "tips", "say", "status", "log"];
+    const APP = ["roster", "models"];
+    if (!this.scope) {
+      const hello = await this.rawRequest("hello", {});
+      const legacy = hello.protocol !== HARNESS_PROTOCOL;
+      const scope: { legacy: boolean; pairing?: number; engineer?: number } = { legacy, pairing: hello.pairing as number | undefined };
+      if (!legacy && hello.paired === true) {
+        const roster = await this.rawRequest("roster", { protocol: HARNESS_PROTOCOL, pairing: scope.pairing });
+        scope.engineer = (roster.engineers as Array<{ id: number }> | undefined)?.[0]?.id;
+      }
+      this.scope = scope;
+    }
+    if (this.scope.legacy || !(ENGINEER.includes(op) || APP.includes(op) || op === "tools")) return payload;
+    const out: Record<string, unknown> = { protocol: HARNESS_PROTOCOL, ...payload };
+    if (op === "tools") return out;
+    if (this.scope.pairing !== undefined) out.pairing = this.scope.pairing;
+    if (ENGINEER.includes(op) && this.scope.engineer !== undefined) out.engineer = this.scope.engineer;
+    return out;
+  }
+
   private async request(op: string, payload: Record<string, unknown> = {}) {
+    if (op.startsWith("test_")) this.scope = undefined;
+    const send = op === "hello" || op === "pair" || op.startsWith("test_") ? payload : await this.scoped(op, payload);
+    const response = await this.rawRequest(op, send);
+    if (op.startsWith("test_") || op === "pair") this.scope = undefined;
+    // (A stale pairing or an engineer that changed: asked again once, with what the mod says now.)
+    if (response.ok !== true && /^(Stale pairing|Not your engineer)/.test(String(response.error)) && !op.startsWith("test_")) {
+      this.scope = undefined;
+      return this.rawRequest(op, await this.scoped(op, payload));
+    }
+    return response;
+  }
+
+  private async rawRequest(op: string, payload: Record<string, unknown>) {
     const text = await this.rcon.command("/aie " + JSON.stringify({ op, app: this.app, ...payload }));
     let response: Record<string, unknown>;
     try {
@@ -136,6 +180,24 @@ export class Game {
       /** The map setting "Allow cheats" (missing from older protocol-4 mods: treated as off). */
       cheats_allowed?: boolean;
     }>;
+  }
+  /** Protocol 7: the owner's engineers, the pairing generation and the app's model request. */
+  roster() {
+    return this.call("roster") as Promise<{
+      pairing: number;
+      revision: number;
+      owner_index: number;
+      engineers?: Array<{ id: number; number: number; name: string }>;
+      session: string;
+      tick: number;
+      models_known?: boolean;
+      model_request?: { id: number; name: string };
+      cheats_allowed?: boolean;
+    }>;
+  }
+  /** A request exactly as sent (no scoping added): the mod's answer, whatever it is (tests of refusals). */
+  async rawCall(op: string, payload: Record<string, unknown> = {}) {
+    return this.rawRequest(op, payload);
   }
   pair(code: string) {
     return this.call("pair", { code });
@@ -193,7 +255,8 @@ export class Game {
    * wrote them (rich text and all: `fitTips` in tips.ts cleans and caps them). Not JSON: see `parseTips`.
    */
   async tips(surface?: string): Promise<Tip[]> {
-    return parseTips(await this.rcon.command("/aie " + JSON.stringify({ op: "tips", app: this.app, ...(surface ? { surface } : {}) })));
+    const body = await this.scoped("tips", surface ? { surface } : {});
+    return parseTips(await this.rcon.command("/aie " + JSON.stringify({ op: "tips", app: this.app, ...body })));
   }
   /** Test-only: player `as` has built `name` at `position` (the engine's on_built_entity can't be raised from a script). */
   testBuilt(name: string, position: { x: number; y: number }, as: number) {

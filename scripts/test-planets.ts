@@ -5,7 +5,7 @@
 // PLANET=a,b picks cases (default all, one after another).
 import { strict as assert } from "node:assert";
 import { PLANETS, RADIUS, startPlanet, type PlanetName } from "./planets";
-import { PROTOCOL, type Game } from "../app/src/game";
+import { HARNESS_PROTOCOL, type Game } from "../app/src/game";
 import { TOOL_DEFS } from "../app/test/tool-catalog";
 import { cleanText, fitTips, TIP_MAX, TIPS_MAX } from "../app/src/tips";
 import { worldNotes } from "../app/src/agent";
@@ -620,7 +620,7 @@ async function checkBurnerPlan(world: Awaited<ReturnType<typeof startPlanet>>) {
 // build order, with iron near the start and a short brief; Lignumis doesn't fit it and says it has no iron.
 async function checkModded(name: PlanetName, world: Awaited<ReturnType<typeof startPlanet>>) {
   const hello = await world.game.hello();
-  assert.equal(hello.protocol, PROTOCOL, `${name}: the mod answers with its mods loaded`);
+  assert.equal(hello.protocol, HARNESS_PROTOCOL, `${name}: the mod answers with its mods loaded`);
   assert.deepEqual(await world.game.tools(), TOOL_DEFS, `${name}: the tool catalog is unchanged by other mods`);
   if (name !== "lignumis") return `hello protocol ${hello.protocol}, tool catalog unchanged`;
   const surfaces = await world.lua('local n={} for _,s in pairs(game.surfaces) do n[#n+1]=s.name end rcon.print(table.concat(n,","))');

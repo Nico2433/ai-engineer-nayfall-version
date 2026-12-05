@@ -22,7 +22,7 @@ import { Game } from "../app/src/game";
 
 const OLD_REF = process.env.OLD_REF ?? "a05b0b3"; // the commit whose mod/ is 0.2.40
 const LOAD_OLD = process.env.MOD === "old";
-const FIXTURE = join(ROOT, "scripts", "fixtures", "protocol-6.json");
+const FIXTURE = join(ROOT, "scripts", "fixtures", LOAD_OLD ? "protocol-6.json" : "protocol-7.json");
 
 const oldMod = join(ROOT, ".local", "old-mod", OLD_REF);
 if (!existsSync(join(oldMod, "mod", "info.json"))) {
@@ -249,7 +249,7 @@ async function check(before: Before, outstanding: number, preA: any[], preB: any
     assert.equal(hello.unknown.paired, false);
     assert.equal(hello.a.pairing, before.app_pairing["mig-a"], "A's pairing generation");
     assert.equal(hello.b.pairing, before.app_pairing["mig-b"], "B's pairing generation");
-    assert.equal(hello.a.protocol, 6);
+    assert.equal(hello.a.protocol, LOAD_OLD ? 6 : 7);
 
     // The pending pairing code still pairs: an admin-less test can't /ai-pair, but the code is still held for 10 minutes.
     assert.deepEqual(after.pairing, { "123456": "mig-c" });
@@ -274,8 +274,12 @@ async function check(before: Before, outstanding: number, preA: any[], preB: any
     assert.equal(pollB.alive, true);
     assert.equal(pollA.name, "Test engineer");
     assert.equal(pollB.name, "Second engineer");
-    assert.equal(pollA.model_request, undefined, "A has no model request");
-    assert.equal(pollB.model_request?.name, "mini", "B's request is kept");
+    // (Protocol 7 keeps the app's model request in the roster, not in a poll.)
+    const requestA = LOAD_OLD ? pollA.model_request : (await a.roster()).model_request;
+    const rosterB = LOAD_OLD ? null : await b.roster();
+    assert.equal(requestA, undefined, "A has no model request");
+    assert.equal(LOAD_OLD ? pollB.model_request?.name : rosterB!.model_request?.name, "mini", "B's request is kept");
+    if (rosterB) assert.deepEqual(rosterB.engineers!.map((e) => [e.id, e.number, e.name]), [[7, 1, "Second engineer"]], "B's roster: its one engineer");
 
     // Protocol answers, normalized, match the committed fixture.
     const sayA = await a.say("hello from the app");
@@ -285,7 +289,8 @@ async function check(before: Before, outstanding: number, preA: any[], preB: any
     const badTool = await a.tool("no_such_tool", {});
     const world = (await a.world()) as any;
     const early = { hello, pollA: { ...pollA, items: pollA.items?.map((i: any) => ({ kind: i.kind, id: i.id, tick: i.tick })) }, pollB: { ...pollB, items: pollB.items?.map((i: any) => ({ kind: i.kind, id: i.id, tick: i.tick })) },
-      unpaired, say: sayA, log: logA, status: statusB, badTool, worldKeys: Object.keys(world).sort() };
+      unpaired, say: sayA, log: logA, status: statusB, badTool, worldKeys: Object.keys(world).sort(),
+      ...(LOAD_OLD ? {} : { roster: await a.roster() }) };
 
     // Jobs go on to their ends: A's three queued walks in order, B's walk, neither engineer's job lost or crossed.
     let after_a = 0;

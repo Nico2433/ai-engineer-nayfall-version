@@ -17,11 +17,14 @@ function oneLine(lines: string[]) {
 }
 
 async function main() {
+  let json2: () => Promise<unknown> = async () => null;
   const server = await startServer({ port: 34486 });
   const lua = (code: string) => server.rcon.command("/sc " + code);
   const raw = async (app: string, op: string, payload: Record<string, unknown> = {}) => JSON.parse(await server.rcon.command("/aie " + JSON.stringify({ op, app, ...payload })));
   const a = new Game(server.rcon, "ids-a");
   const b = new Game(server.rcon, "ids-b");
+  json2 = async () =>
+    JSON.parse(await lua(MOD + " local o = {} for id, r in pairs(storage.engineers) do o[tostring(id)] = {job = r.job ~= nil, pings = #(storage.pings[id] or {}), turn = (storage.ai_turn or {})[id]} end rcon.print(helpers.table_to_json(o))"));
   const events = { a: [] as any[], b: [] as any[] };
   const cursor = { a: 0, b: 0 };
   const drain = async () => {
@@ -105,14 +108,61 @@ async function main() {
     // Models by app; the AI's turn by engineer (B's poll saying it is thinking doesn't touch A's).
     assert.ok((await b.models({ catalog: [{ name: "gpt", label: "GPT" }, { name: "mini", label: "Mini" }], active: "gpt" })).ok);
     assert.match(String((await raw("ids-b", "test_model", { as: 7, name: "mini" })).answer), /Switching to Mini/);
-    assert.equal(((await a.poll(0)) as any).model_request, undefined);
+    assert.equal((await a.roster()).model_request, undefined, "A's roster has no model request");
     const turns = async () => JSON.parse(await lua(MOD + " rcon.print(helpers.table_to_json({a = storage.ai_turn[7] or -1, b = storage.ai_turn[3] or -1, tick = game.tick}))"));
     const before = await turns();
     await server.until("some game time to pass", 10, async () => (await turns()).tick > before.tick + 30);
-    assert.equal(((await b.poll(0, { thinking: true })) as any).model_request?.name, "mini");
+    assert.equal((await b.roster()).model_request?.name, "mini", "B's roster carries the request (app scope, not a poll)");
+    await b.poll(0, { thinking: true });
     const after = await turns();
     assert.equal(after.a, before.a, "B thinking doesn't touch engineer #7's turn (owner 3's)");
     assert.ok(after.b > before.b, "it is engineer #3's turn");
+
+    // Protocol 7's refusals, before anything happens: a call names the protocol, the pairing generation and an engineer of the app's
+    // owner. Each app's roster lists only its owner's engineers.
+    const rosterA = await a.roster();
+    const rosterB = await b.roster();
+    assert.deepEqual([rosterA.engineers!.map((e) => e.id), rosterB.engineers!.map((e) => e.id)], [[7], [3]], "each roster lists its own owner's engineers");
+    assert.equal(rosterA.owner_index, 3);
+    const gen = rosterA.pairing;
+    // (`null`: left out of the call.)
+    const as = (engineer: number | undefined, extra: Record<string, unknown> = {}, pairing: number | null = gen, protocol: number | null = 7) => ({ ...(protocol !== null ? { protocol } : {}), ...(pairing !== null ? { pairing } : {}), ...(engineer !== undefined ? { engineer } : {}), ...extra });
+    const untouched = JSON.stringify(await json2());
+    const scopedOps: Array<[string, Record<string, unknown>]> = [
+      ["poll", { after: 0 }], ["world", {}], ["tips", {}], ["tool", { name: "walk_to", args: { x: 60, y: 60 } }],
+      ["say", { text: "from the wrong app" }], ["status", { text: "Thinking..." }], ["log", { text: "a line" }],
+    ];
+    for (const [op, extra] of scopedOps) {
+      const foreign = await a.rawCall(op, as(3, extra)); // B's engineer, named by A (reads and writes alike)
+      assert.equal(foreign.ok, false, `${op} for another owner's engineer is refused`);
+      assert.match(String(foreign.error), /^Not your engineer/, op);
+      assert.match(String((await a.rawCall(op, as(999, extra))).error), /^Not your engineer/, `${op}: an engineer nobody has`);
+      assert.match(String((await a.rawCall(op, as(undefined, extra))).error), /^Not your engineer/, `${op}: no engineer named`);
+      assert.match(String((await a.rawCall(op, as(7, extra, gen - 1))).error), /^Stale pairing/, `${op}: an older pairing generation`);
+      assert.match(String((await a.rawCall(op, as(7, extra, null))).error), /^Stale pairing/, `${op}: no pairing generation`);
+      assert.match(String((await a.rawCall(op, as(7, extra, gen, null))).error), /^Protocol mismatch/, `${op}: no protocol`);
+      assert.match(String((await a.rawCall(op, as(7, extra, gen, 6))).error), /^Protocol mismatch/, `${op}: a protocol 6 app`);
+    }
+    assert.equal(await json2().then((x) => JSON.stringify(x)), untouched, "refused calls changed nothing: B's engineer still has no job, no ping, no turn of its own");
+    for (const op of ["roster", "models"]) {
+      assert.match(String((await a.rawCall(op, { protocol: 7, pairing: gen - 1 })).error), /^Stale pairing/, `${op} under an old generation`);
+      assert.match(String((await a.rawCall(op, { pairing: gen })).error), /^Protocol mismatch/, `${op} with no protocol`);
+    }
+    assert.equal((await new Game(server.rcon, "ids-nobody").rawCall("roster", { protocol: 7, pairing: 1 })).ok, false, "an unpaired app has no roster");
+    assert.deepEqual(await new Game(server.rcon, "ids-nobody").rawCall("poll", { protocol: 7 }), { ok: true, paired: false }, "an unpaired app's poll says so");
+    // The mod answers hello for any protocol, naming its own, so each side can refuse the other.
+    assert.equal((await new Game(server.rcon, "ids-nobody").rawCall("hello", { protocol: 6 })).protocol, 7);
+    assert.equal((await a.rawCall("poll", as(7, { after: 0 }))).ok, true, "the right engineer, protocol and generation work");
+
+    // Events are bounded per engineer: one that floods loses its own oldest (and its app is told), never another's.
+    await lua(MOD + " local U = mod('util') for i = 1, 130 do U.emit(7, 'reminder', {note = 'flood-' .. i}) end rcon.print('ok')");
+    const flooded = (await a.rawCall("poll", as(7, { after: 0 }))) as any;
+    assert.ok(flooded.items.length <= 100 && flooded.overflow === true, `the flooding engineer's stream is bounded and says so: ${flooded.items.length} ${flooded.overflow}`);
+    assert.equal(flooded.items.at(-1).data.note, "flood-130", "the newest are kept");
+    const calm = (await b.rawCall("poll", { protocol: 7, pairing: rosterB.pairing, engineer: 3, after: 0 })) as any;
+    assert.equal(calm.overflow, undefined, "the other engineer's stream is not touched");
+    assert.ok((calm.items ?? []).some((i: any) => i.data?.note === "for-id-3"), "and still holds its own events");
+    assert.equal(((await a.rawCall("poll", as(7, { after: flooded.items.at(-1).id }))) as any).overflow, undefined, "an app that caught up is told nothing more");
 
     // Death is told to the app of the engineer that died.
     await lua(MOD + " for _, r in pairs(storage.engineers) do if r.id == 7 then r.entity.die() end end rcon.print('ok')");

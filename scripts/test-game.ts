@@ -3,7 +3,7 @@
 import { strict as assert } from "node:assert";
 import { execSync } from "node:child_process";
 import { startServer } from "./factorio";
-import { Game, PROTOCOL } from "../app/src/game";
+import { Game, HARNESS_PROTOCOL } from "../app/src/game";
 import { Catalog } from "../app/src/tools";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -564,7 +564,7 @@ try {
   const hello = await game.hello();
   assert.ok(hello.session && hello.mod_version, "hello");
   assert.equal(hello.paired, false);
-  assert.equal(hello.protocol, PROTOCOL, "the mod's protocol matches the app's");
+  assert.equal(hello.protocol, HARNESS_PROTOCOL, "the mod's protocol matches the harness's");
   // A surface that doesn't exist is refused, never swapped for the first one.
   await assert.rejects(game.testSpawn({ x: 0, y: 0 }, "no-such-surface"), /No surface no-such-surface; create it first/);
   await assert.rejects(game.world({ surface: "no-such-surface" }), /No surface no-such-surface; create it first/);
@@ -579,8 +579,14 @@ try {
   // Model picker (protocol 5): each app's models and the owner's choice stay with that pairing. A is the test owner 0,
   // B another owner (7, no player needed); a choice is returned by poll until acknowledged by id, never as an event.
   {
-    const raw = async (app: string, op: string, payload: Record<string, unknown> = {}) =>
+    // (Protocol 7: a call that isn't hello, pair or a test op names the protocol and the pairing the app holds.)
+    const send = async (app: string, op: string, payload: Record<string, unknown>) =>
       JSON.parse(await server.rcon.command("/aie " + JSON.stringify({ op, app, ...payload })));
+    const raw = async (app: string, op: string, payload: Record<string, unknown> = {}) => {
+      if (op.startsWith("test_") || op === "hello" || op === "pair") return send(app, op, payload);
+      const hello = await send(app, "hello", {});
+      return send(app, op, { protocol: HARNESS_PROTOCOL, ...(hello.pairing !== undefined ? { pairing: hello.pairing } : {}), ...payload });
+    };
     const choose = async (as: number, name?: string) => String((await raw("test-app", "test_model", { as, ...(name ? { name } : {}) })).answer);
     const gameB = new Game(server.rcon, "app-b");
     assert.ok((await raw("app-b", "test_pair", { owner: 7 })).ok);

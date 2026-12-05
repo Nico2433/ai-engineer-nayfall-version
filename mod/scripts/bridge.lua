@@ -22,8 +22,9 @@ local function ai_turn(id)
   storage.ai_turn[id] = game.tick
 end
 
--- The /aie protocol version, returned by `hello`. Bump it with PROTOCOL in app/src/game.ts when the protocol changes.
-local PROTOCOL = 6
+-- The /aie protocol version, returned by `hello` (docs/protocol-7.md). Bump it with PROTOCOL in rust/crates/engineer-core/src/game.rs
+-- when the protocol changes; the test harness (app/src/game.ts) speaks it as HARNESS_PROTOCOL.
+local PROTOCOL = 7
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000
 -- The app's models (protocol 6), by app id: storage.models[app] = {catalog = {{name, label, provider, provider_label, model, model_label}}, active, pending,
@@ -48,6 +49,13 @@ local function engineer_of(app)
   local owner, player = owner_of(app)
   if not owner then return nil end
   return util.first_engineer(owner), owner, player
+end
+
+-- The engineer an engineer-scope call named (checked by `admit`), with its owner and the owner's player.
+local function scoped(req)
+  local owner, player = owner_of(req.app)
+  if not owner then return nil end
+  return req._engineer, owner, player
 end
 
 -- Messages for engineer `id`'s app, kept in the same sequence as events.
@@ -214,6 +222,7 @@ function M.rename(player, name)
   if name == "" then return "Give it a name: /ai name <name>." end
   if #name > MAX_NAME then return "That name is too long (" .. MAX_NAME .. " characters max)." end
   rec.name = name
+  util.roster_changed()
   engineer.decorate(rec)
   gui.log(rec.id, name, "From now on I'm " .. name .. ".")
   return nil
@@ -496,7 +505,7 @@ ops.hello = function(req)
   local owner, player = owner_of(req.app)
   return {protocol = PROTOCOL, mod_version = script.active_mods["ai-engineer"], session = storage.session, tick = game.tick,
     paired = owner ~= nil, owner = player and player.name or nil, owner_online = player and player.connected or nil,
-    pairing = owner ~= nil and pairing_of(req.app) or nil,
+    pairing = owner ~= nil and pairing_of(req.app) or nil, owner_index = owner,
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
 
@@ -510,8 +519,27 @@ ops.pair = function(req)
   return {waiting = true}
 end
 
+-- The app's engineers (app scope, protocol 7): the owner's roster in creation order, the revision it is at (moves when an
+-- engineer is added or renamed), the pairing generation, the save and its tick (the app notices another save or an older
+-- point of it), and the app's models: whether it has published them for this pairing and the owner's request until the app
+-- acknowledges its id.
+ops.roster = function(req)
+  local owner, player = owner_of(req.app)
+  local list = {}
+  for _, id in ipairs(util.engineer_ids(owner)) do
+    local r = storage.engineers[id]
+    list[#list + 1] = {id = id, number = r.number or #list + 1, name = r.name or "Engineer"}
+  end
+  local m = (storage.models or {})[req.app]
+  local request = m and m.request
+  return {pairing = pairing_of(req.app), revision = storage.roster_rev or 0, owner_index = owner, owner = player and player.name or nil,
+    engineers = list, session = storage.session, tick = game.tick, models_known = (m and m.catalog) and true or nil,
+    model_request = request and {id = request.id, name = request.name} or nil,
+    cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
+end
+
 ops.poll = function(req)
-  local id, owner, player = engineer_of(req.app)
+  local id, owner, player = scoped(req)
   if not owner then return {paired = false} end
   storage.options = storage.options or {}
   storage.options[owner] = {cheats = req.cheats == true or nil}
@@ -540,12 +568,9 @@ ops.poll = function(req)
   -- Tools with nothing to do right now, by id (the app hides them from a local model between turns): recover_corpse
   -- when this engineer has no corpse record. With no engineer there is nothing to say (unknown: offered).
   local unavailable = rec and rec.entity and rec.entity.valid and not rec.corpse and {"recover_corpse"} or nil
-  -- The app's models (protocol 6): whether it has published them for this pairing (it does again when not:
-  -- a new pairing, a reloaded save), and the owner's request until the app acknowledges its id.
-  local m = (storage.models or {})[req.app]
-  local request = m and m.request
-  return {models_known = (m and m.catalog) and true or nil, pairing = pairing_of(req.app),
-    model_request = request and {id = request.id, name = request.name} or nil,
+  -- (Events dropped after the cursor because the engineer's stream is bounded: the app is told, util.emit.)
+  local overflow = ((storage.event_lost or {})[id] or 0) > after or nil
+  return {pairing = pairing_of(req.app), overflow = overflow,
     paired = true, world_rev = world_rev, unavailable_tools = unavailable, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(id) or nil, name = rec and rec.name or nil,
@@ -610,7 +635,7 @@ ops.models = function(req)
 end
 
 ops.say = function(req)
-  local id, owner, player = engineer_of(req.app)
+  local id, owner, player = scoped(req)
   if not owner then util.fail("Not paired") end
   if not (player and id) then return {} end
   local text = tostring(req.text or "")
@@ -631,19 +656,19 @@ end
 
 -- The app's terminal lines (tool calls, timings, cost, errors), as small grey lines in the chat window.
 ops.log = function(req)
-  local id, _, player = engineer_of(req.app)
+  local id, _, player = scoped(req)
   if player and id then gui.note(id, tostring(req.text or "")) end
   return {}
 end
 
 ops.status = function(req)
-  local id, _, player = engineer_of(req.app)
+  local id, _, player = scoped(req)
   if player and id then gui.status(id, tostring(req.text or "")) end
   return {}
 end
 
 ops.tool = function(req)
-  local id, owner = engineer_of(req.app)
+  local id, owner = scoped(req)
   if not owner then util.fail("Not paired") end
   return {result = tools.run(id, req.name, req.args)}
 end
@@ -701,7 +726,7 @@ end
 -- engineer, else the spawn), or for tests around `position` on `surface`: the profile, `brief` (static
 -- facts) and `status` (dynamic facts).
 ops.world = function(req)
-  local id = engineer_of(req.app)
+  local id = scoped(req)
   local rec = id and engineer.get(id)
   local surface = named_surface(req.surface) or (rec and rec.entity.surface) or game.surfaces[1]
   local force = rec and rec.entity.force or game.forces.player
@@ -717,7 +742,7 @@ ops.tools = function() return {tools = catalog.list} end
 -- (they're only translated when printed directly): control.lua prints `localised` raw after the JSON line,
 -- each tip as title \x1f body, tips separated by \x1e, in the order of `ids`.
 ops.tips = function(req)
-  local id, owner = engineer_of(req.app)
+  local id, owner = scoped(req)
   if not owner then util.fail("Not paired") end
   local rec = engineer.get(id)
   local surface = named_surface(req.surface) or (rec and rec.entity and rec.entity.valid and rec.entity.surface) or game.surfaces[1]
@@ -826,10 +851,39 @@ ops.test_keep_busy = function(req)
   return {}
 end
 
+-- What protocol 7 requires of a call before it does anything: the protocol, the pairing generation the app holds and, for an
+-- engineer's own ops, an engineer of the app's owner. hello and pair (how an app finds out and pairs) and the test ops are free.
+local ENGINEER_OPS = {poll = true, tool = true, world = true, tips = true, say = true, status = true, log = true}
+local function admit(req, name)
+  if name == "hello" or name == "pair" or name:sub(1, 5) == "test_" then return end
+  if req.protocol ~= PROTOCOL then
+    util.fail("Protocol mismatch: this mod speaks protocol " .. PROTOCOL .. ", the app sent " .. tostring(req.protocol) .. ". Update the older side.")
+  end
+  if name == "tools" then return end
+  local owner = owner_of(req.app)
+  if not owner then
+    if name == "poll" then return end -- (paired = false: the app finds out it isn't paired)
+    util.fail("Not paired")
+  end
+  local pairing = pairing_of(req.app)
+  if tonumber(req.pairing) ~= pairing then
+    util.fail("Stale pairing: this app's pairing is generation " .. pairing .. ", the call named " .. tostring(req.pairing))
+  end
+  if ENGINEER_OPS[name] then
+    local id = tonumber(req.engineer)
+    local rec = id and storage.engineers[id]
+    if not (rec and rec.owner == owner) then util.fail("Not your engineer: " .. tostring(req.engineer)) end
+    req._engineer = id
+  end
+end
+
 function M.handle(req)
   local op = type(req) == "table" and ops[req.op]
   if not op then return {ok = false, error = "Unknown request"} end
-  local ok, result = pcall(op, req)
+  local ok, result = pcall(function()
+    admit(req, req.op)
+    return op(req)
+  end)
   if not ok then
     local message = type(result) == "table" and result.message or tostring(result)
     return {ok = false, error = message}
