@@ -3,7 +3,7 @@
 // --create has no player, so whatever a mod does on the first player's arrival is done here instead (only
 // what the tests check), and said so.
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 import type { StartupValue } from "./mod-settings";
 
 export type PlanetCase = {

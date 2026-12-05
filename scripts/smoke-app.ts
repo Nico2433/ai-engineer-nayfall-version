@@ -1,8 +1,7 @@
-// End-to-end smoke test of the real app (app/src/main.ts) against a disposable test server.
-// Usage: bun run smoke:app            the Bun app
-//        bun run smoke:rust           the Rust app instead (AIE_APP=rust, RUST_APP=1 or --rust; AIE_APP_BIN or RUST_APP_BIN, default
-//                                     rust/target/debug/ai-engineer: build it first with `cargo build -p ai-engineer`)
-// Either needs port 47613 free (one copy of the app per computer): if another copy is running the test is skipped.
+// End-to-end smoke test of the real Rust app against a disposable test server.
+// Usage: bun run smoke:rust           (AIE_APP_BIN or RUST_APP_BIN, default rust/target/debug/ai-engineer: build it first
+//                                     with `cargo build -p ai-engineer`)
+// It needs port 47613 free (one copy of the app per computer): if another copy is running the test is skipped.
 //
 // A temporary AI_ENGINEER_HOME holds a legacy config.json (plaintext local.apiKey and rcon.password, provider local);
 // AI_ENGINEER_NO_KEYRING=1 keeps the real keyring out of it, so the start-up migration goes to the 0600 fallback
@@ -24,7 +23,6 @@ import { join } from "node:path";
 import { ROOT, startServer } from "./factorio";
 
 const vars = process.env;
-const rust = vars.RUST_APP === "1" || vars.AIE_APP === "rust" || process.argv.includes("--rust");
 const rustBin = vars.AIE_APP_BIN ?? vars.RUST_APP_BIN ?? join(ROOT, "rust", "target", "debug", process.platform === "win32" ? "ai-engineer.exe" : "ai-engineer");
 
 // One copy of the app per computer: its port answers with a greeting while another copy runs.
@@ -49,12 +47,12 @@ if (running) {
   console.log("SMOKE TEST SKIPPED: another copy of AI Engineer is running (port 47613 is taken); close it and run again.");
   process.exit(0);
 }
-if (rust && !existsSync(rustBin)) {
+if (!existsSync(rustBin)) {
   console.log(`SMOKE TEST SKIPPED: no Rust binary at ${rustBin} (cargo build -p ai-engineer in rust/).`);
   process.exit(0);
 }
 // SMOKE_FAKE_MODEL=1: a model server of this script's own (no key, one fixed reply) stands in for the owner's, so the
-// message and reply path runs anywhere. Same server for the Bun and the Rust app: what one's parser accepts the other's must.
+// message and reply path runs anywhere. 
 const fakeModel =
   vars.SMOKE_FAKE_MODEL === "1"
     ? Bun.serve({
@@ -155,7 +153,7 @@ try {
   for (const [k, v] of Object.entries(vars))
     if (v !== undefined && !/^(AI_ENGINEER_|ANTHROPIC_|OPENAI_|LLAMA_|OLLAMA_)/.test(k)) env[k] = v;
   Object.assign(env, { AI_ENGINEER_HOME: home, AI_ENGINEER_NO_KEYRING: "1" });
-  const command = rust ? JSON.stringify(rustBin) : `bun ${JSON.stringify(join(ROOT, "app", "src", "main.ts"))}`;
+  const command = JSON.stringify(rustBin);
   app = spawn("script", ["-qfec", command, "/dev/null"], { env, stdio: ["pipe", "pipe", "pipe"], cwd: ROOT, detached: true });
   // Kept in memory only, never printed or written.
   let output = "";

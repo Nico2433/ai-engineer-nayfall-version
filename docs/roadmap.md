@@ -9,7 +9,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Minimal relay step 1: protocol version | done | [minimal-relay.md](minimal-relay.md) |
 | Minimal relay step 2: tool catalog in the mod | done | [minimal-relay.md](minimal-relay.md) |
 | Config: `config.json` as the source, map settings for access/cheats/pollution, llama.cpp in setup | done | [decisions.md](decisions.md) |
-| OpenAI-compatible provider (Chat Completions) | done | `app/src/openai.ts` |
+| OpenAI-compatible provider (Chat Completions) | done | `rust/crates/engineer-core/src/openai.rs` (the Bun app's `openai.ts` was deleted) |
 | Engineer name (`/ai name`) | done | |
 | Background app: systemd user service, admin pairing without a code | done | README |
 | `/ai help` and the ? button | done | |

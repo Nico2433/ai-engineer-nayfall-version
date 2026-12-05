@@ -1,5 +1,5 @@
 //! The engineer's prompt (port of the text builders in app/src/agent.ts). The fixed head of the system prompt is
-//! generated from the TS app (`rust/tools/gen-static.ts` -> `prompts/head.txt`), the planet packs are the TS app's
+//! generated once from the TS app (now deleted; `prompts/head.txt` is the source), the planet packs are the TS app's
 //! Markdown files themselves, and `tests/prompt.rs` compares everything with what the TS builders print.
 use crate::tips::Tip;
 use regex::Regex;
@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 const HEAD: &str = include_str!("prompts/head.txt");
-const CORE: &str = include_str!("../../../../app/src/prompts/core.md");
-const NAUVIS: &str = include_str!("../../../../app/src/prompts/nauvis.md");
+const CORE: &str = include_str!("prompts/core.md");
+const NAUVIS: &str = include_str!("prompts/nauvis.md");
 
 /// A built-in Markdown file without its editor comments.
 fn embedded(file: &str) -> String {

@@ -5,7 +5,7 @@
 // Usage: bun run test:pollution
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const SPEED = Number(process.env.SPEED ?? 10);
 

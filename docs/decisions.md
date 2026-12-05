@@ -109,3 +109,8 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-12-05: A model per engineer
 
 **Decision (owner).** Each engineer can have its own backend and model (local server, Claude API, OpenAI-compatible, Claude Code, Codex, OpenCode), chosen in the window's model drop-downs for the selected engineer, in `/ai model` and in the Rust app. A new engineer starts with its owner's default model. Requests to the same local endpoint still share one fair queue; hosted APIs keep their rate and spend limits. Switching one engineer's model hands off only its own history.
+
+## 2026-12-05: The Bun app is deleted
+
+**Decision (owner, option 1).** The frozen Bun/TypeScript app is removed from the repository: `app/src/{main,setup,detect,profiles,openai,instance}.ts`, its tests, `bun run start/build/build:all/app:service/smoke:app`, `test:cli`/`smoke:cli`, the Rust↔TS interop tests and the TS generators of the Rust parity fixtures (`rust/tools/gen-*.ts`, `gen-test-inventory.py`). What the real-game tests and the eval need moved to `scripts/lib/` (frozen, see its codemap); the planet prompt packs moved to `rust/crates/engineer-core/src/prompts/` (Rust is the source of truth). The Rust parity fixtures (`prompt-parity.json`, `tools.json`, `traces/`) stay as frozen data. Later (option 2) the harness moves to Rust and `scripts/lib/` goes.
+

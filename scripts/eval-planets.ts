@@ -18,12 +18,12 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { Agent, factsOfWorld, type MessagesAPI, type WorldFacts } from "../app/src/agent";
-import { CredentialError, loadConfig, redactUrl } from "../app/src/config";
-import { Game, type Poll } from "../app/src/game";
-import { Runner } from "../app/src/runner";
-import { fitTips } from "../app/src/tips";
-import { Catalog } from "../app/src/tools";
+import { Agent, factsOfWorld, type MessagesAPI, type WorldFacts } from "./lib/agent";
+import { CredentialError, loadConfig, redactUrl } from "./lib/config";
+import { Game, type Poll } from "./lib/game";
+import { Runner } from "./lib/runner";
+import { fitTips } from "./lib/tips";
+import { Catalog } from "./lib/tools";
 import { ROOT } from "./factorio";
 import { PLANETS, startPlanet, type PlanetName } from "./planets";
 

@@ -4,7 +4,7 @@
 // Usage: bun run test:order
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const server = await startServer({ port: 34460 });
 const game = new Game(server.rcon, "test-app");

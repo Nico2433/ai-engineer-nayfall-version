@@ -3,15 +3,15 @@
 import { strict as assert } from "node:assert";
 import { execSync } from "node:child_process";
 import { startServer } from "./factorio";
-import { Game, HARNESS_PROTOCOL } from "../app/src/game";
-import { Catalog } from "../app/src/tools";
+import { Game, HARNESS_PROTOCOL } from "./lib/game";
+import { Catalog } from "./lib/tools";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent } from "../app/src/agent";
-import { Runner } from "../app/src/runner";
-import { FakeAPI, call, text } from "../app/test/fakes";
-import { CATALOG, TOOL_DEFS } from "../app/test/tool-catalog";
+import { Agent } from "./lib/agent";
+import { Runner } from "./lib/runner";
+import { FakeAPI, call, text } from "./lib/test/fakes";
+import { CATALOG, TOOL_DEFS } from "./lib/test/tool-catalog";
 
 const server = await startServer({ spaceAge: !!process.env.TEST_SPACE_AGE });
 const game = new Game(server.rcon, "test-app");
@@ -575,7 +575,7 @@ try {
   await lua('game.surfaces[1].find_entities_filtered{type="character"}[1].get_inventory(defines.inventory.character_armor).insert{name="light-armor"}');
   // The mod's catalog is what the model sees; the unit tests' copy must match it exactly.
   const modTools = await game.tools();
-  assert.deepEqual(modTools, TOOL_DEFS, "app/test/tool-catalog.ts matches mod/scripts/catalog.lua");
+  assert.deepEqual(modTools, TOOL_DEFS, "scripts/lib/test/tool-catalog.ts matches mod/scripts/catalog.lua");
   assert.deepEqual(new Catalog(modTools).claudeTools(), CATALOG.claudeTools(), "the tools sent to Claude are byte-stable");
   // Model picker (protocol 5): each app's models and the owner's choice stay with that pairing. A is the test owner 0,
   // B another owner (7, no player needed); a choice is returned by poll until acknowledged by id, never as an event.

@@ -6,7 +6,7 @@ import { strict as assert } from "node:assert";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const save = join(ROOT, ".local", "ids-save.zip");
 const MOD = oneLine([

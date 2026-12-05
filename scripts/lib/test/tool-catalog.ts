@@ -1,0 +1,315 @@
+// A copy of the mod's tool catalog (mod/scripts/catalog.lua) for unit tests. test:game fails if they differ.
+import { Catalog, type ToolDef } from "../tools";
+
+type Schema = {
+  type: "object";
+  properties: Record<string, Record<string, unknown>>;
+  required?: string[];
+  additionalProperties: false;
+};
+type Tool = Omit<ToolDef, "job" | "cheat">;
+
+const object = (properties: Schema["properties"] = {}, required: string[] = []): Schema => ({
+  type: "object",
+  properties,
+  ...(required.length ? { required } : {}),
+  additionalProperties: false,
+});
+const coordinate = { type: "number", minimum: -1000000, maximum: 1000000 };
+const itemName = { type: "string", minLength: 1, maxLength: 100 };
+const JOB = " Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.";
+/** Jobs a `steps` job can chain (follow_me never finishes, so it can't be a step). */
+const STEP_ACTIONS = ["walk_to", "mine", "place", "pick_up", "insert", "take", "give"];
+
+/** Every tool the mod implements (mod/scripts/tools.lua); the game test checks both lists match. */
+const TOOLS: Tool[] = [
+  {
+    name: "observe",
+    short_description: "Report what's around: your position, health, inventory and job, nearby resources, your machines (status, recipe, fuel, ready_to_take), other structures, enemies, fluids and ghosts.",
+    description:
+      "Report local sources, fluids, structures, threats, inventory and work in progress: the engineer's position, health, inventory (with free slots) and current job, your position, nearby resources and nature (with counts and nearest position), your machines (status, recipe, fuel, contents; nearest 30), finished items waiting in machines (ready_to_take, with where to take them from), machines further away, other structures (counts with the nearest one), enemies (with the nearest one's distance and threat), the nearest tile of each fluid on the ground (fluids) and ghosts to build (what can be built now, items missing).",
+    input_schema: object({ radius: { type: "integer", minimum: 8, maximum: 64, description: "Default 24" } }),
+  },
+  {
+    name: "find",
+    short_description: "Find sources of a named item, entity or tile fluid within 512 tiles; lists the nearest of each kind.",
+    description:
+      "Find nearby sources of a named item, entity or tile fluid within 512 tiles; report positions and kinds found. An item with several kinds of source lists the nearest of each.",
+    input_schema: object({ name: itemName, limit: { type: "integer", minimum: 1, maximum: 10 } }, ["name"]),
+  },
+  {
+    name: "marks",
+    short_description: "Recent map pings and map tags near you. Use it when a player says \"here\" or \"there\", pinged a spot, or names a tag.",
+    description:
+      'Map pings and map tags: recent pings from players you listen to (who, where, how long ago) and your force\'s map tags near you (text, icon, position), nearest first. Use it when a player says "here" or "there", pinged a spot, or names a map tag.',
+    input_schema: object(),
+  },
+  {
+    name: "recipes",
+    short_description: "Recipes that make an item: ingredients, whether researched, craftable by hand, how many now.",
+    description:
+      "Recipes that make an item: ingredients, whether it's researched, whether it can be crafted by hand, and how many can be crafted now.",
+    input_schema: object({ item: itemName }, ["item"]),
+  },
+  {
+    name: "items",
+    short_description: "Look up exact item names. No arguments: the groups. group: its items. search: words like \"weapon\".",
+    description:
+      "Look up item names (every mod's). No arguments: the item groups with their subgroups and item counts. group: every item in that group, by subgroup. search: items whose name, type, subgroup or group contains one of the words (\"weapon\" finds guns, ammo, grenades and armor).",
+    input_schema: object({ group: itemName, search: itemName }),
+  },
+  { name: "inventory", description: "The engineer's inventory, free and total slots, and crafting queue length.", input_schema: object() },
+  {
+    name: "craft",
+    short_description: "Queue hand-crafting (intermediates included). Returns at once; crafting_done comes when the queue empties. It can walk and mine meanwhile.",
+    description:
+      "Queue hand-crafting from the engineer's inventory (crafts intermediates automatically, like a player). Returns at once; a crafting_done event comes when the queue empties. It can walk and mine while crafting.",
+    input_schema: object({ recipe: itemName, count: { type: "integer", minimum: 1, maximum: 200 } }, ["recipe"]),
+  },
+  {
+    name: "research",
+    short_description: "Current research and available technologies. With technology, start it.",
+    description:
+      "Show current research, technologies available in labs and those unlocked by doing something (Factorio 2.0 trigger techs). With technology, start researching it.",
+    input_schema: object({ technology: itemName }),
+  },
+  {
+    name: "plan",
+    short_description: "Plan an item or technology: research order, science packs and machines to build. goal: a technology or item (default: the next pack you can't make). per_second sets the rate. Use it when autopilot has nothing left to do.",
+    description:
+      "Plan an item or technology and report the next step, from the game's tech tree and recipes: the technologies to research in order (prerequisites first), the science packs they take, and the machines to build for them. goal: a technology or an item; without it, the next science pack you can't make yet, then the rocket silo. per_second: how many items a second of each science pack (and the goal item) to plan machines for, default 0.167 (per_minute is accepted too). Use it when autopilot has nothing left it can do.",
+    input_schema: object({ goal: itemName, per_second: { type: "number", minimum: 0.02, maximum: 20 }, per_minute: { type: "integer", minimum: 1, maximum: 1000 } }),
+  },
+  {
+    name: "goal",
+    short_description: "Automate / keep making / N per second → goal now. Make N once → not a goal (use give or insert). The game plans, researches, builds and feeds the machines itself; don't build those machines yourself. You get goal_done or goal_blocked. action add (default with item): item, per_second or per_minute, recipe (one from other_recipes). item mall: machines making buildings into chests. A plant product or seed is farmed by an agricultural tower when one can be used here. status, pause, resume, cancel: a goal by id.",
+    description:
+      "Request sustained production; report measured output or a blocker. The game plans the item from its own recipes and tech tree, does the research, builds the machines and keeps them fed between your jobs (also with autopilot off). You get a goal_done event once the output is measured, or goal_blocked with the reason. Use it when your owner asks to automate something or to keep making it; don't build those machines yourself. action add (the default with item): item, per_second (items, or units of a fluid, a second; default 0.25) or per_minute, recipe (only one listed in other_recipes). item mall: machines making buildings into chests, which the engineer then builds from instead of hand-crafting. item a plant product or a seed: farmed by an agricultural tower (planted, harvested into a chest, kept fuelled and seeded) when one can be used here; else the result says what farming it lacks; with x, y: use the agricultural tower standing there instead of building one. status: all goals, or one by id with its tasks. pause, resume, cancel: a goal by id.",
+    input_schema: object({
+      action: { type: "string", enum: ["add", "status", "pause", "resume", "cancel"] },
+      item: itemName,
+      per_second: { type: "number", minimum: 0.02, maximum: 10 },
+      per_minute: { type: "integer", minimum: 1, maximum: 600 },
+      recipe: itemName,
+      id: { type: "string", minLength: 1, maxLength: 20 },
+      x: coordinate,
+      y: coordinate,
+    }),
+  },
+  {
+    name: "mine_patch",
+    short_description: "Mine ore from a patch into a new chest with drills the game sizes, powers and fuels itself. resource: the ore. Ask for less than the patch: per_second or per_minute, drills, or whole; x, y: the patch there (default the nearest). You get goal_done with the measured rate, or goal_blocked with a reason (NO_PATCH, NO_POWER_OR_FUEL, NO_ROOM, RATE_LIMIT). It is a goal: goal status, pause and cancel work on it.",
+    description:
+      "Mine ore from a patch into a new chest with drills the game sizes, powers and fuels by itself, then measure what arrives. resource: the ore (iron-ore, copper-ore, coal, stone...). Ask for less than the patch: per_second (items a second; default 1) or per_minute, or drills (a number of them), or whole (as many as one belt and its outlet take); x, y: the patch at that spot (default the nearest one to home). It builds electric drills when a powered network can be reached, else burner drills fed fuel off a lane, one row or two shifted rows onto a belt into one chest, and leaves the rest of the patch free. You get a goal_done event naming what was built and the ore a second measured over a game minute, or goal_blocked with the reason before anything is built: NO_PATCH, NO_POWER_OR_FUEL, NO_ROOM or RATE_LIMIT (with the most it can do). It is a goal: goal status, pause and cancel work on it. Only where a patch of the resource exists on this planet.",
+    input_schema: object(
+      {
+        resource: itemName,
+        per_second: { type: "number", minimum: 0.01, maximum: 50 },
+        per_minute: { type: "integer", minimum: 1, maximum: 3000 },
+        drills: { type: "integer", minimum: 1, maximum: 16 },
+        whole: { type: "boolean" },
+        x: coordinate,
+        y: coordinate,
+      },
+      ["resource"],
+    ),
+  },
+  {
+    name: "stop",
+    short_description: "Stop the current job (and crafting if crafting is true).",
+    description: "Stop the current job (and the crafting queue if crafting is true).",
+    input_schema: object({ crafting: { type: "boolean" } }),
+  },
+  {
+    name: "remind_me",
+    short_description: "Get woken with a reminder after some seconds (game time). It runs alongside jobs; one at a time, a new one replaces it.",
+    description:
+      "Get woken with a reminder event after some seconds (game time), e.g. to check work later. It runs alongside your jobs: set it, then go do something else useful. One reminder at a time; a new one replaces it.",
+    input_schema: object(
+      {
+        seconds: { type: "integer", minimum: 10, maximum: 600 },
+        note: { type: "string", maxLength: 200, description: "What to do when woken" },
+      },
+      ["seconds"],
+    ),
+  },
+  {
+    name: "walk_to",
+    short_description: "Walk to a position.",
+    description: "Walk to a position (pathfinding around obstacles)." + JOB,
+    input_schema: object({ x: coordinate, y: coordinate }, ["x", "y"]),
+  },
+  {
+    name: "come_to_me",
+    short_description: "Walk to your owner and stop next to them. player: go to another player instead.",
+    description:
+      "Walk over to your owner and stop next to them (\"come here\", \"come to me\"). player: go to another player by name instead (only players allowed to talk to you)." +
+      JOB,
+    input_schema: object({ player: itemName }),
+  },
+  {
+    name: "follow_me",
+    short_description: "Keep following the owner until given another job or stopped: use only when asked to follow. To just come over, use come_to_me.",
+    description:
+      "Keep following the owner until given another job or stopped. Never finishes on its own: use only when asked to follow. To just come over, use come_to_me.",
+    input_schema: object(),
+  },
+  {
+    name: "mine",
+    short_description: "Gather a named item by hand, or target an entity. Count is items gained. At most 10 of a patch resource by hand; for more, or for a delivery or machine input, use give or insert.",
+    description:
+      "Gather a named item by hand, or target an entity by name. Count is items gained. Mines the closest sources first, staying near where it started. At most 10 of a patch resource by hand; for more, call give or insert with the count. For a delivery or machine input use give or insert directly." +
+      JOB,
+    input_schema: object(
+      { name: itemName, count: { type: "integer", minimum: 1, maximum: 1000, description: "Default 10" } },
+      ["name"],
+    ),
+  },
+  {
+    name: "place",
+    short_description: "Place a building at a position, walking there first; crafts one (and its ingredients) if none is held. direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembler makes. A chest within 5 tiles of one of your mining machines snaps onto its output (exact: true for a storage chest, placed as asked); a mining machine with output \"chest\" brings its chest.",
+    description:
+      "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your mining machines snaps onto that machine's output tile (exact: true places it exactly where asked); the result says whether it is at a mining machine's output. For a mining machine, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot." +
+      JOB,
+    input_schema: object(
+      {
+        item: itemName, x: coordinate, y: coordinate, direction: { type: "integer", minimum: 0, maximum: 3 }, recipe: itemName,
+        output: { type: "string", enum: ["chest"] }, exact: { type: "boolean" },
+      },
+      ["item", "x", "y"],
+    ),
+  },
+  {
+    name: "pick_up",
+    short_description: "Mine a building or removable entity at a position into the inventory.",
+    description: "Mine a building or other removable entity at a position back into the inventory." + JOB,
+    input_schema: object({ x: coordinate, y: coordinate }, ["x", "y"]),
+  },
+  {
+    name: "insert",
+    short_description: "Call directly from anywhere; it walks into range and obtains missing items. Don't walk_to, mine or craft first. Deliver an item to the building at a position (fuel, inputs, chest); big counts are done in batches.",
+    description:
+      "Deliver the requested item to the building at a position (fuel, inputs, chest), walking there first and obtaining missing items where supported: one insert fulfils \"put 20 X in the chest\" even with none on hand, so don't mine or craft first. With a big count it keeps getting and inserting in batches until done, full, or nothing's left nearby." +
+      JOB,
+    input_schema: object(
+      { x: coordinate, y: coordinate, item: itemName, count: { type: "integer", minimum: 1, maximum: 10000 } },
+      ["x", "y", "item"],
+    ),
+  },
+  {
+    name: "take",
+    short_description: "For N items, pass item and count:N once; it waits for production. Without count it collects only what's ready now. Takes items or output from the building at a position (everything if item is omitted).",
+    description:
+      "Collect stored items or available output from the building at a position: a given item, or everything from its output/chest if item is omitted. With item and count, it waits while a machine is still making the rest: call it right after starting the machine, not a timer." +
+      JOB,
+    input_schema: object(
+      { x: coordinate, y: coordinate, item: itemName, count: { type: "integer", minimum: 1, maximum: 10000 } },
+      ["x", "y"],
+    ),
+  },
+  {
+    name: "give",
+    short_description: "Deliver to your owner (or player). One give fulfils \"give me 20 X\" even with none held: don't mine or craft first. It takes from nearby chests and machines first, then gets the rest; on \"Not started yet\", tell your owner what you're building.",
+    description:
+      "Deliver to your owner (or `player`); report the actual count. One give fulfils \"give me 20 X\" even with none on hand: don't mine or craft first. Walks up to them (following if they move) and puts the items in their inventory; all of that item if count is omitted. Short of it, it takes from nearby chests and machines first, then uses supported ways of getting the rest; if it has to build something first the call returns \"Not started yet\": just tell your owner what you're building. player: give to another player by name instead (only players allowed to talk to you)." +
+      JOB,
+    input_schema: object(
+      { item: itemName, count: { type: "integer", minimum: 1, maximum: 10000 }, player: itemName },
+      ["item"],
+    ),
+  },
+  {
+    name: "queue",
+    short_description: "Task queue the game runs one after another ahead of autopilot. action add: tool (a job tool, not follow_me), args, title. list, cancel (id), pause, resume, clear. You're woken when a task fails or the queue runs out.",
+    description:
+      "Your task queue: job tool calls the game runs one after another by itself, ahead of autopilot's build order, so a list of work needs one response. action add: tool (a job tool: walk_to, mine, place, pick_up, insert, take, give, come_to_me, steps, recover_corpse; not follow_me), args (that tool's arguments), title (a few words for your owner). list: the queue. cancel (id), pause, resume, clear (every open task). Finished tasks come with your next turn; you're woken when one fails (the queue pauses) or the queue runs out. A job you start directly runs first and the current task waits; stop pauses the queue. Your owner sees and changes the queue in the chat window.",
+    input_schema: object({
+      action: { type: "string", enum: ["add", "list", "cancel", "pause", "resume", "clear"] },
+      tool: itemName,
+      args: { type: "object" },
+      title: { type: "string", maxLength: 80 },
+      id: { type: "integer", minimum: 1, maximum: 1000000 },
+    }),
+  },
+  {
+    name: "recover_corpse",
+    short_description: "Go back to the engineer's corpse and take everything it carried. It does this itself after respawning when safe; otherwise the call says why and your owner decides. force: only when your owner said to try despite danger (get armed first). forget: stop going back.",
+    description:
+      "Go back to the engineer's corpse after it died and take back everything it carried. It does this by itself after respawning when the way is safe; when it isn't, the call says why and your owner decides. force: go even though it's dangerous, only when your owner said to try (get armed first: turrets, ammo, armor). forget: stop going back for it." +
+      JOB,
+    input_schema: object({ force: { type: "boolean" }, forget: { type: "boolean" } }),
+  },
+  {
+    name: "steps",
+    short_description: "Several jobs in a row as one job (e.g. take then give): each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus exactly that tool's arguments. job_done when all are done, or job_failed at the first failing step. A place or insert step waits for hand-crafting. Prefer this over single jobs.",
+    description:
+      "Do several jobs in a row as one job. Chain jobs, e.g. take then give. Each step has an action (walk_to, mine, place, pick_up, insert, take, give) plus exactly that tool's arguments (e.g. mine takes only name and count, no x/y). You're woken once: job_done when all steps are done (with each step's result), or job_failed at the first step that fails (earlier steps stay done). A place or insert step waits for hand-crafting if its item is still being crafted, so you can craft and then build in one go. Prefer this over single jobs whenever you know the next few actions." +
+      JOB,
+    input_schema: object(
+      {
+        steps: {
+          type: "array",
+          minItems: 1,
+          maxItems: 20,
+          items: {
+            type: "object",
+            properties: {
+              action: { type: "string", enum: STEP_ACTIONS },
+              x: coordinate,
+              y: coordinate,
+              item: itemName,
+              name: itemName,
+              direction: { type: "integer", minimum: 0, maximum: 3 },
+              recipe: itemName,
+              count: { type: "integer", minimum: 1, maximum: 10000 },
+            },
+            required: ["action"],
+            additionalProperties: false,
+          },
+        },
+      },
+      ["steps"],
+    ),
+  },
+  {
+    name: "build_ghosts",
+    short_description: "Build the ghosts (planned buildings and tiles) within radius (default 32) of x, y (default the engineer), nearest first, getting the items itself. name: only that entity, tile or item. Skips what can't be built; job_done lists what was built and skipped.",
+    description:
+      "Build the ghosts (planned buildings and tiles: a pasted blueprint, a planner mod) around a point, nearest first: gets the item that places each one (held, crafted, from your own chests, or gathered), walks there and builds it with the ghost's direction and settings (recipe). x, y: the center (default: where the engineer stands). radius: default 32. name: only ghosts of that entity, tile or item. Ghosts it can't build (no item to be had here, a reserved area, freezing with no heat, placed by a player who can't use you) are skipped; job_done lists what was built and what was skipped and why." +
+      JOB,
+    input_schema: object({
+      x: coordinate,
+      y: coordinate,
+      radius: { type: "integer", minimum: 1, maximum: 64, description: "Default 32" },
+      name: itemName,
+    }),
+  },
+];
+
+/**
+ * Cheats, offered only to a local model whose owner allowed them in setup. The runner refuses them unless
+ * the latest request came from the owner. The mod refuses them unless the app turned cheats on.
+ */
+const CHEAT_TOOLS: Tool[] = [
+  {
+    name: "cheat_items",
+    short_description: "Cheat: put items straight into the inventory.",
+    description: "Cheat: put items straight into the engineer's inventory, no gathering or crafting needed.",
+    input_schema: object({ item: itemName, count: { type: "integer", minimum: 1, maximum: 10000, description: "Default 1" } }, ["item"]),
+  },
+  {
+    name: "run_lua",
+    short_description: "Cheat: run Factorio 2.0 Lua (like /c); `engineer` and `owner` are available. Return plain values.",
+    description:
+      "Cheat: run Factorio 2.0 Lua in the game (like /c) and get back what it returns and prints. `engineer` is the engineer's character, `owner` your owner's player. Return plain values (numbers, strings, tables of them), not game objects. E.g. `game.forces.player.research_all_technologies()`, `engineer.character_running_speed_modifier = 2`.",
+    input_schema: object({ code: { type: "string", minLength: 1, maxLength: 4000 } }, ["code"]),
+  },
+];
+
+/** The catalog as the mod's `tools` op returns it. */
+export const TOOL_DEFS: ToolDef[] = [
+  ...TOOLS.map((t) => (t.description.includes(JOB) || t.name === "follow_me" ? { ...t, job: true } : t)),
+  ...CHEAT_TOOLS.map((t) => ({ ...t, cheat: true })),
+];
+
+export const CATALOG = new Catalog(TOOL_DEFS);

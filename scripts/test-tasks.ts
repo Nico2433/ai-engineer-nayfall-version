@@ -3,7 +3,7 @@
 // the front, stop pauses the queue, and tasks can be moved and cancelled.
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const server = await startServer({ port: 34460 });
 const lua = (code: string) => server.rcon.command("/sc " + code);

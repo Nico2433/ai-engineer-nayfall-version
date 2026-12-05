@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { unzipSync } from "fflate";
-import { Rcon } from "../app/src/rcon";
+import { Rcon } from "./lib/rcon";
 import { encodeModSettings, type StartupValue } from "./mod-settings";
 
 export const ROOT = resolve(import.meta.dir, "..");

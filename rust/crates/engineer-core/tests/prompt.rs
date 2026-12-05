@@ -1,4 +1,4 @@
-//! The prompt builders print what the TS ones print (fixture: rust/tools/gen-static.ts).
+//! The prompt builders print what the TS ones print (fixture frozen: made once by the deleted TS app).
 use engineer_core::prompt::*;
 use engineer_core::tips::Tip;
 use serde_json::Value;
