@@ -196,12 +196,13 @@ impl Temp {
         Ok(())
     }
 
-    /// Puts it at `dest` only if nothing is there (a hard link that fails when `dest` exists, else a rename after a check).
+    /// Puts it at `dest` only if nothing is there: a hard link (fails when `dest` exists), else a rename that refuses to
+    /// replace; where neither is available it fails rather than risk replacing something.
     fn persist_new(&self, dest: &Path) -> std::io::Result<()> {
         match std::fs::hard_link(&self.path, dest) {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
-            Err(_) if dest.symlink_metadata().is_err() => std::fs::rename(&self.path, dest),
-            other => other,
+            Err(_) => rename_noreplace(&self.path, dest),
+            Ok(()) => Ok(()),
         }
     }
 }
@@ -211,6 +212,133 @@ impl Drop for Temp {
         if !self.kept {
             let _ = std::fs::remove_file(&self.path);
         }
+    }
+}
+
+/// Renames `from` to `to` failing with `AlreadyExists` when `to` exists (no check-then-rename gap).
+#[cfg(target_os = "linux")]
+fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let bad = |_| std::io::Error::from(std::io::ErrorKind::InvalidInput);
+    let (f, t) = (
+        CString::new(from.as_os_str().as_bytes()).map_err(bad)?,
+        CString::new(to.as_os_str().as_bytes()).map_err(bad)?,
+    );
+    const RENAME_NOREPLACE: libc::c_uint = 1;
+    // SAFETY: both paths are NUL-terminated C strings that outlive the call.
+    let r = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            f.as_ptr(),
+            libc::AT_FDCWD,
+            t.as_ptr(),
+            RENAME_NOREPLACE,
+        )
+    };
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// MoveFileExW without MOVEFILE_REPLACE_EXISTING.
+#[cfg(windows)]
+fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
+    use windows::core::PCWSTR;
+    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
+    let (f, t) = (wide(from), wide(to));
+    // SAFETY: both are NUL-terminated UTF-16 strings that outlive the call.
+    unsafe { MoveFileExW(PCWSTR(f.as_ptr()), PCWSTR(t.as_ptr()), MOVE_FILE_FLAGS(0)) }
+        .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+}
+
+/// No no-replace rename here: fail safely.
+#[cfg(not(any(target_os = "linux", windows)))]
+fn rename_noreplace(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+}
+
+/// One installer at a time per mods folder: a lock file made exclusively, removed when dropped. A lock left by a process that
+/// is gone (or, where that can't be told, older than ten minutes) is stale and taken over.
+struct Lock {
+    path: PathBuf,
+}
+
+const STALE_AFTER_SECS: u64 = 600;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn process_alive(pid: u32) -> Option<bool> {
+    #[cfg(unix)]
+    {
+        // SAFETY: signal 0 only checks that the process exists.
+        let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        Some(r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+impl Lock {
+    fn take(dir: &Path) -> Result<Lock, String> {
+        use std::io::Write;
+        let path = dir.join(".aie-install.lock");
+        for attempt in 0..2 {
+            let mut open = std::fs::OpenOptions::new();
+            open.write(true).create_new(true);
+            match open.open(&path) {
+                Ok(mut f) => {
+                    let _ = write!(f, "{} {}", std::process::id(), now_secs());
+                    return Ok(Lock { path });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt == 0 => {
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    let mut parts = text.split_whitespace().map(|p| p.parse::<u64>().ok());
+                    let (pid, at) = (parts.next().flatten(), parts.next().flatten());
+                    let gone = pid
+                        .and_then(|p| process_alive(p as u32))
+                        .map(|alive| !alive);
+                    let old = at.is_none_or(|a| now_secs().saturating_sub(a) > STALE_AFTER_SECS);
+                    if gone == Some(true) || (gone.is_none() && old) {
+                        let _ = std::fs::remove_file(&path);
+                    } else {
+                        return Err(format!(
+                            "Another install is running in {} (lock {}); try again in a moment",
+                            dir.display(),
+                            path.display()
+                        ));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(format!(
+                        "Another install is running in {} (lock {}); try again in a moment",
+                        dir.display(),
+                        path.display()
+                    ));
+                }
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
+        }
+        unreachable!("the loop returns")
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 
@@ -273,6 +401,7 @@ fn install_with(
             dir.display()
         ));
     }
+    let _lock = Lock::take(dir)?;
     let list_path = dir.join("mod-list.json");
     let mut list: Value = match std::fs::read_to_string(&list_path) {
         Ok(t) => serde_json::from_str(&t)
@@ -295,10 +424,23 @@ fn install_with(
         None => mods.push(json!({"name": "ai-engineer", "enabled": true})),
     }
     let list_text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-    let zip_tmp = Temp::create(dir, zip)?;
-    let list_tmp = Temp::create(dir, list_text.as_bytes())?;
     let target = dir.join(zip_name());
     let old = ours(dir)?;
+    // On a case-insensitive volume a rename would replace an entry that only differs in case: refuse, naming it.
+    for e in std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+    {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.eq_ignore_ascii_case(&zip_name()) && !old.iter().any(|(n, _)| *n == name) {
+            return Err(format!(
+                "{} already exists and isn't a copy of this mod this app can replace (it would be overwritten); move or remove it first",
+                e.path().display()
+            ));
+        }
+    }
+    let zip_tmp = Temp::create(dir, zip)?;
+    let list_tmp = Temp::create(dir, list_text.as_bytes())?;
     // (original path, where it was put aside), in the order retired.
     let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
     let retire = |path: &PathBuf, name: &str, aside: &mut Vec<(PathBuf, PathBuf)>| {
@@ -308,10 +450,27 @@ fn install_with(
         Ok::<(), String>(())
     };
     let mut published = false;
+    // The current zip of this very version stays visible until the new one replaces it in one rename: a plain file gets a
+    // hard-linked (else copied) backup instead of being moved away.
+    let keep_target = old
+        .iter()
+        .any(|(_, p)| *p == target && target.symlink_metadata().is_ok_and(|m| m.is_file()));
     let result = (|| {
-        // A copy under the new zip's own name can't be renamed over by a folder, and is the one to restore: put it aside first.
-        for (name, path) in old.iter().filter(|(_, p)| *p == target) {
-            retire(path, name, &mut aside)?;
+        if keep_target {
+            let to = dir.join(format!(
+                ".aie-old-{}-{}",
+                uuid::Uuid::new_v4().simple(),
+                zip_name()
+            ));
+            std::fs::hard_link(&target, &to)
+                .or_else(|_| std::fs::copy(&target, &to).map(|_| ()))
+                .map_err(|e| format!("{}: {e}", target.display()))?;
+            aside.push((target.clone(), to));
+        } else {
+            // A folder or link under the new zip's name can't be renamed over: put it aside first.
+            for (name, path) in old.iter().filter(|(_, p)| *p == target) {
+                retire(path, name, &mut aside)?;
+            }
         }
         hook(Stage::PublishZip)?;
         zip_tmp.persist(&target)?;
@@ -323,13 +482,31 @@ fn install_with(
         list_tmp.persist(&list_path)
     })();
     if let Err(e) = result {
-        if published {
+        if published && !keep_target {
             let _ = remove_entry(&target);
         }
+        let mut stuck = Vec::new();
         for (orig, to) in aside.iter().rev() {
-            let _ = std::fs::rename(to, orig);
+            match std::fs::rename(to, orig) {
+                // (Renaming one hard link of a file onto another does nothing: when the backup of an unreplaced zip is
+                // still there, it is only a spare name to drop.)
+                Ok(()) => {
+                    if to.symlink_metadata().is_ok() {
+                        let _ = remove_entry(to);
+                    }
+                }
+                Err(err) => stuck.push(format!(
+                    "{} (kept at {}: {err})",
+                    orig.display(),
+                    to.display()
+                )),
+            }
         }
-        return Err(e);
+        return Err(if stuck.is_empty() {
+            e
+        } else {
+            format!("{e}; couldn't put back: {}", stuck.join(", "))
+        });
     }
     let mut removed: Vec<PathBuf> = aside.iter().map(|(orig, _)| orig.clone()).collect();
     removed.sort();
@@ -833,6 +1010,112 @@ mod tests {
             "{:?}",
             names(&d)
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_reinstall_keeps_the_current_zip_visible_until_the_atomic_replace() {
+        let d = temp("visible");
+        std::fs::write(d.join(zip_name()), b"current").unwrap();
+        let target = d.join(zip_name());
+        let seen = std::cell::RefCell::new(Vec::new());
+        install_with(&d, MOD_ZIP, &mut |s| {
+            seen.borrow_mut().push((s, std::fs::read(&target).ok()));
+            Ok(())
+        })
+        .unwrap();
+        // Before the zip was published the old file was still in place; afterwards it is the new one.
+        assert_eq!(
+            seen.borrow()[0],
+            (Stage::PublishZip, Some(b"current".to_vec()))
+        );
+        assert_eq!(
+            seen.borrow()[1],
+            (Stage::PublishList, Some(MOD_ZIP.to_vec()))
+        );
+        assert!(
+            !names(&d).iter().any(|n| n.starts_with(".aie-")),
+            "{:?}",
+            names(&d)
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_rollback_names_what_it_could_not_put_back() {
+        let d = temp("stuck");
+        std::fs::write(d.join("ai-engineer_0.1.0.zip"), b"old").unwrap();
+        let dir = d.clone();
+        let err = install_with(&d, MOD_ZIP, &mut |s| {
+            if s == Stage::PublishList {
+                // Someone removes the backup before the failure: it can't be restored, and the error says so.
+                for n in names(&dir).iter().filter(|n| n.starts_with(".aie-old-")) {
+                    std::fs::remove_file(dir.join(n)).unwrap();
+                }
+                return Err("disk full".into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(err.starts_with("disk full; couldn't put back:"), "{err}");
+        assert!(err.contains("ai-engineer_0.1.0.zip"), "{err}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_one_install_runs_at_a_time_and_a_stale_lock_is_taken_over() {
+        let d = temp("lock");
+        let lock = d.join(".aie-install.lock");
+        std::fs::write(&lock, format!("{} {}", std::process::id(), now_secs())).unwrap();
+        let err = install(&d).unwrap_err();
+        assert!(err.contains("Another install is running"), "{err}");
+        assert!(lock.exists(), "a live lock isn't touched");
+        assert!(!d.join(zip_name()).exists());
+        // A lock of a process that is gone, or very old, is stale.
+        let stale = if cfg!(unix) {
+            format!("2147483646 {}", now_secs())
+        } else {
+            format!("1 {}", now_secs() - 2 * STALE_AFTER_SECS)
+        };
+        std::fs::write(&lock, stale).unwrap();
+        install(&d).unwrap();
+        assert!(!lock.exists(), "released");
+        assert!(d.join(zip_name()).exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_entry_that_only_differs_in_case_from_the_new_zip_is_refused() {
+        let d = temp("case");
+        let odd = d.join(zip_name().to_uppercase());
+        std::fs::write(&odd, b"someone's").unwrap();
+        let err = install(&d).unwrap_err();
+        assert!(
+            err.contains("already exists") && err.contains("move or remove"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&odd).unwrap(), b"someone's");
+        assert!(!d.join("mod-list.json").exists());
+        assert!(
+            !names(&d).iter().any(|n| n.starts_with(".aie-")),
+            "{:?}",
+            names(&d)
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn the_no_replace_rename_never_replaces() {
+        let d = temp("noreplace");
+        std::fs::write(d.join("a"), b"a").unwrap();
+        std::fs::write(d.join("b"), b"b").unwrap();
+        let err = rename_noreplace(&d.join("a"), &d.join("b")).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(d.join("b")).unwrap(), b"b");
+        rename_noreplace(&d.join("a"), &d.join("c")).unwrap();
+        assert_eq!(std::fs::read(d.join("c")).unwrap(), b"a");
+        assert!(!d.join("a").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -47,6 +47,12 @@ fn main() {
     );
     let folder = format!("ai-engineer_{version}");
     let mut found = Vec::new();
+    let root = std::fs::symlink_metadata(&mod_dir).unwrap().file_type();
+    assert!(
+        root.is_dir() && !root.is_symlink(),
+        "{} must be a real folder, not a symlink",
+        mod_dir.display()
+    );
     walk(&mod_dir, &mod_dir, &mut found);
     assert!(
         !std::fs::symlink_metadata(repo.join("LICENSE"))
