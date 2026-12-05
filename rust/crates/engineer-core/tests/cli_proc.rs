@@ -200,36 +200,28 @@ fn a_login_folder_is_made_private_or_the_check_fails_closed() {
     }
 }
 
-/// Kills what the probe scenarios started and the supervised child's own group, whatever the assertions did: it runs on drop, so a
-/// failing assertion or a panic can't leave a `sleep 300` behind. It never signals an id it has seen dead (a dead id may belong to
-/// anything by now): the supervised child's group only while the child is unreaped (an unreaped leader keeps its id), the pids the
-/// scenarios wrote down only when they are alive right now and not in `verified_dead`.
-struct Reaper {
-    dir: std::path::PathBuf,
-    child: Option<std::process::Child>,
-    verified_dead: Vec<u32>,
-}
+/// This leader's Child is never waited on before Drop: its group id stays pinned.
+struct Reaper(std::process::Child);
 
 impl Drop for Reaper {
     fn drop(&mut self) {
-        if let Some(c) = self.child.as_mut()
-            && matches!(c.try_wait(), Ok(None))
-        {
-            kill_group(c.id(), true);
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        for file in ["pids", "held"] {
-            if let Ok(text) = std::fs::read_to_string(self.dir.join(file)) {
-                for pid in text.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
-                    if !self.verified_dead.contains(&pid) && alive(pid) && !is_zombie(pid) {
-                        kill_group(pid, true);
-                        unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-                    }
-                }
-            }
-        }
+        kill_group(self.0.id(), true);
+        let _ = self.0.wait();
     }
+}
+
+#[test]
+#[ignore = "launched as the probe command; its helper inherits the pipe"]
+fn spawn_pipe_holder() {
+    use std::os::unix::process::CommandExt;
+    let pgid = std::env::var("AIE_TEST_PGID").unwrap().parse().unwrap();
+    let child = std::process::Command::new("sleep")
+        .arg("300")
+        .process_group(pgid)
+        .spawn()
+        .unwrap();
+    std::fs::write("held", child.id().to_string()).unwrap();
+    println!("version-1.2.3");
 }
 
 /// The scenarios of the test below, run in a process of their own (the parent supervises it with a hard deadline): started only
@@ -241,12 +233,12 @@ fn probe_scenarios_child() {
     let Some(dir) = std::env::var_os("AIE_PROBE_DIR").map(std::path::PathBuf::from) else {
         return;
     };
-    let vars = env();
-    // A timeout: the program and the helper it started both go. Both sleep for five minutes, so only the probe's own timeout can
-    // end the call, and only its kill can end them.
+    let mut vars = env();
+    // The timeout must stop both processes. If the assertion fails, removing
+    // the scratch directory lets even a leaked helper exit without signalling it.
     let pids = dir.join("pids");
     let script = format!(
-        "sleep 300 & echo $! > {}; echo $$ >> {}; wait",
+        "(while test -d \"$PWD\"; do sleep 1; done) & echo $! > {}; echo $$ >> {}; wait",
         pids.display(),
         pids.display()
     );
@@ -257,13 +249,13 @@ fn probe_scenarios_child() {
     // A normal exit with a descendant (in a group of its own) keeping stdout open: answered although that process is still
     // running (it sleeps five minutes), so the call can't have waited for the pipe.
     let held = dir.join("held");
-    let script = format!(
-        "echo version-1.2.3; (set -m; sleep 300 & echo $! > {}) ; exit 0",
-        held.display()
+    vars.insert(
+        "AIE_TEST_PGID".into(),
+        std::env::var("AIE_TEST_PGID").unwrap(),
     );
     let out = run_quiet(
-        Path::new("/bin/sh"),
-        &["-c", &script],
+        &std::env::current_exe().unwrap(),
+        &["--ignored", "--exact", "spawn_pipe_holder", "--nocapture"],
         &vars,
         &dir,
         Duration::from_secs(60),
@@ -286,12 +278,14 @@ fn probe_scenarios_child() {
 fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it_up() {
     use std::os::unix::process::CommandExt;
     let dir = TempDir::new("quiet");
-    let mut reaper = Reaper {
-        dir: dir.path().to_path_buf(),
-        child: None,
-        verified_dead: vec![],
-    };
-    let child = std::process::Command::new(std::env::current_exe().unwrap())
+    let anchor = Reaper(
+        std::process::Command::new("sleep")
+            .arg("300")
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--ignored",
             "--exact",
@@ -299,16 +293,16 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
             "--test-threads=1",
         ])
         .env("AIE_PROBE_DIR", dir.path())
-        .process_group(0)
+        .env("AIE_TEST_PGID", anchor.0.id().to_string())
+        .process_group(anchor.0.id() as i32)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    reaper.child = Some(child);
     // A hard deadline, whatever the probe does: the child is killed with its group when it passes.
     let deadline = Instant::now() + Duration::from_secs(120);
     let status = loop {
-        if let Some(s) = reaper.child.as_mut().unwrap().try_wait().unwrap() {
+        if let Some(s) = child.try_wait().unwrap() {
             break s;
         }
         assert!(
@@ -333,8 +327,6 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p)), 30000),
         "a process outlived the probe"
     );
-    // (Seen dead: from here on nothing is ever sent to these ids.)
-    reaper.verified_dead.extend(&ids);
     assert!(
         result.contains("answered=true"),
         "no answer with a pipe held open: {result}"
