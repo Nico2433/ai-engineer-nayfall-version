@@ -264,6 +264,8 @@ struct Profiles {
     remembered: RefCell<Vec<String>>,
     /// Old names a dropdown from before an update may still send, and what they are now.
     aliases: RefCell<Vec<(String, String)>>,
+    /// Whether the first look at the machine is done.
+    ready: Cell<bool>,
 }
 
 #[async_trait(?Send)]
@@ -310,6 +312,9 @@ impl ProfileSwitcher for Profiles {
     }
     fn active(&self) -> Option<String> {
         Some(self.active.borrow().clone())
+    }
+    fn detection_ready(&self) -> bool {
+        self.ready.get()
     }
     fn alias(&self, old: &str) -> Option<String> {
         self.aliases
@@ -384,6 +389,7 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
         fail_commit: Cell::new(false),
         hide: RefCell::new(vec![]),
         aliases: RefCell::new(vec![]),
+        ready: Cell::new(true),
         remembered: RefCell::new(vec![]),
     });
     let queues = QueueSet::new(1);
@@ -1619,5 +1625,65 @@ fn an_old_format_model_name_from_a_dropdown_before_an_update_is_mapped_when_unam
             "the owner is told in game: {told:?}"
         );
         assert_eq!(*r.profiles.committed.borrow(), vec!["small"]);
+    });
+}
+
+#[test]
+fn a_choice_made_before_the_first_look_at_the_machine_waits_unacknowledged_then_is_answered_or_said()
+ {
+    run(async {
+        let r = rig("defer", &TWO);
+        r.start().await;
+        r.sup.tick().await.unwrap();
+        r.profiles.ready.set(false);
+        r.profiles
+            .aliases
+            .borrow_mut()
+            .push(("old-small".into(), "small".into()));
+        r.modd.roster.borrow_mut().model_request = Some((31, "old-small".into()));
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            !r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(31)),
+            "not acknowledged while the first look is pending"
+        );
+        assert!(r.profiles.committed.borrow().is_empty());
+        // The look finishes: the same request is now answered.
+        r.profiles.ready.set(true);
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(31))
+        );
+        assert_eq!(*r.profiles.committed.borrow(), vec!["small"]);
+        // A look that never ends: after the bounded wait the request is said, not kept forever.
+        r.profiles.ready.set(false);
+        r.sup.defer_limit.set(std::time::Duration::ZERO);
+        r.modd.roster.borrow_mut().model_request = Some((32, "never-seen".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(32))
+        );
+        let told = r.modd.eng(11).logged.borrow().clone();
+        assert!(
+            told.iter()
+                .any(|l| l.contains("Choose it again from the dropdown")),
+            "{told:?}"
+        );
     });
 }

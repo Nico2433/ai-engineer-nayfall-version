@@ -281,6 +281,10 @@ pub fn opencode_id(line: &str) -> bool {
 pub trait DetectionSource {
     fn snapshot(&self) -> Rc<Detection>;
     fn maybe_refresh(&self) {}
+    /// A first look has completed (an empty snapshot before it says nothing about what is there).
+    fn ready(&self) -> bool {
+        true
+    }
 }
 
 /// A fixed detection (tests).
@@ -364,6 +368,7 @@ pub struct ModelCatalog {
     found: RefCell<Rc<Detection>>,
     at: Cell<u64>,
     running: Cell<bool>,
+    looked: Cell<bool>,
     done: Notify,
     /// Something outside (a sign-in made in another process) that makes the look due when it changes: its value as the last look saw it.
     trigger: RefCell<Option<Box<dyn Fn() -> u64>>>,
@@ -384,6 +389,7 @@ impl ModelCatalog {
             found: RefCell::new(Rc::new(Detection::default())),
             at: Cell::new(0),
             running: Cell::new(false),
+            looked: Cell::new(false),
             done: Notify::new(),
             trigger: RefCell::new(None),
             seen_trigger: Cell::new(0),
@@ -443,6 +449,7 @@ impl ModelCatalog {
             *self.found.borrow_mut() = Rc::new(merged);
         }
         self.at.set((self.now)());
+        self.looked.set(true);
         self.running.set(false);
         self.done.notify_waiters();
     }
@@ -451,6 +458,9 @@ impl ModelCatalog {
 impl DetectionSource for Rc<ModelCatalog> {
     fn snapshot(&self) -> Rc<Detection> {
         self.found.borrow().clone()
+    }
+    fn ready(&self) -> bool {
+        self.looked.get()
     }
     /// A look in the background when one is due; returns at once.
     fn maybe_refresh(&self) {

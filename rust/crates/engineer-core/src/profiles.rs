@@ -180,7 +180,13 @@ pub fn unique_name(base: &str, taken: &mut HashSet<String>) -> String {
 /// alike (`vendor/a:b`, `vendor/a-b`) get different names, whichever is found first. `taken` (the saved names) is only ever
 /// consulted for a real clash, which then widens the hash.
 pub fn detected_name(base: &str, id: &str, identity: &str, taken: &mut HashSet<String>) -> String {
-    named(base, slug(id) == id, identity, taken)
+    // (A base that would be cut to fit is not exact: two long ids with the same start would exchange names.)
+    named(
+        base,
+        slug(id) == id && base.chars().count() <= PROFILE_NAME_MAX,
+        identity,
+        taken,
+    )
 }
 
 /// The name of a detected profile that lives on an address (a configured server's model, a local server through OpenCode): always

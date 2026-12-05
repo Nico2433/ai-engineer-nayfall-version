@@ -417,7 +417,10 @@ pub fn choices_with_legacy(
             } else {
                 detected_name(&base, &id_for_name(&raw_id), &identity, &mut taken.clone())
             };
-            legacy.push((base.clone(), name.clone()));
+            // (Only a name that stood for one program and model is an old name; one that lived on an address never is.)
+            if o.local.is_none() {
+                legacy.push((base.clone(), name.clone()));
+            }
             let mut candidate = serde_json::json!({"name": name, "backend": kind.as_str()});
             if let Some(m) = &o.model {
                 candidate["model"] = serde_json::json!(m);
@@ -484,7 +487,6 @@ pub fn choices_with_legacy(
                 continue;
             }
             profile.name = endpoint_detected_name(&base, &identity, &mut taken.clone());
-            legacy.push((base.clone(), profile.name.clone()));
 
             profile.model = model.clone();
             profile.cheats = None;
@@ -1125,6 +1127,11 @@ impl Profiles {
         hits.next().is_none().then_some(first)
     }
 
+    /// Whether the detection the catalog is made from has had its first look (before it, no name can be judged old or unknown).
+    pub fn detection_ready(&self) -> bool {
+        self.found.as_ref().is_none_or(|f| f.ready())
+    }
+
     /// How many prepared switches are pinned (tests).
     pub fn pinned_len(&self) -> usize {
         self.pinned.borrow().len()
@@ -1281,5 +1288,8 @@ impl ProfileSwitcher for ProfileSwitch {
     }
     fn alias(&self, old: &str) -> Option<String> {
         self.profiles.legacy_alias(old)
+    }
+    fn detection_ready(&self) -> bool {
+        self.profiles.detection_ready()
     }
 }

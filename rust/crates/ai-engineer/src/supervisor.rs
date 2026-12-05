@@ -139,6 +139,9 @@ impl ProfileSwitcher for SharedSwitcher {
     fn alias(&self, old: &str) -> Option<String> {
         self.inner.alias(old)
     }
+    fn detection_ready(&self) -> bool {
+        self.inner.detection_ready()
+    }
 }
 
 /// What the supervisor needs besides the bridge: where conversations live, the tools, how to report.
@@ -319,6 +322,9 @@ pub struct Supervisor {
     rewound_to: Cell<Option<i64>>,
     owner: Cell<i64>,
     taken_request: Cell<Option<i64>>,
+    /// Since when a request is kept waiting for the first detection, and how long it may wait.
+    deferred_since: Cell<Option<std::time::Instant>>,
+    pub(crate) defer_limit: Cell<std::time::Duration>,
     pending_model: RefCell<Option<String>>,
     /// The pairing an in-game request was made under (kept across a reconnect: a request is dropped under another pairing).
     pending_pairing: Cell<Option<i64>>,
@@ -344,6 +350,8 @@ impl Supervisor {
             rewound_to: Cell::new(None),
             owner: Cell::new(0),
             taken_request: Cell::new(None),
+            deferred_since: Cell::new(None),
+            defer_limit: Cell::new(std::time::Duration::from_secs(30)),
             pending_model: RefCell::new(None),
             pending_pairing: Cell::new(None),
             pending_session: RefCell::new(None),
@@ -874,9 +882,32 @@ impl Supervisor {
             return;
         };
         let mut ack = None;
+        if roster.model_request.is_none() {
+            self.deferred_since.set(None);
+        }
         if let Some((id, name)) = &roster.model_request {
             ack = Some(*id);
-            if self.taken_request.get() != Some(*id) {
+            let offered_known = catalog.iter().any(|p| &p.name == name)
+                || self.offered.borrow().as_ref().is_some_and(|(p, s, names)| {
+                    *p == roster.pairing && *s == roster.session && names.iter().any(|n| n == name)
+                });
+            // A name the catalog doesn't have, before the first look at the machine is done, may only be one not found yet: the
+            // request stays pending (not taken, not acknowledged) for a bounded time.
+            let waiting = self.taken_request.get() != Some(*id)
+                && !offered_known
+                && !self.switcher.detection_ready()
+                && {
+                    let since = self.deferred_since.get().unwrap_or_else(|| {
+                        let now = std::time::Instant::now();
+                        self.deferred_since.set(Some(now));
+                        now
+                    });
+                    since.elapsed() < self.defer_limit.get()
+                };
+            if waiting {
+                ack = None;
+            } else if self.taken_request.get() != Some(*id) {
+                self.deferred_since.set(None);
                 self.taken_request.set(Some(*id));
                 // (Whatever the dropdown held when the owner chose is a real choice, even when the list has moved on since: a look
                 // at the machine that failed once must not make a choice vanish without a word.)

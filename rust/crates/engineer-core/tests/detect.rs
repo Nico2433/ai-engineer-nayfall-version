@@ -1405,3 +1405,45 @@ fn rows_with_no_usable_id_are_a_failure_not_an_empty_list() {
     );
     assert_eq!(parse_model_list_checked(&json!({"data": []})), Some(vec![]));
 }
+
+#[test]
+fn long_plain_ids_that_would_be_cut_are_named_by_identity_and_an_endpoint_name_is_never_a_legacy_alias()
+ {
+    // Two plain ids that share their first 64+ characters: never the same name, never exchanged by order.
+    let (a, b) = (
+        format!("{}a", "m".repeat(80)),
+        format!("{}b", "m".repeat(80)),
+    );
+    let name_of = |order: &[&str], of: &str| -> String {
+        let d = found(|d| {
+            d.cli.insert(
+                "codex".into(),
+                order.iter().map(|s| s.to_string()).collect(),
+            );
+        });
+        choices_found(&settings(), &no_env(), &d)
+            .iter()
+            .find(|c| matches!(&c.profile, Profile::Cli { profile, .. } if profile.model.as_deref() == Some(of)))
+            .map(|c| c.profile.name().to_string())
+            .unwrap()
+    };
+    let (na, nb) = (name_of(&[&a, &b], &a), name_of(&[&a, &b], &b));
+    assert_ne!(na, nb);
+    assert_eq!(name_of(&[&b, &a], &a), na);
+    assert!(na.chars().count() <= 64, "{na}");
+    // An old name that lived on an address ("local-llama3") never maps to a server's model: the owner reselects.
+    let fx = Fx::filled();
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
+        d.endpoints
+            .insert(format!("local {LOCAL}"), ids(&["llama3"]));
+        d.endpoints
+            .insert(format!("local {OTHER}"), ids(&["llama3"]));
+    })))));
+    let mut config = settings();
+    config.profiles = Some(vec![
+        serde_json::from_value(json!({"name": "local-ok", "backend": "local", "url": OTHER, "model": "ok", "context": 8192, "think": false})).unwrap(),
+    ]);
+    let profiles = Profiles::with_detection(config, fx.opts(), source);
+    let _ = profiles.choices();
+    assert_eq!(profiles.legacy_alias("local-llama3"), None);
+}
