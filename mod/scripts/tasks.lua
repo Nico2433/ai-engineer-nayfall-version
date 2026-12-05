@@ -135,7 +135,7 @@ function M.tick()
     local q = (storage.tasks or {})[eid]
     local rec = q and storage.engineers[eid]
     local e = rec and rec.entity
-    if not q.paused and e and e.valid and not rec.starter and not rec.held_order and (not rec.job or rec.job.auto) then
+    if q and not q.paused and e and e.valid and not rec.starter and not rec.held_order and (not rec.job or rec.job.auto) then
       for _, t in ipairs(q.list) do
         if t.status == "queued" then
           local before = rec.job
