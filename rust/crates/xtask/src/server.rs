@@ -236,6 +236,7 @@ const SECRET_SHOWN: &str = "<rcon-password>";
 pub struct Log {
     text: StdMutex<String>,
     secret: StdMutex<Option<String>>,
+    saves_finished: std::sync::atomic::AtomicU64,
 }
 
 impl Log {
@@ -245,7 +246,15 @@ impl Log {
 
     pub fn push(&self, chunk: &str) {
         let mut l = self.text.lock().unwrap();
+        const FINISHED: &[u8] = b"Saving finished";
+        let start = l.len().saturating_sub(FINISHED.len() - 1);
         l.push_str(chunk);
+        if l.as_bytes()[start..]
+            .windows(FINISHED.len())
+            .any(|w| w == FINISHED)
+        {
+            self.saves_finished.fetch_add(1, Ordering::SeqCst);
+        }
         let cut = l.len().saturating_sub(LOG_KEEP);
         if cut > 0 {
             let mut i = cut;
@@ -863,7 +872,8 @@ impl Server {
                 .map_err(|e| format!("{}: {e}", saved.display()))
         };
         let before = mtime()?;
-        self.lua("game.server_save() rcon.print(\"ok\")").await?;
+        let generation = self.log.saves_finished.load(Ordering::SeqCst);
+        self.command("/server-save").await?;
         let deadline = Instant::now() + wait;
         while mtime()? == before {
             if Instant::now() >= deadline {
@@ -874,7 +884,13 @@ impl Server {
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
-        // The write started; it is done when the file has stopped changing (size and time) for `settle`.
+        // Wait for a fresh completion, not a preceding save's line. Builds that
+        // don't log it still have to pass the size and mtime stability check.
+        while self.log.saves_finished.load(Ordering::SeqCst) == generation
+            && Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         let look = || -> R<(u64, std::time::SystemTime)> {
             let m = std::fs::metadata(&saved).map_err(|e| format!("{}: {e}", saved.display()))?;
             Ok((m.len(), m.modified().map_err(|e| e.to_string())?))

@@ -305,7 +305,7 @@ async fn a_save_still_being_written_is_waited_for_not_copied_half_done() {
     let server = r.unwrap();
     let kept = temp("slow-kept").join("world.zip");
     server
-        .keep_save_within(&kept, Duration::from_secs(10), Duration::from_millis(1800))
+        .keep_save_within(&kept, Duration::from_secs(10), Duration::from_millis(100))
         .await
         .unwrap();
     assert_eq!(

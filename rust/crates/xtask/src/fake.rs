@@ -105,7 +105,7 @@ pub fn run(args: Vec<String>) -> i32 {
                         startup
                             .clone()
                             .unwrap_or_else(|| "(no such setting)".into())
-                    } else if body.contains("game.server_save()") {
+                    } else if body == "/server-save" {
                         if !no_save {
                             let append = |bytes: &'static [u8], path: String| {
                                 if let Ok(mut f) =
@@ -121,9 +121,11 @@ pub fn run(args: Vec<String>) -> i32 {
                                 std::thread::spawn(move || {
                                     std::thread::sleep(Duration::from_millis(1200));
                                     append(b"ved", path);
+                                    println!("Saving finished");
                                 });
                             } else {
                                 append(b"saved", save.clone());
+                                println!("Saving finished");
                             }
                         }
                         "ok".to_string()
