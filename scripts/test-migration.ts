@@ -61,7 +61,7 @@ const SNAP = oneLine([
   "for code, p in pairs(storage.pairing) do out.pairing[code] = p.app end",
   "out.paths = {} for req, r in pairs(storage.path_requests) do out.paths[tostring(req)] = tostring(r.owner) end",
   "out.turn = {} for _, x in ipairs((storage.outpost_turn or {q = {}}).q) do out.turn[#out.turn + 1] = {x[1], x[2]} end",
-  "for app, m in pairs(storage.models or {}) do local c = {} for _, x in ipairs(m.catalog or {}) do c[#c + 1] = x.name end out.models[app] = {catalog = c, active = m.active, request = m.request and m.request.name or nil} end",
+  "for app, m in pairs(storage.models or {}) do local c = {} for _, x in ipairs(m.catalog or {}) do c[#c + 1] = x.name end out.models[app] = {catalog = c, active = m.default or m.active, request = m.request and m.request.name or nil} end",
   "return out end",
 ]);
 // (Lua's empty tables come out of table_to_json as {}: lists are made lists again.)

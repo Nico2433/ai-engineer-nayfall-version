@@ -11,7 +11,7 @@
       "owner_index": 0,
       "paired": true,
       "pairing": "<n>",
-      "protocol": 7,
+      "protocol": 8,
       "session": "<s>",
       "tick": "<n>"
     },
@@ -22,7 +22,7 @@
       "owner_index": 7,
       "paired": true,
       "pairing": "<n>",
-      "protocol": 7,
+      "protocol": 8,
       "session": "<s>",
       "tick": "<n>"
     },
@@ -31,7 +31,7 @@
       "mod_version": "<s>",
       "ok": true,
       "paired": false,
-      "protocol": 7,
+      "protocol": 8,
       "session": "<s>",
       "tick": "<n>"
     },
@@ -40,7 +40,7 @@
       "mod_version": "<s>",
       "ok": true,
       "paired": false,
-      "protocol": 7,
+      "protocol": 8,
       "session": "<s>",
       "tick": "<n>"
     }
@@ -118,6 +118,7 @@
   },
   "roster": {
     "cheats_allowed": false,
+    "default_model": "claude",
     "engineers": [
       {
         "clear_generation": 0,

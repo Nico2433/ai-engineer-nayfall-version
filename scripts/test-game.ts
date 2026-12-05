@@ -660,7 +660,7 @@ try {
     assert.match(await choose(0, "codex nope"), /Its models: default, gpt-5/);
     // A window's pick is by exact name: the default model named like its provider ("codex") is chosen, not listed; a name the
     // app doesn't offer, or another owner's pick, is refused.
-    const picked = async (as: number, name: string) => String((await raw("test-app", "test_model", { as, name, exact: true })).answer);
+    const picked = async (as: number, name: string) => String((await raw("test-app", "test_model", { as, name, exact: true, ...(as === 0 ? { id: 0 } : {}) })).answer);
     assert.match(await picked(0, "codex"), /switching to Codex default/i, "the provider-named default is switched to");
     const pickedRequest = (await game.roster()).engineers![0]!.model_request!;
     assert.equal(pickedRequest.name, "codex");
