@@ -2,6 +2,13 @@
 //! embedded mod zip. It reads the central directory only and the entries asked for, so a 244 MB mod zip is never loaded whole.
 use std::io::{Read, Seek, SeekFrom};
 
+/// Bounds on what an archive may make the reader allocate or inflate (the lengths in a zip are the archive's claim, not a fact).
+const MAX_DIRECTORY: u64 = 16 << 20;
+/// An `info.json` is a few kilobytes.
+pub const MAX_INFO: u64 = 1 << 20;
+/// The largest member the harness reads whole (the mod's own files are far smaller).
+pub const MAX_MEMBER: u64 = 64 << 20;
+
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub name: String,
@@ -37,6 +44,11 @@ pub fn entries<R: Read + Seek>(r: &mut R) -> Result<Vec<Entry>, String> {
     if start == 0xFFFF_FFFF || count == 0xFFFF {
         return Err("zip64 isn't supported".into());
     }
+    if size > MAX_DIRECTORY || start.checked_add(size).is_none_or(|end| end > len) {
+        return Err(format!(
+            "the central directory ({size} bytes at {start}) doesn't fit the file ({len} bytes)"
+        ));
+    }
     r.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
     let mut dir = vec![0u8; size as usize];
     r.read_exact(&mut dir).map_err(|e| e.to_string())?;
@@ -65,8 +77,16 @@ pub fn entries<R: Read + Seek>(r: &mut R) -> Result<Vec<Entry>, String> {
     Ok(out)
 }
 
-/// The bytes of one entry.
-pub fn read<R: Read + Seek>(r: &mut R, e: &Entry) -> Result<Vec<u8>, String> {
+/// The bytes of one entry, at most `max` of them: the compressed length must lie inside the file, the inflated one is cut off at
+/// `max` (an error, not a truncation) and must be the length the directory declares.
+pub fn read<R: Read + Seek>(r: &mut R, e: &Entry, max: u64) -> Result<Vec<u8>, String> {
+    if e.size > max || e.compressed > max.max(e.size) + (max >> 3) + 1024 {
+        return Err(format!(
+            "{}: {} bytes is over the {max} allowed",
+            e.name, e.size
+        ));
+    }
+    let len = r.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
     r.seek(SeekFrom::Start(e.offset))
         .map_err(|e| e.to_string())?;
     let mut head = [0u8; 30];
@@ -74,21 +94,41 @@ pub fn read<R: Read + Seek>(r: &mut R, e: &Entry) -> Result<Vec<u8>, String> {
     if u32_at(&head, 0) != 0x0403_4b50 {
         return Err(format!("{}: bad local header", e.name));
     }
-    let skip = u16_at(&head, 26) as i64 + u16_at(&head, 28) as i64;
-    r.seek(SeekFrom::Current(skip)).map_err(|e| e.to_string())?;
+    let skip = u16_at(&head, 26) as u64 + u16_at(&head, 28) as u64;
+    let data = e.offset + 30 + skip;
+    if data.checked_add(e.compressed).is_none_or(|end| end > len) {
+        return Err(format!(
+            "{}: its data runs past the end of the file",
+            e.name
+        ));
+    }
+    r.seek(SeekFrom::Start(data)).map_err(|e| e.to_string())?;
     let mut raw = vec![0u8; e.compressed as usize];
     r.read_exact(&mut raw).map_err(|e| e.to_string())?;
-    match e.method {
-        0 => Ok(raw),
+    let out = match e.method {
+        0 => raw,
         8 => {
-            let mut out = Vec::with_capacity(e.size as usize);
+            let mut out = Vec::new();
             flate2::read::DeflateDecoder::new(&raw[..])
+                .take(max + 1)
                 .read_to_end(&mut out)
                 .map_err(|x| format!("{}: {x}", e.name))?;
-            Ok(out)
+            out
         }
-        m => Err(format!("{}: unsupported compression method {m}", e.name)),
+        m => return Err(format!("{}: unsupported compression method {m}", e.name)),
+    };
+    if out.len() as u64 > max {
+        return Err(format!("{}: inflates past the {max} allowed", e.name));
     }
+    if out.len() as u64 != e.size {
+        return Err(format!(
+            "{}: {} bytes where the directory says {}",
+            e.name,
+            out.len(),
+            e.size
+        ));
+    }
+    Ok(out)
 }
 
 /// `<top folder>/info.json` of a mod zip, parsed.
@@ -98,7 +138,7 @@ pub fn info_json<R: Read + Seek>(r: &mut R) -> Result<serde_json::Value, String>
         .iter()
         .find(|e| e.name.ends_with("/info.json") && e.name.matches('/').count() == 1)
         .ok_or("no <folder>/info.json in the zip")?;
-    serde_json::from_slice(&read(r, e)?).map_err(|e| format!("info.json: {e}"))
+    serde_json::from_slice(&read(r, e, MAX_INFO)?).map_err(|e| format!("info.json: {e}"))
 }
 
 #[cfg(test)]
@@ -122,7 +162,115 @@ mod tests {
             all.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
             ["m_1.0.0/info.json", "m_1.0.0/x.lua"]
         );
-        assert_eq!(read(&mut c, &all[1]).unwrap(), b"return 1");
+        assert_eq!(read(&mut c, &all[1], MAX_MEMBER).unwrap(), b"return 1");
         assert_eq!(info_json(&mut c).unwrap()["version"], "1.0.0");
+    }
+
+    /// A zip whose directory lies about a member's sizes, or about where the directory is.
+    fn tampered(change: impl Fn(&mut Vec<u8>)) -> Vec<u8> {
+        let mut z = engineer_core::zipwrite::zip_stored(&[(
+            "m_1.0.0/info.json".to_string(),
+            br#"{"version":"1.0.0"}"#.to_vec(),
+        )]);
+        change(&mut z);
+        z
+    }
+
+    #[test]
+    fn an_archive_cannot_make_the_reader_allocate_or_read_what_it_claims() {
+        let at = |z: &[u8], sig: [u8; 4]| z.windows(4).position(|w| w == sig).unwrap();
+        // The uncompressed size in the directory says 2 GB.
+        let z = tampered(|z| {
+            let c = at(z, [0x50, 0x4b, 0x01, 0x02]);
+            z[c + 24..c + 28].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        });
+        let mut c = Cursor::new(z);
+        let e = entries(&mut c).unwrap();
+        assert!(
+            read(&mut c, &e[0], MAX_INFO)
+                .unwrap_err()
+                .contains("allowed")
+        );
+        // A size that disagrees with the data is an error too.
+        let z = tampered(|z| {
+            let c = at(z, [0x50, 0x4b, 0x01, 0x02]);
+            z[c + 24..c + 28].copy_from_slice(&5u32.to_le_bytes());
+        });
+        let mut c = Cursor::new(z);
+        let e = entries(&mut c).unwrap();
+        assert!(
+            read(&mut c, &e[0], MAX_INFO)
+                .unwrap_err()
+                .contains("where the directory says")
+        );
+        // A compressed length running past the end of the file.
+        let z = tampered(|z| {
+            let c = at(z, [0x50, 0x4b, 0x01, 0x02]);
+            z[c + 20..c + 24].copy_from_slice(&900_000u32.to_le_bytes());
+        });
+        let mut c = Cursor::new(z);
+        let e = entries(&mut c).unwrap();
+        assert!(read(&mut c, &e[0], MAX_INFO).is_err());
+        // A central directory claiming more bytes than the file has.
+        let z = tampered(|z| {
+            let eo = at(z, [0x50, 0x4b, 0x05, 0x06]);
+            z[eo + 12..eo + 16].copy_from_slice(&0x00FF_FFFFu32.to_le_bytes());
+        });
+        assert!(
+            entries(&mut Cursor::new(z))
+                .unwrap_err()
+                .contains("doesn't fit")
+        );
+    }
+
+    #[test]
+    fn a_deflated_member_that_inflates_past_its_cap_is_refused_not_truncated() {
+        use std::io::Write;
+        let big = vec![b'a'; 3 << 20];
+        let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+        enc.write_all(&big).unwrap();
+        let packed = enc.finish().unwrap();
+        // Hand-built one-member archive: method 8, the directory says 3 MiB.
+        let name = b"m/info.json";
+        let mut z = vec![];
+        z.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        z.extend_from_slice(&[20, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        z.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+        z.extend_from_slice(&(big.len() as u32).to_le_bytes());
+        z.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        z.extend_from_slice(&[0, 0]);
+        z.extend_from_slice(name);
+        z.extend_from_slice(&packed);
+        let cd = z.len() as u32;
+        z.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        z.extend_from_slice(&[20, 0, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        z.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+        z.extend_from_slice(&(big.len() as u32).to_le_bytes());
+        z.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        z.extend_from_slice(&[0u8; 16]);
+        z.extend_from_slice(&0u32.to_le_bytes());
+        z.extend_from_slice(name);
+        let size = z.len() as u32 - cd;
+        z.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        z.extend_from_slice(&[0, 0, 0, 0, 1, 0, 1, 0]);
+        z.extend_from_slice(&size.to_le_bytes());
+        z.extend_from_slice(&cd.to_le_bytes());
+        z.extend_from_slice(&[0, 0]);
+        let mut c = Cursor::new(z);
+        let e = entries(&mut c).unwrap();
+        assert_eq!(read(&mut c, &e[0], MAX_MEMBER).unwrap().len(), big.len());
+        assert!(
+            read(&mut c, &e[0], MAX_INFO)
+                .unwrap_err()
+                .contains("allowed")
+        );
+        // An entry that declares a small size but inflates past its cap.
+        let mut small = e[0].clone();
+        small.size = 10;
+        assert!(
+            read(&mut c, &small, 4096)
+                .unwrap_err()
+                .contains("inflates past")
+        );
     }
 }

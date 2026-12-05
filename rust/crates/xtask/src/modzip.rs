@@ -47,7 +47,10 @@ pub fn verify(zip: &[u8], tree: &Path) -> R<usize> {
             .name
             .strip_prefix(&format!("{folder}/"))
             .ok_or_else(|| format!("{} is outside {folder}/", e.name))?;
-        got.insert(rel.to_string(), zipread::read(&mut c, e)?);
+        got.insert(
+            rel.to_string(),
+            zipread::read(&mut c, e, zipread::MAX_MEMBER)?,
+        );
     }
     for name in want.keys().filter(|n| !got.contains_key(*n)) {
         return Err(format!("the zip lacks {name}"));
@@ -104,7 +107,10 @@ mod tests {
         let all = zipread::entries(&mut c).unwrap();
         let mut files: Vec<(String, Vec<u8>)> = vec![];
         for e in all.iter().filter(|e| !e.name.ends_with('/')) {
-            files.push((e.name.clone(), zipread::read(&mut c, e).unwrap()));
+            files.push((
+                e.name.clone(),
+                zipread::read(&mut c, e, zipread::MAX_MEMBER).unwrap(),
+            ));
         }
         let no_license: Vec<_> = files
             .iter()
