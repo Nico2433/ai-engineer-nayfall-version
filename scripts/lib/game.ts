@@ -74,8 +74,6 @@ export type ModelsPayload = {
   catalog: Array<{ name: string; label: string; provider?: string; provider_label?: string; model?: string; model_label?: string }>;
   /** The app's default model: what new engineers (and those with none of their own) start with (left out when it isn't one of `catalog`). */
   default?: string;
-  /** (Protocol 6's name for it: the frozen Bun app still publishes this; the mod of protocol 8 reads `default`.) */
-  active?: string;
   /** A switch the app has taken and not finished yet. */
   pending?: string;
   /** Acknowledges the roster's `default_request` with this id. */
