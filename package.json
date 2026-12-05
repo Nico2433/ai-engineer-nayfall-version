@@ -30,6 +30,7 @@
     "test:engineer-ids": "bun scripts/test-engineer-ids.ts",
     "test:multi-engineer": "bun scripts/test-multi-engineer.ts",
     "test:roster": "bun scripts/test-roster.ts",
+    "test:models": "bun scripts/test-models.ts",
     "test:lines": "bun scripts/test-lines.ts",
     "test:lines-race": "bun scripts/test-lines-race.ts",
     "test:startup": "bun scripts/test-startup.ts",

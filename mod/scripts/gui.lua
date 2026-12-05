@@ -93,7 +93,7 @@ end
 
 -- The app's models for `owner` ({names, labels, providers = {{id, label, entries = {{name, label, model, model_label}}}},
 -- active, pending}, or nil before the app published them); set by bridge.lua, which keeps them (gui can't require bridge).
-M.models_of = function() return nil end
+M.models_of = function() return nil end -- (owner, engineer id)
 -- (A row of their own under the title bar, as wide as the body: two drop-downs in the title bar made the window wider than the chat.)
 local PROVIDER_WIDTH = 130
 local MODEL_MIN_WIDTH = 150
@@ -125,7 +125,8 @@ end
 local function fill_models(player, row)
   local providers, list, pending = row.aie_provider, row.aie_model, row.model_pending
   if not (providers and list and pending) then return end
-  local view = M.models_of(player.index)
+  -- (Of the engineer the window displays: its own model, else the default.)
+  local view = M.models_of(player.index, row.parent.tags.shown)
   providers.visible = view ~= nil and #view.providers > 1
   list.visible = view ~= nil and #view.names > 0
   pending.visible = false
@@ -159,7 +160,7 @@ function M.provider_choice(player, element)
   if element.name ~= "aie_provider" or element.get_mod() ~= "ai-engineer" then return false end
   local frame = player.gui.screen[PANEL]
   if not (frame and frame.valid and not frame.tags.guest) then return true end
-  local view = M.models_of(player.index)
+  local view = M.models_of(player.index, frame.tags.shown)
   local list = frame.models.aie_model
   if view and list and element.selected_index > 0 then fill_model_list(list, {providers = view.providers, active = view.active}, element.selected_index) end
   return true

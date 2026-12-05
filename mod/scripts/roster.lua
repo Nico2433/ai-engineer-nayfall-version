@@ -124,6 +124,9 @@ function M.create(player, name)
   local force = player.force or game.forces.player
   near = near or force.get_spawn_position(surface)
   local rec = engineer.create(player.index, surface, force, near, player.color or {1, 1, 1}, name)
+  -- (It starts with the model its owner's app has as the default: its own from now on, whatever the default becomes.)
+  local default = util.default_model(player.index)
+  if default then rec.model = {active = default} end
   storage.selected = storage.selected or {}
   storage.selected[player.index] = rec.id
   follow(player, rec.id)

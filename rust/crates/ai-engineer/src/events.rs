@@ -50,6 +50,12 @@ pub struct EngineerRow {
     pub state: EngineerState,
     /// What it says it is doing.
     pub doing: String,
+    /// The model it runs on (its name in the app's list and its label), whether the choice is its own (else it follows the app's
+    /// default) and the one it is switching to.
+    pub model: String,
+    pub model_label: String,
+    pub own_model: bool,
+    pub switching: Option<String>,
 }
 
 /// An engineer's name as the app's lines and rows carry it. The name is the owner's text from the game: whatever could be

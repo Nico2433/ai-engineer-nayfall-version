@@ -72,19 +72,21 @@ export type Poll = {
 export type ModelsPayload = {
   /** `provider`... group a model under its provider (protocol 6); the mod shows `label` where one line is needed. */
   catalog: Array<{ name: string; label: string; provider?: string; provider_label?: string; model?: string; model_label?: string }>;
-  /** The confirmed active profile's name (left out when it isn't one of `catalog`). */
+  /** The app's default model: what new engineers (and those with none of their own) start with (left out when it isn't one of `catalog`). */
+  default?: string;
+  /** (Protocol 6's name for it: the frozen Bun app still publishes this; the mod of protocol 8 reads `default`.) */
   active?: string;
   /** A switch the app has taken and not finished yet. */
   pending?: string;
-  /** Acknowledges poll's `model_request` with this id. */
+  /** Acknowledges the roster's `default_request` with this id. */
   ack?: number;
 };
 export type ToolResult = { ok: true; result: unknown } | { ok: false; error: string };
 
-/** The `/aie` protocol version this (frozen) app speaks: the mod now speaks 7, so it refuses it with the usual message. */
+/** The `/aie` protocol version this (frozen) app speaks: the mod now speaks 8, so it refuses it with the usual message. */
 export const PROTOCOL = 6;
-/** What the test harness' `Game` speaks to the current mod (docs/protocol-7.md); against a protocol 6 mod it speaks 6. */
-export const HARNESS_PROTOCOL = 7;
+/** What the test harness' `Game` speaks to the current mod (docs/protocol-8.md); against a protocol 6 mod it speaks 6. */
+export const HARNESS_PROTOCOL = 8;
 
 /** Why this app can't talk to the mod that answered `hello`, naming the side to update; undefined when they match. */
 export function protocolMismatch(hello: { protocol?: unknown }): string | undefined {
@@ -111,7 +113,7 @@ export class Game {
   }
 
   private async scoped(op: string, payload: Record<string, unknown>) {
-    const ENGINEER = ["poll", "tool", "world", "tips", "say", "status", "log"];
+    const ENGINEER = ["poll", "tool", "world", "tips", "say", "status", "log", "model"];
     const APP = ["roster", "models"];
     if (!this.scope) {
       const hello = await this.rawRequest("hello", {});
@@ -127,7 +129,7 @@ export class Game {
     const out: Record<string, unknown> = { protocol: HARNESS_PROTOCOL, session: this.scope.session, ...payload };
     if (op === "tools") return out;
     if (this.scope.pairing !== undefined) out.pairing = this.scope.pairing;
-    if (ENGINEER.includes(op) && this.scope.engineer !== undefined) out.engineer = this.scope.engineer;
+    if (ENGINEER.includes(op) && out.engineer === undefined && this.scope.engineer !== undefined) out.engineer = this.scope.engineer;
     return out;
   }
 
@@ -187,11 +189,12 @@ export class Game {
       pairing: number;
       revision: number;
       owner_index: number;
-      engineers?: Array<{ id: number; number: number; name: string }>;
+      engineers?: Array<{ id: number; number: number; name: string; model_active?: string; model_pending?: string; model_request?: { id: number; name: string } }>;
       session: string;
       tick: number;
       models_known?: boolean;
-      model_request?: { id: number; name: string };
+      default_model?: string;
+      default_request?: { id: number; name: string };
       cheats_allowed?: boolean;
     }>;
   }
@@ -220,6 +223,10 @@ export class Game {
   /** Publishes the app's models (after pairing or a reconnect, and on change) and acknowledges a model request. */
   models(payload: ModelsPayload) {
     return this.call("models", payload);
+  }
+  /** An engineer's own model (protocol 8): what its host runs it on, its own switch, the request it acknowledges, a refusal. */
+  engineerModel(payload: { active?: string; pending?: string; ack?: number; error?: string; engineer?: number }) {
+    return this.call("model", payload);
   }
   say(text: string, progress = false) {
     return this.call("say", { text, progress });

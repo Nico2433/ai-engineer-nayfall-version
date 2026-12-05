@@ -23,15 +23,17 @@ local function ai_turn(id)
   storage.ai_turn[id] = game.tick
 end
 
--- The /aie protocol version, returned by `hello` (docs/protocol-7.md). Bump it with PROTOCOL in rust/crates/engineer-core/src/game.rs
+-- The /aie protocol version, returned by `hello` (docs/protocol-8.md). Bump it with PROTOCOL in rust/crates/engineer-core/src/game.rs
 -- when the protocol changes; the test harness (app/src/game.ts) speaks it as HARNESS_PROTOCOL.
-local PROTOCOL = 7
+local PROTOCOL = 8
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000
--- The app's models (protocol 6), by app id: storage.models[app] = {catalog = {{name, label, provider, provider_label, model, model_label}}, active, pending,
--- request = {id, name}}. `catalog` and `active` are what the app published (public names and labels only);
--- `request` is the owner's choice, returned by poll until the app acknowledges its id; `pending` is the
--- app's own switch in progress. Dropped when the app is paired again or its owner is removed.
+-- The app's models (protocol 8), by app id: storage.models[app] = {catalog = {{name, label, provider, provider_label, model, model_label}}, default, pending,
+-- request = {id, name}}. `catalog` and `default` (the model new engineers start with, and those with none of their own) are what the
+-- app published (public names and labels only); `request` is the owner's choice of a new default, returned by roster until the app
+-- acknowledges its id; `pending` is the app's own switch of it in progress. Each engineer has its own model in `rec.model` =
+-- {active, pending, request = {id, name}} (`active`: what its host confirmed, nil meaning the default; `request`: the owner's choice
+-- until the host acknowledges its id with the `model` op). Dropped when the app is paired again or its owner is removed.
 local MAX_MODELS = 200
 local MAX_MODEL_NAME = 64
 local MAX_MODEL_LABEL = 120
@@ -353,10 +355,13 @@ end
 
 -- What the owner's chat window shows of the app's models (gui.lua): names and labels as published, the
 -- active one and the one being switched to (the owner's request until the app takes it, then the app's own).
-local function models_view(owner)
+local function models_view(owner, id)
   local app = app_of(owner)
   local m = app and (storage.models or {})[app]
   if not (m and m.catalog) then return nil end
+  -- (Of engineer `id` when one is named: its own model, else the default; else the default's.)
+  local rec = id and storage.engineers[id]
+  local own = rec and rec.owner == owner and (rec.model or {}) or nil
   -- Entries in the app's order; providers in order of first appearance (a model's provider is "models" when the app named none).
   local names, labels, providers, by_provider = {}, {}, {}, {}
   for i, entry in ipairs(m.catalog) do
@@ -369,7 +374,11 @@ local function models_view(owner)
     local list = by_provider[id].entries
     list[#list + 1] = {name = entry.name, label = entry.label, model = entry.model or entry.name, model_label = entry.model_label or entry.label}
   end
-  return {names = names, labels = labels, providers = providers, active = m.active, pending = m.request and m.request.name or m.pending}
+  if own then
+    return {names = names, labels = labels, providers = providers, active = own.active or m.default,
+      pending = own.request and own.request.name or own.pending}
+  end
+  return {names = names, labels = labels, providers = providers, active = m.default, pending = m.request and m.request.name or m.pending}
 end
 gui.models_of = models_view
 
@@ -379,32 +388,77 @@ local function plain(text, max)
   return #text > max and text:sub(1, max) or text
 end
 
--- Records the owner's request for `chosen` (an offered name): one per pairing, the newer replaces the older.
-local function request_model(index, m, view, chosen)
-  local label
-  for i, n in ipairs(view.names) do if n == chosen then label = view.labels[i] end end
-  if chosen == m.active and not view.pending then return "Already using " .. label .. "." end
-  storage.model_seq = (storage.model_seq or 0) + 1
-  m.request = {id = storage.model_seq, name = chosen}
-  gui.show_models(index)
-  return "Switching to " .. label .. " once the engineer's current turn ends."
+-- The label of a model by its name in `view`.
+local function label_of(view, name)
+  for i, n in ipairs(view.names) do if n == name then return view.labels[i] end end
+  return name
 end
 
--- `/ai model [provider [model] | name]` and the chat window's lists: the one place an owner chooses the app's model.
--- `index` is the player asking (only the owner of a paired app may); without `text` it lists the models grouped by
--- provider; a model's own name still works; `<provider>` alone lists that provider's models (or chooses its only one).
--- Choosing records one request per pairing (a newer one replaces it), which poll hands to the app until it
--- acknowledges the id; nothing goes into the chat or the AI's events. Returns the answer for that player.
-function M.choose_model(index, text)
+-- Records the owner's request for `chosen` (an offered name). `scope`: {kind = "engineer", id}: that engineer's model;
+-- {kind = "default"}: the model new engineers (and those with none of their own) start with; {kind = "all"}: every engineer of
+-- the owner. One request per target, the newer replaces the older; each is returned by roster until the app acknowledges its id.
+local function request_model(index, m, view, chosen, scope)
+  local label = label_of(view, chosen)
+  local function next_id()
+    storage.model_seq = (storage.model_seq or 0) + 1
+    return storage.model_seq
+  end
+  if scope.kind == "default" then
+    if chosen == m.default and not view.pending then return "Already the default model: " .. label .. "." end
+    m.request = {id = next_id(), name = chosen}
+    gui.show_models(index)
+    return "The default model for new engineers will be " .. label .. " (the engineers keep their own)."
+  end
+  if scope.kind == "all" then
+    local count = 0
+    for _, id in ipairs(util.engineer_ids(index)) do
+      local rec = storage.engineers[id]
+      rec.model = rec.model or {}
+      if (rec.model.active or m.default) ~= chosen or rec.model.request or rec.model.pending then
+        rec.model.request = {id = next_id(), name = chosen}
+        count = count + 1
+      end
+    end
+    gui.show_models(index)
+    if count == 0 then return "Every engineer already uses " .. label .. "." end
+    return "Switching " .. count .. " engineer" .. (count == 1 and "" or "s") .. " to " .. label .. " once their current turns end."
+  end
+  local rec = storage.engineers[scope.id]
+  if not (rec and rec.owner == index) then return "You have no engineer to choose a model for." end
+  rec.model = rec.model or {}
+  local current = rec.model.active or m.default
+  local pending = rec.model.request and rec.model.request.name or rec.model.pending
+  if chosen == current and not pending then return (rec.name or "Engineer") .. " already uses " .. label .. "." end
+  rec.model.request = {id = next_id(), name = chosen}
+  gui.show_models(index)
+  return (rec.name or "Engineer") .. ": switching to " .. label .. " once its current turn ends."
+end
+
+-- `/ai model [default | all] [provider [model] | name]` and the chat window's lists: the one place an owner chooses models.
+-- `index` is the player asking (only the owner of a paired app may); `id` the engineer it is for (an own one: the selected one
+-- by default). Without `text` it lists the models grouped by provider, marking that engineer's; a model's own name still works;
+-- `<provider>` alone lists that provider's models (or chooses its only one). `default` sets the model new engineers start with,
+-- `all` every engineer of the owner. Choosing records one request per target (a newer one replaces it), which roster hands to the
+-- app until it acknowledges the id; nothing goes into the chat or the AI's events. Returns the answer for that player.
+function M.choose_model(index, text, id)
   if not M.owns_app(index) then
     return "Only the owner of a paired AI Engineer app can choose its model."
   end
   local app = app_of(index)
   local m = (storage.models or {})[app]
   if not (m and m.catalog) then
-    return "The AI Engineer app hasn't sent its list of models yet (it needs version 0.2.6 or later)."
+    return "The AI Engineer app hasn't sent its list of models yet."
   end
-  local view = models_view(index)
+  local scope = {kind = "engineer", id = id or util.owned_selected(index)}
+  local rest = plain(text, MAX_MODEL_NAME * 2)
+  local first, tail = rest:match("^(%S+)%s+(.+)$")
+  if first and (first:lower() == "default" or first:lower() == "all") then
+    scope = {kind = first:lower()}
+    text = tail
+  end
+  -- (An owner without an engineer yet chooses the default: the model the first one starts with.)
+  if scope.kind == "engineer" and not scope.id then scope = {kind = "default"} end
+  local view = models_view(index, scope.kind == "engineer" and scope.id or nil)
   local words = {}
   for w in plain(text, MAX_MODEL_NAME * 2):lower():gmatch("%S+") do words[#words + 1] = w end
   local function mark(n)
@@ -416,7 +470,8 @@ function M.choose_model(index, text)
     end
   end
   if #words == 0 then
-    local lines = {"Models (choose with /ai model <provider> <model>):"}
+    local rec = scope.kind == "engineer" and storage.engineers[scope.id] or nil
+    local lines = {"Models" .. (rec and (" for " .. (rec.name or "Engineer")) or "") .. " (choose with /ai model <provider> <model>; /ai model default ... for new engineers, /ai model all ... for every one):"}
     for _, provider in ipairs(view.providers) do
       lines[#lines + 1] = provider.label .. " (" .. provider.id .. ")"
       list_provider(lines, provider)
@@ -458,31 +513,47 @@ function M.choose_model(index, text)
       end
     end
   end
-  return request_model(index, m, view, chosen)
+  return request_model(index, m, view, chosen, scope)
 end
 
 -- A model picked in the owner's window, by the exact name its row stood for (no words parsed: a model named like its provider,
--- `codex`, is chosen, not listed). Only the owner of a paired app may; a name the app doesn't offer is refused.
-function M.pick_model(index, name)
+-- `codex`, is chosen, not listed), for the engineer `id` the window displays (an own one: rechecked here). Only the owner of a
+-- paired app may; a name the app doesn't offer is refused.
+function M.pick_model(index, name, id)
   if not M.owns_app(index) then
     return "Only the owner of a paired AI Engineer app can choose its model."
   end
   local m = (storage.models or {})[app_of(index)]
-  local view = m and m.catalog and models_view(index)
+  local rec = id and storage.engineers[id]
+  if id and not (rec and rec.owner == index) then return "Only an engineer's owner can choose its model." end
+  local view = m and m.catalog and models_view(index, id)
   if not view then
-    return "The AI Engineer app hasn't sent its list of models yet (it needs version 0.2.6 or later)."
+    return "The AI Engineer app hasn't sent its list of models yet."
   end
   for _, n in ipairs(view.names) do
-    if n == name then return request_model(index, m, view, name) end
+    if n == name then return request_model(index, m, view, name, id and {kind = "engineer", id = id} or {kind = "default"}) end
   end
   return "There's no model called \"" .. plain(name, MAX_MODEL_NAME) .. "\" in the app's list anymore."
 end
 
--- `/ai model [name]` typed, or a model picked in the window's list (by its name): the answer goes to this
--- player's own window (not stored, nobody else sees it), else their game chat. The window shows the active
--- model again (a refused or unknown choice doesn't stay selected).
-function M.model_said(player, name, exact)
-  local answer = exact and M.pick_model(player.index, name) or M.choose_model(player.index, name)
+-- `/ai model [name]` typed, or a model picked in the window's list (by its name, for the engineer `id` the window shows): the
+-- answer goes to this player's own window (not stored, nobody else sees it), else their game chat. The window shows the active
+-- model again (a refused or unknown choice doesn't stay selected). A typed one is for the selected engineer, who must be the
+-- player's own: another's (assigned to them) is its owner's to set.
+function M.model_said(player, name, exact, id)
+  local answer
+  if exact then
+    answer = M.pick_model(player.index, name, id)
+  else
+    local sel, own = roster.selected(player)
+    local words = tostring(name):match("^%s*(%S+)")
+    local general = words and (words:lower() == "default" or words:lower() == "all") and tostring(name):match("^%s*%S+%s+%S")
+    if sel and not own and not general then
+      answer = "Only " .. (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name .. " can choose the model of " .. roster.label(storage.engineers[sel]) .. "."
+    else
+      answer = M.choose_model(player.index, name, own and sel or nil)
+    end
+  end
   if not gui.show_here(player, "AI Engineer", answer) then player.print(answer) end
   gui.show_models(player.index)
 end
@@ -566,20 +637,23 @@ end
 
 -- The app's engineers (app scope, protocol 7): the owner's roster in creation order, the revision it is at (moves when an
 -- engineer is added or renamed), the pairing generation, the save and its tick (the app notices another save or an older
--- point of it), and the app's models: whether it has published them for this pairing and the owner's request until the app
--- acknowledges its id.
+-- point of it), and the app's models: whether it has published them for this pairing, its default model and the owner's request
+-- of a new default until the app acknowledges its id; each engineer carries its own model and request (protocol 8).
 ops.roster = function(req)
   local owner, player = owner_of(req.app)
   local list = {}
   for _, id in ipairs(util.engineer_ids(owner)) do
     local r = storage.engineers[id]
-    list[#list + 1] = {id = id, number = r.number or #list + 1, name = r.name or "Engineer", legacy = r.legacy or nil, clear_generation = r.chat_gen or 0}
+    local own = r.model or {}
+    list[#list + 1] = {id = id, number = r.number or #list + 1, name = r.name or "Engineer", legacy = r.legacy or nil, clear_generation = r.chat_gen or 0,
+      -- (Its own model: what its host confirmed, and the owner's choice until the host acknowledges it in the `model` op.)
+      model_active = own.active, model_pending = own.pending, model_request = own.request and {id = own.request.id, name = own.request.name} or nil}
   end
   local m = (storage.models or {})[req.app]
   local request = m and m.request
   return {pairing = pairing_of(req.app), revision = storage.roster_rev or 0, owner_index = owner, owner = player and player.name or nil,
     engineers = list, session = storage.session, tick = game.tick, models_known = (m and m.catalog) and true or nil,
-    model_request = request and {id = request.id, name = request.name} or nil,
+    default_model = m and m.default, default_request = request and {id = request.id, name = request.name} or nil,
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}
 end
 
@@ -626,8 +700,9 @@ ops.poll = function(req)
 end
 
 -- The app's models (protocol 6): `catalog` ({name, label, provider, provider_label, model, model_label} each: public names and labels only, no addresses),
--- the confirmed `active` name and its own `pending` switch, published after pairing or a reconnect and when
--- they change; `ack` acknowledges the request poll returned (by id), which then stops being returned.
+-- the app's `default` model name and its own `pending` switch of it, published after pairing or a reconnect and when
+-- they change; `ack` acknowledges the default request roster returned (by id), which then stops being returned.
+-- (An engineer's own model is the `model` op below.)
 ops.models = function(req)
   local owner = owner_of(req.app)
   if not owner then util.fail("Not paired") end
@@ -663,18 +738,50 @@ ops.models = function(req)
       provider_label = provider and text(entry.provider_label, 60, provider) or nil,
       model = provider and model or nil, model_label = provider and text(entry.model_label, 80, label ~= "" and label or name) or nil}
   end
-  -- `active` and `pending`: a listed name, or left out.
-  for _, key in ipairs({"active", "pending"}) do
+  -- `default` and `pending`: a listed name, or left out.
+  for _, key in ipairs({"default", "pending"}) do
     if req[key] ~= nil and not (type(req[key]) == "string" and known[req[key]]) then util.fail("Bad " .. key .. " model") end
   end
   if req.ack ~= nil and type(req.ack) ~= "number" then util.fail("Bad acknowledgement") end
-  local active, pending = req.active, req.pending
+  local default, pending = req.default, req.pending
   storage.models = storage.models or {}
   local m = storage.models[req.app] or {}
   storage.models[req.app] = m
-  m.catalog, m.active, m.pending = catalog, active, pending
+  m.catalog, m.default, m.pending = catalog, default, pending
   -- Taken (the app's own pending shows it from now on), or no longer a model the app offers.
   if m.request and (m.request.id == req.ack or not known[m.request.name]) then m.request = nil end
+  -- (An engineer's request for a model that is no longer offered goes too.)
+  for _, id in ipairs(util.engineer_ids(owner)) do
+    local own = storage.engineers[id].model
+    if own and own.request and not known[own.request.name] then own.request = nil end
+  end
+  gui.show_models(owner)
+  return {}
+end
+
+-- An engineer's own model (protocol 8, engineer scope): `active` the name its host runs it on (nil: the app's default), `pending` its
+-- own switch in progress, `ack` the id of the request roster returned for it (which then stops being returned), `error` why a switch
+-- didn't happen (said in its chat; the request is dropped).
+ops.model = function(req)
+  local id, owner = scoped(req)
+  if not owner then util.fail("Not paired") end
+  local rec = storage.engineers[id]
+  local m = (storage.models or {})[req.app]
+  local known = {}
+  for _, entry in ipairs(m and m.catalog or {}) do known[entry.name] = true end
+  for _, key in ipairs({"active", "pending"}) do
+    local v = req[key]
+    if v ~= nil and not (type(v) == "string" and #v <= MAX_MODEL_NAME and v:match("^[%w%._%-]+$")) then util.fail("Bad " .. key .. " model") end
+  end
+  if req.pending ~= nil and not known[req.pending] then util.fail("Bad pending model") end
+  if req.ack ~= nil and type(req.ack) ~= "number" then util.fail("Bad acknowledgement") end
+  if req.error ~= nil and type(req.error) ~= "string" then util.fail("Bad error") end
+  rec.model = rec.model or {}
+  rec.model.active, rec.model.pending = req.active, req.pending
+  local request = rec.model.request
+  -- Taken (its own pending shows it from now on), refused, or no longer a model the app offers.
+  if request and (request.id == req.ack or not known[request.name]) then rec.model.request = nil end
+  if req.error and req.error ~= "" then gui.log(id, "AI Engineer", plain(req.error, 300)) end
   gui.show_models(owner)
   return {}
 end
@@ -865,8 +972,16 @@ end
 ops.test_model = function(req)
   test_world("test_model")
   -- (`exact`: the owner's window picked it, by the name its row stood for: M.pick_model.)
-  if req.exact then return {answer = M.pick_model(tonumber(req.as) or -1, req.name)} end
-  return {answer = M.choose_model(tonumber(req.as) or -1, req.name)}
+  if req.exact then return {answer = M.pick_model(tonumber(req.as) or -1, req.name, tonumber(req.id))} end
+  -- (Typed: through the player's selection like the command, the player made up when there is no real one.)
+  local index = tonumber(req.as) or -1
+  local data = (storage.test_players or {})[index]
+  if not data then return {answer = M.choose_model(index, req.name, tonumber(req.id))} end
+  local lines = {}
+  local p = {index = index, name = data.name, valid = true, connected = true, admin = false, force = game.forces.player, surface = game.surfaces[1],
+    position = {x = 0, y = 0}, gui = {screen = {}}, print = function(m) lines[#lines + 1] = type(m) == "table" and tostring(m[1]) or tostring(m) end}
+  M.model_said(p, tostring(req.name or ""), false)
+  return {answer = lines[1]}
 end
 
 -- Test-only stand-in for the engine's on_built_entity (it can't be raised from a script): player `as` has just built the entity
@@ -942,9 +1057,9 @@ ops.test_keep_busy = function(req)
   return {}
 end
 
--- What protocol 7 requires of a call before it does anything: the protocol, the pairing generation the app holds and, for an
+-- What protocol 8 requires of a call before it does anything: the protocol, the pairing generation the app holds and, for an
 -- engineer's own ops, an engineer of the app's owner. hello and pair (how an app finds out and pairs) and the test ops are free.
-local ENGINEER_OPS = {poll = true, tool = true, world = true, tips = true, say = true, status = true, log = true}
+local ENGINEER_OPS = {poll = true, tool = true, world = true, tips = true, say = true, status = true, log = true, model = true}
 local function admit(req, name)
   if name == "hello" or name == "pair" or name:sub(1, 5) == "test_" then return end
   if req.protocol ~= PROTOCOL then

@@ -593,12 +593,12 @@ try {
     assert.ok((await raw("app-b", "test_pair", { owner: 7 })).ok);
     assert.equal((await game.roster()).models_known, undefined, "nothing published yet");
     assert.match(await choose(0, "local-a"), /hasn't sent its list of models/);
-    await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "[color=red]A[/color] (local)" }], active: "claude-sonnet" });
-    await gameB.models({ catalog: [{ name: "openai-b", label: "B" }], active: "openai-b" });
+    await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "[color=red]A[/color] (local)" }], default: "claude-sonnet" });
+    await gameB.models({ catalog: [{ name: "openai-b", label: "B" }], default: "openai-b" });
     assert.equal((await game.roster()).models_known, true);
     // Bad payloads are refused whole.
-    assert.equal((await raw("test-app", "models", { catalog: [{ name: "Bad Name!", label: "x" }], active: "x" })).ok, false);
-    assert.equal((await raw("unpaired-app", "models", { catalog: [], active: "" })).ok, false, "an unpaired app can't publish");
+    assert.equal((await raw("test-app", "models", { catalog: [{ name: "Bad Name!", label: "x" }], default: "x" })).ok, false);
+    assert.equal((await raw("unpaired-app", "models", { catalog: [], default: "" })).ok, false, "an unpaired app can't publish");
     const list = await choose(0);
     assert.match(list, /claude-sonnet: Claude Sonnet \(active\)/);
     assert.match(list, /local-a: A \(local\)/, "labels lose rich text");
@@ -607,83 +607,83 @@ try {
     assert.match(await choose(0, "openai-b"), /no (provider or )?model called "openai-b"/);
     assert.match(await choose(7, "local-a"), /no (provider or )?model called "local-a"/);
     assert.match(await choose(99, "local-a"), /Only the owner of a paired AI Engineer app/);
-    assert.match(await choose(0, "claude-sonnet"), /Already using/);
-    assert.equal((await game.roster()).model_request, undefined);
-    assert.equal((await gameB.roster()).model_request, undefined);
+    assert.match(await choose(0, "claude-sonnet"), /already uses/i);
+    assert.equal((await game.roster()).engineers![0]!.model_request, undefined);
+    assert.equal((await gameB.roster()).default_request, undefined);
     // A's choice reaches A only, until acknowledged; the newer choice replaces the older.
-    assert.match(await choose(0, "LOCAL-A"), /Switching to/);
-    const first = (await game.roster()).model_request!;
+    assert.match(await choose(0, "LOCAL-A"), /switching to/i);
+    const first = (await game.roster()).engineers![0]!.model_request!;
     assert.equal(first.name, "local-a");
-    assert.equal((await gameB.roster()).model_request, undefined, "B never sees A's request");
+    assert.equal((await gameB.roster()).default_request, undefined, "B never sees A's request");
     const pollA = await game.poll(0);
-    assert.deepEqual((await game.roster()).model_request, first, "returned again until acknowledged");
+    assert.deepEqual((await game.roster()).engineers![0]!.model_request, first, "returned again until acknowledged");
     assert.ok(!(pollA.items ?? []).some((i) => JSON.stringify(i).includes("local-a")), "not an event or message");
-    assert.match(await choose(7, "openai-b"), /Already using/);
-    await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "A" }], active: "claude-sonnet", ack: first.id + 1000 });
-    assert.deepEqual((await game.roster()).model_request, first, "a wrong id doesn't acknowledge it");
+    assert.match(await choose(7, "default openai-b"), /Already the default/);
+    await game.engineerModel({ active: "claude-sonnet", ack: first.id + 1000 });
+    assert.deepEqual((await game.roster()).engineers![0]!.model_request, first, "a wrong id doesn't acknowledge it");
     // A malformed payload is refused whole: nothing published changes and the request stays.
     const good = [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "A" }];
     for (const bad of [
-      { catalog: good, active: "nope", ack: first.id },
-      { catalog: good, active: "claude-sonnet", pending: 5, ack: first.id },
-      { catalog: good, active: "claude-sonnet", ack: String(first.id) },
-      { catalog: [...good, { name: "x", label: "y".repeat(121) }], active: "claude-sonnet", ack: first.id },
-      { catalog: [...good, { name: "x" }], active: "claude-sonnet", ack: first.id },
-      { catalog: [...good, { name: "claude-sonnet", label: "again" }], active: "claude-sonnet", ack: first.id },
-      { catalog: [...good, "x"], active: "claude-sonnet", ack: first.id },
-      { catalog: { a: good[0] }, active: "claude-sonnet", ack: first.id },
+      { catalog: good, default: "nope", ack: first.id },
+      { catalog: good, default: "claude-sonnet", pending: 5, ack: first.id },
+      { catalog: good, default: "claude-sonnet", ack: String(first.id) },
+      { catalog: [...good, { name: "x", label: "y".repeat(121) }], default: "claude-sonnet", ack: first.id },
+      { catalog: [...good, { name: "x" }], default: "claude-sonnet", ack: first.id },
+      { catalog: [...good, { name: "claude-sonnet", label: "again" }], default: "claude-sonnet", ack: first.id },
+      { catalog: [...good, "x"], default: "claude-sonnet", ack: first.id },
+      { catalog: { a: good[0] }, default: "claude-sonnet", ack: first.id },
     ]) {
       const r = await raw("test-app", "models", bad);
       assert.equal(r.ok, false, `refused: ${JSON.stringify(bad).slice(0, 120)}`);
     }
-    assert.deepEqual((await game.roster()).model_request, first, "the request outlives malformed payloads");
+    assert.deepEqual((await game.roster()).engineers![0]!.model_request, first, "the request outlives malformed payloads");
     assert.match(await choose(0), /claude-sonnet: Claude Sonnet \(active\)/, "the published models didn't change");
-    await game.models({ catalog: [{ name: "claude-sonnet", label: "Claude Sonnet" }, { name: "local-a", label: "A" }], active: "claude-sonnet", pending: "local-a", ack: first.id });
-    assert.equal((await game.roster()).model_request, undefined, "acknowledged");
+    await game.engineerModel({ active: "claude-sonnet", pending: "local-a", ack: first.id });
+    assert.equal((await game.roster()).engineers![0]!.model_request, undefined, "acknowledged");
     assert.match(await choose(0), /local-a: A \(switching to it\)/);
     // A request for a model the app no longer offers is dropped.
-    assert.match(await choose(0, "claude-sonnet"), /Switching to/);
-    await game.models({ catalog: [{ name: "local-a", label: "A" }], active: "local-a" });
-    assert.equal((await game.roster()).model_request, undefined);
+    assert.match(await choose(0, "claude-sonnet"), /switching to/i);
+    await game.models({ catalog: [{ name: "local-a", label: "A" }], default: "local-a" });
+    assert.equal((await game.roster()).engineers![0]!.model_request, undefined);
     // Grouped models (protocol 6): the list is grouped by provider; `<provider>` alone lists its models, `<provider> <model>` chooses,
     // a provider's id wins over a model of the same name; a bad provider id is refused whole.
     const entry = (name: string, provider: string, provider_label: string, model: string) => ({ name, label: `${provider_label} ${model}`, provider, provider_label, model, model_label: model });
     const grouped = [entry("claude-sonnet", "claude", "Claude API", "sonnet"), entry("codex", "codex", "Codex", "default"), entry("codex-gpt-5", "codex", "Codex", "gpt-5")];
-    await game.models({ catalog: grouped, active: "claude-sonnet" });
+    await game.models({ catalog: grouped, default: "claude-sonnet" });
     const groupedList = await choose(0);
     assert.match(groupedList, /Claude API \(claude\)\n {2}sonnet: sonnet \(active\)/, `grouped by provider: ${groupedList}`);
     assert.match(groupedList, /Codex \(codex\)\n {2}default: default\n {2}gpt-5: gpt-5/);
     assert.match(await choose(0, "codex"), /Codex models \(choose with \/ai model codex <model>\):\n {2}default: default\n {2}gpt-5: gpt-5/, "a provider alone lists its models");
-    assert.equal((await game.roster()).model_request, undefined, "listing chooses nothing");
-    assert.match(await choose(0, "claude"), /Switching to Claude API sonnet|Already using/, "a provider with one model chooses it");
+    assert.equal((await game.roster()).engineers![0]!.model_request, undefined, "listing chooses nothing");
+    assert.match(await choose(0, "claude"), /switching to Claude API sonnet|already uses/i, "a provider with one model chooses it");
     assert.match(await choose(0, "nope"), /no provider or model called "nope". Choose a provider: claude, codex/);
     assert.match(await choose(0, "codex nope"), /Its models: default, gpt-5/);
     // A window's pick is by exact name: the default model named like its provider ("codex") is chosen, not listed; a name the
     // app doesn't offer, or another owner's pick, is refused.
     const picked = async (as: number, name: string) => String((await raw("test-app", "test_model", { as, name, exact: true })).answer);
-    assert.match(await picked(0, "codex"), /Switching to Codex default/, "the provider-named default is switched to");
-    const pickedRequest = (await game.roster()).model_request!;
+    assert.match(await picked(0, "codex"), /switching to Codex default/i, "the provider-named default is switched to");
+    const pickedRequest = (await game.roster()).engineers![0]!.model_request!;
     assert.equal(pickedRequest.name, "codex");
     assert.match(await picked(0, "nope"), /no model called "nope"/);
     assert.match(await picked(99, "codex"), /Only the owner of a paired AI Engineer app/);
-    assert.match(await choose(0, "CODEX GPT-5"), /Switching to Codex gpt-5/);
-    const grp = (await game.roster()).model_request!;
+    assert.match(await choose(0, "CODEX GPT-5"), /switching to Codex gpt-5/i);
+    const grp = (await game.roster()).engineers![0]!.model_request!;
     assert.equal(grp.name, "codex-gpt-5");
-    assert.equal((await raw("test-app", "models", { catalog: [{ ...grouped[0], provider: "Bad Provider!" }], active: "claude-sonnet" })).ok, false, "a bad provider id is refused");
-    await game.models({ catalog: [{ name: "local-a", label: "A" }], active: "local-a", ack: grp.id });
-    assert.equal((await game.roster()).model_request, undefined);
+    assert.equal((await raw("test-app", "models", { catalog: [{ ...grouped[0], provider: "Bad Provider!" }], default: "claude-sonnet" })).ok, false, "a bad provider id is refused");
+    await game.engineerModel({ active: "local-a", ack: grp.id });
+    assert.equal((await game.roster()).engineers![0]!.model_request, undefined);
     // Re-pairing B's owner with another app drops B's pairing and data; the new app starts with nothing published.
-    assert.match(await choose(7, "openai-b"), /Already using/);
+    assert.match(await choose(7, "default openai-b"), /Already the default/);
     const pairingB = (await gameB.hello()).pairing;
     assert.equal(typeof pairingB, "number", "poll names the pairing");
     assert.ok((await raw("app-c", "test_pair", { owner: 7 })).ok);
     assert.equal((await gameB.poll(0)).paired, false);
     assert.notEqual((await new Game(server.rcon, "app-c").hello()).pairing, pairingB, "a new pairing, a new generation");
     const pollC = await new Game(server.rcon, "app-c").roster();
-    assert.deepEqual([pollC.models_known, pollC.model_request], [undefined, undefined], "re-pair drops the old data");
+    assert.deepEqual([pollC.models_known, pollC.default_request], [undefined, undefined], "re-pair drops the old data");
     assert.match(await choose(7), /hasn't sent its list of models/);
     // A removed player's app is unpaired, its data gone.
-    await new Game(server.rcon, "app-c").models({ catalog: [{ name: "openai-c", label: "C" }], active: "openai-c" });
+    await new Game(server.rcon, "app-c").models({ catalog: [{ name: "openai-c", label: "C" }], default: "openai-c" });
     assert.ok((await raw("app-c", "test_player_removed", { index: 7 })).ok);
     assert.equal((await new Game(server.rcon, "app-c").poll(0)).paired, false, "player removal unpairs the app");
     assert.equal(await lua(`__ai-engineer__ rcon.print(tostring(storage.models["app-c"] == nil and storage.apps["app-c"] == nil))`).then((s) => s.trim()), "true");

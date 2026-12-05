@@ -1,6 +1,8 @@
 //! The running app: connect to Factorio over RCON, pair, and keep a runner polling (port of the bottom half of
-//! app/src/main.ts). Terminal commands: `model` lists the models, `model <provider> <model>` switches.
-use crate::supervisor::{Env, SharedSwitcher, Supervisor};
+//! app/src/main.ts). Terminal commands: `model` lists the models (the default's and each engineer's), `model <provider> <model>`
+//! makes one the default (engineers without a model of their own follow it), `model set --engineer <id|#n> <provider> <model>`
+//! and `model set --all <provider> <model>` give engineers a model of their own.
+use crate::supervisor::{Env, SharedSwitcher, Supervisor, Who};
 use engineer_core::agent::Agent;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{Config, ConfigOptions, config_path, data_dir};
@@ -87,7 +89,7 @@ impl Shell {
         };
         if *word != "model" {
             println!(
-                "Commands: model (list the providers and models), model <provider> <model> (switch)."
+                "Commands: model (list the providers and models), model <provider> <model> (the default), model set --engineer <id|#n> <provider> <model>, model set --all <provider> <model>."
             );
             return;
         }
@@ -102,7 +104,44 @@ impl Shell {
             for l in listing(&list, &self.profiles.active(), pending.as_deref()) {
                 println!("{l}");
             }
-            println!("Switch with: model <provider> <model>  (or model <name>)");
+            if let Some(s) = self.supervisor.borrow().as_ref() {
+                for r in s.rows() {
+                    println!(
+                        "  #{} {} (id {}): {}{}{}",
+                        r.number,
+                        r.name,
+                        r.id,
+                        r.model_label,
+                        if r.own_model { "" } else { " (the default)" },
+                        r.switching
+                            .as_ref()
+                            .map(|n| format!(" -> {n}"))
+                            .unwrap_or_default()
+                    );
+                }
+            }
+            println!(
+                "Default for engineers without a model of their own: model <provider> <model>  (or model <name>)\nOne engineer: model set --engineer <id|#n> <provider> <model>   Every engineer: model set --all <provider> <model>"
+            );
+            return;
+        }
+        // `model set --engineer <id|#n> ...` / `model set --all ...`: a model of their own for some engineers.
+        let (who, rest) = match rest {
+            ["set", "--engineer", w, more @ ..] => match Who::parse(w) {
+                Some(who) if who != Who::All => (Some(who), more),
+                _ => {
+                    log(&format!(
+                        "No engineer is called \"{w}\": use its id, or #n for its number (`model` lists them)."
+                    ));
+                    return;
+                }
+            },
+            ["set", "--all", more @ ..] => (Some(Who::All), more),
+            ["set", more @ ..] => (None, more),
+            _ => (None, rest),
+        };
+        if rest.is_empty() {
+            log("Say which model: model set --engineer <id|#n> <provider> <model>. `model` lists them.");
             return;
         }
         match pick(&list, rest) {
@@ -114,6 +153,22 @@ impl Shell {
                 println!("Choose with: model {provider} <model>");
             }
             Picked::Name(name) => {
+                if let Some(who) = who {
+                    // (Engineers exist only while the app is paired with a game.)
+                    let sup = self.supervisor.borrow().clone();
+                    match sup.map(|s| s.request_engineer_model(who, &name)) {
+                        None => log("Not connected to a game yet: there are no engineers to give a model."),
+                        Some(Err(e)) => log(&e),
+                        Some(Ok(asked)) => {
+                            for (id, number, engineer) in asked {
+                                log(&format!(
+                                    "#{number} {engineer} (id {id}): switching to {name} once its current turn ends."
+                                ));
+                            }
+                        }
+                    }
+                    return;
+                }
                 let busy = match self.supervisor.borrow().as_ref() {
                     Some(s) => {
                         s.request_model(&name, None);
@@ -125,9 +180,9 @@ impl Shell {
                     }
                 };
                 log(&format!(
-                    "Switching to {name}{}.",
+                    "Making {name} the default model{}.",
                     if busy {
-                        " once the engineer's current turn ends"
+                        "; engineers without a model of their own switch as each turn ends"
                     } else {
                         ""
                     }

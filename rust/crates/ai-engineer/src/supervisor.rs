@@ -31,24 +31,16 @@ pub type WarmFn = Rc<dyn Fn(&Rc<Agent>) -> Option<tokio::task::JoinHandle<()>>>;
 /// The names the game was shown, with the pairing and the save they were shown under.
 type Offered = (i64, Option<String>, Vec<String>);
 
-/// The model switch of the app: every runner asks this, which prepares the backend once (behind its endpoint's inference
-/// queue) and commits it once, whichever engineer's turn boundary comes first.
+/// The app's models as the supervisor uses them: the default backend (what an engineer without a model of its own runs on, and
+/// the one the settings keep), and a backend made for any listed model, behind its endpoint's inference queue. Each engineer
+/// switches by itself; only a change of the default is committed (saved).
 pub struct SharedSwitcher {
     inner: Rc<dyn ProfileSwitcher>,
     queues: Rc<QueueSet>,
-    /// The backend in use (as prepared, not behind a queue): what an engineer made now starts with.
+    /// The default backend in use (as prepared, not behind a queue): what an engineer made now starts with.
     current: RefCell<Backend>,
-    round: RefCell<Round>,
-}
-
-#[derive(Default)]
-struct Round {
-    epoch: u64,
-    name: String,
-    /// The prepared backend as the profiles made it, and behind the queue.
-    raw: Option<Backend>,
-    gated: Option<Backend>,
-    committed: bool,
+    /// Backends prepared and not committed yet, as the profiles made them (a commit saves exactly what was prepared).
+    prepared: RefCell<std::collections::HashMap<String, Backend>>,
 }
 
 impl SharedSwitcher {
@@ -61,66 +53,40 @@ impl SharedSwitcher {
             inner,
             queues,
             current: RefCell::new(current),
-            round: RefCell::new(Round::default()),
+            prepared: RefCell::new(Default::default()),
         })
     }
 
-    /// A model is asked for: a new round, prepared by the first engineer to get to it and shared by the rest.
-    pub fn begin(&self, name: &str) {
-        let mut r = self.round.borrow_mut();
-        r.epoch += 1;
-        *r = Round {
-            epoch: r.epoch,
-            name: name.to_string(),
-            ..Default::default()
-        };
-    }
-
-    /// The backend a new engineer starts with: the one in use, behind its endpoint's queue.
+    /// The default backend, behind its endpoint's queue.
     pub fn current(&self) -> Backend {
         self.queues.gate(&self.current.borrow())
+    }
+
+    /// The name of the default model.
+    pub fn default_name(&self) -> String {
+        self.current.borrow().name.clone()
     }
 }
 
 #[async_trait(?Send)]
 impl ProfileSwitcher for SharedSwitcher {
     async fn prepare(&self, name: &str) -> Result<Backend, String> {
-        if let Some(b) = {
-            let r = self.round.borrow();
-            (r.name == name).then(|| r.gated.clone()).flatten()
-        } {
-            return Ok(b);
-        }
-        let epoch = self.round.borrow().epoch;
         let raw = self.inner.prepare(name).await?;
-        let gated = self.queues.gate(&raw);
-        let mut r = self.round.borrow_mut();
-        // (Another engineer got there first, or a newer request began meanwhile: the first one's answer stands.)
-        if r.epoch == epoch && r.name == name {
-            if let Some(b) = r.gated.clone() {
-                return Ok(b);
-            }
-            r.raw = Some(raw);
-            r.gated = Some(gated.clone());
-        }
-        Ok(gated)
+        self.prepared
+            .borrow_mut()
+            .insert(raw.name.clone(), raw.clone());
+        Ok(self.queues.gate(&raw))
     }
 
+    /// Saves `backend` as the default (config.json) and makes it the one new engineers start with.
     async fn commit(&self, backend: &Backend) -> Result<(), String> {
-        let raw = {
-            let r = self.round.borrow();
-            if r.committed && r.name == backend.name {
-                return Ok(());
-            }
-            r.raw.clone().filter(|b| b.name == backend.name)
-        };
-        let raw = raw.unwrap_or_else(|| backend.clone());
+        let raw = self
+            .prepared
+            .borrow_mut()
+            .remove(&backend.name)
+            .unwrap_or_else(|| backend.clone());
         self.inner.commit(&raw).await?;
         *self.current.borrow_mut() = raw;
-        let mut r = self.round.borrow_mut();
-        if r.name == backend.name {
-            r.committed = true;
-        }
         Ok(())
     }
 
@@ -175,6 +141,58 @@ pub struct Host {
     warm: RefCell<Option<tokio::task::JoinHandle<()>>>,
     /// What it last said it was doing.
     doing: Rc<RefCell<String>>,
+    /// The profile it runs on: its own choice, or the app's default it follows.
+    pub model: RefCell<String>,
+    /// Whether it follows the app's default (it has no choice of its own).
+    follows: Cell<bool>,
+    /// A switch asked for and not done yet (it is made between two turns).
+    switch: RefCell<Option<HostSwitch>>,
+    /// The id of the model request taken from the game, and since when one waits for the first look at the machine.
+    taken: Cell<Option<i64>>,
+    deferred: Cell<Option<std::time::Instant>>,
+    /// What the mod was last refused when told its model (said once).
+    model_error: RefCell<String>,
+}
+
+/// A model switch of one engineer.
+#[derive(Clone, Debug)]
+pub struct HostSwitch {
+    pub name: String,
+    /// Its own choice (kept in its saved state, whatever the default becomes), else it follows the app's default.
+    pub own: bool,
+}
+
+/// Which engineers a console command means: one by id or by its number (#n), or all.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Who {
+    Id(i64),
+    Number(i64),
+    All,
+}
+
+impl Who {
+    /// `12`, `#2` or `all`.
+    pub fn parse(text: &str) -> Option<Who> {
+        let t = text.trim();
+        if t.eq_ignore_ascii_case("all") {
+            return Some(Who::All);
+        }
+        if let Some(n) = t.strip_prefix('#') {
+            return n.parse().ok().map(Who::Number);
+        }
+        t.parse().ok().map(Who::Id)
+    }
+}
+
+/// The file an engineer's own model choice is kept in, beside its conversation (the name of a profile, nothing else).
+fn model_file(dir: &Path, key: &str) -> PathBuf {
+    dir.join(format!("{key}.model"))
+}
+
+fn read_model(dir: &Path, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(model_file(dir, key)).ok()?;
+    let name = text.trim();
+    (!name.is_empty() && name.len() <= 200).then(|| name.to_string())
 }
 
 impl Host {
@@ -318,6 +336,8 @@ pub struct Supervisor {
     max_tick: Cell<i64>,
     /// What the window was last told about the engineers.
     reported: RefCell<Option<Vec<crate::events::EngineerRow>>>,
+    /// The labels of the models in the app's list, by name (the rows show them).
+    labels: RefCell<std::collections::HashMap<String, String>>,
     /// A tick lower than `max_tick` was seen: an earlier point of the save was loaded; it is where the game is now.
     rewound_to: Cell<Option<i64>>,
     owner: Cell<i64>,
@@ -347,6 +367,7 @@ impl Supervisor {
             session: RefCell::new(None),
             max_tick: Cell::new(0),
             reported: RefCell::new(None),
+            labels: RefCell::new(Default::default()),
             rewound_to: Cell::new(None),
             owner: Cell::new(0),
             taken_request: Cell::new(None),
@@ -393,6 +414,15 @@ impl Supervisor {
                     EngineerState::Busy
                 },
                 doing: h.doing.borrow().clone(),
+                model: h.model.borrow().clone(),
+                model_label: self
+                    .labels
+                    .borrow()
+                    .get(&*h.model.borrow())
+                    .cloned()
+                    .unwrap_or_else(|| h.model.borrow().clone()),
+                own_model: !h.follows.get(),
+                switching: h.switch.borrow().as_ref().map(|s| s.name.clone()),
             })
             .collect();
         rows.sort_by_key(|r| r.id);
@@ -416,15 +446,15 @@ impl Supervisor {
         self.hosts.borrow().values().any(|h| h.runner.busy())
     }
 
-    /// The model asked for and not in use by every engineer yet.
+    /// The new default asked for and not made yet.
     pub fn pending_model(&self) -> Option<String> {
         self.pending_model.borrow().clone()
     }
 
-    /// A model asked for: every engineer switches at its own turn boundary (each history handed over by its own agent), the
-    /// profile is committed once. `pairing`: an in-game choice, bound to the pairing it was made under.
+    /// A new default model asked for (the console's `model <name>`, the game's `/ai model default`): it is prepared and saved, and
+    /// the engineers that follow it switch at their own turn boundaries (each history handed over by its own agent); the ones with
+    /// a model of their own stay. `pairing`: an in-game choice, bound to the pairing it was made under.
     pub fn request_model(&self, name: &str, pairing: Option<i64>) {
-        self.switcher.begin(name);
         *self.pending_model.borrow_mut() = Some(name.to_string());
         self.pending_pairing.set(pairing);
         // (An in-game choice is also bound to the save it was made in.)
@@ -482,96 +512,199 @@ impl Supervisor {
             self.taken_request.set(None);
             return Ok(());
         }
-        // The app's model switch, once every engineer has drained: all of them or none.
-        self.drive_switch().await;
+        // The default model, then each engineer's own switch at its turn boundary.
+        self.drive_default().await;
+        self.drive_hosts().await;
         self.report();
         Ok(())
     }
 
-    /// Switches every engineer to the model asked for, atomically: each stops starting turns (`hold`) and finishes the one it is in;
-    /// when all are between turns the backend is prepared once, every history is staged for it, the profile is committed once, and
-    /// only then does any engineer use it. If any staging or the commit fails, every history is put back as it was and the old model
-    /// stays; the owner is told why.
-    async fn drive_switch(&self) {
+    /// The default model asked for: prepared and saved now (no engineer's turn is needed for that); the engineers that follow the
+    /// default then switch each at its own turn boundary. If it can't be prepared or saved, the old default stays and the owner is
+    /// told why.
+    async fn drive_default(&self) {
         let Some(name) = self.pending_model.borrow().clone() else {
             return;
         };
-        let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
-        if hosts.is_empty() {
-            return;
-        }
-        for h in &hosts {
-            h.runner.hold(true);
-        }
-        if hosts.iter().any(|h| h.runner.busy()) {
-            return; // (drained next round)
-        }
-        let release = |hosts: &[Rc<Host>]| {
-            for h in hosts {
-                h.runner.hold(false);
-            }
-        };
-        let fail = |why: String| {
+        let clear = || {
             *self.pending_model.borrow_mut() = None;
             self.pending_pairing.set(None);
             *self.pending_session.borrow_mut() = None;
-            self.say(&format!(
-                "model: couldn't switch to {name}, every engineer stays on the previous one: {why}"
-            ));
         };
         let backend = match self.switcher.prepare(&name).await {
             Ok(b) => b,
             Err(e) => {
-                fail(e);
-                release(&hosts);
+                clear();
+                self.say(&format!(
+                    "model: couldn't make {name} the default, it stays {}: {e}",
+                    self.switcher.default_name()
+                ));
                 return;
             }
         };
-        let mut staged = vec![];
-        for h in &hosts {
-            match h.runner.begin_switch(&backend) {
-                Ok((before, outcome)) => staged.push((h.clone(), before, outcome)),
+        if let Err(e) = self.switcher.commit(&backend).await {
+            clear();
+            self.say(&format!(
+                "model: couldn't make {name} the default, it stays {}: {e}",
+                self.switcher.default_name()
+            ));
+            return;
+        }
+        clear();
+        self.say(&format!(
+            "model: the default is now {}; engineers without a model of their own switch as each turn ends",
+            backend.label
+        ));
+        for h in self.hosts.borrow().values() {
+            let busy_own = h.switch.borrow().as_ref().is_some_and(|s| s.own);
+            if h.follows.get() && !busy_own && *h.model.borrow() != name {
+                *h.switch.borrow_mut() = Some(HostSwitch {
+                    name: name.clone(),
+                    own: false,
+                });
+            }
+        }
+    }
+
+    /// Every engineer with a switch asked for stops starting turns, finishes the one it is in, and then, between turns, takes the
+    /// backend (its history handed over by its own agent; the others' are not touched). A failure keeps its old model, its
+    /// history and settings, and says why.
+    async fn drive_hosts(&self) {
+        let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
+        for h in hosts {
+            let Some(sw) = h.switch.borrow().clone() else {
+                continue;
+            };
+            h.runner.hold(true);
+            if h.runner.busy() {
+                continue; // (drained in a later round)
+            }
+            let outcome = match self.switcher.prepare(&sw.name).await {
+                Ok(backend) => h
+                    .runner
+                    .begin_switch(&backend)
+                    .map(|(_, outcome)| (backend, outcome)),
+                Err(e) => Err(e),
+            };
+            match outcome {
+                Ok((backend, outcome)) => {
+                    h.runner.finish_switch(&backend, outcome);
+                    if let Some(warm) = &self.env.warm {
+                        h.set_warm(warm(&h.agent));
+                    }
+                    *h.model.borrow_mut() = sw.name.clone();
+                    h.follows.set(!sw.own);
+                    if sw.own {
+                        let _ = std::fs::write(model_file(&self.env.conversations, &h.key), &sw.name);
+                    } else {
+                        let _ = std::fs::remove_file(model_file(&self.env.conversations, &h.key));
+                    }
+                    *h.switch.borrow_mut() = None;
+                    h.runner.hold(false);
+                    self.tell_model(&h, None, None).await;
+                }
                 Err(e) => {
-                    self.roll_back(staged);
-                    fail(format!("#{} {}: {e}", h.number, h.name));
-                    release(&hosts);
-                    return;
+                    *h.switch.borrow_mut() = None;
+                    h.runner.hold(false);
+                    let line = format!(
+                        "model: couldn't switch to {}, still on {}: {e}",
+                        sw.name,
+                        h.model.borrow()
+                    );
+                    self.say(&format!("#{} {}: {line}", h.number, h.name));
+                    self.tell_model(&h, None, Some(&line)).await;
                 }
             }
         }
-        if let Err(e) = self.switcher.commit(&backend).await {
-            self.roll_back(staged);
-            fail(e);
-            release(&hosts);
-            return;
-        }
-        for (h, _, outcome) in staged {
-            h.runner.finish_switch(&backend, outcome);
-            // (Its warm-up, owned by the host: the old one is cancelled.)
-            if let Some(warm) = &self.env.warm {
-                h.set_warm(warm(&h.agent));
-            }
-        }
-        *self.pending_model.borrow_mut() = None;
-        self.pending_pairing.set(None);
-        *self.pending_session.borrow_mut() = None;
-        release(&hosts);
     }
 
-    /// Puts every staged engineer back as it was.
-    fn roll_back(
-        &self,
-        staged: Vec<(
-            Rc<Host>,
-            engineer_core::agent::AgentSnapshot,
-            engineer_core::agent::SwitchOutcome,
-        )>,
-    ) {
-        for (h, before, _) in staged.into_iter().rev() {
-            if let Err(e) = h.runner.rollback_switch(before) {
-                self.say(&format!("model: #{} {}'s conversation file couldn't be put back ({e}); it goes on with it in memory", h.number, h.name));
+    /// Tells the mod what model engineer `h` runs on and what it is switching to (engineer scope), acknowledging the request
+    /// `ack`; `error`: why a switch didn't happen (said in its chat). One failure is said once.
+    async fn tell_model(&self, h: &Rc<Host>, ack: Option<i64>, error: Option<&str>) {
+        let mut p = serde_json::Map::new();
+        if !h.follows.get() {
+            p.insert("active".into(), json!(&*h.model.borrow()));
+        }
+        if let Some(s) = h.switch.borrow().as_ref() {
+            p.insert("pending".into(), json!(s.name));
+        }
+        if let Some(a) = ack {
+            p.insert("ack".into(), json!(a));
+        }
+        if let Some(e) = error {
+            p.insert("error".into(), json!(e));
+        }
+        match self.bridge.engineer_model(h.id, &Value::Object(p)).await {
+            Ok(()) => h.model_error.borrow_mut().clear(),
+            Err(e) => {
+                let message = format!(
+                    "#{} {}: couldn't tell the game its model: {e}",
+                    h.number, h.name
+                );
+                if message != *h.model_error.borrow() {
+                    self.say(&message);
+                }
+                *h.model_error.borrow_mut() = message;
             }
         }
+    }
+
+    /// Where engineer `entry` starts: the model it chose (kept beside its conversation), else the one the mod last confirmed for
+    /// it, else the app's default. A model that can no longer be made (not listed, its key gone) is said, and the default is used.
+    async fn initial_backend(&self, key: &str, entry: &RosterEntry) -> (Backend, bool) {
+        let wanted =
+            read_model(&self.env.conversations, key).or_else(|| entry.model_active.clone());
+        match wanted {
+            None => (self.switcher.current(), false),
+            // (Its own choice is the default's name today: it stays its own.)
+            Some(name) if name == self.switcher.default_name() => (self.switcher.current(), true),
+            Some(name) => match self.switcher.prepare(&name).await {
+                Ok(b) => (b, true),
+                Err(e) => {
+                    self.say(&format!(
+                        "#{} {}: its model {name} can't be used ({e}); it starts on the default",
+                        entry.number, entry.name
+                    ));
+                    (self.switcher.current(), false)
+                }
+            },
+        }
+    }
+
+    /// Asks that engineers switch to `name` (the console's `model set --engineer <id|#n>` and `--all`): each at its own turn
+    /// boundary, the model its own from then on. Returns the engineers it was asked of; Err: there is none like that.
+    pub fn request_engineer_model(
+        &self,
+        who: Who,
+        name: &str,
+    ) -> Result<Vec<(i64, i64, String)>, String> {
+        let hosts: Vec<Rc<Host>> = self
+            .hosts
+            .borrow()
+            .values()
+            .filter(|h| match who {
+                Who::All => true,
+                Who::Id(id) => h.id == id,
+                Who::Number(n) => h.number == n,
+            })
+            .cloned()
+            .collect();
+        if hosts.is_empty() {
+            return Err(match who {
+                Who::All => "There are no engineers yet.".into(),
+                Who::Id(id) => format!("There's no engineer with id {id}. `status` lists them."),
+                Who::Number(n) => format!("There's no engineer #{n}. `status` lists them."),
+            });
+        }
+        let mut asked = vec![];
+        for h in hosts {
+            *h.switch.borrow_mut() = Some(HostSwitch {
+                name: name.to_string(),
+                own: true,
+            });
+            asked.push((h.id, h.number, h.name.clone()));
+        }
+        Ok(asked)
     }
 
     /// A new pairing, another save or an older one loaded: nothing from before may go on (the cursors, turns and replies of
@@ -726,7 +859,8 @@ impl Supervisor {
             }
             None => None,
         };
-        let backend = self.switcher.current();
+        // Its model: what it chose (kept beside its conversation), else what the mod last confirmed for it, else the app's default.
+        let (backend, own) = self.initial_backend(&key, entry).await;
         let agent = Rc::new(Agent::new(
             backend.api.clone(),
             backend.settings.clone(),
@@ -795,10 +929,7 @@ impl Supervisor {
                 w.status.clone(),
             );
         }
-        // (A model switch that is pending holds the new engineer too: it joins the switch at the next boundary.)
-        if self.pending_model.borrow().is_some() {
-            runner.hold(true);
-        }
+        let model = backend.name.clone();
         self.hosts.borrow_mut().insert(
             entry.id,
             Rc::new(Host {
@@ -811,6 +942,12 @@ impl Supervisor {
                 key,
                 warm: RefCell::new(warm_task),
                 doing,
+                model: RefCell::new(model),
+                follows: Cell::new(!own),
+                switch: RefCell::new(None),
+                taken: Cell::new(None),
+                deferred: Cell::new(None),
+                model_error: RefCell::new(String::new()),
             }),
         );
         self.say(&format!(
@@ -874,69 +1011,98 @@ impl Supervisor {
         }
     }
 
-    /// The app's models: a request made in game is taken once (and acknowledged) and becomes the app's switch; the catalog is
-    /// published when it changed or the mod doesn't hold it. A failed publish is tried again on the next round.
+    /// What becomes of a model request from the game (the default's or an engineer's): a name the app offers is taken once; one the
+    /// list doesn't have before the first look at the machine is done may only be one not found yet, so it waits (bounded) without
+    /// being taken or acknowledged; a dropdown's name from before an update is mapped when exactly one current model is that one;
+    /// anything else is ignored. `taken` and `deferred` are the target's own bookkeeping.
+    fn resolve_request(
+        &self,
+        roster: &Roster,
+        catalog: &[engineer_core::runner::CatalogEntry],
+        id: i64,
+        name: &str,
+        taken: &Cell<Option<i64>>,
+        deferred: &Cell<Option<std::time::Instant>>,
+    ) -> Resolution {
+        let was_offered = self.offered.borrow().as_ref().is_some_and(|(p, s, names)| {
+            *p == roster.pairing && *s == roster.session && names.iter().any(|n| n == name)
+        });
+        let offered_now = catalog.iter().any(|p| p.name == name);
+        if taken.get() == Some(id) {
+            return Resolution::Taken;
+        }
+        // A name the catalog doesn't have, before the first look at the machine is done, may only be one not found yet: the
+        // request stays pending (not taken, not acknowledged) for a bounded time.
+        let waiting = !(offered_now || was_offered) && !self.switcher.detection_ready() && {
+            let since = deferred.get().unwrap_or_else(|| {
+                let now = std::time::Instant::now();
+                deferred.set(Some(now));
+                now
+            });
+            since.elapsed() < self.defer_limit.get()
+        };
+        if waiting {
+            return Resolution::Wait;
+        }
+        deferred.set(None);
+        taken.set(Some(id));
+        // (Whatever the dropdown held when the owner chose is a real choice, even when the list has moved on since: a look at the
+        // machine that failed once must not make a choice vanish without a word.)
+        if offered_now || was_offered {
+            return Resolution::Take(name.to_string(), false);
+        }
+        if let Some(now) = self
+            .switcher
+            .alias(name)
+            .filter(|n| catalog.iter().any(|p| &p.name == n))
+        {
+            // A dropdown from before an update named it the old way, and exactly one current model is that one.
+            return Resolution::Take(now, true);
+        }
+        Resolution::Ignore
+    }
+
+    /// The app's models and every engineer's model: a request made in game is taken once (and acknowledged); the catalog is
+    /// published when it changed or the mod doesn't hold it (a failed publish is tried again on the next round); each engineer's
+    /// own request starts its own switch, and what the mod shows of each engineer's model is kept true.
     async fn sync_models(&self, roster: &Roster) {
         let (Some(catalog), Some(active)) = (self.switcher.catalog(), self.switcher.active())
         else {
             return;
         };
+        *self.labels.borrow_mut() = catalog
+            .iter()
+            .map(|c| (c.name.clone(), c.label.clone()))
+            .collect();
+        // The default's request.
         let mut ack = None;
-        if roster.model_request.is_none() {
+        if roster.default_request.is_none() {
             self.deferred_since.set(None);
         }
-        if let Some((id, name)) = &roster.model_request {
-            ack = Some(*id);
-            let offered_known = catalog.iter().any(|p| &p.name == name)
-                || self.offered.borrow().as_ref().is_some_and(|(p, s, names)| {
-                    *p == roster.pairing && *s == roster.session && names.iter().any(|n| n == name)
-                });
-            // A name the catalog doesn't have, before the first look at the machine is done, may only be one not found yet: the
-            // request stays pending (not taken, not acknowledged) for a bounded time.
-            let waiting = self.taken_request.get() != Some(*id)
-                && !offered_known
-                && !self.switcher.detection_ready()
-                && {
-                    let since = self.deferred_since.get().unwrap_or_else(|| {
-                        let now = std::time::Instant::now();
-                        self.deferred_since.set(Some(now));
-                        now
-                    });
-                    since.elapsed() < self.defer_limit.get()
-                };
-            if waiting {
-                ack = None;
-            } else if self.taken_request.get() != Some(*id) {
-                self.deferred_since.set(None);
-                self.taken_request.set(Some(*id));
-                // (Whatever the dropdown held when the owner chose is a real choice, even when the list has moved on since: a look
-                // at the machine that failed once must not make a choice vanish without a word.)
-                let offered_now = catalog.iter().any(|p| &p.name == name);
-                let was_offered = self.offered.borrow().as_ref().is_some_and(|(p, s, names)| {
-                    *p == roster.pairing && *s == roster.session && names.iter().any(|n| n == name)
-                });
-                if offered_now || was_offered {
-                    self.request_model(name, Some(roster.pairing));
-                    self.say(&format!(
-                        "model: {name} chosen in game{}",
-                        if self.busy() {
-                            "; switching as each turn ends"
-                        } else {
-                            ""
-                        }
-                    ));
-                } else if let Some(now) = self
-                    .switcher
-                    .alias(name)
-                    .filter(|n| catalog.iter().any(|p| &p.name == n))
-                {
-                    // A dropdown from before an update named it the old way, and exactly one current model is that one.
-                    self.request_model(&now, Some(roster.pairing));
-                    self.say(&format!(
-                        "model: request {id} used a model name from before the update; switching to {now}{}",
-                        if self.busy() { " as each turn ends" } else { "" }
-                    ));
-                } else {
+        if let Some((id, name)) = &roster.default_request {
+            match self.resolve_request(
+                roster,
+                &catalog,
+                *id,
+                name,
+                &self.taken_request,
+                &self.deferred_since,
+            ) {
+                Resolution::Wait => {}
+                Resolution::Taken => ack = Some(*id),
+                Resolution::Take(n, mapped) => {
+                    ack = Some(*id);
+                    self.request_model(&n, Some(roster.pairing));
+                    if mapped {
+                        self.say(&format!(
+                            "model: request {id} used a model name from before the update; the default will be {n}"
+                        ));
+                    } else {
+                        self.say(&format!("model: {n} chosen in game as the default"));
+                    }
+                }
+                Resolution::Ignore => {
+                    ack = Some(*id);
                     // (The name is the game's text: the request's number says which, the name stays out of the log.)
                     self.say(&format!(
                         "model: request {id} from the game isn't one the app offers; ignored"
@@ -947,35 +1113,97 @@ impl Supervisor {
             }
         }
         let pending = self.pending_model.borrow().clone();
-        let payload = models_payload(&catalog, &active, pending.as_deref());
+        let mut payload = models_payload(&catalog, &active, pending.as_deref());
+        // (The app's active model is the default of its engineers, in protocol 8.)
+        if let Some(v) = payload.remove("active") {
+            payload.insert("default".into(), v);
+        }
         let key = engineer_core::js::stringify(&Value::Object(payload.clone()));
-        if key == *self.published.borrow() && roster.models_known && ack.is_none() {
-            return;
-        }
-        let shown: Vec<String> = payload
-            .get("catalog")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|e| e["name"].as_str().map(String::from))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut sent = payload;
-        if let Some(a) = ack {
-            sent.insert("ack".into(), json!(a));
-        }
-        match self.bridge.models(&Value::Object(sent)).await {
-            Ok(()) => {
-                *self.published.borrow_mut() = key;
-                *self.offered.borrow_mut() = Some((roster.pairing, roster.session.clone(), shown));
+        if key != *self.published.borrow() || !roster.models_known || ack.is_some() {
+            let shown: Vec<String> = payload
+                .get("catalog")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|e| e["name"].as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut sent = payload;
+            if let Some(a) = ack {
+                sent.insert("ack".into(), json!(a));
             }
-            Err(e) => {
-                self.published.borrow_mut().clear();
-                self.say(&format!("model: couldn't tell the game the models: {e}"));
+            match self.bridge.models(&Value::Object(sent)).await {
+                Ok(()) => {
+                    *self.published.borrow_mut() = key;
+                    *self.offered.borrow_mut() =
+                        Some((roster.pairing, roster.session.clone(), shown));
+                }
+                Err(e) => {
+                    self.published.borrow_mut().clear();
+                    self.say(&format!("model: couldn't tell the game the models: {e}"));
+                }
+            }
+        }
+        // Each engineer's own request and what the mod shows of its model.
+        for entry in &roster.engineers {
+            let Some(h) = self.hosts.borrow().get(&entry.id).cloned() else {
+                continue;
+            };
+            let mut ack = None;
+            if entry.model_request.is_none() {
+                h.deferred.set(None);
+            }
+            if let Some((rid, name)) = &entry.model_request {
+                match self.resolve_request(roster, &catalog, *rid, name, &h.taken, &h.deferred) {
+                    Resolution::Wait => {}
+                    Resolution::Taken => ack = Some(*rid),
+                    Resolution::Take(n, mapped) => {
+                        ack = Some(*rid);
+                        *h.switch.borrow_mut() = Some(HostSwitch { name: n.clone(), own: true });
+                        self.say(&format!(
+                            "#{} {}: model {n} chosen in game{}{}",
+                            h.number,
+                            h.name,
+                            if mapped { " (a name from before the update)" } else { "" },
+                            if h.runner.busy() { "; switching once its turn ends" } else { "" }
+                        ));
+                    }
+                    Resolution::Ignore => {
+                        ack = Some(*rid);
+                        self.say(&format!(
+                            "#{} {}: model request {rid} from the game isn't one the app offers; ignored",
+                            h.number, h.name
+                        ));
+                        self.tell_model(
+                            &h,
+                            ack,
+                            Some("The model you chose is no longer in the list (the list changed). Choose it again."),
+                        )
+                        .await;
+                        continue;
+                    }
+                }
+            }
+            let own_name = (!h.follows.get()).then(|| h.model.borrow().clone());
+            let switching = h.switch.borrow().as_ref().map(|s| s.name.clone());
+            if ack.is_some() || entry.model_active != own_name || entry.model_pending != switching {
+                self.tell_model(&h, ack, None).await;
             }
         }
     }
+}
+
+/// What a model request from the game comes to (`resolve_request`).
+enum Resolution {
+    /// Not decided yet (the first look at the machine isn't done): neither taken nor acknowledged.
+    Wait,
+    /// Taken earlier: only acknowledged again.
+    Taken,
+    /// Taken now: switch to this name (second: it was mapped from an older one).
+    Take(String, bool),
+    /// Not a model the app offers.
+    Ignore,
 }
 
 /// An engineer's game as its runner sees it, with every poll's tick noted by the supervisor (a rewind can show in any engineer's poll).

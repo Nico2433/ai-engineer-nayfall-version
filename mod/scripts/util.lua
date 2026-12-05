@@ -64,6 +64,14 @@ function M.may_use(rec, player)
   return M.may_talk(rec.owner, player)
 end
 
+-- The model an owner's new engineers start with (the default their app published), or nil.
+function M.default_model(owner)
+  for app, index in pairs(storage.apps) do
+    if index == owner then return ((storage.models or {})[app] or {}).default end
+  end
+  return nil
+end
+
 -- Whether `owner` (a player index) has an app paired.
 function M.owns_app(owner)
   for _, index in pairs(storage.apps) do if index == owner then return true end end

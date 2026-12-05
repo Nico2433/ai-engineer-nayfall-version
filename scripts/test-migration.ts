@@ -22,7 +22,7 @@ import { Game } from "../app/src/game";
 
 const OLD_REF = process.env.OLD_REF ?? "a05b0b3"; // the commit whose mod/ is 0.2.40
 const LOAD_OLD = process.env.MOD === "old";
-const FIXTURE = join(ROOT, "scripts", "fixtures", LOAD_OLD ? "protocol-6.json" : "protocol-7.json");
+const FIXTURE = join(ROOT, "scripts", "fixtures", LOAD_OLD ? "protocol-6.json" : "protocol-8.json");
 
 const oldMod = join(ROOT, ".local", "old-mod", OLD_REF);
 if (!existsSync(join(oldMod, "mod", "info.json"))) {
@@ -125,9 +125,9 @@ async function build() {
       );
     }
     // Models: A's catalog, and B's with a request B's owner made (poll returns it until acknowledged).
-    assert.ok((await a.models({ catalog: [{ name: "claude", label: "Claude" }, { name: "local", label: "Local" }], active: "claude" })).ok);
-    assert.ok((await b.models({ catalog: [{ name: "gpt", label: "GPT" }, { name: "mini", label: "Mini" }], active: "gpt" })).ok);
-    assert.match(String((await a.rcon.command("/aie " + JSON.stringify({ op: "test_model", app: "mig-b", as: 7, name: "mini" })))), /Switching to Mini/);
+    assert.ok((await a.models({ catalog: [{ name: "claude", label: "Claude" }, { name: "local", label: "Local" }], default: "claude" })).ok);
+    assert.ok((await b.models({ catalog: [{ name: "gpt", label: "GPT" }, { name: "mini", label: "Mini" }], default: "gpt" })).ok);
+    assert.match(String((await a.rcon.command("/aie " + JSON.stringify({ op: "test_model", app: "mig-b", as: 7, name: "mini" })))), /switching to Mini/i);
     // A pairing waiting for its owner.
     assert.ok((await new Game(server.rcon, "mig-c").pair("123456")).waiting);
     // Settings the app sent with a poll (cheats on for A).
@@ -249,7 +249,7 @@ async function check(before: Before, outstanding: number, preA: any[], preB: any
     assert.equal(hello.unknown.paired, false);
     assert.equal(hello.a.pairing, before.app_pairing["mig-a"], "A's pairing generation");
     assert.equal(hello.b.pairing, before.app_pairing["mig-b"], "B's pairing generation");
-    assert.equal(hello.a.protocol, LOAD_OLD ? 6 : 7);
+    assert.equal(hello.a.protocol, LOAD_OLD ? 6 : 8);
 
     // The pending pairing code still pairs: an admin-less test can't /ai-pair, but the code is still held for 10 minutes.
     assert.deepEqual(after.pairing, { "123456": "mig-c" });
@@ -274,11 +274,11 @@ async function check(before: Before, outstanding: number, preA: any[], preB: any
     assert.equal(pollB.alive, true);
     assert.equal(pollA.name, "Test engineer");
     assert.equal(pollB.name, "Second engineer");
-    // (Protocol 7 keeps the app's model request in the roster, not in a poll.)
-    const requestA = LOAD_OLD ? pollA.model_request : (await a.roster()).model_request;
+    // (Protocol 7 and 8 keep a model request in the roster, not in a poll; 8: each engineer's own.)
+    const requestA = LOAD_OLD ? pollA.model_request : (await a.roster()).engineers![0]!.model_request;
     const rosterB = LOAD_OLD ? null : await b.roster();
     assert.equal(requestA, undefined, "A has no model request");
-    assert.equal(LOAD_OLD ? pollB.model_request?.name : rosterB!.model_request?.name, "mini", "B's request is kept");
+    assert.equal(LOAD_OLD ? pollB.model_request?.name : rosterB!.engineers![0]!.model_request?.name, "mini", "B's request is kept");
     if (rosterB) assert.deepEqual(rosterB.engineers!.map((e) => [e.id, e.number, e.name]), [[7, 1, "Second engineer"]], "B's roster: its one engineer");
     // The engineer that was there before ids says so (the host adopts the old conversation only from that), and a cleared chat is counted.
     if (rosterB) assert.deepEqual(rosterB.engineers!.map((e: any) => [e.legacy, e.clear_generation]), [[true, 0]], "a migrated engineer is legacy");

@@ -1,4 +1,4 @@
-//! The mod's `/aie` protocol (docs/protocol-7.md): poll items, the `Game` trait the runner talks through, and the
+//! The mod's `/aie` protocol (docs/protocol-8.md): poll items, the `Game` trait the runner talks through, and the
 //! RCON-backed implementation. Protocol 7 has two scopes: the app's (`RconGame`: hello, pair, roster, models, tools) and an
 //! engineer's (`ScopedGame`: poll, tool, world, tips, say, status, log, each naming the engineer and the pairing generation
 //! the app holds, so the mod refuses a stale or foreign call before it does anything).
@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
 /// The `/aie` protocol version this app speaks. Bump it with PROTOCOL in mod/scripts/bridge.lua.
-pub const PROTOCOL: i64 = 7;
+pub const PROTOCOL: i64 = 8;
 
 /// What the mod says when a call names a pairing generation that isn't the app's current one (the app was paired again).
 pub const STALE_PAIRING: &str = "Stale pairing";
@@ -154,6 +154,12 @@ pub struct RosterEntry {
     pub legacy: bool,
     /// How many times its chat was cleared.
     pub clear_generation: i64,
+    /// The model its host last confirmed for it (the mod's mirror; nothing: it follows the app's default).
+    pub model_active: Option<String>,
+    /// Its own switch in progress, as its host last said.
+    pub model_pending: Option<String>,
+    /// The owner's choice of a model for this engineer, until its host acknowledges the id (`model` op).
+    pub model_request: Option<(i64, String)>,
 }
 
 /// The app's owned engineers and the app-scope state that goes with them (`roster` op).
@@ -169,8 +175,16 @@ pub struct Roster {
     pub session: Option<String>,
     pub tick: Option<i64>,
     pub models_known: bool,
-    pub model_request: Option<(i64, String)>,
+    /// The model new engineers start with (the app's, as it last published it).
+    pub default_model: Option<String>,
+    /// The owner's choice of a new default, until the app acknowledges the id (`models` op).
+    pub default_request: Option<(i64, String)>,
     pub cheats_allowed: bool,
+}
+
+fn request_of(v: &Value) -> Option<(i64, String)> {
+    let r = v.as_object()?;
+    Some((r.get("id")?.as_i64()?, r.get("name")?.as_str()?.to_string()))
 }
 
 impl Roster {
@@ -190,6 +204,9 @@ impl Roster {
                                 name: e["name"].as_str().unwrap_or("Engineer").to_string(),
                                 legacy: e["legacy"] == Value::Bool(true),
                                 clear_generation: e["clear_generation"].as_i64().unwrap_or(0),
+                                model_active: e["model_active"].as_str().map(String::from),
+                                model_pending: e["model_pending"].as_str().map(String::from),
+                                model_request: request_of(&e["model_request"]),
                             })
                         })
                         .collect()
@@ -198,9 +215,8 @@ impl Roster {
             session: v["session"].as_str().map(String::from),
             tick: v["tick"].as_i64(),
             models_known: v["models_known"] == Value::Bool(true),
-            model_request: v["model_request"]
-                .as_object()
-                .and_then(|r| Some((r.get("id")?.as_i64()?, r.get("name")?.as_str()?.to_string()))),
+            default_model: v["default_model"].as_str().map(String::from),
+            default_request: request_of(&v["default_request"]),
             cheats_allowed: v["cheats_allowed"] == Value::Bool(true),
         }
     }
@@ -427,6 +443,29 @@ impl RconGame {
         self.call("models", &pairs).await.map(|_| ())
     }
 
+    /// An engineer's own model (engineer scope): what its host runs it on, its switch in progress, the request it answers and why
+    /// a switch didn't happen.
+    pub async fn engineer_model(&self, id: i64, payload: &Value) -> Result<(), String> {
+        let mut pairs: Vec<(&str, Value)> = vec![];
+        if let Some(o) = payload.as_object() {
+            for (k, v) in o {
+                pairs.push((k.as_str(), v.clone()));
+            }
+        }
+        let scope = std::cell::Cell::new(false);
+        let response = self
+            .scoped("model", id, self.pairing.get(), &pairs, &scope)
+            .await?;
+        if response["ok"] != Value::Bool(true) {
+            return Err(response["error"]
+                .as_str()
+                .filter(|e| !e.is_empty())
+                .unwrap_or("Request failed")
+                .to_string());
+        }
+        Ok(())
+    }
+
     /// The mod's tool catalog: schemas plus job/cheat flags.
     pub async fn tools(&self) -> Result<Vec<Value>, String> {
         Ok(self.call("tools", &[]).await?["tools"]
@@ -595,6 +634,8 @@ impl EngineerGame for ScopedGame {
 pub trait Bridge {
     async fn roster(&self) -> Result<Roster, String>;
     async fn models(&self, payload: &Value) -> Result<(), String>;
+    /// Engineer `id`'s own model (engineer scope, under the current pairing).
+    async fn engineer_model(&self, id: i64, payload: &Value) -> Result<(), String>;
     /// The calls of engineer `id` under pairing generation `pairing`.
     fn engineer(&self, id: i64, pairing: i64) -> std::rc::Rc<dyn EngineerGame>;
 }
@@ -606,6 +647,9 @@ impl Bridge for std::rc::Rc<RconGame> {
     }
     async fn models(&self, payload: &Value) -> Result<(), String> {
         RconGame::models(self, payload).await
+    }
+    async fn engineer_model(&self, id: i64, payload: &Value) -> Result<(), String> {
+        RconGame::engineer_model(self, id, payload).await
     }
     fn engineer(&self, id: i64, pairing: i64) -> std::rc::Rc<dyn EngineerGame> {
         std::rc::Rc::new(RconGame::engineer(self, id, pairing))

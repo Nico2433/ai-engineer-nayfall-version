@@ -79,7 +79,7 @@ async fn fake_mod() -> (u16, Arc<Mutex<Vec<Value>>>) {
             _ if req["session"] != json!("s") => json!({"ok": false, "error": "Stale pairing: this call is for another save"}),
             "roster" => json!({"ok": true, "pairing": 5, "revision": 3, "owner_index": 7, "session": "s", "tick": 900,
                 "engineers": [{"id": 11, "number": 1, "name": "Alpha"}, {"id": 12, "number": 2, "name": "Beta"}],
-                "models_known": true, "model_request": {"id": 4, "name": "big"}}),
+                "models_known": true, "default_model": "small", "default_request": {"id": 4, "name": "big"}}),
             _ if req["pairing"] != json!(5) => json!({"ok": false, "error": "Stale pairing: this app's pairing is generation 5"}),
             _ if matches!(op.as_str(), "poll" | "tool" | "say" | "world") && ![json!(11), json!(12)].contains(&req["engineer"]) => {
                 json!({"ok": false, "error": format!("Not your engineer: {}", req["engineer"])})
@@ -123,9 +123,9 @@ fn every_call_names_the_protocol_and_an_engineers_calls_name_it_and_the_pairing_
             vec![(11, 1), (12, 2)]
         );
         assert_eq!(
-            roster.model_request,
+            roster.default_request,
             Some((4, "big".to_string())),
-            "the model request is the roster's (app scope)"
+            "the default model's request is the roster's (app scope)"
         );
         let beta = game.engineer(12, roster.pairing);
         let poll = beta.poll(0, PollOptions::default()).await.unwrap();

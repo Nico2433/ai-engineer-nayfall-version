@@ -287,7 +287,17 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
     return
   end
   local name = gui.model_choice(player, event.element)
-  if name then bridge.model_said(player, name, true) end
+  if name then
+    -- The window's model list acts on the engineer it displays: an own one, the one selected, from this mod's current window.
+    local shown = gui.displayed(player)
+    local rec = shown and storage.engineers[shown]
+    if gui.is_ours(player, event.element) and rec and rec.owner == player.index and util.owned_selected(player.index) == shown then
+      bridge.model_said(player, name, true, shown)
+    else
+      player.print({"ai-engineer-roster.stale-window"})
+      gui.rebuild(player)
+    end
+  end
 end)
 
 script.on_event(defines.events.on_gui_confirmed, function(event)
