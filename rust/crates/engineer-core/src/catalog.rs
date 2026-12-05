@@ -15,7 +15,7 @@ use crate::profiles::{
 use crate::runner::{Backend as Ready, CatalogEntry, ProfileSwitcher};
 use async_trait::async_trait;
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// A profile the owner can run: a Claude model, a stored local/OpenAI-compatible model, or a coding CLI.
@@ -915,7 +915,14 @@ pub struct Profiles {
     /// The cached detection (detect.rs): the providers and models found on this machine appear beside the saved
     /// profiles, and choosing one saves it as a profile. Without it only the saved ones are listed.
     pub found: Option<Rc<dyn crate::detect::DetectionSource>>,
+    /// The profiles `choices` listed (what the game was shown), by name: made by the app from its own settings and detection, never
+    /// from the game's text. A name the game was shown stays switchable for a while when a look at the machine no longer lists it,
+    /// after the profile is checked again (`find_shown`).
+    shown: RefCell<HashMap<String, Profile>>,
 }
+
+/// The most profiles remembered.
+const SHOWN_MAX: usize = 600;
 
 impl Profiles {
     pub fn new(config: Config, options: ConfigOptions) -> Rc<Profiles> {
@@ -923,6 +930,7 @@ impl Profiles {
             config: RefCell::new(config),
             options,
             found: None,
+            shown: RefCell::new(HashMap::new()),
         })
     }
 
@@ -935,6 +943,7 @@ impl Profiles {
             config: RefCell::new(config),
             options,
             found: Some(found),
+            shown: RefCell::new(HashMap::new()),
         })
     }
 
@@ -963,7 +972,17 @@ impl Profiles {
             }
             None => Rc::new(Detection::default()),
         };
-        choices_found(&self.config.borrow(), &self.options.env(), &found)
+        let list = choices_found(&self.config.borrow(), &self.options.env(), &found);
+        {
+            let mut shown = self.shown.borrow_mut();
+            if shown.len() + list.len() > SHOWN_MAX {
+                shown.clear();
+            }
+            for c in &list {
+                shown.insert(c.profile.name().to_string(), c.profile.clone());
+            }
+        }
+        list
     }
 
     /// The detection in use (what the terminal's listing notes).
@@ -982,6 +1001,29 @@ impl Profiles {
         self.list().into_iter().find(|p| p.name() == name.trim())
     }
 
+    /// `find`, and failing that a profile the app listed earlier (what the game's dropdown held when the owner chose) that the
+    /// latest look no longer lists. It is the app's own profile, checked again as if it were new: its address and settings
+    /// (`check_profile`, `check_cli_profile`); the caller then reads its key afresh and, for a coding CLI, finds and vets the
+    /// program again. Never a profile made from a name the game sent.
+    pub fn find_shown(&self, name: &str) -> Option<Profile> {
+        if let Some(p) = self.find(name) {
+            return Some(p);
+        }
+        let p = self.shown.borrow().get(name.trim()).cloned()?;
+        let valid = match &p {
+            Profile::Stored { profile, .. } => serde_json::to_value(profile)
+                .map_err(|e| e.to_string())
+                .and_then(|v| check_profile(&v))
+                .is_ok(),
+            Profile::Cli { profile, .. } => serde_json::to_value(profile)
+                .map_err(|e| e.to_string())
+                .and_then(|v| check_cli_profile(&v))
+                .is_ok(),
+            Profile::Claude { .. } => true,
+        };
+        valid.then_some(p)
+    }
+
     /// The active profile's backend (at start).
     pub fn current(&self) -> Result<Ready, String> {
         self.prepare_sync(&self.active())
@@ -989,7 +1031,7 @@ impl Profiles {
 
     /// Reads the profile's key and builds its backend. An error is a message for the owner.
     pub fn prepare_sync(&self, name: &str) -> Result<Ready, String> {
-        let p = self.find(name).ok_or_else(|| {
+        let p = self.find_shown(name).ok_or_else(|| {
             format!(
                 "There's no model called \"{name}\". Choose one of: {}.",
                 self.list()
@@ -1018,7 +1060,7 @@ impl Profiles {
     /// Saves `backend` as the active profile (config.json, without secrets). On failure nothing changes.
     pub fn commit_sync(&self, backend: &Ready) -> Result<(), String> {
         let p = self
-            .find(&backend.name)
+            .find_shown(&backend.name)
             .ok_or_else(|| format!("There's no model called \"{}\".", backend.name))?;
         let mut next = self.config.borrow().clone();
         activate(&mut next, &p, backend.key.as_deref());

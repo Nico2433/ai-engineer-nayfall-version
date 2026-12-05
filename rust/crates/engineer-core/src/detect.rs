@@ -30,6 +30,9 @@ pub struct Detection {
     pub endpoints: IndexMap<String, Vec<String>>,
     /// Servers whose key is missing: "<backend> <address>".
     pub keyless: Vec<String>,
+    /// Probes that failed for a reason that says nothing about what is there (a server that timed out or was busy, a program that
+    /// didn't answer): "endpoint <backend> <address>" and "cli <kind>". Absent, refused and empty answers are not in it.
+    pub transient: Vec<String>,
 }
 
 /// The longest model list taken from one provider.
@@ -151,14 +154,20 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             found.keyless.push(key);
             continue;
         }
-        if let Ok(body) = deps
+        match deps
             .fetch_json(&models_url(&p.url), secret.as_deref())
             .await
         {
-            let ids = parse_model_list(&body);
-            if !ids.is_empty() {
-                found.endpoints.insert(key, ids);
+            Ok(body) => {
+                // (An empty list is an answer: nothing is offered there now.)
+                let ids = parse_model_list(&body);
+                if !ids.is_empty() {
+                    found.endpoints.insert(key, ids);
+                }
             }
+            // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
+            Err(e) if transient_failure(&e) => found.transient.push(format!("endpoint {key}")),
+            Err(_) => {}
         }
     }
 
@@ -167,6 +176,13 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             continue;
         };
         let output = deps.run(&path, &["--version"], kind).await;
+        if output.is_none() {
+            // It was there but didn't answer (slow, busy, killed): not the same as an old version.
+            found
+                .transient
+                .push(format!("cli {kind}", kind = kind.as_str()));
+            continue;
+        }
         let verdict = version_verdict(kind, output.as_deref().and_then(parse_version));
         if let Some(why) = verdict.refuse {
             found.unavailable.insert(kind.as_str().into(), why);
@@ -185,17 +201,19 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
         }
         let ids = match kind {
             CliKind::ClaudeCode => CLAUDE_CODE_MODELS.iter().map(|s| s.to_string()).collect(),
-            CliKind::Codex => parse_codex_models(
-                &deps
-                    .run(&path, &["debug", "models"], kind)
-                    .await
-                    .unwrap_or_default(),
-            ),
+            CliKind::Codex => {
+                let listed = deps.run(&path, &["debug", "models"], kind).await;
+                if listed.is_none() {
+                    found.transient.push(format!("cli {}", kind.as_str()));
+                }
+                parse_codex_models(&listed.unwrap_or_default())
+            }
             CliKind::OpenCode => {
-                let text = deps
-                    .run(&path, &["models", "--standalone"], kind)
-                    .await
-                    .unwrap_or_default();
+                let listed = deps.run(&path, &["models", "--standalone"], kind).await;
+                if listed.is_none() {
+                    found.transient.push(format!("cli {}", kind.as_str()));
+                }
+                let text = listed.unwrap_or_default();
                 let mut ids: Vec<String> = text
                     .lines()
                     .map(|l| l.trim().to_string())
@@ -236,25 +254,66 @@ impl DetectionSource for Detection {
     }
 }
 
-/// A look that couldn't ask a server or run a program (it was busy, slow, locked by a run in progress) found nothing, which is
-/// not the same as finding that nothing is there: what the last look had stays until a look that worked says otherwise. A server
-/// that answered with no models, a CLI that was refused (`unavailable`) or one whose list came back is taken as it is.
-pub fn keep_what_a_failed_probe_lost(before: &Detection, mut now: Detection) -> Detection {
-    for (key, models) in &before.endpoints {
-        if !now.endpoints.contains_key(key) && !now.keyless.contains(key) {
-            now.endpoints.insert(key.clone(), models.clone());
-        }
+/// A failure that says nothing about what is there: no HTTP status at all (a timeout, a refused connection, an answer that
+/// wasn't JSON), a server error, a timeout status or a rate limit. Any other status (401, 403, 404…) is the server's answer.
+pub fn transient_failure(error: &str) -> bool {
+    match error.trim().parse::<u16>() {
+        Ok(status) => status >= 500 || status == 408 || status == 429,
+        Err(_) => true,
     }
-    for (kind, models) in &before.cli {
-        match now.cli.get(kind) {
-            None if !now.unavailable.contains_key(kind) => {
-                now.cli.insert(kind.clone(), models.clone());
+}
+
+/// How many looks in a row, and for how long, a probe that keeps failing is still taken as what the last good look found.
+pub const MAX_STALE_LOOKS: u32 = 3;
+pub const MAX_STALE_MS: u64 = 30 * 60 * 1000;
+
+/// Where each failing probe stands: how many looks in a row it has failed and when the first of them was (ms).
+pub type Misses = BTreeMap<String, (u32, u64)>;
+
+/// A probe that failed for a reason that says nothing (`Detection::transient`) keeps what the last look found, for at most
+/// `MAX_STALE_LOOKS` looks in a row and `MAX_STALE_MS`; after that the models are gone like any that isn't there. A program or server
+/// that is absent, refused (`unavailable`, `keyless`, a 401) or answered with nothing is taken as it is, at once; so is any probe
+/// that worked, and its failure count starts again.
+pub fn merge_probes(
+    before: &Detection,
+    mut now: Detection,
+    misses: &mut Misses,
+    at_ms: u64,
+) -> Detection {
+    let failing: Vec<String> = now.transient.clone();
+    misses.retain(|k, _| failing.contains(k));
+    for key in &failing {
+        let kept_data = if let Some(k) = key.strip_prefix("endpoint ") {
+            before
+                .endpoints
+                .get(k)
+                .filter(|_| !now.endpoints.contains_key(k))
+                .is_some()
+        } else if let Some(k) = key.strip_prefix("cli ") {
+            before.cli.get(k).is_some_and(|m| !m.is_empty())
+                && now.cli.get(k).is_none_or(|m| m.is_empty())
+                && !now.unavailable.contains_key(k)
+        } else {
+            false
+        };
+        if !kept_data {
+            misses.remove(key);
+            continue;
+        }
+        let (n, first) = misses.get(key).copied().unwrap_or((0, at_ms));
+        let (n, first) = (n + 1, first);
+        misses.insert(key.clone(), (n, first));
+        if n > MAX_STALE_LOOKS || at_ms.saturating_sub(first) > MAX_STALE_MS {
+            continue; // (too long: gone)
+        }
+        if let Some(k) = key.strip_prefix("endpoint ") {
+            if let Some(models) = before.endpoints.get(k) {
+                now.endpoints.insert(k.to_string(), models.clone());
             }
-            // (A program that ran but listed no models, where it listed some before: its listing failed.)
-            Some(listed) if listed.is_empty() && !models.is_empty() => {
-                now.cli.insert(kind.clone(), models.clone());
-            }
-            _ => {}
+        } else if let Some(k) = key.strip_prefix("cli ")
+            && let Some(models) = before.cli.get(k)
+        {
+            now.cli.insert(k.to_string(), models.clone());
         }
     }
     now
@@ -273,6 +332,7 @@ pub struct ModelCatalog {
     /// Something outside (a sign-in made in another process) that makes the look due when it changes: its value as the last look saw it.
     trigger: RefCell<Option<Box<dyn Fn() -> u64>>>,
     seen_trigger: Cell<u64>,
+    misses: RefCell<Misses>,
 }
 
 impl ModelCatalog {
@@ -291,6 +351,7 @@ impl ModelCatalog {
             done: Notify::new(),
             trigger: RefCell::new(None),
             seen_trigger: Cell::new(0),
+            misses: RefCell::new(Misses::new()),
         })
     }
 
@@ -342,7 +403,8 @@ impl ModelCatalog {
         }
         if let Ok(found) = detect(&self.config, self.deps.as_ref()).await {
             let before = self.found.borrow().clone();
-            *self.found.borrow_mut() = Rc::new(keep_what_a_failed_probe_lost(&before, found));
+            let merged = merge_probes(&before, found, &mut self.misses.borrow_mut(), (self.now)());
+            *self.found.borrow_mut() = Rc::new(merged);
         }
         self.at.set((self.now)());
         self.running.set(false);

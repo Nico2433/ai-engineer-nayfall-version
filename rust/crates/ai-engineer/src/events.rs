@@ -52,9 +52,27 @@ pub struct EngineerRow {
     pub doing: String,
 }
 
-/// The label a hosted engineer's lines carry when it has siblings: `#2 Beta (id 21): `.
+/// An engineer's name as the app's lines and rows carry it. The name is the owner's text from the game: whatever could be
+/// taken for the label's own punctuation (parentheses, so no ` (id 9): ` can be written into a name), a line break or any control
+/// character is dropped, spaces are collapsed and it is cut at 40 characters. Never empty.
+pub fn clean_name(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .filter(|c| !c.is_control() && *c != '(' && *c != ')')
+        .collect();
+    let kept = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    let kept: String = kept.chars().take(40).collect();
+    if kept.is_empty() {
+        "Engineer".into()
+    } else {
+        kept
+    }
+}
+
+/// The label a hosted engineer's lines carry when it has siblings: `#2 Beta (id 21): `. The name is cleaned (`clean_name`), so
+/// the label has exactly one `(id N): ` and it is this engineer's.
 pub fn label(number: i64, name: &str, id: i64) -> String {
-    format!("#{number} {name} (id {id}): ")
+    format!("#{number} {} (id {id}): ", clean_name(name))
 }
 
 /// A line without its engineer's label (the plain line the rest of the app knows how to read), and the label's `(number, id)`.
@@ -68,15 +86,18 @@ pub fn split_label(line: &str) -> (Option<(i64, i64)>, &str) {
     let Ok(number) = number.parse::<i64>() else {
         return (None, line);
     };
-    let Some((head, tail)) = rest.split_once("): ") else {
+    // The id is read where `label` puts it: the first ` (id <digits>): ` (names can't hold a parenthesis).
+    let Some((_, after)) = rest.split_once(" (id ") else {
         return (None, line);
     };
-    let Some((_, id)) = head.rsplit_once(" (id ") else {
+    let Some((id, tail)) = after.split_once("): ") else {
         return (None, line);
     };
     match id.parse::<i64>() {
-        Ok(id) => (Some((number, id)), tail),
-        Err(_) => (None, line),
+        Ok(n) if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) => {
+            (Some((number, n)), tail)
+        }
+        _ => (None, line),
     }
 }
 

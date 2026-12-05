@@ -115,7 +115,7 @@ pub fn root_of(options: &engineer_core::config::ConfigOptions) -> Option<PathBuf
 }
 
 /// A file that changes whenever the sign-in does (any program of the app writes it): the model lists of a running app look again
-/// when they see it move, so a sign-in made in the console or the window shows in the game's list at once.
+/// when they see it change, so a sign-in made in the console or the window shows in the game's list at once.
 pub fn signin_marker(root: Option<&Path>) -> PathBuf {
     let root = root
         .map(Path::to_path_buf)
@@ -125,23 +125,32 @@ pub fn signin_marker(root: Option<&Path>) -> PathBuf {
         .with_file_name("signin-changed")
 }
 
-/// Records that the sign-in changed.
-pub fn touch_signin(root: Option<&Path>) {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    // (Content, not only the file's time, so two changes in one clock tick still differ.)
-    let _ = std::fs::write(signin_marker(root), stamp.to_string());
+/// Records that the sign-in changed: a fresh random value, written to a new file beside the marker and renamed over it (a reader
+/// never sees half of one, and two changes in one clock tick never look alike). Err: why it couldn't be written (the lists then
+/// only look again when their time is up).
+pub fn touch_signin(root: Option<&Path>) -> Result<(), String> {
+    let marker = signin_marker(root);
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let temp = marker.with_file_name(format!("signin-changed.{nonce}.tmp"));
+    std::fs::write(&temp, &nonce)
+        .and_then(|()| std::fs::rename(&temp, &marker))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&temp);
+            format!("The sign-in change couldn't be recorded ({e}); a running app looks again within ten minutes.")
+        })
 }
 
-/// What `touch_signin` last wrote, as a number (0: never).
+/// What `touch_signin` last wrote, as a number (0: never written, or unreadable).
 pub fn signin_stamp(root: Option<&Path>) -> u64 {
-    std::fs::read_to_string(signin_marker(root))
-        .ok()
-        .and_then(|t| t.trim().parse::<u128>().ok())
-        .map(|n| (n % u64::MAX as u128) as u64)
-        .unwrap_or(0)
+    use std::hash::{Hash, Hasher};
+    match std::fs::read_to_string(signin_marker(root)) {
+        Ok(t) if !t.trim().is_empty() => {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            t.trim().hash(&mut h);
+            h.finish() | 1
+        }
+        _ => 0,
+    }
 }
 
 /// `args` run on this terminal with OpenCode's own home (the console's `opencode login`): whether it ended well.
@@ -276,6 +285,40 @@ pub fn has_terminal() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_signin_marker_is_replaced_atomically_with_a_fresh_value_each_time_and_a_failure_is_reported()
+     {
+        let dir = std::env::temp_dir().join(format!("aie-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("cli");
+        let login = engineer_core::cli::driver::opencode_login(&root).1;
+        std::fs::create_dir_all(login.parent().unwrap()).unwrap();
+        assert_eq!(signin_stamp(Some(&root)), 0, "never written");
+        touch_signin(Some(&root)).unwrap();
+        let a = signin_stamp(Some(&root));
+        touch_signin(Some(&root)).unwrap();
+        let b = signin_stamp(Some(&root));
+        assert!(
+            a != 0 && b != 0 && a != b,
+            "two changes in one instant still differ"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(login.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "no temp file stays behind");
+        // An unreadable marker is 0, never a panic; a folder that can't be written is an error to say.
+        std::fs::write(signin_marker(Some(&root)), "").unwrap();
+        assert_eq!(signin_stamp(Some(&root)), 0);
+        let blocked = dir.join("blocked");
+        std::fs::create_dir_all(&blocked).unwrap();
+        std::fs::write(blocked.join("login"), "a file where the folder should be").unwrap();
+        let e = touch_signin(Some(&blocked)).unwrap_err();
+        assert!(e.contains("couldn't be recorded"), "{e}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_provider_list_is_json_only_and_anything_else_is_no_list() {

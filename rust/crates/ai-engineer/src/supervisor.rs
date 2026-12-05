@@ -28,6 +28,9 @@ pub type StatusFn = Rc<dyn Fn(&str)>;
 /// Starts a new agent's warm-up task (None: nothing to warm).
 pub type WarmFn = Rc<dyn Fn(&Rc<Agent>) -> Option<tokio::task::JoinHandle<()>>>;
 
+/// The names the game was shown, with the pairing and the save they were shown under.
+type Offered = (i64, Option<String>, Vec<String>);
+
 /// The model switch of the app: every runner asks this, which prepares the backend once (behind its endpoint's inference
 /// queue) and commits it once, whichever engineer's turn boundary comes first.
 pub struct SharedSwitcher {
@@ -319,7 +322,8 @@ pub struct Supervisor {
     pending_session: RefCell<Option<String>>,
     published: RefCell<String>,
     /// The names the game was last shown (what its dropdown holds): a choice made from it is the owner's even if the list moved on.
-    offered: RefCell<Vec<String>>,
+    /// (…and under which pairing and save: another one starts with nothing offered.)
+    offered: RefCell<Option<Offered>>,
     warned_room: Cell<bool>,
 }
 
@@ -341,7 +345,7 @@ impl Supervisor {
             pending_pairing: Cell::new(None),
             pending_session: RefCell::new(None),
             published: RefCell::new(String::new()),
-            offered: RefCell::new(vec![]),
+            offered: RefCell::new(None),
             warned_room: Cell::new(false),
         })
     }
@@ -436,7 +440,11 @@ impl Supervisor {
     /// One round: the roster, the hosts made to match it, the models, then every engineer's runner. Err: the connection is
     /// lost or the pairing is gone (the caller opens the session again); an engineer's own trouble is its own.
     pub async fn tick(self: &Rc<Self>) -> Result<(), String> {
-        let roster = self.bridge.roster().await?;
+        let mut roster = self.bridge.roster().await?;
+        // (A name is the owner's text from the game: cleaned once here, so no line or row of the app can be forged with it.)
+        for e in &mut roster.engineers {
+            e.name = crate::events::clean_name(&e.name);
+        }
         self.follow(&roster).await;
         self.reconcile(&roster).await;
         self.sync_models(&roster).await;
@@ -459,6 +467,7 @@ impl Supervisor {
                 self.max_tick.set(t);
             }
             self.published.borrow_mut().clear();
+            *self.offered.borrow_mut() = None;
             self.taken_request.set(None);
             return Ok(());
         }
@@ -579,6 +588,7 @@ impl Supervisor {
             self.drop_all_with(why, rewound || session_changed).await;
             self.taken_request.set(None);
             self.published.borrow_mut().clear();
+            *self.offered.borrow_mut() = None;
             // (An in-game model request belongs to the pairing it was made under.)
             let other_save = self
                 .pending_session
@@ -860,7 +870,9 @@ impl Supervisor {
                 // (Whatever the dropdown held when the owner chose is a real choice, even when the list has moved on since: a look
                 // at the machine that failed once must not make a choice vanish without a word.)
                 let offered_now = catalog.iter().any(|p| &p.name == name);
-                let was_offered = self.offered.borrow().iter().any(|n| n == name);
+                let was_offered = self.offered.borrow().as_ref().is_some_and(|(p, s, names)| {
+                    *p == roster.pairing && *s == roster.session && names.iter().any(|n| n == name)
+                });
                 if offered_now || was_offered {
                     self.request_model(name, Some(roster.pairing));
                     self.say(&format!(
@@ -872,8 +884,9 @@ impl Supervisor {
                         }
                     ));
                 } else {
+                    // (The name is the game's text: the request's number says which, the name stays out of the log.)
                     self.say(&format!(
-                        "model: {name} was chosen in game but isn't one the app offers; ignored"
+                        "model: request {id} from the game isn't one the app offers; ignored"
                     ));
                 }
             }
@@ -900,7 +913,7 @@ impl Supervisor {
         match self.bridge.models(&Value::Object(sent)).await {
             Ok(()) => {
                 *self.published.borrow_mut() = key;
-                *self.offered.borrow_mut() = shown;
+                *self.offered.borrow_mut() = Some((roster.pairing, roster.session.clone(), shown));
             }
             Err(e) => {
                 self.published.borrow_mut().clear();

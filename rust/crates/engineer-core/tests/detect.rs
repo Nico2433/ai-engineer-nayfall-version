@@ -756,7 +756,7 @@ fn after_switching_to_an_opencode_model_the_local_server_model_is_still_offered_
 }
 
 #[test]
-fn a_look_that_could_not_ask_leaves_what_the_last_one_found_and_one_that_worked_replaces_it() {
+fn only_a_transient_failure_keeps_the_last_look_and_only_for_three_looks_or_thirty_minutes() {
     let before = found(|d| {
         d.cli.insert(
             "opencode".into(),
@@ -768,44 +768,133 @@ fn a_look_that_could_not_ask_leaves_what_the_last_one_found_and_one_that_worked_
             .insert("local http://127.0.0.1:8080".into(), ids(&["local-model"]));
         d.endpoints
             .insert("openai https://x/v1".into(), ids(&["m"]));
+        d.endpoints
+            .insert("local http://127.0.0.1:9090".into(), ids(&["z"]));
     });
-    // The look: OpenCode listed nothing (its list failed), the local server didn't answer, Codex was refused, Claude Code
-    // wasn't found at all this time, and the OpenAI-compatible server now asks for a key.
-    let now = found(|d| {
-        d.cli.insert("opencode".into(), vec![]);
-        d.unavailable.insert("codex".into(), "too old".into());
-        d.keyless.push("openai https://x/v1".into());
-    });
-    let kept = keep_what_a_failed_probe_lost(&before, now);
+    let mut misses = Misses::new();
+    let t0 = 1_000_000u64;
+    // The look: OpenCode listed nothing (its listing didn't answer), the local server timed out, Claude Code's version probe
+    // didn't answer; Codex was refused, the OpenAI server wants a key, and the second local server answered with no models.
+    let failing = || {
+        found(|d| {
+            d.cli.insert("opencode".into(), vec![]);
+            d.unavailable.insert("codex".into(), "too old".into());
+            d.keyless.push("openai https://x/v1".into());
+            d.transient.extend([
+                "cli opencode".into(),
+                "cli claude-code".into(),
+                "endpoint local http://127.0.0.1:8080".into(),
+            ]);
+        })
+    };
+    let kept = merge_probes(&before, failing(), &mut misses, t0);
     assert_eq!(
         kept.cli["opencode"],
         ids(&["opencode/big-pickle", "opencode-go/glm"])
     );
     assert_eq!(kept.cli["claude-code"], ids(&["sonnet"]));
-    assert!(!kept.cli.contains_key("codex"), "refused is an answer");
     assert_eq!(
         kept.endpoints["local http://127.0.0.1:8080"],
         ids(&["local-model"])
     );
+    assert!(!kept.cli.contains_key("codex"), "refused is an answer");
     assert!(
         !kept.endpoints.contains_key("openai https://x/v1"),
         "a missing key is an answer"
     );
-    // A look that worked says what is there now, fewer models included.
+    assert!(
+        !kept.endpoints.contains_key("local http://127.0.0.1:9090"),
+        "an empty answer is an answer"
+    );
+    // The same probes fail on the next looks: kept until three looks in a row have failed, then gone.
+    let mut now = kept;
+    for look in 2..=4u64 {
+        now = merge_probes(&now, failing(), &mut misses, t0 + look * 1000);
+        let still = now.endpoints.contains_key("local http://127.0.0.1:8080");
+        assert_eq!(still, look <= 3, "look {look}");
+    }
+    assert!(!now.cli.contains_key("claude-code") && now.cli["opencode"].is_empty());
+    // A probe that worked says what is there and starts the count again.
     let worked = found(|d| {
         d.cli
             .insert("opencode".into(), ids(&["opencode/big-pickle"]));
-        d.cli.insert("claude-code".into(), ids(&["haiku"]));
         d.endpoints
             .insert("local http://127.0.0.1:8080".into(), ids(&["other"]));
     });
-    let kept = keep_what_a_failed_probe_lost(&before, worked);
-    assert_eq!(kept.cli["opencode"], ids(&["opencode/big-pickle"]));
-    assert_eq!(kept.cli["claude-code"], ids(&["haiku"]));
+    let after = merge_probes(&now, worked, &mut misses, t0 + 5000);
+    assert_eq!(after.cli["opencode"], ids(&["opencode/big-pickle"]));
     assert_eq!(
-        kept.endpoints["local http://127.0.0.1:8080"],
+        after.endpoints["local http://127.0.0.1:8080"],
         ids(&["other"])
     );
+    assert!(misses.is_empty());
+    // Thirty minutes of failing is too long even when it is only the second look.
+    let mut misses = Misses::new();
+    let one = found(|d| {
+        d.transient
+            .push("endpoint local http://127.0.0.1:8080".into())
+    });
+    let a = merge_probes(&before, one.clone(), &mut misses, t0);
+    assert!(a.endpoints.contains_key("local http://127.0.0.1:8080"));
+    let b = merge_probes(&a, one, &mut misses, t0 + MAX_STALE_MS + 1);
+    assert!(!b.endpoints.contains_key("local http://127.0.0.1:8080"));
+}
+
+#[test]
+fn http_statuses_and_errors_are_told_apart_into_answers_and_failures_that_say_nothing() {
+    for transient in [
+        "down",
+        "timed out",
+        "error sending request",
+        "500",
+        "503",
+        "429",
+        "408",
+        "expected value at line 1",
+    ] {
+        assert!(transient_failure(transient), "{transient}");
+    }
+    for answer in ["401", "403", "404", "400", "410"] {
+        assert!(!transient_failure(answer), "{answer}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn detect_marks_what_failed_without_saying_anything_apart_from_what_is_absent_refused_or_empty()
+ {
+    let config = with_openai(settings());
+    // Claude Code didn't answer its version; Codex answered but its model listing didn't; OpenCode answered everything with
+    // an empty list; both servers are down.
+    let mut m = Machine::new(
+        &[
+            ("claude", &[]),
+            ("codex", &[("--version", "codex-cli 0.172.0")]),
+            (
+                "opencode",
+                &[("--version", "2.4.9"), ("models --standalone", "")],
+            ),
+        ],
+        &[],
+    );
+    m.keys = Box::new(|p| Ok((p.backend == Backend::Openai).then(|| "k".to_string())));
+    let result = detect(&config, &m).await.unwrap();
+    let mut transient = result.transient.clone();
+    transient.sort();
+    assert_eq!(
+        transient,
+        [
+            "cli claude-code".to_string(),
+            "cli codex".to_string(),
+            format!("endpoint local {LOCAL}"),
+            format!("endpoint openai {OPENAI}"),
+        ],
+        "{result:?}"
+    );
+    assert!(
+        !result.transient.iter().any(|t| t == "cli opencode"),
+        "an empty list that was answered is no failure"
+    );
+    assert!(result.cli["opencode"].is_empty());
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -858,4 +947,95 @@ fn opencodes_free_quota_models_say_so_and_a_signed_in_plans_do_not() {
         "{}",
         label("glm")
     );
+}
+
+/// A detection that can change under the profiles (what a look at the machine finds, moment by moment).
+struct Changing(RefCell<Rc<Detection>>);
+
+impl DetectionSource for Changing {
+    fn snapshot(&self) -> Rc<Detection> {
+        self.0.borrow().clone()
+    }
+}
+
+#[test]
+fn a_model_the_game_was_shown_stays_switchable_after_a_look_loses_it_and_is_checked_again_never_built_from_a_name()
+ {
+    let fx = Fx::filled();
+    let mut config = settings();
+    config.credentials = None;
+    config.local = Some(LocalModel {
+        url: Some(LOCAL.into()),
+        model: Some("qwen3:4b".into()),
+        context: Some(32768),
+        think: Some(true),
+        ..Default::default()
+    });
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
+        d.endpoints
+            .insert(format!("local {LOCAL}"), ids(&["qwen3:4b", "llama3"]));
+    })))));
+    let profiles = Profiles::with_detection(config, fx.opts(), source.clone());
+    // What the dropdown held: the detected llama3 is in it.
+    let shown: Vec<String> = profiles
+        .choices()
+        .iter()
+        .map(|c| c.profile.name().to_string())
+        .collect();
+    assert!(shown.contains(&"local-llama3".to_string()), "{shown:?}");
+    // A look at the machine that finds nothing: the live list lost it…
+    *source.0.borrow_mut() = Rc::new(Detection::default());
+    assert!(profiles.find("local-llama3").is_none());
+    // …but the owner's choice from what they were shown can still be prepared and made the active model.
+    let backend = profiles.prepare_sync("local-llama3").unwrap();
+    profiles.commit_sync(&backend).unwrap();
+    assert_eq!(profiles.active(), "local-llama3");
+    // A name that was never listed is nothing: it is not made into a profile from the text.
+    for never in ["local-never-shown", "local-llama3-evil", "opencode-x", ""] {
+        let e = profiles.prepare_sync(never).map(|_| ()).unwrap_err();
+        assert!(e.contains("There's no model called"), "{never}: {e}");
+    }
+}
+
+#[test]
+fn a_model_shown_earlier_is_checked_again_for_its_key_and_its_program_before_it_is_used() {
+    // The key: shown with the key there, asked for after the key is gone.
+    let fx = Fx::filled();
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
+        d.endpoints
+            .insert(format!("local {LOCAL}"), ids(&["qwen3:4b", "llama3"]));
+    })))));
+    let mut config = settings();
+    config.credentials = None;
+    let profiles = Profiles::with_detection(config, fx.opts(), source.clone());
+    let _ = profiles.choices();
+    *source.0.borrow_mut() = Rc::new(Detection::default());
+    // (The local server's key isn't required: a model on it needs none, so only a profile that has one is asked.)
+    assert!(profiles.prepare_sync("local-llama3").is_ok());
+    // The program: a coding CLI shown, then not found any more (the program was uninstalled or its policy changed).
+    let fx = Fx::new();
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
+        d.cli.insert("claude-code".into(), ids(&["sonnet"]));
+    })))));
+    let opts = ConfigOptions {
+        cli_path: Some("/nonexistent-dir-for-the-test".into()),
+        ..fx.opts()
+    };
+    let profiles = Profiles::with_detection(settings(), opts, source.clone());
+    let shown: Vec<String> = profiles
+        .choices()
+        .iter()
+        .map(|c| c.profile.name().to_string())
+        .collect();
+    assert!(
+        shown.contains(&"claude-code-sonnet".to_string()),
+        "{shown:?}"
+    );
+    *source.0.borrow_mut() = Rc::new(Detection::default());
+    let e = profiles
+        .prepare_sync("claude-code-sonnet")
+        .map(|_| ())
+        .unwrap_err();
+    assert!(!e.is_empty(), "the program is found and vetted again: {e}");
+    assert_eq!(profiles.active(), "local-qwen3-4b", "nothing changed");
 }

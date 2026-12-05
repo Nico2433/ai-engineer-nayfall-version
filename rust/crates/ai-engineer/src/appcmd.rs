@@ -223,9 +223,14 @@ pub fn opencode(args: &[&str], opts: &ConfigOptions) -> Out {
             println!("(This is OpenCode's own sign-in, kept apart from your own OpenCode.)");
             let done = oc::run_inline(&path, &home, &["auth", verb]);
             // (A running app's model lists look again.)
-            oc::touch_signin(root.as_deref());
+            let recorded = oc::touch_signin(root.as_deref());
             if done {
-                ok(status(&home))
+                let mut text = status(&home);
+                if let Err(why) = recorded {
+                    text.push('\n');
+                    text.push_str(&why);
+                }
+                ok(text)
             } else {
                 fail(format!(
                     "`opencode auth {verb}` didn't finish. {}",

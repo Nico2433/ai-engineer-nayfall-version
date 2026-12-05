@@ -31,6 +31,11 @@ pub const RATE_LIMIT_HINT: &str = " OpenCode's free quota is used up. Sign in to
 /// What the engineer says in the game when its CLI failed.
 pub const CHAT_FAILURE: &str = "The engineer's CLI backend failed (see the app log).";
 
+/// The log line for a failed run: the program's own words and the app's hint, redacted and bounded together.
+pub fn diagnostic(label: &str, failure: &str, hint: &str, secrets: &[String]) -> String {
+    redact_with(&format!("{label} failed: {failure}{hint}"), 900, secrets)
+}
+
 /// What follows a CLI's own failure message in the log: the way out of OpenCode's used-up free quota, or the login to do.
 pub fn failure_hint(kind: CliKind, limited: bool, failure: &str) -> String {
     if limited && kind == CliKind::OpenCode {
@@ -45,6 +50,31 @@ pub fn failure_hint(kind: CliKind, limited: bool, failure: &str) -> String {
 #[cfg(test)]
 mod hint_tests {
     use super::*;
+
+    #[test]
+    fn the_whole_diagnostic_hint_included_is_redacted_and_bounded() {
+        let token = "sk-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+        let hint = format!(
+            " You are signed in to X: these models use that plan: {token}, Bearer abc.def {}",
+            "z".repeat(2000)
+        );
+        let d = diagnostic(
+            "OpenCode",
+            "Free usage limit reached",
+            &hint,
+            &["hunter2".to_string()],
+        );
+        assert!(d.starts_with("OpenCode failed: Free usage limit reached"));
+        assert!(!d.contains(token) && !d.contains("abc.def"), "{d}");
+        assert!(d.chars().count() <= 900, "{}", d.chars().count());
+        let d = diagnostic(
+            "OpenCode",
+            "key hunter2 refused",
+            "",
+            &["hunter2".to_string()],
+        );
+        assert!(!d.contains("hunter2"), "{d}");
+    }
 
     #[test]
     fn opencodes_used_up_free_quota_gets_the_way_out_and_other_failures_keep_theirs() {
@@ -748,11 +778,9 @@ impl CliDriver {
             }
             let chat =
                 (limited && self.kind == CliKind::OpenCode).then(|| RATE_LIMIT_CHAT.to_string());
+            // (The whole diagnostic is redacted and bounded together: the hint's own words come from the machine too.)
             return Err(fail(
-                format!(
-                    "{label} failed: {}{hint}",
-                    redact_with(&failure, 400, &secrets)
-                ),
+                diagnostic(label, &failure, &hint, &secrets),
                 !w.any,
                 chat,
             ));
