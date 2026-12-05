@@ -117,7 +117,9 @@ const BUILD_LINE = `local g = storage.test_goals[1] local b = g.block local F = 
 async function until(world: World, id: string, stop: (g: any) => boolean = (g) => g.status !== "ACTIVE") {
   const { game, lua } = world;
   const t0 = Number(await lua("rcon.print(game.tick)"));
-  await lua(`game.speed=${SPEED}`);
+  // (FIRST_BUILD: the game at normal speed until the first line says it builds, so the tick of that is read to a few ticks.)
+  await lua(`game.speed=${Bun.env.FIRST_BUILD ? 1 : SPEED}`);
+  let firstBuild: number | null = Bun.env.FIRST_BUILD ? null : 0;
   const started = Date.now();
   let last: any = null, seen = "", buildAfter = 0, after = 0;
   try {
@@ -131,6 +133,11 @@ async function until(world: World, id: string, stop: (g: any) => boolean = (g) =
       for (const l of p.build_log ?? []) {
         buildAfter = Math.max(buildAfter, l.n);
         console.log(`  build: ${l.text}`);
+        if (firstBuild === null && /^(Building|Built) the /.test(l.text)) {
+          firstBuild = Number(await lua("rcon.print(game.tick)")) - t0;
+          console.log(`  first build: ${firstBuild} game ticks after the goal was asked`);
+          await lua(`game.speed=${SPEED}`);
+        }
       }
       last = ((await game.tool("goal", { action: "status", id })) as any).result ?? {};
       const line = `${last.status} ${last.reason ?? ""} | next ${last.next ?? "-"}`;
