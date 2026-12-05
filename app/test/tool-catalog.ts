@@ -167,9 +167,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: "place",
-    short_description: "Place a building at a position, walking there first; crafts one (and its ingredients) if none is held. direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembler makes. A chest within 5 tiles of one of your drills snaps onto its output; drill with output \"chest\" brings its chest.",
+    short_description: "Place a building at a position, walking there first; crafts one (and its ingredients) if none is held. direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembler makes. A chest within 5 tiles of one of your mining machines snaps onto its output; a mining machine with output \"chest\" brings its chest.",
     description:
-      "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot." +
+      "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your mining machines snaps onto that machine's output tile (exact: true places it exactly where asked); the result says whether it is at a mining machine's output. For a mining machine, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot." +
       JOB,
     input_schema: object(
       {
