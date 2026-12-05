@@ -16,12 +16,13 @@
 //! The state is read through `snap()` below, which understands both storage shapes (an engineer's key is its `id` when it has one,
 //! else its owner), so the same assertions hold before and after the migration.
 use super::util::{Feed, PRELUDE, list, listy, num};
+use crate::cleanup::remove_scratch;
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
-use crate::server::{Server, StartOptions, root};
+use crate::server::{Server, StartOptions, exclusive_dir, private_dir, root};
 use crate::{R, check, check_eq, check_match};
 use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const SNAP: &str = concat!(
     "local function snap() ",
@@ -57,34 +58,35 @@ pub async fn run() -> R<()> {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "a05b0b3".into()); // the commit whose mod/ is 0.2.40
     let load_old = std::env::var("MOD").is_ok_and(|v| v == "old");
-    let old_mod = old_mod_dir(&old_ref)?;
-    let local = root().join(".local");
-    std::fs::create_dir_all(&local).map_err(|e| e.to_string())?;
-    let (save1, save2) = (
-        local.join("migration-save-1.zip"),
-        local.join("migration-save-2.zip"),
-    );
-    let keep = std::env::var_os("KEEP_SAVES").is_some();
-    let _remove = RemoveOnDrop(if keep {
-        vec![]
-    } else {
-        vec![save1.clone(), save2.clone()]
-    });
-    let fixture = root().join("scripts").join("fixtures").join(if load_old {
-        "protocol-6.json"
-    } else {
-        "protocol-8.json"
-    });
-    let ctx = Ctx {
-        load_old,
-        old_mod: old_mod.clone(),
-        fixture,
-        save1: save1.clone(),
-        save2: save2.clone(),
-    };
     let built = std::cell::RefCell::new(None);
     let checked = std::cell::RefCell::new(None);
     with_session("migration", async |s: &Session| {
+        // (Everything that touches disk or git is under the shared lock: the old mod's cache, the saves.)
+        let top = root();
+        let old_mod = old_mod_dir(&top, &private_dir(&[".local", "old-mod"])?, &old_ref)?;
+        let local = private_dir(&[".local"])?;
+        let (save1, save2) = (
+            local.join("migration-save-1.zip"),
+            local.join("migration-save-2.zip"),
+        );
+        let keep = std::env::var_os("KEEP_SAVES").is_some();
+        let _remove = RemoveOnDrop(if keep {
+            vec![]
+        } else {
+            vec![save1.clone(), save2.clone()]
+        });
+        let fixture = top.join("scripts").join("fixtures").join(if load_old {
+            "protocol-6.json"
+        } else {
+            "protocol-8.json"
+        });
+        let ctx = Ctx {
+            load_old,
+            old_mod,
+            fixture,
+            save1,
+            save2,
+        };
         // 1. Build the 0.2.40 save.
         let mut o = StartOptions::port(34480);
         o.mod_dir = Some(ctx.old_mod.clone());
@@ -156,49 +158,101 @@ struct Built {
     pre_b: Vec<Value>,
 }
 
-/// The old release's `mod/` folder, taken from git (`git archive <ref> mod`) once and kept under `.local/old-mod/<ref>/`.
-fn old_mod_dir(reference: &str) -> R<PathBuf> {
-    if reference.starts_with('-')
+/// The old release's `mod/` folder, taken from git once and kept under `<cache>/<commit id>/mod`. The reference is resolved to a
+/// commit id first (`git rev-parse --verify <ref>^{commit}`), so what names the cache is 40 hex digits and never the reference's own
+/// text (no dots, no slashes). The archive is extracted into a directory made exclusively inside the cache and published by one
+/// rename only after it checked out; nothing that already exists is ever removed (only the temporary directory this call made).
+pub fn old_mod_dir(top: &Path, cache: &Path, reference: &str) -> R<PathBuf> {
+    if reference.is_empty()
+        || reference.starts_with('-')
         || !reference
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c))
     {
         return Err(format!("OLD_REF {reference:?} isn't a plain git reference"));
     }
-    let top = root();
-    let dir = top
-        .join(".local")
-        .join("old-mod")
-        .join(reference.replace('/', "_"));
-    let mod_dir = dir.join("mod");
-    if !mod_dir.join("info.json").exists() {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let mut git = std::process::Command::new("git")
-            .args(["archive", reference, "mod"])
-            .current_dir(&top)
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("git archive: {e}"))?;
-        let tar = std::process::Command::new("tar")
-            .arg("-x")
-            .arg("-C")
-            .arg(&dir)
-            .stdin(git.stdout.take().expect("piped"))
-            .status()
-            .map_err(|e| format!("tar: {e}"))?;
-        let archived = git.wait().map_err(|e| e.to_string())?;
-        if !archived.success() || !tar.success() {
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(format!(
-                "couldn't extract mod/ of {reference} (git archive {archived}, tar {tar})"
-            ));
+    let resolved = std::process::Command::new("git")
+        .args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &format!("{reference}^{{commit}}"),
+        ])
+        .current_dir(top)
+        .output()
+        .map_err(|e| format!("git rev-parse: {e}"))?;
+    let id = String::from_utf8_lossy(&resolved.stdout).trim().to_string();
+    if !resolved.status.success() || id.len() != 40 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!(
+            "OLD_REF {reference:?} isn't a commit of this repository"
+        ));
+    }
+    let published = cache.join(&id);
+    if published.join("mod").join("info.json").exists() {
+        return finish_old_mod(&published, reference, &id);
+    }
+    let temp = exclusive_dir(cache, ".extracting")?;
+    let extracted = extract_mod(top, &id, &temp).and_then(|_| {
+        if temp.join("mod").join("info.json").exists() {
+            Ok(())
+        } else {
+            Err(format!("{id} has no mod/info.json"))
+        }
+    });
+    if let Err(e) = extracted {
+        let _ = remove_scratch(&temp); // (our own directory, made a moment ago)
+        return Err(e);
+    }
+    match std::fs::rename(&temp, &published) {
+        Ok(()) => {}
+        // Someone published the same commit first: theirs is as good, ours goes.
+        Err(_) if published.join("mod").join("info.json").exists() => {
+            let _ = remove_scratch(&temp);
+        }
+        Err(e) => {
+            let _ = remove_scratch(&temp);
+            return Err(format!("publishing {}: {e}", published.display()));
         }
     }
+    finish_old_mod(&published, reference, &id)
+}
+
+fn extract_mod(top: &Path, id: &str, into: &Path) -> R<()> {
+    let mut git = std::process::Command::new("git")
+        .args(["archive", id, "mod"])
+        .current_dir(top)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git archive: {e}"))?;
+    let tar = std::process::Command::new("tar")
+        .arg("-x")
+        .arg("-C")
+        .arg(into)
+        .stdin(git.stdout.take().expect("piped"))
+        .status()
+        .map_err(|e| format!("tar: {e}"))?;
+    let archived = git.wait().map_err(|e| e.to_string())?;
+    if archived.success() && tar.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "couldn't extract mod/ of {id} (git archive {archived}, tar {tar})"
+        ))
+    }
+}
+
+fn finish_old_mod(published: &Path, reference: &str, id: &str) -> R<PathBuf> {
+    let mod_dir = published.join("mod");
     let info: Value = serde_json::from_str(
         &std::fs::read_to_string(mod_dir.join("info.json")).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    println!("old mod {reference}: version {}", info["version"]);
+    println!(
+        "old mod {reference} ({}): version {}",
+        &id[..10],
+        info["version"]
+    );
     Ok(mod_dir)
 }
 
@@ -1219,4 +1273,69 @@ async fn again(server: &Server, ctx: &Ctx, first: &Value, ident: &Value) -> R<()
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cache(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("xtask-oldmod-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_reference_is_resolved_to_a_commit_and_the_cache_is_named_by_it() {
+        let (top, c) = (root(), cache("ok"));
+        let dir = old_mod_dir(&top, &c, "HEAD").unwrap();
+        let id = String::from_utf8(
+            std::process::Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .current_dir(&top)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        assert_eq!(dir, c.join(id.trim()).join("mod"));
+        assert!(dir.join("info.json").exists());
+        // Again: the published folder is used, nothing is extracted or removed.
+        std::fs::write(c.join(id.trim()).join("marker"), b"kept").unwrap();
+        assert_eq!(old_mod_dir(&top, &c, "HEAD").unwrap(), dir);
+        assert!(c.join(id.trim()).join("marker").exists());
+        // No temporary directory is left.
+        assert_eq!(std::fs::read_dir(&c).unwrap().count(), 1);
+        std::fs::remove_dir_all(&c).unwrap();
+    }
+
+    #[test]
+    fn dots_options_and_unknown_references_are_refused_and_leave_the_cache_alone() {
+        let (top, c) = (root(), cache("bad"));
+        std::fs::write(c.join("precious"), b"x").unwrap();
+        for bad in [
+            "",
+            "-x",
+            "--output=/tmp/x",
+            "../..",
+            "a b",
+            "no-such-ref-at-all",
+        ] {
+            assert!(old_mod_dir(&top, &c, bad).is_err(), "{bad:?}");
+        }
+        // A blob is not a commit; a tree-ish that isn't a commit is refused.
+        assert!(old_mod_dir(&top, &c, "HEAD:LICENSE").is_err());
+        let names: Vec<_> = std::fs::read_dir(&c)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["precious".to_string()],
+            "the cache gained or lost something: {names:?}"
+        );
+        std::fs::remove_dir_all(&c).unwrap();
+    }
 }

@@ -313,18 +313,16 @@ fn spawn_factorio(
     Ok(child)
 }
 
-/// The scratch folder for one server: made exclusively (a fresh name, never an existing path), private to the user, under
-/// `.local/test-server` of the repository whose own components are checked not to be links. Only this folder is ever removed.
-fn make_scratch() -> R<PathBuf> {
-    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let top = root();
-    let mut base = top.clone();
-    for part in [".local", "test-server"] {
+/// `<repository>/<parts…>` as real, canonical directories (made when missing, never through a link): the base the harness puts
+/// what it makes under.
+pub fn private_dir(parts: &[&str]) -> R<PathBuf> {
+    let mut base = root();
+    for part in parts {
         base.push(part);
         match base.symlink_metadata() {
             Ok(m) if m.file_type().is_symlink() => {
                 return Err(format!(
-                    "{} is a link: refusing to put test worlds under it",
+                    "{} is a link: refusing to put anything under it",
                     base.display()
                 ));
             }
@@ -342,9 +340,16 @@ fn make_scratch() -> R<PathBuf> {
             base.display()
         ));
     }
+    Ok(base)
+}
+
+/// A new directory under `base` with a fresh name (`<prefix>-<ms>-<pid>-<n>`), made exclusively (`create_dir`, so an existing path
+/// is never reused) and private to the user.
+pub fn exclusive_dir(base: &Path, prefix: &str) -> R<PathBuf> {
+    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     for _ in 0..100 {
         let name = format!(
-            "{}-{}-{}",
+            "{prefix}-{}-{}-{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis())
@@ -365,7 +370,18 @@ fn make_scratch() -> R<PathBuf> {
             Err(e) => return Err(format!("{}: {e}", dir.display())),
         }
     }
-    Err("couldn't find an unused test folder name".into())
+    Err(format!(
+        "couldn't find an unused name under {}",
+        base.display()
+    ))
+}
+
+/// The scratch folder for one server: exclusive, private, under `.local/test-server`. Only this folder is ever removed.
+fn make_scratch() -> R<PathBuf> {
+    // (Names start with the time: the lifecycle tests find their own by `-<pid>-`.)
+    let base = private_dir(&[".local", "test-server"])?;
+    let dir = exclusive_dir(&base, "w")?;
+    Ok(dir)
 }
 
 /// The mod's folder the harness copies from: this tree's `mod/` when none is given.
