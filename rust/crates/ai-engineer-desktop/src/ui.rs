@@ -310,6 +310,24 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
                 ui.end_row();
             });
     });
+    // Several engineers: each one's own state (busy, waiting for the model server's slot, idle), by number, name and id.
+    if view.engineers.len() > 1 {
+        ui.add_space(8.0);
+        for row in &view.engineers {
+            let (state, color) = match row.state {
+                ai_engineer::events::EngineerState::Idle => ("idle", MUTED),
+                ai_engineer::events::EngineerState::Busy => ("busy", ACCENT),
+                ai_engineer::events::EngineerState::Waiting => ("waiting for the model", WARN),
+            };
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("#{} {} (id {})", row.number, row.name, row.id)).strong());
+                ui.label(RichText::new(state).color(color));
+                if !row.doing.is_empty() && row.state != ai_engineer::events::EngineerState::Idle {
+                    ui.label(RichText::new(row.doing.clone()).small().color(MUTED));
+                }
+            });
+        }
+    }
     if let Some(b) = &view.error {
         ui.add_space(8.0);
         banner(ui, ERROR, |ui| {

@@ -135,6 +135,8 @@ pub struct Env {
     pub log: Log,
     /// What an engineer says it's doing (`#n` prefixed when it has siblings).
     pub on_status: Option<Rc<dyn Fn(&str)>>,
+    /// What every engineer is doing (called when anything in it changes; an empty list when none are hosted).
+    pub on_engineers: Option<Rc<dyn Fn(Vec<crate::events::EngineerRow>)>>,
     /// Called with every new agent (a local model gets loaded and its prompt cached).
     /// A warm-up task for a new agent (a local model gets loaded and its prompt cached), owned by its host: cancelled when the
     /// engineer goes, so a request it holds in the inference queue goes with it.
@@ -153,6 +155,8 @@ pub struct Host {
     pub runner: Rc<Runner>,
     key: String,
     warm: RefCell<Option<tokio::task::JoinHandle<()>>>,
+    /// What it last said it was doing.
+    doing: Rc<RefCell<String>>,
 }
 
 impl Host {
@@ -285,6 +289,8 @@ pub struct Supervisor {
     session: RefCell<Option<String>>,
     /// The highest game tick seen on the (ordered) connection, from every response: roster and every engineer's polls.
     max_tick: Cell<i64>,
+    /// What the window was last told about the engineers.
+    reported: RefCell<Option<Vec<crate::events::EngineerRow>>>,
     /// A tick lower than `max_tick` was seen: an earlier point of the save was loaded; it is where the game is now.
     rewound_to: Cell<Option<i64>>,
     owner: Cell<i64>,
@@ -307,6 +313,7 @@ impl Supervisor {
             pairing: Cell::new(0),
             session: RefCell::new(None),
             max_tick: Cell::new(0),
+            reported: RefCell::new(None),
             rewound_to: Cell::new(None),
             owner: Cell::new(0),
             taken_request: Cell::new(None),
@@ -329,6 +336,41 @@ impl Supervisor {
 
     pub fn host(&self, id: i64) -> Option<Rc<Host>> {
         self.hosts.borrow().get(&id).cloned()
+    }
+
+    /// Every hosted engineer's state, by id.
+    pub fn rows(&self) -> Vec<crate::events::EngineerRow> {
+        use crate::events::{EngineerRow, EngineerState};
+        let mut rows: Vec<EngineerRow> = self
+            .hosts
+            .borrow()
+            .values()
+            .map(|h| EngineerRow {
+                id: h.id,
+                number: h.number,
+                name: h.name.clone(),
+                state: if !h.runner.busy() {
+                    EngineerState::Idle
+                } else if h.runner.waiting() {
+                    EngineerState::Waiting
+                } else {
+                    EngineerState::Busy
+                },
+                doing: h.doing.borrow().clone(),
+            })
+            .collect();
+        rows.sort_by_key(|r| r.id);
+        rows
+    }
+
+    /// Tells the window what every engineer is doing, when it changed since the last time.
+    fn report(&self) {
+        let Some(f) = &self.env.on_engineers else { return };
+        let rows = self.rows();
+        if self.reported.borrow().as_ref() != Some(&rows) {
+            *self.reported.borrow_mut() = Some(rows.clone());
+            f(rows);
+        }
     }
 
     /// Whether any engineer is in a turn.
@@ -390,6 +432,7 @@ impl Supervisor {
         }
         // The app's model switch, once every engineer has drained: all of them or none.
         self.drive_switch().await;
+        self.report();
         Ok(())
     }
 
@@ -596,11 +639,11 @@ impl Supervisor {
             }
         }
         let prefix = {
-            let (number, name) = (entry.number, entry.name.clone());
+            let (number, name, id) = (entry.number, entry.name.clone(), entry.id);
             let me = Rc::downgrade(self);
             move |line: &str| -> String {
                 let size = me.upgrade().map(|s| s.hosts.borrow().len().max(1)).unwrap_or(1);
-                let label = if size > 1 { format!("#{number} {name}: ") } else { String::new() };
+                let label = if size > 1 { crate::events::label(number, &name, id) } else { String::new() };
                 format!("{label}{line}")
             }
         };
@@ -608,10 +651,16 @@ impl Supervisor {
             let (out, prefix) = (self.env.log.clone(), prefix.clone());
             Rc::new(move |line: &str| out(&prefix(line)))
         };
-        let on_status = self.env.on_status.clone().map(|f| -> Log {
-            let prefix = prefix.clone();
-            Rc::new(move |line: &str| f(&prefix(line)))
-        });
+        let doing: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
+        let on_status: Option<Log> = {
+            let (f, prefix, doing) = (self.env.on_status.clone(), prefix.clone(), doing.clone());
+            Some(Rc::new(move |line: &str| {
+                *doing.borrow_mut() = line.to_string();
+                if let Some(f) = &f {
+                    f(&prefix(line));
+                }
+            }))
+        };
         let runner = Runner::new(
             world_game,
             agent.clone(),
@@ -641,6 +690,7 @@ impl Supervisor {
                 runner,
                 key,
                 warm: RefCell::new(warm_task),
+                doing,
             }),
         );
         self.say(&format!("engineer #{} {} (id {}) is here", entry.number, entry.name, entry.id));
@@ -655,7 +705,8 @@ impl Supervisor {
         host.set_warm(None);
         let _ = host.runner.shutdown().await;
         forget_files(&self.env.conversations, &host.key);
-        self.say(&format!("engineer #{} {} {why}: its conversation is closed", host.number, host.name));
+        self.say(&format!("engineer #{} {} (id {}) {why}: its conversation is closed", host.number, host.name, host.id));
+        self.report();
     }
 
     /// Lets every engineer go but keeps their conversations (the pairing or the save changed, the session ended).

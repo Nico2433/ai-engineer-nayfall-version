@@ -242,6 +242,7 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
         catalog,
         log: Rc::new(log),
         on_status: Some(Rc::new(|s: &str| emit(Event::Doing(s.to_string())))),
+        on_engineers: Some(Rc::new(|rows| emit(Event::Engineers(rows)))),
         warm: Some(Rc::new(|agent: &Rc<Agent>| Shell::warm(agent))),
         settings_path: config_path(options).display().to_string(),
     };

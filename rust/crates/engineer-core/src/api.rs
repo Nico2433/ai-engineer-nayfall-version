@@ -14,6 +14,8 @@ pub struct Signal(Rc<SignalInner>);
 #[derive(Default)]
 struct SignalInner {
     aborted: Cell<bool>,
+    /// A request of this turn is in line for a slot of a shared inference queue.
+    waiting: Cell<bool>,
     notify: Notify,
 }
 
@@ -27,6 +29,13 @@ impl Signal {
     }
     pub fn aborted(&self) -> bool {
         self.0.aborted.get()
+    }
+    /// Whether this turn's request is waiting for the model server's slot (set by the inference queue).
+    pub fn waiting(&self) -> bool {
+        self.0.waiting.get()
+    }
+    pub fn set_waiting(&self, on: bool) {
+        self.0.waiting.set(on);
     }
     /// Resolves once aborted (immediately if it already is).
     pub async fn cancelled(&self) {

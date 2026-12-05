@@ -23,8 +23,51 @@ pub enum Event {
     },
     /// What the engineer says it is doing.
     Doing(String),
+    /// What each engineer is doing, when anything changed (empty: none are hosted).
+    Engineers(Vec<EngineerRow>),
     /// The run can't go on without the owner (a rejected RCON password, a mod of another protocol).
     Fatal(String),
+}
+
+/// Where an engineer is in its work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineerState {
+    /// Between turns.
+    Idle,
+    /// In a turn (the model is working or a tool is running).
+    Busy,
+    /// In a turn, its request waiting for the model server because another engineer's holds the slot.
+    Waiting,
+}
+
+/// One engineer as the window shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineerRow {
+    pub id: i64,
+    /// Its place in its owner's roster (#1 is the first).
+    pub number: i64,
+    pub name: String,
+    pub state: EngineerState,
+    /// What it says it is doing.
+    pub doing: String,
+}
+
+/// The label a hosted engineer's lines carry when it has siblings: `#2 Beta (id 21): `.
+pub fn label(number: i64, name: &str, id: i64) -> String {
+    format!("#{number} {name} (id {id}): ")
+}
+
+/// A line without its engineer's label (the plain line the rest of the app knows how to read), and the label's `(number, id)`.
+pub fn split_label(line: &str) -> (Option<(i64, i64)>, &str) {
+    let Some(rest) = line.strip_prefix('#') else { return (None, line) };
+    let Some((number, rest)) = rest.split_once(' ') else { return (None, line) };
+    let Ok(number) = number.parse::<i64>() else { return (None, line) };
+    let Some((head, tail)) = rest.split_once("): ") else { return (None, line) };
+    let Some((_, id)) = head.rsplit_once(" (id ") else { return (None, line) };
+    match id.parse::<i64>() {
+        Ok(id) => (Some((number, id)), tail),
+        Err(_) => (None, line),
+    }
 }
 
 pub type Sink = Arc<dyn Fn(&Event) + Send + Sync>;

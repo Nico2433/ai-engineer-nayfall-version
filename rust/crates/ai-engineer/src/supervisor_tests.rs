@@ -259,6 +259,8 @@ struct Rig {
     profiles: Rc<Profiles>,
     dir: PathBuf,
     log: Rc<RefCell<Vec<String>>>,
+    /// What the window was told about the engineers, each time it changed.
+    reports: Rc<RefCell<Vec<Vec<crate::events::EngineerRow>>>>,
 }
 
 fn dir(tag: &str) -> PathBuf {
@@ -287,6 +289,8 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
     let switcher = SharedSwitcher::new(profiles.clone(), queues.clone(), profiles.backends["small"].clone());
     let log = Rc::new(RefCell::new(vec![]));
     let sink = log.clone();
+    let reports = Rc::new(RefCell::new(vec![]));
+    let told = reports.clone();
     let tools: Vec<Value> = serde_json::from_str(include_str!("../../engineer-core/tests/fixtures/tools.json")).unwrap();
     let env = Env {
         conversations: dir.clone(),
@@ -294,6 +298,7 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
         catalog: Catalog::new(&tools),
         log: Rc::new(move |l: &str| sink.borrow_mut().push(l.to_string())),
         on_status: None,
+        on_engineers: Some(Rc::new(move |rows| told.borrow_mut().push(rows))),
         warm: warm.then(|| -> Rc<dyn Fn(&Rc<engineer_core::agent::Agent>) -> Option<tokio::task::JoinHandle<()>>> {
             Rc::new(|agent| {
                 let agent = agent.clone();
@@ -307,7 +312,7 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
     };
     let bridge: Rc<dyn Bridge> = Rc::new(FakeBridge(modd.clone()));
     let sup = Supervisor::new(bridge, env, switcher);
-    Rig { modd, model, big, sup, queues, profiles, dir, log }
+    Rig { modd, model, big, sup, queues, profiles, dir, log, reports }
 }
 
 fn run<F: std::future::Future>(f: F) -> F::Output {
@@ -879,5 +884,47 @@ fn a_model_chosen_in_game_is_dropped_when_another_save_is_loaded_even_under_the_
         settle().await;
         assert_eq!(r.sup.pending_model(), None);
         assert!(r.profiles.committed.borrow().is_empty());
+    });
+}
+
+#[test]
+fn each_engineer_reports_idle_busy_or_waiting_for_the_model_and_its_lines_carry_number_name_and_id() {
+    use crate::events::EngineerState::*;
+    run(async {
+        let r = rig("rows", &TWO);
+        r.model.hold.set(true);
+        r.start().await;
+        let states = |r: &Rig| r.sup.rows().iter().map(|x| (x.id, x.state)).collect::<Vec<_>>();
+        assert_eq!(states(&r), vec![(11, Idle), (12, Idle)]);
+        assert_eq!(r.reports.borrow().last().map(|v| v.len()), Some(2), "the window is told who is hosted");
+        r.say(11, "a");
+        r.say(12, "b");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(states(&r), vec![(11, Busy), (12, Waiting)], "a holds the slot, b waits for it");
+        r.sup.tick().await.unwrap(); // (the window is told at the end of each round)
+        assert_eq!(r.reports.borrow().last().unwrap()[1].state, Waiting, "and the window is told");
+        r.model.release.notify_one();
+        settle().await;
+        assert_eq!(states(&r), vec![(11, Idle), (12, Busy)], "a is done; b got its slot");
+        r.model.release.notify_one();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        assert_eq!(states(&r), vec![(11, Idle), (12, Idle)]);
+        let told = r.reports.borrow().len();
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.reports.borrow().len(), told, "nothing changed: nothing said");
+        // Lines of an engineer with siblings carry its label, which the window reads back.
+        let lines = r.log.borrow().clone();
+        assert!(lines.iter().any(|l| l.starts_with("#2 Beta (id 12): ")), "{lines:?}");
+        let (who, rest) = crate::events::split_label("#2 Beta (id 12): error: boom");
+        assert_eq!((who, rest), (Some((2, 12)), "error: boom"));
+        assert_eq!(crate::events::split_label("#x Beta (id 12): hi"), (None, "#x Beta (id 12): hi"));
+        assert_eq!(crate::events::split_label("plain line"), (None, "plain line"));
+        // One that goes leaves the list.
+        r.modd.roster.borrow_mut().engineers.retain(|e| e.id != 12);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.reports.borrow().last().unwrap().iter().map(|x| x.id).collect::<Vec<_>>(), vec![11]);
     });
 }

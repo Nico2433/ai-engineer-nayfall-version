@@ -64,6 +64,15 @@ impl InferenceQueue {
         }
         self.waiting.set(self.waiting.get() + 1);
         let line = Waiting(&self.waiting);
+        // (Its turn says it is waiting; whichever way this ends, it isn't any more.)
+        struct Marked(Signal);
+        impl Drop for Marked {
+            fn drop(&mut self) {
+                self.0.set_waiting(false);
+            }
+        }
+        signal.set_waiting(true);
+        let _marked = Marked(signal.clone());
         let permit = tokio::select! {
             p = self.slots.clone().acquire_owned() => p.map_err(|_| ApiError::Other("aborted".into()))?,
             _ = signal.cancelled() => return Err(ApiError::Other("aborted".into())),

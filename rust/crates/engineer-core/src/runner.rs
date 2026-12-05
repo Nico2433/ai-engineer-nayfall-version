@@ -795,6 +795,11 @@ impl Runner {
         self.inner.borrow().turn.is_some()
     }
 
+    /// Whether the running turn's request waits for the model server (another engineer's request holds its slot).
+    pub fn waiting(&self) -> bool {
+        self.inner.borrow().abort.as_ref().is_some_and(|a| a.waiting())
+    }
+
     /// Wait for the running turn (tests, shutdown).
     pub async fn idle(&self) {
         loop {

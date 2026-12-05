@@ -56,6 +56,8 @@ pub struct ViewState {
     pub paired: Option<String>,
     pub pairing_code: Option<String>,
     pub doing: Option<String>,
+    /// Each hosted engineer: its id, name and whether it is busy, waiting for the model or idle.
+    pub engineers: Vec<ai_engineer::events::EngineerRow>,
     pub error: Option<Banner>,
     /// The last five things that happened (newest last).
     pub activity: Vec<String>,
@@ -147,6 +149,7 @@ impl ViewState {
             paired: None,
             pairing_code: None,
             doing: None,
+            engineers: vec![],
             error: None,
             activity: vec![],
             overview,
@@ -167,20 +170,22 @@ impl ViewState {
     pub fn apply(&mut self, event: &Event, now: &str) {
         match event {
             Event::Log(line) => {
-                // What happened, for "Recent activity": the connection chatter and bookkeeping aren't actions.
-                let quiet = line.starts_with("Connected to")
-                    || line.starts_with("Waiting for Factorio")
-                    || line.starts_with("Lost the game")
-                    || line.starts_with("  turn took")
-                    || line.starts_with("  cost about")
-                    || line.starts_with("===");
+                // What happened, for "Recent activity": the connection chatter and bookkeeping aren't actions. (A line of an
+                // engineer with siblings carries its `#n name (id n):` label, which stays in the activity but isn't read.)
+                let (_, plain) = ai_engineer::events::split_label(line);
+                let quiet = plain.starts_with("Connected to")
+                    || plain.starts_with("Waiting for Factorio")
+                    || plain.starts_with("Lost the game")
+                    || plain.starts_with("  turn took")
+                    || plain.starts_with("  cost about")
+                    || plain.starts_with("===");
                 if !quiet && !line.trim().is_empty() {
                     self.activity.push(line.trim().to_string());
                     if self.activity.len() > ACTIVITY_KEPT {
                         self.activity.remove(0);
                     }
                 }
-                if let Some(rest) = line.strip_prefix("error: ") {
+                if let Some(rest) = plain.strip_prefix("error: ") {
                     self.error = Some(Banner {
                         time: now.into(),
                         text: rest.trim().to_string(),
@@ -202,6 +207,7 @@ impl ViewState {
             }
             Event::Disconnected(why) => {
                 self.game = GameLink::Waiting;
+                self.engineers.clear();
                 self.paired = None;
                 self.pairing_code = None;
                 self.error = Some(Banner {
@@ -215,6 +221,7 @@ impl ViewState {
                 self.pairing_code = None;
                 self.run = RunState::Running;
             }
+            Event::Engineers(rows) => self.engineers = rows.clone(),
             Event::Doing(what) => self.doing = (!what.is_empty()).then(|| what.clone()),
             Event::Fatal(why) => {
                 self.error = Some(Banner {
