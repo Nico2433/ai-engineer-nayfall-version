@@ -204,6 +204,8 @@ export class Game {
     return this.call("test_engineer", { owner, id, ...(name ? { name } : {}), ...(position ? { position } : {}) }) as Promise<{
       id: number;
       owner: number;
+      /** Its place in its owner's roster (#1 is the first). */
+      number: number;
       position: { x: number; y: number };
     }>;
   }

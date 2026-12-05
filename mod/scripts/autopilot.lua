@@ -5491,6 +5491,7 @@ function M.settle(rec, r, st, reason, action)
   return nil, "keep-busy here: " .. (st == "needs_owner" and ("waiting for you to " .. reason) or reason)
 end
 
+M.LINES_UNITS = 16 -- of the tick's planning budget (util.take) an ore-line planning step takes
 local function run(eid, rec, keep_busy)
   local s = state(rec)
   s.route = M.route(rec)
@@ -5520,7 +5521,13 @@ local function run(eid, rec, keep_busy)
       s.chart_again_at = here and game.tick + 120 or nil
     end
     if vanilla then
-      M.lines_step(rec)
+      -- (An ore-line planning step takes its turn and a share of the tick's planning budget, with the fluid-line and
+      -- outpost searches: any number of engineers planning cost one slice a tick.)
+      local work = s.lines_work
+      if work and not work.done and util.turn(eid .. ":lines", nil, util.budget_left() >= M.LINES_UNITS) then
+        util.take(M.LINES_UNITS)
+        M.lines_step(rec)
+      end
       M.smelting_sample(rec)
     end
   end
@@ -5528,6 +5535,8 @@ local function run(eid, rec, keep_busy)
   if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
   local ai = (storage.ai_turn or {})[eid]
   if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
+  -- One engineer decides a tick (survey, planning, searches): the others ask again 30 ticks on, in turn.
+  if not util.decision_turn(eid) then return end
   if not rec.adopted then adopt(rec) end
   if not s.home then
     local _, first = next(rec.built or {})
@@ -5649,7 +5658,8 @@ goals.on_change = function(rec, goal, text)
 end
 
 function M.tick()
-  for _, eid in ipairs(util.engineer_order()) do
+  -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
+  for _, eid in ipairs(util.decision_order()) do
     local rec = storage.engineers[eid]
     local keep_busy = (storage.keep_busy or {})[eid] == true
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto

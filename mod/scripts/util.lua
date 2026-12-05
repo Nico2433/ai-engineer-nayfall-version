@@ -437,6 +437,30 @@ function M.take(n, clock)
   b.used = b.used + got
   return got
 end
+-- One engineer's decision a tick (the keep-busy and goal decision that can search, survey and plan): the engineers take
+-- turns, in id order starting after the one served last (`storage.decision_turn`: the tick it was served and who), so with
+-- several engineers ready none is passed over by the ones before it. Engineers busy with a job never ask. `clock` (tests)
+-- stands in for game.tick.
+function M.decision_order()
+  local order = M.engineer_order()
+  local last = (storage.decision_turn or {}).last
+  local start = 1
+  for i, id in ipairs(order) do
+    if last ~= nil and id > last then start = i break end
+  end
+  local out = {}
+  for i = 0, #order - 1 do out[#out + 1] = order[(start - 1 + i) % #order + 1] end
+  return out
+end
+function M.decision_turn(id, clock)
+  local now = clock or game.tick
+  local d = storage.decision_turn
+  if not d then d = {tick = -1}; storage.decision_turn = d end
+  if d.tick == now then return d.id == id end
+  d.tick, d.id, d.last = now, id, id
+  return true
+end
+
 -- A rate kept per minute, said per second (the owner's and the model's unit): `per_s` the number with three significant digits
 -- (0.0167, 0.2, 1.5), `rate_text` "0.2/s".
 function M.per_s(per_minute) return tonumber(string.format("%.3g", per_minute / 60)) end

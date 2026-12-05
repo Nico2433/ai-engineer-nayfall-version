@@ -623,10 +623,18 @@ function M.build_views(d)
     elseif v.build then units[#units + 1] = unit end
   end
   table.sort(units)
+  -- (Round robin: the view after the one that last had the budget goes first, so a view that takes long never holds the
+  -- others back, whatever engineer it is.)
+  local first = 1
+  for i, unit in ipairs(units) do
+    if d.view_last and unit > d.view_last then first = i break end
+  end
   local budget = M.VIEW_CELLS
-  for _, unit in ipairs(units) do
+  for k = 0, #units - 1 do
+    local unit = units[(first - 1 + k) % #units + 1]
     local v = d.views[unit]
     if not (v.build.wait and game.tick < v.build.wait) then
+      d.view_last = unit
       budget = build_step(d, v, budget)
       if budget <= 0 then break end
     end
