@@ -200,37 +200,41 @@ fn a_login_folder_is_made_private_or_the_check_fails_closed() {
     }
 }
 
-/// Runs `run_quiet` on its own thread and waits for it on a channel: a probe that never returned would fail this test
-/// after a generous cap instead of hanging the suite. Nothing here depends on how fast the machine is.
-fn run_quiet_capped(
-    env: &BTreeMap<String, String>,
-    dir: &Path,
-    script: &str,
-    limit: Duration,
-) -> Option<(i32, String)> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            let out = engineer_core::cli::resolve::run_quiet(
-                Path::new("/bin/sh"),
-                &["-c", script],
-                env,
-                dir,
-                limit,
-            );
-            let _ = tx.send(out);
-        });
-        rx.recv_timeout(Duration::from_secs(120))
-            .expect("run_quiet never returned")
-    })
+/// Kills what the probe scenarios started (the pids they wrote down, their groups) and the supervised child's own group, whatever
+/// the assertions did: it runs on drop, so a failing assertion or a panic can't leave a `sleep 300` behind.
+struct Reaper {
+    dir: std::path::PathBuf,
+    child_group: Option<u32>,
 }
 
+impl Drop for Reaper {
+    fn drop(&mut self) {
+        for file in ["pids", "held"] {
+            if let Ok(text) = std::fs::read_to_string(self.dir.join(file)) {
+                for pid in text.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
+                    kill_group(pid, true);
+                    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+                }
+            }
+        }
+        if let Some(g) = self.child_group {
+            kill_group(g, true);
+        }
+    }
+}
+
+/// The scenarios of the test below, run in a process of their own (the parent supervises it with a hard deadline): started only
+/// by the parent, with `AIE_PROBE_DIR` set.
 #[test]
-fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it_up() {
-    let dir = TempDir::new("quiet");
-    let env = env();
-    // A timeout: the program and the helper it started both go. Both sleep for five minutes, so only the probe's own
-    // timeout can end the call, and only its kill can end them: no timing is assumed beyond that.
+#[ignore = "run by the parent test in a supervised child process"]
+fn probe_scenarios_child() {
+    use engineer_core::cli::resolve::run_quiet;
+    let Some(dir) = std::env::var_os("AIE_PROBE_DIR").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let vars = env();
+    // A timeout: the program and the helper it started both go. Both sleep for five minutes, so only the probe's own timeout can
+    // end the call, and only its kill can end them.
     let pids = dir.join("pids");
     let script = format!(
         "sleep 300 & echo $! > {}; echo $$ >> {}; wait",
@@ -239,9 +243,77 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
     );
     let limit = Duration::from_secs(3);
     let started = Instant::now();
-    assert_eq!(run_quiet_capped(&env, dir.path(), &script, limit), None);
-    assert!(started.elapsed() >= limit, "ended before its timeout");
-    let ids: Vec<u32> = std::fs::read_to_string(&pids)
+    let out = run_quiet(Path::new("/bin/sh"), &["-c", &script], &vars, &dir, limit);
+    let timed_out = out.is_none() && started.elapsed() >= limit;
+    // A normal exit with a descendant (in a group of its own) keeping stdout open: answered although that process is still
+    // running (it sleeps five minutes), so the call can't have waited for the pipe.
+    let held = dir.join("held");
+    let script = format!(
+        "echo version-1.2.3; (set -m; sleep 300 & echo $! > {}) ; exit 0",
+        held.display()
+    );
+    let out = run_quiet(
+        Path::new("/bin/sh"),
+        &["-c", &script],
+        &vars,
+        &dir,
+        Duration::from_secs(60),
+    );
+    let answered = out.is_some_and(|(code, text)| code == 0 && text.contains("version-1.2.3"));
+    let pid: u32 = std::fs::read_to_string(&held)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let still_running = alive(pid) && !is_zombie(pid);
+    std::fs::write(
+        dir.join("result"),
+        format!("timed_out={timed_out}\nanswered={answered}\nheld_running={still_running}\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it_up() {
+    use std::os::unix::process::CommandExt;
+    let dir = TempDir::new("quiet");
+    let mut reaper = Reaper {
+        dir: dir.path().to_path_buf(),
+        child_group: None,
+    };
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "probe_scenarios_child",
+            "--test-threads=1",
+        ])
+        .env("AIE_PROBE_DIR", dir.path())
+        .process_group(0)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    reaper.child_group = Some(child.id());
+    // A hard deadline, whatever the probe does: the child is killed with its group when it passes.
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the probe scenarios never ended (killed with their group)"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(status.success(), "the probe scenarios failed: {status}");
+    let result = std::fs::read_to_string(dir.join("result")).unwrap();
+    assert!(
+        result.contains("timed_out=true"),
+        "ended before its timeout: {result}"
+    );
+    let ids: Vec<u32> = std::fs::read_to_string(dir.join("pids"))
         .unwrap()
         .lines()
         .map(|l| l.trim().parse().unwrap())
@@ -251,26 +323,14 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p)), 30000),
         "a process outlived the probe"
     );
-    // A normal exit with a descendant (in a group of its own) keeping stdout open: answered although that process is
-    // still running (it sleeps five minutes), so the call can't have waited for the pipe.
-    let held = dir.join("held");
-    let script = format!(
-        "echo version-1.2.3; (set -m; sleep 300 & echo $! > {}) ; exit 0",
-        held.display()
+    assert!(
+        result.contains("answered=true"),
+        "no answer with a pipe held open: {result}"
     );
-    let out = run_quiet_capped(&env, dir.path(), &script, Duration::from_secs(60));
-    assert!(out.is_some_and(|(code, text)| code == 0 && text.contains("version-1.2.3")));
-    let pid: u32 = std::fs::read_to_string(&held)
-        .expect("the helper was started")
-        .trim()
-        .parse()
-        .unwrap();
-    let still_running = alive(pid) && !is_zombie(pid);
-    kill_group(pid, true);
-    unsafe {
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
-    assert!(still_running, "the call waited for the held pipe's process");
+    assert!(
+        result.contains("held_running=true"),
+        "the call waited for the held pipe's process: {result}"
+    );
 }
 
 /// A killed child nobody has waited for yet still answers `kill 0`; this tells it from a live one.
