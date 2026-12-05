@@ -165,8 +165,8 @@ async function shapeOf(lua: (c: string) => Promise<string>) {
     await lua(
       MOD +
         " local o = {engineers = {}, next = storage.next_engineer, schema = storage.schema, goals = {}, tasks = {}, pings = {}} for k, r in pairs(storage.engineers) do o.engineers[tostring(k)] = {id = r.id, owner = r.owner, number = r.number, name = r.name} end " +
-        "for k, b in pairs(storage.goals) do local l = {} for _, g in ipairs(b.list) do l[#l + 1] = g.id .. g.item end o.goals[tostring(k)] = l end " +
-        "for k, q in pairs(storage.tasks) do local l = {} for _, t in ipairs(q.list) do l[#l + 1] = t.id .. t.title .. t.status end o.tasks[tostring(k)] = l end " +
+        "for k, b in pairs(storage.goals) do local l = {} for _, g in ipairs(b.list) do l[#l + 1] = g.id .. g.item end if #l > 0 then o.goals[tostring(k)] = l end end " +
+        "for k, q in pairs(storage.tasks) do local l = {} for _, t in ipairs(q.list) do l[#l + 1] = t.id .. t.title .. t.status end if #l > 0 then o.tasks[tostring(k)] = l end end " +
         "for k, p in pairs(storage.pings) do o.pings[tostring(k)] = #p end rcon.print(helpers.table_to_json(o))",
     ),
   );
