@@ -1145,7 +1145,11 @@ tools.mine = function(rec, args)
 end
 tools.place = function(rec, args)
   number_arg(args, "x"); number_arg(args, "y")
-  return jobs.start(rec, "place", args)
+  -- (A chest near the engineer's own drill snaps onto its output only when asked for through this tool, never for a planner's own placements.)
+  local copy = {}
+  for k, v in pairs(args) do copy[k] = v end
+  copy.snap = true
+  return jobs.start(rec, "place", copy)
 end
 tools.pick_up = function(rec, args) return jobs.start(rec, "pickup", args) end
 -- Science packs put into a lab while a goal makes them: the insert goes ahead (an explicit request for N is honoured) and the result carries an

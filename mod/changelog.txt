@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.43
+Date: 05. 12. 2026
+  Changes:
+    - A chest placed near a drill collects what the drill mines only on the drill's output tile (a chest placed beside it took nothing: the owner's Lignumis report). `place` of a container within 5 tiles of one of your drills whose output tile is free puts it on that tile (the drill's `drop_position`) and says so; a chest not at any drill's output says where the drill drops instead; `exact: true` places it exactly where asked.
+    - `place` of a drill names its exact output tile and points to the chest placed there and to `mine_patch` (drills = 1), which builds the drill, its chest and its fuel. `place` takes `output: "chest"` for a drill: the chest is placed at the drill's drop position together with it (held, or crafted on the way).
+    - The place and mining-machine texts say "mining machine" (a prompt test bans the word drill off planets without patches); the Rust head prompt gets a line on the chest at the machine's output tile.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.42
 Date: 04. 12. 2026
   Changes:

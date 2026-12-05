@@ -619,15 +619,24 @@ local function smeltable(drill)
   return false
 end
 
+local function tile_of(p) return {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
+
 -- How a just-placed drill's output is used: what it feeds, or where a furnace or chest would catch it.
 local function drill_output_note(drill)
   local target = util.drill_target(drill)
-  if target then return "It feeds the " .. target.name .. " at " .. serpent.line(util.pos(target.position)) end
+  if target then
+    return "It feeds the " .. target.name .. " at " .. serpent.line(util.pos(target.position)) ..
+      " (its output tile is " .. serpent.line(util.pos(tile_of(drill.drop_position))) .. ")"
+  end
   local furnace = prototypes.entity["stone-furnace"]
   local spot = furnace and feed_spot(drill, furnace)
+  local tile = serpent.line(util.pos(tile_of(drill.drop_position)))
   local catch = spot and (smeltable(drill) and "a stone-furnace placed at " or "a chest or another drill placed at ") ..
     serpent.line(util.pos(spot)) .. " would take it"
-  return "Its output drops on the ground at " .. serpent.line(util.pos(drill.drop_position)) .. (catch and ("; " .. catch) or "")
+  -- (The exact output tile, and the easy way: a chest placed near the drill snaps onto it, and place with output = "chest" puts both in.)
+  return "Its output drops on the ground at " .. serpent.line(util.pos(drill.drop_position)) .. " (tile " .. tile .. ")" ..
+    (catch and ("; " .. catch) or "") .. ". To collect it, place a chest at " .. tile .. " (a chest placed within 5 tiles of the drill snaps there); " ..
+    "for ore, coal or peat into a chest with fuel handled, mine_patch (resource, drills = 1) builds the drill, chest and fuel"
 end
 
 -- For a just-placed furnace: which drill feeds it, or why a drill next to it doesn't.
@@ -1252,6 +1261,77 @@ local function craft_one(rec, name)
   rec.crafting = true
 end
 
+-- A container goes where a drill of this force drops its output, not beside it: how far from where it was asked for such a spot still takes it.
+local DRILL_SNAP = 5
+local CONTAINERS = {container = true, ["logistic-container"] = true}
+
+-- How far a drill's center can be from its output tile: the largest drill's half size plus its drop vector (and a tile for the rounding), read from the
+-- prototypes once; the search for drills near a requested chest is DRILL_SNAP past it.
+local drill_reach
+local function max_drill_reach()
+  if drill_reach then return drill_reach end
+  local r = 0
+  for _, proto in pairs(prototypes.get_entity_filtered({{filter = "type", type = "mining-drill"}})) do
+    local v = proto.vector_to_place_result
+    local vx, vy = v and (v.x or v[1]) or 0, v and (v.y or v[2]) or 0
+    r = math.max(r, math.max(proto.tile_width, proto.tile_height) / 2 + math.sqrt(vx * vx + vy * vy) + 1)
+  end
+  drill_reach = r
+  return r
+end
+
+-- Whether `drill` is the engineer's own, on its surface, still standing: only those are looked into (util.drill_target can write a drop target),
+-- snapped to or reported.
+local function own_drill(rec, drill)
+  return drill.valid and drill.unit_number ~= nil and (rec.built or {})[drill.unit_number] == drill and drill.surface == rec.entity.surface
+end
+
+-- For a container of `proto` asked for at `p` (the coordinates as asked, not on the grid): the tile of the closest of the engineer's own unfed drills'
+-- output tiles within DRILL_SNAP of it that is free (equal distances: the lowest unit number), and a sentence saying where the chest is relative to the
+-- drills' outputs; the drill too. Nil when none of its own drills stands near.
+local function container_at_drill(rec, proto, p)
+  local e = rec.entity
+  local best, nearest
+  for _, drill in ipairs(e.surface.find_entities_filtered{type = "mining-drill", force = e.force, position = p, radius = DRILL_SNAP + max_drill_reach()}) do
+    if own_drill(rec, drill) then
+      local tile = tile_of(drill.drop_position)
+      local target = util.drill_target(drill)
+      local dist = util.distance(tile, p)
+      local function closer(a, d) return not a or d < a.dist - 1e-6 or (math.abs(d - a.dist) <= 1e-6 and drill.unit_number < a.drill.unit_number) end
+      if closer(nearest, dist) then nearest = {drill = drill, tile = tile, fed = target, dist = dist} end
+      if not target and dist <= DRILL_SNAP and closer(best, dist)
+          and e.surface.can_place_entity{name = proto.name, position = tile, force = e.force} then
+        best = {drill = drill, tile = tile, dist = dist}
+      end
+    end
+  end
+  if best then
+    local at = serpent.line(util.pos(best.drill.position))
+    if best.dist < 0.6 then return best.tile, "the chest is at the drill's output: the " .. best.drill.name .. " at " .. at .. " drops into it", best.drill end
+    return best.tile, "placed at the output of the " .. best.drill.name .. " at " .. at .. " (it drops at " .. serpent.line(util.pos(best.tile)) ..
+      "), not where you asked: a chest beside a drill takes nothing", best.drill
+  end
+  if nearest then
+    return nil, "not at any drill's output: the " .. nearest.drill.name .. " at " .. serpent.line(util.pos(nearest.drill.position)) ..
+      (nearest.fed and (" already feeds the " .. nearest.fed.name) or (" drops at " .. serpent.line(util.pos(nearest.tile)) ..
+        (nearest.dist > DRILL_SNAP and ", too far from here to snap to it (place the chest there)" or ", where it can't be placed")))
+  end
+end
+M.container_at_drill = container_at_drill
+
+-- The first container item held (a wooden chest first), else one the engineer can craft: for `place` with output = "chest".
+local function chest_item(e)
+  local best
+  for name, item in pairs(prototypes.item) do
+    local r = item.place_result
+    if r and CONTAINERS[r.type] and not item.hidden and e.get_item_count(name) > 0 then
+      if not best or name == "wooden-chest" or (best ~= "wooden-chest" and name < best) then best = name end
+    end
+  end
+  if best then return best end
+  return e.get_craftable_count("wooden-chest") > 0 and "wooden-chest" or nil
+end
+
 kinds.place = {
   start = function(rec, args)
     local item = prototypes.item[args.item]
@@ -1302,7 +1382,13 @@ kinds.place = {
     -- Inside an agricultural tower's planting area (any force's, the owner's too): anything but logistics
     -- (site.LOGISTICS, a chest next to the tower) refused before walking or clearing anything, with a spot
     -- outside it. A tower itself: how many of its cells can be planted.
-    local at, dir4 = snapped(item.place_result, args, direction), util.direction_index(direction) or 0
+    -- A chest asked for near one of the engineer's own drills (at the tool boundary only: `snap`, set by tools.place; a planner's chests pass exact):
+    -- on the drill's output tile when that is free and near. The planting-area rules below are checked at that final tile.
+    local snap_at, snap_note, snap_drill
+    if args.snap and not args.exact and CONTAINERS[item.place_result.type] then
+      snap_at, snap_note, snap_drill = container_at_drill(rec, item.place_result, {x = args.x, y = args.y})
+    end
+    local at, dir4 = snap_at or snapped(item.place_result, args, direction), util.direction_index(direction) or 0
     local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4,
       args.farm_chest and site.FARM_ADJACENT or nil)
     if refusal then util.fail(refusal) end
@@ -1328,6 +1414,16 @@ kinds.place = {
       problem, note = check_drill_spot(rec.entity, item.place_result, snapped(item.place_result, args, direction), direction)
       if problem then util.fail(problem) end
     end
+    -- A drill with `output = "chest"`: the chest goes in with it, at its drop position (chosen once it stands). One held or makeable now.
+    local out_chest
+    if args.output ~= nil then
+      if args.output ~= "chest" then util.fail("output can only be \"chest\" (a chest placed with the drill, at its output)") end
+      if item.place_result.type ~= "mining-drill" then util.fail("output = \"chest\" is for placing a mining drill") end
+      out_chest = chest_item(e)
+      if not out_chest then util.fail("A chest goes with the drill, and none is held or makeable: craft or get one first") end
+      if e.get_item_count(out_chest) == 0 then craft_one(rec, out_chest) end
+    end
+    if snap_note then note = (note and (note .. ". ") or "") .. snap_note end
     -- A lab one gap (a tile) from a lab of this force, in a row or a column: packs pass from one to the next by an inserter in the gap, so only
     -- the first needs packs put into it. Said with the spot and the direction, when no inserter is there yet.
     if item.place_result.type == "lab" then
@@ -1349,8 +1445,8 @@ kinds.place = {
     end
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
-    return {item = args.item, entity = item.place_result.name, position = snapped(item.place_result, args, direction), recipe = args.recipe,
-      direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard,
+    return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, snap_drill = snap_drill and snap_drill.unit_number or nil,
+      direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
   end,
@@ -1376,6 +1472,11 @@ kinds.place = {
     if e.get_item_count(job.item) == 0 then
       if e.crafting_queue_size > 0 then return nil end
       util.fail("No " .. job.item .. " in inventory")
+    end
+    -- (The drill's chest, when asked for, crafted on the way too.)
+    if job.out_chest and e.get_item_count(job.out_chest) == 0 then
+      if e.crafting_queue_size > 0 then return nil end
+      util.fail("No " .. job.out_chest .. " for the drill's output")
     end
     if job.clear_until then
       if game.tick < job.clear_until then return nil end
@@ -1417,8 +1518,19 @@ kinds.place = {
       local safe, why = M.place_guard(rec, job.guard)
       if not safe then util.fail("Not placing the " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. ": " .. tostring(why)) end
     end
+    -- A chest that went to a drill's output tile: still that drill's, on this surface, with that output free (it may have been picked up, turned
+    -- or taken by someone else during the walk).
+    if job.snap_drill then
+      local drill = (rec.built or {})[job.snap_drill]
+      local ok = drill and own_drill(rec, drill) and tile_of(drill.drop_position).x == job.position.x and tile_of(drill.drop_position).y == job.position.y
+        and not util.drill_target(drill)
+      if not ok then
+        util.fail("Not placed: the drill whose output tile " .. serpent.line(util.pos(job.position)) .. " this chest was snapped to changed or is gone; ask again")
+      end
+    end
+    -- (With output = "chest" the drill is staged: made without its build events, published only once its chest stands too.)
     local placed = e.surface.create_entity{name = job.entity, position = job.position, direction = job.direction,
-      force = e.force, type = job.belt_type, raise_built = true, create_build_effect_smoke = false}
+      force = e.force, type = job.belt_type, raise_built = not job.out_chest, create_build_effect_smoke = false}
     if not placed then
       -- Allowed because it replaces what's there, like a splitter put into a belt (a bus row laid through
       -- a slot before that slot was taken): replaced the way a player would, the belt back in the inventory.
@@ -1441,6 +1553,25 @@ kinds.place = {
       util.fail("Placing " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. " failed"
         .. (#there > 0 and (": " .. table.concat(there, ", ", 1, math.min(#there, 5)) .. " there") or ""))
     end
+    local staged_chest, staged_tile, staged_proto
+    if job.out_chest and placed.type == "mining-drill" then
+      staged_tile = tile_of(placed.drop_position)
+      staged_proto = prototypes.item[job.out_chest].place_result
+      local spec = {name = staged_proto.name, position = staged_tile, force = e.force}
+      if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec) then
+        spec.raise_built = false
+        staged_chest = e.surface.create_entity(spec)
+      end
+      if not staged_chest then
+        -- Neither goes in: the drill is taken out again (it never published anything), both items stay held.
+        local at_ = serpent.line(util.pos(placed.position))
+        placed.destroy()
+        util.fail("Not placed: the output tile " .. serpent.line(util.pos(staged_tile)) .. " of a " .. job.entity .. " at " .. at_ ..
+          " is blocked (or no chest is left), so neither the drill nor its chest went in; both are still in your inventory. Clear that tile or place the drill elsewhere")
+      end
+      script.raise_script_built{entity = placed}
+      script.raise_script_built{entity = staged_chest}
+    end
     e.remove_item({name = job.item, count = 1})
     -- What the engineer built, for keep-busy's build order (the owner's buildings are left alone).
     if placed.unit_number then
@@ -1461,6 +1592,19 @@ kinds.place = {
     -- (An assembling machine takes its direction only once a recipe gives it fluid boxes: create_entity leaves it facing
     -- north, so the planned direction is set now, which turns the boxes' connections as the layout planned.)
     if recipe_set and job.direction and placed.direction ~= job.direction then pcall(function() placed.direction = job.direction end) end
+    -- A drill placed with output = "chest": its chest (made above) is published with it.
+    if staged_chest then
+      e.remove_item({name = job.out_chest, count = 1})
+      if staged_chest.unit_number then
+        rec.built = rec.built or {}
+        rec.built[staged_chest.unit_number] = staged_chest
+      end
+      if M.on_placed then M.on_placed(rec, staged_chest) end
+      compat.built(staged_chest)
+      triggers.built(rec, staged_chest)
+      note = (note and (note .. ". ") or "") .. "Its " .. staged_proto.name .. " is at its output " .. serpent.line(util.pos(staged_tile)) ..
+        ": what it mines collects there (take it from the chest)"
+    end
     -- Drills and furnaces only connect when the furnace is right in front of the drill: say whether they do.
     local link = (placed.type == "mining-drill" and drill_output_note(placed))
       or (placed.type == "furnace" and furnace_input_note(placed)) or nil
