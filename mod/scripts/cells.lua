@@ -336,6 +336,23 @@ end
 -- Areas a new column must stay out of: the power plant's room and other goals' columns (with their growth
 -- room), and the bus's area unless `without_bus` (columns on the bus go there).
 local TOWER_REACH = 256
+
+-- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room and what keep-busy
+-- planned (`planned(state, without_bus)`: autopilot's planned_areas: science unit, ore plan, bus), in engineer id order.
+-- Planning, publishing and parking storage of every engineer keep out of all of it.
+function M.sibling_areas(rec, without_bus, planned)
+  local out, surface = {}, rec.entity.surface
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    local os = other ~= rec and other.auto
+    if os and other.entity and other.entity.valid and other.entity.surface == surface then
+      if os.plant and os.plant.room then out[#out + 1] = power.growth_area(os.plant) end
+      for _, box in ipairs(planned and planned(os, without_bus) or {}) do out[#out + 1] = box end
+    end
+  end
+  return out
+end
+
 local function keep_out(rec, s, h, without_bus, near)
   local out = {}
   if s.plant and s.plant.room then out[#out + 1] = power.growth_area(s.plant) end
@@ -345,17 +362,8 @@ local function keep_out(rec, s, h, without_bus, near)
   for _, box in ipairs(near and goals.areas_near(rec.entity.surface.name, near) or goals.areas_on(rec.entity.surface.name)) do out[#out + 1] = box end
   -- (Keep-busy's planned science units and smelting area.)
   for _, box in ipairs(h and h.planned_areas and h.planned_areas(s, without_bus) or {}) do out[#out + 1] = box end
-  -- (And every other owner's on this surface: their power plant's room and planned areas are in the way as much as ours.)
-  local owners = {}
-  for o, other in pairs(storage.engineers or {}) do
-    if other ~= rec and other.entity and other.entity.valid and other.entity.surface == rec.entity.surface and other.auto then owners[#owners + 1] = o end
-  end
-  table.sort(owners)
-  for _, o in ipairs(owners) do
-    local os = storage.engineers[o].auto
-    if os.plant and os.plant.room then out[#out + 1] = power.growth_area(os.plant) end
-    for _, box in ipairs(h and h.planned_areas and h.planned_areas(os, without_bus) or {}) do out[#out + 1] = box end
-  end
+  -- (And every other engineer's on this surface: their power plant's room and planned areas are in the way as much as ours.)
+  for _, box in ipairs(M.sibling_areas(rec, without_bus, h and h.planned_areas)) do out[#out + 1] = box end
   -- (Agricultural towers' planting areas, any force's: a building there stops the tower planting.)
   local e = rec.entity
   if near then

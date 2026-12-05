@@ -73,7 +73,7 @@ try {
   // builds it; goals.areas counts it all the same).
   await startPlan(
     'storage.goals=storage.goals or {} storage.goals[0]=storage.goals[0] or {next=1,list={}} ' +
-      `table.insert(storage.goals[0].list, {id=990, item="race-test", status="PAUSED", origin="PLAYER", block={area=${area}}}) `,
+      `table.insert(storage.goals[0].list, {id=990, item="race-test", surface="nauvis", status="PAUSED", origin="PLAYER", block={area=${area}}}) `,
   );
   await finishPlan();
   const clash = await modLua(AP + 'local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) rcon.print(tostring(ap.lines_clash(rec, w)))');

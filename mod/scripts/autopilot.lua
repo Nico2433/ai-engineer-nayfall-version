@@ -1409,6 +1409,14 @@ local function planned_areas(s, without_bus)
   return out
 end
 
+-- The build order's own planned areas and every other engineer's on this surface (their plant room, science unit, ore plan,
+-- bus): what a new plan, a publication or a parked stash keeps out of.
+function M.planned_all(rec, without_bus)
+  local out = planned_areas(state(rec), without_bus)
+  for _, box in ipairs(cells.sibling_areas(rec, without_bus, planned_areas)) do out[#out + 1] = box end
+  return out
+end
+
 -- A straight line of poles from the steam engine, along one of the map's axes, and a lab by the last pole,
 -- beside the line and clear of the plant's room and the strip it grows into (`room` is both), with space
 -- beside it for the science assemblers. Out to the sides of the way the plant grows first (toward home
@@ -2165,7 +2173,7 @@ local function coal_belt(rec, w)
     local room = plant_room(s, w.engine)
     local lane = s.plant and s.plant.room == room and s.plant.fuel_lane or nil
     -- (Water or ore in that strip: just the room.)
-    local avoid = planned_areas(s)
+    local avoid = M.planned_all(rec, false)
     plan, why = coal_line_plan(e, w, lane and power.grown(s.plant, room), lane and power.grown(s.plant, lane), avoid)
     if not plan and lane then
       note(rec, "coal belt: no way in along the plant's growth strip (" .. tostring(why) .. "); planning it with just the room")
@@ -2407,7 +2415,7 @@ local function epair_spot(rec, w, pair)
   local wire = cells.wire_reach() - 0.5
   local network = cells.network_poles(e, pair.drill.position)
   if #network == 0 then return nil end
-  local avoid = planned_areas(s)
+  local avoid = M.planned_all(rec, false)
   if s.plant then avoid[#avoid + 1] = power.growth_area(s.plant) end
   local bases = util.enemy_bases(e.surface, pair.drill.position, 30 + util.NEST_CLEARANCE)
   local ax, ay = math.floor(pair.drill.position.x), math.floor(pair.drill.position.y)
@@ -3273,6 +3281,8 @@ do
     if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
     -- (Goals' areas taken while this is planned are checked for when it's done, M.lines_clash.)
     for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do keep[#keep + 1] = box end
+    -- (Other engineers' plans too: their plant room, science unit, ore plan and bus.)
+    for _, box in ipairs(cells.sibling_areas(rec, false, planned_areas)) do keep[#keep + 1] = box end
     for _, pl in ipairs(s.science_spot and s.science_spot.places or {}) do keep[#keep + 1] = tile_box(pl[2].position, 2.5) end
     local nest = rec.pollution and rec.pollution.nearest
     work.lines, work.center, work.keep, work.nest = lines, center, keep, nest and {x = nest.x, y = nest.y}
@@ -3319,6 +3329,8 @@ do
     local prof = helpers.create_profiler()
     local why
     local areas = goals.areas_on(rec.entity.surface.name)
+    -- (And what other engineers published meanwhile: a sibling's ore plan or science unit planned over the same ground.)
+    for _, box in ipairs(cells.sibling_areas(rec, false, planned_areas)) do areas[#areas + 1] = box end
     for _, a in ipairs(plan.box and areas or {}) do
       if overlaps(a, plan.box) then why = "a goal's machines went where the smelting area goes while it was planned"; break end
     end
@@ -4353,16 +4365,21 @@ local GUARD_RETRY = 10 * 3600
 
 -- control.lua calls this when biters destroy something of the player force.
 function M.attacked(entity)
-  for _, rec in pairs(storage.engineers) do
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
     local s = rec.auto
     if s and rec.entity and rec.entity.valid and entity.force == rec.entity.force and entity.surface == rec.entity.surface
       and util.distance(entity.position, s.home or rec.entity.position) < 200 then
       s.attacks = s.attacks or {}
+      -- (Each engineer's own record: an attack already noted for one never skips the others.)
+      local known
       for _, a in ipairs(s.attacks) do
-        if util.distance(a.position, entity.position) < TURRET_COVER then a.tick = game.tick; return end
+        if util.distance(a.position, entity.position) < TURRET_COVER then a.tick = game.tick; known = true; break end
       end
-      s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick}
-      while #s.attacks > 10 do table.remove(s.attacks, 1) end
+      if not known then
+        s.attacks[#s.attacks + 1] = {position = {x = entity.position.x, y = entity.position.y}, tick = game.tick}
+        while #s.attacks > 10 do table.remove(s.attacks, 1) end
+      end
     end
   end
 end
@@ -4521,7 +4538,7 @@ local function radar(rec, w)
     end
     if n == 0 then return nil end
     local middle = {x = sx / n, y = sy / n}
-    local keep = planned_areas(s)
+    local keep = M.planned_all(rec, false)
     if s.plant and s.plant.room then keep[#keep + 1] = power.growth_area(s.plant) end
     for _, box in ipairs(goals.areas_on(rec.entity.surface.name)) do keep[#keep + 1] = box end
     local reach = prototypes.entity[POLE].get_supply_area_distance()
@@ -5023,7 +5040,7 @@ local function decide(rec, w, keep_busy)
   -- A nearly full inventory can't take what jobs pick up or craft: what isn't needed goes into storage,
   -- kept out of the room planned for other things.
   if vanilla then
-    local avoid = planned_areas(s)
+    local avoid = M.planned_all(rec, false)
     if s.plant and s.plant.room then avoid[#avoid + 1] = power.growth_area(s.plant) end
     for _, box in ipairs(goals.areas_on(rec.entity.surface.name, true)) do avoid[#avoid + 1] = box end
     action = stash.decide(rec, w, H, avoid)
@@ -5632,7 +5649,8 @@ goals.on_change = function(rec, goal, text)
 end
 
 function M.tick()
-  for eid, rec in pairs(storage.engineers) do
+  for _, eid in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[eid]
     local keep_busy = (storage.keep_busy or {})[eid] == true
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
     if (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then
