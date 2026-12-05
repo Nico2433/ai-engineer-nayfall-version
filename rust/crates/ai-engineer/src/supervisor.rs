@@ -579,6 +579,19 @@ impl Supervisor {
             if h.runner.busy() {
                 continue; // (drained in a later round)
             }
+            // Already on it: only whose choice it is changes (its own, or the default's it follows), with no handoff at all.
+            if *h.model.borrow() == sw.name {
+                h.follows.set(!sw.own);
+                if sw.own {
+                    let _ = std::fs::write(model_file(&self.env.conversations, &h.key), &sw.name);
+                } else {
+                    let _ = std::fs::remove_file(model_file(&self.env.conversations, &h.key));
+                }
+                *h.switch.borrow_mut() = None;
+                h.runner.hold(false);
+                self.tell_model(&h, None, None).await;
+                continue;
+            }
             let outcome = match self.switcher.prepare(&sw.name).await {
                 Ok(backend) => h
                     .runner

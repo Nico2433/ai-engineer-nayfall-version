@@ -170,6 +170,8 @@ struct FakeMod {
     roster: RefCell<Roster>,
     scopes: RefCell<Vec<Rc<Eng>>>,
     published: RefCell<Vec<Value>>,
+    /// What the app told the mod of each engineer's model (engineer scope), in order.
+    engineer_models: RefCell<Vec<(i64, Value)>>,
     roster_error: RefCell<Option<String>>,
     /// What a scope made from now on starts with (a restarted app finds the game where it was).
     next_seq: Cell<i64>,
@@ -227,6 +229,10 @@ impl Bridge for FakeBridge {
     }
     async fn models(&self, payload: &Value) -> Result<(), String> {
         self.0.published.borrow_mut().push(payload.clone());
+        Ok(())
+    }
+    async fn engineer_model(&self, id: i64, payload: &Value) -> Result<(), String> {
+        self.0.engineer_models.borrow_mut().push((id, payload.clone()));
         Ok(())
     }
     fn engineer(&self, id: i64, pairing: i64) -> Rc<dyn EngineerGame> {
@@ -856,82 +862,59 @@ fn without_the_mods_word_the_old_conversation_stays_and_the_owner_is_told() {
 }
 
 #[test]
-fn a_model_asked_for_in_game_switches_every_engineer_together_once_all_are_between_turns_and_is_committed_once()
+fn a_default_model_asked_for_in_game_is_saved_at_once_and_each_engineer_without_a_model_of_its_own_switches_at_its_own_turn_boundary()
  {
     run(async {
         let r = rig("models", &TWO);
         r.model.hold.set(true);
         r.start().await;
-        // Alpha is in a turn when the request comes; Beta is idle: nobody switches until both are.
+        // Alpha is in a turn when the request comes; Beta is idle.
         r.say(11, "a");
         r.sup.tick().await.unwrap();
         settle().await;
-        r.modd.roster.borrow_mut().model_request = Some((9, "big".into()));
+        r.modd.roster.borrow_mut().default_request = Some((9, "big".into()));
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(r.sup.pending_model().as_deref(), Some("big"));
-        assert!(
-            r.profiles.committed.borrow().is_empty(),
-            "not committed while Alpha is in its turn: Beta waits for it"
+        assert_eq!(r.sup.pending_model(), None, "the default is made at once");
+        assert_eq!(*r.profiles.committed.borrow(), vec!["big"], "saved once, whoever is in a turn");
+        let rows = r.sup.rows();
+        assert_eq!(
+            (rows[0].model.as_str(), rows[0].switching.as_deref(), rows[1].model.as_str()),
+            ("small", Some("big"), "big"),
+            "Alpha waits for its turn to end, Beta (idle) switched at once: {rows:?}"
         );
-        assert!(r.profiles.prepared.borrow().is_empty());
-        // A message to Beta meanwhile waits too (the switch drains everyone first).
+        // Beta's message goes to the new model; Alpha's turn is still on the old one.
         r.say(12, "b");
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(
-            *r.model.order.borrow(),
-            vec!["a"],
-            "Beta's turn doesn't start under the old model while a switch waits"
-        );
-        // Alpha's turn ends: every engineer switches, once, with the same backend, then Beta's message goes to the new model.
+        assert_eq!(*r.model.order.borrow(), vec!["a"]);
+        // (One local server, one slot: Beta's request is in line behind Alpha's, whichever model each is on.)
+        assert_eq!((r.queue().in_flight(), r.queue().waiting()), (1, 1));
+        // Alpha's request ends: Beta's goes to the new model; Alpha's turn ends, it switches.
         r.model.release.notify_one();
         settle().await;
+        assert_eq!(*r.big.order.borrow(), vec!["b"], "Beta's message went to the new model");
+        settle().await;
         r.sup.tick().await.unwrap();
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(
-            *r.profiles.prepared.borrow(),
-            vec!["big"],
-            "prepared once for both"
+        let rows = r.sup.rows();
+        assert_eq!((rows[0].model.as_str(), rows[0].switching.clone()), ("big", None), "{rows:?}");
+        assert!(rows.iter().all(|x| !x.own_model), "both still follow the default");
+        assert!(r.modd.published.borrow().iter().any(|p| p["ack"] == json!(9)));
+        assert!(
+            r.modd.published.borrow().iter().any(|p| p["default"] == json!("big")),
+            "the app's active model is published as the default"
         );
-        assert_eq!(
-            *r.profiles.committed.borrow(),
-            vec!["big"],
-            "committed once"
-        );
-        assert_eq!(
-            r.sup.pending_model(),
-            None,
-            "every engineer is on the new model"
-        );
-        assert_eq!(
-            r.big.order.borrow().len(),
-            1,
-            "Beta's waiting message went to the new model"
-        );
-        assert_eq!(
-            r.model.order.borrow().len(),
-            1,
-            "and nothing more to the old"
-        );
-        let acked = r
-            .modd
-            .published
-            .borrow()
-            .iter()
-            .any(|p| p["ack"] == json!(9));
-        assert!(acked, "{:?}", r.modd.published.borrow());
     });
 }
-
 #[test]
-fn if_the_commit_fails_no_engineer_switches_and_the_owner_is_told_why() {
+fn if_the_default_cant_be_saved_nobody_switches_and_the_owner_is_told_why() {
     run(async {
         let r = rig("badcommit", &TWO);
         r.start().await;
         r.profiles.fail_commit.set(true);
-        r.modd.roster.borrow_mut().model_request = Some((3, "big".into()));
+        r.modd.roster.borrow_mut().default_request = Some((3, "big".into()));
         r.sup.tick().await.unwrap();
         r.sup.tick().await.unwrap();
         settle().await;
@@ -939,15 +922,12 @@ fn if_the_commit_fails_no_engineer_switches_and_the_owner_is_told_why() {
         assert!(r.profiles.committed.borrow().is_empty());
         assert_eq!(*r.profiles.active.borrow(), "small");
         assert!(
-            r.log
-                .borrow()
-                .iter()
-                .any(|l| l.contains("every engineer stays on the previous one")
-                    && l.contains("can't be written")),
+            r.log.borrow().iter().any(|l| l.contains("couldn't make big the default")
+                && l.contains("can't be written")),
             "{:?}",
             r.log.borrow()
         );
-        // Both go on with the old model, and the hold is released.
+        // Both go on with the old model.
         r.say(11, "a");
         r.say(12, "b");
         r.sup.tick().await.unwrap();
@@ -957,7 +937,6 @@ fn if_the_commit_fails_no_engineer_switches_and_the_owner_is_told_why() {
         assert_eq!(r.modd.eng(11).say_text(), vec!["reply a"]);
     });
 }
-
 #[test]
 fn an_in_game_request_keeps_the_pairing_it_was_made_under_across_a_reconnect_and_dies_under_another()
  {
@@ -1384,7 +1363,7 @@ fn an_in_game_request_after_a_failed_turn_is_taken_logged_applied_and_acknowledg
         );
         assert!(!r.sup.busy(), "a failed turn is over");
         // The owner picks another model in game.
-        r.modd.roster.borrow_mut().model_request = Some((4, "big".into()));
+        r.modd.roster.borrow_mut().default_request = Some((4, "big".into()));
         r.sup.tick().await.unwrap();
         settle().await;
         r.sup.tick().await.unwrap();
@@ -1423,7 +1402,7 @@ fn a_choice_made_from_what_the_game_was_shown_is_honoured_even_if_the_list_moved
         );
         r.profiles.hide.borrow_mut().push("big".into());
         drop(gone);
-        r.modd.roster.borrow_mut().model_request = Some((5, "big".into()));
+        r.modd.roster.borrow_mut().default_request = Some((5, "big".into()));
         r.sup.tick().await.unwrap();
         settle().await;
         let log = r.log.borrow().clone();
@@ -1446,7 +1425,7 @@ fn a_choice_made_from_what_the_game_was_shown_is_honoured_even_if_the_list_moved
         assert_eq!(*r.profiles.committed.borrow(), vec!["big"]);
         assert_eq!(*r.profiles.active.borrow(), "big");
         // A name the game never had: said, and not taken.
-        r.modd.roster.borrow_mut().model_request = Some((6, "never-offered".into()));
+        r.modd.roster.borrow_mut().default_request = Some((6, "never-offered".into()));
         r.sup.tick().await.unwrap();
         settle().await;
         let log = r.log.borrow().clone();
@@ -1463,7 +1442,7 @@ fn a_choice_made_from_what_the_game_was_shown_is_honoured_even_if_the_list_moved
 }
 
 #[test]
-fn a_newer_in_game_choice_replaces_the_one_waiting_for_a_busy_engineer_and_only_it_is_applied() {
+fn a_newer_in_game_choice_for_a_busy_engineer_replaces_the_one_waiting_and_only_it_is_applied() {
     run(async {
         let r = rig("replace", &TWO);
         r.model.hold.set(true);
@@ -1471,38 +1450,37 @@ fn a_newer_in_game_choice_replaces_the_one_waiting_for_a_busy_engineer_and_only_
         r.say(11, "a");
         r.sup.tick().await.unwrap();
         settle().await;
-        // Alpha is in a turn (held by the model): the owner asks for "big", then changes their mind to "small".
-        r.modd.roster.borrow_mut().model_request = Some((7, "big".into()));
+        // Alpha is in a turn (held by the model): its owner asks for "big", then changes their mind to "small" (its own choice).
+        r.modd.roster.borrow_mut().engineers[0].model_request = Some((7, "big".into()));
         r.sup.tick().await.unwrap();
-        assert_eq!(r.sup.pending_model().as_deref(), Some("big"));
-        r.modd.roster.borrow_mut().model_request = Some((8, "small".into()));
-        r.sup.tick().await.unwrap();
-        assert_eq!(
-            r.sup.pending_model().as_deref(),
-            Some("small"),
-            "the newer choice stands"
+        assert_eq!(r.sup.rows()[0].switching.as_deref(), Some("big"));
+        assert!(
+            r.modd.engineer_models.borrow().iter().any(|(id, p)| *id == 11 && p["ack"] == json!(7) && p["pending"] == json!("big")),
+            "taken: acknowledged, and its switch in progress is told"
         );
+        r.modd.roster.borrow_mut().engineers[0].model_request = Some((8, "small".into()));
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.rows()[0].switching.as_deref(), Some("small"), "the newer choice stands");
         r.model.release.notify_one();
         settle().await;
         r.sup.tick().await.unwrap();
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(
-            *r.profiles.committed.borrow(),
-            vec!["small"],
-            "big was never applied"
-        );
-        assert_eq!(r.sup.pending_model(), None);
+        assert!(!r.profiles.prepared.borrow().contains(&"big".to_string()), "big was never prepared");
+        let rows = r.sup.rows();
+        assert_eq!((rows[0].model.as_str(), rows[0].own_model, rows[0].switching.clone()), ("small", true, None));
         assert!(
-            r.modd
-                .published
-                .borrow()
-                .iter()
-                .any(|p| p["ack"] == json!(8))
+            r.modd.engineer_models.borrow().iter().any(|(id, p)| *id == 11 && p["ack"] == json!(8)),
+            "{:?}",
+            r.modd.engineer_models.borrow()
+        );
+        assert!(
+            r.modd.engineer_models.borrow().last().is_some_and(|(id, p)| *id == 11 && p["active"] == json!("small") && p.get("pending").is_none()),
+            "the mod is told what it runs on now: {:?}",
+            r.modd.engineer_models.borrow()
         );
     });
 }
-
 #[test]
 fn an_engineer_name_with_the_labels_own_punctuation_cannot_forge_another_engineers_line() {
     run(async {
@@ -1569,7 +1547,7 @@ fn what_the_game_was_shown_is_forgotten_with_its_pairing_and_save() {
         r.profiles.hide.borrow_mut().push("big".into());
         r.modd.roster.borrow_mut().pairing = 6;
         r.sup.tick().await.unwrap();
-        r.modd.roster.borrow_mut().model_request = Some((9, "big".into()));
+        r.modd.roster.borrow_mut().default_request = Some((9, "big".into()));
         r.sup.tick().await.unwrap();
         settle().await;
         let log = r.log.borrow().clone();
@@ -1594,7 +1572,7 @@ fn an_old_format_model_name_from_a_dropdown_before_an_update_is_mapped_when_unam
             .aliases
             .borrow_mut()
             .push(("old-small".into(), "small".into()));
-        r.modd.roster.borrow_mut().model_request = Some((21, "old-small".into()));
+        r.modd.roster.borrow_mut().default_request = Some((21, "old-small".into()));
         r.sup.tick().await.unwrap();
         r.sup.tick().await.unwrap();
         settle().await;
@@ -1609,7 +1587,7 @@ fn an_old_format_model_name_from_a_dropdown_before_an_update_is_mapped_when_unam
         );
         assert_eq!(*r.profiles.committed.borrow(), vec!["small"]);
         // A name that maps to nothing: logged and the owner is asked to choose again, in game.
-        r.modd.roster.borrow_mut().model_request = Some((22, "old-other".into()));
+        r.modd.roster.borrow_mut().default_request = Some((22, "old-other".into()));
         r.sup.tick().await.unwrap();
         settle().await;
         let log = r.log.borrow().clone();
@@ -1640,7 +1618,7 @@ fn a_choice_made_before_the_first_look_at_the_machine_waits_unacknowledged_then_
             .aliases
             .borrow_mut()
             .push(("old-small".into(), "small".into()));
-        r.modd.roster.borrow_mut().model_request = Some((31, "old-small".into()));
+        r.modd.roster.borrow_mut().default_request = Some((31, "old-small".into()));
         r.sup.tick().await.unwrap();
         r.sup.tick().await.unwrap();
         settle().await;
@@ -1669,7 +1647,7 @@ fn a_choice_made_before_the_first_look_at_the_machine_waits_unacknowledged_then_
         // A look that never ends: after the bounded wait the request is said, not kept forever.
         r.profiles.ready.set(false);
         r.sup.defer_limit.set(std::time::Duration::ZERO);
-        r.modd.roster.borrow_mut().model_request = Some((32, "never-seen".into()));
+        r.modd.roster.borrow_mut().default_request = Some((32, "never-seen".into()));
         r.sup.tick().await.unwrap();
         settle().await;
         assert!(
@@ -1686,4 +1664,229 @@ fn a_choice_made_before_the_first_look_at_the_machine_waits_unacknowledged_then_
             "{told:?}"
         );
     });
+}
+
+// --- a model per engineer (docs/plans/multi-engineer.md step 7) -----------------------------------------------------
+
+use crate::supervisor::Who;
+
+fn model_key(id: i64) -> String {
+    engineer_key("save1", 7, id)
+}
+
+#[test]
+fn an_engineer_given_its_own_model_switches_alone_the_default_and_the_other_engineer_untouched() {
+    run(async {
+        let r = rig("own", &TWO);
+        r.start().await;
+        let asked = r.sup.request_engineer_model(Who::Number(2), "big").unwrap();
+        assert_eq!(asked, vec![(12, 2, "Beta".to_string())]);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let rows = r.sup.rows();
+        assert_eq!(
+            rows.iter().map(|x| (x.model.as_str(), x.own_model)).collect::<Vec<_>>(),
+            vec![("small", false), ("big", true)]
+        );
+        assert_eq!(*r.profiles.prepared.borrow(), vec!["big"], "prepared once, for Beta alone");
+        assert!(r.profiles.committed.borrow().is_empty(), "the default is not touched");
+        assert_eq!(*r.profiles.active.borrow(), "small");
+        assert_eq!(std::fs::read_to_string(r.dir.join(format!("{}.model", model_key(12)))).unwrap(), "big");
+        assert!(!r.dir.join(format!("{}.model", model_key(11))).exists());
+        // Each engineer's next turn goes to its own model.
+        r.say(11, "a");
+        r.say(12, "b");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(*r.model.order.borrow(), vec!["a"]);
+        assert_eq!(*r.big.order.borrow(), vec!["b"]);
+        // The mod is told: Beta's own model, Alpha's none (it follows the default).
+        let told = r.modd.engineer_models.borrow().clone();
+        assert!(told.iter().any(|(id, p)| *id == 12 && p["active"] == json!("big")), "{told:?}");
+        assert!(told.iter().all(|(id, p)| *id != 11 || p.get("active").is_none()), "{told:?}");
+        // A new default moves the follower and leaves Beta where it chose to be.
+        r.sup.request_model("big", None);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.request_model("small", None);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let rows = r.sup.rows();
+        assert_eq!(
+            rows.iter().map(|x| (x.model.as_str(), x.own_model)).collect::<Vec<_>>(),
+            vec![("small", false), ("big", true)],
+            "Beta kept its own through two default changes"
+        );
+        // `--all`: every engineer, each its own from then on.
+        r.sup.request_engineer_model(Who::All, "big").unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(r.sup.rows().iter().all(|x| x.model == "big" && x.own_model));
+        assert!(r.sup.request_engineer_model(Who::Id(99), "big").is_err());
+        assert!(r.sup.request_engineer_model(Who::Number(5), "big").is_err());
+    });
+}
+
+#[test]
+fn a_switch_hands_over_only_that_engineers_history_and_waits_for_its_turn() {
+    run(async {
+        let r = rig("handoff", &TWO);
+        r.model.hold.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.say(12, "b");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        // Both are in a turn (Alpha has the slot, Beta waits): Alpha is asked to switch, Beta is not.
+        r.sup.request_engineer_model(Who::Id(11), "big").unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.sup.rows()[0].switching.as_deref(), Some("big"));
+        assert_eq!(r.sup.rows()[1].switching, None);
+        assert_eq!(r.sup.rows()[1].model, "small");
+        assert!(r.profiles.prepared.borrow().is_empty(), "nothing is prepared while its turn runs");
+        r.model.release.notify_one();
+        settle().await;
+        r.model.release.notify_one();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let rows = r.sup.rows();
+        assert_eq!((rows[0].model.as_str(), rows[1].model.as_str()), ("big", "small"));
+        assert!(
+            !r.log.borrow().iter().any(|l| l.starts_with("#2 Beta (id 12): model: now")),
+            "no handoff for Beta: {:?}",
+            r.log.borrow()
+        );
+        assert!(r.log.borrow().iter().any(|l| l.starts_with("#1 Alpha (id 11): model: now big")), "{:?}", r.log.borrow());
+        assert_eq!(r.modd.eng(11).say_text(), vec!["reply a"], "Alpha's turn finished on its old model");
+    });
+}
+
+#[test]
+fn a_switch_that_cant_be_made_leaves_the_engineer_as_it_was_and_the_mod_and_owner_are_told() {
+    run(async {
+        let r = rig("failswitch", &TWO);
+        r.start().await;
+        r.sup.request_engineer_model(Who::Id(11), "ghost").unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let rows = r.sup.rows();
+        assert_eq!((rows[0].model.as_str(), rows[0].own_model, rows[0].switching.clone()), ("small", false, None));
+        assert!(r.log.borrow().iter().any(|l| l.contains("couldn't switch to ghost, still on small")), "{:?}", r.log.borrow());
+        assert!(
+            r.modd.engineer_models.borrow().iter().any(|(id, p)| *id == 11 && p["error"].as_str().is_some_and(|e| e.contains("couldn't switch to ghost"))),
+            "the mod is told why (said in its chat)"
+        );
+        // It still works on the old model.
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.modd.eng(11).say_text(), vec!["reply a"]);
+    });
+}
+
+#[test]
+fn an_engineers_own_model_survives_a_restart_and_comes_back_from_the_mod_if_the_file_is_lost() {
+    run(async {
+        // Chosen earlier (kept beside its conversation): the host starts on it.
+        let r = rig("restart", &TWO);
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "big").unwrap();
+        r.start().await;
+        assert_eq!(
+            r.sup.rows().iter().map(|x| (x.model.as_str(), x.own_model)).collect::<Vec<_>>(),
+            vec![("small", false), ("big", true)]
+        );
+        r.say(12, "b");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(*r.big.order.borrow(), vec!["b"]);
+        // No file, but the mod remembers what its host confirmed.
+        let r = rig("mirror", &TWO);
+        r.modd.roster.borrow_mut().engineers[1].model_active = Some("big".into());
+        r.start().await;
+        assert_eq!(r.sup.rows()[1].model, "big");
+        assert!(r.sup.rows()[1].own_model);
+        // A saved model that can't be made starts on the default, said.
+        let r = rig("ghostfile", &TWO);
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "ghost").unwrap();
+        r.start().await;
+        assert_eq!(r.sup.rows()[1].model, "small");
+        assert!(!r.sup.rows()[1].own_model);
+        assert!(r.log.borrow().iter().any(|l| l.contains("its model ghost can't be used")), "{:?}", r.log.borrow());
+        // Removing an engineer takes its choice with its conversation.
+        let r = rig("forget", &TWO);
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "big").unwrap();
+        r.start().await;
+        r.modd.roster.borrow_mut().engineers.retain(|e| e.id != 12);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(!r.dir.join(format!("{}.model", model_key(12))).exists());
+    });
+}
+
+#[test]
+fn engineers_on_different_models_of_one_local_server_still_take_turns_at_its_one_slot() {
+    run(async {
+        let r = rig("sharedqueue", &TWO);
+        r.model.hold.set(true);
+        r.big.hold.set(true);
+        r.start().await;
+        r.sup.request_engineer_model(Who::Id(12), "big").unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.say(11, "a");
+        r.say(12, "b");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!((r.queue().in_flight(), r.queue().waiting()), (1, 1), "one slot, whichever model");
+        assert_eq!(r.sup.rows().iter().map(|x| x.state).collect::<Vec<_>>().len(), 2);
+        r.model.release.notify_one();
+        r.big.release.notify_one();
+        settle().await;
+    });
+}
+
+#[test]
+fn an_engineers_request_from_the_game_is_taken_acknowledged_and_applied_and_a_name_the_app_doesnt_offer_is_refused_in_its_chat() {
+    run(async {
+        let r = rig("ingame", &TWO);
+        r.start().await;
+        r.modd.roster.borrow_mut().engineers[1].model_request = Some((5, "big".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let told = r.modd.engineer_models.borrow().clone();
+        assert!(told.iter().any(|(id, p)| *id == 12 && p["ack"] == json!(5)), "{told:?}");
+        assert!(told.iter().any(|(id, p)| *id == 12 && p["active"] == json!("big") && p.get("pending").is_none()), "{told:?}");
+        assert_eq!(r.sup.rows()[1].model, "big");
+        assert_eq!(r.sup.rows()[0].model, "small", "the other engineer is not asked");
+        // The mod kept the request until it saw the ack: taken once, however many rounds it is still listed.
+        let before = r.profiles.prepared.borrow().len();
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.profiles.prepared.borrow().len(), before, "a request still listed is not applied twice");
+        // A name that is not in the list: refused with a line for the owner, acknowledged so it goes.
+        r.modd.roster.borrow_mut().engineers[0].model_request = Some((6, "never-offered".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let told = r.modd.engineer_models.borrow().clone();
+        assert!(
+            told.iter().any(|(id, p)| *id == 11 && p["ack"] == json!(6) && p["error"].is_string()),
+            "{told:?}"
+        );
+        assert_eq!(r.sup.rows()[0].model, "small");
+        assert!(!r.log.borrow().iter().any(|l| l.contains("never-offered")), "the game's text stays out of the log");
+    });
+}
+
+#[test]
+fn who_is_an_id_a_number_or_all() {
+    assert_eq!(Who::parse("12"), Some(Who::Id(12)));
+    assert_eq!(Who::parse("#2"), Some(Who::Number(2)));
+    assert_eq!(Who::parse(" ALL "), Some(Who::All));
+    assert_eq!(Who::parse("#"), None);
+    assert_eq!(Who::parse("two"), None);
 }
