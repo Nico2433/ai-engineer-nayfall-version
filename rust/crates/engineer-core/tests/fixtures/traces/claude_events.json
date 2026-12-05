@@ -1047,7 +1047,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1056,9 +1056,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -1818,7 +1827,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -1827,9 +1836,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -2607,7 +2625,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -2616,9 +2634,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -3433,7 +3460,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -3442,9 +3469,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -4277,7 +4313,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -4286,9 +4322,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -5156,7 +5201,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -5165,9 +5210,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -6053,7 +6107,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -6062,9 +6116,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -6968,7 +7031,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -6977,9 +7040,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -7901,7 +7973,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -7910,9 +7982,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -8852,7 +8933,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -8861,9 +8942,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -9821,7 +9911,7 @@
       },
       {
        "name": "place",
-       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
+       "description": "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one.",
        "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -9830,9 +9920,18 @@
           "minimum": 0,
           "type": "integer"
          },
+         "exact": {
+          "type": "boolean"
+         },
          "item": {
           "maxLength": 100,
           "minLength": 1,
+          "type": "string"
+         },
+         "output": {
+          "enum": [
+           "chest"
+          ],
           "type": "string"
          },
          "recipe": {
@@ -10411,7 +10510,7 @@
    ]
   },
   "openaiBodies": {},
-  "conversation": "{\"format\":\"claude\",\"fingerprint\":\"4c836f388c52e807\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Setting] Your name is Rusty: your owner chose it. Answer to it.\\n\\n[World] Makeable now: furnace stone-furnace. Fuels: wood 2 MJ.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Current request: act on this]\\n[Your owner says] hi\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi owner.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\njob_done: mining coal -> {\\\"mined\\\":5}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Starting.\"},{\"type\":\"tool_use\",\"id\":\"a\",\"name\":\"mine\",\"input\":{\"name\":\"coal\",\"count\":5}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a\",\"content\":\"{\\\"started\\\":\\\"mining coal\\\"}\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Player Bob says] bob here\\n\\n[Current request: act on this]\\n[Your owner says] make a plan\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Mining coal.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\nresearch_finished: automation. A step closer to getting off this planet: mention it in a few words next time you speak. Say only that it's researched (its recipes are unlocked); nothing is built or running because of it.\\ncrafting_done: inventory now [{\\\"name\\\":\\\"coal\\\",\\\"count\\\":5}]. Research unlocked: x, y\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"s\",\"name\":\"steps\",\"input\":{\"steps\":[{\"action\":\"walk_to\",\"x\":1,\"y\":2},{\"action\":\"give\",\"item\":\"coal\",\"count\":5}]}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"s\",\"is_error\":true,\"content\":\"No path to {x = 1, y = 2}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Noted.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\njob_failed: walk_to -> blocked\\nengineer_died at {\\\"x\\\":3,\\\"y\\\":4} (killed by small-biter). Respawning.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Sorry to hear.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\nowner_died: your owner was killed by worm. They respawn at the start, their items in their corpse. Say something kind and steadying in a sentence.\\ngoal_done: g1 (iron-plate): 10/min. Tell your owner in a sentence.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"On it.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[World] Fuels: wood 2 MJ, coal 4 MJ.\\n\\n[Setting] Autopilot is on. Between requests the game runs the engineer; observe reports its current work. Don't start work on your own; just handle your owner's requests.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Current request: act on this]\\n[Your owner says] status?\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Okay.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Setting] Your name is Bolt: your owner chose it. Answer to it.\\n\\n[Setting] Autopilot mode is now OFF: finish your current task, then stop and wait for your owner.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Current request: act on this]\\n[Your owner says] goodbye\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Sure.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\nreminder: Reminder fired; this timer is no longer pending. Use the current observation and act on the note. Note: check the furnace\\nkeep_busy_needs_owner: autopilot can't go further on this planet without your owner: bring coal. Tell your owner in a sentence what to bring; autopilot carries on by itself once it's here. Don't start other work.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Fine.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Current request: act on this]\\n[Your owner says] again\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Understood.\"}]}],\"spoken\":[{\"at\":0,\"text\":\"[Your owner says] hi\"},{\"at\":5,\"text\":\"[Player Bob says] bob here\"},{\"at\":5,\"text\":\"[Your owner says] make a plan\"},{\"at\":15,\"text\":\"[Your owner says] status?\"},{\"at\":17,\"text\":\"[Your owner says] goodbye\"},{\"at\":21,\"text\":\"[Your owner says] again\"}],\"done\":[{\"at\":13,\"text\":\"goal_done: g1 (iron-plate)\"}]}",
+  "conversation": "{\"format\":\"claude\",\"fingerprint\":\"aa742d789e43494e\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Setting] Your name is Rusty: your owner chose it. Answer to it.\\n\\n[World] Makeable now: furnace stone-furnace. Fuels: wood 2 MJ.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Current request: act on this]\\n[Your owner says] hi\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hi owner.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\njob_done: mining coal -> {\\\"mined\\\":5}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Starting.\"},{\"type\":\"tool_use\",\"id\":\"a\",\"name\":\"mine\",\"input\":{\"name\":\"coal\",\"count\":5}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a\",\"content\":\"{\\\"started\\\":\\\"mining coal\\\"}\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Player Bob says] bob here\\n\\n[Current request: act on this]\\n[Your owner says] make a plan\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Mining coal.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\nresearch_finished: automation. A step closer to getting off this planet: mention it in a few words next time you speak. Say only that it's researched (its recipes are unlocked); nothing is built or running because of it.\\ncrafting_done: inventory now [{\\\"name\\\":\\\"coal\\\",\\\"count\\\":5}]. Research unlocked: x, y\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"s\",\"name\":\"steps\",\"input\":{\"steps\":[{\"action\":\"walk_to\",\"x\":1,\"y\":2},{\"action\":\"give\",\"item\":\"coal\",\"count\":5}]}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"s\",\"is_error\":true,\"content\":\"No path to {x = 1, y = 2}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Noted.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\njob_failed: walk_to -> blocked\\nengineer_died at {\\\"x\\\":3,\\\"y\\\":4} (killed by small-biter). Respawning.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Sorry to hear.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\nowner_died: your owner was killed by worm. They respawn at the start, their items in their corpse. Say something kind and steadying in a sentence.\\ngoal_done: g1 (iron-plate): 10/min. Tell your owner in a sentence.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"On it.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[World] Fuels: wood 2 MJ, coal 4 MJ.\\n\\n[Setting] Autopilot is on. Between requests the game runs the engineer; observe reports its current work. Don't start work on your own; just handle your owner's requests.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Current request: act on this]\\n[Your owner says] status?\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Okay.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Setting] Your name is Bolt: your owner chose it. Answer to it.\\n\\n[Setting] Autopilot mode is now OFF: finish your current task, then stop and wait for your owner.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Current request: act on this]\\n[Your owner says] goodbye\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Sure.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Game events]\\nreminder: Reminder fired; this timer is no longer pending. Use the current observation and act on the note. Note: check the furnace\\nkeep_busy_needs_owner: autopilot can't go further on this planet without your owner: bring coal. Tell your owner in a sentence what to bring; autopilot carries on by itself once it's here. Don't start other work.\\n\\n[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Fine.\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[What you see now]\\n{\\\"done\\\":\\\"observe\\\"}\\n\\n[Current request: act on this]\\n[Your owner says] again\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Understood.\"}]}],\"spoken\":[{\"at\":0,\"text\":\"[Your owner says] hi\"},{\"at\":5,\"text\":\"[Player Bob says] bob here\"},{\"at\":5,\"text\":\"[Your owner says] make a plan\"},{\"at\":15,\"text\":\"[Your owner says] status?\"},{\"at\":17,\"text\":\"[Your owner says] goodbye\"},{\"at\":21,\"text\":\"[Your owner says] again\"}],\"done\":[{\"at\":13,\"text\":\"goal_done: g1 (iron-plate)\"}]}",
   "previous": null,
   "state": "{\"after\":16,\"autoTurns\":12,\"spent\":0,\"keepBusy\":false,\"name\":\"Bolt\",\"world\":\"Fuels: wood 2 MJ, coal 4 MJ.\",\"ownerAsked\":true}"
  }
