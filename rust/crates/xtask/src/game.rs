@@ -204,9 +204,19 @@ impl Game {
         self.poll_with(after, false, false).await
     }
     pub async fn poll_with(&self, after: i64, cheats: bool, thinking: bool) -> R<Value> {
+        self.poll_full(after, cheats, thinking, 0).await
+    }
+    /// A poll that also asks for the build order's log after entry `build_after`.
+    pub async fn poll_full(
+        &self,
+        after: i64,
+        cheats: bool,
+        thinking: bool,
+        build_after: i64,
+    ) -> R<Value> {
         self.call(
             "poll",
-            json!({"after": after, "cheats": cheats, "thinking": thinking, "build_after": 0}),
+            json!({"after": after, "cheats": cheats, "thinking": thinking, "build_after": build_after}),
         )
         .await
     }

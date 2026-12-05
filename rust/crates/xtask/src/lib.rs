@@ -4,6 +4,7 @@ pub mod case;
 pub mod check;
 pub mod cleanup;
 pub mod commands;
+pub mod diag;
 pub mod fake;
 pub mod game;
 pub mod harness;

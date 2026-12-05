@@ -23,9 +23,9 @@ fn main() -> ExitCode {
             commands::list();
             Err("name a suite: cargo xtask test <suite>".into())
         }
-        ["diag", which, ..] if ["base", "lines", "red", "spot"].contains(which) => Err(
-            commands::not_ported(&format!("bun scripts/diag-{which}.ts")),
-        ),
+        ["diag", which, rest @ ..] if ["base", "lines", "red", "spot"].contains(which) => {
+            run_diag(which, rest)
+        }
         ["smoke-app"] => Err(commands::not_ported("bun run smoke:rust")),
         ["eval", "planets"] => Err(commands::not_ported("bun run eval:planets")),
         ["mod", "package"] => modzip::package().map(|_| ()),
@@ -53,4 +53,14 @@ fn run_suite(name: &str) -> R<()> {
         .build()
         .map_err(|e| e.to_string())?;
     runtime.block_on(run())
+}
+
+fn run_diag(which: &str, rest: &[&str]) -> R<()> {
+    xtask::case::check_break_setting()?;
+    limits::reexec_limited()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(xtask::diag::run(which, rest))
 }

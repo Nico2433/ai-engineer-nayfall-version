@@ -1,0 +1,275 @@
+//! The smelting area growing with demand (scripts/test-grow.ts; stage 4 of the layout plan): on flat grass with big iron, coal and
+//! copper fields, the ore lines are planned and built at once (by script, not by the engineer), and everything reaching the end of
+//! the bus's plate rows is taken away (loaders into infinity chests that delete it). The furnaces then run flat out, so grow_smelting
+//! adds two furnaces to a column and makes its field longer to match; a copper drill whose ore is used up is picked up and replaced
+//! further up its line. Its jobs are carried out by script too.
+use super::util::list;
+use crate::harness::with_server;
+use crate::server::{Server, StartOptions};
+use crate::{R, check, check_eq};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+pub async fn run() -> R<()> {
+    with_server("grow", StartOptions::port(34438), body).await
+}
+
+const MODS: &str = concat!(
+    "local ap, bus for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then ap=v elseif k:find(\"scripts.bus\") then bus=v end end ",
+    "local rec=storage.engineers[0] local s=rec.entity.surface local st=rec.auto ",
+);
+
+// Carries out a job's steps at once: places what it places (registered as the engineer's), picks up what it picks up.
+const RUN: &str = concat!(
+    "local function run(job) local out={} for _,step in ipairs(job.args.steps) do ",
+    "if step.action==\"place\" then local name=prototypes.item[step.item].place_result.name ",
+    "local e=s.create_entity{name=name,position={step.x,step.y},direction=step.direction and step.direction*4 or nil,type=step.belt_type,force=\"player\",raise_built=false} ",
+    "if e then rec.built[e.unit_number]=e rec.entity.remove_item{name=step.item,count=1} else out[#out+1]=\"couldn't place \"..step.item..\" at \"..step.x..\",\"..step.y end ",
+    "elseif step.action==\"pick_up\" then for _,e in pairs(s.find_entities_filtered{position={step.x,step.y},radius=0.3}) do if e.type~=\"resource\" then e.destroy() end end end end return out end ",
+);
+
+// The ore lines' furnaces and drills, by ore.
+const COUNT: &str = concat!(
+    "local plan=st.ore_plan local c={furnaces={},drills={},working=0} ",
+    "for _,e in pairs(rec.built) do if e.valid and plan.parts[math.floor(e.position.x)..\",\"..math.floor(e.position.y)]==e.name then ",
+    "if e.type==\"furnace\" then local fx=bus.where(plan.frame,e.position) local ore=(fx<plan.frame.hook)==(not plan.layout.flip) and \"iron\" or \"copper\" c.furnaces[ore]=(c.furnaces[ore] or 0)+1 if e.status==defines.entity_status.working then c.working=c.working+1 end ",
+    "elseif e.type==\"mining-drill\" then local r=next(e.surface.find_entities_filtered{type=\"resource\",position=e.position,radius=1.4}) local ore=e.mining_target and e.mining_target.name or \"?\" c.drills[ore]=(c.drills[ore] or 0)+1 end end end ",
+);
+
+async fn m(server: &Server, code: &str) -> R<String> {
+    server.mod_lua(code).await
+}
+
+fn count(v: &Value, group: &str, ore: &str) -> f64 {
+    v[group][ore].as_f64().unwrap_or(0.0)
+}
+
+async fn counts(server: &Server) -> R<Value> {
+    let t = m(
+        server,
+        &format!("{MODS}{COUNT}rcon.print(helpers.table_to_json(c))"),
+    )
+    .await?;
+    serde_json::from_str(&t).map_err(|e| format!("not JSON ({e}): {t}"))
+}
+
+/// Calls grow_smelting until it has nothing more to do, carrying out its jobs; returns what they were.
+async fn grow(server: &Server) -> R<Vec<String>> {
+    let mut done: Vec<String> = vec![];
+    for _ in 0..40 {
+        let text = m(
+            server,
+            &format!(
+                "{MODS}{RUN}{}",
+                concat!(
+                    "local job, why = ap.grow_smelting(rec, ap.survey(rec), false) ",
+                    "if not job then rcon.print(helpers.table_to_json({why=why or \"\", growing=st.growing and st.growing.describe or \"\", blocked=st.grow_blocked, samples=st.grow_samples and st.grow_samples.samples or 0})) return end ",
+                    "local fails = run(job) rcon.print(helpers.table_to_json({describe=job.describe, fails=fails}))",
+                )
+            ),
+        )
+        .await?;
+        let r: Value =
+            serde_json::from_str(&text).map_err(|e| format!("not JSON ({e}): {text}"))?;
+        let Some(describe) = r["describe"].as_str() else {
+            println!("  grow_smelting: nothing more {r}");
+            if r["growing"].as_str().is_some_and(|g| !g.is_empty()) {
+                return Err(format!(
+                    "growing stopped with {} under way: {}",
+                    r["growing"], r["why"]
+                ));
+            }
+            break;
+        };
+        check_eq!(
+            "grow/jobs",
+            list(&r["fails"]),
+            Vec::<Value>::new(),
+            "every part of '{describe}' placed"
+        );
+        if !done.iter().any(|d| d == describe) {
+            done.push(describe.to_string());
+        }
+    }
+    Ok(done)
+}
+
+/// Runs the game for `seconds` (real time, at the game speed set below), sampling the furnaces as keep-busy does.
+async fn run_for(server: &Server, seconds: u32) -> R<()> {
+    for _ in 0..seconds {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        m(server, &format!("{MODS}ap.smelting_sample(rec) rcon.print(st.grow_samples and st.grow_samples.samples or 0)")).await?;
+    }
+    Ok(())
+}
+
+async fn body(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    server
+        .lua(concat!(
+            "local s=game.surfaces[1] s.peaceful_mode=true for _,e in pairs(s.find_entities_filtered{area={{-250,-250},{250,250}}}) do e.destroy() end ",
+            "local t={} for x=-250,250 do for y=-250,250 do t[#t+1]={name=\"grass-1\",position={x,y}} end end s.set_tiles(t) ",
+            "for _,f in pairs({{\"iron-ore\",-60},{\"coal\",-14},{\"copper-ore\",32}}) do for x=-110,-71 do for y=f[2],f[2]+39 do ",
+            "s.create_entity{name=f[1],position={x+0.5,y+0.5},amount=20000} end end end ",
+            "local eei=s.create_entity{name=\"electric-energy-interface\",position={-45,-70},force=\"player\"} eei.power_production=50000000/60 eei.electric_buffer_size=500000000 ",
+            // (Growing waits for spare engine power: an idle engine, unconnected, reads as plenty.)
+            "s.create_entity{name=\"steam-engine\",position={-40,80},force=\"player\"} ",
+            "s.create_entity{name=\"small-electric-pole\",position={-42.5,-70.5},force=\"player\"} ",
+            "game.forces.player.research_all_technologies() rcon.print(\"ok\")",
+        ))
+        .await?;
+    game.test_spawn(Some((-60.0, 90.0)), None, None).await?;
+
+    // Plan the ore lines a step at a time.
+    let started = m(
+        server,
+        &format!(
+            "{MODS}{}",
+            concat!(
+                "rec.auto=rec.auto or {fails={},skip={},skipped={}} st=rec.auto st.home={x=-60,y=15} rec.pollution=nil ",
+                "st.lines_work=ap.lines_plan(rec, ap.survey(rec)) rcon.print(st.lines_work.done and (\"done early: \"..tostring(st.lines_work.why)) or \"ok\")",
+            )
+        ),
+    )
+    .await?;
+    check_eq!("grow/plan", started.trim(), "ok", "{started}");
+    for _ in 0..2000 {
+        let r = m(server, &format!("{MODS}local w=st.lines_work for i=1,10 do if w.done then break end ap.lines_step(rec) end rcon.print(w.done and \"done\" or w.stage)")).await?;
+        if r.trim() == "done" {
+            break;
+        }
+    }
+    // Built at once, and the plates taken off the end of the bus as fast as they come.
+    let text = m(
+        server,
+        &format!(
+            "{MODS}{}",
+            concat!(
+                "local w=st.lines_work st.lines_work=nil if not w.plan then rcon.print(helpers.table_to_json({why=w.why})) return end ",
+                "local plan=w.plan st.ore_plan=plan rec.built=rec.built or {} local failed={} ",
+                "for _,pl in ipairs(plan.places) do local name=prototypes.item[pl[1]].place_result.name local at=pl[2] ",
+                "local e=s.create_entity{name=name,position=at.position,direction=at.direction and at.direction*4 or nil,type=at.belt_type,force=\"player\",raise_built=false} ",
+                "if e then rec.built[e.unit_number]=e else failed[#failed+1]=name..\"@\"..serpent.line(at.position) end end ",
+                "plan.done=true local g=plan.frame ",
+                "for _,row in ipairs({5,7}) do local p=bus.tile(g,g.X+1,row) local l=s.create_entity{name=\"loader-1x1\",position=p,direction=bus.dir(g,1)*4,type=\"input\",force=\"player\"} ",
+                "local q=bus.tile(g,g.X+2,row) local c=s.create_entity{name=\"infinity-chest\",position=q,force=\"player\"} c.remove_unfiltered_items=true end ",
+                "for _,item in ipairs({\"stone-furnace\",\"inserter\",\"long-handed-inserter\",\"transport-belt\",\"small-electric-pole\",\"electric-mining-drill\",\"wooden-chest\",\"splitter\",\"underground-belt\"}) do rec.entity.insert{name=item,count=200} end ",
+                "game.speed=20 rcon.print(helpers.table_to_json({failed=failed, layout=plan.layout, fields=plan.fields}))",
+            )
+        ),
+    )
+    .await?;
+    let built: Value =
+        serde_json::from_str(&text).map_err(|e| format!("not JSON ({e}): {text}"))?;
+    check!(
+        "grow/build",
+        !built["layout"].is_null(),
+        "the ore lines were planned, with their layout kept: {}",
+        built["why"]
+    );
+    check_eq!(
+        "grow/build",
+        list(&built["failed"]),
+        Vec::<Value>::new(),
+        "every part of the ore lines placed"
+    );
+    let before = counts(server).await?;
+    println!("built: {before}");
+
+    // Once ore and coal reach every furnace, flat out for 5 game minutes: the iron and copper columns get longer, their fields too.
+    run_for(server, 12).await?;
+    m(
+        server,
+        &format!("{MODS}st.grow_samples=nil rcon.print('ok')"),
+    )
+    .await?;
+    run_for(server, 40).await?;
+    println!(
+        "samples: {} game tick {}",
+        m(
+            server,
+            &format!("{MODS}rcon.print(helpers.table_to_json(st.grow_samples or {{}}))")
+        )
+        .await?,
+        server.lua("rcon.print(game.tick)").await?
+    );
+    let grown = grow(server).await?;
+    println!("grew: {}", json!(grown));
+    let after = counts(server).await?;
+    println!("after: {after}");
+    check!(
+        "grow/grew",
+        count(&after, "furnaces", "iron") > count(&before, "furnaces", "iron"),
+        "the iron column got longer"
+    );
+    check!(
+        "grow/grew",
+        count(&after, "drills", "iron-ore") > count(&before, "drills", "iron-ore"),
+        "the iron field got more drills to match"
+    );
+    // The new furnaces get ore and coal and work.
+    run_for(server, 15).await?;
+    let running = counts(server).await?;
+    println!("running: {running}");
+    let total: f64 = running["furnaces"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(_, n)| n.as_f64().unwrap_or(0.0))
+        .sum();
+    let working = running["working"].as_f64().unwrap_or(0.0);
+    check!(
+        "grow/running",
+        working >= total - 2.0,
+        "nearly every furnace works ({working} of {total})"
+    );
+
+    // A copper drill runs out: it's picked up, and the copper line gets one further up.
+    let dried = m(
+        server,
+        &format!(
+            "{MODS}{}",
+            concat!(
+                "local plan=st.ore_plan for _,e in pairs(rec.built) do if e.valid and e.name==\"electric-mining-drill\" and e.mining_target and e.mining_target.name==\"copper-ore\" then ",
+                "for _,r in pairs(s.find_entities_filtered{type=\"resource\",area={{e.position.x-2.5,e.position.y-2.5},{e.position.x+2.5,e.position.y+2.5}}}) do r.destroy() end ",
+                "rcon.print(e.position.x..\",\"..e.position.y) return end end rcon.print(\"none\")",
+            )
+        ),
+    )
+    .await?;
+    let dried = dried.trim().to_string();
+    check!(
+        "grow/dry-drill",
+        dried != "none",
+        "found a copper drill to run dry"
+    );
+    let copper = count(&counts(server).await?, "drills", "copper-ore");
+    run_for(server, 3).await?;
+    let replaced = grow(server).await?;
+    println!("after the copper ran out: {}", json!(replaced));
+    check!(
+        "grow/dry-drill",
+        replaced.iter().any(|d| d.contains("ran out")),
+        "the dry drill was picked up"
+    );
+    check!(
+        "grow/dry-drill",
+        replaced
+            .iter()
+            .any(|d| d.contains("copper-ore line longer")),
+        "the copper line got longer to make up for it"
+    );
+    let last = counts(server).await?;
+    println!("last: {last}");
+    check!(
+        "grow/dry-drill",
+        count(&last, "drills", "copper-ore") >= copper,
+        "the copper line has as many drills as before"
+    );
+    let gone = m(server, &format!("{MODS}rcon.print(s.count_entities_filtered{{name=\"electric-mining-drill\",position={{{dried}}},radius=0.5}})")).await?;
+    check_eq!("grow/dry-drill", gone.trim(), "0", "the dry drill is gone");
+    println!("GROW TEST PASSED");
+    Ok(())
+}

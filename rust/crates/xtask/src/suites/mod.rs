@@ -3,13 +3,26 @@ use crate::R;
 use std::future::Future;
 use std::pin::Pin;
 
+pub mod autopilot;
+pub mod bus;
+pub mod bus_turned;
+pub mod corpse;
 pub mod engineer_ids;
 pub mod game_agent;
+pub mod goals;
+pub mod grow;
+pub mod layout_dir;
+pub mod lines;
+pub mod lines_race;
 pub mod migration;
 pub mod models;
 pub mod multi_engineer;
+pub mod order;
+pub mod pollution;
 pub mod roster;
 pub mod route;
+pub mod smelter;
+pub mod soak;
 pub mod startup;
 pub mod stash;
 pub mod tasks;
@@ -23,6 +36,19 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "startup" => || Box::pin(startup::run()),
         "engineer-ids" => || Box::pin(engineer_ids::run()),
         "game-agent" => || Box::pin(game_agent::run()),
+        "corpse" => || Box::pin(corpse::run()),
+        "lines" => || Box::pin(lines::run()),
+        "order" => || Box::pin(order::run()),
+        "smelter" => || Box::pin(smelter::run()),
+        "grow" => || Box::pin(grow::run()),
+        "layout-dir" => || Box::pin(layout_dir::run()),
+        "goals" => || Box::pin(goals::run()),
+        "pollution" => || Box::pin(pollution::run()),
+        "lines-race" => || Box::pin(lines_race::run()),
+        "bus-turned" => || Box::pin(bus_turned::run()),
+        "soak" => || Box::pin(soak::run()),
+        "bus" => || Box::pin(bus::run()),
+        "autopilot" => || Box::pin(autopilot::run()),
         "migration" => || Box::pin(migration::run()),
         "models" => || Box::pin(models::run()),
         "multi-engineer" => || Box::pin(multi_engineer::run()),

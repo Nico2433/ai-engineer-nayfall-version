@@ -12,7 +12,7 @@ Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScrip
 |---|---|---|
 | `bun run check` = `check:version` + `typecheck` + `bun test scripts/lib` | `cargo xtask check` = version script + `cargo fmt --all -- --check` + `cargo check --workspace --all-targets --locked` + `cargo test --workspace --locked -- --test-threads=1` (`check-version` alone: `cargo xtask check-version`) | **ported** (commit 2). `typecheck` and the 15 Bun unit files are not part of it: they stay with `bun run check` until commit 6/7 |
 | `bun run test:<suite>` (26 aliases) + `scripts/test-soak.ts` (no alias) | `cargo xtask test <suite>` / `cargo xtask list` | table of 27 registered (commit 1); `startup`, `route`, `stash` ported (commit 2); the rest answer `not ported yet — use bun run test:<suite>` and exit 1 (never a pass) |
-| `bun scripts/diag-base.ts` / `diag-lines.ts` / `diag-red.ts` / `diag-spot.ts <save> …` (no alias) | `cargo xtask diag <base\|lines\|red\|spot> <save> …` | registered; not ported (commit 4) |
+| `bun scripts/diag-base.ts` / `diag-lines.ts` / `diag-red.ts` / `diag-spot.ts <save> …` (no alias) | `cargo xtask diag <base\|lines\|red\|spot> <save> …` | **ported** (commit 4): `base`, `lines`, `red`, `spot`, each on a copy of the save |
 | `bun run smoke:rust` (`scripts/smoke-app.ts`) | `cargo xtask smoke-app` | registered; not ported (commit 6) |
 | `bun run eval:planets` (`scripts/eval-planets.ts`) | `cargo xtask eval planets` | registered; not ported (commit 6) |
 | `bun run mod:package` (`scripts/package-mod.ts`) | `cargo xtask mod package` | **ported**: writes `dist/ai-engineer_<version>.zip` from `engineer-core`'s embedded zip (no second packager) after verifying its members and bytes against `mod/` + `LICENSE` and its `info.json` version. The TS packager's check against `package.json` goes with that file |
@@ -29,34 +29,34 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | Suite | Lines | Servers | Ports | Env | Fixtures / mods | Asserts / waits | Rust | Baseline |
 |---|---:|---:|---|---|---|---|---|---|
 | `game` | 1857 | 1 | default 34398 | PERF_REPORT_ONLY, TEST_SPACE_AGE | - | 431 / 1 | partly: `game-agent` | TS passed (696 s, whole suite) |
-| `autopilot` | 380 | 2 | default 34398 | MAX_MINUTES, SPEED, USE_BASE | - | 42 / 0 | bun only | not run (pending) |
-| `goals` | 196 | 1 | 34420 | SPEED, TEST_SPACE_AGE | - | 24 / 0 | bun only | not run (pending) |
-| `pollution` | 153 | 1 | 34430 | SPEED | - | 8 / 9 | bun only | not run (pending) |
-| `bus` | 226 | 1 | 34430 | MAX_MINUTES, SPEED | - | 16 / 0 | bun only | not run (pending) |
-| `bus-turned` | 136 | 1 | 34432 | BUS_DIR, BUS_MIRROR, MAX_MINUTES, SPEED | - | 9 / 0 | bun only | not run (pending) |
-| `smelter` | 89 | 1 | 34434 | SMELTER_FRAMES | - | 7 / 0 | bun only | not run (pending) |
-| `layout-dir` | 88 | 1 | 34436 | - | - | 8 / 0 | bun only | not run (pending) |
-| `grow` | 160 | 1 | 34438 | - | - | 12 / 0 | bun only | not run (pending) |
+| `autopilot` | 380 | 2 | default 34398 | MAX_MINUTES, SPEED, USE_BASE | - | 42 / 0 | **ported** | TS passed (206 s) |
+| `goals` | 196 | 1 | 34420 | SPEED, TEST_SPACE_AGE | - | 24 / 0 | **ported** | TS passed (51 s) |
+| `pollution` | 153 | 1 | 34430 | SPEED | - | 8 / 9 | **ported** | TS passed (54 s) |
+| `bus` | 226 | 1 | 34430 | MAX_MINUTES, SPEED | - | 16 / 0 | **ported** | TS passed (137 s) |
+| `bus-turned` | 136 | 1 | 34432 | BUS_DIR, BUS_MIRROR, MAX_MINUTES, SPEED | - | 9 / 0 | **ported** | TS passed (90 s) |
+| `smelter` | 89 | 1 | 34434 | SMELTER_FRAMES | - | 7 / 0 | **ported** | TS passed (53 s) |
+| `layout-dir` | 88 | 1 | 34436 | - | - | 8 / 0 | **ported** | TS passed (14 s) |
+| `grow` | 160 | 1 | 34438 | - | - | 12 / 0 | **ported** | TS passed (80 s) |
 | `route` | 69 | 1 | 34440 | - | - | 6 / 0 | **ported** | passed (4 s) |
 | `stash` | 58 | 1 | 34450 | - | - | 2 / 0 | **ported** | passed (3 s) |
-| `order` | 94 | 1 | 34460 | - | - | 9 / 0 | bun only | not run (pending) |
-| `corpse` | 90 | 1 | 34440 | - | - | 13 / 4 | bun only | not run (pending) |
+| `order` | 94 | 1 | 34460 | - | - | 9 / 0 | **ported** | TS passed (92 s) |
+| `corpse` | 90 | 1 | 34440 | - | - | 13 / 4 | **ported** | TS passed (17 s) |
 | `tasks` | 101 | 1 | 34460 | - | - | 17 / 8 | **ported** | TS passed (25 s) |
 | `migration` | 447 | 3 | 34480, 34482, 34484 | KEEP_SAVES, MOD, OLD_REF, UPDATE_FIXTURES | fixtures/protocol-6.json | 80 / 5 | **ported** (+ `MOD=old`) | TS passed (45 s; `MOD=old` 42 s) |
 | `engineer-ids` | 239 | 2 | 34486, 34488 | - | - | 67 / 4 | **ported** | TS passed (16 s) |
 | `multi-engineer` | 304 | 2 | 34490, 34492 | - | - | 54 / 7 | **ported** | TS passed (30 s) |
 | `roster` | 321 | 1 | 34500 | - | - | 111 / 0 | **ported** | TS passed (5 s) |
 | `models` | 158 | 1 | 34510 | - | - | 66 / 0 | **ported** | TS passed (4 s) |
-| `lines` | 47 | 1 | 34490 | SPEED | - | 4 / 1 | bun only | not run (pending) |
-| `lines-race` | 182 | 1 | 34446 | - | - | 21 / 0 | bun only | not run (pending) |
+| `lines` | 47 | 1 | 34490 | SPEED | - | 4 / 1 | **ported** | TS passed (12 s) |
+| `lines-race` | 182 | 1 | 34446 | - | - | 21 / 0 | **ported** | TS passed (133 s) |
 | `startup` | 22 | 1 | 34490 | - | -; mods any-planet-start, fulgora-extended-1 | 2 / 0 | **ported** | passed (3 s) |
 | `planets` | 2152 | 2 | 34500 | PLANET | - | 303 / 4 | bun only | not run (pending) |
 | `planet-goals` | 1090 | 1 | 34500 | IDLE, ITEM, MINUTES, PLANET, RATE, SPEED, WALL | - | 56 / 15 | bun only | not run (pending) |
 | `outposts` | 714 | 2 | 34600, 34620 | CASE, MINUTES, PLANET, SPEED, WALL | - | 112 / 24 | bun only | not run (pending) |
 | `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | bun only | not run (pending) |
-| `soak` | 60 | 1 | default 34398 | SOAK_MINUTES, SPEED | - | 2 / 0 | bun only | not run (pending) |
+| `soak` | 60 | 1 | default 34398 | SOAK_MINUTES, SPEED | - | 2 / 0 | **ported** | TS passed (604 s) (`SOAK_MINUTES=10`) |
 
-Known baseline failures/skips: none observed in the ten suites run (`game` took 696 s). The other 17 have no baseline yet: several are long (bus ≈ 10 min, planets and planet-goals tens of minutes, soak 30 min by default) and some are known to be intermittent (`test:autopilot`, see `test-lines-race.ts`'s header); each is recorded here with its evidence when its port starts, on an idle host, and a failure is entered as `failed`, never as a skip.
+Known baseline failures/skips: none observed in the 23 suites run (`game` took 696 s). The other 4 (`planets`, `planet-goals`, `outposts`, `fluid-lines`) have no baseline yet: several are long (bus ≈ 10 min, planets and planet-goals tens of minutes, soak 30 min by default) and some are known to be intermittent (`test:autopilot`, see `test-lines-race.ts`'s header); each is recorded here with its evidence when its port starts, on an idle host, and a failure is entered as `failed`, never as a skip.
 
 ## 3. Ported suites in detail
 
@@ -121,6 +121,46 @@ Migration's chat and status seeding: the **TS suite was vacuous there** — it w
 | `game-agent` | `game-agent/wake` | exit 1: `[game-agent/wake] the job_done event woke the AI: 2 == 2 (broken on purpose)` |
 
 Value-level mutation (editing the expected number in the source) was done once, for `route` (`unders.len()` 2 → 3: `[route/underground] one pair of underground belts: 2 != 3`); the switch above is what repeats for every suite.
+
+### Commit 4 suites (group A: everything but `game`'s body and the planet suites)
+
+Same rules as commit 3 (Lua verbatim, kinds of RCON kept apart, `und`/`undefined` for JavaScript's undefined, case ids `<suite>/<group>`). TS baselines were run on an idle host one at a time under the lock (`lines`..`bus-turned` as one batch while Rust compiled alongside, which is why `lines-race` shows 133 s there against 41 s idle; the others are game-time paced and agree); each Rust run is idle, serial and under the lock.
+
+| Suite | Rust case ids | Ports / waits | Paired run (TS then Rust, Factorio 2.1.25) |
+|---|---|---|---|
+| `lines` | `lines/goal` `drills` `no-carrying` | 34490; plates 600 s (every 2 s), `SPEED` 20 | passed 12 s / passed 14 s |
+| `order` | `order/waits-for-drills` `long-order` `refuels` `armor` `fish` `eats` `fishing` | 34460; the order 600 s wall, fish 20 × 500 ms, fishing 60 × 500 ms | passed 92 s / passed 92 s |
+| `corpse` | `corpse/tool-listing` `safe` `unsafe` `tool` `died-twice` | 34440; 60 s / 30 s / 60 s | passed 17 s / passed 17 s |
+| `smelter` | `smelter/layout` `flow` (frames east and one turned; `SMELTER_FRAMES=all` for eight) | 34434; 25 s of game time a frame | passed 53 s / passed 53 s |
+| `layout-dir` | `layout-dir/first` `second` | 34436 | passed 14 s / passed 14 s |
+| `grow` | `grow/plan` `build` `jobs` `grew` `running` `dry-drill` | 34438; 12 + 40 + 15 + 3 s of game | passed 80 s / passed 80 s; the printed `built`, `after`, `last` counts agree |
+| `pollution` | `pollution/clear` `prepare` `pause` `turrets` `edge` `keep-busy-off` | 34430; 1-10 game minutes a phase at `SPEED` 10 | passed 54 s / passed 54 s |
+| `goals` | `goals/circuits` `built` `ledger` `pause` `military` `stone` `research-advisory` (`TEST_SPACE_AGE` honoured) | 34420; 20 / 30 game minutes, 150 × 2 s, 40 × 1 s | passed 51 s / passed 37 s |
+| `lines-race` | `lines-race/clash` `replan` `keeps-out` `older-area` `sibling` `copper` | 34446; paused game, planning stepped by script | passed 133 s (loaded) / passed 41 s |
+| `bus-turned` | `bus-turned/goal` `built` (`BUS_DIR`, `BUS_MIRROR`) | 34432; 25 game minutes a goal | passed 90 s / passed 72 s |
+| `bus` | `bus/goal` `gears-off-bus` `built` `science` `mall` | 34430; 25 game minutes a goal; dumps every belt, splitter and machine of the bus on failure as TS does | passed 137 s / passed 137 s |
+| `autopilot` | `autopilot/owner-request` `base` `coal-loop` `power` `science` `room` `research` `coal-belt` `green` `ore-lines` `bus-science` `power-growth` `turrets` `boilers` `wakes` `regressions` | default port; 15 game minutes for the base, 20 for a stall, 150 in all | passed 206 s / passed 184 s |
+| `soak` | `soak/samples` `leak` | default port; `SOAK_MINUTES` 30 by default, **run here at 10** for both versions | passed 604 s / passed 603 s |
+
+**Diagnostics** (`cargo xtask diag base|lines|red|spot <save> …`): each runs on a copy of the save (its checksum was the same before and after), pauses the game and prints the TS commands' text. Compared on the failed `grow` world: `lines`, `red` and `spot -45 -70 6` print identical bytes; `base` differs in two live values only (an electric drill's remaining ore, 299326 vs 299327, and a furnace's input count 1 vs 2): the game runs a few ticks between RCON being ready and the pause taking effect, in both versions, so those two lines are volatile by nature and are the only ignored fields. A diagnostic has no expectations, so no `XTASK_BREAK` case.
+
+### Deliberately broken expectation, commit 4 suites (`XTASK_BREAK`, with `XTASK_BREAK_OK=1`)
+
+| Suite | `XTASK_BREAK` | Reported as |
+|---|---|---|
+| `lines` | `lines/goal` | exit 1: `[lines/goal] the goal is active: {"id":"g1","item":"iron-plate","status":"ACTIVE","origin":"player","next":"[available] build 1 stone-furnace making iron-plate (0.167/s, fed by 1 drills on the ore)","` |
+| `order` | `order/long-order` | exit 1: `[order/long-order] {"id":2,"kind":"job_done","data":{"job":"making firearm-magazine for the wooden-chest","result":{"inserted":100,"item":"firearm-magazine","into":"wooden-chest","now_holds":100}},"ti` |
+| `corpse` | `corpse/safe` | exit 1: `[corpse/safe] a corpse with the inventory: 1.0 == 1.0 (broken on purpose)` |
+| `smelter` | `smelter/layout` | exit 1: `[smelter/layout] every part fits: {}: 0 == 0 (broken on purpose)` |
+| `layout-dir` | `layout-dir/first` | exit 1: `[layout-dir/first] the ore lines were planned: null (broken on purpose)` |
+| `grow` | `grow/dry-drill` | exit 1: `[grow/dry-drill] found a copper drill to run dry (broken on purpose)` |
+| `pollution` | `pollution/clear` | exit 1: `[pollution/clear] no pollution reads clear: "clear: the cloud is more than 5 chunks from every nest" matches /^clear/ (broken on purpose)` |
+| `goals` | `goals/circuits` | exit 1: `[goals/circuits] the circuits goal is active: String("ACTIVE") == String("ACTIVE") (broken on purpose)` |
+| `lines-race` | `lines-race/clash` | exit 1: `[lines-race/clash] the finished plan is found to clash with the column reserved meanwhile: "a goal's machines went where the smelting area goes while it was planned\n" matches /goal's machines went wh` |
+| `bus-turned` | `bus-turned/goal` | exit 1: `[bus-turned/goal] null: String("ACTIVE") == String("ACTIVE") (broken on purpose)` |
+| `bus` | `bus/goal` | exit 1: `[bus/goal] null: String("ACTIVE") == String("ACTIVE") (broken on purpose)` |
+| `autopilot` | `autopilot/base` | exit 1: `[autopilot/base] the base grew to the build order's targets (broken on purpose)` |
+| `soak` | `soak/samples` | exit 1: `[soak/samples] a sample a minute (4) (broken on purpose)` |
 
 ## 4. Lifecycle and helpers (scripts/factorio.ts → `xtask/src/{server,cleanup,harness,limits,game,fake}.rs`)
 

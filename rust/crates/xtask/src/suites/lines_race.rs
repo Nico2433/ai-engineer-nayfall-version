@@ -1,0 +1,300 @@
+//! The ore lines' planning racing a goal's column (scripts/test-lines-race.ts; an intermittent test:autopilot failure): the planner
+//! snapshots the goals' areas when its stepped work starts, and nothing keeps out of the plan until it's published, so a column
+//! reserved meanwhile went up where its belts go; building them then failed for good after the copper pairs had been moved out of
+//! their way. On flat grass with iron, coal and copper fields and an energy interface: a goal's area is added over a planned belt
+//! after the planning started; the finished plan must be found to clash (M.lines_clash, run before publishing) and a new plan keep
+//! out of it. Then the copper side: a line furnace holding only iron ore doesn't count as making copper (bootstrap isn't
+//! suppressed), and once the ore lines are given up before they're done, the pairs are wanted again (next_goal returns the copper
+//! pair). Also another engineer's published plan.
+use crate::harness::with_server;
+use crate::server::{Server, StartOptions};
+use crate::{R, check_eq, check_match};
+use serde_json::{Value, json};
+
+pub async fn run() -> R<()> {
+    with_server("lines-race", StartOptions::port(34446), body).await
+}
+
+const AP: &str = "local ap for k,v in pairs(package.loaded) do if k:find(\"scripts.autopilot\") then ap=v end end local rec=storage.engineers[0] ";
+
+async fn m(server: &Server, code: &str) -> R<String> {
+    server.mod_lua(&format!("{AP}{code}")).await
+}
+
+async fn mj(server: &Server, code: &str) -> R<Value> {
+    let t = m(server, code).await?;
+    serde_json::from_str(&t).map_err(|e| format!("not JSON ({e}): {t}"))
+}
+
+/// Starts the planning (the snapshot of the goals' areas is taken here); `between` runs after it.
+async fn start_plan(server: &Server, between: &str) -> R<()> {
+    let r = m(
+        server,
+        &format!(
+            "rec.auto=rec.auto or {{fails={{}},skip={{}},skipped={{}}}} rec.auto.home={{x=-60,y=15}} rec.pollution=nil rec.auto.lines_work=ap.lines_plan(rec, ap.survey(rec)) {between}rcon.print(rec.auto.lines_work.done and (\"done early: \"..tostring(rec.auto.lines_work.why)) or \"ok\")"
+        ),
+    )
+    .await?;
+    if r.trim() != "ok" {
+        return Err(r);
+    }
+    Ok(())
+}
+
+async fn finish_plan(server: &Server) -> R<()> {
+    for _ in 0..2000 {
+        let r = m(server, "local w=rec.auto.lines_work for i=1,10 do if w.done then break end ap.lines_step(rec) end rcon.print(w.done and \"done\" or w.stage)").await?;
+        if r.trim() == "done" {
+            return Ok(());
+        }
+    }
+    Err("planning never finished".into())
+}
+
+fn area(x: f64, y: f64) -> String {
+    format!(
+        "{{left_top={{x={},y={}}},right_bottom={{x={},y={}}}}}",
+        x - 1.5,
+        y - 1.5,
+        x + 1.5,
+        y + 1.5
+    )
+}
+
+async fn body(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    server
+        .lua(concat!(
+            "local s=game.surfaces[1] s.peaceful_mode=true for _,e in pairs(s.find_entities_filtered{area={{-200,-200},{200,200}}}) do e.destroy() end ",
+            "local t={} for x=-200,200 do for y=-200,200 do t[#t+1]={name=\"grass-1\",position={x,y}} end end s.set_tiles(t) ",
+            "for _,f in pairs({{\"iron-ore\",-25},{\"coal\",5},{\"copper-ore\",35}}) do for x=-80,-61 do for y=f[2],f[2]+19 do ",
+            "s.create_entity{name=f[1],position={x+0.5,y+0.5},amount=5000} end end end ",
+            "s.create_entity{name=\"electric-energy-interface\",position={-45,-40},force=\"player\"} ",
+            "s.create_entity{name=\"small-electric-pole\",position={-42.5,-40.5},force=\"player\"} ",
+            // (A steam engine for the build order's power check: idle, so the load is 0.)
+            "s.create_entity{name=\"steam-engine\",position={-30,-60},force=\"player\"} ",
+            "game.forces.player.research_all_technologies() rcon.print(\"ok\")",
+        ))
+        .await?;
+    game.test_spawn(Some((-60.0, 60.0)), None, None).await?;
+    // (Nothing runs by itself meanwhile: the steps are called here.)
+    server.lua("game.tick_paused=true rcon.print('ok')").await?;
+
+    // The plan as it comes with nothing in the way: a route belt (off the ore, outside the smelting area) for the goal's area to land on.
+    start_plan(server, "").await?;
+    finish_plan(server).await?;
+    let target = mj(
+        server,
+        concat!(
+            "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local sb=w.plan.box local s=rec.entity.surface local out ",
+            "for _,pl in ipairs(w.plan.places) do local p=pl[2].position ",
+            "local inside=p.x>sb.left_top.x and p.x<sb.right_bottom.x and p.y>sb.left_top.y and p.y<sb.right_bottom.y ",
+            "if not out and pl[1]==\"transport-belt\" and not inside and s.count_entities_filtered{position=p,type=\"resource\"}==0 then out={x=p.x,y=p.y} end end ",
+            "rec.auto.lines_work=nil rcon.print(helpers.table_to_json(out))",
+        ),
+    )
+    .await?;
+    println!("route belt at {target}");
+    let col = area(
+        target["x"].as_f64().unwrap_or(f64::NAN),
+        target["y"].as_f64().unwrap_or(f64::NAN),
+    );
+
+    // The race: the planning starts, then a goal's column is reserved over that belt (paused, so nothing builds it; goals.areas
+    // counts it all the same).
+    start_plan(
+        server,
+        &format!("storage.goals=storage.goals or {{}} storage.goals[0]=storage.goals[0] or {{next=1,list={{}}}} table.insert(storage.goals[0].list, {{id=990, item=\"race-test\", surface=\"nauvis\", status=\"PAUSED\", origin=\"PLAYER\", block={{area={col}}}}}) "),
+    )
+    .await?;
+    finish_plan(server).await?;
+    let clash = m(server, "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) rcon.print(tostring(ap.lines_clash(rec, w)))").await?;
+    println!("published?  {}", clash.trim());
+    check_match!(
+        "lines-race/clash",
+        clash,
+        "goal's machines went where",
+        "the finished plan is found to clash with the column reserved meanwhile"
+    );
+    // The build order's own step: it isn't published, and is planned again.
+    let published = mj(
+        server,
+        "local s=rec.auto s.lines_replans=nil local a, why=ap.ore_lines(rec, ap.survey(rec), false) rcon.print(helpers.table_to_json({replans=s.lines_replans or 0, plan=s.ore_plan~=nil, work=s.lines_work~=nil, why=tostring(why)}))",
+    )
+    .await?;
+    println!("ore_lines: {published}");
+    check_eq!(
+        "lines-race/replan",
+        published["replans"],
+        json!(1),
+        "ore_lines planned again"
+    );
+    check_eq!(
+        "lines-race/replan",
+        published["plan"],
+        json!(false),
+        "the clashing plan wasn't published"
+    );
+    check_eq!(
+        "lines-race/replan",
+        published["why"],
+        json!("ore lines: planning the layout"),
+        "its reason"
+    );
+
+    // Planned again (as ore_lines does on a clash), the column's area is kept out of from the start.
+    start_plan(server, "").await?;
+    finish_plan(server).await?;
+    let again = mj(
+        server,
+        &format!(
+            "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a={col} local n=0 for _,pl in ipairs(w.plan.places) do local p=pl[2].position if p.x>a.left_top.x-0.5 and p.x<a.right_bottom.x+0.5 and p.y>a.left_top.y-0.5 and p.y<a.right_bottom.y+0.5 then n=n+1 end end rcon.print(helpers.table_to_json({{clash=tostring(ap.lines_clash(rec, w)), inside=n}}))"
+        ),
+    )
+    .await?;
+    println!("replanned: {again}");
+    check_eq!(
+        "lines-race/keeps-out",
+        again["clash"],
+        json!("nil"),
+        "the new plan fits"
+    );
+    check_eq!(
+        "lines-race/keeps-out",
+        again["inside"],
+        json!(0),
+        "nothing of the new plan is in the column's area"
+    );
+
+    // A goal's area reserved before the planning starts, over one of the fields' drills (a column's growth room, a farm): the fields
+    // keep out of it too, so the plan passes the check and nothing goes there.
+    let drill = mj(
+        server,
+        "local out for _,pl in ipairs(rec.auto.lines_work.plan.places) do if not out and pl[1]==\"electric-mining-drill\" then out={x=pl[2].position.x,y=pl[2].position.y} end end rec.auto.lines_work=nil rcon.print(helpers.table_to_json(out))",
+    )
+    .await?;
+    let old = area(
+        drill["x"].as_f64().unwrap_or(f64::NAN),
+        drill["y"].as_f64().unwrap_or(f64::NAN),
+    );
+    m(server, &format!("table.insert(storage.goals[0].list, {{id=991, item=\"race-test-2\", surface=\"nauvis\", status=\"PAUSED\", origin=\"PLAYER\", block={{area={old}}}}}) rcon.print(\"ok\")")).await?;
+    start_plan(server, "").await?;
+    finish_plan(server).await?;
+    let fields = mj(
+        server,
+        &format!(
+            "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a={old} local n=0 for _,pl in ipairs(w.plan.places) do local b=ap.place_box(pl) if b.left_top.x<a.right_bottom.x and a.left_top.x<b.right_bottom.x and b.left_top.y<a.right_bottom.y and a.left_top.y<b.right_bottom.y then n=n+1 end end rcon.print(helpers.table_to_json({{clash=tostring(ap.lines_clash(rec, w)), inside=n}}))"
+        ),
+    )
+    .await?;
+    println!("with an older area over a drill: {drill} {fields}");
+    check_eq!(
+        "lines-race/older-area",
+        fields["clash"],
+        json!("nil"),
+        "the plan fits"
+    );
+    check_eq!(
+        "lines-race/older-area",
+        fields["inside"],
+        json!(0),
+        "no field part in the older area"
+    );
+
+    // Another engineer's published plan is as much in the way as a goal's column: engineer #5 (a made record) published an ore plan over
+    // the box this plan took meanwhile; the finished plan is found to clash, and planned again it keeps out of it.
+    let sibling = mj(
+        server,
+        concat!(
+            "local w=rec.auto.lines_work local b=w.plan.box local before=tostring(ap.lines_clash(rec, w)) ",
+            "storage.engineers[5]={id=5,owner=0,entity=rec.entity,auto={ore_plan={box=b}}} local with=tostring(ap.lines_clash(rec, w)) ",
+            "rcon.print(helpers.table_to_json({before=before, with=with}))",
+        ),
+    )
+    .await?;
+    println!("a sibling's ore plan over it: {sibling}");
+    check_eq!(
+        "lines-race/sibling",
+        sibling["before"],
+        json!("nil"),
+        "the plan fits with nobody else planning"
+    );
+    check_match!(
+        "lines-race/sibling",
+        sibling["with"].as_str().unwrap_or(""),
+        "smelting area goes",
+        "the finished plan clashes with another engineer's published plan"
+    );
+    start_plan(server, "").await?;
+    finish_plan(server).await?;
+    let kept = mj(
+        server,
+        concat!(
+            "local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a, b=storage.engineers[5].auto.ore_plan.box, w.plan.box ",
+            "local over=b.left_top.x<a.right_bottom.x and a.left_top.x<b.right_bottom.x and b.left_top.y<a.right_bottom.y and a.left_top.y<b.right_bottom.y ",
+            "rcon.print(helpers.table_to_json({clash=tostring(ap.lines_clash(rec, w)), overlap=over}))",
+        ),
+    )
+    .await?;
+    println!("planned again with the sibling's plan there: {kept}");
+    check_eq!(
+        "lines-race/sibling",
+        kept,
+        json!({"clash": "nil", "overlap": false}),
+        "a new plan keeps out of another engineer's"
+    );
+    m(server, "storage.engineers[5]=nil rcon.print('ok')").await?;
+
+    // Copper: the plan published, an iron line furnace holding iron ore only.
+    let copper = mj(
+        server,
+        concat!(
+            "local s=rec.auto local plan=rec.auto.lines_work.plan s.lines_work=nil s.ore_plan=plan rec.built=rec.built or {} local f ",
+            "for _,pl in ipairs(plan.places) do if pl[1]==\"stone-furnace\" and not f then ",
+            "f=rec.entity.surface.create_entity{name=\"stone-furnace\",position=pl[2].position,force=rec.entity.force} end end ",
+            "rec.built[f.unit_number]=f f.insert{name=\"iron-ore\",count=10} ",
+            "local w=ap.survey(rec) local out={line_furnaces=#w.line_furnaces, iron=ap.producing(w,\"iron-plate\"), copper=ap.producing(w,\"copper-plate\")} ",
+            // The pairs: iron's and the coal loop set aside, so the next base goal is the copper pair or what follows it.
+            "s.skipped[\"pair:iron-ore\"]=true s.skipped[\"loop:coal\"]=true ",
+            "local g=ap.next_goal(rec, w) out.planned=g and (g.kind..\":\"..g.ore) or \"none\" ",
+            "s.fails.ore_lines=ap.MAX_FAILS g=ap.next_goal(rec, w) out.given_up=g and (g.kind..\":\"..g.ore) or \"none\" ",
+            "rcon.print(helpers.table_to_json(out))",
+        ),
+    )
+    .await?;
+    println!("copper: {copper}");
+    check_eq!(
+        "lines-race/copper",
+        copper["line_furnaces"],
+        json!(1),
+        "the furnace counts as the ore lines'"
+    );
+    check_eq!(
+        "lines-race/copper",
+        copper["iron"],
+        json!(true),
+        "it makes iron plates"
+    );
+    check_eq!(
+        "lines-race/copper",
+        copper["copper"],
+        json!(false),
+        "an iron line furnace doesn't count as making copper"
+    );
+    check_eq!(
+        "lines-race/copper",
+        copper["planned"],
+        json!("chest:stone"),
+        "with ore lines planned, the pairs aren't built: the stone drill is next"
+    );
+    check_eq!(
+        "lines-race/copper",
+        copper["given_up"],
+        json!("pair:copper-ore"),
+        "with the ore lines given up before they were done, the copper pair is built again"
+    );
+    println!("LINES RACE TEST PASSED");
+    Ok(())
+}

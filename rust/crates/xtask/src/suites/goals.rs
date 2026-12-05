@@ -1,0 +1,447 @@
+//! Goals (scripts/test-goals.ts): with keep-busy off, the owner's goal to automate electronic circuits is planned, built (assemblers on
+//! power, fed by the engineer) and only counted done once the circuits really come out. Power is an electric energy interface, so
+//! this tests goals rather than the steam build order. Then military science (smelting beyond plates), stone not wasted, and research
+//! by goal. `SPEED` (default 10); `TEST_SPACE_AGE` adds the DLC.
+use super::util::{num, space_age};
+use crate::game::Game;
+use crate::harness::with_server;
+use crate::server::{Server, StartOptions};
+use crate::{R, check, check_eq, check_match};
+use regex::Regex;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+pub async fn run() -> R<()> {
+    // Its own ports, so it can run alongside test:autopilot.
+    with_server(
+        "goals",
+        StartOptions {
+            space_age: space_age(),
+            port: Some(34420),
+            ..Default::default()
+        },
+        body,
+    )
+    .await
+}
+
+async fn tool(game: &Game, name: &str, args: Value) -> R<Value> {
+    let r = game.tool(name, args).await?;
+    if !r.ok {
+        return Err(format!("{name} failed: {}", r.error));
+    }
+    Ok(r.result)
+}
+
+async fn game_minutes(server: &Server) -> R<f64> {
+    Ok(crate::case::number(&server.lua("rcon.print(game.tick)").await?) / 3600.0)
+}
+
+/// Polls every 2 s until a goal_done / goal_blocked event (of `only`, when given) arrives, printing the engineer's line when it changes.
+async fn wait_goal(
+    server: &Server,
+    game: &Game,
+    after: &mut i64,
+    only: Option<&str>,
+    limit_minutes: f64,
+    last: &mut String,
+) -> R<Value> {
+    let started = game_minutes(server).await?;
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let poll = game.poll(*after).await?;
+        let mut done = None;
+        for item in poll["items"].as_array().into_iter().flatten() {
+            *after = (*after).max(item["id"].as_i64().unwrap_or(0));
+            let kind = item["kind"].as_str().unwrap_or("");
+            if (kind == "goal_done" || kind == "goal_blocked")
+                && only.is_none_or(|g| item["data"]["goal"] == g)
+            {
+                done = Some(item.clone());
+            }
+        }
+        let seen = tool(game, "observe", json!({"radius": 32})).await?;
+        let goals: Vec<String> = seen["engineer"]["goals"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|g| g.as_str().unwrap_or("").to_string())
+            .collect();
+        let line = format!(
+            "{} | {}",
+            seen["engineer"]["job"]["doing"].as_str().unwrap_or("-"),
+            goals.join(" / ")
+        );
+        let minutes = game_minutes(server).await? - started;
+        if line != *last {
+            println!("[{minutes:.1} min] {line}");
+        }
+        *last = line;
+        if let Some(d) = done {
+            return Ok(d);
+        }
+        if minutes > limit_minutes {
+            return Err(format!(
+                "The goal wasn't done within {limit_minutes} game minutes"
+            ));
+        }
+    }
+}
+
+async fn body(server: &Server) -> R<()> {
+    let speed: f64 = std::env::var("SPEED")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10.0);
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    // A flat area with no ore or biters, power from an energy interface and one pole, and the research assemblers need (the goal's
+    // research is checked in test:game and its plan; here it's about building).
+    server
+        .lua(concat!(
+            "local s=game.surfaces[1] s.peaceful_mode=true for _,e in pairs(s.find_entities_filtered{area={{-80,-80},{80,80}}}) do e.destroy() end ",
+            "local t={} for x=-80,80 do for y=-80,80 do t[#t+1]={name=\"grass-1\",position={x,y}} end end s.set_tiles(t) ",
+            "local eei=s.create_entity{name=\"electric-energy-interface\",position={-12,-12},force=\"player\"} ",
+            "eei.power_production=10000000/60 eei.electric_buffer_size=100000000 ",
+            "s.create_entity{name=\"small-electric-pole\",position={-10.5,-10.5},force=\"player\"} ",
+            "local f=game.forces.player for _,n in pairs({\"steam-power\",\"electronics\",\"automation-science-pack\",\"automation\",\"logistics\"}) do f.technologies[n].researched=true end ",
+            "f.chart(s,{{-96,-96},{96,96}}) rcon.print(\"ready\")",
+        ))
+        .await?;
+    game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    // Materials for the machines and their feed (the base would supply plates; there's none here).
+    server
+        .lua(concat!(
+            "local e=game.surfaces[1].find_entities_filtered{type=\"character\"}[1] ",
+            "for _,i in pairs({{\"iron-plate\",600},{\"copper-plate\",600},{\"wood\",40}}) do e.insert{name=i[1],count=i[2]} end",
+        ))
+        .await?;
+    let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
+    server.lua(&format!("game.speed={speed}")).await?;
+
+    let goal = tool(
+        &game,
+        "goal",
+        json!({"item": "electronic-circuit", "per_minute": 15}),
+    )
+    .await?;
+    println!(
+        "goal: {}",
+        serde_json::to_string_pretty(&goal).unwrap_or_default()
+    );
+    check_eq!(
+        "goals/circuits",
+        goal["status"],
+        json!("ACTIVE"),
+        "the circuits goal is active"
+    );
+    let mut last = String::new();
+    let done = wait_goal(server, &game, &mut after, None, 20.0, &mut last).await?;
+    println!("event: {done}");
+    check_eq!(
+        "goals/circuits",
+        done["kind"],
+        json!("goal_done"),
+        "{}",
+        done["data"]
+    );
+    let status = tool(&game, "goal", json!({"action": "status", "id": goal["id"]})).await?;
+    println!(
+        "status: {}",
+        serde_json::to_string_pretty(&status).unwrap_or_default()
+    );
+    check_eq!(
+        "goals/circuits",
+        status["status"],
+        json!("COMPLETE"),
+        "complete once measured"
+    );
+    let re = Regex::new(r"now ([\d.]+)/s").map_err(|e| e.to_string())?;
+    let last_task = status["tasks"]
+        .as_array()
+        .and_then(|t| t.last())
+        .map(|t| {
+            t.as_str()
+                .map(String::from)
+                .unwrap_or_else(|| t.to_string())
+        })
+        .unwrap_or_default();
+    let measured = re
+        .captures(&last_task)
+        .and_then(|c| c[1].parse::<f64>().ok())
+        .unwrap_or(f64::NAN)
+        * 60.0;
+    check!(
+        "goals/circuits",
+        measured >= 12.0,
+        "measured {measured}/min (a second {})",
+        measured / 60.0
+    );
+    // The machines are the engineer's, on power, and the circuits collect in the chest.
+    let built = server
+        .lua_json(concat!(
+            "local s=game.surfaces[1] local c={assemblers=0,powered=0,chest=0} ",
+            "for _,a in pairs(s.find_entities_filtered{type=\"assembling-machine\"}) do c.assemblers=c.assemblers+1 ",
+            "if a.is_connected_to_electric_network() then c.powered=c.powered+1 end end ",
+            "for _,ch in pairs(s.find_entities_filtered{name=\"wooden-chest\"}) do c.chest=c.chest+ch.get_item_count(\"electronic-circuit\") end ",
+            "c.links=0 for _,i in pairs(s.find_entities_filtered{name=\"inserter\"}) do local p,d=i.pickup_target,i.drop_target ",
+            "if p and d and p.type==\"assembling-machine\" and d.type==\"assembling-machine\" and p.get_recipe().name==\"copper-cable\" then c.links=c.links+1 end end ",
+            "rcon.print(helpers.table_to_json(c))",
+        ))
+        .await?;
+    println!("built: {built}");
+    check!(
+        "goals/built",
+        num(&built["assemblers"]) >= 2.0 && built["powered"] == built["assemblers"],
+        "cable and circuit assemblers on power"
+    );
+    check!(
+        "goals/built",
+        num(&built["chest"]) > 0.0,
+        "circuits collect in the output chest"
+    );
+    check_eq!(
+        "goals/built",
+        built["links"],
+        json!(1),
+        "an inserter passes cable from its assembler straight into the circuit assembler"
+    );
+    // Keep-busy is off: nothing of its own was started.
+    let all = tool(&game, "goal", json!({"action": "status"})).await?;
+    check_eq!(
+        "goals/ledger",
+        all["goals"].as_array().map(Vec::len),
+        Some(1),
+        "no goals besides the owner's"
+    );
+    // A paused goal stops its work; resumed, it carries on (and stays complete).
+    check_eq!(
+        "goals/pause",
+        tool(&game, "goal", json!({"action": "pause", "id": goal["id"]})).await?["status"],
+        json!("PAUSED"),
+        "paused"
+    );
+    let poll = game.poll(after).await?;
+    check!(
+        "goals/pause",
+        crate::case::falsy(&poll["autopilot"]),
+        "nothing left to do while paused"
+    );
+    check_eq!(
+        "goals/pause",
+        tool(&game, "goal", json!({"action": "resume", "id": goal["id"]})).await?["status"],
+        json!("COMPLETE"),
+        "resumed, still complete"
+    );
+
+    // Smelting beyond plates: military science needs steel and bricks, made in furnaces the engineer fuels and feeds, with the bricks
+    // passed straight to the wall assembler. Its research is done here, and the circuits goal paused so the engineer isn't busy
+    // feeding both.
+    tool(&game, "goal", json!({"action": "pause", "id": goal["id"]})).await?;
+    server
+        .lua(concat!(
+            "local f=game.forces.player for _,n in pairs({\"logistic-science-pack\",\"steel-processing\",\"military\",\"military-2\",\"stone-wall\",\"military-science-pack\"}) do f.technologies[n].researched=true end ",
+            "local e=game.surfaces[1].find_entities_filtered{type=\"character\"}[1] ",
+            "for _,i in pairs({{\"iron-plate\",600},{\"copper-plate\",200},{\"coal\",300},{\"stone\",400}}) do e.insert{name=i[1],count=i[2]} end rcon.print(\"ok\")",
+        ))
+        .await?;
+    let military = tool(
+        &game,
+        "goal",
+        json!({"item": "military-science-pack", "per_minute": 5}),
+    )
+    .await?;
+    println!(
+        "goal military: {}",
+        serde_json::to_string_pretty(&military).unwrap_or_default()
+    );
+    check_eq!(
+        "goals/military",
+        military["status"],
+        json!("ACTIVE"),
+        "{}",
+        military["reason"]
+    );
+    let id = military["id"].as_str().unwrap_or("").to_string();
+    let done = wait_goal(server, &game, &mut after, Some(&id), 30.0, &mut last).await?;
+    println!("event: {done}");
+    check_eq!(
+        "goals/military",
+        done["kind"],
+        json!("goal_done"),
+        "{}",
+        done["data"]
+    );
+    let smelted = server
+        .lua_json(concat!(
+            "local s=game.surfaces[1] local c={steel=0,brick=0,fueled=0,furnaces=0,brick_link=0,packs=0} ",
+            "for _,f in pairs(s.find_entities_filtered{type=\"furnace\"}) do c.furnaces=c.furnaces+1 ",
+            "if f.get_fuel_inventory().get_item_count(\"coal\")>0 then c.fueled=c.fueled+1 end ",
+            "if f.products_finished>0 then local r=f.get_recipe() or f.previous_recipe local n=r and (r.name or (r.prototype and r.prototype.name)) ",
+            "if f.get_item_count(\"steel-plate\")>0 or n==\"steel-plate\" then c.steel=c.steel+1 end ",
+            "if f.get_item_count(\"stone-brick\")>0 or n==\"stone-brick\" then c.brick=c.brick+1 end end end ",
+            "for _,i in pairs(s.find_entities_filtered{name=\"inserter\"}) do local p,d=i.pickup_target,i.drop_target ",
+            "if p and d and p.type==\"furnace\" and d.type==\"assembling-machine\" and d.get_recipe().name==\"stone-wall\" then c.brick_link=c.brick_link+1 end end ",
+            "for _,ch in pairs(s.find_entities_filtered{name=\"wooden-chest\"}) do c.packs=c.packs+ch.get_item_count(\"military-science-pack\") end ",
+            "rcon.print(helpers.table_to_json(c))",
+        ))
+        .await?;
+    println!("smelted: {smelted}");
+    check!(
+        "goals/military",
+        num(&smelted["steel"]) >= 1.0 && num(&smelted["brick"]) >= 1.0,
+        "steel and brick furnaces have smelted"
+    );
+    check!(
+        "goals/military",
+        smelted["fueled"] == smelted["furnaces"],
+        "every furnace has fuel"
+    );
+    check!(
+        "goals/military",
+        num(&smelted["brick_link"]) >= 1.0,
+        "an inserter passes bricks from a furnace into the wall assembler"
+    );
+    check!(
+        "goals/military",
+        num(&smelted["packs"]) > 0.0,
+        "military science collects in the output chest"
+    );
+    // Stone isn't wasted: a stone-wall goal (bricks into walls) started while the engineer holds plenty of bricks: the brick furnace's
+    // raw input is not refilled (no stone mined for it) and the wall assembler is given bricks by hand instead. (The finished military
+    // goal is no longer fed.)
+    server
+        .lua(concat!(
+            "local s=game.surfaces[1] local c=s.find_entities_filtered{type=\"character\"}[1] ",
+            "c.remove_item{name=\"stone\",count=100000} c.insert{name=\"stone-brick\",count=600} c.insert{name=\"iron-plate\",count=200} c.insert{name=\"copper-plate\",count=100} rcon.print(\"bricks\")",
+        ))
+        .await?;
+    let wall_goal = tool(
+        &game,
+        "goal",
+        json!({"item": "stone-wall", "per_minute": 10}),
+    )
+    .await?;
+    check_eq!(
+        "goals/stone",
+        wall_goal["status"],
+        json!("ACTIVE"),
+        "the stone-wall goal was planned: {wall_goal}"
+    );
+    let character = "game.surfaces[1].find_entities_filtered{type=\"character\"}[1]";
+    let furnace_stone = "local n=0 for _,f in pairs(game.surfaces[1].find_entities_filtered{type=\"furnace\",force=\"player\"}) do n=n+f.get_item_count(\"stone\") end rcon.print(n)";
+    let stone_before = crate::case::number(
+        &server
+            .lua(&format!(
+                "rcon.print({character}.get_item_count(\"stone\"))"
+            ))
+            .await?,
+    );
+    let furnace_stone_before = crate::case::number(&server.lua(furnace_stone).await?);
+    // The wall goal gets built and verified from the bricks carried: done (COMPLETE) with the engineer's bricks used up some and no
+    // stone mined or put into the brick furnace for them.
+    let mut wall_done = false;
+    for _ in 0..150 {
+        if wall_done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        wall_done = server
+            .mod_lua("for _,g in pairs(storage.goals[0].list) do if g.item==\"stone-wall\" and g.status==\"COMPLETE\" then rcon.print(\"yes\") return end end rcon.print(\"no\")")
+            .await?
+            .trim()
+            == "yes";
+    }
+    let ledger = if wall_done {
+        String::new()
+    } else {
+        server
+            .mod_lua(concat!(
+                "local o={} for _,g in pairs(storage.goals[0].list) do o[#o+1]=g.id..\" \"..g.item..\" \"..g.status..\" \"..tostring(g.reason):sub(1,160) end ",
+                "local r=storage.engineers[0] o[#o+1]=\"job=\"..tostring(r.job and r.job.describe) rcon.print(table.concat(o,\" | \"))",
+            ))
+            .await?
+    };
+    let bricks_after = crate::case::number(
+        &server
+            .lua(&format!(
+                "rcon.print({character}.get_item_count(\"stone-brick\"))"
+            ))
+            .await?,
+    );
+    let stone_after = crate::case::number(
+        &server
+            .lua(&format!(
+                "rcon.print({character}.get_item_count(\"stone\"))"
+            ))
+            .await?,
+    );
+    let furnace_stone_after = crate::case::number(&server.lua(furnace_stone).await?);
+    check!(
+        "goals/stone",
+        wall_done,
+        "the stone-wall goal was verified (goals: {ledger})"
+    );
+    check!(
+        "goals/stone",
+        bricks_after < 600.0,
+        "the walls were made from the bricks carried ({bricks_after} of 600 left)"
+    );
+    // (A few stone are mined to craft the goal's own furnaces, 5 each: what the rule stops is stone for refilling the furnace's input,
+    // which was 32 and 50 at a time.)
+    check!(
+        "goals/stone",
+        stone_after - stone_before <= 10.0 && furnace_stone_after <= furnace_stone_before,
+        "no stone was mined for the brick furnace's input while bricks are held (inventory {stone_before} -> {stone_after}, furnaces hold {furnace_stone_before} -> {furnace_stone_after})"
+    );
+    // Research by goal, not bulk inserts: while a goal makes military science, the first insert of it into a lab answers with a pointer
+    // to the goal; the same insert asked again (the owner's explicit request) goes through.
+    server
+        .lua(concat!(
+            "local s=game.surfaces[1] local lab=s.create_entity{name=\"lab\",position={-4.5,30.5},force=\"player\"} ",
+            "s.create_entity{name=\"small-electric-pole\",position={-6.5,30.5},force=\"player\"} ",
+            "game.surfaces[1].find_entities_filtered{type=\"character\"}[1].insert{name=\"military-science-pack\",count=10} rcon.print(\"lab\")",
+        ))
+        .await?;
+    let first = game
+        .tool(
+            "insert",
+            json!({"x": -4.5, "y": 30.5, "item": "military-science-pack", "count": 5}),
+        )
+        .await?;
+    check!(
+        "goals/research-advisory",
+        first.ok,
+        "the insert goes ahead: {}",
+        first.error
+    );
+    check_match!(
+        "goals/research-advisory",
+        json!(first.result).to_string(),
+        "makes military-science-pack: a science goal keeps labs supplied",
+        "the result carries the advisory pointing to the goal ({})",
+        first.result
+    );
+    // (Packs reached the lab: nothing was refused, so the owner's explicit request is honoured at once, and an internal feeding step
+    // has no advisory.)
+    let mut in_lab = 0.0;
+    for _ in 0..40 {
+        if in_lab >= 5.0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        in_lab = crate::case::number(
+            &server
+                .lua("rcon.print(game.surfaces[1].find_entities_filtered{type=\"lab\",position={-4.5,30.5},radius=1}[1].get_inventory(defines.inventory.lab_input).get_item_count(\"military-science-pack\"))")
+                .await?,
+        );
+    }
+    check!(
+        "goals/research-advisory",
+        in_lab >= 5.0,
+        "the packs reached the lab ({in_lab})"
+    );
+    println!("GOALS TEST PASSED");
+    Ok(())
+}
