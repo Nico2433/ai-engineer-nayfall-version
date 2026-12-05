@@ -150,3 +150,20 @@ pub fn listy(v: Value) -> Value {
         _ => v,
     }
 }
+
+/// What JavaScript calls `undefined`: a field the answer doesn't have at all, which is not the same as one that is `null` (the
+/// suites compare with `und(&v, "field")` against `undefined()`, so a `null` where nothing was expected is a failure, as in TS).
+pub const UNDEFINED: &str = "<undefined>";
+
+pub fn und(v: &Value, key: &str) -> Value {
+    v.get(key).cloned().unwrap_or_else(|| json!(UNDEFINED))
+}
+
+pub fn undefined() -> Value {
+    json!(UNDEFINED)
+}
+
+/// Whether `TEST_SPACE_AGE` asks for the Space Age DLC in the world (any non-empty value, as the TS suites read it).
+pub fn space_age() -> bool {
+    std::env::var("TEST_SPACE_AGE").is_ok_and(|v| !v.is_empty())
+}

@@ -2,7 +2,7 @@
 //! swapped ids (owner 3's engineer is #7, owner 7's is #3), so any place that mixes an owner up with an id sends something to the
 //! wrong app: events, task queues, goal ledgers, pings, models, chat, death, the AI's turns. Then a configuration change on a save
 //! with those records changes nothing, and ids stay monotonic (docs/plans/multi-engineer.md, step 2).
-use super::util::{Feed, modj, modl, num};
+use super::util::{Feed, modj, modl, num, und, undefined};
 use crate::game::Game;
 use crate::harness::{Session, with_session};
 use crate::server::{Server, StartOptions, root};
@@ -341,7 +341,12 @@ async fn first(server: &Server, save: &std::path::Path) -> R<Value> {
         vec![json!("Three")],
         "A has the ping its owner sent to it"
     );
-    check_eq!("ids/pings", marks_b["pings"], Value::Null, "B has none");
+    check_eq!(
+        "ids/pings",
+        und(&marks_b, "pings"),
+        undefined(),
+        "B has none"
+    );
 
     // Models by app; the AI's turn by engineer (B's poll saying it is thinking doesn't touch A's).
     check!(
@@ -362,8 +367,8 @@ async fn first(server: &Server, save: &std::path::Path) -> R<Value> {
     check_match!("ids/models", answer, "(?i)switching to Mini", "B's choice");
     check_eq!(
         "ids/models",
-        a.roster().await?["engineers"][0]["model_request"],
-        Value::Null,
+        und(&a.roster().await?["engineers"][0], "model_request"),
+        undefined(),
         "A's roster has no model request"
     );
     let turns = async || {
@@ -636,8 +641,8 @@ async fn first(server: &Server, save: &std::path::Path) -> R<Value> {
         .await?;
     check_eq!(
         "ids/overflow",
-        calm["overflow"],
-        Value::Null,
+        und(&calm, "overflow"),
+        undefined(),
         "the other engineer's stream is not touched"
     );
     check!(
@@ -652,18 +657,21 @@ async fn first(server: &Server, save: &std::path::Path) -> R<Value> {
     let last_id = items.last().map(|i| i["id"].clone()).unwrap_or(json!(0));
     check_eq!(
         "ids/overflow",
-        a.raw_call(
-            "poll",
-            scoped(
-                &session,
-                Some(7),
-                &json!({"after": last_id}),
-                Some(generation),
-                Some(8)
+        und(
+            &a.raw_call(
+                "poll",
+                scoped(
+                    &session,
+                    Some(7),
+                    &json!({"after": last_id}),
+                    Some(generation),
+                    Some(8)
+                )
             )
-        )
-        .await?["overflow"],
-        Value::Null,
+            .await?,
+            "overflow",
+        ),
+        undefined(),
         "an app that caught up is told nothing more"
     );
 

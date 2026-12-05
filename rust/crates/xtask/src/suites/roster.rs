@@ -3,7 +3,7 @@
 //! policy, owner-only stop / clear / management, two viewers of one engineer. The window can't be opened headless: its create /
 //! remove / assign / select controls and /ai's commands are the same handlers (roster.command, roster.gui_action), exercised here
 //! through test ops.
-use super::util::{PRELUDE, listy, modj, modl, num, tpl};
+use super::util::{PRELUDE, listy, modj, modl, num, tpl, und, undefined};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::{R, check, check_eq, check_match};
@@ -220,8 +220,8 @@ async fn body(server: &Server) -> R<()> {
     // ---- A guest without an app: nothing without an assignment (owner-only), then chat and watch, never control.
     check_eq!(
         "roster/guest",
-        view(server, 9).await?["selected"],
-        Value::Null,
+        und(&view(server, 9).await?, "selected"),
+        undefined(),
         "Cy sees nothing to select"
     );
     check_eq!(
@@ -268,8 +268,8 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "roster/guest",
-        say(server, 9, "walk to the iron").await?["error"],
-        Value::Null,
+        und(&say(server, 9, "walk to the iron").await?, "error"),
+        undefined(),
         "Cy talks to it"
     );
     let from: Vec<Value> = events(server, one, "message")
@@ -298,7 +298,11 @@ async fn body(server: &Server) -> R<()> {
     ] {
         check!(
             "roster/guest",
-            !say(server, 9, &text).await?["lines"][0].is_null(),
+            say(server, 9, &text)
+                .await?
+                .get("lines")
+                .and_then(|l| l.get(0))
+                .is_some(),
             "{text} answers"
         );
     }
@@ -452,8 +456,8 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "roster/revoke",
-        revoked["selected"],
-        Value::Null,
+        und(&revoked, "selected"),
+        undefined(),
         "Cy's selection ended"
     );
     let before = events(server, one, "message").await?.len();
@@ -484,9 +488,9 @@ async fn body(server: &Server) -> R<()> {
         "roster/blacklist",
         vec![
             black["may"][one.to_string()].clone(),
-            black["selected"].clone()
+            und(&black, "selected")
         ],
-        vec![json!(false), Value::Null],
+        vec![json!(false), undefined()],
         "the blacklist wins over an assignment"
     );
     say(server, 11, "blocked").await?;
@@ -894,8 +898,8 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     check_eq!(
         "roster/window-send",
-        ok["error"],
-        Value::Null,
+        und(&ok, "error"),
+        undefined(),
         "Anna's window works"
     );
     check_eq!(

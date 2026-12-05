@@ -295,6 +295,30 @@ async fn the_source_save_is_never_touched_and_a_kept_save_is_complete_or_an_erro
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_save_still_being_written_is_waited_for_not_copied_half_done() {
+    let _t = TURNS.lock().await;
+    let source = temp("slow-source").join("source.zip");
+    std::fs::write(&source, b"SOURCE").unwrap();
+    let mut o = options(stub("slow", "--slow-save", ""), 36330);
+    o.save = Some(source);
+    let (cleanup, r) = start(o).await;
+    let server = r.unwrap();
+    let kept = temp("slow-kept").join("world.zip");
+    server
+        .keep_save_within(&kept, Duration::from_secs(10), Duration::from_millis(1800))
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(&kept).unwrap(),
+        b"SOURCEsaved",
+        "a half-written save was copied"
+    );
+    server.stop().await.unwrap();
+    cleanup.finish().await.unwrap();
+    nothing_left(&[36330]).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn the_rcon_password_never_shows_in_the_retained_output() {
     let _t = TURNS.lock().await;
     let (cleanup, r) = start(options(stub("secret", "--echo-password", ""), 36318)).await;

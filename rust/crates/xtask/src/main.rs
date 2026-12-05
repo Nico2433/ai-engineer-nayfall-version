@@ -45,6 +45,7 @@ fn run_suite(name: &str) -> R<()> {
     let Some(run) = suites::ported(name) else {
         return Err(commands::not_ported(bun));
     };
+    xtask::case::check_break_setting()?;
     // The harness itself runs bounded, not only the game it starts.
     limits::reexec_limited()?;
     let runtime = tokio::runtime::Builder::new_current_thread()

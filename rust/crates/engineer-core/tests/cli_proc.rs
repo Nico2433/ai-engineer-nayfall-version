@@ -200,25 +200,34 @@ fn a_login_folder_is_made_private_or_the_check_fails_closed() {
     }
 }
 
-/// Kills what the probe scenarios started (the pids they wrote down, their groups) and the supervised child's own group, whatever
-/// the assertions did: it runs on drop, so a failing assertion or a panic can't leave a `sleep 300` behind.
+/// Kills what the probe scenarios started and the supervised child's own group, whatever the assertions did: it runs on drop, so a
+/// failing assertion or a panic can't leave a `sleep 300` behind. It never signals an id it has seen dead (a dead id may belong to
+/// anything by now): the supervised child's group only while the child is unreaped (an unreaped leader keeps its id), the pids the
+/// scenarios wrote down only when they are alive right now and not in `verified_dead`.
 struct Reaper {
     dir: std::path::PathBuf,
-    child_group: Option<u32>,
+    child: Option<std::process::Child>,
+    verified_dead: Vec<u32>,
 }
 
 impl Drop for Reaper {
     fn drop(&mut self) {
+        if let Some(c) = self.child.as_mut()
+            && matches!(c.try_wait(), Ok(None))
+        {
+            kill_group(c.id(), true);
+            let _ = c.kill();
+            let _ = c.wait();
+        }
         for file in ["pids", "held"] {
             if let Ok(text) = std::fs::read_to_string(self.dir.join(file)) {
                 for pid in text.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
-                    kill_group(pid, true);
-                    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+                    if !self.verified_dead.contains(&pid) && alive(pid) && !is_zombie(pid) {
+                        kill_group(pid, true);
+                        unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+                    }
                 }
             }
-        }
-        if let Some(g) = self.child_group {
-            kill_group(g, true);
         }
     }
 }
@@ -279,9 +288,10 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
     let dir = TempDir::new("quiet");
     let mut reaper = Reaper {
         dir: dir.path().to_path_buf(),
-        child_group: None,
+        child: None,
+        verified_dead: vec![],
     };
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--ignored",
             "--exact",
@@ -294,11 +304,11 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    reaper.child_group = Some(child.id());
+    reaper.child = Some(child);
     // A hard deadline, whatever the probe does: the child is killed with its group when it passes.
     let deadline = Instant::now() + Duration::from_secs(120);
     let status = loop {
-        if let Some(s) = child.try_wait().unwrap() {
+        if let Some(s) = reaper.child.as_mut().unwrap().try_wait().unwrap() {
             break s;
         }
         assert!(
@@ -323,6 +333,8 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p)), 30000),
         "a process outlived the probe"
     );
+    // (Seen dead: from here on nothing is ever sent to these ids.)
+    reaper.verified_dead.extend(&ids);
     assert!(
         result.contains("answered=true"),
         "no answer with a pipe held open: {result}"

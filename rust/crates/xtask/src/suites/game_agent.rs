@@ -3,6 +3,7 @@
 //! model is fake (a scripted `MessagesApi`); the agent, the runner, the protocol client (`RconGame`/`ScopedGame`) and the tool
 //! catalog (read from the running mod, not a copy) are `engineer-core`'s. A part of the old `game` suite: the rest of that suite
 //! (the mod's tools one by one) is not ported yet.
+use super::util::space_age;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::{R, check, check_eq, check_match};
@@ -21,7 +22,10 @@ use std::time::{Duration, Instant};
 pub async fn run() -> R<()> {
     with_server(
         "game-agent",
-        StartOptions::default(),
+        StartOptions {
+            space_age: space_age(),
+            ..Default::default()
+        },
         async |server: &Server| tokio::task::LocalSet::new().run_until(body(server)).await,
     )
     .await
@@ -59,20 +63,26 @@ fn call(id: &str, name: &str, input: Value) -> Value {
     json!({"type": "tool_use", "id": id, "name": name, "input": input})
 }
 
-fn system_text(request: &Value) -> String {
+/// The first system block's text: the production agent sends a text block (TS reads `system[0].text` and throws on anything else).
+fn system_text(request: &Value) -> R<String> {
     request["system"][0]["text"]
         .as_str()
-        .or(request["system"].as_str())
-        .unwrap_or("")
-        .to_string()
+        .map(String::from)
+        .ok_or_else(|| {
+            format!(
+                "[game-agent/world] the system prompt is not a text block: {}",
+                request["system"]
+            )
+        })
 }
 
-fn last_text(request: &Value) -> String {
+fn last_text(request: &Value) -> R<String> {
     request["messages"]
         .as_array()
         .and_then(|m| m.last())
-        .map(|m| m["content"][0]["text"].as_str().unwrap_or("").to_string())
-        .unwrap_or_default()
+        .and_then(|m| m["content"][0]["text"].as_str())
+        .map(String::from)
+        .ok_or_else(|| "[game-agent/wake] the last message has no text block".to_string())
 }
 
 async fn body(server: &Server) -> R<()> {
@@ -187,12 +197,12 @@ async fn body(server: &Server) -> R<()> {
     );
     check_match!(
         "game-agent/wake",
-        last_text(&second),
+        last_text(&second)?,
         "job_done: mining iron-ore",
         "the wake-up names the job"
     );
     // The world (protocol 4): the brief in the system prompt (no tips on Nauvis), the status as a [World] line on the first turn.
-    let system = system_text(&first);
+    let system = system_text(&first)?;
     check_match!(
         "game-agent/world",
         system,
@@ -214,7 +224,7 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "game-agent/world",
-        system_text(&second),
+        system_text(&second)?,
         system,
         "the system prompt stays the same"
     );

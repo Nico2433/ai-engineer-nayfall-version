@@ -34,14 +34,19 @@ fn done(title: &'static str) -> impl Fn(&Feed) -> bool {
     move |f| f.field("task_done", "title").contains(&json!(title))
 }
 
-fn status_of(q: &Value, title: &str) -> Value {
+/// The queue's task list: the answer must have one (the TS suite reads `.tasks.find` / `.every` and throws on anything else).
+fn tasks_of(q: &Value) -> R<&Vec<Value>> {
     q["tasks"]
         .as_array()
-        .into_iter()
-        .flatten()
+        .ok_or_else(|| format!("[tasks/queue] the queue's answer has no task list: {q}"))
+}
+
+fn status_of(q: &Value, title: &str) -> R<Value> {
+    Ok(tasks_of(q)?
+        .iter()
         .find(|t| t["title"] == title)
         .map(|t| t["status"].clone())
-        .unwrap_or(Value::Null)
+        .unwrap_or(Value::Null))
 }
 
 async fn body(server: &Server) -> R<()> {
@@ -76,9 +81,7 @@ async fn body(server: &Server) -> R<()> {
     let listed = queue(&feed, json!({"action": "list"})).await?;
     check!(
         "tasks/listed",
-        listed["tasks"]
-            .as_array()
-            .is_some_and(|t| t.iter().all(|t| t["status"] == "done")),
+        tasks_of(&listed)?.iter().all(|t| t["status"] == "done"),
         "listed as done"
     );
 
@@ -128,7 +131,7 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     let direct = feed.game.tool("walk_to", json!({"x": 10, "y": 10})).await?;
     check!("tasks/direct-starts", direct.ok, "a direct job starts");
-    let back = status_of(&queue(&feed, json!({"action": "list"})).await?, "far east");
+    let back = status_of(&queue(&feed, json!({"action": "list"})).await?, "far east")?;
     check_eq!(
         "tasks/interrupted-waits",
         back,
@@ -159,7 +162,7 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "tasks/stopped-waits",
-        status_of(&q, "far west"),
+        status_of(&q, "far west")?,
         json!("queued"),
         "the stopped task waits"
     );
@@ -170,10 +173,8 @@ async fn body(server: &Server) -> R<()> {
         .tool("queue", json!({"action": "cancel", "id": a}))
         .await?
         .result;
-    let cancelled = q["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let cancelled = tasks_of(&q)?
+        .iter()
         .find(|t| t["id"] == a)
         .map(|t| t["status"].clone())
         .unwrap_or(Value::Null);
@@ -183,10 +184,8 @@ async fn body(server: &Server) -> R<()> {
         json!("cancelled"),
         "a cancelled task says so"
     );
-    let open: Vec<Value> = q["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let open: Vec<Value> = tasks_of(&q)?
+        .iter()
         .filter(|t| t["status"] == "queued")
         .map(|t| t["title"].clone())
         .collect();
@@ -201,11 +200,7 @@ async fn body(server: &Server) -> R<()> {
     q = queue(&feed, json!({"action": "list"})).await?;
     check!(
         "tasks/clear-cancels",
-        !q["tasks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|t| t["status"] == "queued"),
+        !tasks_of(&q)?.iter().any(|t| t["status"] == "queued"),
         "clear cancels every open task"
     );
     check!("tasks/ids-grow", int(&b) > int(&a), "task ids grow");

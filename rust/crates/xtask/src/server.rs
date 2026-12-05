@@ -4,7 +4,7 @@
 //! pair is retried), a random RCON password kept out of every log, a readiness deadline, a deadline on map creation, a bounded log
 //! tail, a spectator watcher, and an explicit close-and-wait that ends the whole process group and removes the folder. Everything
 //! it creates is registered with a `Cleanup` first, so interruption at any point still leaves nothing.
-use crate::cleanup::{Cleanup, terminate_group};
+use crate::cleanup::{Cleanup, Owned};
 use crate::{R, zipread};
 use engineer_core::modsettings::{StartupValue, encode_mod_settings};
 use engineer_core::rcon::{Rcon, RconOptions};
@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::Mutex;
 
 /// The repository root (this crate is `rust/crates/xtask`).
@@ -289,7 +289,7 @@ fn spawn_factorio(
     args: &[String],
     log: &Arc<Log>,
     cleanup: &Cleanup,
-) -> R<Child> {
+) -> R<Arc<Owned>> {
     let mut all: Vec<String> = vec![];
     all.extend(common.iter().cloned());
     all.extend(args.iter().cloned());
@@ -305,12 +305,11 @@ fn spawn_factorio(
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("{}: {e}", binary.display()))?;
-    if let Some(pid) = child.id() {
-        cleanup.add_group(pid);
-    }
     pump(child.stdout.take().expect("piped"), log.clone());
     pump(child.stderr.take().expect("piped"), log.clone());
-    Ok(child)
+    cleanup
+        .adopt(child)
+        .ok_or_else(|| format!("{} ended before it could be followed", binary.display()))
 }
 
 /// `<repository>/<parts…>` as real, canonical directories (made when missing, never through a link): the base the harness puts
@@ -410,11 +409,11 @@ enum Boot {
 }
 
 /// Waits for the server's RCON to answer: connect every 300 ms until `timeout`, and give up at once when the process ends first.
-async fn boot(child: &mut Child, port: u16, password: &str, log: &Log, timeout: Duration) -> Boot {
+async fn boot(child: &Owned, port: u16, password: &str, log: &Log, timeout: Duration) -> Boot {
     let mut rcon = Rcon::new(RconOptions::new("127.0.0.1", port, password));
     let deadline = Instant::now() + timeout;
     while !rcon.connected() {
-        let gone = matches!(child.try_wait(), Ok(Some(_)));
+        let gone = child.has_exited();
         if gone || Instant::now() > deadline {
             if gone {
                 tokio::time::sleep(Duration::from_millis(200)).await; // (the output still being read)
@@ -437,11 +436,9 @@ pub struct Server {
     pub port: u16,
     rcon: Arc<Mutex<Rcon>>,
     log: Arc<Log>,
-    child: Mutex<Option<Child>>,
+    owned: Arc<Owned>,
     watch: Arc<StdMutex<WatchState>>,
     stopped: Arc<AtomicBool>,
-    watcher: StdMutex<Option<tokio::task::JoinHandle<()>>>,
-    pid: u32,
     cleanup: Cleanup,
     password: String,
 }
@@ -560,7 +557,7 @@ impl Server {
         if let Some(from) = &options.save {
             std::fs::copy(from, &save).map_err(|e| io(from, e))?;
         } else {
-            let mut created = spawn_factorio(
+            let created = spawn_factorio(
                 binary,
                 &common,
                 &[
@@ -572,30 +569,23 @@ impl Server {
                 &log,
                 cleanup,
             )?;
-            let pgid = created.id().unwrap_or(0);
             let limit = options.create_timeout.unwrap_or(Duration::from_secs(300));
-            let finished = tokio::time::timeout(limit, created.wait()).await;
-            let status = match finished {
-                Ok(s) => s.map_err(|e| format!("waiting for the map creation: {e}"))?,
-                Err(_) => {
-                    terminate_group(Some(&mut created), pgid as i32, Duration::from_secs(5))
-                        .await?;
-                    return Err(format!(
-                        "Creating the test map took over {} s and was stopped:\n{}",
-                        limit.as_secs(),
-                        log.get()
-                    ));
-                }
+            // (Whatever the creator leaves running in its group is ended with it, before its id is let go.)
+            let Some(status) = created.wait_exit(limit).await? else {
+                created.terminate(Duration::from_secs(5)).await?;
+                return Err(format!(
+                    "Creating the test map took over {} s and was stopped:\n{}",
+                    limit.as_secs(),
+                    log.get()
+                ));
             };
-            // (Whatever the creator left running in its group goes too.)
-            terminate_group(Some(&mut created), pgid as i32, Duration::from_secs(1)).await?;
-            cleanup.forget_group(pgid);
             if !status.success() {
                 return Err(format!("Creating the test map failed:\n{}", log.get()));
             }
         }
         let password = uuid::Uuid::new_v4().to_string();
         log.set_secret(&password);
+        let mut attempt_log = log.clone();
         let settings = root.join("server-settings.json");
         std::fs::write(
             &settings,
@@ -610,7 +600,10 @@ impl Server {
         let mut started = None;
         for _ in 0..6 {
             let port = free_ports(from)?;
-            let mut child = spawn_factorio(
+            // (A fresh log for each launch: a collision is told from this launch's own output, never from an earlier one's.)
+            attempt_log = Arc::new(Log::default());
+            attempt_log.set_secret(&password);
+            let child = spawn_factorio(
                 binary,
                 &common,
                 &[
@@ -628,37 +621,38 @@ impl Server {
                     "--bind".into(),
                     "127.0.0.1".into(),
                 ],
-                &log,
+                &attempt_log,
                 cleanup,
             )?;
-            let pid = child.id().unwrap_or(0);
             match boot(
-                &mut child,
+                &child,
                 port,
                 &password,
-                &log,
+                &attempt_log,
                 options.ready_timeout.unwrap_or(Duration::from_secs(90)),
             )
             .await
             {
                 Boot::Ready(rcon) => {
-                    started = Some((port, rcon, child, pid));
+                    started = Some((port, rcon, child));
                     break;
                 }
                 Boot::PortTaken => {
-                    terminate_group(Some(&mut child), pid as i32, Duration::from_secs(5)).await?;
-                    cleanup.forget_group(pid);
+                    child.terminate(Duration::from_secs(5)).await?;
                     from = port + 2;
                 }
                 Boot::Failed(e) => {
-                    terminate_group(Some(&mut child), pid as i32, Duration::from_secs(5)).await?;
-                    cleanup.forget_group(pid);
+                    child.terminate(Duration::from_secs(5)).await?;
                     return Err(e);
                 }
             }
         }
-        let (port, mut rcon, child, pid) = started
-            .ok_or_else(|| format!("Factorio kept finding its ports taken:\n{}", log.get()))?;
+        let (port, mut rcon, child) = started.ok_or_else(|| {
+            format!(
+                "Factorio kept finding its ports taken:\n{}",
+                attempt_log.get()
+            )
+        })?;
         let server = Server {
             root: root.to_path_buf(),
             port,
@@ -667,15 +661,13 @@ impl Server {
                 port,
                 &password,
             )))),
-            log: log.clone(),
-            child: Mutex::new(Some(child)),
+            log: attempt_log.clone(),
+            owned: child,
             watch: Arc::new(StdMutex::new(WatchState {
                 wanted: 1.0,
                 ..Default::default()
             })),
             stopped: Arc::new(AtomicBool::new(false)),
-            watcher: StdMutex::new(None),
-            pid,
             cleanup: cleanup.clone(),
             password: password.clone(),
         };
@@ -736,7 +728,7 @@ impl Server {
                 // One check at a time, and never behind a long command: a busy server is asked again next second.
                 let Ok(mut r) = rcon.try_lock() else { continue };
                 if !r.connected() {
-                    continue;
+                    return; // (closed: the server is being stopped)
                 }
                 let text = r
                     .command(
@@ -787,7 +779,7 @@ impl Server {
                 }
             }
         });
-        *self.watcher.lock().unwrap() = Some(handle);
+        self.cleanup.add_task(handle);
     }
 
     /// Real time spent with a watcher connected (the game ran slower meanwhile).
@@ -882,7 +874,27 @@ impl Server {
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
-        tokio::time::sleep(settle).await;
+        // The write started; it is done when the file has stopped changing (size and time) for `settle`.
+        let look = || -> R<(u64, std::time::SystemTime)> {
+            let m = std::fs::metadata(&saved).map_err(|e| format!("{}: {e}", saved.display()))?;
+            Ok((m.len(), m.modified().map_err(|e| e.to_string())?))
+        };
+        let mut last = look()?;
+        let mut since = Instant::now();
+        while since.elapsed() < settle {
+            if Instant::now() >= deadline + wait {
+                return Err(format!(
+                    "the save was still being written {} s after it began: nothing kept",
+                    (wait * 2).as_secs_f64()
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let now = look()?;
+            if now != last {
+                last = now;
+                since = Instant::now();
+            }
+        }
         if let Some(dir) = to.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
@@ -917,24 +929,18 @@ impl Server {
 
     /// The game process's id (its group's, too).
     pub fn pid(&self) -> u32 {
-        self.pid
+        self.owned.pid()
     }
 
     /// Closes the server and waits for it: stops the watcher and the RCON connection, ends the process's whole group and waits
     /// until no member remains, then removes the folder. Everything that went wrong is reported.
     pub async fn stop(self) -> R<()> {
         self.stopped.store(true, Ordering::SeqCst);
-        if let Some(w) = self.watcher.lock().unwrap().take() {
-            w.abort();
-            let _ = w.await;
-        }
+        self.cleanup.abort_tasks().await; // (the watcher: aborted and joined before the connection closes)
         self.rcon.lock().await.close();
         let mut errors = vec![];
-        if let Some(mut c) = self.child.lock().await.take() {
-            match terminate_group(Some(&mut c), self.pid as i32, Duration::from_secs(15)).await {
-                Ok(()) => self.cleanup.forget_group(self.pid),
-                Err(e) => errors.push(e),
-            }
+        if let Err(e) = self.owned.terminate(Duration::from_secs(15)).await {
+            errors.push(e);
         }
         if let Err(e) = self.cleanup.finish().await {
             errors.push(e);

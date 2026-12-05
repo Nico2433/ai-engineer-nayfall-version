@@ -8,8 +8,8 @@ use std::sync::OnceLock;
 
 /// Set (to anything) to run without limits on purpose; a failing enforcement is an error, never a silent drop.
 pub const NO_LIMITS: &str = "XTASK_NO_LIMITS";
-/// Set by the re-exec below: this process already runs inside its scope.
-const LIMITED: &str = "XTASK_LIMITED";
+/// Set when this process was started by the re-exec below, so a scope that can't be verified is an error and not a loop.
+const REEXEC: &str = "XTASK_REEXEC";
 
 /// `FACTORIO_TESTS_LOCK`, else `/tmp/claude-<uid>/factorio-tests.lock` (the path every worktree and the Bun runs share).
 pub fn lock_path() -> PathBuf {
@@ -118,12 +118,63 @@ pub fn limited(memory_max: &str, program: &str, args: &[String]) -> R<Command> {
     Ok(c)
 }
 
-/// Runs the rest of this process inside a limited scope (2G, no swap, nice 19) by replacing it: the live commands call this first,
-/// so the harness itself is bounded and not only the game it starts. Returns when the process is already inside its scope, or when
-/// limits are explicitly off; on failure to enforce them it is an error.
+/// The memory limits that actually apply to this process: the nearest `memory.max` and `memory.swap.max` that are set, walking up
+/// from the cgroup `proc_cgroup` ("0::/path", the text of /proc/self/cgroup) under `fs_root` (/sys/fs/cgroup). `None` when the
+/// cgroup files can't be read.
+pub fn cgroup_limits(
+    proc_cgroup: &str,
+    fs_root: &std::path::Path,
+) -> Option<(Option<u64>, Option<u64>)> {
+    let path = proc_cgroup
+        .lines()
+        .find_map(|l| l.strip_prefix("0::"))?
+        .trim();
+    let mut dir = fs_root.join(path.trim_start_matches('/'));
+    let (mut mem, mut swap) = (None, None);
+    let mut readable = false;
+    loop {
+        for (file, slot) in [("memory.max", &mut mem), ("memory.swap.max", &mut swap)] {
+            if slot.is_none() {
+                if let Ok(t) = std::fs::read_to_string(dir.join(file)) {
+                    readable = true;
+                    if let Ok(n) = t.trim().parse::<u64>() {
+                        *slot = Some(n);
+                    }
+                }
+            }
+        }
+        if dir == fs_root || !dir.pop() || !dir.starts_with(fs_root) {
+            break;
+        }
+    }
+    readable.then_some((mem, swap))
+}
+
+/// Whether this process really is inside a memory-capped scope (at most `max_bytes`, no swap), as the kernel says, not as a
+/// variable in the environment claims.
+pub fn in_limited_scope(max_bytes: u64) -> Option<bool> {
+    let text = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let (mem, swap) = cgroup_limits(&text, std::path::Path::new("/sys/fs/cgroup"))?;
+    Some(mem.is_some_and(|m| m <= max_bytes) && swap == Some(0))
+}
+
+const HARNESS_MEMORY: u64 = 2 << 30;
+
+/// Runs the rest of this process inside a limited scope (2G, no swap, nice 19) by replacing it, unless the kernel already shows it
+/// inside one (started through `rust/tools/xtask.sh`, which also bounds the build). The live commands call this first, so the
+/// harness itself is bounded and not only the game it starts. Returns when limits are explicitly off; an error when they can't be
+/// enforced or verified.
 pub fn reexec_limited() -> R<()> {
-    if std::env::var_os(LIMITED).is_some() || !enforced()? {
+    if !enforced()? || in_limited_scope(HARNESS_MEMORY + (HARNESS_MEMORY >> 4)) == Some(true) {
         return Ok(());
+    }
+    if std::env::var_os(REEXEC).is_some() {
+        return Err(format!(
+            "restarted inside `systemd-run --user --scope` but the cgroup doesn't show memory.max <= 2G with no swap ({:?}): refusing to run unbounded; set {NO_LIMITS}=1 to run without limits on purpose",
+            std::fs::read_to_string("/proc/self/cgroup")
+                .unwrap_or_default()
+                .trim()
+        ));
     }
     #[cfg(unix)]
     {
@@ -131,10 +182,54 @@ pub fn reexec_limited() -> R<()> {
         let me = std::env::current_exe().map_err(|e| e.to_string())?;
         let args: Vec<String> = std::env::args().skip(1).collect();
         let mut c = limited("2G", &me.to_string_lossy(), &args)?;
-        c.env(LIMITED, "1");
+        c.env(REEXEC, "1");
         let e = c.exec();
         Err(format!("couldn't restart inside a limited scope: {e}"))
     }
     #[cfg(not(unix))]
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("xtask-cgroup-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("user.slice").join("run-x.scope")).unwrap();
+        d
+    }
+
+    #[test]
+    fn the_nearest_set_limits_are_the_ones_that_count() {
+        let d = tree("a");
+        let scope = d.join("user.slice").join("run-x.scope");
+        std::fs::write(d.join("memory.max"), "max\n").unwrap();
+        std::fs::write(d.join("user.slice").join("memory.max"), "4294967296\n").unwrap();
+        std::fs::write(scope.join("memory.max"), "2147483648\n").unwrap();
+        std::fs::write(scope.join("memory.swap.max"), "0\n").unwrap();
+        let got = cgroup_limits("0::/user.slice/run-x.scope\n", &d).unwrap();
+        assert_eq!(got, (Some(2 << 30), Some(0)));
+        // A scope with no limit of its own inherits its parent's.
+        std::fs::remove_file(scope.join("memory.max")).unwrap();
+        assert_eq!(
+            cgroup_limits("0::/user.slice/run-x.scope\n", &d).unwrap().0,
+            Some(4 << 30)
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn unreadable_or_unlimited_is_not_limited() {
+        let d = tree("b");
+        assert_eq!(cgroup_limits("0::/user.slice/run-x.scope\n", &d), None);
+        std::fs::write(d.join("memory.max"), "max\n").unwrap();
+        assert_eq!(
+            cgroup_limits("0::/user.slice/run-x.scope\n", &d),
+            Some((None, None))
+        );
+        assert_eq!(cgroup_limits("no cgroup line", &d), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }

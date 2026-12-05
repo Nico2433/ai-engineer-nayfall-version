@@ -4,7 +4,7 @@
 //!
 //! Flags (before Factorio's own arguments): `--startup-value V` (what a startup-setting query answers; default: no such setting),
 //! `--no-save` (`game.server_save()` leaves the save untouched), `--create-fail`, `--create-hang`, `--echo-password` (prints the
-//! RCON password on stdout, to see it redacted), `--leave-descendant` (starts a descendant that ignores SIGTERM in the same group).
+//! RCON password on stdout, to see it redacted), `--slow-save` (the save is written in two parts, a pause between), `--leave-descendant` (starts a descendant that ignores SIGTERM in the same group).
 use engineer_core::rcon::encode;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -29,6 +29,7 @@ pub fn run(args: Vec<String>) -> i32 {
     let mut startup: Option<String> = None;
     let (mut no_save, mut create_fail, mut create_hang, mut echo, mut descendant) =
         (false, false, false, false, false);
+    let mut slow_save = false;
     let mut rest: Vec<String> = vec![];
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -39,6 +40,7 @@ pub fn run(args: Vec<String>) -> i32 {
             "--create-hang" => create_hang = true,
             "--echo-password" => echo = true,
             "--leave-descendant" => descendant = true,
+            "--slow-save" => slow_save = true,
             _ => rest.push(a),
         }
     }
@@ -105,9 +107,23 @@ pub fn run(args: Vec<String>) -> i32 {
                             .unwrap_or_else(|| "(no such setting)".into())
                     } else if body.contains("game.server_save()") {
                         if !no_save {
-                            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&save)
-                            {
-                                let _ = f.write_all(b"saved");
+                            let append = |bytes: &'static [u8], path: String| {
+                                if let Ok(mut f) =
+                                    std::fs::OpenOptions::new().append(true).open(path)
+                                {
+                                    let _ = f.write_all(bytes);
+                                }
+                            };
+                            if slow_save {
+                                // Written in two goes, a pause between: a copy taken after the first is incomplete.
+                                append(b"sa", save.clone());
+                                let path = save.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(Duration::from_millis(1200));
+                                    append(b"ved", path);
+                                });
+                            } else {
+                                append(b"saved", save.clone());
                             }
                         }
                         "ok".to_string()

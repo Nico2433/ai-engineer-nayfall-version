@@ -1,7 +1,12 @@
-//! Who owns what from before the first spawn to the last reap: the scratch folder and the process groups started for it. A
-//! `Cleanup` is made before anything is created, handed to every spawn, and finished explicitly (SIGTERM, wait, SIGKILL, wait until
-//! no member of any group remains, remove the folder, report every failure); if it is dropped unfinished (a panic, an early return)
+//! Who owns what from before the first spawn to the last reap: the scratch folder, the processes started for it (their `Child`
+//! handles, kept here and not by whoever started them, so an interruption can't lose one) and the background tasks. A `Cleanup` is
+//! made before anything is created, handed to every spawn, and finished explicitly (every process group ended and waited for, the
+//! tasks aborted and joined, the folder removed, every failure reported); if it is dropped unfinished (a panic, an early return)
 //! the same is done without waiting, as a last resort.
+//!
+//! Signals only go to a group while its leader has **not been reaped**: an unreaped leader (alive, or a zombie) keeps the process
+//! id from being given to anything else, so `kill(-pgid, …)` can't reach a stranger. Once the leader is reaped nothing is sent any
+//! more; the group is only waited on until it is empty.
 use crate::R;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -11,67 +16,161 @@ use tokio::process::Child;
 #[derive(Default)]
 struct Inner {
     dir: Mutex<Option<PathBuf>>,
-    groups: Mutex<Vec<i32>>,
+    owned: Mutex<Vec<Arc<Owned>>>,
+    tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 #[derive(Clone, Default)]
 pub struct Cleanup(Arc<Inner>);
 
-/// Whether any process of group `pgid` still exists (a zombie that nobody has waited for counts).
+/// What the leader of a group is doing, without ever reaping it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Leader {
+    Running,
+    /// Ended, not yet waited for (a zombie: its id is still ours).
+    Exited,
+    /// Not our child any more (reaped).
+    Gone,
+}
+
 #[cfg(unix)]
-fn group_exists(pgid: i32) -> bool {
+pub fn leader_state(pid: u32) -> Leader {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let r = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if r != 0 {
+        return Leader::Gone; // (ECHILD: already reaped)
+    }
+    if unsafe { info.si_pid() } == 0 {
+        Leader::Running
+    } else {
+        Leader::Exited
+    }
+}
+
+#[cfg(not(unix))]
+pub fn leader_state(_: u32) -> Leader {
+    Leader::Gone
+}
+
+/// Whether anyone is left in group `pgid` (probing with signal 0 never harms; an id some stranger has since got reads as "gone"
+/// when it isn't ours to signal).
+#[cfg(unix)]
+fn group_has_members(pgid: i32) -> bool {
     unsafe { libc::kill(-pgid, 0) == 0 }
 }
 #[cfg(not(unix))]
-fn group_exists(_: i32) -> bool {
+fn group_has_members(_: i32) -> bool {
     false
 }
 
-/// Ends the group of a process started with `process_group(0)` and waits until nothing of it is left: SIGTERM to the group, the
-/// leader waited for up to `grace` (its wait errors are errors), SIGKILL to what remains (the leader, if it ignored the first
-/// signal, and every descendant that outlived it), then until `kill(-pgid, 0)` says no member exists.
-pub async fn terminate_group(child: Option<&mut Child>, pgid: i32, grace: Duration) -> R<()> {
-    let mut problem = None;
-    #[cfg(unix)]
-    {
-        if group_exists(pgid) {
-            unsafe { libc::kill(-pgid, libc::SIGTERM) };
+/// A started process and its group: the leader's handle stays here until the group has been ended.
+pub struct Owned {
+    pgid: i32,
+    child: tokio::sync::Mutex<Option<Child>>,
+    /// The leader was waited for (its id is no longer pinned): nothing may be signalled any more.
+    reaped: std::sync::atomic::AtomicBool,
+}
+
+async fn until_empty(pgid: i32, limit: Duration) -> R<()> {
+    let end = Instant::now() + limit;
+    while group_has_members(pgid) {
+        if Instant::now() > end {
+            return Err(format!(
+                "process group {pgid} still has members after SIGKILL"
+            ));
         }
-        if let Some(c) = child {
-            match tokio::time::timeout(grace, c.wait()).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(e)) => problem = Some(format!("waiting for process {pgid}: {e}")),
-                Err(_) => {}
-            }
-            if group_exists(pgid) {
-                unsafe { libc::kill(-pgid, libc::SIGKILL) };
-            }
-            // (Reaps the leader when the grace ran out.)
-            if let Ok(Err(e)) = tokio::time::timeout(Duration::from_secs(10), c.wait()).await {
-                problem.get_or_insert(format!("waiting for process {pgid} after SIGKILL: {e}"));
-            }
-        } else {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            if group_exists(pgid) {
-                unsafe { libc::kill(-pgid, libc::SIGKILL) };
-            }
-        }
-        let end = Instant::now() + Duration::from_secs(10);
-        while group_exists(pgid) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
+
+impl Owned {
+    pub fn pid(&self) -> u32 {
+        self.pgid as u32
+    }
+
+    /// Whether the leader has ended (not reaping it).
+    pub fn has_exited(&self) -> bool {
+        !self.reaped.load(std::sync::atomic::Ordering::SeqCst)
+            && leader_state(self.pgid as u32) != Leader::Running
+            || self.reaped.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Waits for the leader to end by itself for up to `limit` (the map creation); `None` when it didn't. The group is then ended
+    /// too (what the leader left running), still before the leader is reaped.
+    pub async fn wait_exit(&self, limit: Duration) -> R<Option<std::process::ExitStatus>> {
+        let end = Instant::now() + limit;
+        while leader_state(self.pgid as u32) == Leader::Running {
             if Instant::now() > end {
-                return Err(problem.unwrap_or_else(|| {
-                    format!("process group {pgid} still has members after SIGKILL")
-                }));
+                return Ok(None);
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        let mut g = self.child.lock().await;
+        let Some(child) = g.as_mut() else {
+            return Ok(None);
+        };
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(-self.pgid, libc::SIGKILL) // (the leader is unreaped: the id is ours)
+        };
+        let status = child
+            .wait()
+            .await
+            .map_err(|e| format!("waiting for process {}: {e}", self.pgid))?;
+        self.reaped.store(true, std::sync::atomic::Ordering::SeqCst);
+        *g = None;
+        until_empty(self.pgid, Duration::from_secs(10)).await?;
+        Ok(Some(status))
     }
-    #[cfg(not(unix))]
-    if let Some(c) = child {
-        let _ = c.kill().await;
-        let _ = c.wait().await;
+
+    /// Ends the group and waits until nothing of it is left: SIGTERM to the group, the leader given `grace` to end (waited for
+    /// without reaping it), SIGKILL to what remains (the leader if it ignored the first signal, descendants that outlived it),
+    /// then the leader is reaped and the group waited on until it is empty.
+    pub async fn terminate(&self, grace: Duration) -> R<()> {
+        let mut g = self.child.lock().await;
+        let Some(child) = g.as_mut() else {
+            return if self.reaped.load(std::sync::atomic::Ordering::SeqCst) {
+                until_empty(self.pgid, Duration::from_secs(10)).await
+            } else {
+                Ok(())
+            };
+        };
+        #[cfg(unix)]
+        {
+            if leader_state(self.pgid as u32) != Leader::Gone {
+                unsafe { libc::kill(-self.pgid, libc::SIGTERM) };
+                let end = Instant::now() + grace;
+                while leader_state(self.pgid as u32) == Leader::Running && Instant::now() < end {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                if leader_state(self.pgid as u32) != Leader::Gone {
+                    unsafe { libc::kill(-self.pgid, libc::SIGKILL) };
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = child.kill().await;
+        let waited = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
+        let mut problem = None;
+        match waited {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => problem = Some(format!("waiting for process {}: {e}", self.pgid)),
+            Err(_) => problem = Some(format!("process {} didn't end after SIGKILL", self.pgid)),
+        }
+        self.reaped.store(true, std::sync::atomic::Ordering::SeqCst);
+        *g = None;
+        drop(g);
+        until_empty(self.pgid, Duration::from_secs(10)).await?;
+        problem.map_or(Ok(()), Err)
     }
-    problem.map_or(Ok(()), Err)
 }
 
 impl Cleanup {
@@ -83,20 +182,38 @@ impl Cleanup {
         *self.0.dir.lock().unwrap() = Some(dir);
     }
 
-    pub fn add_group(&self, pid: u32) {
-        self.0.groups.lock().unwrap().push(pid as i32);
+    /// Takes over a started process (it must lead a group of its own); from here on it is this cleanup's to end.
+    pub fn adopt(&self, child: Child) -> Option<Arc<Owned>> {
+        let pid = child.id()?;
+        let owned = Arc::new(Owned {
+            pgid: pid as i32,
+            child: tokio::sync::Mutex::new(Some(child)),
+            reaped: Default::default(),
+        });
+        self.0.owned.lock().unwrap().push(owned.clone());
+        Some(owned)
     }
 
-    pub fn forget_group(&self, pid: u32) {
-        self.0.groups.lock().unwrap().retain(|g| *g != pid as i32);
+    /// A background task that must not outlive the run (aborted and joined by `finish`/`abort_tasks`).
+    pub fn add_task(&self, handle: tokio::task::JoinHandle<()>) {
+        self.0.tasks.lock().unwrap().push(handle);
     }
 
-    /// Stops every group still registered, then removes the folder. Everything that went wrong is in the error.
+    pub async fn abort_tasks(&self) {
+        let tasks: Vec<_> = std::mem::take(&mut *self.0.tasks.lock().unwrap());
+        for t in tasks {
+            t.abort();
+            let _ = t.await;
+        }
+    }
+
+    /// Ends everything still owned, then removes the folder. Everything that went wrong is in the error.
     pub async fn finish(&self) -> R<()> {
-        let groups: Vec<i32> = std::mem::take(&mut *self.0.groups.lock().unwrap());
+        self.abort_tasks().await;
+        let owned: Vec<Arc<Owned>> = std::mem::take(&mut *self.0.owned.lock().unwrap());
         let mut errors = vec![];
-        for g in groups {
-            if let Err(e) = terminate_group(None, g, Duration::from_secs(15)).await {
+        for o in owned {
+            if let Err(e) = o.terminate(Duration::from_secs(15)).await {
                 errors.push(e);
             }
         }
@@ -127,10 +244,17 @@ pub fn remove_scratch(dir: &Path) -> R<()> {
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        for t in self.tasks.get_mut().unwrap().drain(..) {
+            t.abort();
+        }
         #[cfg(unix)]
-        for g in self.groups.get_mut().unwrap().drain(..) {
-            if group_exists(g) {
-                unsafe { libc::kill(-g, libc::SIGKILL) };
+        for o in self.owned.get_mut().unwrap().drain(..) {
+            // Only a leader that hasn't been reaped pins its group's id: otherwise nothing is sent.
+            let still_ours = !o.reaped.load(std::sync::atomic::Ordering::SeqCst)
+                && o.child.try_lock().is_ok_and(|g| g.is_some())
+                && leader_state(o.pgid as u32) != Leader::Gone;
+            if still_ours {
+                unsafe { libc::kill(-o.pgid, libc::SIGKILL) };
             }
         }
         if let Some(dir) = self.dir.get_mut().unwrap().take() {

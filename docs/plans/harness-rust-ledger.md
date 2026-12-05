@@ -20,7 +20,7 @@ Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScrip
 
 `cargo xtask check` ran green on this tree under the limits, twice (commit 2: 41 s check, 136 s tests; after the review fixes and commit 3: 106 s in all, including the xtask lifecycle tests; the flaky `cli_proc` timeout test is made deterministic in 77476f8).
 
-Env selectors and options keep their names when a suite is ported (`PLANET`, `CASE`, `SPEED`, `MINUTES`, `WALL`, `WATCH_SPEED`, `FACTORIO_BINARY`, `FACTORIO_MODS`, `TEST_ENGINEER_ID`, …). New: `XTASK_NO_LIMITS=1` (explicit opt-out of the systemd scopes), `XTASK_NO_FAILURE_SAVE=1`, `FACTORIO_TESTS_LOCK` (path), `XTASK_BREAK=<case id>[,…]` (turns the named cases' expectations around, to see a failure reported under its own label). `FACTORIO_TESTS_LOCK_HELD` is gone: one locking layer.
+Env selectors and options keep their names when a suite is ported (`PLANET`, `CASE`, `SPEED`, `MINUTES`, `WALL`, `WATCH_SPEED`, `FACTORIO_BINARY`, `FACTORIO_MODS`, `TEST_ENGINEER_ID`, …). New: `XTASK_NO_LIMITS=1` (explicit opt-out of the systemd scopes), `XTASK_NO_FAILURE_SAVE=1`, `FACTORIO_TESTS_LOCK` (path), `XTASK_BREAK=<case id>[,…]` together with `XTASK_BREAK_OK=1` (turns the named cases' expectations around, to see a failure reported under its own label; a bare `XTASK_BREAK` is refused so an exported value can't fail later runs). `FACTORIO_TESTS_LOCK_HELD` is gone: one locking layer.
 
 ## 2. Suites (27, 11,422 lines at 0.2.44)
 
@@ -105,7 +105,7 @@ Migration's chat and status seeding: the **TS suite was vacuous there** — it w
 
 ### Deliberately broken expectation per suite (`XTASK_BREAK`)
 
-`XTASK_BREAK=<case>` makes a passing check of that case fail with its label and "(broken on purpose)"; the run keeps the failure log and the failure save, stops the server and leaves nothing behind. Run on this host:
+`XTASK_BREAK=<case>` (with `XTASK_BREAK_OK=1`) makes a passing check of that case fail with its label and "(broken on purpose)"; the run keeps the failure log and the failure save, stops the server and leaves nothing behind. Run on this host:
 
 | Suite | `XTASK_BREAK` | Reported as |
 |---|---|---|

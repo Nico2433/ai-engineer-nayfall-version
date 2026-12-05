@@ -1,3 +1,4 @@
+# Run it through rust/tools/xtask.sh: the build is then inside a 2G/no-swap scope too.
 [alias]
 xtask = "run --locked -j 2 -p xtask --"
 

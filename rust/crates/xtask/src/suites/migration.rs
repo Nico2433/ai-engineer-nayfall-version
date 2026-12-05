@@ -15,7 +15,7 @@
 //! `UPDATE_FIXTURES=1` rewrites the fixture: an explicit act, never a parity step. `KEEP_SAVES=1` keeps the two saves under `.local/`.
 //! The state is read through `snap()` below, which understands both storage shapes (an engineer's key is its `id` when it has one,
 //! else its owner), so the same assertions hold before and after the migration.
-use super::util::{Feed, PRELUDE, list, listy, num};
+use super::util::{Feed, PRELUDE, list, listy, num, und, undefined};
 use crate::cleanup::remove_scratch;
 use crate::game::ToolResult;
 use crate::harness::{Session, with_session};
@@ -879,23 +879,28 @@ async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value, Value)> {
         "^second \\(5,5\\) message \\[Owner pinged \\(3,4\\)",
         "A's message carries its own ping, not B's"
     );
-    check_eq!(case, poll_a["keep_busy"], Value::Null, "no keep-busy flag");
+    check_eq!(
+        case,
+        und(&poll_a, "keep_busy"),
+        undefined(),
+        "no keep-busy flag"
+    );
     check_eq!(case, poll_a["alive"], json!(true), "A alive");
     check_eq!(case, poll_b["alive"], json!(true), "B alive");
     check_eq!(case, poll_a["name"], json!("Test engineer"), "A's name");
     check_eq!(case, poll_b["name"], json!("Second engineer"), "B's name");
     // (Protocol 7 and 8 keep a model request in the roster, not in a poll; 8: each engineer's own.)
     let request_a = if ctx.load_old {
-        poll_a["model_request"].clone()
+        und(&poll_a, "model_request")
     } else {
-        a.roster().await?["default_request"].clone()
+        und(&a.roster().await?, "default_request")
     };
     let roster_b = if ctx.load_old {
         Value::Null
     } else {
         b.roster().await?
     };
-    check_eq!(case, request_a, Value::Null, "A has no model request");
+    check_eq!(case, request_a, undefined(), "A has no model request");
     // (An app-wide request of 0.2.40 is the default's request now: the engineers follow the default, so it is the same switch.)
     check_eq!(
         case,
@@ -929,9 +934,9 @@ async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value, Value)> {
             case,
             rows(&roster_b)
                 .iter()
-                .map(|e| json!([e["model_active"], e["model_request"]]))
+                .map(|e| json!([und(e, "model_active"), und(e, "model_request")]))
                 .collect::<Vec<_>>(),
-            vec![json!([null, null])],
+            vec![json!([undefined(), undefined()])],
             "an engineer from before models follows the default"
         );
         check_eq!(
@@ -1113,7 +1118,17 @@ async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value, Value)> {
     let stop_a = tool_json(&a.tool("stop", json!({})).await?);
     early["stop"] = stop_a;
     let protocol = normalize(&early, "");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+    // Only `UPDATE_FIXTURES=1` regenerates the fixture; unset or empty compares; anything else is a mistake worth stopping for.
+    let update = match std::env::var("UPDATE_FIXTURES").as_deref() {
+        Ok("1") => true,
+        Err(_) | Ok("") => false,
+        Ok(other) => {
+            return Err(format!(
+                "UPDATE_FIXTURES={other:?}: only 1 regenerates the fixture (unset it to compare)"
+            ));
+        }
+    };
+    if update {
         if let Some(d) = ctx.fixture.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }

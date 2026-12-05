@@ -29,13 +29,7 @@ impl Session {
         let server = Server::start(options, &cleanup).await?;
         let result = match AssertUnwindSafe(body(&server)).catch_unwind().await {
             Ok(r) => r,
-            Err(p) => Err(format!(
-                "panicked: {}",
-                p.downcast_ref::<String>()
-                    .cloned()
-                    .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
-                    .unwrap_or_default()
-            )),
+            Err(p) => Err(format!("panicked: {}", panic_text(&p))),
         };
         if let Err(e) = &result {
             eprintln!("{}", server.log_tail(3000));
@@ -86,8 +80,13 @@ where
         failed_saves,
         cleanups: Default::default(),
     };
+    // A panic anywhere in the session (starting a server, between two of them, tearing one down) is an error here, not an unwind past
+    // the cleanups below.
     let outcome = tokio::select! {
-        r = body(&session) => r,
+        r = AssertUnwindSafe(body(&session)).catch_unwind() => match r {
+            Ok(r) => r,
+            Err(p) => Err(format!("panicked: {}", panic_text(&p))),
+        },
         _ = interrupt => Err("interrupted".to_string()),
     };
     // (After an interruption the dropped run left its server unclosed: the cleanups end its group and remove its folder.)
@@ -157,4 +156,11 @@ async fn keep_failed_world(suite: &str, server: &Server, dir: Option<&std::path:
         Ok(Err(x)) => eprintln!("[{suite}] couldn't keep the world: {x}"),
         Err(_) => eprintln!("[{suite}] keeping the world timed out"),
     }
+}
+
+fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
+    p.downcast_ref::<String>()
+        .cloned()
+        .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default()
 }

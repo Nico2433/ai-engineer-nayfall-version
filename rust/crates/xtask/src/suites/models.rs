@@ -2,6 +2,7 @@
 //! (`rec.model`), the app has a default (what new engineers start with); `/ai model` addresses the selected own engineer, `default`
 //! and `all` the other scopes; the window's list acts on the engineer it displays; requests and acknowledgements go by engineer id;
 //! only an engineer's owner may change it; a new engineer copies the default.
+use super::util::{und, undefined};
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
@@ -147,12 +148,15 @@ async fn body(server: &Server) -> R<()> {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|e| json!([e["id"], e["model_active"], e["model_request"]]))
+        .map(|e| json!([e["id"], und(e, "model_active"), und(e, "model_request")]))
         .collect();
     check_eq!(
         "models/follow-default",
         rows,
-        vec![json!([20, null, null]), json!([21, null, null])],
+        vec![
+            json!([20, undefined(), undefined()]),
+            json!([21, undefined(), undefined()])
+        ],
         "no own model: the default's"
     );
     check_match!(
@@ -178,14 +182,14 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "models/own",
-        e21["model_request"],
-        Value::Null,
+        und(&e21, "model_request"),
+        undefined(),
         "the other engineer is untouched"
     );
     check_eq!(
         "models/own",
-        a.roster().await?["default_request"],
-        Value::Null,
+        und(&a.roster().await?, "default_request"),
+        undefined(),
         "and so is the default"
     );
     check_match!(
@@ -279,10 +283,10 @@ async fn body(server: &Server) -> R<()> {
         "models/ack",
         vec![
             e20["model_active"].clone(),
-            e20["model_request"].clone(),
+            und(&e20, "model_request"),
             e21["model_request"]["id"].clone()
         ],
-        vec![json!("m1"), Value::Null, r21["id"].clone()],
+        vec![json!("m1"), undefined(), r21["id"].clone()],
         "only engineer 20's request is cleared"
     );
     check!(
@@ -333,8 +337,8 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     check_eq!(
         "models/ack",
-        a.roster().await?["default_request"],
-        Value::Null,
+        und(&a.roster().await?, "default_request"),
+        undefined(),
         "the default's request is acknowledged by the models op"
     );
     a.models(json!({"catalog": catalog, "default": "m2"}))
@@ -356,8 +360,8 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "models/other-owner",
-        eng(&a, 0).await?["model_request"],
-        Value::Null,
+        und(&eng(&a, 0).await?, "model_request"),
+        undefined(),
         "Anna's engineers don't see Bob's request"
     );
     check_match!(
@@ -368,8 +372,8 @@ async fn body(server: &Server) -> R<()> {
     );
     check_eq!(
         "models/assign",
-        say(server, 3, "assign 21 Bob").await?["error"],
-        Value::Null,
+        und(&say(server, 3, "assign 21 Bob").await?, "error"),
+        undefined(),
         "assigning #2 to Bob"
     );
     // (Bob's app is mo-b: the typed command runs against his own catalog.)
@@ -554,8 +558,8 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     check_eq!(
         "models/unavailable",
-        eng(&a, 0).await?["model_unavailable"],
-        Value::Null,
+        und(&eng(&a, 0).await?, "model_unavailable"),
+        undefined(),
         "available again"
     );
 
@@ -564,19 +568,19 @@ async fn body(server: &Server) -> R<()> {
     let c = server.game("mo-c");
     check_eq!(
         "models/repair",
-        c.roster().await?["models_known"],
-        Value::Null,
+        und(&c.roster().await?, "models_known"),
+        undefined(),
         "a new pairing starts with nothing published"
     );
     let after = eng(&c, 0).await?;
     check_eq!(
         "models/repair",
         vec![
-            after["model_request"].clone(),
-            after["model_pending"].clone(),
+            und(&after, "model_request"),
+            und(&after, "model_pending"),
             after["model_active"].clone()
         ],
-        vec![Value::Null, Value::Null, json!("m2")],
+        vec![undefined(), undefined(), json!("m2")],
         "pending and requests go with the pairing, the confirmed model stays"
     );
     println!("Models test passed.");

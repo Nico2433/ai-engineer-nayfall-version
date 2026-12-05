@@ -1,6 +1,6 @@
 //! Case-labelled assertions: a failure says which case and what, as a plain `Err` (no panics, no scenario DSL).
 //!
-//! `XTASK_BREAK=<case id>[,<case id>…]` turns the named cases' expectations around: a passing check of that case fails with its
+//! `XTASK_BREAK=<case id>[,<case id>…]` (with `XTASK_BREAK_OK=1`) turns the named cases' expectations around: a passing check of that case fails with its
 //! label and "(broken on purpose)". It is how a suite shows that a failure is reported with the right label (and that the suite
 //! stops there) without editing a source file.
 use crate::R;
@@ -9,7 +9,21 @@ use std::fmt::{Debug, Display};
 
 /// Whether the expectation of `case` is deliberately broken for this run.
 fn broken(case: &str) -> bool {
-    std::env::var("XTASK_BREAK").is_ok_and(|v| v.split(',').any(|c| c.trim() == case))
+    breaking_allowed()
+        && std::env::var("XTASK_BREAK").is_ok_and(|v| v.split(',').any(|c| c.trim() == case))
+}
+
+/// `XTASK_BREAK` only counts together with `XTASK_BREAK_OK=1`, so a value left exported in a shell can't fail later runs.
+pub fn breaking_allowed() -> bool {
+    std::env::var("XTASK_BREAK_OK").is_ok_and(|v| v == "1")
+}
+
+/// Refuses to start a run when `XTASK_BREAK` is set without the confirmation (it would silently do nothing, or worse, be forgotten).
+pub fn check_break_setting() -> R<()> {
+    if std::env::var_os("XTASK_BREAK").is_some_and(|v| !v.is_empty()) && !breaking_allowed() {
+        return Err("XTASK_BREAK is set but XTASK_BREAK_OK=1 isn't: refusing to run (unset XTASK_BREAK, or confirm that you mean to break a case)".into());
+    }
+    Ok(())
 }
 
 /// `Ok` when `ok`, else `[case] what`.
