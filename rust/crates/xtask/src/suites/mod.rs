@@ -4,6 +4,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub mod engineer_ids;
+pub mod game_agent;
 pub mod migration;
 pub mod models;
 pub mod multi_engineer;
@@ -21,6 +22,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
     Some(match name {
         "startup" => || Box::pin(startup::run()),
         "engineer-ids" => || Box::pin(engineer_ids::run()),
+        "game-agent" => || Box::pin(game_agent::run()),
         "migration" => || Box::pin(migration::run()),
         "models" => || Box::pin(models::run()),
         "multi-engineer" => || Box::pin(multi_engineer::run()),

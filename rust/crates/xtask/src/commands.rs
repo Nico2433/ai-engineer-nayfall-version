@@ -14,12 +14,17 @@ const fn s(name: &'static str, bun: &'static str, needs: &'static str) -> Suite 
     Suite { name, bun, needs }
 }
 
-/// The 27 suites at 0.2.44 (`soak` has no package alias).
+/// The 27 suites at 0.2.44 (`soak` has no package alias), and `game-agent`, the end-to-end section of `game` ported on its own.
 pub const SUITES: &[Suite] = &[
     s(
         "game",
         "bun run test:game",
         "TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY",
+    ),
+    s(
+        "game-agent",
+        "bun run test:game (only its end-to-end section)",
+        "a scripted model through the production agent and runner",
     ),
     s(
         "autopilot",
@@ -124,7 +129,7 @@ mod tests {
 
     #[test]
     fn every_old_alias_has_a_suite_and_unported_ones_name_their_old_command() {
-        assert_eq!(SUITES.len(), 27);
+        assert_eq!(SUITES.len(), 28);
         assert_eq!(
             not_ported(suite_bun("game").unwrap()),
             "not ported yet — use bun run test:game"

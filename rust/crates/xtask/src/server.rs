@@ -427,6 +427,7 @@ pub struct Server {
     watcher: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     pid: u32,
     cleanup: Cleanup,
+    password: String,
 }
 
 impl Server {
@@ -660,6 +661,7 @@ impl Server {
             watcher: StdMutex::new(None),
             pid,
             cleanup: cleanup.clone(),
+            password: password.clone(),
         };
         // The startup settings the game really has (a wrong mod-settings.dat would silently give the defaults).
         if !options.startup.is_empty() {
@@ -888,6 +890,13 @@ impl Server {
     /// A request exactly as the console would carry it, with no scoping (`/aie {op, app, ...payload}`): the parsed answer.
     pub async fn raw(&self, app: &str, op: &str, payload: Value) -> R<Value> {
         self.game(app).raw_call(op, payload).await
+    }
+
+    /// A second RCON connection to this server (what the production client of an app-facing suite owns).
+    pub async fn connect_rcon(&self) -> R<Rcon> {
+        let mut r = Rcon::new(RconOptions::new("127.0.0.1", self.port, &self.password));
+        r.connect().await.map_err(|e| e.0)?;
+        Ok(r)
     }
 
     /// The game process's id (its group's, too).
