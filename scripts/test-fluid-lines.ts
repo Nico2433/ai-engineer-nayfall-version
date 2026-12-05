@@ -1956,8 +1956,8 @@ const CASES: Case[] = [
     console.log("  reload / plan change mid-validation:", JSON.stringify(out));
     assert.ok(out.a && out.b && out.reloaded === true && out.same, `the row committed after a reload in the middle of its check is the one without it (${JSON.stringify(out)})`);
     // A build-order plan changed (autopilot.plan_changed bumps the revision) while slot 2 was next: the check starts again from slot 1
-    // (a slot's check is several calls: one step later it is in the first slot's, not past it at 2 or 3) and the row still commits.
-    assert.ok(out.c && out.bumped === true && out.restarted_at === 1, `a plan change mid-validation restarts the check (${JSON.stringify(out)})`);
+    // (one step later it is at 2, not 3: a line of one machine's slot is checked in one call; a graph's slot is several) and the row still commits.
+    assert.ok(out.c && out.bumped === true && out.restarted_at === 2, `a plan change mid-validation restarts the check (${JSON.stringify(out)})`);
     return "a search copied (a new table, no runtime state) as its final check began commits the same row as one that went on; a plan change mid-check restarts it";
   } },
 ];

@@ -51,7 +51,7 @@ local GRAPH_GAP = 3 -- tiles of room kept round every machine of a graph
 local MAX_BANS = 12 -- jumps struck out of a search whose pairs met their own tiles
 local BFS_SPINS = 30 -- buckets and stale entries a graph's search passes in a call
 local BFS_JUMPS = 10 -- the jump probes of a graph's search a call (each asks the layout's reservations, in Lua)
-local BFS_ENGINE_ALL = 10 -- the same for any other line
+local BFS_ENGINE_ALL = math.huge -- the same for any other line: none (a line of one machine keeps its calls)
 local BFS_ENGINE = 3 -- map questions a graph route's call asks before it ends (each can take a tenth of a millisecond)
 local GRAPH_PREPS = 7 -- units of machine-spot work a graph's call does (a spot is 1, a no-spot 3, each map question 4)
 local GRAPH_WINDOW = 24 -- tiles from a graph machine's feeder a route may run
@@ -3120,8 +3120,10 @@ local function validate_step(rec, goal, avoid, C, S, ctx, work)
   -- (What others reserve near the slot, read now: the runtime keeps nothing a decision depends on, so a loaded game decides as one that
   -- was not saved. Towers and the build order's plans change without the revision moving: they are read each call.)
   -- (A slot is checked in parts, a call each, as a found route's layout is: the reservations, the claims read, the claims compared, the map.)
-  local vp = S.vp or 1
-  local fresh = vp == 1 and (type(avoid) == "function" and avoid(near_box(slots[S.i].area)) or avoid) or nil
+  -- (A row of one machine's lines, not a graph's: the whole check in one call, as it was.)
+  local graph = S.o.graph
+  local vp = graph and (S.vp or 1) or nil
+  local fresh = (vp == nil or vp == 1) and (type(avoid) == "function" and avoid(near_box(slots[S.i].area)) or avoid) or nil
   -- (Each slot as its own machine's options: a chain's stages differ in machine and tank, and the last search's options are the last stage's.)
   local F = slots[S.i].fluid
   local ov = setmetatable({machine = F.machine.entity, pump = F.own_pump and F.pump.entity or block.fluid.pump.entity, tank = F.outlet and F.outlet.entity or false}, {__index = S.o})
@@ -3139,7 +3141,7 @@ local function validate_step(rec, goal, avoid, C, S, ctx, work)
     end
     return nil
   end
-  if vp < (S.o.graph and 4 or 3) then S.vp = vp + 1 return nil end
+  if vp and vp < 4 then S.vp = vp + 1 return nil end
   S.vp, S.vs = nil, nil
   S.i = S.i + 1
   return nil
@@ -3189,9 +3191,15 @@ function M.step(rec, goal, home, avoid, C)
   end
   if S.stage == "begin3" then
     -- (The underground pipe's prototype read first, the search's state in the next call.)
-    if S.step == 0 then S.avoid, S.step = start_avoid(avoid, home), 1 return nil end
-    if S.step == 1 then S.o, S.step = options(rec, goal, home, S.avoid, true), 2; S.avoid = nil return nil end
-    if S.step == 2 then add_ground(rec, S.o); S.step = 3 return nil end
+    -- (A graph's start is a call a step; a line of one machine, as it was, in one: its options are small.)
+    local one_call = not (goal.fluid and goal.fluid.graph)
+    while true do
+      if S.step == 0 then S.avoid, S.step = start_avoid(avoid, home), 1
+      elseif S.step == 1 then S.o, S.step = options(rec, goal, home, S.avoid, true), 2; S.avoid = nil
+      elseif S.step == 2 then add_ground(rec, S.o); S.step = 3
+      else break end
+      if not one_call then return nil end
+    end
     goal.fluid_search = nil
     local S2 = M.begin(S.o)
     S2.prep = 1
