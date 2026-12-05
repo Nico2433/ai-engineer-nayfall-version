@@ -5,6 +5,8 @@ use std::pin::Pin;
 
 pub mod engineer_ids;
 pub mod models;
+pub mod multi_engineer;
+pub mod roster;
 pub mod route;
 pub mod startup;
 pub mod stash;
@@ -19,6 +21,8 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "startup" => || Box::pin(startup::run()),
         "engineer-ids" => || Box::pin(engineer_ids::run()),
         "models" => || Box::pin(models::run()),
+        "multi-engineer" => || Box::pin(multi_engineer::run()),
+        "roster" => || Box::pin(roster::run()),
         "route" => || Box::pin(route::run()),
         "stash" => || Box::pin(stash::run()),
         "tasks" => || Box::pin(tasks::run()),

@@ -133,3 +133,20 @@ pub fn with(base: Value, extra: Value) -> Value {
     }
     json!(m)
 }
+
+/// Fills `@name@` markers of a Lua template (so its braces need no escaping): `tpl("x = @n@", &[("n", &3)])`.
+pub fn tpl(code: &str, vars: &[(&str, &dyn std::fmt::Display)]) -> String {
+    let mut out = code.to_string();
+    for (k, v) in vars {
+        out = out.replace(&format!("@{k}@"), &v.to_string());
+    }
+    out
+}
+
+/// Lua writes an empty list as `{}`; a value read as a list becomes one again when it is an empty object.
+pub fn listy(v: Value) -> Value {
+    match &v {
+        Value::Object(m) if m.is_empty() => json!([]),
+        _ => v,
+    }
+}
