@@ -971,7 +971,8 @@ local SUPPLY_RECHECK, SUPPLY_RETRY, SUPPLY_SEARCH = 3600, 600, 8
 -- The supplier chests for `item` kept on the goal: {{goal, units}}, searched (goals.suppliers over the owner's goals, then
 -- each chest by position on this force's side) only when none is kept or one has gone, within the tick's budget.
 local function supply_for(rec, goal, item)
-  local e, F = rec.entity, goal.block.fluid
+  -- (A row's machines share what is kept: the suppliers are the line's, one search for all of them.)
+  local e, F = rec.entity, (goal.slot_of or goal).block.fluid
   F.supply = F.supply or {}
   local kept = F.supply[item]
   -- (A kept chest: by position, and only the one with the unit number it was chosen with.)
@@ -1153,7 +1154,7 @@ local function keep_fluid(rec, w, goal, h)
   end
   -- A fault in one machine of a row leaves the others' upkeep going (a line of one: nothing else to keep).
   local function others()
-    if not (b.row and #b.row > 0) then return nil end
+    if not ((b.row and #b.row > 0) or #fluid_line.slots(goal) > 1) then return nil end
     return upkeep(d.slot)
   end
   if code == "MISSING_PART" then

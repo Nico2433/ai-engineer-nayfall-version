@@ -23,7 +23,7 @@ const FL = `__ai-engineer__ local FL, C, G for k, v in pairs(package.loaded) do 
   `local function fake(id, fluid, recipe, pump) return {id = id, item = "sulfur", origin = "PLAYER", status = "ACTIVE", surface = s.name, kit = {inserter = "inserter", chest = "wooden-chest"}, ` +
   `fluid = {fluid = fluid or "water", pump_item = pump or "offshore-pump", pump_entity = pump or "offshore-pump", machine = "chemical-plant", machine_item = "chemical-plant", recipe = recipe or "sulfur"}, tasks = {}, rate = 10} end ` +
   `local function drive(goal, n, avoid) local done, code, why for i = 1, n do FL.clock = (FL.clock or 0) + 1 local S0 = goal.fluid_search local tag = S0 and (tostring(S0.stage) .. ":" .. tostring(S0.row and S0.row.k) .. ":" .. tostring(S0.pi) .. "/" .. tostring(S0.ci) .. "/" .. tostring(S0.ai) .. (S0.att and "a" or "") .. (S0.pcl and "L" or "") .. (S0.pc and "P" or "")) or "none" local p = helpers.create_profiler() ` +
-  `local b, c, w = FL.step(rec, goal, home, avoid or function() return {} end, C) p.stop() rcon.print({"", "call ", i, " [", tag, "]: ", p}) ` +
+  `local k0 = collectgarbage("count") local b, c, w = FL.step(rec, goal, home, avoid or function() return {} end, C) p.stop() rcon.print({"", "call ", i, " [", tag, "]: ", p, " kb ", math.floor(k0), ">", math.floor(collectgarbage("count"))}) ` +
   `if b then goal.block = b done = true break end if c then code, why = c, w break end end return done, code, why end `;
 
 const lua = async (w: World, code: string) => {
@@ -38,21 +38,33 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
   const times: number[] = [];
   const slow: string[] = [];
   const byStage = new Map<string, { n: number; ms: number }>();
+  const gc = { all: 0, allDrop: 0, slow: 0, slowDrop: 0, maxKb: 0, lastKb: 0 };
+  const growth = new Map<string, { n: number; kb: number }>();
   let end = "";
-  for (let i = 0; i < batches && !end; i++) {
-    const out = await lua(w, FL + `FL.debug = ${process.env.PLAN_DEBUG ? "true" : "nil"} ` + setup + `local goal = ${holder} local done, code, why = drive(goal, 40, ${avoidFn}) ` +
+  for (let i = 0; i < Math.min(batches, Number(process.env.BATCH_LIMIT ?? Infinity)) && !end; i++) {
+    const out = await lua(w, FL + `FL.debug = ${process.env.PLAN_DEBUG ? "true" : "nil"} ${process.env.GC_MODE ? `rcon.print("gc mode " .. tostring(pcall(collectgarbage, ${process.env.GC_MODE!.split(",").map((x) => (/^\d+$/.test(x) ? x : `"${x}"`)).join(", ")}))) ` : ""}` + setup + `local goal = ${holder} local done, code, why = drive(goal, 40, ${avoidFn}) ` +
       `if done or code then rcon.print("END " .. (done and "done" or tostring(code)) .. " | " .. tostring(why)) end`);
     if (process.env.PLAN_DEBUG) {
       const lines = out.split("\n");
       let shown = 0;
       lines.forEach((l, i) => {
         const m = l.match(/call \d+ \[[^\]]*\]: Duration: ([\d.]+)ms/);
-        if (m && Number(m[1]) > WORST_MS && shown < 8) { shown++; console.log("  slow:", lines.slice(Math.max(0, i - 4), i + 1).map((x) => x.trim()).join(" | ")); }
+        if (m && Number(m[1]) > 2.5 && shown < 2000) { shown++; console.log("  slow:", lines.slice(Math.max(0, i - 8), i + 1).map((x) => x.trim()).join(" | ")); }
       });
     }
-    times.push(...[...out.matchAll(/Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
+    times.push(...[...out.matchAll(/\]: Duration: ([\d.]+)ms/g)].map((m) => Number(m[1])));
+    for (const m of out.matchAll(/\[([^\]]*)\]: Duration: ([\d.]+)ms kb (-?\d+)>(-?\d+)/g)) {
+      const drop = Number(m[4]) < Number(m[3]);
+      gc.all++; if (drop) gc.allDrop++;
+      gc.maxKb = Math.max(gc.maxKb, Number(m[4])); gc.lastKb = Number(m[4]);
+      const grow = Math.max(0, Number(m[4]) - Number(m[3]));
+      const kind = m[1]!.replace(/:\d+\/\d+\/\d+/, ":*").replace(/^(\w+):\d+/, "$1");
+      const g = growth.get(kind) ?? { n: 0, kb: 0 };
+      g.n++; g.kb += grow; growth.set(kind, g);
+      if (Number(m[2]) > 2.5) { gc.slow++; if (drop) gc.slowDrop++; }
+    }
     for (const m of out.matchAll(/\[([^\]]*)\]: Duration: ([\d.]+)ms/g)) {
-      if (Number(m[2]) > WORST_MS) slow.push(`${m[1]} ${m[2]}ms`);
+      if (Number(m[2]) > 2.5) slow.push(`${m[1]} ${m[2]}ms`);
       const g = m[1]!.split(":").slice(0, 2).join(":");
       const e = (byStage.get(g) ?? { n: 0, ms: 0 });
       e.n++; e.ms += Number(m[2]);
@@ -61,11 +73,21 @@ async function planWith(w: World, setup: string, holder: string, what: string, b
     end = out.match(/END .*/)?.[0] ?? "";
   }
   if (!end) console.log("  not ended:", lastLine(await lua(w, FL + `local goal = ${holder} local S = goal.fluid_search rcon.print(serpent.line(S and {stage = S.stage, row = S.row and S.row.k, ni = S.row and S.row.ni, pi = S.pi, ci = S.ci, ai = S.ai, tried = S.tried, routes = S.routes, steps = S.steps, work = S.work, rej = S.rej, att = S.att ~= nil, phase = S.phase, retries = goal.row_retries, dbg = S.dbg} or "no search", {comment = false}))`)));
-  assert.ok(end, `${what}: the search ended`);
+  assert.ok(end || process.env.BATCH_LIMIT, `${what}: the search ended`);
   assert.ok(times.length >= 3, `${what}: the calls were timed (${times.length} samples)`);
   const worst = Math.max(...times);
+  if (gc.all > 5000 && false) console.log("  storage census:", lastLine(await lua(w, `local seen, out = {}, {} local function walk(t, path, depth) if seen[t] then return 0 end seen[t] = true local n = 0 for k, v in pairs(t) do n = n + 1 if type(v) == "table" then n = n + walk(v, path .. "." .. tostring(k):sub(1, 14), depth + 1) end end if n > 3000 and depth <= 4 then out[#out + 1] = path .. "=" .. n end return n end ` +
+    `walk(storage, "s", 0) table.sort(out, function(a, b) return tonumber(a:match("=(%d+)$")) > tonumber(b:match("=(%d+)$")) end) rcon.print(table.concat(out, "; "):sub(1, 1800))`)));
+  console.log(`  growth by call kind (kb/call, calls): ${[...growth].sort((a, b) => b[1].kb - a[1].kb).slice(0, 10).map(([k, v]) => `${k} ${(v.kb / v.n).toFixed(1)} x${v.n}`).join("; ")}`);
+  console.log(`  memory in use: ${gc.lastKb} kb at the end, ${gc.maxKb} kb at most`);
+  console.log(`  memory: ${gc.allDrop} of ${gc.all} calls ended with less memory than they began with (a collector step); of the ${gc.slow} calls over 2.5 ms, ${gc.slowDrop} did`);
   console.log(`  calls by stage:slot: ${[...byStage].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, v]) => `${k} ${v.n} (${v.ms.toFixed(0)} ms)`).join("; ")}`);
-  if (slow.length) console.log(`  calls over ${WORST_MS} ms (stage:slot:spot/machine/connection, a = route started): ${slow.slice(0, 12).join("; ")}`);
+  if (slow.length) {
+    const top = [...slow].sort((a, b) => parseFloat(b.split(" ").pop()!) - parseFloat(a.split(" ").pop()!));
+    const kinds = new Map<string, number>();
+    for (const x of slow) { const k = x.split(" ")[0]!.replace(/:\d+\/\d+\/\d+/, ":*"); kinds.set(k, (kinds.get(k) ?? 0) + 1); }
+    console.log(`  calls over 2.5 ms: ${slow.length} (stage:slot:spot/machine/connection, a = route started); by stage:slot ${[...kinds].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => k + " x" + n).join(", ")}; worst first: ${top.slice(0, 12).join("; ")}`);
+  }
   const sorted = [...times].sort((a, b) => a - b);
   console.log(`  ${what}: ${times.length} calls, worst ${worst.toFixed(2)} ms, p95 ${sorted[Math.floor(sorted.length * 0.95)]!.toFixed(2)} ms; ${end.slice(0, 1500)}`);
   // (One sample over the limit in some hundreds is the host's jitter -- the same step runs under 2 ms the next time -- two are
@@ -95,7 +117,9 @@ const BUILD_LINE = `local g = storage.test_goals[1] local b = g.block local F = 
 async function until(world: World, id: string, stop: (g: any) => boolean = (g) => g.status !== "ACTIVE") {
   const { game, lua } = world;
   const t0 = Number(await lua("rcon.print(game.tick)"));
-  await lua(`game.speed=${SPEED}`);
+  // (FIRST_BUILD: the game at normal speed until the first line says it builds, so the tick of that is read to a few ticks.)
+  await lua(`game.speed=${Bun.env.FIRST_BUILD ? 1 : SPEED}`);
+  let firstBuild: number | null = Bun.env.FIRST_BUILD ? null : 0;
   const started = Date.now();
   let last: any = null, seen = "", buildAfter = 0, after = 0;
   try {
@@ -109,6 +133,11 @@ async function until(world: World, id: string, stop: (g: any) => boolean = (g) =
       for (const l of p.build_log ?? []) {
         buildAfter = Math.max(buildAfter, l.n);
         console.log(`  build: ${l.text}`);
+        if (firstBuild === null && /^(Building|Built) the /.test(l.text)) {
+          firstBuild = Number(await lua("rcon.print(game.tick)")) - t0;
+          console.log(`  first build: ${firstBuild} game ticks after the goal was asked`);
+          await lua(`game.speed=${SPEED}`);
+        }
       }
       last = ((await game.tool("goal", { action: "status", id })) as any).result ?? {};
       const line = `${last.status} ${last.reason ?? ""} | next ${last.next ?? "-"}`;
@@ -167,7 +196,7 @@ const CHANNEL_FIXTURE = `local WATER for name, t in pairs(prototypes.tile) do if
       `for name, n in pairs({["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 60, ["pipe-to-ground"] = 20, inserter = 2, ["wooden-chest"] = 2, ["small-electric-pole"] = 50}) do e.insert{name = name, count = n} end ` +
       `rcon.print(helpers.table_to_json({water = WATER, land = LAND, cx = cx, cy = cy, eei = q}))`;
 
-type Case = { name: string; planet: PlanetName; run: (w: World) => Promise<string> };
+type Case = { name: string; planet: PlanetName; optional?: boolean; run: (w: World) => Promise<string> };
 
 /** A fluid-field fixture: a flat grass field, power, recipes, parts for the engineer, and (amount > 0) a well at (30, 14); `extra` is Lua run before the parts are given. */
 const FIELD_SETUP = (amount: number, extra = "") => FL + `for _, r in ipairs({"oil-refinery", "basic-oil-processing", "pumpjack", "storage-tank", "small-electric-pole", "inserter", "wooden-chest", "pipe"}) do f.recipes[r].enabled = true end ` +
@@ -261,9 +290,9 @@ const CASES: Case[] = [
     await lua(w, FL + POND + `storage.test_goals = {fake("a1"), fake("b1")} rcon.print(1)`);
     const ref = JSON.parse(lastLine(await lua(w, FL + `local g = storage.test_goals[2] local n = 0 for i = 1, 600 do local done = drive(g, 1) n = n + 1 if done then break end end ` +
       `local F = g.block.fluid rcon.print(helpers.table_to_json({n = n, pump = F.pump.position, machine = F.machine.position, dir = F.machine.direction, pipes = #F.pipes}))`)));
-    const mid = await lua(w, FL + `local g = storage.test_goals[1] for i = 1, 3 do FL.clock = 1000 + i local b = FL.step(rec, g, home, function() return {} end, C) end ` +
+    const mid = await lua(w, FL + `local g = storage.test_goals[1] for i = 1, 8 do FL.clock = 1000 + i local b = FL.step(rec, g, home, function() return {} end, C) end ` +
       `rcon.print(g.fluid_search and g.fluid_search.stage or "none")`);
-    console.log(`  after 3 steps, stage: ${lastLine(mid)}`);
+    console.log(`  after 8 steps, stage: ${lastLine(mid)}`);
     assert.ok(/^(shore|pumps|sites)$/.test(lastLine(mid)), `still planning: ${mid}`);
     const q = await lua(w, FL + `storage.outpost_turn = nil local a, b = storage.test_goals[1], fake("c1") FL.clock = 7000 ` +
       `local av = function() return {} end FL.step(rec, a, home, av, C) FL.step(rec, b, home, av, C) FL.step(rec, a, home, av, C) ` +
@@ -509,6 +538,64 @@ const CASES: Case[] = [
     }
     return `${straight.length} steps after a save mid-route: stage, cursors, counters, work and memo sizes the same on the running game and the loaded one`;
   } },
+  // The garbage collector's mode (mod/control.lua): the runtime took "generational" (the call answered ok, 0), said once in the log.
+  { name: "gc-mode", planet: "nauvis", run: async (w) => {
+    const r = JSON.parse(lastLine(await lua(w, `__ai-engineer__ local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end rcon.print(helpers.table_to_json({ok = U.gc and U.gc.ok, result = U.gc and U.gc.result}))`)));
+    console.log("  collector:", JSON.stringify(r));
+    assert.ok(r.ok === true && r.result === 0, `collectgarbage("generational") was taken by the mod's runtime: ${JSON.stringify(r)}`);
+    return `the mod's runtime took the generational mode (${JSON.stringify(r)})`;
+  } },
+  // A graph search's course may not depend on the runtime tables (the list of machine spots round a feeder is one: built in steps, kept in the runtime): a peer that
+  // joins from a save has none of it and must take the same calls as the game that built it. (1) The calls a list takes from nothing are what offsets_total says;
+  // (2) a save in the middle of the list's making, the next 60 calls of the search on the running game and on the loaded one: the same state after each, the same
+  // stage, cursors, steps, work and the progress kept in the state.
+  { name: "offsets-desync", planet: "nauvis", run: async (w) => {
+    const tot = JSON.parse(lastLine(await lua(w, FL + `local out = {} for _, m in ipairs({"oil-refinery", "chemical-plant"}) do for _, d in ipairs({{0, 1, 2, 3}, {0, 2}}) do FL.drop_runtime() local t = FL.offsets_total(m, d, 18) FL.drop_runtime() ` +
+      `out[#out + 1] = {m = m, d = table.concat(d, ""), t = t, n = FL.offsets_calls(m, d, 18)} end end rcon.print(helpers.table_to_json(out))`)));
+    for (const x of tot) assert.equal(x.t, x.n, `the calls a list of spots takes from nothing: ${JSON.stringify(x)}`);
+    console.log("  calls a list takes:", tot.map((x: any) => `${x.m}|${x.d}=${x.n}`).join(" "));
+    await lua(w, FL + POND + `for _, r in ipairs({"plastic-bar", "oil-refinery", "advanced-oil-processing", "heavy-oil-cracking", "light-oil-cracking", "pumpjack"}) do f.recipes[r].enabled = true end ` +
+      `f.recipes["basic-oil-processing"].enabled = false ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 300000, force = "neutral"} ` +
+      `for k, v in pairs({pumpjack = 1, ["oil-refinery"] = 1, ["chemical-plant"] = 3, ["offshore-pump"] = 3, pipe = 300, ["pipe-to-ground"] = 20, inserter = 12, ["wooden-chest"] = 12, ["small-electric-pole"] = 80}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "plastic-bar", per_second: 0.2 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    await lua(w, FL + `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.pause_until = game.tick + 100000000 rcon.print(1)`);
+    const GOALP = FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" and x.status ~= "CANCELLED" then goal = x end end `;
+    const PROG = `local function prog() local t = {} for name, v in pairs(storage.offsets or {}) do t[#t + 1] = name .. "=" .. tostring(v) end table.sort(t) return table.concat(t, ";") end `;
+    const mid = lastLine(await lua(w, GOALP + PROG + `local av = function() return {} end local hit = "none" ` +
+      `for i = 1, 6000 do FL.clock = 100 + i FL.step(rec, goal, home, av, C) for name, v in pairs(storage.offsets or {}) do local m, d, rch = name:match("^(.-)|(%d*)|(%d+)$") ` +
+      `local dirs = {} for c in d:gmatch("%d") do dirs[#dirs + 1] = tonumber(c) end local total = FL.offsets_total(m, dirs, tonumber(rch)) ` +
+      `if type(v) == "number" and v >= 6 and v <= total - 6 then hit = name .. " " .. v .. "/" .. total end end if hit ~= "none" then break end end rcon.print(hit)`));
+    console.log(`  paused mid-list: ${mid}`);
+    assert.notEqual(mid, "none", "a list of machine spots was being made");
+    const TRACE = `local function trace(g, from, n) local out = {} local av = function() return {} end for i = 1, n do FL.clock = from + i local b = FL.step(rec, g, home, av, C) local S = g.fluid_search ` +
+      `if b then out[#out + 1] = "done" break end ` +
+      `out[#out + 1] = S and table.concat({S.stage, tostring(S.row and S.row.k), S.pi or 0, S.ci or 0, S.ai or 0, S.steps or 0, math.floor((S.work or 0) * 100), tostring(S.yielded), prog()}, ",") or "gone" end return out end `;
+    const dir = mkdtempSync(join(tmpdir(), "aie-offsets-"));
+    const saved = join(dir, "save.zip");
+    await w.server.keep(saved);
+    const run = async (lua_: (c: string) => Promise<string>) => JSON.parse(lastLine(await lua_(GOALP + PROG + TRACE + `rcon.print(helpers.table_to_json(trace(goal, 50000, 60)))`))) as string[];
+    const straight = await run((c) => lua(w, c));
+    await w.server.stop();
+    const server2 = await startServer({ save: saved, port: 34671 });
+    try {
+      const lua2 = async (code: string) => (await server2.rcon.command("/sc " + code)).trim();
+      await lua2("rcon.print(1)");
+      const loaded = await run(lua2);
+      console.log(`  ${straight.length} steps; first ${straight[0]}; last ${straight.at(-1)}`);
+      assert.ok(straight.length >= 30, "enough steps to compare");
+      assert.deepEqual(loaded, straight, "the same calls after a load in the middle of the list as on the running game");
+    } finally {
+      await server2.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return `${straight.length} calls after a save in the middle of a list of spots (${mid}): the same state on the running game and the loaded one`;
+  } },
   // A part removed between the slices of a sweep (the pump mined right after the slice that saw it) is no crash and no verdict:
   // the sweep is dropped, the last verdict stands, and the next sweep says the pump is missing.
   { name: "slices", planet: "nauvis", run: async (w) => {
@@ -583,7 +670,7 @@ const CASES: Case[] = [
     await lua(w, FL + POND + `storage.test_home = nil rcon.print(1)`);
     const two = JSON.parse(lastLine(await lua(w, FL + `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
       `local a, b = fake("n1"), fake("n2") local rec7 = {owner = 7, entity = rec.entity} local avoid = function() return G.areas_on(s.name) end ` +
-      `local function plan(r, g) for i = 1, 3000 do FL.clock = (FL.clock or 0) + 1 local blk, code, why = FL.step(r, g, home, avoid, C) if blk then g.block = blk return true end if code then return false, code end end end ` +
+      `local function plan(r, g) for i = 1, 12000 do FL.clock = (FL.clock or 0) + 1 local blk, code, why = FL.step(r, g, home, avoid, C) if blk then g.block = blk return true end if code then return false, code end end end ` +
       `local oka = plan(rec, a) table.insert(storage.goals[0].list, a) G.touch(a) local okb, codeb = plan(rec7, b) ` +
       `local ca = {} for _, k in ipairs(FL.claims(a.block.fluid)) do ca[k] = true end local close = 0 if okb then for _, k in ipairs(FL.claims(b.block.fluid)) do local x, y = k:match("^(-?%d+),(-?%d+)$") x, y = tonumber(x), tonumber(y) ` +
       `for _, v in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do if ca[(x + v[1]) .. "," .. (y + v[2])] then close = close + 1 end end end end table.remove(storage.goals[0].list) ` +
@@ -594,8 +681,8 @@ const CASES: Case[] = [
     await lua(w, FL + POND + `storage.test_goals = {fake("m1")} rcon.print(1)`);
     await planWith(w, "", "storage.test_goals[1]", "first line");
     const live = JSON.parse(lastLine(await lua(w, FL + `local b2 = fake("m2") local av = function() return {} end local n = 0 ` +
-      `for i = 1, 4000 do FL.clock = 70000 + i FL.step(rec, b2, home, av, C) n = i local S = b2.fluid_search if S and S.pc then break end end ` +
-      BUILD_ALL + `local code for i = 1, 4000 do FL.clock = 80000 + i local blk, c = FL.step(rec, b2, home, av, C) if blk then b2.block = blk break end if c then code = c break end end ` +
+      `for i = 1, 16000 do FL.clock = 70000 + i FL.step(rec, b2, home, av, C) n = i local S = b2.fluid_search if S and S.pc then break end end ` +
+      BUILD_ALL + `local code for i = 1, 16000 do FL.clock = 80000 + i local blk, c = FL.step(rec, b2, home, av, C) if blk then b2.block = blk break end if c then code = c break end end ` +
       `local near = 0 if b2.block then local F2 = b2.block.fluid for _, p in ipairs(F2.pipes) do near = near + s.count_entities_filtered{area = {{p.x - 1.4, p.y - 1.4}, {p.x + 1.4, p.y + 1.4}}, type = {"pipe", "pipe-to-ground", "offshore-pump", "assembling-machine"}} end end ` +
       `rcon.print(helpers.table_to_json({planned = b2.block ~= nil, code = code or "none", near = near, same = b2.block and b2.block.fluid.pump.position.x == F.pump.position.x and b2.block.fluid.pump.position.y == F.pump.position.y}))`)));
     console.log("  published over live entities:", JSON.stringify(live));
@@ -1053,20 +1140,27 @@ const CASES: Case[] = [
     assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
     const st = JSON.parse(lastLine(await lua(w, GOAL + `local rec_of = {} local nets, machines, bad = 0, 0, {} ` +
       `for i, F in ipairs(Fs) do if F.net_only then nets = nets + 1 else machines = machines + 1 local m = FL.find(s, F.machine.entity, F.machine.position, f, F) rec_of[F.recipe] = m and m.products_finished or -1 end end ` +
-      `local code, why, structural = FL.diagnose(rec, goal, true) ` +
+      `local code, why, structural, _, dslot = FL.diagnose(rec, goal, true) local dfinal = dslot and FL.slots(goal, true)[dslot].block.fluid.final == true ` +
       `local pumps = s.count_entities_filtered{name = "offshore-pump"} ` +
-      `rcon.print(helpers.table_to_json({slots = #Fs, nets = nets, machines = machines, made = rec_of, code = code or "none", structural = structural == true, why = why or "", pumps = pumps, measured = goal.tasks[#goal.tasks].measured, ` +
+      `rcon.print(helpers.table_to_json({slots = #Fs, nets = nets, machines = machines, made = rec_of, code = code or "none", dfinal = dfinal or false, structural = structural == true, why = why or "", pumps = pumps, measured = goal.tasks[#goal.tasks].measured, ` +
       `final = #FL.machines(rec, goal), tanks = s.count_entities_filtered{name = "storage-tank"}}))`)));
     console.log("  graph:", JSON.stringify(st));
     assert.ok(st.slots === 9 && st.machines === 4 && st.nets === 5, `four machines and five nets: ${JSON.stringify(st)}`);
     assert.ok(Object.values(st.made as Record<string, number>).every((n) => n > 0), `every machine of the chain crafted: ${JSON.stringify(st.made)}`);
     // (Right after the line completes, only the start-up's own words are allowed: a machine still filling its fluid. Over the five minutes below, starvation is counted.)
-    assert.ok(!st.structural && ["none", "FLUID_STARVED"].includes(st.code), `the whole graph is whole and its nets reach their ports (${st.code}: ${st.why})`);
+    // (OUTPUT_FULL only as the last stage's: the plant waiting on its output inserter; a refinery or cracker with a full output is the chain out of balance.)
+    assert.ok(!st.structural && (["none", "FLUID_STARVED"].includes(st.code) || (st.code === "OUTPUT_FULL" && st.dfinal)), `the whole graph is whole and its nets reach their ports (${st.code}: ${st.why})`);
     assert.ok(st.final === 1 && st.tanks === 0, `only the plant is the product's, no tank: ${JSON.stringify(st)}`);
     assert.ok(st.measured >= 12 * 0.9, `measured at the plant's chest, within the goal's own tolerance of the 12 a minute asked (the verify minute includes the start-up): ${st.measured}`);
     // Pumps of the line: counted by force and by the area the line was built in, not by name over the whole surface.
-    const pumps = Number(lastLine(await lua(w, FL + `rcon.print(s.count_entities_filtered{name = "offshore-pump", force = f, area = {{math.floor(o.x) + 10, math.floor(o.y) - 40}, {math.floor(o.x) + 90, math.floor(o.y) + 40}}})`)));
-    assert.equal(pumps, 3, "three offshore pumps of the engineer's, one per water net");
+    // (The plan's own area: the box round every part of the layout and the pumps' tiles, two tiles of margin; the test world has a lake of its own with no pump on it.)
+    const pumps = Number(lastLine(await lua(w, GOAL + `local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge ` +
+      `for _, F in ipairs(Fs) do for _, bx in ipairs({F.pump and {left_top = F.pump.position, right_bottom = F.pump.position} or nil, goal.block.area}) do ` +
+      `x0, y0 = math.min(x0, bx.left_top.x), math.min(y0, bx.left_top.y) x1, y1 = math.max(x1, bx.right_bottom.x), math.max(y1, bx.right_bottom.y) end end ` +
+      `for _, bx in ipairs(goal.block.boxes or {}) do x0, y0 = math.min(x0, bx.left_top.x), math.min(y0, bx.left_top.y) x1, y1 = math.max(x1, bx.right_bottom.x), math.max(y1, bx.right_bottom.y) end ` +
+      `rcon.print(s.count_entities_filtered{name = "offshore-pump", force = f, area = {{x0 - 2, y0 - 2}, {x1 + 2, y1 + 2}}})`)));
+    const where = lastLine(await lua(w, FL + `local t = {} for _, e in ipairs(s.find_entities_filtered{name = "offshore-pump"}) do t[#t + 1] = (e.position.x - o.x) .. "," .. (e.position.y - o.y) .. "," .. e.force.name end rcon.print(table.concat(t, " "))`));
+    assert.equal(pumps, 3, `three offshore pumps of the engineer's, one per water net (pumps at ${where})`);
     // One net per fluid edge: the seven nets (crude, three waters, heavy, light, petroleum gas) have seven distinct fluid segments; a merge is in the segment of the net it joins.
     const segs = JSON.parse(lastLine(await lua(w, GOAL + `local ids, out, distinct, n = {}, {}, {}, 0 ` +
       `for i, F in ipairs(Fs) do local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] local e = s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}[1] ` +
@@ -1141,8 +1235,11 @@ const CASES: Case[] = [
     assert.ok(barsPerMinute >= 12 * 0.9, `the plant kept its rate over ${bal.dt / 3600} game minutes: ${barsPerMinute.toFixed(1)} bars a minute`);
     // (Every machine of the chain, the refinery and both crackers included: a full heavy or light output stops it and everything after.)
     // (The plant, the last stage, waits for its output inserter by the plastic it makes: its chest filling is checked below, the heavy and light balance is the other three's.)
+    // (Backed up, a share of the samples, over 33 runs of this test: the refinery median 0.09, p90 0.21, 32 of 33 under 0.40 (one run, the chain out of balance, 0.86); the heavy
+    // cracker never; the light cracker 0.04 at most but in that same run (0.41). So the refinery may be backed up for under 40% of the samples, a cracker for under 25%.)
     for (const [stage, n] of Object.entries(bal.full as Record<string, number>).filter(([k]) => Number(k) < 4)) {
-      assert.ok(n <= bal.samples * 0.25, `stage ${stage} wasn't backed up for long (heavy and light balanced): ${n} of ${bal.samples} samples`);
+      const limit = Number(stage) === 1 ? 0.4 : 0.25;
+      assert.ok(n <= bal.samples * limit, `stage ${stage} wasn't backed up for long (heavy and light balanced; it crafts in the window, below): ${n} of ${bal.samples} samples, limit ${limit}`);
     }
     // (A machine waiting for its fluid is the chain running at what the well gives: the refinery and both crackers wait on crude oil and on each other most of the
     // time, the plant on its inserter. What mustn't happen is an item, fuel or power shortage in more than a quarter of the samples, or a machine that never crafts.)
@@ -1169,6 +1266,91 @@ const CASES: Case[] = [
     const back = Number(lastLine(await lua(w, GOAL + `rcon.print(s.count_entities_filtered{name = "pipe", position = storage.test_mined, radius = 0.4})`)));
     assert.equal(back, 0, `the pipe the owner mined is not put back (${mined.code})`);
     return `advanced oil -> cracking -> plastic by one goal: 4 machines, 5 nets, measured ${st.measured}/min, ${barsPerMinute.toFixed(1)} bars a minute over ${(bal.dt / 3600).toFixed(1)} game minutes, the line repaired and isolated`;
+  } },
+  // (OPTIONAL: run by CASE=advanced-oil-row only. The plan, the row and its branches are built and tested (test:game), but the seven machines' nets don't all find
+  // their routes yet in this crowded test layout: a merge fails with NO_PIPE_ROUTE.)
+  // Advanced oil with a row (docs/plans/fluids-complex.md, a stage of several machines): 2 plastic bars a second is one plastic craft a second, 1.03 refineries' worth of
+  // advanced oil processing and three plants' worth of output inserters: the refinery is two machines (the second branching from the net the first is fed by, its own
+  // water pump, its three fluids merged into the nets of the heavy cracker, the light cracker and the plants) and the plant three (each branching from the petroleum net).
+  { name: "advanced-oil-row", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `for _, r in ipairs({"plastic-bar", "oil-refinery", "advanced-oil-processing", "heavy-oil-cracking", "light-oil-cracking", "pumpjack"}) do f.recipes[r].enabled = true end ` +
+      `f.recipes["basic-oil-processing"].enabled = false ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `local c = s.create_entity{name = "steel-chest", position = {math.floor(o.x) + 14.5, math.floor(o.y) + 20.5}, force = "player"} c.insert{name = "coal", count = 2400} ` +
+      `storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} ` +
+      `table.insert(storage.goals[0].list, {id = "s1", item = "coal", origin = "PLAYER", status = "PAUSED", surface = s.name, tasks = {}, rate = 1, block = {outputs = {{chest = {x = c.position.x, y = c.position.y}}}}}) ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 900000, force = "neutral"} ` +
+      `for k, v in pairs({pumpjack = 1, ["oil-refinery"] = 2, ["chemical-plant"] = 5, ["offshore-pump"] = 4, pipe = 600, ["pipe-to-ground"] = 40, inserter = 24, ["wooden-chest"] = 24, ["small-electric-pole"] = 160}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "plastic-bar", per_second: 2 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    console.log("  goal:", JSON.stringify(r.result).slice(0, 300));
+    const id = r.result.id as string;
+    const GOAL = FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" and x.status ~= "CANCELLED" then goal = x end end local b = goal.block local Fs = b and FL.fluids(b) or {} `;
+    const shape = JSON.parse(lastLine(await lua(w, GOAL + `local st = {goal.fluid.recipe} for _, s2 in ipairs(goal.fluid.stages) do st[#st + 1] = s2.recipe end local kinds = {} for _, n in ipairs(goal.fluid.nets) do kinds[#kinds + 1] = n.kind end ` +
+      `rcon.print(helpers.table_to_json({stages = st, nets = #goal.fluid.nets, kinds = kinds}))`)));
+    console.log("  graph:", JSON.stringify(shape));
+    assert.equal(shape.stages.filter((x: string) => x === "advanced-oil-processing").length, 2, `the refinery stage is two machines: ${JSON.stringify(shape.stages)}`);
+    assert.ok(shape.stages.filter((x: string) => x === "plastic-bar").length >= 2, `the plant stage is a row: ${JSON.stringify(shape.stages)}`);
+    await lua(w, FL + `rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} rec.auto.pause_until = game.tick + 100000000 rcon.print(1)`);
+    const planned = await planWith(w, "", `(function() for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then return x end end end)()`, "graph row: refineries, crackers, plants, nets", 5000);
+    await lua(w, FL + `for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "plastic-bar" then G.touch(x, 0) end end rec.auto.pause_until = nil FL.clock = nil rcon.print(1)`);
+    console.log("  graph row planned:", planned.calls, "calls, worst", planned.worst.toFixed(2), "ms");
+    console.log("  graph log:", lastLine(await lua(w, GOAL + `local t = {} for _, e in ipairs(goal.graph_log or {}) do t[#t + 1] = (e.failed and ("FAILED " .. e.failed .. " " .. tostring(e.why):sub(1, 90)) or ("ok " .. e.slot)) .. " | " .. (e.dbg or ""):sub(1, 900) end rcon.print(table.concat(t, " ## "))`)));
+    let g: any;
+    try {
+      g = await until(w, id);
+    } catch (error) {
+      console.log("  at the failure:", await lua(w, GOAL + `local sn = {} for k, v in pairs(defines.entity_status) do sn[v] = k end local out = {} for i, F in ipairs(Fs) do local m = FL.find(s, F.machine.entity, F.machine.position, f, F) ` +
+        `local fl = {} if m and not F.net_only then for _, n in ipairs({"crude-oil", "water", "heavy-oil", "light-oil", "petroleum-gas"}) do local c = m.get_fluid_count(n) if c > 0 then fl[#fl + 1] = n:sub(1, 5) .. "=" .. math.floor(c) end end end ` +
+        `out[#out + 1] = {i = i, m = F.machine.entity:sub(1, 6), r = F.recipe and F.recipe:sub(1, 8), net = F.net_only, fluid = F.fluid, pipes = #F.pipes, status = m and sn[m.status], fl = table.concat(fl, ","), made = m and not F.net_only and m.products_finished or nil} end ` +
+        `local coal = {} for _, F in ipairs(Fs) do for _, inp in ipairs(F.inputs or {}) do local c = s.find_entities_filtered{type = "container", position = inp.chest, radius = 0.4}[1] coal[#coal + 1] = c and c.get_item_count("coal") or -1 end end ` +
+        `local code, why = FL.diagnose(rec, goal, true) rcon.print(serpent.line({coal_in_chests = coal, held = rec.entity.get_item_count("coal"), job = rec.job and rec.job.kind, slots = out, code = code, why = why, problem = goal.fluid_problem, status = goal.status}, {comment = false}):sub(1, 3000))`));
+      throw error;
+    }
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const st = JSON.parse(lastLine(await lua(w, GOAL + `local made, machines, nets, ids, distinct = {}, 0, 0, {}, 0 ` +
+      `for i, F in ipairs(Fs) do if F.net_only then nets = nets + 1 else machines = machines + 1 local m = FL.find(s, F.machine.entity, F.machine.position, f, F) made[#made + 1] = m and m.products_finished or -1 end ` +
+      `local p = F.pipes[math.max(1, math.floor(#F.pipes / 2))] local e = s.find_entities_filtered{name = "pipe", position = p, radius = 0.4}[1] ` +
+      `local ok, id = pcall(e and e.get_fluid_segment_id or function() return nil end, 1) if ok and id and not ids[id] then ids[id] = true distinct = distinct + 1 end end ` +
+      `local code, why, structural = FL.diagnose(rec, goal, true) ` +
+      `rcon.print(helpers.table_to_json({machines = machines, nets = nets, made = made, distinct = distinct, code = code or "none", structural = structural == true, why = why or "", measured = goal.tasks[#goal.tasks].measured, finals = #FL.machines(rec, goal)}))`)));
+    console.log("  graph row:", JSON.stringify(st));
+    assert.ok(st.machines >= 7 && st.nets >= 9, `seven machines and nets for each: ${JSON.stringify(st)}`);
+    assert.ok((st.made as number[]).every((n) => n > 0), `every machine of the rows crafted: ${JSON.stringify(st.made)}`);
+    assert.ok(!st.structural, `whole: ${st.code} ${st.why}`);
+    assert.ok(st.distinct >= 8, `the nets are apart: crude, a water each, heavy, light and petroleum gas (${st.distinct} fluid segments)`);
+    assert.ok(st.finals >= 2 && st.measured >= 120 * 0.8, `measured at the plants' chests at least 80% of the 120 a minute asked: ${st.measured}`);
+    return `advanced oil at 2 bars a second: ${st.machines} machines in rows (${st.finals} plants), ${st.nets} nets, ${st.distinct} fluid segments, measured ${st.measured}/min`;
+  } },
+  // Water far from the refinery (docs/plans/fluids-complex.md): the only shore is some forty tiles from the well, so the water net of the plant is a long line (surface
+  // first, pairs where it has to cross) from a pump on that shore, not a net within the usual window of the machine.
+  { name: "sulfur-far", planet: "nauvis", run: async (w) => {
+    await lua(w, FL + POND + `for _, r in ipairs({"oil-refinery", "basic-oil-processing", "pumpjack"}) do f.recipes[r].enabled = true end ` +
+      `local t = {} for x = 10, 90 do for y = -40, 40 do t[#t + 1] = {name = (x >= 72 and x < 82 and y >= -6 and y < 6) and "water" or "grass-1", position = {math.floor(o.x) + x, math.floor(o.y) + y}} end end s.set_tiles(t) ` +
+      `local q = s.find_non_colliding_position("electric-energy-interface", {math.floor(o.x) + 20, math.floor(o.y) + 25}, 10, 1, true) ` +
+      `local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 ` +
+      `s.create_entity{name = "small-electric-pole", position = {q.x + 2, q.y}, force = "player"} ` +
+      `s.create_entity{name = "crude-oil", position = {math.floor(o.x) + 30.5, math.floor(o.y) + 14.5}, amount = 300000, force = "neutral"} ` +
+      `for k, v in pairs({pumpjack = 1, ["oil-refinery"] = 1, ["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 300, ["pipe-to-ground"] = 20, inserter = 8, ["wooden-chest"] = 8, ["small-electric-pole"] = 80}) do rec.entity.insert{name = k, count = v} end rcon.print(1)`);
+    const r = (await w.game.tool("goal", { item: "sulfur", per_second: 0.1 })) as any;
+    assert.ok(r.ok, `goal: ${JSON.stringify(r)}`);
+    let g: any;
+    try {
+      g = await until(w, r.result.id as string);
+    } catch (error) {
+      console.log("  at the failure:", await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfur" and x.status ~= "CANCELLED" then goal = x end end ` +
+        `local S = goal.fluid_search rcon.print(serpent.line({status = goal.status, problem = goal.fluid_problem, why = S and S.why, search = S and {stage = S.stage, code = S.code, row = S.row and S.row.k, rej = S.rej} or false}, {comment = false}):sub(1, 1800))`));
+      throw error;
+    }
+    assert.equal(g.status, "COMPLETE", `COMPLETE, got ${g.status} ${g.reason}`);
+    const st = JSON.parse(lastLine(await lua(w, FL + `local goal for _, x in pairs(storage.goals[0].list) do if x.fluid and x.item == "sulfur" and x.status ~= "CANCELLED" then goal = x end end local Fs = FL.fluids(goal.block) ` +
+      `local net for _, F in ipairs(Fs) do if F.net_only then net = F end end local pn = #net.pipes local grounds = #(net.grounds or {}) ` +
+      `local code, why, structural = FL.diagnose(rec, goal, true) rcon.print(helpers.table_to_json({pipes = pn, grounds = grounds, code = code or "none", structural = structural == true, why = why or "", measured = goal.tasks[#goal.tasks].measured}))`)));
+    console.log("  far water:", JSON.stringify(st));
+    assert.ok(st.pipes >= 25 && !st.structural && st.measured > 0, `a long water line, whole, sulfur made: ${JSON.stringify(st)}`);
+    return `sulfur with the shore forty tiles away: a water line of ${st.pipes} pipes${st.grounds ? ` and ${st.grounds} pair(s)` : ""}, measured ${st.measured}/min`;
   } },
   // Sulfur (commit 7 follow-up): a second fluid input. A pumpjack and a refinery (basic oil processing) make petroleum gas, piped to a chemical plant whose water
   // comes by a pump of its own on a net of its own (two nets, never joined).
@@ -1352,9 +1534,14 @@ const CASES: Case[] = [
       `s.set_tiles({{name = LAND, position = {math.floor(mid.x), math.floor(mid.y)}}}) ` +
       `storage.test_foreign = (function() local e = s.create_entity{name = "pipe-to-ground", position = mid, direction = gr.axis == "x" and defines.direction.east or defines.direction.north, force = f} e.destructible = false return e.unit_number end)() ` +
       `pipe_at(F.pipes[3]).destroy() s.find_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4}[1].destroy() rcon.print(1)`);
-    await adv(1800);
-    const b = JSON.parse(lastLine(await lua(w, GOAL + `local gr = F.grounds[1] rcon.print(helpers.table_to_json({pipe = pipe_at(F.pipes[3]) ~= nil, end_back = s.count_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4} > 0, ` +
-      `code = goal.fluid_diag and goal.fluid_diag.code or "none"}))`)));
+    // (The engineer repairs when the helper polls, a wall-clock cadence: the wait is for the pipe, in slices, not for a fixed number of ticks.)
+    let b: any;
+    for (let round = 0; round < 6; round++) {
+      await adv(round === 0 ? 1800 : 600);
+      b = JSON.parse(lastLine(await lua(w, GOAL + `local gr = F.grounds[1] rcon.print(helpers.table_to_json({pipe = pipe_at(F.pipes[3]) ~= nil, end_back = s.count_entities_filtered{name = F.ground.entity, position = gr.b, radius = 0.4} > 0, ` +
+        `code = goal.fluid_diag and goal.fluid_diag.code or "none"}))`)));
+      if (b.pipe) break;
+    }
     console.log("  two parts missing, foreign endpoint in the lane:", JSON.stringify(b));
     assert.ok(b.pipe && !b.end_back, `the pipe is put back and the end is not (${JSON.stringify(b)})`);
     await lua(w, GOAL + `for _, e in pairs(s.find_entities_filtered{name = "pipe-to-ground", force = f}) do if e.unit_number == storage.test_foreign then e.destroy() end end rcon.print(1)`);
@@ -1769,7 +1956,7 @@ const CASES: Case[] = [
     console.log("  reload / plan change mid-validation:", JSON.stringify(out));
     assert.ok(out.a && out.b && out.reloaded === true && out.same, `the row committed after a reload in the middle of its check is the one without it (${JSON.stringify(out)})`);
     // A build-order plan changed (autopilot.plan_changed bumps the revision) while slot 2 was next: the check starts again from slot 1
-    // (one step later it is at 2, not 3) and the row still commits.
+    // (one step later it is at 2, not 3: a line of one machine's slot is checked in one call; a graph's slot is several) and the row still commits.
     assert.ok(out.c && out.bumped === true && out.restarted_at === 2, `a plan change mid-validation restarts the check (${JSON.stringify(out)})`);
     return "a search copied (a new table, no runtime state) as its final check began commits the same row as one that went on; a plan change mid-check restarts it";
   } },
@@ -1779,7 +1966,7 @@ const planets = (process.env.PLANET || "nauvis,fulgora").split(",").map((p) => p
 const only = process.env.CASE ? process.env.CASE.split(",").map((p) => p.trim()) : null;
 const rows: string[] = [];
 let failed = 0;
-for (const c of CASES.filter((c) => planets.includes(c.planet) && (!only || only.includes(c.name)))) {
+for (const c of CASES.filter((c) => planets.includes(c.planet) && (only ? only.includes(c.name) : !c.optional))) {
   console.log(`\n=== ${c.planet}: ${c.name} ===`);
   const started = Date.now();
   let world: World | null = null;

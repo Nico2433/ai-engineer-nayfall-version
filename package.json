@@ -1,6 +1,6 @@
 {
   "name": "ai-engineer",
-  "version": "0.2.40",
+  "version": "0.2.41",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -33,6 +33,7 @@
     "test:planet-goals": "bun scripts/test-planet-goals.ts",
     "test:outposts": "bun scripts/test-outposts.ts",
     "test:fluid-lines": "bun scripts/test-fluid-lines.ts",
+    "test:soak": "bun scripts/test-soak.ts",
     "eval:planets": "bun scripts/eval-planets.ts",
     "check:version": "bash rust/tools/sync-version.sh --check",
     "check": "bun run check:version && bun run typecheck && bun run test",
