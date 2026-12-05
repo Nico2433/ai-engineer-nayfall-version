@@ -675,7 +675,7 @@ async function checkPeatChestSafety(world: Awaited<ReturnType<typeof startPlanet
   const r1 = (await game.tool("place", { item: "wooden-chest", x: want.x, y: want.y })) as any;
   assert.ok(r1.ok, `the chest place started (${JSON.stringify(r1)})`);
   const stood = await wait(`local c=game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${want.x},${want.y}},radius=0.4}[1] rcon.print(c and "yes" or "no")`);
-  assert.equal(stood, "yes", "the chest stands where it was asked, not on a foreign drill's output tile");
+  assert.equal(stood, "yes", `the chest stands where it was asked, not on a foreign drill's output tile (${stood}; asked ${JSON.stringify(want)}, foreign drill ${JSON.stringify(foreign)}; place said ${JSON.stringify(r1)})`);
   const taken = Number(await lua(`rcon.print(#game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${Math.floor(foreign.ox) + 0.5},${Math.floor(foreign.oy) + 0.5}},radius=0.4})`));
   assert.equal(taken, 0, "no chest went onto the foreign drill's output tile");
 
