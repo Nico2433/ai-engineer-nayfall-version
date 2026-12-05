@@ -178,7 +178,7 @@ script.on_event(defines.events.on_gui_click, function(event)
   local function current()
     if not (ours and open) then return false end
     local rec = shown and storage.engineers[shown]
-    local fine = shown == nil or (rec ~= nil and util.may_use(rec, player) and (rec.owner ~= player.index or util.owned_selected(player.index) == shown)
+    local fine = shown ~= nil and (rec ~= nil and util.may_use(rec, player) and (rec.owner ~= player.index or util.owned_selected(player.index) == shown)
       and (rec.owner == player.index or gui.guest_open(player)))
     if not fine then
       player.print({"ai-engineer-roster.stale-window"})
@@ -233,6 +233,7 @@ script.on_event(defines.events.on_gui_click, function(event)
     -- The picker's controls: the same handlers as /ai create | remove | assign | unassign (roster.lua), owners only, for the
     -- engineer the window displays (create needs none).
     local action = element.name:sub(5)
+    if not ours then return end -- (Create needs no engineer, but it is this mod's current window's button)
     local id = action ~= "create" and mine() or nil
     if action ~= "create" and not id then return end
     local who = (action == "assign" or action == "unassign") and gui.who_text(player) or nil
@@ -294,7 +295,8 @@ script.on_event(defines.events.on_gui_confirmed, function(event)
     local player = game.get_player(event.player_index)
     local shown, open = gui.displayed(player)
     local rec = shown and storage.engineers[shown]
-    if open and (shown == nil or (rec and util.may_use(rec, player))) and gui.is_ours(player, event.element) then
+    if open and shown ~= nil and rec and util.may_use(rec, player)
+      and (rec.owner ~= player.index or util.owned_selected(player.index) == shown) and gui.is_ours(player, event.element) then
       local err = bridge.player_says(player, gui.take_input(player), shown)
       if err then player.print(err) end
     else

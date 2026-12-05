@@ -287,6 +287,23 @@ async function main() {
     assert.equal(await json(`local n = 0 for _, g in pairs(game.surfaces[1].find_entities_filtered{name = 'item-on-ground'}) do if g.stack.name == 'coal' then n = n + g.stack.count end end rcon.print(n)`), 11, "all of it is on the ground");
     await lua(MOD + ` local R = mod('roster') R.destination = R._dest rcon.print('ok')`);
 
+
+    // Final review: a deleted player's engineer whose things can be put nowhere is emptied into a chest, never cleared; if even that
+    // fails it stays whole.
+    assert.equal((await raw(APP, "test_engineer", { owner: 15, id: 90, name: "Rescue", position: { x: -20, y: 30 } })).ok, true);
+    const give = `local e = storage.engineers[90].entity local arm = e.get_inventory(defines.inventory.character_armor)[1] arm.set_stack{name = 'modular-armor'} arm.grid.put{name = 'solar-panel-equipment'} e.insert{name = 'iron-plate', count = 77}`;
+    await lua(MOD + ` local R = mod('roster') R._dest = R._dest or R.destination R._spill = R._spill or R.spill R._rescue = R._rescue or R.rescue_chest ${give} ` +
+      `R.destination = function() return nil end R.spill = function() return false end R.rescue_chest = function() return nil end ` +
+      `storage.engineers[90].entity.get_inventory(defines.inventory.character_main) rcon.print('ok')`);
+    const plates = () => json(`rcon.print(storage.engineers[90] and storage.engineers[90].entity.get_item_count('iron-plate') or -1)`);
+    { const r15 = (await raw(APP, "test_player_removed", { index: 15 })) as any; assert.equal(r15.ok, true, JSON.stringify(r15)); }
+    assert.equal(await plates(), 77, "no chest could be made: the engineer stays with everything (nothing cleared)");
+    await lua(MOD + ` local R = mod('roster') R.rescue_chest = R._rescue rcon.print('ok')`);
+    { const r15 = (await raw(APP, "test_player_removed", { index: 15 })) as any; assert.equal(r15.ok, true, JSON.stringify(r15)); }
+    const rescued = await json(`local o = {gone = storage.engineers[90] == nil, plates = 0, grid = 0} for _, c in pairs(game.surfaces[1].find_entities_filtered{name = 'steel-chest', position = {-20, 30}, radius = 14}) do local inv = c.get_inventory(defines.inventory.chest) o.plates = o.plates + inv.get_item_count('iron-plate') local a = inv.find_item_stack('modular-armor') if a and a.grid then for _ in pairs(a.grid.equipment) do o.grid = o.grid + 1 end end end rcon.print(helpers.table_to_json(o))`);
+    assert.deepEqual([rescued.gone, rescued.plates >= 77, rescued.grid], [true, true, 1], `emptied into a chest, state kept: ${JSON.stringify(rescued)}`);
+    await lua(MOD + ` local R = mod('roster') R.destination = R._dest R.spill = R._spill rcon.print('ok')`);
+
     // L7: the picker is refreshed for everyone when the roster changes (the revision moves), and replies are locale keys.
     const rev = async () => json(`rcon.print(storage.roster_rev or 0)`) as Promise<number>;
     const r0 = await rev();

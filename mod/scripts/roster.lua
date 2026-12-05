@@ -172,7 +172,7 @@ end
 
 -- Hands what an engineer carries back (its owner's inventory, else the ground), queued craft ingredients first. Returns the
 -- counts, or nil and how many stacks couldn't be placed anywhere: then nothing is lost, the engineer keeps those.
-local function hand_back(rec)
+local function hand_back(rec, forced)
   local e = rec.entity
   local carried, spilled, stuck = 0, 0, 0
   -- Queued crafts: cancelling them gives the ingredients back to its inventory (native); one that can't be cancelled is stuck.
@@ -182,7 +182,7 @@ local function hand_back(rec)
     e.cancel_crafting{index = item.index, count = item.count}
   end
   if e.crafting_queue_size > 0 then return nil, e.crafting_queue_size end
-  local dest = M.destination(rec)
+  local dest = forced or M.destination(rec)
   for _, kind in ipairs({defines.inventory.character_main, defines.inventory.character_guns, defines.inventory.character_ammo,
       defines.inventory.character_armor, defines.inventory.character_trash}) do
     local inv = e.get_inventory(kind)
@@ -215,14 +215,14 @@ end
 -- A removed engineer, for good: its turn and job stop, what it carries comes back to the owner (what can't is put down where it
 -- stood), its reservations, planner places, camera and chat go; what it built stays. Returns a summary, or nil and how many stacks
 -- couldn't be put anywhere (then nothing is deleted: the engineer stays).
-function M.remove_engineer(id)
+function M.remove_engineer(id, forced)
   local rec = storage.engineers[id]
   if not rec then return nil, 0 end
   local e = rec.entity
   local carried, spilled = 0, 0
   if e and e.valid then
     jobs.cancel(rec)
-    local summary, stuck = hand_back(rec)
+    local summary, stuck = hand_back(rec, forced)
     if not summary then return nil, stuck end
     carried, spilled = summary.carried, summary.spilled
   end
@@ -395,17 +395,27 @@ function M.gui_action(player, action, arg, id)
   return ""
 end
 
+-- A chest of the body's force beside it, for what a removed player's engineer carries (replaceable by tests). Nil when none fits.
+function M.rescue_chest(e)
+  local pos = e.surface.find_non_colliding_position("steel-chest", e.position, 12, 0.5)
+  return pos and e.surface.create_entity{name = "steel-chest", position = pos, force = e.force} or nil
+end
+
 -- A removed player: their engineers go, by the same cleanup as a removal and in id order (what they carried is put down where it
 -- stood), what was assigned to them is taken back, their selection ends, and every window is drawn again.
 function M.player_removed(index)
   for _, id in ipairs(util.engineer_ids(index)) do
     local ok = M.remove_engineer(id)
-    if not ok then
-      -- Nothing could be put down: the body goes anyway with its owner (the stacks are lost with it, said in the log).
+    -- Nothing could be put down: what it carries goes into a chest of its force at the body's spot (more of them while stacks
+    -- are left), verified like any hand-back; never cleared. If even that fails, the engineer stays, whole.
+    for _ = 1, 4 do
+      if ok then break end
       local rec = storage.engineers[id]
-      if rec and rec.entity and rec.entity.valid then rec.entity.clear_items_inside() end
-      M.remove_engineer(id)
+      local chest = rec and rec.entity and rec.entity.valid and M.rescue_chest(rec.entity)
+      if not chest then break end
+      ok = M.remove_engineer(id, chest.get_inventory(defines.inventory.chest))
     end
+    if not ok then log("An engineer of a removed player couldn't be emptied anywhere: it stays, with its things, where it stands (id " .. id .. ").") end
   end
   for _, who in pairs(storage.grants or {}) do who[index] = nil end
   for id, who in pairs(storage.grants or {}) do if next(who) == nil then storage.grants[id] = nil end end
