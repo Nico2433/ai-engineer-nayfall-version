@@ -2371,3 +2371,69 @@ fn every_engineers_targets_stay_in_the_published_catalog() {
         assert!(shown(&r).contains(&"big".to_string()) && shown(&r).contains(&"small".to_string()));
     });
 }
+
+#[test]
+fn an_unavailable_override_is_told_as_it_is_and_survives_connection_after_connection_without_the_owner()
+ {
+    run(async {
+        let r = rig("unavailable", &TWO);
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "ghost").unwrap();
+        r.start().await;
+        let told = r.modd.engineer_models.borrow().clone();
+        let last = told
+            .iter()
+            .rev()
+            .find(|(id, _)| *id == 12)
+            .expect("told")
+            .1
+            .clone();
+        assert_eq!(
+            (last["active"].clone(), last["unavailable"].clone()),
+            (json!("ghost"), json!(true)),
+            "the override, never the default's name: {told:?}"
+        );
+        // The game now holds what the app told it; two more connections later, with no one choosing anything, it is still paused.
+        for _ in 0..2 {
+            r.modd.roster.borrow_mut().engineers[1].model_active = Some("ghost".into());
+            std::fs::remove_file(r.dir.join(format!("{}.model", model_key(12)))).ok();
+            r.sup.drop_all("reconnect").await;
+            r.sup.tick().await.unwrap();
+            settle().await;
+            let row = r.sup.rows()[1].clone();
+            assert!(
+                row.own_model
+                    && row.model_label.contains("ghost")
+                    && row.model_label.contains("not available"),
+                "{row:?}"
+            );
+            r.say(12, "b");
+            r.sup.tick().await.unwrap();
+            settle().await;
+            assert!(
+                r.model.order.borrow().is_empty() && r.big.order.borrow().is_empty(),
+                "still on hold"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_message_queued_in_the_round_a_default_is_asked_for_waits_for_the_new_backend() {
+    run(async {
+        let r = rig("sameround", &TWO);
+        r.start().await;
+        r.say(11, "a");
+        r.modd.roster.borrow_mut().default_request = Some((9, "big".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.model.order.borrow().is_empty(),
+            "no turn on the model that is going: {:?}",
+            r.model.order.borrow()
+        );
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(*r.big.order.borrow(), vec!["a"], "it ran on the new one");
+        assert_eq!(*r.profiles.committed.borrow(), vec!["big"]);
+    });
+}

@@ -663,7 +663,7 @@ ops.roster = function(req)
     local own = r.model or {}
     list[#list + 1] = {id = id, number = r.number or #list + 1, name = r.name or "Engineer", legacy = r.legacy or nil, clear_generation = r.chat_gen or 0,
       -- (Its own model: what its host confirmed, and the owner's choice until the host acknowledges it in the `model` op.)
-      model_active = own.active, model_pending = own.pending, model_request = own.request and {id = own.request.id, name = own.request.name} or nil}
+      model_active = own.active, model_pending = own.pending, model_unavailable = own.unavailable, model_request = own.request and {id = own.request.id, name = own.request.name} or nil}
   end
   local m = (storage.models or {})[req.app]
   local request = m and m.request
@@ -790,6 +790,8 @@ ops.model = function(req)
   if req.error ~= nil and type(req.error) ~= "string" then util.fail("Bad error") end
   rec.model = rec.model or {}
   rec.model.active, rec.model.pending = req.active, req.pending
+  -- (`unavailable`: `active` is a model its host can't make now and waits for the owner to choose another.)
+  rec.model.unavailable = req.unavailable == true or nil
   local request = rec.model.request
   -- Done or refused: the app says so (the request stays until it does, so a reconnect finds it again).
   if request and request.id == req.ack then rec.model.request = nil end

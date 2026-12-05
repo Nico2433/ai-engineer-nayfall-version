@@ -135,6 +135,11 @@ async function main() {
     assert.deepEqual(kept, ["m3", "m3"], "the requests wait for the app's answer");
     await a.engineerModel({ engineer: 20, active: "m2", pending: "m1" });
     assert.equal((await eng(a, 0)).model_pending, "m1");
+    // A model its host can't make is told as it is, marked unavailable (not the default in its place).
+    await a.engineerModel({ engineer: 20, active: "ghost-model", unavailable: true });
+    assert.deepEqual([(await eng(a, 0)).model_active, (await eng(a, 0) as any).model_unavailable], ["ghost-model", true]);
+    await a.engineerModel({ engineer: 20, active: "m2" });
+    assert.equal((await eng(a, 0) as any).model_unavailable, undefined);
 
     // Models and requests are dropped with the pairing (one owner, one app).
     assert.equal((await raw("mo-c", "test_pair", { owner: 3 })).ok, true);

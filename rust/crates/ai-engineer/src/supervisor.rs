@@ -524,6 +524,9 @@ impl Supervisor {
         self.follow(&roster).await;
         self.reconcile(&roster).await;
         self.sync_models(&roster).await;
+        // A new default is made, and the engineers that follow it are held, before any runner ticks: a message queued in the same
+        // round must not start a turn on the model that is going.
+        self.drive_default().await;
         let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
         for h in hosts {
             match h.runner.tick().await {
@@ -547,8 +550,7 @@ impl Supervisor {
             self.taken_request.set(None);
             return Ok(());
         }
-        // The default model, then each engineer's own switch at its turn boundary.
-        self.drive_default().await;
+        // Each engineer's own switch, at its turn boundary.
         self.drive_hosts().await;
         self.report();
         Ok(())
@@ -725,7 +727,11 @@ impl Supervisor {
     /// `ack`; `error`: why a switch didn't happen (said in its chat). One failure is said once.
     async fn tell_model(&self, h: &Rc<Host>, ack: Option<i64>, error: Option<&str>) {
         let mut p = serde_json::Map::new();
-        if !h.follows.get() {
+        // (A model that can't be made is told as it is, marked unavailable: never the default it waits on in its place.)
+        if let Some(name) = h.missing.borrow().as_ref() {
+            p.insert("active".into(), json!(name));
+            p.insert("unavailable".into(), json!(true));
+        } else if !h.follows.get() {
             p.insert("active".into(), json!(&*h.model.borrow()));
         }
         if let Some(s) = h.switch.borrow().as_ref() {
@@ -1413,7 +1419,11 @@ impl Supervisor {
                     }
                 }
             }
-            let own_name = (!h.follows.get()).then(|| h.model.borrow().clone());
+            let own_name = h
+                .missing
+                .borrow()
+                .clone()
+                .or_else(|| (!h.follows.get()).then(|| h.model.borrow().clone()));
             let switching = h.switch.borrow().as_ref().map(|s| s.name.clone());
             if ack.is_some() || entry.model_active != own_name || entry.model_pending != switching {
                 self.tell_model(&h, ack, None).await;

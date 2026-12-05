@@ -223,7 +223,7 @@ export class Game {
     return this.call("models", payload);
   }
   /** An engineer's own model (protocol 8): what its host runs it on, its own switch, the request it acknowledges, a refusal. */
-  engineerModel(payload: { active?: string; pending?: string; ack?: number; error?: string; engineer?: number }) {
+  engineerModel(payload: { active?: string; pending?: string; ack?: number; error?: string; unavailable?: boolean; engineer?: number }) {
     return this.call("model", payload);
   }
   say(text: string, progress = false) {
