@@ -86,7 +86,7 @@ fn env_num(name: &str, default: f64) -> f64 {
 }
 
 fn f(c: &Value, key: &str) -> f64 {
-    num(&c[key]).max(0.0)
+    num(&c[key])
 }
 
 fn flag(c: &Value, key: &str) -> bool {
@@ -419,17 +419,14 @@ async fn body(server: &Server) -> R<()> {
     let room = room.expect("checked");
     let (a, b) = (&room[0], &room[1]);
     let (ax, ay, bx, by) = (num(&a["x"]), num(&a["y"]), num(&b["x"]), num(&b["y"]));
-    let in_room = crate::case::number(
-        &server
-            .lua(&format!(
+    let in_room = server.lua_json(&format!(
                 "local n=0 for _,e in pairs(game.surfaces[1].find_entities_filtered{{area={{{{{ax},{ay}}},{{{bx},{by}}}}},name={{\"lab\",\"assembling-machine-1\",\"inserter\"}}}}) do local t=e.type==\"inserter\" and e.drop_target if not (t and t.type==\"boiler\") then n=n+1 end end rcon.print(n)"
             ))
-            .await?,
-    );
+            .await?;
     println!("power plant room: {room} lab/assembler/inserter inside: {in_room}");
     check_eq!(
         "autopilot/room",
-        in_room,
+        num(&in_room),
         0.0,
         "nothing but power is built in the power plant's room"
     );

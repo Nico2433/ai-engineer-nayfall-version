@@ -66,15 +66,10 @@ async fn body(server: &Server) -> R<()> {
             if mirror { " mirrored" } else { "" }
         );
         // (An empty Lua list comes back as {}.)
-        let failed = r["failed"]
-            .as_object()
-            .map(|o| o.len())
-            .or(r["failed"].as_array().map(Vec::len))
-            .unwrap_or(0);
-        check_eq!(
+        check!(
             "smelter/layout",
-            failed,
-            0,
+            r["failed"].as_object().is_some_and(|o| o.is_empty())
+                || r["failed"].as_array().is_some_and(Vec::is_empty),
             "every part fits: {}",
             r["failed"]
         );
@@ -111,9 +106,7 @@ async fn body(server: &Server) -> R<()> {
                 .await?,
         )?;
         println!("  flow: {flow}");
-        let n = |row: &str, item: &str| num(&flow[row][item]).max(0.0);
         let present = |row: &str, item: &str| flow[row].get(item).is_some_and(|v| num(v) > 0.0);
-        let _ = n;
         check!(
             "smelter/flow",
             present("row5", "iron-plate") || present("row5", "copper-plate"),

@@ -777,9 +777,12 @@ async fn second(server: &Server, pending: &Value, first_served: &Value) -> R<()>
     check!(
         "multi/reload",
         served.len() == 12
-            && served
-                .iter()
-                .all(|(id, n)| num(n) >= num(&first_served[id]).max(0.0) + 4.0),
+            && served.iter().all(|(id, n)| num(n)
+                >= (if first_served[id].is_null() {
+                    0.0
+                } else {
+                    num(&first_served[id])
+                }) + 4.0),
         "after the reload every planner goes on being served: {first_served} {}",
         second_run["served"]
     );

@@ -41,7 +41,7 @@ async fn m(server: &Server, code: &str) -> R<String> {
 }
 
 fn count(v: &Value, group: &str, ore: &str) -> f64 {
-    v[group][ore].as_f64().unwrap_or(0.0)
+    v[group][ore].as_f64().unwrap_or(f64::NAN)
 }
 
 async fn counts(server: &Server) -> R<Value> {
@@ -215,11 +215,11 @@ async fn body(server: &Server) -> R<()> {
     println!("running: {running}");
     let total: f64 = running["furnaces"]
         .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(_, n)| n.as_f64().unwrap_or(0.0))
+        .ok_or("[grow/running] expected furnace counts")?
+        .values()
+        .map(|n| n.as_f64().unwrap_or(f64::NAN))
         .sum();
-    let working = running["working"].as_f64().unwrap_or(0.0);
+    let working = running["working"].as_f64().unwrap_or(f64::NAN);
     check!(
         "grow/running",
         working >= total - 2.0,
@@ -245,7 +245,14 @@ async fn body(server: &Server) -> R<()> {
         dried != "none",
         "found a copper drill to run dry"
     );
-    let copper = count(&counts(server).await?, "drills", "copper-ore");
+    let copper_count = |v: &Value| {
+        if v["drills"]["copper-ore"].is_null() {
+            0.0
+        } else {
+            count(v, "drills", "copper-ore")
+        }
+    };
+    let copper = copper_count(&counts(server).await?);
     run_for(server, 3).await?;
     let replaced = grow(server).await?;
     println!("after the copper ran out: {}", json!(replaced));
@@ -265,7 +272,7 @@ async fn body(server: &Server) -> R<()> {
     println!("last: {last}");
     check!(
         "grow/dry-drill",
-        count(&last, "drills", "copper-ore") >= copper,
+        copper_count(&last) >= copper,
         "the copper line has as many drills as before"
     );
     let gone = m(server, &format!("{MODS}rcon.print(s.count_entities_filtered{{name=\"electric-mining-drill\",position={{{dried}}},radius=0.5}})")).await?;
