@@ -1,16 +1,14 @@
 //! The running app: connect to Factorio over RCON, pair, and keep a runner polling (port of the bottom half of
 //! app/src/main.ts). Terminal commands: `model` lists the models, `model <provider> <model>` switches.
+use crate::supervisor::{Env, SharedSwitcher, Supervisor};
 use engineer_core::agent::Agent;
 use engineer_core::catalog::{Picked, ProfileSwitch, Profiles, listing, pick};
 use engineer_core::config::{Config, ConfigOptions, config_path, data_dir};
 use engineer_core::detect::{DetectionSource, ModelCatalog};
-use engineer_core::game::{RconGame, protocol_mismatch};
-use engineer_core::prompt::{WorldFacts, world_facts};
+use engineer_core::game::{Bridge, RconGame, protocol_mismatch};
+use engineer_core::inference::{DEFAULT_SLOTS, QueueSet};
 use engineer_core::rcon::{Rcon, RconOptions};
-use engineer_core::runner::{
-    Backend, FileStore, ProfileSwitcher, Runner, RunnerOptions, room_warning,
-};
-use engineer_core::tips::{TIP_MAX, TIPS_MAX, fit_tips};
+use engineer_core::runner::{Backend, ProfileSwitcher};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -37,7 +35,7 @@ pub struct Shell {
     pub config: Config,
     pub profiles: Rc<Profiles>,
     backend: RefCell<Backend>,
-    runner: RefCell<Option<Rc<Runner>>>,
+    supervisor: RefCell<Option<Rc<Supervisor>>>,
     /// A switch asked for while there was no paired runner; `pairing`: chosen in game under that pairing.
     queued_model: RefCell<Option<(String, Option<i64>)>>,
 }
@@ -65,7 +63,7 @@ impl Shell {
             config,
             profiles,
             backend: RefCell::new(backend),
-            runner: RefCell::new(None),
+            supervisor: RefCell::new(None),
             queued_model: RefCell::new(None),
         })
     }
@@ -83,10 +81,10 @@ impl Shell {
             return;
         }
         let pending = self
-            .runner
+            .supervisor
             .borrow()
             .as_ref()
-            .and_then(|r| r.pending_model())
+            .and_then(|s| s.pending_model())
             .or_else(|| self.queued_model.borrow().as_ref().map(|q| q.0.clone()));
         let list = self.profiles.choices();
         if rest.is_empty() {
@@ -105,10 +103,10 @@ impl Shell {
                 println!("Choose with: model {provider} <model>");
             }
             Picked::Name(name) => {
-                let busy = match self.runner.borrow().as_ref() {
-                    Some(r) => {
-                        r.request_profile(&name, None);
-                        r.busy()
+                let busy = match self.supervisor.borrow().as_ref() {
+                    Some(s) => {
+                        s.request_model(&name, None);
+                        s.busy()
                     }
                     None => {
                         *self.queued_model.borrow_mut() = Some((name.clone(), None));
@@ -222,71 +220,30 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     });
     // The tools come from the mod, so the model sees exactly what this mod version can do.
     let catalog = engineer_core::tools::Catalog::new(&game.tools().await?);
-    // The engineer's planet: its advice pack, what this world offers and the game's tips for it.
-    let here = engineer_core::game::Game::world(&*game).await.ok();
-    let world: Option<WorldFacts> = match &here {
-        Some(w) => {
-            let tips = engineer_core::game::Game::tips(&*game)
-                .await
-                .unwrap_or_default();
-            Some(world_facts(
-                &w.world,
-                w.brief.clone(),
-                Some(fit_tips(&tips, TIP_MAX, TIPS_MAX)),
-            ))
-        }
-        None => None,
-    };
     let conversations = data_dir(true).join("conversations");
     let backend = shell.backend.borrow().clone();
-    let agent = Rc::new(Agent::new(
-        backend.api.clone(),
-        backend.settings.clone(),
-        &conversations,
-        &session_id,
-        catalog,
-        world,
-        backend.cli.clone(),
-    )?);
-    agent.set_map_cheats(hello["cheats_allowed"] == true);
-    Shell::warm(&agent);
-    // A small context with thinking on leaves no room for the conversation once the instructions and tools are in.
-    if let Some(w) = room_warning(&agent, &config_path(options).display().to_string()) {
-        log(&w);
-        let _ = engineer_core::game::Game::log(&*game, &w).await;
-    }
-    let state = conversations.join(format!(
-        "{}.state",
-        session_id
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-            .collect::<String>()
-    ));
     let me = shell.clone();
-    let switcher: Rc<dyn ProfileSwitcher> = Rc::new(ProfileSwitch {
+    let inner: Rc<dyn ProfileSwitcher> = Rc::new(ProfileSwitch {
         profiles: shell.profiles.clone(),
         settings_path: config_path(options).display().to_string(),
         after: Box::new(|_, agent| Shell::warm(agent)),
         committed: Box::new(move |b| *me.backend.borrow_mut() = b.clone()), // a reconnect keeps it
         seen: Default::default(),
     });
-    let runner = Runner::new(
-        game.clone(),
-        agent.clone(),
-        RunnerOptions {
-            log: Some(Rc::new(log)),
-            on_status: Some(Rc::new(|s: &str| emit(Event::Doing(s.to_string())))),
-            store: Some(Box::new(FileStore(state))),
-            profiles: Some(switcher),
-        },
-    );
-    if let Some(w) = &here {
-        runner.seed_world(
-            w.world["surface"].as_str().map(String::from),
-            w.world_rev,
-            w.status.clone(),
-        );
-    }
+    // One inference queue per local endpoint, shared by every engineer the owner has.
+    let queues = QueueSet::new(DEFAULT_SLOTS);
+    let switcher = SharedSwitcher::new(inner, queues, backend);
+    let env = Env {
+        conversations,
+        session: session_id,
+        catalog,
+        log: Rc::new(log),
+        on_status: Some(Rc::new(|s: &str| emit(Event::Doing(s.to_string())))),
+        warm: Some(Rc::new(|agent: &Rc<Agent>| Shell::warm(agent))),
+        settings_path: config_path(options).display().to_string(),
+    };
+    let bridge: Rc<dyn Bridge> = Rc::new(game.clone());
+    let supervisor = Supervisor::new(bridge, env, switcher);
     // A switch asked for while disconnected, or not applied before the connection dropped. An in-game choice only under
     // the pairing it was made in; the terminal's always.
     if let Some((name, pairing)) = shell.queued_model.borrow_mut().take() {
@@ -295,25 +252,25 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
                 "model: dropped {name}, chosen in game before the app was paired again"
             ));
         } else {
-            runner.request_profile(&name, pairing);
+            supervisor.request_model(&name, pairing);
         }
     }
-    *shell.runner.borrow_mut() = Some(runner.clone());
+    *shell.supervisor.borrow_mut() = Some(supervisor.clone());
     let result = loop {
-        if let Err(e) = runner.tick().await {
+        if let Err(e) = supervisor.tick().await {
             break Err(e);
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
-    // The connection dropped: the old runner's turn is aborted and drained (a late reply must not land in the history
-    // or spend the next session loads) and a clear it already took is applied, before the session is opened again.
+    // The connection dropped (or the pairing is gone): every runner's turn is aborted and drained (a late reply must not
+    // land in a history or spend the next session loads) before the session is opened again.
     game.close().await;
-    let _ = runner.shutdown().await;
-    // A newer request typed meanwhile wins over the one the old runner held.
-    if let Some(p) = runner.pending_request() {
+    supervisor.shutdown().await;
+    // A newer request typed meanwhile wins over the one the old supervisor held.
+    if let Some(p) = supervisor.pending_request() {
         *shell.queued_model.borrow_mut() = Some(p);
     }
-    *shell.runner.borrow_mut() = None;
+    *shell.supervisor.borrow_mut() = None;
     result.map_err(Ended::Lost)
 }
 
