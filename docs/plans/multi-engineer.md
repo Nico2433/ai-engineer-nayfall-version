@@ -1,6 +1,6 @@
 # Multi-engineer
 
-Status: planned (2026-12-04). Owner decisions: [decisions.md](../decisions.md) "Several engineers per owner; shared chat for shared engineers" (2026-11-30) and "The Rust app is the only app" (2026-12-04). Roadmap row: Multi-engineer.
+Status: implemented in 0.2.42, steps 1-6 (2026-12-05); what is left is the visual checks at the end. Owner decisions: [decisions.md](../decisions.md) "Several engineers per owner; shared chat for shared engineers" (2026-11-30) and "The Rust app is the only app" (2026-12-04). Roadmap row: Multi-engineer.
 
 **Scope change (2026-12-04):** the Bun app is frozen. This plan targets the mod and the Rust app only (engineer-core, ai-engineer, desktop). Where the original plan below says "both apps" or names Bun files (`app/src/main.ts`, `runner.ts`, `agent.ts`, `app/test/*`), read Rust only; the TS code stays only as far as the test harness (`scripts/test-*.ts`) and the eval need it. Protocol 7 refuses the Bun app (protocol 6) with the existing clear mismatch message. TS↔Rust prompt/tool parity tests are frozen or removed: Rust is the source of truth.
 

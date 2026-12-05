@@ -16,6 +16,10 @@ Factorio: /aie → bridge.handle → tools.run → immediate query or job in job
 
 There are two independent clocks. Factorio calls `jobs.tick` every simulation tick and `autopilot.tick` every 30 ticks. The helper waits 500 ms between `Runner.tick` iterations; a slow model can take much longer to reply without stopping the simulation. `poll` reports whether the model is thinking, and Lua gives the turn time to finish before scheduling autonomous work. An engineer has one main job at a time; `steps` queues a sequence without replacing the previous job at every step.
 
+## Several engineers (0.2.42)
+
+An owner has up to `ai-engineer-max-per-player` engineers (`storage.engineers[id]`, ids never reused; [`roster.lua`](mod/scripts/roster.lua) creates, removes, assigns and selects them; `util.may_use` is the access policy). The Rust app drives them all: [`supervisor.rs`](rust/crates/ai-engineer/src/supervisor.rs) keeps one host (runner, agent, conversation and saved state per save, owner and id) for each id of the mod's roster, with one inference queue per local model server and an app-wide model switch, over protocol 7 ([docs/protocol-7.md](docs/protocol-7.md): app scope and engineer scope, every call checked by `bridge.admit`). The desktop window lists each engineer's state (idle, busy, waiting for the model). The Bun app (protocol 6) is frozen and refused by a mod of protocol 7; its code stays as the test harness. Plan, gates and visual checks: [docs/plans/multi-engineer.md](docs/plans/multi-engineer.md).
+
 ## Protocol between the two processes
 
 [`game.ts`](app/src/game.ts) wraps `{op, app, ...}` as JSON in `/aie`. [`control.lua`](mod/control.lua) rejects the command if it came from a player, decodes the request, and returns the result of [`bridge.handle`](mod/scripts/bridge.lua) over RCON. The pairing code identifies the owner **after** the connection to the server is established. RCON authentication is separate.
