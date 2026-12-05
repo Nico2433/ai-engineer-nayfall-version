@@ -2,7 +2,7 @@
 // beside a worm it doesn't go, says why once, and the recover_corpse tool refuses unless forced.
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const server = await startServer({ port: 34440 });
 const lua = (code: string) => server.rcon.command("/sc " + code);

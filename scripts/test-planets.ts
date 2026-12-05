@@ -5,10 +5,10 @@
 // PLANET=a,b picks cases (default all, one after another).
 import { strict as assert } from "node:assert";
 import { PLANETS, RADIUS, startPlanet, type PlanetName } from "./planets";
-import { HARNESS_PROTOCOL, type Game } from "../app/src/game";
-import { TOOL_DEFS } from "../app/test/tool-catalog";
-import { cleanText, fitTips, TIP_MAX, TIPS_MAX } from "../app/src/tips";
-import { worldNotes } from "../app/src/agent";
+import { HARNESS_PROTOCOL, type Game } from "./lib/game";
+import { TOOL_DEFS } from "./lib/test/tool-catalog";
+import { cleanText, fitTips, TIP_MAX, TIPS_MAX } from "./lib/tips";
+import { worldNotes } from "./lib/agent";
 
 type Facts = {
   /** Resource entity name -> count, and its resource category. */

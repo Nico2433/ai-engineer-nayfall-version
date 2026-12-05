@@ -9,6 +9,7 @@ Working documentation for this fork of AI Engineer. The current architecture is 
 | [performance.md](performance.md) | Rules for keeping Lua work from costing UPS once more logic lives in the mod. |
 | [plans/multi-engineer.md](plans/multi-engineer.md) | Several engineers per owner: identity, roster management, access, the Rust host supervisor, gates and visual checks. |
 | [protocol-7.md](protocol-7.md) | The mod/app protocol 7: app and engineer scopes, admission errors, roster, bounded events. |
+| [release.md](release.md) | Building and publishing the Rust bundles (the Bun app and its build were removed, see decisions.md). |
 | [roadmap.md](roadmap.md) | New tools, improvements and optimizations, with their status. |
 
 Update the page that a change touches in the same commit as the change.

@@ -2,7 +2,7 @@
 // dropping straight into furnaces, inserters taking the plates into chests, and nobody carries ore.
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const SPEED = Number(Bun.env.SPEED ?? 20);
 const server = await startServer({ port: 34490 });

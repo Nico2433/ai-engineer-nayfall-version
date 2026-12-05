@@ -4,7 +4,7 @@
 // log is missing. Usage: bun run test:soak (SOAK_MINUTES=30, SPEED=30)
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const SPEED = Number(process.env.SPEED ?? 30);
 const SOAK_MINUTES = Number(process.env.SOAK_MINUTES ?? 30);

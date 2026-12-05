@@ -3,7 +3,7 @@
 // Runs the game sped up. Usage: bun run test:autopilot (USE_BASE=1: with ai-engineer-use-force-production on)
 import { strict as assert } from "node:assert";
 import { startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const SPEED = Number(process.env.SPEED ?? 30); // x24 real on the dev machine (2.8 minutes); was 10
 /** Game minutes the whole build order may take. */

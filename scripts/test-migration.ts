@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, startServer } from "./factorio";
-import { Game } from "../app/src/game";
+import { Game } from "./lib/game";
 
 const OLD_REF = process.env.OLD_REF ?? "a05b0b3"; // the commit whose mod/ is 0.2.40
 const LOAD_OLD = process.env.MOD === "old";

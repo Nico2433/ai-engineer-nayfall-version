@@ -1,4 +1,4 @@
-//! Parity with the TS app: scripted traces (fixtures made by rust/tools/gen-traces.ts from the TS runner and agent) must
+//! Parity with the TS app: scripted traces (fixtures made once by the TS runner and agent, now deleted: the fixtures are frozen) must
 //! give the same ordered game effects, the same provider request bytes (prompt, tools, history), the same OpenAI
 //! translation and the same persisted bytes (conversation, previous history, runner state).
 mod common;

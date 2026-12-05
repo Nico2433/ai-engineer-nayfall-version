@@ -24,7 +24,7 @@ local function ai_turn(id)
 end
 
 -- The /aie protocol version, returned by `hello` (docs/protocol-7.md). Bump it with PROTOCOL in rust/crates/engineer-core/src/game.rs
--- when the protocol changes; the test harness (app/src/game.ts) speaks it as HARNESS_PROTOCOL.
+-- when the protocol changes; the test harness (scripts/lib/game.ts) speaks it as HARNESS_PROTOCOL.
 local PROTOCOL = 7
 local PAIRING_TICKS = 60 * 60 * 10
 local MAX_MESSAGE = 2000

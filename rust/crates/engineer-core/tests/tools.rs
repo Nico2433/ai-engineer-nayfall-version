@@ -1,4 +1,4 @@
-//! Port of app/test/tools.test.ts (the catalog is the TS test catalog, dumped by rust/tools/gen-static.ts).
+//! Port of app/test/tools.test.ts (the catalog is the TS test catalog as dumped once; the fixture is frozen).
 use engineer_core::js;
 use engineer_core::tools::Catalog;
 use serde_json::{Value, json};
