@@ -105,3 +105,7 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 ## 2026-12-04: The Rust app is the only app
 
 **Decision (owner).** The Bun/TypeScript app is no longer developed; new features (multi-engineer first) go to the mod and the Rust app only. The TS code stays only as far as the test harness and the eval need it (scripts/test-*.ts, scripts/eval-planets.ts); Rust becomes the source of truth for prompts and tool descriptions, and the TS↔Rust parity tests are frozen or removed accordingly. A Bun app connecting to a mod with a newer protocol is refused with a clear message.
+
+## 2026-12-05: A model per engineer
+
+**Decision (owner).** Each engineer can have its own backend and model (local server, Claude API, OpenAI-compatible, Claude Code, Codex, OpenCode), chosen in the window's model drop-downs for the selected engineer, in `/ai model` and in the Rust app. A new engineer starts with its owner's default model. Requests to the same local endpoint still share one fair queue; hosted APIs keep their rate and spend limits. Switching one engineer's model hands off only its own history.
