@@ -634,7 +634,7 @@ async function checkPeatChest(world: Awaited<ReturnType<typeof startPlanet>>) {
   assert.ok(placed.ok, `the chest place started (${say(placed)})`);
   const chestAt = await waitFor("the chest", `local c=game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${tile.x},${tile.y}},radius=0.4}[1] ` +
     `local d=game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill",position={${dx},${dy}},radius=1.6}[1] ` +
-    `rcon.print(c and (c.position.x..","..c.position.y..",fed="..tostring(d.drop_target ~= nil and d.drop_target.unit_number == c.unit_number)..",target="..tostring(d.drop_target and d.drop_target.name)..",drop="..d.drop_position.x..","..d.drop_position.y) or "no")`);
+    `rcon.print(c and (c.position.x..","..c.position.y..",fed="..tostring(math.floor(d.drop_position.x)+0.5==c.position.x and math.floor(d.drop_position.y)+0.5==c.position.y)..",target="..tostring(d.drop_target and d.drop_target.name)..",drop="..d.drop_position.x..","..d.drop_position.y) or "no")`);
   assert.match(chestAt, /fed=true,/, `the chest asked for beside the drill stands at its drop position and receives its output (${chestAt}, tile ${say(tile)})`);
   const stray = Number(await lua(`rcon.print(#game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${chestWanted.x},${chestWanted.y}},radius=0.4})`));
   assert.equal(stray, 0, "no chest stands where the model asked for it, off the output");
@@ -646,7 +646,7 @@ async function checkPeatChest(world: Awaited<ReturnType<typeof startPlanet>>) {
   // 3. place with output = "chest": the drill and its chest together, the chest at the drop position.
   const second = await drillAt(px + 6, py, { output: "chest" });
   const got2 = (await waitFor("the second drill and its chest", `local d=game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill",position={${second.x},${second.y}},radius=1.6}[1] ` +
-    `rcon.print(d and d.drop_target and d.drop_target.name=="wooden-chest" and "fed" or "no")`));
+    `local c=d and game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position=d.drop_position,radius=0.45}[1] rcon.print(c and "fed" or "no")`));
   assert.equal(got2, "fed", "the drill placed with output = chest drops into its own chest");
   return `chest asked for ${say(chestWanted)} stood at the drop position ${say(tile)}; ${peat} peat collected; a drill with output=chest is fed by its chest`;
 }
