@@ -310,6 +310,17 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
                 ui.end_row();
             });
     });
+    if let Some(m) = view.mod_status.as_ref().filter(|m| m.mismatch()) {
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(format!(
+                "The Factorio mod installed is {}, this app is {}: protocol mismatch likely. Install the matching mod in Settings > Factorio mod.",
+                m.installed_version().unwrap_or("unknown"),
+                m.app
+            ))
+            .color(WARN),
+        );
+    }
     // Several engineers: each one's own state (busy, waiting for the model server's slot, idle), by number, name and id.
     if view.engineers.len() > 1 {
         ui.add_space(8.0);
@@ -320,7 +331,9 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
                 ai_engineer::events::EngineerState::Waiting => ("waiting for the model", WARN),
             };
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("#{} {} (id {})", row.number, row.name, row.id)).strong());
+                ui.label(
+                    RichText::new(format!("#{} {} (id {})", row.number, row.name, row.id)).strong(),
+                );
                 ui.label(RichText::new(state).color(color));
                 if !row.doing.is_empty() && row.state != ai_engineer::events::EngineerState::Idle {
                     ui.label(RichText::new(row.doing.clone()).small().color(MUTED));
@@ -1068,6 +1081,8 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
         }
     }).header_response.hand();
     ui.add_space(6.0);
+    mod_card(ui, view, actions);
+    ui.add_space(6.0);
     egui::CollapsingHeader::new(RichText::new("App & updates").strong()).default_open(true).show(ui, |ui| {
         label_small(ui, if view.tray_host { "Closing the window keeps the app running in the tray (Quit is in the tray menu)." } else { "No tray was found here: closing the window minimizes it instead." });
         let mut on = o.start_with_os;
@@ -1099,6 +1114,63 @@ fn settings_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut 
             st.wizard = Some(Wizard::new(view));
         }
     }).header_response.hand();
+    notice_line(ui, view);
+}
+
+/// Settings > Factorio mod: what is installed against what this app ships, and the two buttons.
+fn mod_card(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
+    let status = view.mod_status.as_ref();
+    let summary = match status {
+        Some(m) if m.mismatch() => "needs updating",
+        Some(m) if m.installed.is_empty() => "not installed",
+        Some(_) => "up to date",
+        None => "",
+    };
+    egui::CollapsingHeader::new(RichText::new(format!("Factorio mod   {summary}")).strong())
+        .default_open(status.is_some_and(|m| m.mismatch() || m.installed.is_empty()))
+        .show(ui, |ui| {
+            let Some(m) = status else {
+                label_small(ui, "Looking for Factorio's mods folder…");
+                return;
+            };
+            ui.label(format!(
+                "Installed: {}",
+                m.installed_version().unwrap_or("not installed")
+            ));
+            ui.label(format!("This app: {}", m.app));
+            label_small(
+                ui,
+                &format!(
+                    "Mods folder: {}{}",
+                    m.dir.display(),
+                    if m.dir_exists { "" } else { " (not found)" }
+                ),
+            );
+            if m.mismatch() {
+                ui.label(
+                    RichText::new("The installed mod differs from this app's: protocol mismatch likely.")
+                        .color(WARN),
+                );
+            } else if !m.installed.is_empty() {
+                ui.label(RichText::new("The installed mod matches this app.").color(OK));
+            }
+            ui.horizontal(|ui| {
+                let label = if m.installed.is_empty() { "Install mod" } else { "Install/Update mod" };
+                if ui
+                    .add_enabled_ui(m.dir_exists, |ui| accent_button(ui, label))
+                    .inner
+                    .clicked()
+                {
+                    actions.push(Action::InstallMod);
+                }
+                if button(ui, "Save zip for friends…").clicked() {
+                    actions.push(Action::SaveModZip);
+                }
+            });
+            label_small(ui, "Restart Factorio after installing. Everyone in a multiplayer game needs the same zip; it is saved to your Downloads folder.");
+        })
+        .header_response
+        .hand();
     notice_line(ui, view);
 }
 

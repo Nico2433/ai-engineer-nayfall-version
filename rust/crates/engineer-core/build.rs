@@ -1,0 +1,55 @@
+//! Zips ../../../mod (plus LICENSE) into OUT_DIR/ai-engineer.zip, laid out as scripts/package-mod.ts does
+//! (`ai-engineer_<version>/...`), deterministically: sorted entries, fixed timestamps. The app embeds it to install the mod.
+#[path = "src/zipwrite.rs"]
+mod zipwrite;
+
+use std::path::{Path, PathBuf};
+
+fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf)>) {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            walk(&path, root, out);
+        } else {
+            let rel = path.strip_prefix(root).unwrap();
+            let rel: Vec<String> = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            out.push((rel.join("/"), path));
+        }
+    }
+}
+
+fn main() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let repo = manifest.join("../../..");
+    let mod_dir = repo.join("mod");
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/zipwrite.rs");
+    println!("cargo:rerun-if-changed={}", repo.join("LICENSE").display());
+    let info: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(mod_dir.join("info.json")).unwrap()).unwrap();
+    let version = info["version"].as_str().expect("mod/info.json version");
+    let pkg = std::env::var("CARGO_PKG_VERSION").unwrap();
+    assert_eq!(
+        version, pkg,
+        "mod/info.json is {version} but the crate is {pkg}: run rust/tools/sync-version.sh"
+    );
+    let folder = format!("ai-engineer_{version}");
+    let mut found = Vec::new();
+    walk(&mod_dir, &mod_dir, &mut found);
+    let mut files: Vec<(String, Vec<u8>)> = found
+        .into_iter()
+        .map(|(rel, path)| (format!("{folder}/{rel}"), std::fs::read(path).unwrap()))
+        .collect();
+    files.push((
+        format!("{folder}/LICENSE"),
+        std::fs::read(repo.join("LICENSE")).unwrap(),
+    ));
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let zip = zipwrite::zip_stored(&files);
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("ai-engineer.zip");
+    std::fs::write(out, zip).unwrap();
+}

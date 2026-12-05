@@ -476,3 +476,59 @@ fn the_pair_command_takes_a_wait_in_seconds_and_nothing_else() {
     );
     assert!(fx.go(&["version"]).text.starts_with("ai-engineer "));
 }
+
+#[test]
+fn mod_commands_install_report_and_write_the_zip_in_a_temp_mods_folder() {
+    let fx = Fx::new("mod", None);
+    let mods = fx.dir.join("mods");
+    let hooks = Hooks {
+        mods: Some(mods.clone()),
+        ..Hooks::default()
+    };
+    let missing = fx.run(&["mod", "install"], &hooks);
+    assert!(
+        missing.code == 1 && missing.text.contains("No Factorio mods folder"),
+        "{}",
+        missing.text
+    );
+    std::fs::create_dir_all(&mods).unwrap();
+    std::fs::write(mods.join("ai-engineer_0.0.1.zip"), b"old").unwrap();
+    let before = fx.run(&["mod", "status"], &hooks);
+    assert!(
+        before.code == 0
+            && before.text.contains("0.0.1")
+            && before.text.contains("protocol mismatch"),
+        "{}",
+        before.text
+    );
+    let done = fx.run(&["mod", "install"], &hooks);
+    let v = engineer_core::VERSION;
+    assert!(
+        done.code == 0
+            && done.text.contains("Restart Factorio to load it")
+            && done.text.contains(&format!("ai-engineer_{v}.zip"))
+            && done.text.contains("Removed"),
+        "{}",
+        done.text
+    );
+    let after = fx.run(&["mod", "status"], &hooks);
+    assert!(
+        after.code == 0 && !after.text.contains("protocol mismatch") && after.text.contains(v),
+        "{}",
+        after.text
+    );
+    // Default subcommand is status; the zip goes where asked.
+    assert_eq!(fx.run(&["mod"], &hooks).text, after.text);
+    let out = fx.dir.join("friends.zip");
+    let zip = fx.run(&["mod", "zip", out.to_str().unwrap()], &hooks);
+    assert!(
+        zip.code == 0 && zip.text.contains("friends.zip"),
+        "{}",
+        zip.text
+    );
+    assert_eq!(
+        std::fs::read(&out).unwrap(),
+        engineer_core::modinstall::MOD_ZIP
+    );
+    assert_eq!(fx.run(&["mod", "bogus"], &hooks).code, 1);
+}

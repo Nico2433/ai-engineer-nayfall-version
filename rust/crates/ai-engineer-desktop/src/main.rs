@@ -65,6 +65,7 @@ impl Persist {
             Update::Factorio(f) => self.view.factorio = f,
             Update::Busy(b) => self.view.busy = b,
             Update::SelfUpdate(su) => self.view.self_update = su,
+            Update::Mod(m) => self.view.mod_status = Some(m),
             Update::Release(t) => {
                 self.view.update = Some(t);
                 self.view.update_checked = Some(Instant::now());

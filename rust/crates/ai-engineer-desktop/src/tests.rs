@@ -415,18 +415,54 @@ fn several_engineers_show_their_own_state_and_their_labelled_lines_are_read_like
     use ai_engineer::events::{EngineerRow, EngineerState};
     let (mut v, _) = fixture("stopped").unwrap();
     let rows = vec![
-        EngineerRow { id: 11, number: 1, name: "Alpha".into(), state: EngineerState::Busy, doing: "mining".into() },
-        EngineerRow { id: 12, number: 2, name: "Beta".into(), state: EngineerState::Waiting, doing: String::new() },
+        EngineerRow {
+            id: 11,
+            number: 1,
+            name: "Alpha".into(),
+            state: EngineerState::Busy,
+            doing: "mining".into(),
+        },
+        EngineerRow {
+            id: 12,
+            number: 2,
+            name: "Beta".into(),
+            state: EngineerState::Waiting,
+            doing: String::new(),
+        },
     ];
     v.apply(&Event::Engineers(rows.clone()), "t");
     assert_eq!(v.engineers, rows);
     // The chatter of an engineer with siblings is chatter too; its actions keep their label in the activity; its error is the banner.
     v.apply(&Event::Log("#2 Beta (id 12):   turn took 3s".into()), "t");
-    v.apply(&Event::Log("#1 Alpha (id 11): walked to the iron".into()), "t");
+    v.apply(
+        &Event::Log("#1 Alpha (id 11): walked to the iron".into()),
+        "t",
+    );
     assert_eq!(v.recent(), ["#1 Alpha (id 11): walked to the iron"]);
-    v.apply(&Event::Log("#2 Beta (id 12): error: the model server didn't answer".into()), "11:00");
-    assert_eq!(v.error.as_ref().map(|b| b.text.as_str()), Some("the model server didn't answer"));
+    v.apply(
+        &Event::Log("#2 Beta (id 12): error: the model server didn't answer".into()),
+        "11:00",
+    );
+    assert_eq!(
+        v.error.as_ref().map(|b| b.text.as_str()),
+        Some("the model server didn't answer")
+    );
     // A lost connection ends the list.
     v.apply(&Event::Disconnected("gone".into()), "t");
     assert!(v.engineers.is_empty());
+}
+
+#[test]
+fn the_mod_card_fixtures_differ_in_whether_the_installed_mod_matches_the_app() {
+    let (old, st) = fixture("mod").unwrap();
+    assert_eq!(st.page, Page::Settings);
+    assert!(old.mod_status.as_ref().unwrap().mismatch());
+    let (same, _) = fixture("mod-current").unwrap();
+    assert!(!same.mod_status.as_ref().unwrap().mismatch());
+    // Status shows the warning only for a mismatch (a fresh view has none and draws fine).
+    let ctx = egui::Context::default();
+    let mut st = UiState::new();
+    for view in [old, same, ViewState::new("0.0.0", empty_overview())] {
+        frame(&ctx, &mut st, &view, vec2(900.0, 600.0), vec![]);
+    }
 }

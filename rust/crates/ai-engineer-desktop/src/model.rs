@@ -76,6 +76,8 @@ pub struct ViewState {
     /// When the release check last ran (for "checked N min ago").
     pub update_checked: Option<std::time::Instant>,
     pub self_update: SelfUpdate,
+    /// The Factorio mod in the mods folder against the one this app ships (None: not looked at yet).
+    pub mod_status: Option<engineer_core::modinstall::Status>,
     /// OpenCode in its own home: installed, the providers signed in to there, whether a terminal can be opened for sign-in.
     pub opencode: OpenCodeInfo,
 }
@@ -162,6 +164,7 @@ impl ViewState {
             update: None,
             update_checked: None,
             self_update: SelfUpdate::default(),
+            mod_status: None,
             opencode: OpenCodeInfo::default(),
         }
     }
@@ -377,6 +380,10 @@ pub enum Action {
     SetStartWithOs(bool),
     SetUpdatePolicy(UpdatePolicy),
     CheckUpdates,
+    /// Install or update the Factorio mod this version ships with, into the mods folder.
+    InstallMod,
+    /// Write the mod's zip for friends (a file dialog isn't available: to the Downloads folder).
+    SaveModZip,
     InstallUpdate,
     /// Start the AppImage that was just saved and quit this one.
     RestartIntoUpdate,

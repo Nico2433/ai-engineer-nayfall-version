@@ -13,6 +13,7 @@ use engineer_core::catalog::Profiles;
 use engineer_core::config::*;
 use engineer_core::credentials::Slot;
 use engineer_core::detect::{DetectionSource, ModelCatalog};
+use engineer_core::modinstall;
 use engineer_core::profiles::active_name;
 use engineer_core::settings::*;
 use engineer_core::setup::{Host, KeyCheck, read_rcon};
@@ -37,6 +38,7 @@ pub enum Update {
     Busy(Option<String>),
     Release(String),
     SelfUpdate(crate::model::SelfUpdate),
+    Mod(engineer_core::modinstall::Status),
     /// A banner for the status page.
     Error(String),
     Stopped,
@@ -170,6 +172,7 @@ async fn run(
     w.refresh_models();
     w.push_all();
     w.push_self_update();
+    w.push_mod();
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     // With the policy on auto, the app looks (and downloads what it finds) a little after it starts and every 6 hours.
     let mut auto = tokio::time::interval_at(
@@ -355,6 +358,36 @@ impl Worker {
                 );
                 self.push_overview();
             }
+            Action::InstallMod => {
+                let dir = modinstall::mods_dir();
+                let r = modinstall::install(&dir).map(|i| {
+                    let warn = if modinstall::factorio_running() {
+                        " Factorio is running: it keeps the old mod until restarted."
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "Mod {} installed ({}). Restart Factorio to load it.{warn}",
+                        engineer_core::VERSION,
+                        i.target.display()
+                    )
+                });
+                self.notice(r);
+                self.push_mod();
+            }
+            Action::SaveModZip => {
+                let dir = modinstall::downloads_dir();
+                let r = modinstall::write_zip(&dir).map(|p| {
+                    format!(
+                        "Saved {}: send it to anyone joining your game.",
+                        p.display()
+                    )
+                });
+                if r.is_ok() {
+                    open_folder(&dir);
+                }
+                self.notice(r);
+            }
             Action::CheckUpdates => {
                 let me = self.clone();
                 tokio::task::spawn_local(async move { me.check_updates(false).await });
@@ -502,6 +535,11 @@ impl Worker {
                 }));
             }
         }
+    }
+
+    /// The mod in the mods folder, for Settings and the Status warning.
+    fn push_mod(&self) {
+        self.send(Update::Mod(modinstall::status(&modinstall::mods_dir())));
     }
 
     /// What the updater knows, for Settings.

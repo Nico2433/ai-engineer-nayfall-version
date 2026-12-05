@@ -46,6 +46,8 @@ pub struct Hooks<'a> {
     pub layout: Option<Result<updater::InstallLayout, String>>,
     /// The update public key (None: the one built in).
     pub key: Option<String>,
+    /// The Factorio mods folder (None: where Factorio keeps it, or FACTORIO_MODS).
+    pub mods: Option<std::path::PathBuf>,
 }
 
 impl Default for Hooks<'_> {
@@ -57,11 +59,13 @@ impl Default for Hooks<'_> {
             poll: Duration::from_secs(1),
             layout: None,
             key: None,
+            mods: None,
         }
     }
 }
 
-pub const COMMANDS: [&str; 11] = [
+pub const COMMANDS: [&str; 12] = [
+    "mod",
     "settings",
     "autostart",
     "opencode",
@@ -88,6 +92,7 @@ pub const USAGE: &str = "  ai-engineer run                      (the default: co
   ai-engineer update [check|apply|rollback|repair|secure|status|policy [auto|notify|off]]
   ai-engineer logs [path|tail [N]]
   ai-engineer activity [N]            (what happened since the latest run started)
+  ai-engineer mod [status|install|zip <path>]   (the Factorio mod this version ships with: installed version, install/update it, or write the zip for friends)
   ai-engineer version";
 
 fn count(text: Option<&&str>, default: usize) -> Result<usize, Out> {
@@ -574,5 +579,26 @@ async fn apply_update(opts: &ConfigOptions, hooks: &Hooks<'_>, policy: UpdatePol
             ))
         }
         Err(e) => fail(e),
+    }
+}
+
+/// `mod [status|install|zip <path>]`: the Factorio mod this app version embeds.
+pub fn mod_cmd(rest: &[&str], hooks: &Hooks<'_>) -> Out {
+    use engineer_core::modinstall as m;
+    let dir = hooks.mods.clone().unwrap_or_else(m::mods_dir);
+    match rest {
+        [] | ["status"] => ok(m::status_text(&m::status(&dir))),
+        ["install"] => match m::install(&dir) {
+            Ok(i) => ok(m::install_text(&i)),
+            Err(e) => fail(e),
+        },
+        ["zip", path] => match m::write_zip(std::path::Path::new(path)) {
+            Ok(p) => ok(format!(
+                "Wrote {}. Send this zip to anyone joining your game.",
+                p.display()
+            )),
+            Err(e) => fail(e),
+        },
+        _ => fail(format!("Usage:\n{USAGE}")),
     }
 }

@@ -351,6 +351,7 @@ pub async fn run_with(
         ["activity", rest @ ..] => app::activity(rest, opts),
         ["pair", rest @ ..] => app::pair(rest, opts, hooks).await,
         ["stop"] => app::stop(opts, hooks),
+        ["mod", rest @ ..] => app::mod_cmd(rest, hooks),
         ["version"] => ok(format!("ai-engineer {}", engineer_core::VERSION)),
         _ => fail(usage()),
     }

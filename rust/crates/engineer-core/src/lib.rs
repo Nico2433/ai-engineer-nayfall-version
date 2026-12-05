@@ -14,6 +14,7 @@ pub mod inference;
 pub mod instance;
 pub mod integration;
 pub mod js;
+pub mod modinstall;
 pub mod modsettings;
 pub mod openai;
 pub mod profiles;
@@ -30,6 +31,7 @@ pub mod updater;
 pub mod updater_appimage;
 pub mod updater_fs;
 pub mod updates;
+pub mod zipwrite;
 
 /// Crate version, shared by both front ends.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 21] = [
+pub const SCENARIOS: [&str; 23] = [
     "stopped",
     "running",
     "unpaired",
@@ -30,6 +30,8 @@ pub const SCENARIOS: [&str; 21] = [
     "wizard4",
     "update",
     "update-ready",
+    "mod",
+    "mod-current",
 ];
 
 fn model(name: &str, model: &str, saved: bool) -> ModelView {
@@ -328,6 +330,22 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 restart: None,
                 interrupted: false,
             };
+        }
+        // The Factorio mod card: the installed mod is older than the app's (needs updating), or the same.
+        "mod" | "mod-current" => {
+            ui.page = Page::Settings;
+            let app = engineer_core::VERSION.to_string();
+            v.mod_status = Some(engineer_core::modinstall::Status {
+                dir: "/home/player/.factorio/mods".into(),
+                dir_exists: true,
+                installed: vec![if name == "mod" {
+                    "0.2.30".into()
+                } else {
+                    app.clone()
+                }],
+                enabled: Some(true),
+                app,
+            });
         }
         "wizard1" | "wizard2" | "wizard3" | "wizard4" | "wizard-openai" => {
             v.stopped();
