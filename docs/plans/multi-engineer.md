@@ -47,3 +47,15 @@ Rust host: one RCON connection, pairing loop, profile selector and roster superv
 4. Rust host supervisor against a fake v7 bridge (two-id fixtures: interleaved turns, one local inference slot, removal while queued/in flight, stale replies, save rewind, legacy history, app-wide model switch), then land Lua dispatch and the Rust client together. Both mismatch directions; foreign-id refusal on reads and writes.
 5. Management, assignments and picker: setting, commands, GUI, help/locales, desktop status. Tests: cap, lowering cap, delete-last/recreate, two owners, assigned guest without an app, guest who also hosts, revoke/blacklist with an open window, two viewers, owner-only clear.
 6. Release gate: `bun run check`, Rust tests (limited -j), affected game suites one at a time, a real GUI/desktop smoke (@pilot). Update codemaps, protocol/storage docs, settings, release notes, roadmap.
+
+
+## Step 5: visual checks left for the owner / @pilot
+
+The window can't be opened headless; `test:roster` drives the same handlers (`roster.command`, `roster.gui_action`) through test ops. Still to look at in a real game:
+
+- The picker row under the title bar: drop-down rows read `owner · #n · name`, selection follows the chosen id (not position) after creating, removing or reordering; the row is hidden for a single engineer of a non-owner.
+- `+` / `-` / player field / `assign` / `unassign` fit at the three window sizes; the player field is wide enough for a name; `-` needs two clicks within 3 s (message says so).
+- A guest window (assigned engineer): no autopilot, cost, stop, clear or models; chat and tasks view read-only; a revoke or a blacklist closes it at the next look.
+- Two viewers of one engineer see each other's lines by name; the owner's window follows `/ai select` and rebuilds with the other engineer's chat.
+- Removing the selected engineer: the window falls back to the owner's first; the drop-down loses its row.
+- Desktop status page: with two or more engineers a row per engineer (`#n name (id n)`, state colour, what it is doing); "waiting for the model" appears for the one in line.
