@@ -323,6 +323,15 @@ impl Game {
         self.call("test_engineer", Value::Object(p)).await
     }
 
+    /// Test-only: the goal planner on a made-up recipe graph: the answer's `plan`.
+    pub async fn test_plan(&self, fixture: Value, item: &str, extra: Value) -> R<Value> {
+        let mut p = json!({"fixture": fixture, "item": item});
+        for (k, v) in extra.as_object().into_iter().flatten() {
+            p[k] = v.clone();
+        }
+        Ok(self.call("test_plan", p).await?["plan"].clone())
+    }
+
     pub async fn test_message(&self, text: &str) -> R<Value> {
         self.call("test_message", json!({"text": text})).await
     }

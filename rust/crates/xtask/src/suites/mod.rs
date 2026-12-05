@@ -8,6 +8,7 @@ pub mod bus;
 pub mod bus_turned;
 pub mod corpse;
 pub mod engineer_ids;
+pub mod game;
 pub mod game_agent;
 pub mod goals;
 pub mod grow;
@@ -35,6 +36,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
     Some(match name {
         "startup" => || Box::pin(startup::run()),
         "engineer-ids" => || Box::pin(engineer_ids::run()),
+        "game" => || Box::pin(game::run()),
         "game-agent" => || Box::pin(game_agent::run()),
         "corpse" => || Box::pin(corpse::run()),
         "lines" => || Box::pin(lines::run()),
