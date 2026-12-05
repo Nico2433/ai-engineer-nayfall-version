@@ -680,14 +680,16 @@ async function checkPeatChestSafety(world: Awaited<ReturnType<typeof startPlanet
   assert.equal(taken, 0, "no chest went onto the foreign drill's output tile");
 
   // 2. output = "chest" with the output tile blocked: nothing is left standing, both items stay held.
-  const spot = JSON.parse((await lua(
+  const spotText = (await lua(
     `local s=game.surfaces[${S}] local e=s.find_entities_filtered{type="character"}[1] local res={} for _,r in pairs(s.find_entities_filtered{type="resource",position=e.position,radius=120}) do ` +
-      `for _,pr in pairs(r.prototype.mineable_properties.products or {}) do if pr.name=="peat" then res[math.floor(r.position.x*2)..","..math.floor(r.position.y*2)]=true end end end ` +
-      `local best for k in pairs(res) do local x,y=k:match("(-?%d+),(-?%d+)") x,y=tonumber(x)/2+0.5,tonumber(y)/2+0.5 local ok=true ` +
-      `for _,o in ipairs({{-1,-1},{0,-1},{-1,0},{0,0}}) do if not res[math.floor((x+o[1])*2)..","..math.floor((y+o[2])*2)] then ok=false end end ` +
-      `if ok and #s.find_entities_filtered{position={x,y},radius=4,type={"mining-drill","container"}}==0 then local d=(x-e.position.x)^2+(y-e.position.y)^2 if not best or d<best.d then best={x=x,y=y,d=d} end end end ` +
-      `rcon.print(best and helpers.table_to_json(best) or "none")`)));
-  assert.ok(spot && spot.x !== undefined, "a free spot fully on peat for the blocked-output case");
+      `for _,pr in pairs(r.prototype.mineable_properties.products or {}) do if pr.name=="peat" then res[math.floor(r.position.x)..","..math.floor(r.position.y)]=true end end end ` +
+      `local best for k in pairs(res) do local tx,ty=k:match("(-?%d+),(-?%d+)") tx,ty=tonumber(tx),tonumber(ty) local x,y=tx+1,ty+1 ` +
+      `local ok=res[(tx+1)..","..ty] and res[tx..","..(ty+1)] and res[(tx+1)..","..(ty+1)] ` +
+      `if ok and #s.find_entities_filtered{position={x,y},radius=4,type={"mining-drill","container"}}==0 and s.can_place_entity{name="burner-mining-drill",position={x,y},force="player"} then ` +
+      `local d=(x-e.position.x)^2+(y-e.position.y)^2 if not best or d<best.d then best={x=x,y=y,d=d} end end end ` +
+      `rcon.print(best and helpers.table_to_json(best) or "none")`)).trim();
+  assert.notEqual(spotText, "none", "a free spot fully on peat for the blocked-output case");
+  const spot = JSON.parse(spotText);
   const probe = JSON.parse((await lua(
     `local s=game.surfaces[${S}] local d=s.create_entity{name="burner-mining-drill",position={${spot.x},${spot.y}},direction=defines.direction.north,force="player"} ` +
       `local t={x=math.floor(d.drop_position.x)+0.5,y=math.floor(d.drop_position.y)+0.5} d.destroy() ` +
