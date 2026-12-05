@@ -59,6 +59,8 @@ const SNAP = oneLine([
   "out.keep_busy[o] = ((storage.keep_busy or {})[key] == true)",
   "end",
   "for code, p in pairs(storage.pairing) do out.pairing[code] = p.app end",
+  "out.paths = {} for req, r in pairs(storage.path_requests) do out.paths[tostring(req)] = tostring(r.owner) end",
+  "out.turn = {} for _, x in ipairs((storage.outpost_turn or {q = {}}).q) do out.turn[#out.turn + 1] = {x[1], x[2]} end",
   "for app, m in pairs(storage.models or {}) do local c = {} for _, x in ipairs(m.catalog or {}) do c[#c + 1] = x.name end out.models[app] = {catalog = c, active = m.active, request = m.request and m.request.name or nil} end",
   "return out end",
 ]);
@@ -66,6 +68,7 @@ const SNAP = oneLine([
 const asList = (x: any) => (Array.isArray(x) ? x : []);
 const snapshot = async (lua: (c: string) => Promise<string>) => {
   const s = JSON.parse(await lua(MOD + SNAP + " rcon.print(helpers.table_to_json(snap()))"));
+  s.turn = asList(s.turn);
   for (const key of ["goals", "tasks", "chat", "pings"]) for (const o of Object.keys(s[key])) s[key][o] = asList(s[key][o]);
   for (const m of Object.values<any>(s.models)) m.catalog = asList(m.catalog);
   return s;
@@ -164,15 +167,22 @@ async function build() {
         MOD +
           "local T = mod('tools') local J = mod('jobs') " +
           "local key for k, r in pairs(storage.engineers) do if r.owner == 7 then key = k end end " +
+          "mod('util').turn('0:g1', game.tick, false) " +
           "T.run(key, 'walk_to', {x = 100, y = 40}) J.tick({tick = game.tick}) local n = 0 for _ in pairs(storage.path_requests) do n = n + 1 end " +
           "game.tick_paused = true rcon.print(n)",
       )
     ).trim();
     console.log("path requests outstanding at save:", outstanding);
+    // What each app had been sent before the save, to be resumed from a cursor in the middle.
+    const sent = (p: any) => (p.items ?? []).map((i: any) => [i.id, i.kind]);
+    const preA = sent(await a.poll(0));
+    const preB = sent(await b.poll(0));
+    assert.ok(preA.length >= 3 && preB.length >= 2, "events are waiting for both apps");
     const before = await snapshot(lua);
+    assert.ok(Object.keys(before.paths).length >= 1 && before.turn.length === 1, `a path request and a planner key are pending: ${JSON.stringify([before.paths, before.turn])}`);
     writeFileSync(join(ROOT, ".local", "migration-before.json"), JSON.stringify(before, null, 1));
     await server.keep(save1);
-    return { before, outstanding: Number(outstanding), pollA: (await a.poll(0)).seq };
+    return { before, outstanding: Number(outstanding), preA, preB };
   } finally {
     await server.stop();
   }
@@ -206,11 +216,15 @@ function sameStatic(before: Before, after: Before, label: string) {
   assert.deepEqual(after.pairing, before.pairing, `${label}: the code still waiting`);
   assert.deepEqual(after.models, before.models, `${label}: models and requests`);
   assert.deepEqual(after.options, before.options, `${label}: options from the app's poll`);
+  assert.deepEqual(after.paths, before.paths, `${label}: the pathfinder's outstanding requests still point at their engineers`);
+  assert.deepEqual(after.turn, before.turn, `${label}: the planner's turn queue (a pending key and its tick)`);
   assert.equal(after.session, before.session, `${label}: the save's session`);
 }
 
-async function check(before: Before, outstanding: number) {
-  const server = await startServer({ port: 34482, save: save1, ...(LOAD_OLD ? { modDir: OLD_MOD_DIR } : {}), modVersion: "0.2.41" });
+// The save was written by 0.2.40. The mod under test is loaded at its own version (so on_configuration_changed runs as for a real
+// update); 0.2.40 itself is loaded under a made-up newer one, as is the second load below (the next release's number).
+async function check(before: Before, outstanding: number, preA: any[], preB: any[]) {
+  const server = await startServer({ port: 34482, save: save1, ...(LOAD_OLD ? { modDir: OLD_MOD_DIR, modVersion: "0.2.41" } : {}) });
   const lua = (code: string) => server.rcon.command("/sc " + code);
   const a = new Game(server.rcon, "mig-a");
   const b = new Game(server.rcon, "mig-b");
@@ -221,6 +235,14 @@ async function check(before: Before, outstanding: number) {
     await lua("game.tick_paused=true rcon.print('ok')");
     const after = await snapshot(lua);
     sameStatic(before, after, "load");
+    const IDENTITY =
+      MOD + "local o = {schema = storage.schema, next = storage.next_engineer, e = {}} for k, r in pairs(storage.engineers) do o.e[#o.e + 1] = {key = k, id = r.id, owner = r.owner, number = r.number} end " +
+      "table.sort(o.e, function(x, y) return x.key < y.key end) rcon.print(helpers.table_to_json(o))";
+    if (!LOAD_OLD) {
+      const ident = JSON.parse(await lua(IDENTITY));
+      assert.deepEqual(ident, { schema: 2, next: 8, e: [{ key: 0, id: 0, owner: 0, number: 1 }, { key: 7, id: 7, owner: 7, number: 1 }] }, "schema 2, ids kept from the owner keys, display numbers #1, the allocator above every key in use");
+      assert.equal((await lua(MOD + "rcon.print(mod('engineer').allocate())")).trim(), "8", "the next id is 8");
+    }
     const hello = { a: await a.hello(), b: await b.hello(), c: await c.hello(), unknown: await new Game(server.rcon, "nobody").hello() };
     assert.equal(hello.a.paired && hello.b.paired, true, "both apps stay paired");
     assert.equal(hello.c.paired, false, "the waiting code isn't a pairing");
@@ -240,9 +262,12 @@ async function check(before: Before, outstanding: number) {
     assert.deepEqual((pollB.items ?? []).filter((i: any) => i.kind === "reminder").map((i: any) => i.data.note), ["b-reminder-1", "b-reminder-2"], "B's reminders");
     assert.ok(!(pollA.items ?? []).some((i: any) => i.kind === "reminder"), "A sees none of B's events");
     assert.ok(!(pollB.items ?? []).some((i: any) => i.kind === "message"), "B sees none of A's events");
+    const ids = (items: any[]) => items.map((i: any) => [i.id, i.kind]);
+    assert.deepEqual(ids(pollA.items).slice(0, preA.length), preA, "A's events are the ones it was sent before the save, same ids");
+    assert.deepEqual(ids(pollB.items).slice(0, preB.length), preB, "B's events likewise");
     const cursor = pollA.items.find((i: any) => i.kind === "message").id;
     const rest = ((await a.poll(cursor)) as any).items ?? [];
-    assert.ok(rest.every((i: any) => i.id > cursor) && rest.some((i: any) => i.kind === "message"), "the cursor resumes after the first message");
+    assert.deepEqual(ids(rest).slice(0, preA.filter(([id]) => id > cursor).length), preA.filter(([id]) => id > cursor), "a cursor kept in the middle of the stream resumes exactly after it");
     assert.match(String(pollA.items.filter((i: any) => i.kind === "message")[1].data.text), /^second \(5,5\) message \[Owner pinged \(3,4\)/, "A's message carries its own ping, not B's");
     assert.equal(pollA.keep_busy, undefined);
     assert.equal(pollA.alive, true);
@@ -353,7 +378,10 @@ async function check(before: Before, outstanding: number) {
     sameGoalsAndChat(before, await snapshot(lua));
     await lua("game.tick_paused=false game.speed=1 rcon.print('ok')");
     await server.keep(save2);
-    return await snapshot(lua);
+    return { snap: await snapshot(lua), ident: LOAD_OLD ? null : JSON.parse(await lua(IDENTITY)) };
+  } catch (error) {
+    console.error("server log:", server.log().slice(-3500));
+    throw error;
   } finally {
     await server.stop();
   }
@@ -369,8 +397,8 @@ function sameGoalsAndChat(before: Before, after: Before) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 3. Loading the result again under another version changes nothing.
-async function again(first: Before) {
-  const server = await startServer({ port: 34484, save: save2, ...(LOAD_OLD ? { modDir: OLD_MOD_DIR } : {}), modVersion: "0.2.42" });
+async function again(first: Before, ident: any) {
+  const server = await startServer({ port: 34484, save: save2, ...(LOAD_OLD ? { modDir: OLD_MOD_DIR } : {}), modVersion: LOAD_OLD ? "0.2.42" : "0.2.43" });
   const lua = (code: string) => server.rcon.command("/sc " + code);
   try {
     await lua("rcon.print(1)");
@@ -384,6 +412,13 @@ async function again(first: Before) {
     // The roster, keys and record shapes themselves are the migration's business: the code under test says so.
     const shape = JSON.parse(await lua(MOD + "local o = {} for k, r in pairs(storage.engineers) do o[#o + 1] = {key = k, id = r.id, owner = r.owner} end table.sort(o, function(x, y) return x.key < y.key end) rcon.print(helpers.table_to_json(o))"));
     console.log("engineer keys after two configuration changes:", JSON.stringify(shape));
+    if (!LOAD_OLD) {
+      const IDENTITY =
+        MOD + "local o = {schema = storage.schema, next = storage.next_engineer, e = {}} for k, r in pairs(storage.engineers) do o.e[#o.e + 1] = {key = k, id = r.id, owner = r.owner, number = r.number} end " +
+        "table.sort(o.e, function(x, y) return x.key < y.key end) rcon.print(helpers.table_to_json(o))";
+      assert.deepEqual(JSON.parse(await lua(IDENTITY)), ident, "the second configuration change leaves schema, ids, numbers and the allocator alone");
+      assert.equal((await lua(MOD + "rcon.print(mod('engineer').allocate())")).trim(), "9", "the next id is 9: none is given twice");
+    }
   } finally {
     await server.stop();
   }
@@ -391,8 +426,8 @@ async function again(first: Before) {
 
 try {
   const built = await build();
-  const first = await check(built.before, built.outstanding);
-  await again(first);
+  const first = await check(built.before, built.outstanding, built.preA, built.preB);
+  await again(first.snap, first.ident);
   console.log(`Migration test passed (${LOAD_OLD ? "0.2.40 loading its own save" : "current mod loading a 0.2.40 save"}).`);
 } catch (error) {
   console.error(error);

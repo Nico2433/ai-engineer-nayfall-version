@@ -126,6 +126,20 @@ async function main() {
     const next = JSON.parse(await lua(MOD + " local E = mod('engineer') local x, y = E.allocate(), E.allocate() rcon.print(helpers.table_to_json({x, y, storage.next_engineer}))"));
     assert.deepEqual(next, [8, 9, 10]);
 
+    // Refused test calls change nothing: no body, no pairing, no ping, and a message for nobody isn't public chat.
+    const state = async () =>
+      JSON.parse(await lua(MOD + " local n = 0 for _ in pairs(game.surfaces[1].find_entities_filtered{type = 'character'}) do n = n + 1 end local pings = 0 for _, l in pairs(storage.pings) do pings = pings + #l end local apps = {} for app, o in pairs(storage.apps) do apps[#apps + 1] = app .. '=' .. o end table.sort(apps) rcon.print(helpers.table_to_json({characters = n, pings = pings, apps = apps, next = storage.next_engineer}))"));
+    const clean = await state();
+    assert.equal((await raw("ids-c", "test_spawn", { engineer_id: 7 })).ok, false, "test_spawn with a taken id is refused");
+    assert.equal((await raw("ids-a", "test_engineer", { owner: 4, id: 3 })).ok, false, "test_engineer with a taken id is refused");
+    assert.deepEqual(await state(), clean, "refused spawns left the characters, the pairings and the allocator alone");
+    assert.equal((await raw("ids-z", "test_spawn", { engineer_id: 50 })).ok, true, "owner 0's test engineer, id 50");
+    const paired = await state();
+    assert.equal((await raw("ids-z", "test_chat", { index: 0, name: "Owner", text: "look [gps=5,5]", to: 99 })).ok, false, "a message to an owner without an engineer is refused");
+    assert.deepEqual(await state(), paired, "and kept as no ping for anybody (it isn't public chat)");
+    assert.equal((await raw("ids-z", "test_chat", { index: 0, name: "Owner", text: "look [gps=5,5]" })).ok, true);
+    assert.ok((await state()).pings > paired.pings, "public chat is kept for the engineers");
+
     // A configuration change on this save: the same records, keys, ledgers and queues.
     const shapeBefore = await shapeOf(lua);
     await server.keep(save);
