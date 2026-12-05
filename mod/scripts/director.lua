@@ -18,7 +18,7 @@ local QUALITY = 90           -- JPEG quality: a 1920x1080 frame is a few hundred
 -- the engineer they may talk to, only while the map settings still allow it.
 local function target(player, id)
   local rec = engineer.get(id or engineer.id_of(player.index))
-  if not (rec and rec.entity and (rec.owner == player.index or util.may_talk(rec.owner, player))) then return nil end
+  if not (rec and rec.entity and (rec.owner == player.index or util.may_use(rec, player))) then return nil end
   return rec.entity
 end
 

@@ -54,12 +54,12 @@ local function still_ok(rec, e, p)
   if not (e and e.valid) or e.force.name ~= p.force or e.surface.name ~= p.surface then return false end
   local player = p.index > 0 and game.get_player(p.index) or nil
   if not player then return p.index == rec.owner end -- (the test owner 0, or a player gone from the save)
-  return player.force.name == p.force and util.may_talk(rec.owner, player)
+  return player.force.name == p.force and util.may_use(rec, player)
 end
 
 local function keep(rec, speaker, found)
   local e = rec.entity
-  if not (e and e.valid) or e.force.name ~= player_force(speaker) or not util.may_talk(rec.owner, speaker) then return end
+  if not (e and e.valid) or e.force.name ~= player_force(speaker) or not util.may_use(rec, speaker) then return end
   for _, p in ipairs(found) do
     if p.surface == e.surface.name then
       storage.pings = storage.pings or {}

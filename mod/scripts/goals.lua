@@ -2528,7 +2528,7 @@ function M.add_farm_at(rec, item, at, rate, origin)
   local where = serpent.line(util.pos(at))
   if not tower then util.fail("No agricultural tower at " .. where .. " (observe or marks give positions)") end
   local user = tower.last_user
-  if tower.force ~= e.force or (user and not util.may_talk(rec.owner, user)) then
+  if tower.force ~= e.force or (user and not util.may_use(rec, user)) then
     util.fail("The " .. tower.name .. " at " .. where .. " isn't one you may use (another force's, or placed by a player who can't use you)")
   end
   local proto = tower.prototype

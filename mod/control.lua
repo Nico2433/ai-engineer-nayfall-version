@@ -22,6 +22,7 @@ local tools = require("scripts.tools")
 local world = require("scripts.world")
 local compat = require("scripts.compat.loader")
 local marks = require("scripts.marks")
+local roster = require("scripts.roster")
 local base_supply = require("scripts.base_supply")
 local farm = require("scripts.farm")
 local outpost = require("scripts.outpost")
@@ -196,6 +197,12 @@ script.on_event(defines.events.on_gui_click, function(event)
     end)
     if not ok then player.print(type(err) == "table" and err.message or tostring(err)) end
     if id then bridge.refresh_tasks(id) end
+  elseif element.name == "aie_create" or element.name == "aie_remove" or element.name == "aie_assign" or element.name == "aie_unassign" then
+    -- The picker's controls: the same handlers as /ai create | remove | assign | unassign (roster.lua), owners only.
+    local action = element.name:sub(5)
+    local who = (action == "assign" or action == "unassign") and gui.who_text(player) or nil
+    local answer = roster.gui_action(player, action, who)
+    if answer and answer ~= "" and not gui.show_here(player, "AI Engineer", answer) then player.print(answer) end
   elseif element.name == "aie_help" then
     bridge.help(player)
   elseif element.name == "aie_clear" then
@@ -228,6 +235,12 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
   if not (player and event.element.valid) then return end
   -- The provider list only changes which models the second one shows; the model list chooses (by name).
   if gui.provider_choice(player, event.element) then return end
+  local picked = gui.engineer_choice(player, event.element)
+  if picked then
+    local ok, answer = roster.select(player, picked)
+    if not ok then player.print(answer) end
+    return
+  end
   local name = gui.model_choice(player, event.element)
   if name then bridge.model_said(player, name, true) end
 end)
@@ -248,6 +261,7 @@ end)
 script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed},
   function(event) gui.refit(game.get_player(event.player_index)) end)
 script.on_event(defines.events.on_player_removed, function(event)
+  roster.player_removed(event.player_index)
   gui.player_removed(event.player_index)
   marks.player_removed(event.player_index)
   bridge.player_removed(event.player_index)

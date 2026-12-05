@@ -14,6 +14,7 @@ local goals = require("scripts.goals")
 local tips = require("scripts.tips")
 local compat = require("scripts.compat.loader")
 local marks = require("scripts.marks")
+local roster = require("scripts.roster")
 local M = {}
 
 -- The AI is (about to be) in a turn of engineer `id`: its keep-busy build order holds off meanwhile (see autopilot.lua).
@@ -87,7 +88,7 @@ end
 
 -- The player's own engineer while it is in the world, and its id (the first one: an app drives one per owner for now).
 local function own_engineer(player)
-  return engineer.get(util.first_engineer(player.index))
+  return engineer.get(util.owned_selected(player.index))
 end
 
 -- Why a player without an engineer can't talk to one: another player's engineer on their surface that
@@ -109,9 +110,10 @@ end
 -- `/ai` alone, the shortcut and its key: the owner's window, else a guest window for the nearest engineer
 -- the map settings let this player talk to (only their own exchanges with it), else why not.
 function M.toggle_window(player)
-  if own_engineer(player) or M.owns_app(player.index) then gui.toggle(player); return end
-  local id = open_engineer(player)
-  if id then gui.toggle(player, id) else player.print(M.not_paired(player)) end
+  local sel, own = roster.selected(player)
+  if sel then gui.toggle(player, (not own) and sel or nil)
+  elseif M.owns_app(player.index) then gui.toggle(player)
+  else player.print(M.not_paired(player)) end
 end
 
 -- `/ai help` (also the window's ? button): every command, and what the map settings allow right now.
@@ -120,9 +122,9 @@ function M.help(player)
   local help = {"ai-engineer.help", {"string-mod-setting.ai-engineer-access-" .. s["ai-engineer-access"].value},
     s["ai-engineer-allow-cheats"].value and {"ai-engineer.on"} or {"ai-engineer.off"},
     s["ai-engineer-respect-pollution"].value and {"ai-engineer.on"} or {"ai-engineer.off"},
-    s["ai-engineer-use-force-production"].value and {"ai-engineer.on"} or {"ai-engineer.off"}}
+    s["ai-engineer-use-force-production"].value and {"ai-engineer.on"} or {"ai-engineer.off"}, tostring(roster.cap())}
   -- In the chat window when it's open (it stays readable there), else in the game's chat.
-  local mine = util.first_engineer(player.index)
+  local mine = util.owned_selected(player.index)
   if mine then gui.log(mine, "AI Engineer", help)
   elseif not gui.show_here(player, "AI Engineer", help) then player.print(help) end
 end
@@ -134,7 +136,7 @@ function M.player_says(player, text)
   if text:lower() == "help" then M.help(player); return nil end
   if text:lower() == "world" then
     -- What this world offers (any mods), from where the engineer is (or the player, without one yet).
-    local mine = util.first_engineer(player.index)
+    local mine = util.owned_selected(player.index)
     local rec = engineer.get(mine)
     local at = rec and rec.entity and rec.entity.valid and rec.entity or player
     -- (Around the engineer's home, as the world op: the autopilot's search center.)
@@ -151,13 +153,26 @@ function M.player_says(player, text)
     M.model_said(player, text:sub(6))
     return nil
   end
+  -- The roster's commands (list, select, create, remove, assign, unassign): the same handlers as the window's buttons.
+  local lines = roster.command(player, text)
+  if lines then
+    for _, line in ipairs(lines) do
+      if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
+    end
+    return nil
+  end
   if #text > MAX_MESSAGE then return "That message is too long (" .. MAX_MESSAGE .. " characters max)." end
-  local mine = util.first_engineer(player.index)
-  if not mine and not M.owns_app(player.index) then
-    -- Another player's engineer may take this player's requests (map settings). Its owner sees them in the chat window;
-    -- stop, clear and keep-busy stay the owner's.
-    local id = open_engineer(player)
-    if not id then return M.not_paired(player) end
+  -- Who it is for: the engineer the player selected (checked now: the settings, the blacklist and assignments change), their own
+  -- first one, else the nearest they may talk to. `own`: it is theirs; stop, clear, autopilot, its name and the model stay its owner's.
+  local sel, own = roster.selected(player)
+  local mine = own and sel or nil
+  if sel and not own then
+    local lower_word = text:lower()
+    if lower_word == "stop" or lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
+      or text:match("^[Nn][Aa][Mm][Ee]%s") then
+      return "Only " .. (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name .. " can do that to " .. roster.label(storage.engineers[sel]) .. "."
+    end
+    local id = sel
     local name = engineer_name(id)
     -- A line of the engineer's shared chat, by name, in the windows of everyone allowed to use it (its
     -- replies too, see ops.say); in game chat when this player's window is closed.
@@ -203,7 +218,7 @@ end
 -- New chat: stops the engineer and has the app start a fresh Claude conversation. Every request
 -- resends the whole conversation, so a short one is cheaper. The game itself is untouched.
 function M.clear(player)
-  local id = util.first_engineer(player.index)
+  local id = util.owned_selected(player.index)
   if not id then return end
   local rec = engineer.get(id)
   if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, false) end
@@ -219,7 +234,7 @@ end
 -- into labels and chat. The app tells the AI its new name on its next turn (poll returns it).
 local MAX_NAME = 30
 function M.rename(player, name)
-  local rec = engineer.get(util.first_engineer(player.index))
+  local rec = engineer.get(util.owned_selected(player.index))
   if not rec then return "You don't have an engineer to name yet." end
   name = name:gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
   if name == "" then return "Give it a name: /ai name <name>." end
@@ -270,7 +285,7 @@ local function set_keep_busy(id, on)
 end
 
 function M.set_keep_busy(player, on)
-  local id = util.first_engineer(player.index)
+  local id = util.owned_selected(player.index)
   if not id then return end
   set_keep_busy(id, on)
   gui.set_keep_busy(player, on)
@@ -504,6 +519,10 @@ end
 
 local ops = {}
 
+local function plain_error(err)
+  return type(err) == "table" and tostring(err[1]) or tostring(err)
+end
+
 ops.hello = function(req)
   local owner, player = owner_of(req.app)
   return {protocol = PROTOCOL, mod_version = script.active_mods["ai-engineer"], session = storage.session, tick = game.tick,
@@ -651,7 +670,7 @@ ops.say = function(req)
     local color = string.format("%.2f,%.2f,%.2f", c.r, c.g, c.b)
     local line = {"", "[color=" .. color .. "]" .. name .. ":[/color] ", text}
     for _, p in pairs(game.connected_players) do
-      if util.may_talk(owner, p) then p.print(line) end
+      if util.may_use(storage.engineers[id], p) then p.print(line) end
     end
   end
   return {}
@@ -844,6 +863,51 @@ ops.test_player_removed = function(req)
   test_world("test_player_removed")
   M.player_removed(tonumber(req.index) or -1)
   return {}
+end
+
+-- Test-only: a made-up player (name and index; no real player exists on the headless server) for the roster tests.
+ops.test_player = function(req)
+  test_world("test_player")
+  local index = tonumber(req.index)
+  if not index or index < 0 then util.fail("Bad index") end
+  storage.test_players = storage.test_players or {}
+  storage.test_players[index] = {index = index, name = tostring(req.name or ("Player" .. index))}
+  return {}
+end
+
+-- The made-up player `index` as an object the handlers can use: what it is told is collected in `lines`.
+local function fake_player(index)
+  local data = (storage.test_players or {})[tonumber(index) or -1]
+  if not data then util.fail("No test player " .. tostring(index)) end
+  local lines = {}
+  return {index = data.index, name = data.name, valid = true, connected = true, admin = false, color = {1, 1, 1},
+    force = game.forces.player, surface = game.surfaces[1], position = {x = 0, y = 0}, gui = {screen = {}}, print = function(m) lines[#lines + 1] = plain_error(m) end}, lines
+end
+
+-- Test-only: player `as` typing `/ai <text>` (or a message in the window): what they were told, and the error if any.
+ops.test_say = function(req)
+  test_world("test_say")
+  local p, lines = fake_player(req.as)
+  local err = M.player_says(p, tostring(req.text or ""))
+  return {lines = lines, error = err ~= nil and plain_error(err) or nil}
+end
+
+-- Test-only: the window's create / remove / assign / unassign / select handlers for player `as` (`arg`: a name or id).
+ops.test_gui = function(req)
+  test_world("test_gui")
+  local p, lines = fake_player(req.as)
+  local answer = roster.gui_action(p, tostring(req.action), req.arg)
+  return {answer = answer, lines = lines}
+end
+
+-- Test-only: what player `as` sees of the roster: the picker rows, the ids they stand for, the selected id and what they may use.
+ops.test_view = function(req)
+  test_world("test_view")
+  local p = fake_player(req.as)
+  local sel, own = roster.selected(p)
+  local may = {}
+  for _, id in ipairs(util.engineer_order()) do may[tostring(id)] = util.may_use(storage.engineers[id], p) end
+  return {picker = roster.picker(p), selected = sel, own = own, usable = roster.accessible(p), may = may}
 end
 
 -- Test-only stand-in for the owner's keep-busy checkbox (see test_spawn).

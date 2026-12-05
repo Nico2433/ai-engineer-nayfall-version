@@ -50,7 +50,7 @@ end
 
 -- Whether `player` may use `rec` (talk to it, hand it things): the map settings' policy (util.may_talk, by owner).
 function M.may_use(rec, player)
-  return rec ~= nil and util.may_talk(rec.owner, player)
+  return rec ~= nil and util.may_use(rec, player)
 end
 
 -- The nearest engineer on the player's surface, not one of their own, that the map settings let them talk to
@@ -59,7 +59,7 @@ function M.talk_target(player)
   local best, best_d
   for _, id in ipairs(M.ids()) do
     local rec = storage.engineers[id]
-    if rec.owner ~= player.index and util.may_talk(rec.owner, player) and rec.entity and rec.entity.valid
+    if rec.owner ~= player.index and util.may_use(rec, player) and rec.entity and rec.entity.valid
       and rec.entity.surface == player.surface then
       local d = util.distance(rec.entity.position, player.position)
       if not best_d or d < best_d then best, best_d = id, d end
@@ -360,7 +360,11 @@ end
 function M.create(owner, surface, force, near, color, name, want_id)
   if want_id and storage.engineers[want_id] then util.fail("Engineer id " .. want_id .. " is taken") end
   local entity = new_body(surface, force, near, color)
-  local rec = {name = name, id = M.allocate(want_id), owner = owner, number = #util.engineer_ids(owner) + 1}
+  local used = {}
+  for _, other in ipairs(util.engineer_ids(owner)) do used[storage.engineers[other].number or 0] = true end
+  local number = 1
+  while used[number] do number = number + 1 end
+  local rec = {name = name, id = M.allocate(want_id), owner = owner, number = number}
   storage.engineers[rec.id] = rec
   util.roster_changed()
   return embody(rec, entity)

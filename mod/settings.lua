@@ -34,6 +34,16 @@ data:extend({
     order = "d",
   },
   {
+    -- Engineers one player may have (dead and offline ones count, engineers assigned to them don't). Lowering it deletes nobody.
+    type = "int-setting",
+    name = "ai-engineer-max-per-player",
+    setting_type = "runtime-global",
+    default_value = 3,
+    minimum_value = 1,
+    maximum_value = 8,
+    order = "bb",
+  },
+  {
     type = "bool-setting",
     name = "ai-engineer-allow-cheats",
     setting_type = "runtime-global",

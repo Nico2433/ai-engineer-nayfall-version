@@ -47,7 +47,7 @@ end
 -- (checked every time: admins change the settings mid-game).
 local function allowed(player, id)
   local rec = storage.engineers[id]
-  return rec ~= nil and util.may_talk(rec.owner, player)
+  return rec ~= nil and util.may_use(rec, player)
 end
 
 -- An engineer's conversation, by its id.
@@ -229,18 +229,24 @@ local function panel(player)
     frame = build(player, location)
     if draft ~= "" then field_of(frame).text = draft end
   end
-  -- A guest who may no longer talk to the engineer (settings changed, it's gone) loses the window.
+  -- A guest who may no longer talk to the engineer (settings changed, it's gone, the assignment was taken back) loses the window.
   if frame and frame.tags.guest and not allowed(player, frame.tags.guest) then
     frame.destroy()
     storage.chat_guest[player.index] = nil
     return nil
+  end
+  -- A window whose engineer is gone or no longer the one selected shows the one that is.
+  if frame and frame.tags.shown ~= (guest_of(player) or util.owned_selected(player.index)) then
+    local location = frame.location
+    frame.destroy()
+    frame = build(player, location)
   end
   return frame
 end
 
 -- The engineer whose chat a window shows: the guest's, else the player's own (first), nil when they have none.
 local function shown(player, frame)
-  return frame.tags.guest or util.first_engineer(player.index)
+  return frame.tags.guest or util.owned_selected(player.index)
 end
 
 local SELF_COLOR, PLAYER_COLOR = "0.6,1,0.6", "1,0.85,0.5"
@@ -286,7 +292,7 @@ end
 -- Fills the log from the stored conversation (without the app's log lines when the player hid them).
 local function fill_log(player, log, width)
   local quiet = flag(player, "quiet")
-  local id = guest_of(player) or util.first_engineer(player.index)
+  local id = guest_of(player) or util.owned_selected(player.index)
   if not id or (guest_of(player) and not allowed(player, id)) then return end
   for _, entry in ipairs(log_of(id)) do
     if not (quiet and entry.log) then add_line(log, entry, width, player, id) end
@@ -314,7 +320,7 @@ build = function(player, location)
   -- A destroyed log never sends its leave event: start out not hovered.
   if storage.chat_hover then storage.chat_hover[player.index] = nil end
   local guest = guest_of(player)
-  local frame = player.gui.screen.add{type = "frame", name = PANEL, direction = "vertical", tags = {layout = LAYOUT, guest = guest}}
+  local frame = player.gui.screen.add{type = "frame", name = PANEL, direction = "vertical", tags = {layout = LAYOUT, guest = guest, shown = guest or util.owned_selected(player.index)}}
   local open_side = side_open(player)
 
   -- Everything in the title bar is centred on one line: light, title, grip, the autopilot box and buttons.
@@ -344,11 +350,11 @@ build = function(player, location)
     autopilot.style.left_margin = 2
     autopilot.style.right_margin = 2
     autopilot.add{type = "checkbox", name = "aie_keep_busy", caption = "Autopilot",
-      state = (storage.keep_busy or {})[util.first_engineer(player.index) or -1] == true,
+      state = (storage.keep_busy or {})[util.owned_selected(player.index) or -1] == true,
       tooltip = "Between your requests, the engineer builds and grows a burner base by itself (iron, a coal loop, stone, copper, then more of each), keeps it fueled and crafts basic parts into a chest. Your requests always come first."}
     -- The model the app uses, and the one it's switching to (the owner's window only: guests never see either).
   end
-  local cost = titlebar.add{type = "label", name = "cost", caption = guest and "" or cost_of(storage.status[util.first_engineer(player.index) or -1]),
+  local cost = titlebar.add{type = "label", name = "cost", caption = guest and "" or cost_of(storage.status[util.owned_selected(player.index) or -1]),
     tooltip = "Estimated API cost for this save"}
   cost.drag_target = frame
   cost.style.font = "default-small"
@@ -382,6 +388,45 @@ build = function(player, location)
     pending.style.font = "default-small"
     pending.style.font_color = {1, 0.85, 0.5}
     fill_models(player, row)
+  end
+
+  -- The picker (owner · #n · name): which engineer this window talks to. By id (the tags), never by position; for an owner the
+  -- create / remove / assign controls too. Shown when there is a choice or something to manage (roster.lua draws the data).
+  local pick = M.picker_source and M.picker_source(player)
+  if pick and (#pick.ids > 1 or pick.owner) then
+    local row = frame.add{type = "flow", name = "engineers", direction = "horizontal"}
+    row.style.horizontal_spacing = 4
+    row.style.vertical_align = "center"
+    row.style.horizontally_stretchable = true
+    local list = row.add{type = "drop-down", name = "aie_engineer", items = pick.items, selected_index = pick.selected > 0 and pick.selected or nil,
+      tags = {ids = pick.ids}, tooltip = "The engineer this window talks to (owner · #n · name)"}
+    list.style.horizontally_stretchable = true
+    list.style.minimal_width = 120
+    list.style.height = 24
+    if pick.owner then
+      local function small(name, caption, tooltip)
+        local b = row.add{type = "button", name = name, caption = caption, tooltip = tooltip, style = "tool_button"}
+        b.style.minimal_width = 0
+        b.style.width = 24
+        b.style.height = 24
+        b.style.padding = 0
+      end
+      small("aie_create", "+", "Make another engineer (" .. pick.count .. " of " .. pick.cap .. " allowed per player)")
+      if not guest then
+        small("aie_remove", "-", "Remove the selected engineer for good (click twice; what it carries comes back to you, what it built stays)")
+        local who = row.add{type = "textfield", name = "aie_who", tooltip = "A player's name, for assign / unassign"}
+        who.style.width = 90
+        who.style.height = 24
+        local a = row.add{type = "button", name = "aie_assign", caption = "assign", tooltip = "Let that player chat with and watch the selected engineer (never control it)"}
+        a.style.minimal_width = 0
+        a.style.height = 24
+        a.style.padding = {0, 4}
+        local u = row.add{type = "button", name = "aie_unassign", caption = "unassign", tooltip = "Take it back from that player"}
+        u.style.minimal_width = 0
+        u.style.height = 24
+        u.style.padding = {0, 4}
+      end
+    end
   end
 
   -- The log and, under it, a footer bar with the input, inside one inset panel like the game's own windows.
@@ -473,6 +518,44 @@ function M.open(player, guest)
   return build(player)
 end
 
+-- The open window drawn again (the engineers list or the selection changed): its place and draft kept. A closed one stays closed.
+function M.rebuild(player)
+  local screen = player.gui and player.gui.screen
+  local frame = screen and screen[PANEL]
+  if not (frame and frame.valid) then return end
+  local location = frame.location
+  local field = old_field_of(frame)
+  local draft = field and field.text or ""
+  frame.destroy()
+  frame = build(player, location)
+  if draft ~= "" then field_of(frame).text = draft end
+end
+
+function M.rebuild_all()
+  for _, p in pairs(game.players) do M.rebuild(p) end
+end
+
+-- The window's checks run now (an assignment ended, the blacklist or the setting changed): a guest who may no longer use the engineer
+-- loses it.
+function M.revalidate(player)
+  if player.gui and player.gui.screen and player.gui.screen[PANEL] then panel(player) end
+end
+
+-- The engineer id picked in the window's list (by the ids its rows stood for when drawn), else nil.
+function M.engineer_choice(player, element)
+  if element.name ~= "aie_engineer" or element.get_mod() ~= "ai-engineer" then return nil end
+  local ids = element.tags and element.tags.ids
+  local id = type(ids) == "table" and ids[element.selected_index] or nil
+  return type(id) == "number" and id or nil
+end
+
+-- What is typed in the window's player field.
+function M.who_text(player)
+  local frame = player.gui.screen[PANEL]
+  local row = frame and frame.valid and frame.engineers
+  return row and row.aie_who and row.aie_who.text or ""
+end
+
 -- Rebuilds a panel saved open by an older mod version (call when a player joins).
 function M.refresh(player)
   panel(player)
@@ -492,7 +575,7 @@ end
 
 -- The id of the engineer whose chat the player's window shows (or would show), nil when they have none.
 function M.shown_engineer(player)
-  return guest_of(player) or util.first_engineer(player.index)
+  return guest_of(player) or util.owned_selected(player.index)
 end
 
 -- The owner's window shows the app's models again (published, chosen or refused). Guests' windows have no list.

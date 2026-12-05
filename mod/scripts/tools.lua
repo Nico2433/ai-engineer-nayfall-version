@@ -119,7 +119,7 @@ local function ghost_summary(rec, found)
     local user = g.last_user
     local ok = user == nil
     if user then
-      if allowed[user.index] == nil then allowed[user.index] = util.may_talk(rec.owner, user) end
+      if allowed[user.index] == nil then allowed[user.index] = util.may_use(rec, user) end
       ok = allowed[user.index]
     end
     if ok then

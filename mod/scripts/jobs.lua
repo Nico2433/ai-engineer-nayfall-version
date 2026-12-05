@@ -1704,7 +1704,7 @@ local function receiver(rec, name)
   if name then
     player = game.get_player(name)
     if not player then util.fail("No player called " .. tostring(name)) end
-    if not util.may_talk(rec.owner, player) then
+    if not util.may_use(rec, player) then
       util.fail("You can only give items to your owner and players allowed to talk to you")
     end
   else
@@ -2285,7 +2285,7 @@ local GHOST_CHECKS = 20            -- ghosts checked (and skipped) at most a tic
 -- a player no longer in the save), the owner, or a player allowed to talk to this engineer (util.may_talk).
 function M.ghost_allowed(rec, ghost)
   local user = ghost.last_user
-  return user == nil or util.may_talk(rec.owner, user)
+  return user == nil or util.may_use(rec, user)
 end
 
 -- The item (name, count) that places a ghost, or nil.

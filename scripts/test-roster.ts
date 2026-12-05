@@ -1,0 +1,206 @@
+// Roster management (docs/plans/multi-engineer.md step 5): the per-player cap, creating and removing engineers (what they carry
+// comes back, queued craft ingredients included), assignments by (engineer, player) with the access policy, owner-only stop /
+// clear / management, two viewers of one engineer. The window can't be opened headless: its create / remove / assign / select
+// controls and /ai's commands are the same handlers (roster.command, roster.gui_action), exercised here through test ops.
+import { strict as assert } from "node:assert";
+import { startServer } from "./factorio";
+
+const MOD =
+  "__ai-engineer__ local function mod(n) for k, v in pairs(package.loaded) do if type(k) == 'string' and (k:find('scripts/' .. n, 1, true) or k:find('scripts.' .. n, 1, true)) then return v end end end";
+
+async function main() {
+  const server = await startServer({ port: 34500 });
+  const lua = (code: string) => server.rcon.command("/sc " + code);
+  const raw = async (app: string, op: string, payload: Record<string, unknown> = {}) =>
+    JSON.parse(await server.rcon.command("/aie " + JSON.stringify({ op, app, ...payload }))) as any;
+  // (An empty Lua table is `{}` in JSON: a list that is empty reads as one.)
+  const json = async (code: string) => {
+    const v = JSON.parse(await lua(MOD + " " + code));
+    return v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0 ? [] : v;
+  };
+  const APP = "ro-app";
+  // A made-up player typing: what they were told.
+  const say = async (as: number, text: string) => {
+    const r = await raw(APP, "test_say", { as, text });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r as { lines: string[]; error?: string };
+  };
+  const view = async (as: number) => {
+    const r = await raw(APP, "test_view", { as });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r;
+  };
+  const gui = async (as: number, action: string, arg?: unknown) => {
+    const r = await raw(APP, "test_gui", { as, action, arg });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r;
+  };
+  const setting = async (name: string, value: unknown) => {
+    const got = await lua(MOD + ` settings.global['${name}'] = {value = ${JSON.stringify(value)}} rcon.print(serpent.line(settings.global['${name}'].value))`);
+    assert.equal(got.trim(), JSON.stringify(value), `setting ${name}`);
+  };
+  const owned = async (owner: number) => (await json(`local o = {} for _, id in ipairs(mod('util').engineer_ids(${owner})) do o[#o + 1] = {id = id, n = storage.engineers[id].number} end rcon.print(helpers.table_to_json(o))`)) as Array<{ id: number; n: number }>;
+  const events = async (id: number, kind: string) =>
+    (await json(`local o = {} for _, e in ipairs(storage.events) do if e.engineer == ${id} and e.kind == '${kind}' then o[#o + 1] = e.data or {} end end rcon.print(helpers.table_to_json(o))`)) as any[];
+  try {
+    await lua("rcon.print(1)");
+    await lua(
+      "local s=game.surfaces[1] s.peaceful_mode=true for _,e in pairs(s.find_entities_filtered{area={{-60,-60},{60,60}}}) do e.destroy() end " +
+        "local t={} for x=-60,59 do for y=-60,59 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) rcon.print('ok')",
+    );
+    // Anna (3) and Bob (7) own an app and an engineer each; Cy (9) and Dee (11) have no app.
+    await raw(APP, "test_pair", { owner: 3 });
+    await raw("ro-bob", "test_pair", { owner: 7 });
+    for (const [index, name] of [[3, "Anna"], [7, "Bob"], [9, "Cy"], [11, "Dee"]] as const) assert.equal((await raw(APP, "test_player", { index, name })).ok, true);
+    assert.equal((await raw(APP, "test_engineer", { owner: 3, id: 20, name: "Anna One" })).ok, true);
+    assert.equal((await raw(APP, "test_engineer", { owner: 7, id: 30, name: "Bob One", position: { x: 20, y: 20 } })).ok, true);
+    await setting("ai-engineer-access", "owner");
+    await setting("ai-engineer-max-per-player", 3);
+
+    // ---- The cap: three by default; a fourth is refused; lowering it deletes nobody and blocks the next.
+    assert.match((await say(3, "create \"Two\"")).lines[0]!, /Made .*#2.*Two/);
+    assert.match((await say(3, "create \"Three\"")).lines[0]!, /Made .*#3.*Three/);
+    const fourth = await say(3, "create \"Four\"");
+    assert.match(fourth.lines[0]!, /most one player may have/, fourth.lines[0]!);
+    assert.deepEqual((await owned(3)).map((e) => e.n), [1, 2, 3], "numbers #1..#3");
+    await setting("ai-engineer-max-per-player", 2);
+    assert.equal((await owned(3)).length, 3, "lowering the cap deletes nobody");
+    assert.match((await say(3, "create \"Again\"")).lines[0]!, /most one player may have/);
+    // (Assigned ones aren't counted: Bob has one of his own and may be given more.)
+    await setting("ai-engineer-max-per-player", 3);
+    const [one, two, three] = (await owned(3)).map((e) => e.id) as [number, number, number];
+    assert.ok(one === 20 && two > one && three > two, `ids only grow: ${one} ${two} ${three}`);
+
+    // ---- A guest without an app: nothing without an assignment (owner-only), then chat and watch, never control.
+    assert.equal((await view(9)).selected, undefined, "Cy sees nothing to select");
+    assert.equal((await view(9)).may[String(one)], false);
+    const cy0 = await say(9, "hello there");
+    assert.ok(cy0.error || cy0.lines.length, "refused: not Cy's engineer");
+    assert.equal((await events(one, "message")).length, 0, "nothing reached the engineer");
+    assert.match((await say(9, `assign ${one} Dee`)).lines[0]!, /Only Anna can assign/, "a guest can't assign");
+    assert.match((await say(3, `assign ${one} Cy`)).lines[0]!, /Assigned .*Anna · #1 · Anna One.* to Cy/);
+    assert.deepEqual((await view(9)).usable, [one], "assigned: Cy may use it even with Owner only");
+    assert.match((await say(9, `select ${one}`)).lines[0]!, /Now addressing/);
+    assert.equal((await say(9, "walk to the iron")).error, undefined);
+    assert.deepEqual((await events(one, "message")).map((e) => e.from), ["Cy"], "Cy's message reached the engineer, by name");
+    for (const word of ["stop", "clear", "autopilot", "name Zed"]) assert.match((await say(9, word)).error ?? "", /Only Anna can do that/, `${word} is the owner's`);
+    for (const text of [`remove ${one} confirm`, `unassign ${one} Cy`, "create \"Mine\""]) assert.notEqual((await say(9, text)).lines[0]!, undefined, text);
+    assert.equal((await owned(3)).length, 3, "Cy removed and created nothing of Anna's");
+    assert.equal((await owned(9)).length, 0, "Cy has no app: no engineer of their own");
+    assert.equal((await events(one, "stop")).length + (await events(one, "reset")).length, 0, "no stop or clear reached it");
+    assert.equal((await json(`rcon.print(storage.engineers[${one}].chat_gen or 0)`)), 0);
+
+    // ---- Two viewers of one engineer: Cy and Dee both see it and speak to it; Anna reads both in its shared chat.
+    await say(3, `assign ${one} Dee`);
+    await say(11, `select ${one}`);
+    await say(11, "I am here too");
+    const log = (await json(`local o = {} for _, l in ipairs(storage.chat_log[${one}] or {}) do if l.by then o[#o + 1] = l.by .. ':' .. l.text end end rcon.print(helpers.table_to_json(o))`)) as string[];
+    assert.ok(log.includes("9:walk to the iron") && log.includes("11:I am here too"), `both viewers' lines are in its one conversation: ${log}`);
+    assert.deepEqual((await events(one, "message")).map((e) => e.from), ["Cy", "Dee"]);
+    assert.deepEqual([(await view(9)).selected, (await view(11)).selected], [one, one]);
+
+    // ---- A guest who also hosts: Bob has an app and his own engineer, and is given Anna's second one.
+    await say(3, `assign ${two} Bob`);
+    const bob = await view(7);
+    assert.deepEqual(bob.usable, [30, two], "his own first, then the one assigned");
+    assert.deepEqual([bob.own, bob.selected], [true, 30]);
+    assert.match((await say(7, `select ${two}`)).lines[0]!, /not yours/);
+    assert.equal((await view(7)).own, false);
+    await say(7, "from Bob to Anna's #2");
+    assert.deepEqual((await events(two, "message")).map((e) => e.from), ["Bob"]);
+    assert.match((await say(7, "stop")).error ?? "", /Only Anna/, "stop addresses the engineer he selected: not his");
+    assert.equal((await events(30, "stop")).length, 0, "and did not stop his own");
+    assert.match((await say(7, "select 30")).lines[0]!, /Now addressing/);
+    await say(7, "stop");
+    assert.equal((await events(30, "stop")).length, 1, "back on his own, stop is his");
+
+    // ---- Revoking and the blacklist end it at the next read, send or click (an open window checks the same each time).
+    assert.match((await say(3, `unassign ${one} Cy`)).lines[0]!, /Took .* back from Cy/);
+    const revoked = await view(9);
+    assert.equal(revoked.may[String(one)], false);
+    assert.equal(revoked.selected, undefined, "Cy's selection ended");
+    const before = (await events(one, "message")).length;
+    assert.ok((await say(9, "still there?")).error ?? (await say(9, "x")).lines.length, "refused after the revoke");
+    assert.equal((await events(one, "message")).length, before, "nothing sent");
+    assert.equal((await view(11)).may[String(one)], true, "Dee's assignment stands");
+    await setting("ai-engineer-blacklist", "dee");
+    const black = await view(11);
+    assert.deepEqual([black.may[String(one)], black.selected], [false, undefined], "the blacklist wins over an assignment");
+    await say(11, "blocked");
+    assert.equal((await events(one, "message")).length, before, "and its messages go nowhere");
+    await setting("ai-engineer-blacklist", "");
+    assert.equal((await view(11)).may[String(one)], true, "assigned again by lifting the blacklist");
+    await setting("ai-engineer-access", "everyone");
+    assert.equal((await view(9)).may[String(one)], true, "the access setting still applies to everyone else");
+    await setting("ai-engineer-access", "owner");
+
+    // ---- Owner-only clear, per engineer: Anna clears the one she selected; nothing else moves; a guest's clear is refused.
+    await say(3, `select ${two}`);
+    await say(3, "clear");
+    assert.deepEqual(
+      await json(`rcon.print(helpers.table_to_json({storage.engineers[${one}].chat_gen or 0, storage.engineers[${two}].chat_gen or 0, storage.engineers[${three}].chat_gen or 0}))`),
+      [0, 1, 0],
+    );
+    assert.equal((await events(two, "reset")).length, 1);
+    assert.equal((await events(one, "reset")).length, 0);
+    await say(11, `select ${one}`);
+    assert.match((await say(11, "clear")).error ?? "", /Only Anna/);
+
+    // ---- Two owners: Bob doesn't see, remove or assign Anna's engineers except the one given him.
+    assert.match((await say(7, `remove ${three} confirm`)).lines[0]!, /Only Anna can remove/);
+    assert.match((await say(7, `assign ${three} Cy`)).lines[0]!, /Only Anna can assign/);
+    assert.deepEqual((await view(7)).usable.includes(three), false);
+    assert.equal((await owned(3)).length, 3);
+
+    // ---- Remove: confirmed only; stops its job; what it carries (and the ingredients of queued crafts) comes back; what it
+    // built stays; records, selection and grants go; its id is never given again.
+    await lua(MOD + ` local e = storage.engineers[${three}].entity e.insert{name='iron-plate', count=20} e.insert{name='copper-plate', count=7} ` +
+      `game.surfaces[1].create_entity{name='wooden-chest', position={30, 30}, force='player'} ` +
+      `storage.goals[${three}] = {next = 2, list = {{id = 'g1', item = 'iron-gear-wheel'}}} storage.tasks[${three}] = {list = {}} ` +
+      `local U = mod('util') U.emit(${three}, 'reminder', {note = 'x'}) rcon.print('ok')`);
+    const total = (await json(`rcon.print(storage.engineers[${three}].entity.get_item_count('iron-plate'))`)) as number;
+    await lua(MOD + ` local e = storage.engineers[${three}].entity e.begin_crafting{recipe = 'iron-gear-wheel', count = 5} rcon.print(e.crafting_queue_size)`);
+    await say(3, `select ${three}`);
+    const unconfirmed = await say(3, `remove ${three}`);
+    assert.match(unconfirmed.lines[0]!, /for good/, "asks first");
+    assert.equal((await owned(3)).length, 3, "not removed without the word");
+    await say(3, `assign ${three} Cy`);
+    assert.match((await say(3, `remove ${three} confirm`)).lines[0]!, /Removed Anna · #3 · Three/);
+    const gone = await json(
+      `local on = 0 local copper = 0 for _, g in pairs(game.surfaces[1].find_entities_filtered{name = 'item-on-ground'}) do if g.stack.name == 'iron-plate' then on = on + g.stack.count elseif g.stack.name == 'copper-plate' then copper = copper + g.stack.count end end ` +
+        `local ev = 0 for _, e in ipairs(storage.events) do if e.engineer == ${three} then ev = ev + 1 end end ` +
+        `rcon.print(helpers.table_to_json({rec = storage.engineers[${three}] ~= nil, goals = storage.goals[${three}] ~= nil, tasks = storage.tasks[${three}] ~= nil, ev = ev, grant = (storage.grants or {})[${three}] ~= nil, chest = #game.surfaces[1].find_entities_filtered{name = 'wooden-chest'}, ` +
+        `iron = on, copper = copper, chars = #game.surfaces[1].find_entities_filtered{type = 'character'}, sel = (storage.selected or {})[3]}))`,
+    );
+    assert.deepEqual([gone.rec, gone.goals, gone.tasks, gone.ev, gone.grant], [false, false, false, 0, false], "its records are gone");
+    assert.equal(gone.chest, 1, "what was built stays");
+    assert.ok(gone.iron >= total, `the carried plates and the queued craft's ingredients (${total}) are on the ground: ${gone.iron}`);
+    assert.equal(gone.copper, 7);
+    assert.notEqual(gone.sel, three, "selection moved off it");
+    assert.equal(gone.chars, 3, "its body is gone (Anna's two, Bob's one)");
+    // ---- Delete-last and recreate: the number is made again, the id is new.
+    assert.match((await say(3, "create \"Again\"")).lines[0]!, /Made .*#3/);
+    const again = (await owned(3)).at(-1)!;
+    assert.deepEqual([again.n, again.id > three], [3, true], "number #3 again, a new id");
+    // A removed #2 is not made again as a second #3: the smallest free number.
+    await say(3, `remove ${two} confirm`);
+    await say(3, "create \"Mid\"");
+    assert.deepEqual((await owned(3)).map((e) => e.n).sort(), [1, 2, 3], "numbers stay one each");
+    // The same handlers the window's buttons call: remove is armed by a first click, done by the second.
+    await say(3, "select " + one);
+    assert.match((await gui(3, "remove")).answer, /Click remove again/);
+    assert.equal((await owned(3)).length, 3);
+    assert.match((await gui(3, "remove")).answer, /Removed/);
+    assert.equal((await owned(3)).length, 2);
+    assert.match((await gui(3, "create", "Window made")).answer, /Made/);
+    assert.match((await say(3, "list")).lines.join("\n"), /id \d+: Anna · #\d+ · /);
+    console.log("Roster test passed.");
+  } finally {
+    await server.stop();
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
