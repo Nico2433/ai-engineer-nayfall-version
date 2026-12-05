@@ -183,6 +183,20 @@ function M.first_engineer(owner)
   return M.engineer_ids(owner)[1]
 end
 
+-- Every engineer's id, ascending: the one order every loop whose order can matter to the simulation uses (never `pairs`).
+-- Kept in storage (`storage.engineer_order`); made again whenever it no longer matches the records (an engineer added or
+-- removed, a record put there by a test), which gives the same list on every peer.
+function M.engineer_order()
+  local order = storage.engineer_order
+  if not order or #order ~= table_size(storage.engineers) then
+    order = {}
+    for id in pairs(storage.engineers) do order[#order + 1] = id end
+    table.sort(order)
+    storage.engineer_order = order
+  end
+  return order
+end
+
 -- The ids of the engineers owned by player index `owner`, ascending (ids only grow: creation order).
 function M.engineer_ids(owner)
   local ids = {}

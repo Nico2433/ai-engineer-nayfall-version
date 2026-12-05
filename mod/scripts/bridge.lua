@@ -674,26 +674,26 @@ ops.test_spawn = function(req)
   -- A named surface that doesn't exist fails: falling back to the first would test the wrong planet.
   local surface = named_surface(req.surface) or game.surfaces[1]
   local near = req.position or game.forces.player.get_spawn_position(surface)
+  -- (`engineer_id`: the engineer's id, default 0, which is what the tests' own Lua addresses it by; ids are otherwise monotonic.)
+  -- The engineer first: a refused id changes nothing, the pairing included.
+  local first = engineer.first_of(0)
+  local e = engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer", not first and (tonumber(req.engineer_id) or 0) or nil).entity
   storage.apps[req.app] = 0
   if storage.models then storage.models[req.app] = nil end
   new_pairing(req.app)
-  -- (`engineer_id`: the engineer's id, default 0, which is what the tests' own Lua addresses it by; ids are otherwise monotonic.)
-  local first = engineer.first_of(0)
-  local e = engineer.spawn_at(0, surface, game.forces.player, near, {1, 1, 1}, "Test engineer", not first and (tonumber(req.engineer_id) or 0) or nil).entity
   return {surface = e.surface.name, planet = e.surface.planet and e.surface.planet.name or nil, position = e.position}
 end
 
 -- Test-only: an engineer of `owner` (a player index, no player needs to exist) with the id `id`, so tests can give an engineer an id
--- that is another owner's index (nothing may confuse the two). Fails when the owner already has one or the id is taken.
+-- that is another owner's index (nothing may confuse the two). An owner may have several (`number` counts them); fails when the id is taken.
 ops.test_engineer = function(req)
   test_world("test_engineer")
   local owner, id = tonumber(req.owner), tonumber(req.id)
   if not owner or not id then util.fail("Bad owner or id") end
-  if engineer.first_of(owner) then util.fail("Owner " .. owner .. " has an engineer already") end
   local surface = named_surface(req.surface) or game.surfaces[1]
   local near = req.position or game.forces.player.get_spawn_position(surface)
-  local rec = engineer.spawn_at(owner, surface, game.forces.player, near, {0.4, 0.6, 1}, tostring(req.name or "Test engineer"), id)
-  return {id = rec.id, owner = rec.owner, position = util.pos(rec.entity.position)}
+  local rec = engineer.create(owner, surface, game.forces.player, near, {0.4, 0.6, 1}, tostring(req.name or "Test engineer"), id)
+  return {id = rec.id, owner = rec.owner, number = rec.number, position = util.pos(rec.entity.position)}
 end
 
 -- The whole tool catalog (schemas and job/cheat flags), built once when the mod loads, so it's the same every call.
@@ -754,8 +754,14 @@ ops.test_chat = function(req)
   local rec = engineer.first_of(0)
   local force = game.forces[req.force or "player"]
   if not force then util.fail("No force " .. tostring(req.force)) end
+  -- `to`: an owner whose engineer the message is for; one without an engineer is an error, never public chat.
+  local only
+  if req.to ~= nil then
+    only = util.first_engineer(tonumber(req.to) or -1)
+    if not only then util.fail("No engineer of owner " .. tostring(req.to)) end
+  end
   marks.record({index = tonumber(req.index) or 0, name = tostring(req.name or "Owner"), force = force,
-    surface = rec and rec.entity.surface or game.surfaces[1]}, tostring(req.text or ""), req.to and util.first_engineer(tonumber(req.to)) or nil)
+    surface = rec and rec.entity.surface or game.surfaces[1]}, tostring(req.text or ""), only)
   return {}
 end
 

@@ -82,7 +82,7 @@ function M.record(speaker, text, only)
     if rec then keep(rec, speaker, found) end
     return
   end
-  for _, rec in pairs(storage.engineers) do keep(rec, speaker, found) end
+  for _, id in ipairs(util.engineer_order()) do keep(storage.engineers[id], speaker, found) end
 end
 
 -- `text` as engineer `id` gets it from player `index` (whose links without a surface are on `default`):

@@ -48,7 +48,7 @@ async function main() {
     const ea = await a.testEngineer(3, 7, "Engineer of 3", { x: 0, y: 0 });
     const eb = await b.testEngineer(7, 3, "Engineer of 7", { x: 30, y: 30 });
     assert.deepEqual([ea.id, ea.owner, eb.id, eb.owner], [7, 3, 3, 7], "records carry their own id and owner");
-    assert.equal((await raw("ids-a", "test_engineer", { owner: 3, id: 9 })).ok, false, "an owner has one engineer for now");
+    assert.equal((await raw("ids-a", "test_engineer", { owner: 3, id: 7 })).ok, false, "an id is not given twice, not even to its own owner");
     assert.equal((await raw("ids-a", "test_engineer", { owner: 4, id: 7 })).ok, false, "an id is not given twice");
     const keys = JSON.parse(await lua(MOD + " local o = {} for k, r in pairs(storage.engineers) do o[#o + 1] = {key = k, id = r.id, owner = r.owner, number = r.number} end table.sort(o, function(x, y) return x.key < y.key end) rcon.print(helpers.table_to_json(o))"));
     assert.deepEqual(keys, [{ key: 3, id: 3, owner: 7, number: 1 }, { key: 7, id: 7, owner: 3, number: 1 }], "storage.engineers[id], numbers #1");

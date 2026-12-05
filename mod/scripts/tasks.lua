@@ -131,8 +131,9 @@ end
 -- Every 30 ticks, after the corpse and before keep-busy's build order: start the next task when the engineer
 -- is free (or only doing build-order work, which a task replaces like any request of the owner's).
 function M.tick()
-  for eid, q in pairs(storage.tasks or {}) do
-    local rec = storage.engineers[eid]
+  for _, eid in ipairs(util.engineer_order()) do
+    local q = (storage.tasks or {})[eid]
+    local rec = q and storage.engineers[eid]
     local e = rec and rec.entity
     if not q.paused and e and e.valid and not rec.starter and not rec.held_order and (not rec.job or rec.job.auto) then
       for _, t in ipairs(q.list) do

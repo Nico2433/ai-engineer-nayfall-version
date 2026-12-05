@@ -71,8 +71,7 @@ end
 -- Every engineer's id, ascending.
 function M.ids()
   local ids = {}
-  for id in pairs(storage.engineers) do ids[#ids + 1] = id end
-  table.sort(ids)
+  for i, id in ipairs(util.engineer_order()) do ids[i] = id end
   return ids
 end
 
@@ -326,6 +325,7 @@ function M.allocate(want)
   local id = want or storage.next_engineer or 1
   if storage.engineers[id] then util.fail("Engineer id " .. id .. " is taken") end
   storage.next_engineer = math.max(storage.next_engineer or 1, id + 1)
+  storage.engineer_order = nil -- (made again with the new record in it)
   return id
 end
 
@@ -350,12 +350,18 @@ end
 -- Put `owner`'s first engineer in the world near `near`: a new body for the record the owner already has, else a
 -- new record (the creation service of the roster).
 function M.spawn_at(owner, surface, force, near, color, name, want_id)
-  local entity = new_body(surface, force, near, color)
   local rec = M.first_of(owner)
-  if not rec then
-    rec = {name = name, id = M.allocate(want_id), owner = owner, number = 1}
-    storage.engineers[rec.id] = rec
-  end
+  if rec then return embody(rec, new_body(surface, force, near, color)) end
+  return M.create(owner, surface, force, near, color, name, want_id)
+end
+
+-- A new engineer for `owner` (its next one: #n of its roster), with a new record and id. Fails, changing nothing, when the
+-- body can't be made or `want_id` (tests) is taken.
+function M.create(owner, surface, force, near, color, name, want_id)
+  if want_id and storage.engineers[want_id] then util.fail("Engineer id " .. want_id .. " is taken") end
+  local entity = new_body(surface, force, near, color)
+  local rec = {name = name, id = M.allocate(want_id), owner = owner, number = #util.engineer_ids(owner) + 1}
+  storage.engineers[rec.id] = rec
   return embody(rec, entity)
 end
 

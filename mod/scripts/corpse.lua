@@ -22,7 +22,8 @@ end
 
 -- on_post_entity_died: the corpse the game left.
 function M.post_died(event)
-  for _, rec in pairs(storage.engineers) do
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
     if rec.dying and rec.dying == event.unit_number then
       rec.dying = nil
       for _, c in ipairs(event.corpses or {}) do
@@ -37,7 +38,8 @@ end
 
 -- Every 30 ticks, before the build order picks a job: start the trip back when the engineer is idle and it's safe.
 function M.tick()
-  for _, rec in pairs(storage.engineers) do
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
     local c, e = rec.corpse, rec.entity
     if c and e and e.valid and not rec.job and game.tick >= (c.next_check or 0) then
       if not (c.entity and c.entity.valid) then

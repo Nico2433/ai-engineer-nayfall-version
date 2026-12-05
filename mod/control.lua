@@ -57,7 +57,10 @@ script.on_configuration_changed(function()
   storage.fuel_for = {}
   storage.fuel_items = {} -- (goals.fuel_item's per-surface default)
   -- Engineers from before they started with the kit and armed; labels redrawn in the current style.
-  for _, rec in pairs(storage.engineers) do engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(rec) end
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    engineer.give_kit(rec); engineer.arm(rec); engineer.decorate(rec)
+  end
 end)
 
 -- RCON only: the helper app's channel. Players (cmd.player_index set) are refused.
@@ -254,7 +257,8 @@ script.on_event(defines.events.on_entity_died, function(event)
   if event.force and event.force.name == "enemy" then autopilot.attacked(entity) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   if entity.type ~= "character" then return end
-  for _, rec in pairs(storage.engineers) do
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
     if rec.entity == entity then
       rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
       local cause = event.cause and event.cause.valid and event.cause.name or nil
@@ -303,7 +307,8 @@ script.on_event(defines.events.on_research_finished, function(event)
   world.stale(research.force)
   autopilot.milestones.research_changed(research.force) -- (keep-busy's requests and skips look again)
   storage.fuel_for = {}
-  for _, rec in pairs(storage.engineers) do
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
     if rec.entity and rec.entity.valid and rec.entity.force == research.force then
       util.emit(rec.id, "research_finished", {name = research.name})
     end
@@ -346,7 +351,8 @@ end)
 script.on_nth_tick(120, function()
   -- (Each engineer's view, for its owner and its guests, even with the owner offline.)
   for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
-  for _, rec in pairs(storage.engineers) do
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
     if not (rec.entity and rec.entity.valid) then
       local player = game.get_player(rec.owner)
       if player and player.connected and (player.character or player.controller_type == defines.controllers.remote) then

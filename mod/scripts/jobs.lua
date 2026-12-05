@@ -2813,7 +2813,8 @@ local function finish(rec, job, ok, result)
 end
 
 function M.tick()
-  for _, rec in pairs(storage.engineers) do
+  for _, eid in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[eid]
     local job, e = rec.job, rec.entity
     if e and e.valid and game.tick % 15 == 0 then
       engineer.defend(rec)
