@@ -6,6 +6,8 @@ A Factorio 2.0 mod plus a helper app that lets Claude play as a second engineer.
 
 ## Layout
 
+For Rust harness tests, use `rust/tools/xtask.sh test <suite>` (or `rust/tools/xtask.sh check`). A bare `cargo xtask` cold build runs before the harness can enforce its limits: that compilation is memory-unbounded. The launcher caps the build at 2 GiB with no swap.
+
 - `mod/`: the Factorio mod `ai-engineer`.
   - `control.lua`: commands and event wiring.
   - `scripts/bridge.lua`: the RCON protocol, pairing, owner isolation.

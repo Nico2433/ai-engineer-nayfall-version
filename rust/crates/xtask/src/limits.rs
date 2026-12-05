@@ -165,7 +165,7 @@ const HARNESS_MEMORY: u64 = 2 << 30;
 /// harness itself is bounded and not only the game it starts. Returns when limits are explicitly off; an error when they can't be
 /// enforced or verified.
 pub fn reexec_limited() -> R<()> {
-    if !enforced()? || in_limited_scope(HARNESS_MEMORY + (HARNESS_MEMORY >> 4)) == Some(true) {
+    if !enforced()? || in_limited_scope(HARNESS_MEMORY) == Some(true) {
         return Ok(());
     }
     if std::env::var_os(REEXEC).is_some() {
