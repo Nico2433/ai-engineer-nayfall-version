@@ -2,7 +2,6 @@
 //! OpenCode login, database or settings), the providers signed in to there, and the sign-in itself, which is interactive:
 //! the console runs it on its own terminal, the window opens a terminal emulator for it. Nothing here prints or keeps a
 //! secret; the sign-in is typed into OpenCode itself.
-use engineer_core::cli::backends::{child_env, process_env};
 use engineer_core::cli::resolve::{run_stdout, which};
 use engineer_core::detect::RealDeps;
 use std::collections::BTreeMap;
@@ -25,37 +24,7 @@ pub fn home(root: Option<&Path>) -> Result<Home, String> {
     let root = root
         .map(Path::to_path_buf)
         .unwrap_or_else(engineer_core::cli::driver::cli_root);
-    let (home, db) = engineer_core::cli::driver::opencode_login(&root);
-    engineer_core::cli::proc::ensure_private_dir(&home, &root)
-        .map_err(|e| format!("OpenCode's login folder isn't private to this user: {e}"))?;
-    let home = home
-        .canonicalize()
-        .map_err(|e| format!("OpenCode's login folder isn't usable: {e}"))?;
-    if !home.is_absolute() {
-        return Err("OpenCode's login folder has no absolute path.".into());
-    }
-    let db = home
-        .parent()
-        .map(|p| p.join(db.file_name().unwrap_or_default()))
-        .unwrap_or(db);
-    let config = home.join("oc");
-    std::fs::create_dir_all(&config)
-        .map_err(|e| format!("OpenCode's config folder couldn't be made: {e}"))?;
-    let extra = [
-        ("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned()),
-        (
-            "OPENCODE_CONFIG_DIR".to_string(),
-            config.to_string_lossy().into_owned(),
-        ),
-        (
-            "OPENCODE_DISABLE_PROJECT_CONFIG".to_string(),
-            "1".to_string(),
-        ),
-        ("OPENCODE_DISABLE_CLAUDE_CODE".to_string(), "1".to_string()),
-        ("OPENCODE_DISABLE_AUTOUPDATE".to_string(), "1".to_string()),
-    ]
-    .into();
-    let env = child_env(&process_env(), &home.to_string_lossy(), false, &extra);
+    let (env, home) = engineer_core::cli::driver::opencode_isolated(&root)?;
     Ok(Home {
         env,
         cwd: home.clone(),
@@ -133,10 +102,46 @@ pub fn detection_env(root: Option<&Path>) -> Option<(BTreeMap<String, String>, P
 /// The detection's dependencies with OpenCode's model list asked in the app-owned home, so a signed-in provider's models
 /// are offered beside the free ones.
 pub fn real_deps(options: engineer_core::config::ConfigOptions) -> RealDeps {
+    let root = root_of(&options);
     RealDeps {
         options,
-        opencode_env: Some(Box::new(|| detection_env(None))),
+        opencode_env: Some(Box::new(move || detection_env(root.as_deref()))),
     }
+}
+
+/// OpenCode's folder root under the settings' data folder when one is named (tests), else the app's own.
+pub fn root_of(options: &engineer_core::config::ConfigOptions) -> Option<PathBuf> {
+    options.data_dir.as_ref().map(|d| d.join("cli"))
+}
+
+/// A file that changes whenever the sign-in does (any program of the app writes it): the model lists of a running app look again
+/// when they see it move, so a sign-in made in the console or the window shows in the game's list at once.
+pub fn signin_marker(root: Option<&Path>) -> PathBuf {
+    let root = root
+        .map(Path::to_path_buf)
+        .unwrap_or_else(engineer_core::cli::driver::cli_root);
+    engineer_core::cli::driver::opencode_login(&root)
+        .1
+        .with_file_name("signin-changed")
+}
+
+/// Records that the sign-in changed.
+pub fn touch_signin(root: Option<&Path>) {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    // (Content, not only the file's time, so two changes in one clock tick still differ.)
+    let _ = std::fs::write(signin_marker(root), stamp.to_string());
+}
+
+/// What `touch_signin` last wrote, as a number (0: never).
+pub fn signin_stamp(root: Option<&Path>) -> u64 {
+    std::fs::read_to_string(signin_marker(root))
+        .ok()
+        .and_then(|t| t.trim().parse::<u128>().ok())
+        .map(|n| (n % u64::MAX as u128) as u64)
+        .unwrap_or(0)
 }
 
 /// `args` run on this terminal with OpenCode's own home (the console's `opencode login`): whether it ended well.

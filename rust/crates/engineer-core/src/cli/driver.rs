@@ -311,6 +311,44 @@ pub fn opencode_login(root: &Path) -> (PathBuf, PathBuf) {
     (base.join("home"), base.join("opencode.db"))
 }
 
+/// OpenCode's app-owned home as a process environment: made private to this user and checked, absolute, with the same restrictions as
+/// the engineer's own runs (no project config, no Claude config discovery, no self-update) and its own database. Err: why it can't be
+/// used (nothing is then run in it). The second value is the home, which is also the folder to run in.
+pub fn opencode_isolated(root: &Path) -> Result<(BTreeMap<String, String>, PathBuf), String> {
+    let (home, db) = opencode_login(root);
+    ensure_private_dir(&home, root)
+        .map_err(|e| format!("OpenCode's login folder isn't private to this user: {e}"))?;
+    let home = home
+        .canonicalize()
+        .map_err(|e| format!("OpenCode's login folder isn't usable: {e}"))?;
+    if !home.is_absolute() {
+        return Err("OpenCode's login folder has no absolute path.".into());
+    }
+    let db = home
+        .parent()
+        .map(|p| p.join(db.file_name().unwrap_or_default()))
+        .unwrap_or(db);
+    let config = home.join("oc");
+    std::fs::create_dir_all(&config)
+        .map_err(|e| format!("OpenCode's config folder couldn't be made: {e}"))?;
+    let extra = [
+        ("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned()),
+        (
+            "OPENCODE_CONFIG_DIR".to_string(),
+            config.to_string_lossy().into_owned(),
+        ),
+        (
+            "OPENCODE_DISABLE_PROJECT_CONFIG".to_string(),
+            "1".to_string(),
+        ),
+        ("OPENCODE_DISABLE_CLAUDE_CODE".to_string(), "1".to_string()),
+        ("OPENCODE_DISABLE_AUTOUPDATE".to_string(), "1".to_string()),
+    ]
+    .into();
+    let env = child_env(&process_env(), &home.to_string_lossy(), false, &extra);
+    Ok((env, home))
+}
+
 /// Removes a conversation's homes (every CLI's): the owner cleared the chat.
 pub fn forget_conversation(conversation: &str, root: &Path) {
     let _ = std::fs::remove_dir_all(root.join("conv").join(key_of(conversation)));
@@ -688,7 +726,26 @@ impl CliDriver {
         };
         if let Some(failure) = failure {
             let limited = w.finished.as_ref().and_then(|f| f.1).unwrap_or(false);
-            let hint = failure_hint(self.kind, limited, &failure);
+            let mut hint = failure_hint(self.kind, limited, &failure);
+            if limited && self.kind == CliKind::OpenCode {
+                // Which models use the plan the app is signed in to (asked in OpenCode's own home, off the async thread).
+                let program = self
+                    .options
+                    .command
+                    .clone()
+                    .unwrap_or_else(|| "opencode".into());
+                let root = self.root();
+                let plan = tokio::task::spawn_blocking(move || {
+                    let (env, cwd) = opencode_isolated(&root).ok()?;
+                    super::resolve::opencode_plan(Path::new(&program), &env, &cwd)
+                })
+                .await
+                .ok()
+                .flatten();
+                if let Some(p) = plan {
+                    hint.push_str(&super::resolve::plan_sentence(&p));
+                }
+            }
             let chat =
                 (limited && self.kind == CliKind::OpenCode).then(|| RATE_LIMIT_CHAT.to_string());
             return Err(fail(

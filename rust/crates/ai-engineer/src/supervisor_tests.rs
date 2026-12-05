@@ -30,6 +30,8 @@ struct Model {
     /// Who asked, in the order the requests reached the server.
     order: RefCell<Vec<String>>,
     hold: Cell<bool>,
+    /// Every request fails (the model's quota is used up).
+    fail: Cell<bool>,
     release: Notify,
     done: RefCell<Vec<String>>,
 }
@@ -46,6 +48,9 @@ impl MessagesApi for Model {
             "?"
         };
         self.order.borrow_mut().push(who.into());
+        if self.fail.get() {
+            return Err(ApiError::Other("Free usage limit reached".into()));
+        }
         self.active.set(self.active.get() + 1);
         self.max.set(self.max.get().max(self.active.get()));
         if self.hold.get() {
@@ -250,6 +255,8 @@ struct Profiles {
     committed: RefCell<Vec<String>>,
     active: RefCell<String>,
     fail_commit: Cell<bool>,
+    /// Names the live catalog doesn't list (a look at the machine that failed).
+    hide: RefCell<Vec<String>>,
 }
 
 #[async_trait(?Send)]
@@ -273,6 +280,7 @@ impl ProfileSwitcher for Profiles {
         Some(
             self.backends
                 .keys()
+                .filter(|k| !self.hide.borrow().contains(k))
                 .map(|k| CatalogEntry {
                     name: k.clone(),
                     label: k.clone(),
@@ -348,6 +356,7 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
         committed: RefCell::new(vec![]),
         active: RefCell::new("small".into()),
         fail_commit: Cell::new(false),
+        hide: RefCell::new(vec![]),
     });
     let queues = QueueSet::new(1);
     let switcher = SharedSwitcher::new(
@@ -1319,6 +1328,134 @@ fn each_engineer_reports_idle_busy_or_waiting_for_the_model_and_its_lines_carry_
                 .map(|x| x.id)
                 .collect::<Vec<_>>(),
             vec![11]
+        );
+    });
+}
+
+#[test]
+fn an_in_game_request_after_a_failed_turn_is_taken_logged_applied_and_acknowledged() {
+    run(async {
+        let r = rig("afterfail", &TWO);
+        r.model.fail.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.log.borrow().iter().any(|l| l.contains("error")),
+            "the turn failed: {:?}",
+            r.log.borrow()
+        );
+        assert!(!r.sup.busy(), "a failed turn is over");
+        // The owner picks another model in game.
+        r.modd.roster.borrow_mut().model_request = Some((4, "big".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter().any(|l| l.contains("model: big chosen in game")),
+            "{log:?}"
+        );
+        assert_eq!(*r.profiles.committed.borrow(), vec!["big"], "{log:?}");
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(4)),
+            "acknowledged"
+        );
+    });
+}
+
+#[test]
+fn a_choice_made_from_what_the_game_was_shown_is_honoured_even_if_the_list_moved_on_and_an_unknown_one_is_said_not_swallowed()
+ {
+    run(async {
+        let r = rig("offered", &TWO);
+        r.start().await;
+        // The game was shown the catalog (small, big). Then a look at the machine failed and the live list lost "big".
+        r.sup.tick().await.unwrap();
+        let gone = Rc::new(RefCell::new(Vec::<String>::new()));
+        assert!(
+            r.modd.published.borrow().iter().any(|p| p["catalog"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|e| e["name"] == "big"))),
+            "big was shown to the game"
+        );
+        r.profiles.hide.borrow_mut().push("big".into());
+        drop(gone);
+        r.modd.roster.borrow_mut().model_request = Some((5, "big".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter().any(|l| l.contains("model: big chosen in game")),
+            "the owner's choice is logged, not dropped silently: {log:?}"
+        );
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(5)),
+            "and acknowledged"
+        );
+        // A name the game never had: said, and not taken.
+        r.modd.roster.borrow_mut().model_request = Some((6, "never-offered".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter().any(
+                |l| l.contains("never-offered was chosen in game but isn't one the app offers")
+            ),
+            "{log:?}"
+        );
+    });
+}
+
+#[test]
+fn a_newer_in_game_choice_replaces_the_one_waiting_for_a_busy_engineer_and_only_it_is_applied() {
+    run(async {
+        let r = rig("replace", &TWO);
+        r.model.hold.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        // Alpha is in a turn (held by the model): the owner asks for "big", then changes their mind to "small".
+        r.modd.roster.borrow_mut().model_request = Some((7, "big".into()));
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.pending_model().as_deref(), Some("big"));
+        r.modd.roster.borrow_mut().model_request = Some((8, "small".into()));
+        r.sup.tick().await.unwrap();
+        assert_eq!(
+            r.sup.pending_model().as_deref(),
+            Some("small"),
+            "the newer choice stands"
+        );
+        r.model.release.notify_one();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(
+            *r.profiles.committed.borrow(),
+            vec!["small"],
+            "big was never applied"
+        );
+        assert_eq!(r.sup.pending_model(), None);
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(8))
         );
     });
 }

@@ -120,6 +120,21 @@ pub struct Choice {
 
 const PROVIDER_ORDER: [&str; 4] = ["claude", "claude-code", "codex", "opencode"];
 
+/// An OpenCode model that runs on the free quota every anonymous user shares (it runs out; a signed-in plan's models don't
+/// use it): the ids ending in `-free`, and OpenCode's own `big-pickle`.
+pub fn opencode_free(id: &str) -> bool {
+    let (provider, model) = id.split_once('/').unwrap_or(("opencode", id));
+    provider == "opencode" && (model.ends_with("-free") || model == "big-pickle")
+}
+
+fn free_quota_label(label: String, kind: CliKind, id: &str) -> String {
+    if kind == CliKind::OpenCode && opencode_free(id) {
+        format!("{label} (free quota)")
+    } else {
+        label
+    }
+}
+
 fn shown_model(id: &str) -> String {
     if token_like(id) {
         safe_model(id).label
@@ -222,7 +237,7 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
                 let (key, label) = match &profile.model {
                     Some(m) => {
                         let s = safe_model(m);
-                        (s.key, s.label)
+                        (s.key, free_quota_label(s.label, profile.backend, m))
                     }
                     None => ("default".to_string(), "default".to_string()),
                 };
@@ -285,7 +300,7 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
             offers.push(Offer {
                 model: Some(id.clone()),
                 local: None,
-                label: safe_model(id).label,
+                label: free_quota_label(safe_model(id).label, kind, id),
             });
         }
         if kind == CliKind::OpenCode {

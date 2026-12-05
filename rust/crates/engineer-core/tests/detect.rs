@@ -691,3 +691,171 @@ fn the_published_catalog_is_bounded_per_provider_and_in_all_keeps_the_active_and
     // A small list is untouched.
     assert_eq!(bound_catalog(&big[..5], &[]), big[..5].to_vec());
 }
+
+/// The owner's real settings (a local server model saved, coding CLIs saved), switching in game to a detected OpenCode free
+/// model and then asking for the local server model again: every name the game was shown is still offered after the switch.
+#[test]
+fn after_switching_to_an_opencode_model_the_local_server_model_is_still_offered_by_the_names_the_game_was_shown()
+ {
+    let mut config: Config = serde_json::from_value(json!({
+        "provider": "local",
+        "local": {"url": "http://127.0.0.1:8080", "model": "local-model", "context": 32768, "think": true},
+        "profiles": [{"name": "local-local-model", "backend": "local", "url": "http://127.0.0.1:8080", "model": "local-model", "context": 32768, "think": true}],
+        "cliProfiles": [
+            {"name": "opencode", "backend": "opencode", "model": "local/local-model", "opencodeLocal": {"url": "http://127.0.0.1:8080/v1"}},
+            {"name": "claude-code-sonnet", "backend": "claude-code", "model": "sonnet"}
+        ],
+        "activeProfile": "local-local-model",
+        "appId": APP2, "model": "sonnet", "effort": "medium", "humor": 2,
+        "rcon": {"host": "127.0.0.1", "port": 27015, "password": "x"}
+    }))
+    .unwrap();
+    let detection = found(|d| {
+        d.cli.insert(
+            "opencode".into(),
+            vec![
+                "opencode/big-pickle".into(),
+                "opencode/deepseek-v4.1-flash-free".into(),
+            ],
+        );
+        d.cli
+            .insert("claude-code".into(), vec!["sonnet".into(), "haiku".into()]);
+        d.endpoints.insert(
+            "local http://127.0.0.1:8080".into(),
+            vec!["local-model".into()],
+        );
+    });
+    let env = Env::default();
+    let shown: Vec<String> = choices_found(&config, &env, &detection)
+        .iter()
+        .map(|c| c.profile.name().to_string())
+        .collect();
+    assert!(
+        shown.contains(&"local-local-model".to_string()),
+        "{shown:?}"
+    );
+    let free = choices_found(&config, &env, &detection)
+        .into_iter()
+        .find(|c| c.profile.name() == "opencode-opencode-deepseek-v4.1-flash-free")
+        .expect("the detected OpenCode model is offered");
+    engineer_core::catalog::activate(&mut config, &free.profile, None);
+    let after: Vec<String> = choices_found(&config, &env, &detection)
+        .iter()
+        .map(|c| c.profile.name().to_string())
+        .collect();
+    for name in &shown {
+        assert!(
+            after.contains(name),
+            "{name} vanished after the switch: {after:?}"
+        );
+    }
+    assert_eq!(
+        engineer_core::profiles::active_name(&config),
+        "opencode-opencode-deepseek-v4.1-flash-free"
+    );
+}
+
+#[test]
+fn a_look_that_could_not_ask_leaves_what_the_last_one_found_and_one_that_worked_replaces_it() {
+    let before = found(|d| {
+        d.cli.insert(
+            "opencode".into(),
+            ids(&["opencode/big-pickle", "opencode-go/glm"]),
+        );
+        d.cli.insert("claude-code".into(), ids(&["sonnet"]));
+        d.cli.insert("codex".into(), ids(&["gpt-5"]));
+        d.endpoints
+            .insert("local http://127.0.0.1:8080".into(), ids(&["local-model"]));
+        d.endpoints
+            .insert("openai https://x/v1".into(), ids(&["m"]));
+    });
+    // The look: OpenCode listed nothing (its list failed), the local server didn't answer, Codex was refused, Claude Code
+    // wasn't found at all this time, and the OpenAI-compatible server now asks for a key.
+    let now = found(|d| {
+        d.cli.insert("opencode".into(), vec![]);
+        d.unavailable.insert("codex".into(), "too old".into());
+        d.keyless.push("openai https://x/v1".into());
+    });
+    let kept = keep_what_a_failed_probe_lost(&before, now);
+    assert_eq!(
+        kept.cli["opencode"],
+        ids(&["opencode/big-pickle", "opencode-go/glm"])
+    );
+    assert_eq!(kept.cli["claude-code"], ids(&["sonnet"]));
+    assert!(!kept.cli.contains_key("codex"), "refused is an answer");
+    assert_eq!(
+        kept.endpoints["local http://127.0.0.1:8080"],
+        ids(&["local-model"])
+    );
+    assert!(
+        !kept.endpoints.contains_key("openai https://x/v1"),
+        "a missing key is an answer"
+    );
+    // A look that worked says what is there now, fewer models included.
+    let worked = found(|d| {
+        d.cli
+            .insert("opencode".into(), ids(&["opencode/big-pickle"]));
+        d.cli.insert("claude-code".into(), ids(&["haiku"]));
+        d.endpoints
+            .insert("local http://127.0.0.1:8080".into(), ids(&["other"]));
+    });
+    let kept = keep_what_a_failed_probe_lost(&before, worked);
+    assert_eq!(kept.cli["opencode"], ids(&["opencode/big-pickle"]));
+    assert_eq!(kept.cli["claude-code"], ids(&["haiku"]));
+    assert_eq!(
+        kept.endpoints["local http://127.0.0.1:8080"],
+        ids(&["other"])
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_changed_trigger_makes_the_look_due_before_the_time_is_up() {
+    local(async {
+        let clock = Rc::new(Cell::new(1_000_000u64));
+        let c2 = clock.clone();
+        let machine = Rc::new(Machine::new(&[("claude", &[("--version", "2.0.0")])], &[]));
+        let catalog = ModelCatalog::new(settings(), machine, Box::new(move || c2.get()));
+        let signin = Rc::new(Cell::new(7u64));
+        let s2 = signin.clone();
+        catalog.set_trigger(Box::new(move || s2.get()));
+        catalog.refresh().await;
+        assert!(!catalog.stale(), "just looked, nothing changed");
+        signin.set(8);
+        assert!(catalog.stale(), "a sign-in elsewhere: look again now");
+        catalog.refresh().await;
+        assert!(!catalog.stale(), "the new value was seen by that look");
+    })
+    .await;
+}
+
+#[test]
+fn opencodes_free_quota_models_say_so_and_a_signed_in_plans_do_not() {
+    assert!(opencode_free("opencode/deepseek-v4.1-flash-free"));
+    assert!(opencode_free("opencode/big-pickle"));
+    assert!(!opencode_free("opencode/gpt-5"));
+    assert!(!opencode_free("opencode-go/glm-5"));
+    assert!(!opencode_free("anthropic/claude-free"));
+    let d = found(|d| {
+        d.cli.insert(
+            "opencode".into(),
+            ids(&["opencode/deepseek-v4.1-flash-free", "opencode-go/glm-5"]),
+        );
+    });
+    let list = choices_found(&settings(), &no_env(), &d);
+    let label = |m: &str| {
+        list.iter()
+            .find(|c| c.provider == "opencode" && c.model_label.contains(m))
+            .map(|c| c.model_label.clone())
+            .unwrap_or_default()
+    };
+    assert!(
+        label("deepseek").ends_with("(free quota)"),
+        "{}",
+        label("deepseek")
+    );
+    assert!(
+        !label("glm").is_empty() && !label("glm").contains("free quota"),
+        "{}",
+        label("glm")
+    );
+}

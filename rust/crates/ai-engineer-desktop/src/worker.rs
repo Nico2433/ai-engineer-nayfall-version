@@ -438,6 +438,9 @@ impl Worker {
                 .await
                 .unwrap_or_else(|_| Err("The sign-in couldn't be done.".into()));
                 self.send(Update::Busy(None));
+                if r.is_ok() {
+                    ai_engineer::opencode::touch_signin(None);
+                }
                 self.notice(r.map(|()| {
                     format!("Signed in to {integration} for OpenCode (its own space, apart from your own OpenCode).")
                 }));
@@ -455,6 +458,9 @@ impl Worker {
                 .await
                 .unwrap_or_else(|_| Err("The sign-out couldn't be done.".into()));
                 self.send(Update::Busy(None));
+                if r.is_ok() {
+                    ai_engineer::opencode::touch_signin(None);
+                }
                 self.notice(r.map(|()| format!("Signed out of {integration} for OpenCode.")));
                 self.refresh_models();
             }
@@ -530,6 +536,7 @@ impl Worker {
                     )
                     .await;
                     if changed.is_some() {
+                        ai_engineer::opencode::touch_signin(None);
                         me.refresh_models();
                     }
                 }));

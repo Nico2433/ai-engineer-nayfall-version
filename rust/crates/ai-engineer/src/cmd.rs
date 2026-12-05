@@ -159,12 +159,26 @@ fn status(opts: &ConfigOptions, json_out: bool, port: u16) -> Out {
     ok(lines.join("\n"))
 }
 
-fn model(args: &[&str], opts: &ConfigOptions) -> Out {
+/// What this machine offers, looked at now (the coding CLIs installed, the configured servers' models, what a signed-in OpenCode
+/// lists): the same list the game's dropdown and the window show, not only the models saved in the settings.
+async fn detected(
+    config: &Config,
+    opts: &ConfigOptions,
+) -> std::rc::Rc<dyn engineer_core::detect::DetectionSource> {
+    let deps = crate::opencode::real_deps(opts.clone());
+    let catalog =
+        engineer_core::detect::ModelCatalog::with_clock(config.clone(), std::rc::Rc::new(deps));
+    catalog.refresh().await;
+    std::rc::Rc::new(catalog)
+}
+
+async fn model(args: &[&str], opts: &ConfigOptions) -> Out {
     let config = match need_config(opts) {
         Ok(c) => c,
         Err(e) => return fail(e),
     };
-    let profiles = Profiles::new(config, opts.clone());
+    let found = detected(&config, opts).await;
+    let profiles = Profiles::with_detection(config, opts.clone(), found);
     match args.first().copied() {
         Some("list") | None => {
             let list = profiles.choices();
@@ -338,7 +352,7 @@ pub async fn run_with(
         ["status"] => status(opts, false, hooks.port),
         ["status", "--json"] => status(opts, true, hooks.port),
         ["config", "path"] => ok(config_path(opts).display().to_string()),
-        ["model", rest @ ..] => model(rest, opts),
+        ["model", rest @ ..] => model(rest, opts).await,
         ["key", rest @ ..] => key(rest, opts, read_secret),
         ["rcon", "check"] => rcon_check(opts).await,
         ["cli", "status"] => cli_status(None),
@@ -398,6 +412,8 @@ pub(crate) mod tests {
                 env: Some(engineer_core::credentials::Env::default()),
                 warn: Some(Arc::new(|_| {})),
                 data_dir: Some(dir.clone()),
+                // (No coding CLI is looked for on the real PATH: the tests are about the saved settings.)
+                cli_path: Some(dir.join("no-programs").to_string_lossy().into_owned()),
                 ..Default::default()
             };
             Fx { dir, store, opts }
@@ -488,6 +504,43 @@ pub(crate) mod tests {
         assert_eq!(out.code, 0, "{}", out.text);
         assert!(out.text.to_lowercase().contains("sonnet"), "{}", out.text);
         assert_eq!(fx.run(&["model", "set", "nope"], None).code, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_models_listing_includes_what_a_signed_in_opencode_offers_and_marks_the_free_quota_ones()
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = Fx::new("modeldetected", Some(CLAUDE));
+        let bin = fx.dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("opencode"),
+            "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; models) printf 'opencode/big-pickle\\nopencode/deepseek-v4.1-flash-free\\nopencode-go/glm-5\\n';; auth) echo '[]';; esac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(bin.join("opencode"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        let mut fx = fx;
+        fx.opts.cli_path = Some(bin.to_string_lossy().into_owned());
+        let out = fx.run(&["model", "list"], None);
+        assert_eq!(out.code, 0, "{}", out.text);
+        assert!(
+            out.text.contains("glm-5"),
+            "the signed-in plan's model is listed: {}",
+            out.text
+        );
+        let free_line = out
+            .text
+            .lines()
+            .find(|l| l.contains("deepseek"))
+            .unwrap_or("");
+        assert!(free_line.contains("(free quota)"), "{}", out.text);
+        let paid_line = out.text.lines().find(|l| l.contains("glm-5")).unwrap_or("");
+        assert!(!paid_line.contains("free quota"), "{}", out.text);
+        // And it can be chosen from the console too (it is saved as the profile choosing it in game would make).
+        let set = fx.run(&["model", "set", "opencode", "glm-5"], None);
+        assert_eq!(set.code, 0, "{}", set.text);
     }
 
     #[test]

@@ -394,3 +394,156 @@ pub fn opencode_logged_in(path: &Path, env: &BTreeMap<String, String>, cwd: &Pat
         _ => false,
     }
 }
+
+/// What OpenCode's app-owned sign-in gives: the providers signed in to (id, name) and the models of those providers that use
+/// the plan, not the shared free quota.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpenCodePlan {
+    pub signed: Vec<(String, String)>,
+    pub models: Vec<String>,
+}
+
+/// The signed-in providers (`auth list`, stdout JSON) and their paid models (`models`, stdout): None when OpenCode couldn't be
+/// asked.
+pub fn opencode_plan(
+    path: &Path,
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+) -> Option<OpenCodePlan> {
+    let listed = run_stdout(
+        path,
+        &["auth", "list", "--format", "json", "--standalone"],
+        env,
+        cwd,
+        Duration::from_secs(30),
+    )
+    .filter(|(c, _)| *c == 0)?
+    .1;
+    let items = serde_json::from_str::<serde_json::Value>(listed.trim()).ok()?;
+    let signed: Vec<(String, String)> = items
+        .as_array()?
+        .iter()
+        .filter(|i| i["connections"].as_array().is_some_and(|c| !c.is_empty()))
+        .filter_map(|i| {
+            let id = i["id"].as_str()?.to_string();
+            Some((id.clone(), i["name"].as_str().unwrap_or(&id).to_string()))
+        })
+        .collect();
+    if signed.is_empty() {
+        return Some(OpenCodePlan::default());
+    }
+    let out = run_stdout(
+        path,
+        &["models", "--standalone"],
+        env,
+        cwd,
+        Duration::from_secs(60),
+    )
+    .filter(|(c, _)| *c == 0)?
+    .1;
+    let models = out
+        .lines()
+        .map(str::trim)
+        .filter(|l| crate::detect::opencode_id(l))
+        .filter(|l| {
+            let provider = l.split('/').next().unwrap_or("");
+            signed.iter().any(|(id, _)| id == provider) && !crate::catalog::opencode_free(l)
+        })
+        .map(String::from)
+        .collect();
+    Some(OpenCodePlan { signed, models })
+}
+
+/// What follows "the free quota is used up": which models use the signed-in plan instead.
+pub fn plan_sentence(plan: &OpenCodePlan) -> String {
+    if plan.signed.is_empty() {
+        return String::new();
+    }
+    let names: Vec<&str> = plan.signed.iter().map(|(_, n)| n.as_str()).collect();
+    if plan.models.is_empty() {
+        format!(
+            " You are signed in to {}, but OpenCode lists no model of it besides the free ones, which share the quota that ran out.",
+            names.join(", ")
+        )
+    } else {
+        let shown: Vec<&str> = plan.models.iter().take(4).map(String::as_str).collect();
+        format!(
+            " You are signed in to {}: these models use that plan, not the free quota: {}{}.",
+            names.join(", "),
+            shown.join(", "),
+            if plan.models.len() > shown.len() {
+                ", …"
+            } else {
+                ""
+            }
+        )
+    }
+}
+
+#[cfg(all(test, unix))]
+mod plan_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fake(tag: &str, list: &str, models: &str) -> (PathBuf, BTreeMap<String, String>) {
+        let dir = std::env::temp_dir().join(format!("aie-plan-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("opencode");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in auth) echo '{list}'; echo 'No authenticated integrations' >&2;; models) printf '{models}';; esac\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (
+            script,
+            [(
+                "PATH".to_string(),
+                std::env::var("PATH").unwrap_or_default(),
+            )]
+            .into(),
+        )
+    }
+
+    #[test]
+    fn the_signed_in_plans_models_are_told_apart_from_the_free_quotas() {
+        let (bin, env) = fake(
+            "go",
+            r#"[{"id":"opencode-go","name":"OpenCode Go","connections":[{"id":"c1"}]},{"id":"anthropic","name":"Anthropic","connections":[]}]"#,
+            "opencode/big-pickle\\nopencode/deepseek-v4.1-flash-free\\nopencode-go/glm-5\\nopencode-go/kimi-k2\\nanthropic/claude-x\\n",
+        );
+        let plan = opencode_plan(&bin, &env, bin.parent().unwrap()).unwrap();
+        assert_eq!(
+            plan.signed,
+            [("opencode-go".to_string(), "OpenCode Go".to_string())]
+        );
+        assert_eq!(plan.models, ["opencode-go/glm-5", "opencode-go/kimi-k2"]);
+        let said = plan_sentence(&plan);
+        assert!(
+            said.contains("signed in to OpenCode Go")
+                && said.contains("opencode-go/glm-5")
+                && said.contains("not the free quota"),
+            "{said}"
+        );
+        // Signed in, but only free models are listed: it says so instead of naming any.
+        let (bin, env) = fake(
+            "free",
+            r#"[{"id":"opencode","name":"OpenCode","connections":[{"id":"c1"}]}]"#,
+            "opencode/big-pickle\\nopencode/x-free\\n",
+        );
+        let plan = opencode_plan(&bin, &env, bin.parent().unwrap()).unwrap();
+        assert!(plan.models.is_empty());
+        assert!(plan_sentence(&plan).contains("no model of it besides the free ones"));
+        // Not signed in: nothing to say; a list that isn't JSON: couldn't ask.
+        let (bin, env) = fake("none", "[]", "");
+        assert_eq!(
+            plan_sentence(&opencode_plan(&bin, &env, bin.parent().unwrap()).unwrap()),
+            ""
+        );
+        let (bin, env) = fake("bad", "garbage", "");
+        assert!(opencode_plan(&bin, &env, bin.parent().unwrap()).is_none());
+    }
+}

@@ -236,6 +236,30 @@ impl DetectionSource for Detection {
     }
 }
 
+/// A look that couldn't ask a server or run a program (it was busy, slow, locked by a run in progress) found nothing, which is
+/// not the same as finding that nothing is there: what the last look had stays until a look that worked says otherwise. A server
+/// that answered with no models, a CLI that was refused (`unavailable`) or one whose list came back is taken as it is.
+pub fn keep_what_a_failed_probe_lost(before: &Detection, mut now: Detection) -> Detection {
+    for (key, models) in &before.endpoints {
+        if !now.endpoints.contains_key(key) && !now.keyless.contains(key) {
+            now.endpoints.insert(key.clone(), models.clone());
+        }
+    }
+    for (kind, models) in &before.cli {
+        match now.cli.get(kind) {
+            None if !now.unavailable.contains_key(kind) => {
+                now.cli.insert(kind.clone(), models.clone());
+            }
+            // (A program that ran but listed no models, where it listed some before: its listing failed.)
+            Some(listed) if listed.is_empty() && !models.is_empty() => {
+                now.cli.insert(kind.clone(), models.clone());
+            }
+            _ => {}
+        }
+    }
+    now
+}
+
 /// The cached detection: `snapshot()` never waits; `refresh()` looks again (once at a time) and `stale()` says a look is
 /// due. A new look replaces the cache only when it ends, so a slow program or server never holds anything up.
 pub struct ModelCatalog {
@@ -246,6 +270,9 @@ pub struct ModelCatalog {
     at: Cell<u64>,
     running: Cell<bool>,
     done: Notify,
+    /// Something outside (a sign-in made in another process) that makes the look due when it changes: its value as the last look saw it.
+    trigger: RefCell<Option<Box<dyn Fn() -> u64>>>,
+    seen_trigger: Cell<u64>,
 }
 
 impl ModelCatalog {
@@ -262,7 +289,16 @@ impl ModelCatalog {
             at: Cell::new(0),
             running: Cell::new(false),
             done: Notify::new(),
+            trigger: RefCell::new(None),
+            seen_trigger: Cell::new(0),
         })
+    }
+
+    /// A value that is read before each decision to look again; when it changes the look is due at once (a sign-in made by
+    /// another program of the app, say, that the cache can't know about).
+    pub fn set_trigger(&self, f: Box<dyn Fn() -> u64>) {
+        self.seen_trigger.set(f());
+        *self.trigger.borrow_mut() = Some(f);
     }
 
     pub fn with_clock(config: Config, deps: Rc<dyn DetectDeps>) -> Rc<ModelCatalog> {
@@ -279,7 +315,13 @@ impl ModelCatalog {
     }
 
     pub fn stale(&self) -> bool {
-        !self.running.get() && (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS
+        let changed = self
+            .trigger
+            .borrow()
+            .as_ref()
+            .is_some_and(|f| f() != self.seen_trigger.get());
+        !self.running.get()
+            && (changed || (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS)
     }
 
     /// Starts a look unless one is running; resolves when it ends (never fails).
@@ -295,8 +337,12 @@ impl ModelCatalog {
             return;
         }
         self.running.set(true);
+        if let Some(f) = self.trigger.borrow().as_ref() {
+            self.seen_trigger.set(f());
+        }
         if let Ok(found) = detect(&self.config, self.deps.as_ref()).await {
-            *self.found.borrow_mut() = Rc::new(found);
+            let before = self.found.borrow().clone();
+            *self.found.borrow_mut() = Rc::new(keep_what_a_failed_probe_lost(&before, found));
         }
         self.at.set((self.now)());
         self.running.set(false);
@@ -331,8 +377,12 @@ pub struct RealDeps {
 #[async_trait(?Send)]
 impl DetectDeps for RealDeps {
     fn which(&self, command: &str) -> Result<Option<String>, String> {
-        Ok(which(command, &std::env::var("PATH").unwrap_or_default())
-            .map(|p| p.to_string_lossy().into_owned()))
+        let path = self
+            .options
+            .cli_path
+            .clone()
+            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+        Ok(which(command, &path).map(|p| p.to_string_lossy().into_owned()))
     }
 
     async fn run(&self, path: &str, args: &[&str], kind: CliKind) -> Option<String> {

@@ -318,6 +318,8 @@ pub struct Supervisor {
     pending_pairing: Cell<Option<i64>>,
     pending_session: RefCell<Option<String>>,
     published: RefCell<String>,
+    /// The names the game was last shown (what its dropdown holds): a choice made from it is the owner's even if the list moved on.
+    offered: RefCell<Vec<String>>,
     warned_room: Cell<bool>,
 }
 
@@ -339,6 +341,7 @@ impl Supervisor {
             pending_pairing: Cell::new(None),
             pending_session: RefCell::new(None),
             published: RefCell::new(String::new()),
+            offered: RefCell::new(vec![]),
             warned_room: Cell::new(false),
         })
     }
@@ -854,7 +857,11 @@ impl Supervisor {
             ack = Some(*id);
             if self.taken_request.get() != Some(*id) {
                 self.taken_request.set(Some(*id));
-                if catalog.iter().any(|p| &p.name == name) {
+                // (Whatever the dropdown held when the owner chose is a real choice, even when the list has moved on since: a look
+                // at the machine that failed once must not make a choice vanish without a word.)
+                let offered_now = catalog.iter().any(|p| &p.name == name);
+                let was_offered = self.offered.borrow().iter().any(|n| n == name);
+                if offered_now || was_offered {
                     self.request_model(name, Some(roster.pairing));
                     self.say(&format!(
                         "model: {name} chosen in game{}",
@@ -863,6 +870,10 @@ impl Supervisor {
                         } else {
                             ""
                         }
+                    ));
+                } else {
+                    self.say(&format!(
+                        "model: {name} was chosen in game but isn't one the app offers; ignored"
                     ));
                 }
             }
@@ -873,12 +884,24 @@ impl Supervisor {
         if key == *self.published.borrow() && roster.models_known && ack.is_none() {
             return;
         }
+        let shown: Vec<String> = payload
+            .get("catalog")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| e["name"].as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut sent = payload;
         if let Some(a) = ack {
             sent.insert("ack".into(), json!(a));
         }
         match self.bridge.models(&Value::Object(sent)).await {
-            Ok(()) => *self.published.borrow_mut() = key,
+            Ok(()) => {
+                *self.published.borrow_mut() = key;
+                *self.offered.borrow_mut() = shown;
+            }
             Err(e) => {
                 self.published.borrow_mut().clear();
                 self.say(&format!("model: couldn't tell the game the models: {e}"));
