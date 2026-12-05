@@ -1294,7 +1294,7 @@ local function chest_item(e)
   local best
   for name, item in pairs(prototypes.item) do
     local r = item.place_result
-    if r and CONTAINERS[r.type] and not item.hidden and r.inventory_size and r.inventory_size > 0 and e.get_item_count(name) > 0 then
+    if r and CONTAINERS[r.type] and not item.hidden and e.get_item_count(name) > 0 then
       if not best or name == "wooden-chest" or (best ~= "wooden-chest" and name < best) then best = name end
     end
   end
