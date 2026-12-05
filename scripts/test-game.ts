@@ -1007,12 +1007,17 @@ try {
   assert.deepEqual(graphPlan.graph_shape?.stages, ["adv", "hcrack", "lcrack", "plast"], `four machines in dependency order (${JSON.stringify(graphPlan.graph_shape)})`);
   assert.deepEqual([...(graphPlan.graph_shape?.nets ?? [])].sort(), ["join:gas:4", "join:light:3", "pump:water:1", "pump:water:2", "pump:water:3"], `a water pump per machine and two merges (${JSON.stringify(graphPlan.graph_shape)})`);
   assert.deepEqual([...(graphPlan.graph_shape?.link_outs ?? [])].sort(), ["gas", "heavy", "light"], "the refinery pipes three fluids on");
-  // A rate one refinery can't make (1.03 machines' worth): refused with the most that can be asked, and that rate is built.
+  // A rate one refinery can't make (1.03 machines' worth): the stage is a row of two machines, the second branching from the net the first is on; each
+  // has a pump of its own for its water, and the fluids it makes are merged into the nets of the stages that take them.
   const tooMuch = await oilPlan({ fluid_miner: "pumpjack" }, true, 120);
-  const tooMuchRefused = list<any>(tooMuch.refused);
-  assert.ok(tooMuchRefused.length === 1 && tooMuchRefused[0].code === "RATE_LIMIT" && /needs 2 machines.*ask for at most [\d.]+\/s/.test(tooMuchRefused[0].text), `a stage of several machines is refused naming the most (${JSON.stringify(tooMuchRefused)})`);
-  const mostGraph = Number(String(tooMuchRefused[0]?.text).match(/ask for at most ([\d.]+)\/s/)?.[1]);
-  assert.deepEqual(list((await oilPlan({ fluid_miner: "pumpjack" }, true, mostGraph * 60)).refused), [], `the rate it names is built (${mostGraph}/s)`);
+  assert.deepEqual(list(tooMuch.refused), [], `a stage of two machines is built as a row (${JSON.stringify(tooMuch.refused)})`);
+  assert.deepEqual(tooMuch.graph_shape?.stages, ["adv", "adv", "hcrack", "lcrack", "plast"], `the refinery twice in the order (${JSON.stringify(tooMuch.graph_shape)})`);
+  assert.deepEqual([...(tooMuch.graph_shape?.nets ?? [])].sort(), ["join:gas:5", "join:gas:5", "join:heavy:3", "join:light:4", "join:light:4", "pump:water:1", "pump:water:2", "pump:water:3", "pump:water:4"],
+    `each machine its water, each maker of a fluid merged into the net of the stage taking it (${JSON.stringify(tooMuch.graph_shape?.nets)})`);
+  // Past what a row and a graph hold: refused with the most that can be asked.
+  const wayMuch = await oilPlan({ fluid_miner: "pumpjack" }, true, 1200);
+  const wayRefused = list<any>(wayMuch.refused);
+  assert.ok(wayRefused.length === 1 && wayRefused[0].code === "RATE_LIMIT" && /ask for at most [\d.]+\/s/.test(wayRefused[0].text), `too many machines is refused naming the most (${JSON.stringify(wayRefused)})`);
   // Two machines taking one fluid: each net feeds one machine, refused by name, once.
   const twoTake = await game.testPlan({ fixture: wet({ recipes: [
     { name: "split", ingredients: [["crude", 10, "fluid"]], products: [["gas", 10, "fluid"]], category: "mixing", energy: 1, enabled: true },
