@@ -29,8 +29,10 @@ pub enum Leader {
     Running,
     /// Ended, not yet waited for (a zombie: its id is still ours).
     Exited,
-    /// Not our child any more (reaped).
+    /// Not our child any more (`ECHILD`: reaped, by us or by whoever else): its id may be anyone's, nothing is sent to it.
     Gone,
+    /// The kernel said something else (an errno): what the process is isn't known, so nothing is sent to it either.
+    Unknown(i32),
 }
 
 #[cfg(unix)]
@@ -45,7 +47,11 @@ pub fn leader_state(pid: u32) -> Leader {
         )
     };
     if r != 0 {
-        return Leader::Gone; // (ECHILD: already reaped)
+        return match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::ECHILD) => Leader::Gone,
+            Some(e) => Leader::Unknown(e),
+            None => Leader::Unknown(-1),
+        };
     }
     if unsafe { info.si_pid() } == 0 {
         Leader::Running
@@ -57,6 +63,11 @@ pub fn leader_state(pid: u32) -> Leader {
 #[cfg(not(unix))]
 pub fn leader_state(_: u32) -> Leader {
     Leader::Gone
+}
+
+/// Whether a signal may be sent to the group: only while the leader is running or an unreaped zombie (its id is pinned).
+fn signalable(state: Leader) -> bool {
+    matches!(state, Leader::Running | Leader::Exited)
 }
 
 /// Whether anyone is left in group `pgid` (probing with signal 0 never harms; an id some stranger has since got reads as "gone"
@@ -96,44 +107,57 @@ impl Owned {
         self.pgid as u32
     }
 
-    /// Whether the leader has ended (not reaping it).
+    /// Whether the leader has ended (not reaping it): exited, or no longer ours to look at.
     pub fn has_exited(&self) -> bool {
-        !self.reaped.load(std::sync::atomic::Ordering::SeqCst)
-            && leader_state(self.pgid as u32) != Leader::Running
-            || self.reaped.load(std::sync::atomic::Ordering::SeqCst)
+        self.reaped.load(std::sync::atomic::Ordering::SeqCst)
+            || leader_state(self.pgid as u32) != Leader::Running
     }
 
     /// Waits for the leader to end by itself for up to `limit` (the map creation); `None` when it didn't. The group is then ended
-    /// too (what the leader left running), still before the leader is reaped.
+    /// too (what the leader left running), still before the leader is reaped. The leader counts as reaped only once its wait
+    /// succeeded.
     pub async fn wait_exit(&self, limit: Duration) -> R<Option<std::process::ExitStatus>> {
         let end = Instant::now() + limit;
-        while leader_state(self.pgid as u32) == Leader::Running {
-            if Instant::now() > end {
-                return Ok(None);
+        loop {
+            match leader_state(self.pgid as u32) {
+                Leader::Running => {
+                    if Instant::now() > end {
+                        return Ok(None);
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Leader::Exited => break,
+                other => {
+                    return Err(format!(
+                        "process {} can't be waited for ({other:?})",
+                        self.pgid
+                    ));
+                }
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let mut g = self.child.lock().await;
         let Some(child) = g.as_mut() else {
             return Ok(None);
         };
         #[cfg(unix)]
-        unsafe {
-            libc::kill(-self.pgid, libc::SIGKILL) // (the leader is unreaped: the id is ours)
-        };
+        if signalable(leader_state(self.pgid as u32)) {
+            unsafe { libc::kill(-self.pgid, libc::SIGKILL) }; // (the leader is unreaped: the id is ours)
+        }
         let status = child
             .wait()
             .await
             .map_err(|e| format!("waiting for process {}: {e}", self.pgid))?;
         self.reaped.store(true, std::sync::atomic::Ordering::SeqCst);
         *g = None;
+        drop(g);
         until_empty(self.pgid, Duration::from_secs(10)).await?;
         Ok(Some(status))
     }
 
     /// Ends the group and waits until nothing of it is left: SIGTERM to the group, the leader given `grace` to end (waited for
-    /// without reaping it), SIGKILL to what remains (the leader if it ignored the first signal, descendants that outlived it),
-    /// then the leader is reaped and the group waited on until it is empty.
+    /// without reaping it), SIGKILL to what remains (the leader if it ignored the first signal, descendants that outlived it), then the
+    /// leader is reaped and the group waited on until it is empty. Nothing is sent once the leader is `Gone` or its state is unknown;
+    /// the leader counts as reaped only when its wait succeeded (a failed or timed-out wait leaves the handle for another try).
     pub async fn terminate(&self, grace: Duration) -> R<()> {
         let mut g = self.child.lock().await;
         let Some(child) = g.as_mut() else {
@@ -145,31 +169,35 @@ impl Owned {
         };
         #[cfg(unix)]
         {
-            if leader_state(self.pgid as u32) != Leader::Gone {
+            let state = leader_state(self.pgid as u32);
+            if signalable(state) {
                 unsafe { libc::kill(-self.pgid, libc::SIGTERM) };
                 let end = Instant::now() + grace;
                 while leader_state(self.pgid as u32) == Leader::Running && Instant::now() < end {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-                if leader_state(self.pgid as u32) != Leader::Gone {
+                if signalable(leader_state(self.pgid as u32)) {
                     unsafe { libc::kill(-self.pgid, libc::SIGKILL) };
                 }
+            } else if let Leader::Unknown(e) = state {
+                return Err(format!(
+                    "process {}: waitid failed ({e}); nothing was sent to it",
+                    self.pgid
+                ));
             }
         }
         #[cfg(not(unix))]
         let _ = child.kill().await;
-        let waited = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
-        let mut problem = None;
-        match waited {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => problem = Some(format!("waiting for process {}: {e}", self.pgid)),
-            Err(_) => problem = Some(format!("process {} didn't end after SIGKILL", self.pgid)),
+        match tokio::time::timeout(Duration::from_secs(10), child.wait()).await {
+            Ok(Ok(_)) => {
+                self.reaped.store(true, std::sync::atomic::Ordering::SeqCst);
+                *g = None;
+            }
+            Ok(Err(e)) => return Err(format!("waiting for process {}: {e}", self.pgid)),
+            Err(_) => return Err(format!("process {} didn't end after SIGKILL", self.pgid)),
         }
-        self.reaped.store(true, std::sync::atomic::Ordering::SeqCst);
-        *g = None;
         drop(g);
-        until_empty(self.pgid, Duration::from_secs(10)).await?;
-        problem.map_or(Ok(()), Err)
+        until_empty(self.pgid, Duration::from_secs(10)).await
     }
 }
 
@@ -252,7 +280,7 @@ impl Drop for Inner {
             // Only a leader that hasn't been reaped pins its group's id: otherwise nothing is sent.
             let still_ours = !o.reaped.load(std::sync::atomic::Ordering::SeqCst)
                 && o.child.try_lock().is_ok_and(|g| g.is_some())
-                && leader_state(o.pgid as u32) != Leader::Gone;
+                && signalable(leader_state(o.pgid as u32));
             if still_ours {
                 unsafe { libc::kill(-o.pgid, libc::SIGKILL) };
             }
@@ -260,5 +288,47 @@ impl Drop for Inner {
         if let Some(dir) = self.dir.get_mut().unwrap().take() {
             let _ = remove_scratch(&dir);
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_that_is_not_ours_to_wait_for_is_gone_and_gets_nothing() {
+        // Not our child: waitid says ECHILD.
+        assert_eq!(leader_state(1), Leader::Gone);
+        assert!(
+            !signalable(Leader::Gone)
+                && !signalable(Leader::Unknown(22))
+                && signalable(Leader::Running)
+                && signalable(Leader::Exited)
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn terminating_a_leader_that_is_gone_sends_nothing_to_whoever_has_its_id() {
+        // A bystander: a grandchild of ours (so not our child) that stands in for a stranger holding the id.
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 60 >/dev/null 2>&1 & echo $!"])
+            .output()
+            .unwrap();
+        let stranger: i32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+        // The "leader" is a child of ours that ended and is waited for; its recorded id is the stranger's.
+        let mut dummy = tokio::process::Command::new("/bin/true").spawn().unwrap();
+        dummy.wait().await.unwrap();
+        let owned = Owned {
+            pgid: stranger,
+            child: tokio::sync::Mutex::new(Some(dummy)),
+            reaped: Default::default(),
+        };
+        let _ = owned.terminate(Duration::from_millis(200)).await;
+        assert_eq!(
+            unsafe { libc::kill(stranger, 0) },
+            0,
+            "the stranger was signalled"
+        );
+        unsafe { libc::kill(stranger, libc::SIGKILL) };
     }
 }
