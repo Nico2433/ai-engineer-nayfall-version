@@ -2690,9 +2690,9 @@ local function graph_sets_slot(acc, i, sb, exempt, join, sub)
   local pipes, ports, keep, gap, core = acc.pipes, acc.ports, acc.keep, acc.gap, acc.core
     local F = sb.fluid
     if (not sub or sub == 1) and not (join and join[i]) then
-      -- (Forty pipes a call at most: with `sub`, the place is kept in acc.pc and the call says it isn't done.)
+      -- (Twenty pipes a call at most: with `sub`, the place is kept in acc.pc and the call says it isn't done.)
       local from = sub and acc.pc or 1
-      local to = sub and math.min(#F.pipes, from + 39) or #F.pipes
+      local to = sub and math.min(#F.pipes, from + 19) or #F.pipes
       for pi = from, to do around(pipes, F.pipes[pi], true) end
       if sub and to < #F.pipes then acc.pc = to + 1 return false end
       acc.pc = nil
@@ -2707,7 +2707,12 @@ local function graph_sets_slot(acc, i, sb, exempt, join, sub)
       end
     end
     if (not sub or sub == 2) and not F.net_only then
-      for _, bi in ipairs(box_ids(F.machine.entity)) do
+      -- (Two of the machine's fluid boxes a call: with `sub`, the place is kept in acc.pc and the call says it isn't done.)
+      local ids = box_ids(F.machine.entity)
+      local from = sub and acc.pc or 1
+      local to = sub and math.min(#ids, from + 1) or #ids
+      for ii = from, to do
+        local bi = ids[ii]
         for _, c in ipairs(connections(F.machine.entity, bi, F.machine.position, F.machine.direction)) do
           local own = exempt[key(c.target.x, c.target.y)]
           around(keep, c.target, not own)
@@ -2729,6 +2734,8 @@ local function graph_sets_slot(acc, i, sb, exempt, join, sub)
           end
         end
       end
+      if sub and to < #ids then acc.pc = to + 1 return false end
+      acc.pc = nil
     end
     -- (The machine's room and the exits of its links: a call of their own.)
     if (not sub or sub == 3) and not F.net_only then
@@ -2917,29 +2924,50 @@ end
 -- The second half of a graph search's options (a call of its own: the sets read every slot of the layout): the tiles kept off, and for a merge the
 -- tiles beside the net it joins, nearest the producer's port first, each asked of the reservations only when it is looked at. Nil and why when a
 -- merge has no tile to end on.
-local function finish_options(block, o)
+-- (`stage` "cand": only the tiles beside the net a merge joins, sorted, kept in `o.join_cand`; "ends": the rest, from them; nil: both.)
+local function finish_options(block, o, stage)
   if not o.blocked then o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets(block, o.exempt_keys, o.join_slots) end
   o.exempt_keys = nil
   if o.join_pipes then
     local l = o.link_in.tile
-    local own = {}
-    for _, p in ipairs(o.join_pipes) do own[key(p.x, p.y)] = true end
-    local cand, seen = {}, {}
-    for _, p in ipairs(o.join_pipes) do
-      for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
-        local x, y = p.x + v[1], p.y + v[2]
-        local k = key(x, y)
-        if not own[k] and not seen[k] and not o.blocked[k] then
-          seen[k] = true
-          cand[#cand + 1] = {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5, d = (x - l.x) ^ 2 + (y - l.y) ^ 2}
+    if stage == "cand" then
+      -- (In calls of forty pipes: the net's own tiles, then the tiles beside them, then the sort; true when the list is made.)
+      local J = o.jc
+      if not J then J = {phase = 1, i = 1, own = {}, seen = {}, cand = {}}; o.jc = J end
+      local pipes = o.join_pipes
+      local last = math.min(#pipes, J.i + 39)
+      if J.phase == 1 then
+        for pi = J.i, last do local p = pipes[pi] J.own[key(p.x, p.y)] = true end
+      elseif J.phase == 2 then
+        for pi = J.i, last do
+          local p = pipes[pi]
+          for _, v in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+            local x, y = p.x + v[1], p.y + v[2]
+            local k = key(x, y)
+            if not J.own[k] and not J.seen[k] and not o.blocked[k] then
+              J.seen[k] = true
+              J.cand[#J.cand + 1] = {x = math.floor(x) + 0.5, y = math.floor(y) + 0.5, d = (x - l.x) ^ 2 + (y - l.y) ^ 2}
+            end
+          end
         end
+      else
+        table.sort(J.cand, function(a, b)
+          if a.d ~= b.d then return a.d < b.d end
+          if a.x ~= b.x then return a.x < b.x end
+          return a.y < b.y
+        end)
+        o.join_cand, o.jc = J.cand, nil
+        return true
       end
+      if last >= #pipes then J.phase, J.i = J.phase + 1, 1 else J.i = last + 1 end
+      return false
     end
-    table.sort(cand, function(a, b)
-      if a.d ~= b.d then return a.d < b.d end
-      if a.x ~= b.x then return a.x < b.x end
-      return a.y < b.y
-    end)
+    if stage == nil then
+      -- (All at once, as before: the same steps, run to their end.)
+      while not finish_options(block, o, "cand") do end
+    end
+    local cand = o.join_cand
+    o.join_cand = nil
     local ends = {}
     for _, c in ipairs(cand) do
       if #ends < JOIN_ENDS and not inside_any(c, o.avoid) then ends[#ends + 1] = {x = c.x, y = c.y} end
@@ -3125,6 +3153,7 @@ function M.step(rec, goal, home, avoid, C)
   end
   if S.stage == "begin2" then
     local o, why = S.o, nil
+    local pbg = M.debug and helpers.create_profiler()
     if o.exempt_keys and not S.fin then
       -- (The sets of tiles a slot a call; once every slot is in, the rest of the options, a part a call.)
       local slots = M.slot_blocks(S.row.block)
@@ -3134,6 +3163,7 @@ function M.step(rec, goal, home, avoid, C)
         -- (A slot in two calls: its pipes' rings, then its machine's ports, stubs and room.)
         acc.sub = acc.sub or 1
         graph_sets_slot(acc, acc.i, slots[acc.i], o.exempt_keys, o.join_slots, acc.sub)
+        if pbg then pbg.stop(); rcon.print({"", "  [begin2 slot " .. acc.i .. " sub " .. acc.sub .. " of " .. #slots .. "] ", pbg}) end
         if not acc.pc then
           if acc.sub < 3 and not slots[acc.i].fluid.net_only then acc.sub = acc.sub + 1 else acc.sub = 1; acc.i = acc.i + 1 end
         end
@@ -3141,6 +3171,7 @@ function M.step(rec, goal, home, avoid, C)
       end
       if not S.fin1 then
         o.blocked, o.near_pipes, o.keep, o.gap, o.core = graph_sets_finish(acc)
+        if pbg then pbg.stop(); rcon.print({"", "  [begin2 sets_finish] ", pbg}) end
         S.fin1 = true
         return nil
       end
@@ -3163,10 +3194,19 @@ function M.step(rec, goal, home, avoid, C)
       end
       S.gs = nil
       S.fin = true
+      if pbg then pbg.stop(); rcon.print({"", "  [begin2 branch starts] ", pbg}) end
       return nil
     end
-    if o.exempt_keys and S.fin == true then
-      o, why = finish_options(S.row.block, o)
+    if o.exempt_keys and S.fin == true and o.join_pipes then S.fin = "cand" end
+    if S.fin == "cand" then
+      -- (A merge's candidate tiles beside the joined net, calls of their own.)
+      if finish_options(S.row.block, o, "cand") then S.fin = 1.5 end
+      if pbg then pbg.stop(); rcon.print({"", "  [begin2 join candidates] ", pbg}) end
+      return nil
+    end
+    if S.fin == 1.5 or (o.exempt_keys and S.fin == true) then
+      o, why = finish_options(S.row.block, o, S.fin == 1.5 and "ends" or nil)
+      if pbg then pbg.stop(); rcon.print({"", "  [begin2 finish_options] ", pbg}) end
       if o then S.o, S.fin = o, 2; return nil end
     end
     if not o then
@@ -3178,6 +3218,7 @@ function M.step(rec, goal, home, avoid, C)
     local S2 = M.begin(o)
     S2.prep = 1
     S2.row = S.row
+    if pbg then pbg.stop(); rcon.print({"", "  [begin2 M.begin] ", pbg}) end
     goal.fluid_search = S2
     return nil
   end
