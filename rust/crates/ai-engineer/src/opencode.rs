@@ -2,7 +2,6 @@
 //! OpenCode login, database or settings), the providers signed in to there, and the sign-in itself, which is interactive:
 //! the console runs it on its own terminal, the window opens a terminal emulator for it. Nothing here prints or keeps a
 //! secret; the sign-in is typed into OpenCode itself.
-use engineer_core::cli::backends::{child_env, process_env};
 use engineer_core::cli::resolve::{run_stdout, which};
 use engineer_core::detect::RealDeps;
 use std::collections::BTreeMap;
@@ -25,37 +24,7 @@ pub fn home(root: Option<&Path>) -> Result<Home, String> {
     let root = root
         .map(Path::to_path_buf)
         .unwrap_or_else(engineer_core::cli::driver::cli_root);
-    let (home, db) = engineer_core::cli::driver::opencode_login(&root);
-    engineer_core::cli::proc::ensure_private_dir(&home, &root)
-        .map_err(|e| format!("OpenCode's login folder isn't private to this user: {e}"))?;
-    let home = home
-        .canonicalize()
-        .map_err(|e| format!("OpenCode's login folder isn't usable: {e}"))?;
-    if !home.is_absolute() {
-        return Err("OpenCode's login folder has no absolute path.".into());
-    }
-    let db = home
-        .parent()
-        .map(|p| p.join(db.file_name().unwrap_or_default()))
-        .unwrap_or(db);
-    let config = home.join("oc");
-    std::fs::create_dir_all(&config)
-        .map_err(|e| format!("OpenCode's config folder couldn't be made: {e}"))?;
-    let extra = [
-        ("OPENCODE_DB".to_string(), db.to_string_lossy().into_owned()),
-        (
-            "OPENCODE_CONFIG_DIR".to_string(),
-            config.to_string_lossy().into_owned(),
-        ),
-        (
-            "OPENCODE_DISABLE_PROJECT_CONFIG".to_string(),
-            "1".to_string(),
-        ),
-        ("OPENCODE_DISABLE_CLAUDE_CODE".to_string(), "1".to_string()),
-        ("OPENCODE_DISABLE_AUTOUPDATE".to_string(), "1".to_string()),
-    ]
-    .into();
-    let env = child_env(&process_env(), &home.to_string_lossy(), false, &extra);
+    let (env, home) = engineer_core::cli::driver::opencode_isolated(&root)?;
     Ok(Home {
         env,
         cwd: home.clone(),
@@ -133,9 +102,54 @@ pub fn detection_env(root: Option<&Path>) -> Option<(BTreeMap<String, String>, P
 /// The detection's dependencies with OpenCode's model list asked in the app-owned home, so a signed-in provider's models
 /// are offered beside the free ones.
 pub fn real_deps(options: engineer_core::config::ConfigOptions) -> RealDeps {
+    let root = root_of(&options);
     RealDeps {
         options,
-        opencode_env: Some(Box::new(|| detection_env(None))),
+        opencode_env: Some(Box::new(move || detection_env(root.as_deref()))),
+    }
+}
+
+/// OpenCode's folder root under the settings' data folder when one is named (tests), else the app's own.
+pub fn root_of(options: &engineer_core::config::ConfigOptions) -> Option<PathBuf> {
+    options.data_dir.as_ref().map(|d| d.join("cli"))
+}
+
+/// A file that changes whenever the sign-in does (any program of the app writes it): the model lists of a running app look again
+/// when they see it change, so a sign-in made in the console or the window shows in the game's list at once.
+pub fn signin_marker(root: Option<&Path>) -> PathBuf {
+    let root = root
+        .map(Path::to_path_buf)
+        .unwrap_or_else(engineer_core::cli::driver::cli_root);
+    engineer_core::cli::driver::opencode_login(&root)
+        .1
+        .with_file_name("signin-changed")
+}
+
+/// Records that the sign-in changed: a fresh random value, written to a new file beside the marker and renamed over it (a reader
+/// never sees half of one, and two changes in one clock tick never look alike). Err: why it couldn't be written (the lists then
+/// only look again when their time is up).
+pub fn touch_signin(root: Option<&Path>) -> Result<(), String> {
+    let marker = signin_marker(root);
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let temp = marker.with_file_name(format!("signin-changed.{nonce}.tmp"));
+    std::fs::write(&temp, &nonce)
+        .and_then(|()| std::fs::rename(&temp, &marker))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&temp);
+            format!("The sign-in change couldn't be recorded ({e}); a running app looks again within ten minutes.")
+        })
+}
+
+/// What `touch_signin` last wrote, as a number (0: never written, or unreadable).
+pub fn signin_stamp(root: Option<&Path>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    match std::fs::read_to_string(signin_marker(root)) {
+        Ok(t) if !t.trim().is_empty() => {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            t.trim().hash(&mut h);
+            h.finish() | 1
+        }
+        _ => 0,
     }
 }
 
@@ -271,6 +285,40 @@ pub fn has_terminal() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_signin_marker_is_replaced_atomically_with_a_fresh_value_each_time_and_a_failure_is_reported()
+     {
+        let dir = std::env::temp_dir().join(format!("aie-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("cli");
+        let login = engineer_core::cli::driver::opencode_login(&root).1;
+        std::fs::create_dir_all(login.parent().unwrap()).unwrap();
+        assert_eq!(signin_stamp(Some(&root)), 0, "never written");
+        touch_signin(Some(&root)).unwrap();
+        let a = signin_stamp(Some(&root));
+        touch_signin(Some(&root)).unwrap();
+        let b = signin_stamp(Some(&root));
+        assert!(
+            a != 0 && b != 0 && a != b,
+            "two changes in one instant still differ"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(login.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "no temp file stays behind");
+        // An unreadable marker is 0, never a panic; a folder that can't be written is an error to say.
+        std::fs::write(signin_marker(Some(&root)), "").unwrap();
+        assert_eq!(signin_stamp(Some(&root)), 0);
+        let blocked = dir.join("blocked");
+        std::fs::create_dir_all(&blocked).unwrap();
+        std::fs::write(blocked.join("login"), "a file where the folder should be").unwrap();
+        let e = touch_signin(Some(&blocked)).unwrap_err();
+        assert!(e.contains("couldn't be recorded"), "{e}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_provider_list_is_json_only_and_anything_else_is_no_list() {

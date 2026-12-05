@@ -14,6 +14,60 @@ pub enum Page {
     Logs,
 }
 
+/// Which lines of the log the Logs page shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum LogFilter {
+    /// Everything, in order, each engineer's lines tagged.
+    #[default]
+    All,
+    /// The app's own lines (model switches, pairing, updates): no engineer's.
+    General,
+    /// One engineer's lines, by id.
+    Engineer(i64),
+}
+
+/// A log line taken apart: its `[hh:mm:ss] ` stamp, the engineer's `#n name (id n): ` label, and the rest.
+#[derive(Debug, PartialEq)]
+pub struct LineParts<'a> {
+    pub stamp: &'a str,
+    pub label: &'a str,
+    pub engineer: Option<(i64, i64, &'a str)>,
+    pub rest: &'a str,
+}
+
+pub fn parts_of(line: &str) -> LineParts<'_> {
+    let (stamp, after) = match line.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+        Some((t, rest)) if t.len() <= 12 && t.chars().all(|c| c.is_ascii_digit() || c == ':') => {
+            (&line[..t.len() + 3], rest)
+        }
+        _ => ("", line),
+    };
+    let (who, rest) = ai_engineer::events::split_label(after);
+    match who {
+        Some((number, id)) => {
+            let label = &after[..after.len() - rest.len()];
+            // `#n name (id n): `: the name is between the number and the `(id`.
+            let name = label
+                .split_once(' ')
+                .and_then(|(_, r)| r.rsplit_once(" (id "))
+                .map(|(n, _)| n)
+                .unwrap_or("");
+            LineParts {
+                stamp,
+                label,
+                engineer: Some((number, id, name)),
+                rest,
+            }
+        }
+        None => LineParts {
+            stamp,
+            label: "",
+            engineer: None,
+            rest: after,
+        },
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RunState {
     Stopped,
@@ -329,6 +383,39 @@ impl ViewState {
                 .replace("OpenAI-compatible API", "OpenAI API");
             format!("{provider} · {}", o.active_model)
         }
+    }
+
+    /// The engineers the logs and the rows know of, by number: (id, number, name).
+    pub fn log_engineers(&self) -> Vec<(i64, i64, String)> {
+        let mut out: Vec<(i64, i64, String)> = self
+            .engineers
+            .iter()
+            .map(|r| (r.id, r.number, r.name.clone()))
+            .collect();
+        for line in self.logs.iter().chain(self.activity.iter()) {
+            if let Some((number, id, name)) = parts_of(line).engineer
+                && !out.iter().any(|(i, _, _)| *i == id)
+            {
+                out.push((id, number, name.to_string()));
+            }
+        }
+        out.sort_by_key(|(id, number, _)| (*number, *id));
+        out
+    }
+
+    /// The log lines a filter shows.
+    pub fn filtered_logs(&self, filter: LogFilter) -> Vec<&String> {
+        self.logs
+            .iter()
+            .filter(|l| {
+                let who = parts_of(l).engineer;
+                match filter {
+                    LogFilter::All => true,
+                    LogFilter::General => who.is_none(),
+                    LogFilter::Engineer(id) => who.is_some_and(|(_, i, _)| i == id),
+                }
+            })
+            .collect()
     }
 
     /// The last five actions, newest first.

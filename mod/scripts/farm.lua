@@ -433,7 +433,7 @@ local function places(F)
   local out = {}
   for _, p in ipairs(S.line or {}) do out[#out + 1] = {F.pole, {position = p}} end
   out[#out + 1] = {F.tower, {position = S.tower, seed = F.seed}}
-  out[#out + 1] = {F.chest, {position = S.chest, farm_chest = true}}
+  out[#out + 1] = {F.chest, {position = S.chest, farm_chest = true, exact = true}}
   out[#out + 1] = {F.inserter, {position = S.inserter, direction = S.dir}}
   if S.pole then out[#out + 1] = {F.pole, {position = S.pole}} end
   return out

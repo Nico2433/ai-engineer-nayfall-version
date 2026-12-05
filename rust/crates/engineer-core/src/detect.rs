@@ -30,6 +30,9 @@ pub struct Detection {
     pub endpoints: IndexMap<String, Vec<String>>,
     /// Servers whose key is missing: "<backend> <address>".
     pub keyless: Vec<String>,
+    /// Probes that failed for a reason that says nothing about what is there (a server that timed out or was busy, a program that
+    /// didn't answer): "endpoint <backend> <address>" and "cli <kind>". Absent, refused and empty answers are not in it.
+    pub transient: Vec<String>,
 }
 
 /// The longest model list taken from one provider.
@@ -61,15 +64,36 @@ fn dedup_cut(ids: impl Iterator<Item = String>) -> Vec<String> {
 
 /// The ids in a `/v1/models` answer, in its order, de-duplicated and cut. Anything else is no list.
 pub fn parse_model_list(body: &Value) -> Vec<String> {
-    let Some(data) = body.get("data").and_then(Value::as_array) else {
-        return vec![];
-    };
-    dedup_cut(
+    parse_model_list_checked(body).unwrap_or_default()
+}
+
+/// The same, but telling a list that is really empty (`{"data": []}`) from an answer that isn't one at all (no `data` array: an
+/// error page, another shape): None for the latter.
+pub fn parse_model_list_checked(body: &Value) -> Option<Vec<String>> {
+    let data = body.get("data").and_then(Value::as_array)?;
+    let ids = dedup_cut(
         data.iter()
             .filter_map(|m| m.get("id").and_then(Value::as_str))
             .filter(|id| !id.is_empty() && id.encode_utf16().count() <= 200)
             .map(String::from),
-    )
+    );
+    // Rows, none of them usable: not a list this app reads (only an empty array is "no models").
+    if ids.is_empty() && !data.is_empty() {
+        return None;
+    }
+    Some(ids)
+}
+
+/// `parse_codex_models`, telling a catalog with no models (`{"models": []}`) from output that isn't a catalog (not JSON, no
+/// `models` array): None for the latter.
+pub fn parse_codex_models_checked(text: &str) -> Option<Vec<String>> {
+    let value = serde_json::from_str::<Value>(text).ok()?;
+    let models = value.get("models").and_then(Value::as_array)?;
+    let ids = parse_codex_models(text);
+    if ids.is_empty() && !models.is_empty() {
+        return None;
+    }
+    Some(ids)
 }
 
 /// The slugs in `codex debug models` (a JSON catalog): the ones it lists to pick from, else every one.
@@ -151,14 +175,24 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             found.keyless.push(key);
             continue;
         }
-        if let Ok(body) = deps
+        match deps
             .fetch_json(&models_url(&p.url), secret.as_deref())
             .await
         {
-            let ids = parse_model_list(&body);
-            if !ids.is_empty() {
-                found.endpoints.insert(key, ids);
+            Ok(body) => {
+                // (An empty list is an answer: nothing is offered there now.)
+                match parse_model_list_checked(&body) {
+                    Some(ids) if !ids.is_empty() => {
+                        found.endpoints.insert(key, ids);
+                    }
+                    Some(_) => {}
+                    // A 200 that isn't a model list (an error page, another API): says nothing about what is there.
+                    None => found.transient.push(format!("endpoint {key}")),
+                }
             }
+            // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
+            Err(e) if transient_failure(&e) => found.transient.push(format!("endpoint {key}")),
+            Err(_) => {}
         }
     }
 
@@ -167,6 +201,13 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             continue;
         };
         let output = deps.run(&path, &["--version"], kind).await;
+        if output.is_none() {
+            // It was there but didn't answer (slow, busy, killed): not the same as an old version.
+            found
+                .transient
+                .push(format!("cli {kind}", kind = kind.as_str()));
+            continue;
+        }
         let verdict = version_verdict(kind, output.as_deref().and_then(parse_version));
         if let Some(why) = verdict.refuse {
             found.unavailable.insert(kind.as_str().into(), why);
@@ -185,22 +226,35 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
         }
         let ids = match kind {
             CliKind::ClaudeCode => CLAUDE_CODE_MODELS.iter().map(|s| s.to_string()).collect(),
-            CliKind::Codex => parse_codex_models(
-                &deps
-                    .run(&path, &["debug", "models"], kind)
-                    .await
-                    .unwrap_or_default(),
-            ),
+            CliKind::Codex => {
+                let listed = deps.run(&path, &["debug", "models"], kind).await;
+                match listed.as_deref().and_then(parse_codex_models_checked) {
+                    Some(ids) => ids,
+                    // Nothing came, or it wasn't Codex's catalog: not "no models".
+                    None => {
+                        found.transient.push(format!("cli {}", kind.as_str()));
+                        vec![]
+                    }
+                }
+            }
             CliKind::OpenCode => {
-                let text = deps
-                    .run(&path, &["models", "--standalone"], kind)
-                    .await
-                    .unwrap_or_default();
+                let listed = deps.run(&path, &["models", "--standalone"], kind).await;
+                if listed.is_none() {
+                    found.transient.push(format!("cli {}", kind.as_str()));
+                }
+                let text = listed.unwrap_or_default();
                 let mut ids: Vec<String> = text
                     .lines()
                     .map(|l| l.trim().to_string())
                     .filter(|l| opencode_id(l))
                     .collect();
+                // Text that holds no model at all is an empty list only when it is empty; a message in its place is a failure.
+                if ids.is_empty()
+                    && !text.trim().is_empty()
+                    && !found.transient.contains(&format!("cli {}", kind.as_str()))
+                {
+                    found.transient.push(format!("cli {}", kind.as_str()));
+                }
                 ids.truncate(MAX_PER_PROVIDER);
                 ids
             }
@@ -227,6 +281,10 @@ pub fn opencode_id(line: &str) -> bool {
 pub trait DetectionSource {
     fn snapshot(&self) -> Rc<Detection>;
     fn maybe_refresh(&self) {}
+    /// A first look has completed (an empty snapshot before it says nothing about what is there).
+    fn ready(&self) -> bool {
+        true
+    }
 }
 
 /// A fixed detection (tests).
@@ -234,6 +292,71 @@ impl DetectionSource for Detection {
     fn snapshot(&self) -> Rc<Detection> {
         Rc::new(self.clone())
     }
+}
+
+/// A failure that says nothing about what is there: no HTTP status at all (a timeout, a refused connection, an answer that
+/// wasn't JSON), a server error, a timeout status or a rate limit. Any other status (401, 403, 404…) is the server's answer.
+pub fn transient_failure(error: &str) -> bool {
+    match error.trim().parse::<u16>() {
+        Ok(status) => status >= 500 || status == 408 || status == 429,
+        Err(_) => true,
+    }
+}
+
+/// How many looks in a row, and for how long, a probe that keeps failing is still taken as what the last good look found.
+pub const MAX_STALE_LOOKS: u32 = 3;
+pub const MAX_STALE_MS: u64 = 30 * 60 * 1000;
+
+/// Where each failing probe stands: how many looks in a row it has failed and when the first of them was (ms).
+pub type Misses = BTreeMap<String, (u32, u64)>;
+
+/// A probe that failed for a reason that says nothing (`Detection::transient`) keeps what the last look found, for at most
+/// `MAX_STALE_LOOKS` looks in a row and `MAX_STALE_MS`; after that the models are gone like any that isn't there. A program or server
+/// that is absent, refused (`unavailable`, `keyless`, a 401) or answered with nothing is taken as it is, at once; so is any probe
+/// that worked, and its failure count starts again.
+pub fn merge_probes(
+    before: &Detection,
+    mut now: Detection,
+    misses: &mut Misses,
+    at_ms: u64,
+) -> Detection {
+    let failing: Vec<String> = now.transient.clone();
+    misses.retain(|k, _| failing.contains(k));
+    for key in &failing {
+        let kept_data = if let Some(k) = key.strip_prefix("endpoint ") {
+            before
+                .endpoints
+                .get(k)
+                .filter(|_| !now.endpoints.contains_key(k))
+                .is_some()
+        } else if let Some(k) = key.strip_prefix("cli ") {
+            before.cli.get(k).is_some_and(|m| !m.is_empty())
+                && now.cli.get(k).is_none_or(|m| m.is_empty())
+                && !now.unavailable.contains_key(k)
+        } else {
+            false
+        };
+        if !kept_data {
+            misses.remove(key);
+            continue;
+        }
+        let (n, first) = misses.get(key).copied().unwrap_or((0, at_ms));
+        let (n, first) = (n + 1, first);
+        misses.insert(key.clone(), (n, first));
+        if n > MAX_STALE_LOOKS || at_ms.saturating_sub(first) > MAX_STALE_MS {
+            continue; // (too long: gone)
+        }
+        if let Some(k) = key.strip_prefix("endpoint ") {
+            if let Some(models) = before.endpoints.get(k) {
+                now.endpoints.insert(k.to_string(), models.clone());
+            }
+        } else if let Some(k) = key.strip_prefix("cli ")
+            && let Some(models) = before.cli.get(k)
+        {
+            now.cli.insert(k.to_string(), models.clone());
+        }
+    }
+    now
 }
 
 /// The cached detection: `snapshot()` never waits; `refresh()` looks again (once at a time) and `stale()` says a look is
@@ -245,7 +368,12 @@ pub struct ModelCatalog {
     found: RefCell<Rc<Detection>>,
     at: Cell<u64>,
     running: Cell<bool>,
+    looked: Cell<bool>,
     done: Notify,
+    /// Something outside (a sign-in made in another process) that makes the look due when it changes: its value as the last look saw it.
+    trigger: RefCell<Option<Box<dyn Fn() -> u64>>>,
+    seen_trigger: Cell<u64>,
+    misses: RefCell<Misses>,
 }
 
 impl ModelCatalog {
@@ -261,8 +389,19 @@ impl ModelCatalog {
             found: RefCell::new(Rc::new(Detection::default())),
             at: Cell::new(0),
             running: Cell::new(false),
+            looked: Cell::new(false),
             done: Notify::new(),
+            trigger: RefCell::new(None),
+            seen_trigger: Cell::new(0),
+            misses: RefCell::new(Misses::new()),
         })
+    }
+
+    /// A value that is read before each decision to look again; when it changes the look is due at once (a sign-in made by
+    /// another program of the app, say, that the cache can't know about).
+    pub fn set_trigger(&self, f: Box<dyn Fn() -> u64>) {
+        self.seen_trigger.set(f());
+        *self.trigger.borrow_mut() = Some(f);
     }
 
     pub fn with_clock(config: Config, deps: Rc<dyn DetectDeps>) -> Rc<ModelCatalog> {
@@ -279,7 +418,13 @@ impl ModelCatalog {
     }
 
     pub fn stale(&self) -> bool {
-        !self.running.get() && (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS
+        let changed = self
+            .trigger
+            .borrow()
+            .as_ref()
+            .is_some_and(|f| f() != self.seen_trigger.get());
+        !self.running.get()
+            && (changed || (self.now)().saturating_sub(self.at.get()) > DETECT_TTL_MS)
     }
 
     /// Starts a look unless one is running; resolves when it ends (never fails).
@@ -295,10 +440,16 @@ impl ModelCatalog {
             return;
         }
         self.running.set(true);
+        if let Some(f) = self.trigger.borrow().as_ref() {
+            self.seen_trigger.set(f());
+        }
         if let Ok(found) = detect(&self.config, self.deps.as_ref()).await {
-            *self.found.borrow_mut() = Rc::new(found);
+            let before = self.found.borrow().clone();
+            let merged = merge_probes(&before, found, &mut self.misses.borrow_mut(), (self.now)());
+            *self.found.borrow_mut() = Rc::new(merged);
         }
         self.at.set((self.now)());
+        self.looked.set(true);
         self.running.set(false);
         self.done.notify_waiters();
     }
@@ -307,6 +458,9 @@ impl ModelCatalog {
 impl DetectionSource for Rc<ModelCatalog> {
     fn snapshot(&self) -> Rc<Detection> {
         self.found.borrow().clone()
+    }
+    fn ready(&self) -> bool {
+        self.looked.get()
     }
     /// A look in the background when one is due; returns at once.
     fn maybe_refresh(&self) {
@@ -331,8 +485,12 @@ pub struct RealDeps {
 #[async_trait(?Send)]
 impl DetectDeps for RealDeps {
     fn which(&self, command: &str) -> Result<Option<String>, String> {
-        Ok(which(command, &std::env::var("PATH").unwrap_or_default())
-            .map(|p| p.to_string_lossy().into_owned()))
+        let path = self
+            .options
+            .cli_path
+            .clone()
+            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+        Ok(which(command, &path).map(|p| p.to_string_lossy().into_owned()))
     }
 
     async fn run(&self, path: &str, args: &[&str], kind: CliKind) -> Option<String> {

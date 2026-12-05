@@ -28,6 +28,9 @@ pub type StatusFn = Rc<dyn Fn(&str)>;
 /// Starts a new agent's warm-up task (None: nothing to warm).
 pub type WarmFn = Rc<dyn Fn(&Rc<Agent>) -> Option<tokio::task::JoinHandle<()>>>;
 
+/// The names the game was shown, with the pairing and the save they were shown under.
+type Offered = (i64, Option<String>, Vec<String>);
+
 /// The model switch of the app: every runner asks this, which prepares the backend once (behind its endpoint's inference
 /// queue) and commits it once, whichever engineer's turn boundary comes first.
 pub struct SharedSwitcher {
@@ -132,6 +135,12 @@ impl ProfileSwitcher for SharedSwitcher {
     }
     fn active(&self) -> Option<String> {
         self.inner.active()
+    }
+    fn alias(&self, old: &str) -> Option<String> {
+        self.inner.alias(old)
+    }
+    fn detection_ready(&self) -> bool {
+        self.inner.detection_ready()
     }
 }
 
@@ -313,11 +322,17 @@ pub struct Supervisor {
     rewound_to: Cell<Option<i64>>,
     owner: Cell<i64>,
     taken_request: Cell<Option<i64>>,
+    /// Since when a request is kept waiting for the first detection, and how long it may wait.
+    deferred_since: Cell<Option<std::time::Instant>>,
+    pub(crate) defer_limit: Cell<std::time::Duration>,
     pending_model: RefCell<Option<String>>,
     /// The pairing an in-game request was made under (kept across a reconnect: a request is dropped under another pairing).
     pending_pairing: Cell<Option<i64>>,
     pending_session: RefCell<Option<String>>,
     published: RefCell<String>,
+    /// The names the game was last shown (what its dropdown holds): a choice made from it is the owner's even if the list moved on.
+    /// (…and under which pairing and save: another one starts with nothing offered.)
+    offered: RefCell<Option<Offered>>,
     warned_room: Cell<bool>,
 }
 
@@ -335,10 +350,13 @@ impl Supervisor {
             rewound_to: Cell::new(None),
             owner: Cell::new(0),
             taken_request: Cell::new(None),
+            deferred_since: Cell::new(None),
+            defer_limit: Cell::new(std::time::Duration::from_secs(30)),
             pending_model: RefCell::new(None),
             pending_pairing: Cell::new(None),
             pending_session: RefCell::new(None),
             published: RefCell::new(String::new()),
+            offered: RefCell::new(None),
             warned_room: Cell::new(false),
         })
     }
@@ -433,7 +451,11 @@ impl Supervisor {
     /// One round: the roster, the hosts made to match it, the models, then every engineer's runner. Err: the connection is
     /// lost or the pairing is gone (the caller opens the session again); an engineer's own trouble is its own.
     pub async fn tick(self: &Rc<Self>) -> Result<(), String> {
-        let roster = self.bridge.roster().await?;
+        let mut roster = self.bridge.roster().await?;
+        // (A name is the owner's text from the game: cleaned once here, so no line or row of the app can be forged with it.)
+        for e in &mut roster.engineers {
+            e.name = crate::events::clean_name(&e.name);
+        }
         self.follow(&roster).await;
         self.reconcile(&roster).await;
         self.sync_models(&roster).await;
@@ -456,6 +478,7 @@ impl Supervisor {
                 self.max_tick.set(t);
             }
             self.published.borrow_mut().clear();
+            *self.offered.borrow_mut() = None;
             self.taken_request.set(None);
             return Ok(());
         }
@@ -576,6 +599,7 @@ impl Supervisor {
             self.drop_all_with(why, rewound || session_changed).await;
             self.taken_request.set(None);
             self.published.borrow_mut().clear();
+            *self.offered.borrow_mut() = None;
             // (An in-game model request belongs to the pairing it was made under.)
             let other_save = self
                 .pending_session
@@ -842,6 +866,14 @@ impl Supervisor {
         self.drop_all("the session ended").await;
     }
 
+    /// A line in the owner's game log, through the first engineer hosted (no engineer: nothing to say it through).
+    async fn tell_owner(&self, text: &str) {
+        let game = self.hosts.borrow().values().next().map(|h| h.game.clone());
+        if let Some(g) = game {
+            let _ = g.log(text).await;
+        }
+    }
+
     /// The app's models: a request made in game is taken once (and acknowledged) and becomes the app's switch; the catalog is
     /// published when it changed or the mod doesn't hold it. A failed publish is tried again on the next round.
     async fn sync_models(&self, roster: &Roster) {
@@ -850,11 +882,40 @@ impl Supervisor {
             return;
         };
         let mut ack = None;
+        if roster.model_request.is_none() {
+            self.deferred_since.set(None);
+        }
         if let Some((id, name)) = &roster.model_request {
             ack = Some(*id);
-            if self.taken_request.get() != Some(*id) {
+            let offered_known = catalog.iter().any(|p| &p.name == name)
+                || self.offered.borrow().as_ref().is_some_and(|(p, s, names)| {
+                    *p == roster.pairing && *s == roster.session && names.iter().any(|n| n == name)
+                });
+            // A name the catalog doesn't have, before the first look at the machine is done, may only be one not found yet: the
+            // request stays pending (not taken, not acknowledged) for a bounded time.
+            let waiting = self.taken_request.get() != Some(*id)
+                && !offered_known
+                && !self.switcher.detection_ready()
+                && {
+                    let since = self.deferred_since.get().unwrap_or_else(|| {
+                        let now = std::time::Instant::now();
+                        self.deferred_since.set(Some(now));
+                        now
+                    });
+                    since.elapsed() < self.defer_limit.get()
+                };
+            if waiting {
+                ack = None;
+            } else if self.taken_request.get() != Some(*id) {
+                self.deferred_since.set(None);
                 self.taken_request.set(Some(*id));
-                if catalog.iter().any(|p| &p.name == name) {
+                // (Whatever the dropdown held when the owner chose is a real choice, even when the list has moved on since: a look
+                // at the machine that failed once must not make a choice vanish without a word.)
+                let offered_now = catalog.iter().any(|p| &p.name == name);
+                let was_offered = self.offered.borrow().as_ref().is_some_and(|(p, s, names)| {
+                    *p == roster.pairing && *s == roster.session && names.iter().any(|n| n == name)
+                });
+                if offered_now || was_offered {
                     self.request_model(name, Some(roster.pairing));
                     self.say(&format!(
                         "model: {name} chosen in game{}",
@@ -864,6 +925,24 @@ impl Supervisor {
                             ""
                         }
                     ));
+                } else if let Some(now) = self
+                    .switcher
+                    .alias(name)
+                    .filter(|n| catalog.iter().any(|p| &p.name == n))
+                {
+                    // A dropdown from before an update named it the old way, and exactly one current model is that one.
+                    self.request_model(&now, Some(roster.pairing));
+                    self.say(&format!(
+                        "model: request {id} used a model name from before the update; switching to {now}{}",
+                        if self.busy() { " as each turn ends" } else { "" }
+                    ));
+                } else {
+                    // (The name is the game's text: the request's number says which, the name stays out of the log.)
+                    self.say(&format!(
+                        "model: request {id} from the game isn't one the app offers; ignored"
+                    ));
+                    self.tell_owner("The model you chose is no longer in the list (the list changed). Choose it again from the dropdown.")
+                        .await;
                 }
             }
         }
@@ -873,12 +952,24 @@ impl Supervisor {
         if key == *self.published.borrow() && roster.models_known && ack.is_none() {
             return;
         }
+        let shown: Vec<String> = payload
+            .get("catalog")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| e["name"].as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut sent = payload;
         if let Some(a) = ack {
             sent.insert("ack".into(), json!(a));
         }
         match self.bridge.models(&Value::Object(sent)).await {
-            Ok(()) => *self.published.borrow_mut() = key,
+            Ok(()) => {
+                *self.published.borrow_mut() = key;
+                *self.offered.borrow_mut() = Some((roster.pairing, roster.session.clone(), shown));
+            }
             Err(e) => {
                 self.published.borrow_mut().clear();
                 self.say(&format!("model: couldn't tell the game the models: {e}"));

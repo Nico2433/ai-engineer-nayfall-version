@@ -68,6 +68,14 @@ pub trait ProfileSwitcher {
     fn active(&self) -> Option<String> {
         None
     }
+    /// The current name of the one profile an older name (from a dropdown made before an update) stood for, if exactly one.
+    fn alias(&self, _old: &str) -> Option<String> {
+        None
+    }
+    /// The first look at the machine is done: a name the catalog lacks before it may just not be found yet.
+    fn detection_ready(&self) -> bool {
+        true
+    }
 }
 
 /// At most this many models are published per provider, and this many in all.

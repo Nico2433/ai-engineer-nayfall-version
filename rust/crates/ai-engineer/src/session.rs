@@ -53,8 +53,12 @@ impl Shell {
     /// after the start, and the game's list follows it.
     pub fn new(config: Config, options: ConfigOptions, backend: Backend) -> Rc<Shell> {
         let deps = crate::opencode::real_deps(options.clone());
-        let found: Rc<dyn DetectionSource> =
-            Rc::new(ModelCatalog::with_clock(config.clone(), Rc::new(deps)));
+        let catalog = ModelCatalog::with_clock(config.clone(), Rc::new(deps));
+        let root = crate::opencode::root_of(&options);
+        catalog.set_trigger(Box::new(move || {
+            crate::opencode::signin_stamp(root.as_deref())
+        }));
+        let found: Rc<dyn DetectionSource> = Rc::new(catalog);
         Shell::with_detection(config, options, backend, found)
     }
 

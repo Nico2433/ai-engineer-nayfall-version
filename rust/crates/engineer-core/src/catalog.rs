@@ -9,13 +9,13 @@ use crate::credentials::{Env, Slot};
 use crate::detect::Detection;
 use crate::openai::OpenAiApi;
 use crate::profiles::{
-    active_name, attach, claude_name, is_claude, label_of, materialize, model_alias, safe_model,
-    slug, token_like, unique_name,
+    active_name, attach, claude_name, detected_name, endpoint_detected_name, is_claude, label_of,
+    materialize, model_alias, safe_model, slug, token_like, unique_name,
 };
 use crate::runner::{Backend as Ready, CatalogEntry, ProfileSwitcher};
 use async_trait::async_trait;
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// A profile the owner can run: a Claude model, a stored local/OpenAI-compatible model, or a coding CLI.
@@ -45,6 +45,38 @@ impl Profile {
             Profile::Cli { profile, .. } => &profile.name,
         }
     }
+    /// What the profile is, apart from its name: provider, address and model (a coding CLI: program, model and local server).
+    pub fn identity(&self) -> String {
+        match self {
+            Profile::Claude { model, .. } => format!("claude|{model}"),
+            Profile::Stored { profile, .. } => format!(
+                "stored|{}|{}|{}",
+                profile.backend.as_str(),
+                trim_url(&profile.url),
+                profile.model
+            ),
+            Profile::Cli { profile, .. } => format!(
+                "cli|{}|{}|{}",
+                profile.backend.as_str(),
+                profile.model.as_deref().unwrap_or(""),
+                profile
+                    .opencode_local
+                    .as_ref()
+                    .map(|l| l.url.as_str())
+                    .unwrap_or("")
+            ),
+        }
+    }
+
+    fn renamed(mut self, name: String) -> Profile {
+        match &mut self {
+            Profile::Claude { name: n, .. } => *n = name,
+            Profile::Stored { profile, .. } => profile.name = name,
+            Profile::Cli { profile, .. } => profile.name = name,
+        }
+        self
+    }
+
     pub fn label(&self) -> &str {
         match self {
             Profile::Claude { label, .. }
@@ -120,6 +152,28 @@ pub struct Choice {
 
 const PROVIDER_ORDER: [&str; 4] = ["claude", "claude-code", "codex", "opencode"];
 
+/// An OpenCode model that runs on the free quota every anonymous user shares (it runs out; a signed-in plan's models don't
+/// use it): the ids ending in `-free`, and OpenCode's own `big-pickle`.
+pub fn opencode_free(id: &str) -> bool {
+    let (provider, model) = id.split_once('/').unwrap_or(("opencode", id));
+    provider == "opencode" && (model.ends_with("-free") || model == "big-pickle")
+}
+
+/// The id a name is judged by: the model's own id, or when it is an address or a token (kept app-side) its opaque key, which is
+/// already a hash of it and so already exact.
+fn id_for_name(id: &str) -> String {
+    let safe = safe_model(id);
+    if safe.raw { safe.key } else { id.to_string() }
+}
+
+fn free_quota_label(label: String, kind: CliKind, id: &str) -> String {
+    if kind == CliKind::OpenCode && opencode_free(id) {
+        format!("{label} (free quota)")
+    } else {
+        label
+    }
+}
+
 fn shown_model(id: &str) -> String {
     if token_like(id) {
         safe_model(id).label
@@ -141,6 +195,18 @@ pub fn choices(config: &Config, env: &Env) -> Vec<Choice> {
 /// detected ones not saved yet (named as saving them would name them, so choosing one makes exactly that profile).
 /// Doesn't change `config` and reads no key.
 pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choice> {
+    choices_with_legacy(config, env, found).0
+}
+
+/// `choices_found`, and for each detected profile that isn't saved the name the app before the identity-based names gave it
+/// (`legacy`, its readable base) beside its current one: what a dropdown held before an update called it.
+pub fn choices_with_legacy(
+    config: &Config,
+    env: &Env,
+    found: &Detection,
+) -> (Vec<Choice>, Vec<(String, String)>) {
+    let mut legacy: Vec<(String, String)> = vec![];
+    let mut seen: HashSet<String> = HashSet::new();
     let saved = list_profiles(config, env);
     let mut copy = config.clone();
     materialize(&mut copy);
@@ -222,7 +288,7 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
                 let (key, label) = match &profile.model {
                     Some(m) => {
                         let s = safe_model(m);
-                        (s.key, s.label)
+                        (s.key, free_quota_label(s.label, profile.backend, m))
                     }
                     None => ("default".to_string(), "default".to_string()),
                 };
@@ -285,7 +351,7 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
             offers.push(Offer {
                 model: Some(id.clone()),
                 local: None,
-                label: safe_model(id).label,
+                label: free_quota_label(safe_model(id).label, kind, id),
             });
         }
         if kind == CliKind::OpenCode {
@@ -330,7 +396,31 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
                     ))
                     .unwrap_or_default()
             );
-            let name = unique_name(&base, &mut taken.clone());
+            let identity = format!(
+                "cli|{}|{}|{}",
+                kind.as_str(),
+                o.model.as_deref().unwrap_or(""),
+                o.local.as_deref().unwrap_or("")
+            );
+            // (Exact only when the model's own id is already its slug; a CLI's default has no id and is its plain name.)
+            let raw_id: String = match &o.model {
+                Some(m) if o.local.is_some() => m["local/".len()..].to_string(),
+                Some(m) => m.clone(),
+                None => base.clone(),
+            };
+            // (The same program and model listed twice is one profile.)
+            if !seen.insert(identity.clone()) {
+                continue;
+            }
+            let name = if o.local.is_some() {
+                endpoint_detected_name(&base, &identity, &mut taken.clone())
+            } else {
+                detected_name(&base, &id_for_name(&raw_id), &identity, &mut taken.clone())
+            };
+            // (Only a name that stood for one program and model is an old name; one that lived on an address never is.)
+            if o.local.is_none() {
+                legacy.push((base.clone(), name.clone()));
+            }
             let mut candidate = serde_json::json!({"name": name, "backend": kind.as_str()});
             if let Some(m) = &o.model {
                 candidate["model"] = serde_json::json!(m);
@@ -388,7 +478,16 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
                 })
             );
             let mut profile = template.clone();
-            profile.name = unique_name(&base, &mut taken.clone());
+            let identity = format!(
+                "stored|{}|{}|{model}",
+                template.backend.as_str(),
+                trim_url(&template.url)
+            );
+            if !seen.insert(identity.clone()) {
+                continue;
+            }
+            profile.name = endpoint_detected_name(&base, &identity, &mut taken.clone());
+
             profile.model = model.clone();
             profile.cheats = None;
             let Ok(profile) = check_profile(&serde_json::to_value(&profile).unwrap_or_default())
@@ -434,7 +533,7 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
             }
         })
     });
-    indexed.into_iter().map(|(_, c)| c).collect()
+    (indexed.into_iter().map(|(_, c)| c).collect(), legacy)
 }
 
 /// The providers of a choice list, in order: id and label.
@@ -900,7 +999,19 @@ pub struct Profiles {
     /// The cached detection (detect.rs): the providers and models found on this machine appear beside the saved
     /// profiles, and choosing one saves it as a profile. Without it only the saved ones are listed.
     pub found: Option<Rc<dyn crate::detect::DetectionSource>>,
+    /// The profiles `choices` listed (what the game was shown), by name: made by the app from its own settings and detection, never
+    /// from the game's text. A name the game was shown stays switchable for a while when a look at the machine no longer lists it,
+    /// after the profile is checked again (`find_shown`).
+    shown: RefCell<HashMap<String, (Profile, u64)>>,
+    /// Rounds of `choices` so far (the age of what `shown` holds).
+    round: std::cell::Cell<u64>,
+    /// The exact profile each `prepare_sync` used, for the `commit_sync` of that backend: a switch is prepared and committed as
+    /// one profile, even if the names move between the two.
+    pinned: RefCell<HashMap<String, Profile>>,
 }
+
+/// The most profiles remembered.
+const SHOWN_MAX: usize = 600;
 
 impl Profiles {
     pub fn new(config: Config, options: ConfigOptions) -> Rc<Profiles> {
@@ -908,6 +1019,9 @@ impl Profiles {
             config: RefCell::new(config),
             options,
             found: None,
+            shown: RefCell::new(HashMap::new()),
+            round: std::cell::Cell::new(0),
+            pinned: RefCell::new(HashMap::new()),
         })
     }
 
@@ -920,6 +1034,9 @@ impl Profiles {
             config: RefCell::new(config),
             options,
             found: Some(found),
+            shown: RefCell::new(HashMap::new()),
+            round: std::cell::Cell::new(0),
+            pinned: RefCell::new(HashMap::new()),
         })
     }
 
@@ -948,7 +1065,36 @@ impl Profiles {
             }
             None => Rc::new(Detection::default()),
         };
-        choices_found(&self.config.borrow(), &self.options.env(), &found)
+        let list = choices_found(&self.config.borrow(), &self.options.env(), &found);
+        {
+            let round = self.round.get() + 1;
+            self.round.set(round);
+            let mut shown = self.shown.borrow_mut();
+            // The list just shown is always kept; room is made, if needed, from what only an earlier list had (the oldest first),
+            // counting what is really new (a name already held is replaced, not added).
+            let new = list
+                .iter()
+                .filter(|c| !shown.contains_key(c.profile.name()))
+                .count();
+            if shown.len() + new > SHOWN_MAX {
+                let current: HashSet<&str> = list.iter().map(|c| c.profile.name()).collect();
+                let pinned = self.pinned.borrow();
+                let mut old: Vec<(u64, String)> = shown
+                    .iter()
+                    .filter(|(n, _)| !current.contains(n.as_str()) && !pinned.contains_key(*n))
+                    .map(|(n, (_, seen))| (*seen, n.clone()))
+                    .collect();
+                old.sort();
+                let over = (shown.len() + new).saturating_sub(SHOWN_MAX);
+                for (_, name) in old.into_iter().take(over) {
+                    shown.remove(&name);
+                }
+            }
+            for c in &list {
+                shown.insert(c.profile.name().to_string(), (c.profile.clone(), round));
+            }
+        }
+        list
     }
 
     /// The detection in use (what the terminal's listing notes).
@@ -959,12 +1105,76 @@ impl Profiles {
             .unwrap_or_default()
     }
 
+    /// The current name of the one detected profile an older name stood for (the readable base the app used before names were made by
+    /// identity), when exactly one current profile does: a dropdown from before an update can still be answered. None when no
+    /// profile or several have it, or when `old` is a current name itself.
+    pub fn legacy_alias(&self, old: &str) -> Option<String> {
+        let found = match &self.found {
+            Some(f) => f.snapshot(),
+            None => Rc::new(Detection::default()),
+        };
+        let (list, legacy) =
+            choices_with_legacy(&self.config.borrow(), &self.options.env(), &found);
+        let current: HashSet<&str> = list.iter().map(|c| c.profile.name()).collect();
+        if current.contains(old) {
+            return None;
+        }
+        let mut hits = legacy
+            .iter()
+            .filter(|(base, name)| base == old && current.contains(name.as_str()))
+            .map(|(_, name)| name.clone());
+        let first = hits.next()?;
+        hits.next().is_none().then_some(first)
+    }
+
+    /// Whether the detection the catalog is made from has had its first look (before it, no name can be judged old or unknown).
+    pub fn detection_ready(&self) -> bool {
+        self.found.as_ref().is_none_or(|f| f.ready())
+    }
+
+    /// How many prepared switches are pinned (tests).
+    pub fn pinned_len(&self) -> usize {
+        self.pinned.borrow().len()
+    }
+
+    /// How many profiles the app remembers having listed (tests).
+    pub fn shown_len(&self) -> usize {
+        self.shown.borrow().len()
+    }
+
     pub fn active(&self) -> String {
         active_name(&self.config.borrow())
     }
 
     pub fn find(&self, name: &str) -> Option<Profile> {
         self.list().into_iter().find(|p| p.name() == name.trim())
+    }
+
+    /// `find`, and failing that a profile the app listed earlier (what the game's dropdown held when the owner chose) that the
+    /// latest look no longer lists. It is the app's own profile, checked again as if it were new: its address and settings
+    /// (`check_profile`, `check_cli_profile`); the caller then reads its key afresh and, for a coding CLI, finds and vets the
+    /// program again. Never a profile made from a name the game sent.
+    pub fn find_shown(&self, name: &str) -> Option<Profile> {
+        if let Some(p) = self.find(name) {
+            return Some(p);
+        }
+        let p = self
+            .shown
+            .borrow()
+            .get(name.trim())
+            .map(|(p, _)| p.clone())?;
+        let valid = match &p {
+            Profile::Stored { profile, .. } => serde_json::to_value(profile)
+                .map_err(|e| e.to_string())
+                .and_then(|v| check_profile(&v))
+                .is_ok(),
+            Profile::Cli { profile, .. } => serde_json::to_value(profile)
+                .map_err(|e| e.to_string())
+                .and_then(|v| check_cli_profile(&v))
+                .is_ok(),
+            Profile::Claude { .. } => true,
+        };
+        valid.then_some(p)
     }
 
     /// The active profile's backend (at start).
@@ -974,7 +1184,7 @@ impl Profiles {
 
     /// Reads the profile's key and builds its backend. An error is a message for the owner.
     pub fn prepare_sync(&self, name: &str) -> Result<Ready, String> {
-        let p = self.find(name).ok_or_else(|| {
+        let p = self.find_shown(name).ok_or_else(|| {
             format!(
                 "There's no model called \"{name}\". Choose one of: {}.",
                 self.list()
@@ -984,6 +1194,8 @@ impl Profiles {
                     .join(", ")
             )
         })?;
+        // A new switch supersedes any earlier one that was prepared and never committed (it failed, was cancelled, or lost its round).
+        self.pinned.borrow_mut().clear();
         let key = profile_key(&self.config.borrow(), &p, &self.options).map_err(|e| match e {
             // Nothing is asked in game or here: a key that's missing is set in setup.
             ConfigError::Credential { message, .. } => format!(
@@ -992,19 +1204,40 @@ impl Profiles {
             ),
             other => other.to_string(),
         })?;
-        create_backend_in(
+        let backend = create_backend_in(
             &p,
             key.as_deref(),
             &self.config.borrow(),
             self.options.cli_path.as_deref(),
-        )
+        )?;
+        // Pinned only now that the backend exists: the commit of this backend is of exactly this profile. Nothing is pinned by a
+        // failed prepare, and the pin is released by the commit (or by the next switch's prepare).
+        self.pinned
+            .borrow_mut()
+            .insert(p.name().to_string(), p.clone());
+        Ok(backend)
     }
 
     /// Saves `backend` as the active profile (config.json, without secrets). On failure nothing changes.
     pub fn commit_sync(&self, backend: &Ready) -> Result<(), String> {
-        let p = self
-            .find(&backend.name)
+        let pinned = self.pinned.borrow_mut().remove(&backend.name);
+        let p = pinned
+            .or_else(|| self.find_shown(&backend.name))
             .ok_or_else(|| format!("There's no model called \"{}\".", backend.name))?;
+        // The name may mean another profile by now (a saved one took it): this one is saved under a new name, not swapped for that.
+        let p = {
+            let config = self.config.borrow();
+            let saved = list_profiles(&config, &self.options.env());
+            match saved.iter().find(|s| s.name() == p.name()) {
+                Some(there) if there.identity() != p.identity() => {
+                    let mut taken: HashSet<String> =
+                        saved.iter().map(|s| s.name().to_string()).collect();
+                    let name = unique_name(&format!("{}-pinned", p.name()), &mut taken);
+                    p.renamed(name)
+                }
+                _ => p,
+            }
+        };
         let mut next = self.config.borrow().clone();
         activate(&mut next, &p, backend.key.as_deref());
         save_config(
@@ -1052,5 +1285,11 @@ impl ProfileSwitcher for ProfileSwitch {
     }
     fn active(&self) -> Option<String> {
         Some(self.profiles.active())
+    }
+    fn alias(&self, old: &str) -> Option<String> {
+        self.profiles.legacy_alias(old)
+    }
+    fn detection_ready(&self) -> bool {
+        self.profiles.detection_ready()
     }
 }

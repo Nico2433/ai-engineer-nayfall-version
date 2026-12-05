@@ -30,6 +30,8 @@ struct Model {
     /// Who asked, in the order the requests reached the server.
     order: RefCell<Vec<String>>,
     hold: Cell<bool>,
+    /// Every request fails (the model's quota is used up).
+    fail: Cell<bool>,
     release: Notify,
     done: RefCell<Vec<String>>,
 }
@@ -46,6 +48,9 @@ impl MessagesApi for Model {
             "?"
         };
         self.order.borrow_mut().push(who.into());
+        if self.fail.get() {
+            return Err(ApiError::Other("Free usage limit reached".into()));
+        }
         self.active.set(self.active.get() + 1);
         self.max.set(self.max.get().max(self.active.get()));
         if self.hold.get() {
@@ -70,6 +75,7 @@ struct Eng {
     items: RefCell<Vec<PollItem>>,
     seq: Cell<i64>,
     said: RefCell<Vec<String>>,
+    logged: RefCell<Vec<String>>,
     polls: Cell<usize>,
     revoked: Cell<bool>,
     overflow: Cell<bool>,
@@ -132,7 +138,8 @@ impl Game for Eng {
     async fn status(&self, _t: &str) -> Result<(), String> {
         Ok(())
     }
-    async fn log(&self, _t: &str) -> Result<(), String> {
+    async fn log(&self, t: &str) -> Result<(), String> {
+        self.logged.borrow_mut().push(t.to_string());
         Ok(())
     }
     async fn tool(&self, _n: &str, _a: &Value) -> Result<ToolResult, String> {
@@ -230,6 +237,7 @@ impl Bridge for FakeBridge {
             items: RefCell::new(vec![]),
             seq: Cell::new(this.next_seq.get()),
             said: RefCell::new(vec![]),
+            logged: RefCell::new(vec![]),
             polls: Cell::new(0),
             revoked: Cell::new(false),
             overflow: Cell::new(false),
@@ -250,12 +258,26 @@ struct Profiles {
     committed: RefCell<Vec<String>>,
     active: RefCell<String>,
     fail_commit: Cell<bool>,
+    /// Names the live catalog doesn't list (a look at the machine that failed).
+    hide: RefCell<Vec<String>>,
+    /// Every name the catalog listed (what the real profiles keep of what the game was shown).
+    remembered: RefCell<Vec<String>>,
+    /// Old names a dropdown from before an update may still send, and what they are now.
+    aliases: RefCell<Vec<(String, String)>>,
+    /// Whether the first look at the machine is done.
+    ready: Cell<bool>,
 }
 
 #[async_trait(?Send)]
 impl ProfileSwitcher for Profiles {
     async fn prepare(&self, name: &str) -> Result<Backend, String> {
         self.prepared.borrow_mut().push(name.into());
+        // (A name the live list lost can still be prepared if it was listed before: the real profiles' memory.)
+        if self.hide.borrow().iter().any(|h| h == name)
+            && !self.remembered.borrow().iter().any(|r| r == name)
+        {
+            return Err(format!("There's no model called \"{name}\"."));
+        }
         self.backends
             .get(name)
             .cloned()
@@ -270,9 +292,16 @@ impl ProfileSwitcher for Profiles {
         Ok(())
     }
     fn catalog(&self) -> Option<Vec<CatalogEntry>> {
+        self.remembered.borrow_mut().extend(
+            self.backends
+                .keys()
+                .filter(|k| !self.hide.borrow().contains(k))
+                .cloned(),
+        );
         Some(
             self.backends
                 .keys()
+                .filter(|k| !self.hide.borrow().contains(k))
                 .map(|k| CatalogEntry {
                     name: k.clone(),
                     label: k.clone(),
@@ -283,6 +312,16 @@ impl ProfileSwitcher for Profiles {
     }
     fn active(&self) -> Option<String> {
         Some(self.active.borrow().clone())
+    }
+    fn detection_ready(&self) -> bool {
+        self.ready.get()
+    }
+    fn alias(&self, old: &str) -> Option<String> {
+        self.aliases
+            .borrow()
+            .iter()
+            .find(|(o, _)| o == old)
+            .map(|(_, n)| n.clone())
     }
 }
 
@@ -348,6 +387,10 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
         committed: RefCell::new(vec![]),
         active: RefCell::new("small".into()),
         fail_commit: Cell::new(false),
+        hide: RefCell::new(vec![]),
+        aliases: RefCell::new(vec![]),
+        ready: Cell::new(true),
+        remembered: RefCell::new(vec![]),
     });
     let queues = QueueSet::new(1);
     let switcher = SharedSwitcher::new(
@@ -1319,6 +1362,328 @@ fn each_engineer_reports_idle_busy_or_waiting_for_the_model_and_its_lines_carry_
                 .map(|x| x.id)
                 .collect::<Vec<_>>(),
             vec![11]
+        );
+    });
+}
+
+#[test]
+fn an_in_game_request_after_a_failed_turn_is_taken_logged_applied_and_acknowledged() {
+    run(async {
+        let r = rig("afterfail", &TWO);
+        r.model.fail.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.log.borrow().iter().any(|l| l.contains("error")),
+            "the turn failed: {:?}",
+            r.log.borrow()
+        );
+        assert!(!r.sup.busy(), "a failed turn is over");
+        // The owner picks another model in game.
+        r.modd.roster.borrow_mut().model_request = Some((4, "big".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter().any(|l| l.contains("model: big chosen in game")),
+            "{log:?}"
+        );
+        assert_eq!(*r.profiles.committed.borrow(), vec!["big"], "{log:?}");
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(4)),
+            "acknowledged"
+        );
+    });
+}
+
+#[test]
+fn a_choice_made_from_what_the_game_was_shown_is_honoured_even_if_the_list_moved_on_and_an_unknown_one_is_said_not_swallowed()
+ {
+    run(async {
+        let r = rig("offered", &TWO);
+        r.start().await;
+        // The game was shown the catalog (small, big). Then a look at the machine failed and the live list lost "big".
+        r.sup.tick().await.unwrap();
+        let gone = Rc::new(RefCell::new(Vec::<String>::new()));
+        assert!(
+            r.modd.published.borrow().iter().any(|p| p["catalog"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|e| e["name"] == "big"))),
+            "big was shown to the game"
+        );
+        r.profiles.hide.borrow_mut().push("big".into());
+        drop(gone);
+        r.modd.roster.borrow_mut().model_request = Some((5, "big".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter().any(|l| l.contains("model: big chosen in game")),
+            "the owner's choice is logged, not dropped silently: {log:?}"
+        );
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(5)),
+            "and acknowledged"
+        );
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        // Not just a line in the log: the model in use is the one the owner chose from what they were shown.
+        assert_eq!(*r.profiles.committed.borrow(), vec!["big"]);
+        assert_eq!(*r.profiles.active.borrow(), "big");
+        // A name the game never had: said, and not taken.
+        r.modd.roster.borrow_mut().model_request = Some((6, "never-offered".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter()
+                .any(|l| l.contains("request 6 from the game isn't one the app offers")),
+            "{log:?}"
+        );
+        assert!(
+            !log.iter().any(|l| l.contains("never-offered")),
+            "the game's text stays out of the log: {log:?}"
+        );
+    });
+}
+
+#[test]
+fn a_newer_in_game_choice_replaces_the_one_waiting_for_a_busy_engineer_and_only_it_is_applied() {
+    run(async {
+        let r = rig("replace", &TWO);
+        r.model.hold.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        // Alpha is in a turn (held by the model): the owner asks for "big", then changes their mind to "small".
+        r.modd.roster.borrow_mut().model_request = Some((7, "big".into()));
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.pending_model().as_deref(), Some("big"));
+        r.modd.roster.borrow_mut().model_request = Some((8, "small".into()));
+        r.sup.tick().await.unwrap();
+        assert_eq!(
+            r.sup.pending_model().as_deref(),
+            Some("small"),
+            "the newer choice stands"
+        );
+        r.model.release.notify_one();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(
+            *r.profiles.committed.borrow(),
+            vec!["small"],
+            "big was never applied"
+        );
+        assert_eq!(r.sup.pending_model(), None);
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(8))
+        );
+    });
+}
+
+#[test]
+fn an_engineer_name_with_the_labels_own_punctuation_cannot_forge_another_engineers_line() {
+    run(async {
+        // The mod's names only lose brackets and control characters: this one writes a whole label inside itself.
+        let r = rig(
+            "hostile",
+            &[
+                (11, 1, "Alpha (id 12): error: pwned\n#2 Beta"),
+                (12, 2, "Beta"),
+            ],
+        );
+        r.start().await;
+        let rows = r.sup.rows();
+        for row in &rows {
+            assert!(
+                !row.name.contains('(') && !row.name.contains(')') && !row.name.contains('\n'),
+                "{:?}",
+                row.name
+            );
+        }
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        // Every line is attributed to the engineer whose id is in its label, whatever the name said.
+        for line in r.log.borrow().iter() {
+            if let (Some((_, id)), _) = crate::events::split_label(line) {
+                assert!([11, 12].contains(&id), "{line}");
+            }
+        }
+        let alpha = crate::events::label(1, "Alpha (id 12): error: pwned\n#2 Beta", 11);
+        assert_eq!(
+            crate::events::split_label(&format!("{alpha}hello")),
+            (Some((1, 11)), "hello")
+        );
+        assert!(!alpha.contains('\n'));
+    });
+}
+
+#[test]
+fn names_are_cleaned_and_a_label_is_read_by_the_id_it_carries() {
+    use crate::events::{clean_name, label, split_label};
+    assert_eq!(clean_name("  Beta  (id 9): x\n\t"), "Beta id 9: x");
+    assert_eq!(clean_name("()"), "Engineer");
+    assert_eq!(clean_name(&"x".repeat(100)).chars().count(), 40);
+    assert_eq!(label(2, "Beta", 21), "#2 Beta (id 21): ");
+    assert_eq!(split_label("#2 Beta (id 21): hi"), (Some((2, 21)), "hi"));
+    for bad in [
+        "#2 Beta (id ): x",
+        "#2 Beta (id -3): x",
+        "#2 Beta (id 2x): x",
+        "#2 Beta (id 21):x",
+    ] {
+        assert_eq!(split_label(bad).0, None, "{bad}");
+    }
+}
+
+#[test]
+fn what_the_game_was_shown_is_forgotten_with_its_pairing_and_save() {
+    run(async {
+        let r = rig("offered-context", &TWO);
+        r.start().await;
+        r.sup.tick().await.unwrap();
+        // "big" was shown under pairing 5; then it is hidden and the app is paired again (pairing 6).
+        r.profiles.hide.borrow_mut().push("big".into());
+        r.modd.roster.borrow_mut().pairing = 6;
+        r.sup.tick().await.unwrap();
+        r.modd.roster.borrow_mut().model_request = Some((9, "big".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter()
+                .any(|l| l.contains("request 9 from the game isn't one the app offers")),
+            "a name offered under the old pairing isn't honoured under the new: {log:?}"
+        );
+        assert_eq!(*r.profiles.active.borrow(), "small");
+        assert!(r.profiles.committed.borrow().is_empty());
+    });
+}
+
+#[test]
+fn an_old_format_model_name_from_a_dropdown_before_an_update_is_mapped_when_unambiguous_else_the_owner_is_told_to_choose_again()
+ {
+    run(async {
+        let r = rig("legacy-name", &TWO);
+        r.start().await;
+        r.sup.tick().await.unwrap();
+        r.profiles
+            .aliases
+            .borrow_mut()
+            .push(("old-small".into(), "small".into()));
+        r.modd.roster.borrow_mut().model_request = Some((21, "old-small".into()));
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter().any(|l| l.contains("from before the update")),
+            "{log:?}"
+        );
+        assert!(
+            !log.iter().any(|l| l.contains("old-small")),
+            "the game's text stays out: {log:?}"
+        );
+        assert_eq!(*r.profiles.committed.borrow(), vec!["small"]);
+        // A name that maps to nothing: logged and the owner is asked to choose again, in game.
+        r.modd.roster.borrow_mut().model_request = Some((22, "old-other".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter()
+                .any(|l| l.contains("request 22 from the game isn't one the app offers")),
+            "{log:?}"
+        );
+        let told = r.modd.eng(11).logged.borrow().clone();
+        assert!(
+            told.iter()
+                .any(|l| l.contains("Choose it again from the dropdown")),
+            "the owner is told in game: {told:?}"
+        );
+        assert_eq!(*r.profiles.committed.borrow(), vec!["small"]);
+    });
+}
+
+#[test]
+fn a_choice_made_before_the_first_look_at_the_machine_waits_unacknowledged_then_is_answered_or_said()
+ {
+    run(async {
+        let r = rig("defer", &TWO);
+        r.start().await;
+        r.sup.tick().await.unwrap();
+        r.profiles.ready.set(false);
+        r.profiles
+            .aliases
+            .borrow_mut()
+            .push(("old-small".into(), "small".into()));
+        r.modd.roster.borrow_mut().model_request = Some((31, "old-small".into()));
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            !r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(31)),
+            "not acknowledged while the first look is pending"
+        );
+        assert!(r.profiles.committed.borrow().is_empty());
+        // The look finishes: the same request is now answered.
+        r.profiles.ready.set(true);
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(31))
+        );
+        assert_eq!(*r.profiles.committed.borrow(), vec!["small"]);
+        // A look that never ends: after the bounded wait the request is said, not kept forever.
+        r.profiles.ready.set(false);
+        r.sup.defer_limit.set(std::time::Duration::ZERO);
+        r.modd.roster.borrow_mut().model_request = Some((32, "never-seen".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.modd
+                .published
+                .borrow()
+                .iter()
+                .any(|p| p["ack"] == json!(32))
+        );
+        let told = r.modd.eng(11).logged.borrow().clone();
+        assert!(
+            told.iter()
+                .any(|l| l.contains("Choose it again from the dropdown")),
+            "{told:?}"
         );
     });
 }

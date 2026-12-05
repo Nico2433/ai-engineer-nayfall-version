@@ -91,6 +91,8 @@ pub struct Worker {
     tx: Sender<Update>,
     ctx: egui::Context,
     catalog: RefCell<Rc<ModelCatalog>>,
+    /// The settings `catalog` was made for.
+    catalog_config: RefCell<Config>,
     run: RefCell<Option<tokio::task::JoinHandle<()>>>,
     su: RefCell<crate::model::SelfUpdate>,
     /// The one look-until-it-changes after an OpenCode terminal sign-in (replaced, never doubled; ended with the app).
@@ -117,14 +119,37 @@ pub fn spawn(
     (action_tx, update_rx)
 }
 
-fn make_catalog(opts: &ConfigOptions) -> Rc<ModelCatalog> {
-    let config = commands::load_plain(opts)
+/// The settings the detection is about, as the window reads them (no credential is read).
+fn plain_config(opts: &ConfigOptions) -> Config {
+    commands::load_plain(opts)
         .ok()
         .flatten()
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn make_catalog(config: Config, opts: &ConfigOptions) -> Rc<ModelCatalog> {
     // (OpenCode's models are asked in its app-owned home: a provider signed in to there adds its models.)
     let deps = ai_engineer::opencode::real_deps(opts.clone());
-    ModelCatalog::with_clock(config, Rc::new(deps))
+    let catalog = ModelCatalog::with_clock(config, Rc::new(deps));
+    // A sign-in made by another program of the app (the console, the game's session) makes the next look due, as in the game's list.
+    let root = ai_engineer::opencode::root_of(opts);
+    catalog.set_trigger(Box::new(move || {
+        ai_engineer::opencode::signin_stamp(root.as_deref())
+    }));
+    catalog
+}
+
+/// The catalog for these settings: the one already made when they haven't changed (what it found, and what it keeps through a
+/// look that failed, stays), else a new one.
+fn reused_or_made(
+    current: Option<&(Config, Rc<ModelCatalog>)>,
+    config: &Config,
+    make: impl FnOnce(Config) -> Rc<ModelCatalog>,
+) -> (Config, Rc<ModelCatalog>) {
+    match current {
+        Some((c, catalog)) if c == config => (c.clone(), catalog.clone()),
+        _ => (config.clone(), make(config.clone())),
+    }
 }
 
 /// OpenCode as the window shows it: installed, and the providers signed in to in its own home.
@@ -153,7 +178,8 @@ async fn run(
         opts: opts.clone(),
         tx: tx.clone(),
         ctx: ctx.clone(),
-        catalog: RefCell::new(make_catalog(&opts)),
+        catalog_config: RefCell::new(plain_config(&opts)),
+        catalog: RefCell::new(make_catalog(plain_config(&opts), &opts)),
         run: RefCell::new(None),
         su: RefCell::new(Default::default()),
         oc_poll: RefCell::new(None),
@@ -185,7 +211,13 @@ async fn run(
                 Some(a) => w.handle(a).await,
                 None => break,
             },
-            _ = tick.tick() => w.push_logs(),
+            _ = tick.tick() => {
+                w.push_logs();
+                // The next look is due (its time, or a sign-in made elsewhere): the window's pickers follow it.
+                if w.catalog.borrow().stale() {
+                    w.refresh_models();
+                }
+            }
             _ = auto.tick() => {
                 if load_app_settings(&w.opts).updates == UpdatePolicy::Auto {
                     let me = w.clone();
@@ -247,7 +279,18 @@ impl Worker {
     /// Looks at the machine again in the background; the overview follows when it ends.
     fn refresh_models(self: &Rc<Self>) {
         let me = self.clone();
-        *me.catalog.borrow_mut() = make_catalog(&me.opts);
+        // (The same catalog while the settings are the same: a look that fails then leaves what the last one found.)
+        {
+            let current = (
+                me.catalog_config.borrow().clone(),
+                me.catalog.borrow().clone(),
+            );
+            let (config, catalog) = reused_or_made(Some(&current), &plain_config(&me.opts), |c| {
+                make_catalog(c, &me.opts)
+            });
+            *me.catalog_config.borrow_mut() = config;
+            *me.catalog.borrow_mut() = catalog;
+        }
         tokio::task::spawn_local(async move {
             let catalog = me.catalog.borrow().clone();
             catalog.refresh().await;
@@ -438,8 +481,14 @@ impl Worker {
                 .await
                 .unwrap_or_else(|_| Err("The sign-in couldn't be done.".into()));
                 self.send(Update::Busy(None));
+                let recorded = r.is_ok().then(|| ai_engineer::opencode::touch_signin(None));
                 self.notice(r.map(|()| {
-                    format!("Signed in to {integration} for OpenCode (its own space, apart from your own OpenCode).")
+                    let mut text = format!("Signed in to {integration} for OpenCode (its own space, apart from your own OpenCode).");
+                    if let Some(Err(why)) = recorded {
+                        text.push(' ');
+                        text.push_str(&why);
+                    }
+                    text
                 }));
                 self.refresh_models();
             }
@@ -455,7 +504,15 @@ impl Worker {
                 .await
                 .unwrap_or_else(|_| Err("The sign-out couldn't be done.".into()));
                 self.send(Update::Busy(None));
-                self.notice(r.map(|()| format!("Signed out of {integration} for OpenCode.")));
+                let recorded = r.is_ok().then(|| ai_engineer::opencode::touch_signin(None));
+                self.notice(r.map(|()| {
+                    let mut text = format!("Signed out of {integration} for OpenCode.");
+                    if let Some(Err(why)) = recorded {
+                        text.push(' ');
+                        text.push_str(&why);
+                    }
+                    text
+                }));
                 self.refresh_models();
             }
             Action::DetectGame => self.send(Update::Factorio(detect_factorio())),
@@ -530,6 +587,9 @@ impl Worker {
                     )
                     .await;
                     if changed.is_some() {
+                        if let Err(why) = ai_engineer::opencode::touch_signin(None) {
+                            me.notice(Err(why));
+                        }
                         me.refresh_models();
                     }
                 }));
@@ -786,6 +846,62 @@ fn staged_text(v: &str) -> String {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn the_window_keeps_one_catalog_while_the_settings_are_the_same_and_watches_the_signin_marker()
+    {
+        let made = std::cell::Cell::new(0);
+        let make = |_: Config| {
+            made.set(made.get() + 1);
+            ModelCatalog::with_clock(
+                Config::default(),
+                Rc::new(ai_engineer::opencode::real_deps(ConfigOptions::default())),
+            )
+        };
+        let config = Config::default();
+        let (c1, cat1) = reused_or_made(None, &config, make);
+        assert_eq!(made.get(), 1);
+        let current = (c1, cat1.clone());
+        let (_, same) = reused_or_made(Some(&current), &config, make);
+        assert!(
+            Rc::ptr_eq(&cat1, &same),
+            "unchanged settings: the same catalog"
+        );
+        assert_eq!(made.get(), 1);
+        let changed = Config {
+            effort: "high".into(),
+            ..Default::default()
+        };
+        let (_, other) = reused_or_made(Some(&current), &changed, make);
+        assert!(!Rc::ptr_eq(&cat1, &other), "changed settings: a new one");
+        assert_eq!(made.get(), 2);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_catalog_the_window_makes_watches_the_signin_marker_like_the_games_list() {
+        let dir = std::env::temp_dir().join(format!("aie-wk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let login = engineer_core::cli::driver::opencode_login(&dir.join("cli")).1;
+        std::fs::create_dir_all(login.parent().unwrap()).unwrap();
+        let opts = ConfigOptions {
+            data_dir: Some(dir.clone()),
+            // (No coding CLI is looked for: the look finds nothing and ends at once.)
+            cli_path: Some(dir.join("none").to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let catalog = make_catalog(Config::default(), &opts);
+        catalog.refresh().await;
+        assert!(!catalog.stale(), "just looked");
+        ai_engineer::opencode::touch_signin(ai_engineer::opencode::root_of(&opts).as_deref())
+            .unwrap();
+        assert!(
+            catalog.stale(),
+            "a sign-in made elsewhere makes the next look due"
+        );
+        catalog.refresh().await;
+        assert!(!catalog.stale());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn the_sign_in_look_is_one_at_a_time_ends_at_its_deadline_and_stops_when_it_changed() {

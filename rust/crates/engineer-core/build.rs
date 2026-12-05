@@ -8,8 +8,16 @@ use std::path::{Path, PathBuf};
 fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf)>) {
     println!("cargo:rerun-if-changed={}", dir.display());
     for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        let kind = entry.file_type().unwrap();
+        // A link could pull a file from outside the repo into the zip: refuse it.
+        assert!(
+            !kind.is_symlink(),
+            "{} is a symlink; the mod folder must hold plain files only",
+            path.display()
+        );
+        if kind.is_dir() {
             walk(&path, root, out);
         } else {
             let rel = path.strip_prefix(root).unwrap();
@@ -39,7 +47,20 @@ fn main() {
     );
     let folder = format!("ai-engineer_{version}");
     let mut found = Vec::new();
+    let root = std::fs::symlink_metadata(&mod_dir).unwrap().file_type();
+    assert!(
+        root.is_dir() && !root.is_symlink(),
+        "{} must be a real folder, not a symlink",
+        mod_dir.display()
+    );
     walk(&mod_dir, &mod_dir, &mut found);
+    assert!(
+        !std::fs::symlink_metadata(repo.join("LICENSE"))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "LICENSE is a symlink"
+    );
     let mut files: Vec<(String, Vec<u8>)> = found
         .into_iter()
         .map(|(rel, path)| (format!("{folder}/{rel}"), std::fs::read(path).unwrap()))

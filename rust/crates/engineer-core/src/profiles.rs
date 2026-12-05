@@ -173,6 +173,62 @@ pub fn unique_name(base: &str, taken: &mut HashSet<String>) -> String {
     name
 }
 
+/// The name of a detected, unsaved profile. A function of what the profile is and of the saved names only; never of the order
+/// in which things were found. When the readable `base` stands for exactly this model (the id already is its own slug, so no
+/// other id makes the same one) it is the name; otherwise the name is the base and `--` and a short hash of the exact identity
+/// (provider, address, model id): a slug never contains `--`, so no plain name can equal a hashed one, and two ids that slug
+/// alike (`vendor/a:b`, `vendor/a-b`) get different names, whichever is found first. `taken` (the saved names) is only ever
+/// consulted for a real clash, which then widens the hash.
+pub fn detected_name(base: &str, id: &str, identity: &str, taken: &mut HashSet<String>) -> String {
+    // (A base that would be cut to fit is not exact: two long ids with the same start would exchange names.)
+    named(
+        base,
+        slug(id) == id && base.chars().count() <= PROFILE_NAME_MAX,
+        identity,
+        taken,
+    )
+}
+
+/// The name of a detected profile that lives on an address (a configured server's model, a local server through OpenCode): always
+/// by identity, the address in it, even for a plain id: two servers that both offer `foo` are two profiles whichever is found
+/// first, and neither is renamed when the other appears.
+pub fn endpoint_detected_name(base: &str, identity: &str, taken: &mut HashSet<String>) -> String {
+    named(base, false, identity, taken)
+}
+
+/// The name itself: `base` as it is when `exact`, else `base--<hash>` of the identity (8 hex, widened to 16 and 24 only on a real
+/// clash with a saved name, then numbered). Every length is bounded, whatever the base: the base is cut to leave room for the tail.
+fn named(base: &str, exact: bool, identity: &str, taken: &mut HashSet<String>) -> String {
+    let cut = |s: &str, n: usize| -> String { s.chars().take(n).collect() };
+    if exact {
+        let name = cut(base, PROFILE_NAME_MAX);
+        if !taken.contains(&name) {
+            taken.insert(name.clone());
+            return name;
+        }
+        return unique_name(&name, taken);
+    }
+    let hash: String = Sha256::digest(identity.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let with = |width: usize| {
+        let tail = format!("--{}", &hash[..width]);
+        format!(
+            "{}{tail}",
+            cut(base, PROFILE_NAME_MAX.saturating_sub(tail.len()))
+        )
+    };
+    for width in [8, 16, 24] {
+        let name = with(width);
+        if !taken.contains(&name) {
+            taken.insert(name.clone());
+            return name;
+        }
+    }
+    unique_name(&with(24), taken)
+}
+
 pub fn claude_name(key: &str) -> String {
     format!("claude-{key}")
 }

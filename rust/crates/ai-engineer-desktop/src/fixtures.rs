@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 23] = [
+pub const SCENARIOS: [&str; 25] = [
     "stopped",
     "running",
     "unpaired",
@@ -20,6 +20,8 @@ pub const SCENARIOS: [&str; 23] = [
     "model-openai-actions",
     "model-providers-open",
     "model-opencode",
+    "engineers",
+    "engineers-logs",
     "wizard-openai",
     "claude-key",
     "settings",
@@ -140,7 +142,7 @@ fn overview() -> Overview {
 }
 
 fn running() -> ViewState {
-    let mut v = ViewState::new("0.2.19", overview());
+    let mut v = ViewState::new(engineer_core::VERSION, overview());
     v.run = RunState::Running;
     v.game = GameLink::Connected {
         host: "127.0.0.1".into(),
@@ -184,7 +186,7 @@ fn running() -> ViewState {
 pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
     let mut ui = UiState::new();
     let mut v = running();
-    v.update = Some("Up to date (0.2.19).".into());
+    v.update = Some(format!("Up to date ({}).", engineer_core::VERSION));
     v.update_checked =
         std::time::Instant::now().checked_sub(std::time::Duration::from_secs(12 * 60));
     match name {
@@ -319,14 +321,75 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             });
         }
         "logs" => ui.page = Page::Logs,
+        // Three engineers of one owner, one in each state, with their own lines and the app's in one log.
+        "engineers" | "engineers-logs" => {
+            use ai_engineer::events::{EngineerRow, EngineerState};
+            let row = |id, number, name: &str, state, doing: &str| EngineerRow {
+                id,
+                number,
+                name: name.into(),
+                state,
+                doing: doing.into(),
+            };
+            v.engineers = vec![
+                row(
+                    1,
+                    1,
+                    "Nayfall's engineer",
+                    EngineerState::Busy,
+                    "Mining gold-stromatolite near (44, 87)",
+                ),
+                row(
+                    2,
+                    2,
+                    "Beta",
+                    EngineerState::Waiting,
+                    "Placing a stone furnace",
+                ),
+                row(3, 3, "Gamma", EngineerState::Idle, ""),
+            ];
+            v.doing = Some("Mining gold-stromatolite near (44, 87)".into());
+            v.logs = vec![
+                "[10:10:01] Connected to Factorio at 127.0.0.1:27015".into(),
+                "[10:10:08] Paired with Nayfall (save a9840dba-0). Say hi with /ai in game.".into(),
+                "[10:10:09] engineer #1 Nayfall's engineer (id 1) is here".into(),
+                "[10:15:32] engineer #2 Beta (id 2) is here".into(),
+                "[10:15:38] #1 Nayfall's engineer (id 1): woken by job_failed".into(),
+                "[10:15:38] #1 Nayfall's engineer (id 1):   job_failed: placing stone-furnace -> blocked by wooden-chest".into(),
+                "[10:15:44] #1 Nayfall's engineer (id 1):   tool place {\"item\":\"stone-furnace\",\"x\":34,\"y\":34}".into(),
+                "[10:15:49] #2 Beta (id 2): woken by job_done".into(),
+                "[10:15:51] #2 Beta (id 2):   tool craft {\"recipe\":\"iron-gear-wheel\",\"count\":10}".into(),
+                "[10:17:08] model: opencode-opencode-deepseek-v4.1-flash-free chosen in game; switching as each turn ends".into(),
+                "[10:17:09] #1 Nayfall's engineer (id 1): model: now OpenCode (deepseek-v4.1-flash-free) (coding CLI)".into(),
+                "[10:17:09] #2 Beta (id 2): model: now OpenCode (deepseek-v4.1-flash-free) (coding CLI)".into(),
+                "[10:17:30] #1 Nayfall's engineer (id 1): error: OpenCode failed: Free usage limit reached.".into(),
+                "[10:21:24] #2 Beta (id 2): [Your owner says] Hello".into(),
+                "[10:21:26] #2 Beta (id 2): error: OpenCode failed: Free usage limit reached.".into(),
+                "[10:22:01] #3 Gamma (id 3): woken by research_finished".into(),
+            ];
+            v.activity = vec![
+                "[10:21:24] #2 Beta (id 2): [Your owner says] Hello".into(),
+                "[10:21:26] #2 Beta (id 2): error: OpenCode failed: Free usage limit reached."
+                    .into(),
+                "[10:22:01] #3 Gamma (id 3): woken by research_finished".into(),
+                "[10:22:05] #1 Nayfall's engineer (id 1): job done: mine gold-stromatolite x10"
+                    .into(),
+            ];
+            if name == "engineers-logs" {
+                ui.page = Page::Logs;
+                ui.log_filter = LogFilter::Engineer(2);
+            }
+        }
         // A newer release is offered and this copy can install it; and the same once it is downloaded and checked.
         "update" | "update-ready" => {
             ui.page = Page::Settings;
+            let newer = shifted_version(1);
+            let older = shifted_version(-1);
             v.self_update = SelfUpdate {
                 off: None,
-                available: Some("0.2.20".into()),
-                staged: (name == "update-ready").then(|| "update 0.2.20".into()),
-                previous: Some("0.2.18".into()),
+                available: Some(newer.clone()),
+                staged: (name == "update-ready").then(|| format!("update {newer}")),
+                previous: Some(older),
                 restart: None,
                 interrupted: false,
             };
@@ -410,6 +473,26 @@ pub fn from_env() -> Option<(String, ViewState, UiState)> {
         std::process::exit(2)
     });
     let mut ui = ui;
+    // `--log-filter all|general|<engineer number>`: the Logs page's selector, for captures.
+    if let Some(f) = arg_value("--log-filter", "AIE_UI_LOG_FILTER") {
+        ui.log_filter = match f.as_str() {
+            "all" => LogFilter::All,
+            "general" => LogFilter::General,
+            n => match n
+                .parse::<i64>()
+                .ok()
+                .and_then(|n| v.log_engineers().into_iter().find(|(_, num, _)| *num == n))
+            {
+                Some((id, _, _)) => LogFilter::Engineer(id),
+                None => {
+                    eprintln!(
+                        "--log-filter {n}: all, general, or the number of an engineer in the log"
+                    );
+                    std::process::exit(2)
+                }
+            },
+        };
+    }
     if let Some(a) = arg_value("--scroll-to", "AIE_UI_SCROLL_TO") {
         ui.scroll_to = Some(a);
     }
@@ -443,4 +526,17 @@ fn arg_value(arg: &str, var: &str) -> Option<String> {
         })
         .or_else(|| std::env::var(var).ok())
         .filter(|v| !v.is_empty())
+}
+
+/// The running version with its patch number moved by `by` (for the update fixtures: a newer and an older one).
+fn shifted_version(by: i64) -> String {
+    let mut parts: Vec<String> = engineer_core::VERSION
+        .split('.')
+        .map(String::from)
+        .collect();
+    if let Some(last) = parts.last_mut() {
+        let n: i64 = last.parse().unwrap_or(0);
+        *last = (n + by).max(0).to_string();
+    }
+    parts.join(".")
 }
