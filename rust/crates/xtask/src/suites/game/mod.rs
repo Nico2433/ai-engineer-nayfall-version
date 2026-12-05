@@ -4,11 +4,11 @@
 //! craft, place, take, insert, steps, ghosts, steam power, enemies), then using the base, items keeping their state, and the scripted
 //! model through the production agent. `TEST_SPACE_AGE=1` adds the DLC, `PERF_REPORT_ONLY=1` reports the timings without asserting
 //! their 95th percentiles and longest ticks.
+use crate::R;
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::util::{int, space_age};
-use crate::R;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::time::Duration;
@@ -20,9 +20,14 @@ mod tools;
 mod world;
 
 pub async fn run() -> R<()> {
-    with_server("game", StartOptions { space_age: space_age(), ..Default::default() }, async |server: &Server| {
-        tokio::task::LocalSet::new().run_until(body(server)).await
-    })
+    with_server(
+        "game",
+        StartOptions {
+            space_age: space_age(),
+            ..Default::default()
+        },
+        async |server: &Server| tokio::task::LocalSet::new().run_until(body(server)).await,
+    )
     .await
 }
 
@@ -52,16 +57,21 @@ impl Ctx<'_> {
     /// moves past each event looked at up to and including the one returned, as the TS does.
     pub async fn wait_for(&self, kinds: &[&str], timeout_ms: u64) -> R<Value> {
         self.server
-            .until_every(&kinds.join("/"), timeout_ms as f64 / 1000.0, Duration::from_millis(250), async || {
-                let poll = self.game.poll(self.after.get()).await?;
-                for item in poll["items"].as_array().into_iter().flatten() {
-                    self.after.set(self.after.get().max(int(&item["id"])));
-                    if kinds.iter().any(|k| item["kind"] == *k) {
-                        return Ok(Some(item.clone()));
+            .until_every(
+                &kinds.join("/"),
+                timeout_ms as f64 / 1000.0,
+                Duration::from_millis(250),
+                async || {
+                    let poll = self.game.poll(self.after.get()).await?;
+                    for item in poll["items"].as_array().into_iter().flatten() {
+                        self.after.set(self.after.get().max(int(&item["id"])));
+                        if kinds.iter().any(|k| item["kind"] == *k) {
+                            return Ok(Some(item.clone()));
+                        }
                     }
-                }
-                Ok(None)
-            })
+                    Ok(None)
+                },
+            )
             .await
     }
 
@@ -101,13 +111,25 @@ pub fn other_factorio_running() -> bool {
 /// 0.8 of the limit always; the 95th percentile (which another process's load moves by itself) and the longest tick against their
 /// limits only while no other Factorio process runs here, else just reported.
 pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64, f64)>) -> R<()> {
-    crate::check!("game/timing", median < 0.8 * limit, "{what}: median {median:.3} ms is over 0.8 of the {limit} ms limit");
+    crate::check!(
+        "game/timing",
+        median < 0.8 * limit,
+        "{what}: median {median:.3} ms is over 0.8 of the {limit} ms limit"
+    );
     if other_factorio_running() {
-        let extra = longest.map(|(l, ll)| format!(", longest {l:.3} against {ll}")).unwrap_or_default();
-        println!("  ({what}: p95 {p95:.3} ms against {limit}{extra}: reported only, another Factorio is running)");
+        let extra = longest
+            .map(|(l, ll)| format!(", longest {l:.3} against {ll}"))
+            .unwrap_or_default();
+        println!(
+            "  ({what}: p95 {p95:.3} ms against {limit}{extra}: reported only, another Factorio is running)"
+        );
         return Ok(());
     }
-    crate::check!("game/timing", p95 < limit, "{what}: 95th percentile under {limit} ms ({p95})");
+    crate::check!(
+        "game/timing",
+        p95 < limit,
+        "{what}: 95th percentile under {limit} ms ({p95})"
+    );
     if let Some((l, ll)) = longest {
         crate::check!("game/timing", l < ll, "{what}: none over {ll} ms ({l})");
     }
@@ -115,7 +137,11 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
 }
 
 async fn body(server: &Server) -> R<()> {
-    let ctx = Ctx { server, game: server.game("test-app"), after: Cell::new(0) };
+    let ctx = Ctx {
+        server,
+        game: server.game("test-app"),
+        after: Cell::new(0),
+    };
     // Console commands need confirming once per save.
     ctx.lua("rcon.print(\"ok\")").await?;
     ctx.lua("rcon.print(\"ok\")").await?;

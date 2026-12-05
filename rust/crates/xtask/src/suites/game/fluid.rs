@@ -25,7 +25,9 @@ fn search(extra: &str, opts: &str) -> String {
 
 /// Whether any of the strings of `v` matches (`tasks.some((t) => /re/.test(t))`).
 fn some_match(v: &Value, pattern: &Regex) -> bool {
-    list(v).iter().any(|t| pattern.is_match(t.as_str().unwrap_or("")))
+    list(v)
+        .iter()
+        .any(|t| pattern.is_match(t.as_str().unwrap_or("")))
 }
 
 fn str_of(v: &Value) -> &str {
@@ -37,8 +39,18 @@ fn no_minutes(what: &str, v: &Value) -> R<()> {
     let text = v.to_string();
     let per_minute = re(r"/min\b|per_minute|per minute|a minute\)")?;
     let per_second = re(r"/s\b|per_second")?;
-    check!("game/goals", !per_minute.is_match(&text), "{what} says nothing per minute: {}", text.chars().take(400).collect::<String>());
-    check!("game/goals", per_second.is_match(&text), "{what} says its rates per second: {}", text.chars().take(300).collect::<String>());
+    check!(
+        "game/goals",
+        !per_minute.is_match(&text),
+        "{what} says nothing per minute: {}",
+        text.chars().take(400).collect::<String>()
+    );
+    check!(
+        "game/goals",
+        per_second.is_match(&text),
+        "{what} says its rates per second: {}",
+        text.chars().take(300).collect::<String>()
+    );
     Ok(())
 }
 
@@ -62,8 +74,16 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         ))
         .await?,
     )?;
-    check!("game/fluid-line", num(&routes["n"]) > 7.0 && falsy(&routes["through"]), "the route detours round the wall ({routes})");
-    check!("game/fluid-line", !falsy(&routes["boxed"]), "no route out of a boxed-in tile");
+    check!(
+        "game/fluid-line",
+        num(&routes["n"]) > 7.0 && falsy(&routes["through"]),
+        "the route detours round the wall ({routes})"
+    );
+    check!(
+        "game/fluid-line",
+        !falsy(&routes["boxed"]),
+        "no route out of a boxed-in tile"
+    );
     let pond = format!(
         "{FL}{}",
         concat!(
@@ -74,7 +94,11 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         )
     );
     let first_layout = parsed(&c.lua(&format!("{pond}{}", search("rcon.print(helpers.table_to_json(L and {pump = L.pump, n = #L.pipes} or {code = code, why = why}))", ""))).await?)?;
-    check!("game/fluid-line", !falsy(&first_layout["pump"]), "a layout by the pond ({first_layout})");
+    check!(
+        "game/fluid-line",
+        !falsy(&first_layout["pump"]),
+        "a layout by the pond ({first_layout})"
+    );
     let walled = parsed(
         &c.lua(&format!(
             "{FL}local p = helpers.json_to_table('{}') for dy = -4, 4 do s.create_entity{{name = \"stone-wall\", position = {{p.x, p.y + dy}}, force = \"player\"}} end {}",
@@ -93,8 +117,12 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
     check!(
         "game/fluid-line",
         !falsy(&walled["pump"])
-            && (num(&walled["pump"]["position"]["y"]) - num(&first_layout["pump"]["position"]["y"])).abs()
-                + (num(&walled["pump"]["position"]["x"]) - num(&first_layout["pump"]["position"]["x"])).abs()
+            && (num(&walled["pump"]["position"]["y"])
+                - num(&first_layout["pump"]["position"]["y"]))
+            .abs()
+                + (num(&walled["pump"]["position"]["x"])
+                    - num(&first_layout["pump"]["position"]["x"]))
+                .abs()
                 >= 1.0,
         "the nearest shore walled off, another is used ({walled})"
     );
@@ -120,9 +148,23 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         .await?,
     )?;
     println!("fluid line power lines: {powered}");
-    check!("game/fluid-line", !falsy(&powered["ok"]) && powered["bad"] == json!(0), "the pole line keeps off the line's parts ({powered})");
-    check_eq!("game/fluid-line", powered["twice"], json!(false), "each pole tile's power line is asked once");
-    check_eq!("game/fluid-line", vec![powered["onto"].clone(), powered["none"].clone()], vec![json!("NO_POWER_LINE"), json!("NO_POWER_LINE")], "a power failure is NO_POWER_LINE");
+    check!(
+        "game/fluid-line",
+        !falsy(&powered["ok"]) && powered["bad"] == json!(0),
+        "the pole line keeps off the line's parts ({powered})"
+    );
+    check_eq!(
+        "game/fluid-line",
+        powered["twice"],
+        json!(false),
+        "each pole tile's power line is asked once"
+    );
+    check_eq!(
+        "game/fluid-line",
+        vec![powered["onto"].clone(), powered["none"].clone()],
+        vec![json!("NO_POWER_LINE"), json!("NO_POWER_LINE")],
+        "a power failure is NO_POWER_LINE"
+    );
     // A pipe of another system on a port tile the line doesn't use rules that machine spot out.
     let foreign_port = parsed(
         &c.lua(&format!(
@@ -145,7 +187,9 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
     println!("fluid line, foreign pipe on a port: {foreign_port}");
     check!(
         "game/fluid-line",
-        !falsy(&foreign_port["placed"]) && !falsy(&foreign_port["found"]) && falsy(&foreign_port["same"]),
+        !falsy(&foreign_port["placed"])
+            && !falsy(&foreign_port["found"])
+            && falsy(&foreign_port["same"]),
         "that spot is ruled out ({foreign_port})"
     );
     // Turned east, with a pipe of another system beside where the first route ran.
@@ -175,10 +219,27 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         .await?,
     )?;
     println!("fluid line built by script: {built}");
-    check!("game/fluid-line", !falsy(&built["reaches"]) && built["source"] == "water", "the pump's fluid box reaches the turned chemical plant ({built})");
-    check_eq!("game/fluid-line", built["dir"], json!(1), "the plant faces east");
-    check!("game/fluid-line", built["port"]["x"] != built["machine"]["x"] && built["port"]["y"] != built["machine"]["y"], "its input is off-centre");
-    check!("game/fluid-line", !falsy(&built["other"]) && falsy(&built["near"]) && !falsy(&built["isolated"]), "the other system's pipe is left apart ({built})");
+    check!(
+        "game/fluid-line",
+        !falsy(&built["reaches"]) && built["source"] == "water",
+        "the pump's fluid box reaches the turned chemical plant ({built})"
+    );
+    check_eq!(
+        "game/fluid-line",
+        built["dir"],
+        json!(1),
+        "the plant faces east"
+    );
+    check!(
+        "game/fluid-line",
+        built["port"]["x"] != built["machine"]["x"] && built["port"]["y"] != built["machine"]["y"],
+        "its input is off-centre"
+    );
+    check!(
+        "game/fluid-line",
+        !falsy(&built["other"]) && falsy(&built["near"]) && !falsy(&built["isolated"]),
+        "the other system's pipe is left apart ({built})"
+    );
 
     // Real prototypes: a crafting-with-fluid recipe (processing-unit, sulfuric acid) gets a machine with a fluid input,
     // assembling-machine-2, never -1; the boiler's filtered boxes (plan.proto_boxes) are read by fluid name (they're LuaFluidPrototypes,
@@ -197,41 +258,124 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         .await?,
     )?;
     println!("machine for processing-unit: {machine_for}");
-    check_eq!("game/fluid-line", machine_for["machine"], json!("assembling-machine-2"), "a crafting-with-fluid recipe gets assembling-machine-2, not -1");
-    check_eq!("game/fluid-line", vec![machine_for["boiler_ok"].clone(), machine_for["boiler_wrong"].clone()], vec![json!(true), json!(false)], "filtered boxes match by fluid name");
+    check_eq!(
+        "game/fluid-line",
+        machine_for["machine"],
+        json!("assembling-machine-2"),
+        "a crafting-with-fluid recipe gets assembling-machine-2, not -1"
+    );
+    check_eq!(
+        "game/fluid-line",
+        vec![
+            machine_for["boiler_ok"].clone(),
+            machine_for["boiler_wrong"].clone()
+        ],
+        vec![json!(true), json!(false)],
+        "filtered boxes match by fluid name"
+    );
 
     // Goals from the real game data: electronic circuits plan research, two kinds of assemblers and an output check; asking again gives
     // the same goal; fluids, plates and invented recipes are refused with reasons.
     let goal = "game/goals";
-    let added = c.tool("goal", json!({"item": "electronic-circuit", "per_minute": 15})).await?;
+    let added = c
+        .tool(
+            "goal",
+            json!({"item": "electronic-circuit", "per_minute": 15}),
+        )
+        .await?;
     // Adding answers briefly (next step, research needed); the whole task list is in goal status.
-    check!(goal, num(&added["research_needed"]) >= 1.0 && !falsy(&added["next"]), "the add result is short but says what's next");
+    check!(
+        goal,
+        num(&added["research_needed"]) >= 1.0 && !falsy(&added["next"]),
+        "the add result is short but says what's next"
+    );
     // Every rate the owner and the model are told is per second (the input per_minute is still accepted): nothing in a goal's answers
     // says per minute.
     no_minutes("goal add", &added)?;
-    let circuits = c.tool("goal", json!({"action": "status", "id": added["id"]})).await?;
+    let circuits = c
+        .tool("goal", json!({"action": "status", "id": added["id"]}))
+        .await?;
     no_minutes("goal status", &circuits)?;
-    println!("goal circuits: {}", serde_json::to_string_pretty(&circuits).map_err(|e| e.to_string())?);
-    check_eq!(goal, circuits["status"], json!("ACTIVE"), "the circuits goal is active");
-    check!(goal, some_match(&circuits["tasks"], &re(r"research automation")?), "assemblers need automation research");
+    println!(
+        "goal circuits: {}",
+        serde_json::to_string_pretty(&circuits).map_err(|e| e.to_string())?
+    );
+    check_eq!(
+        goal,
+        circuits["status"],
+        json!("ACTIVE"),
+        "the circuits goal is active"
+    );
     check!(
         goal,
-        some_match(&circuits["tasks"], &re(r"making copper-cable")?) && some_match(&circuits["tasks"], &re(r"making electronic-circuit")?),
+        some_match(&circuits["tasks"], &re(r"research automation")?),
+        "assemblers need automation research"
+    );
+    check!(
+        goal,
+        some_match(&circuits["tasks"], &re(r"making copper-cable")?)
+            && some_match(&circuits["tasks"], &re(r"making electronic-circuit")?),
         "the cable and the circuit are made"
     );
-    check_match!(goal, str_of(list(&circuits["tasks"]).last().unwrap_or(&Value::Null)), r"check 0\.25/s of electronic-circuit", "done only when the output is measured");
-    let again = c.tool("goal", json!({"item": "electronic-circuit", "per_minute": 15})).await?;
-    check!(goal, again["id"] == circuits["id"] && !falsy(&again["already_planned"]), "asking again doesn't duplicate the goal");
-    check_eq!(goal, c.tool("goal", json!({"action": "cancel", "id": circuits["id"]})).await?["status"], json!("CANCELLED"), "the circuits goal is cancelled");
-    let chem = c.tool("goal", json!({"item": "chemical-science-pack"})).await?;
+    check_match!(
+        goal,
+        str_of(list(&circuits["tasks"]).last().unwrap_or(&Value::Null)),
+        r"check 0\.25/s of electronic-circuit",
+        "done only when the output is measured"
+    );
+    let again = c
+        .tool(
+            "goal",
+            json!({"item": "electronic-circuit", "per_minute": 15}),
+        )
+        .await?;
+    check!(
+        goal,
+        again["id"] == circuits["id"] && !falsy(&again["already_planned"]),
+        "asking again doesn't duplicate the goal"
+    );
+    check_eq!(
+        goal,
+        c.tool("goal", json!({"action": "cancel", "id": circuits["id"]}))
+            .await?["status"],
+        json!("CANCELLED"),
+        "the circuits goal is cancelled"
+    );
+    let chem = c
+        .tool("goal", json!({"item": "chemical-science-pack"}))
+        .await?;
     println!("goal chemical science: {chem}");
-    check!(goal, chem["status"] == "BLOCKED" && re("UNKNOWN_CAPABILITY")?.is_match(str_of(&chem["reason"])), "fluid recipes are blocked with a reason");
+    check!(
+        goal,
+        chem["status"] == "BLOCKED" && re("UNKNOWN_CAPABILITY")?.is_match(str_of(&chem["reason"])),
+        "fluid recipes are blocked with a reason"
+    );
     // Plates are a goal of their own now: a line of burner drills feeding furnaces (test:lines builds one).
     let plates = c.tool("goal", json!({"item": "iron-plate"})).await?;
-    check!(goal, plates["status"] == "ACTIVE" && plates["fed"] == "by its own drills", "plates are planned as a self-running line");
-    check_eq!(goal, c.tool("goal", json!({"action": "cancel", "id": plates["id"]})).await?["status"], json!("CANCELLED"), "the plates goal is cancelled");
-    let invented = c.game.tool("goal", json!({"item": "iron-gear-wheel", "recipe": "gear-from-air"})).await?;
-    check!(goal, !invented.ok && re(r"recipes for it are: iron-gear-wheel")?.is_match(&invented.error), "an invented recipe is refused");
+    check!(
+        goal,
+        plates["status"] == "ACTIVE" && plates["fed"] == "by its own drills",
+        "plates are planned as a self-running line"
+    );
+    check_eq!(
+        goal,
+        c.tool("goal", json!({"action": "cancel", "id": plates["id"]}))
+            .await?["status"],
+        json!("CANCELLED"),
+        "the plates goal is cancelled"
+    );
+    let invented = c
+        .game
+        .tool(
+            "goal",
+            json!({"item": "iron-gear-wheel", "recipe": "gear-from-air"}),
+        )
+        .await?;
+    check!(
+        goal,
+        !invented.ok && re(r"recipes for it are: iron-gear-wheel")?.is_match(&invented.error),
+        "an invented recipe is refused"
+    );
     for g in [&chem, &plates] {
         // (`id: undefined` leaves the key out of the JSON.)
         let mut args = json!({"action": "cancel"});
@@ -250,43 +394,108 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         "plastic is planned as a chain from a pumpjack ({})",
         plastic.to_string().chars().take(300).collect::<String>()
     );
-    c.tool("goal", json!({"action": "cancel", "id": plastic["id"]})).await?;
+    c.tool("goal", json!({"action": "cancel", "id": plastic["id"]}))
+        .await?;
     let sulfur = c.tool("goal", json!({"item": "sulfur"})).await?;
     // (A second fluid input is a net of its own to its bound port: water by a pump of its own beside the petroleum gas piped in.)
     check!(
         goal,
-        sulfur["status"] == "ACTIVE" && re("pumpjack")?.is_match(str_of(&sulfur["fed"])) && re("water net of stage 2")?.is_match(str_of(&sulfur["fed"])),
+        sulfur["status"] == "ACTIVE"
+            && re("pumpjack")?.is_match(str_of(&sulfur["fed"]))
+            && re("water net of stage 2")?.is_match(str_of(&sulfur["fed"])),
         "sulfur is planned, its water a net of its own ({})",
         sulfur.to_string().chars().take(400).collect::<String>()
     );
-    c.tool("goal", json!({"action": "cancel", "id": sulfur["id"]})).await?;
+    c.tool("goal", json!({"action": "cancel", "id": sulfur["id"]}))
+        .await?;
 
     // The plan: from a fresh start, the next science pack; a technology goal; an item goal; a fuzzy goal.
     let plan = "game/plan";
     let pretty = |v: &Value| serde_json::to_string_pretty(v).map_err(|e| e.to_string());
     let start = c.tool("plan", json!({})).await?;
     println!("plan: {}", pretty(&start)?);
-    check_eq!(plan, start["goal"], json!("automation-science-pack"), "the default goal is the first science pack");
-    check!(plan, some_match(&start["build"], &re("stone-furnace making iron-plate")?), "the plan builds furnaces for plates");
-    check!(plan, some_match(&start["build"], &re("on iron-ore")?), "the plan puts drills on iron ore");
-    let logistics = c.tool("plan", json!({"goal": "logistics", "per_minute": 30})).await?;
+    check_eq!(
+        plan,
+        start["goal"],
+        json!("automation-science-pack"),
+        "the default goal is the first science pack"
+    );
+    check!(
+        plan,
+        some_match(&start["build"], &re("stone-furnace making iron-plate")?),
+        "the plan builds furnaces for plates"
+    );
+    check!(
+        plan,
+        some_match(&start["build"], &re("on iron-ore")?),
+        "the plan puts drills on iron ore"
+    );
+    let logistics = c
+        .tool("plan", json!({"goal": "logistics", "per_minute": 30}))
+        .await?;
     println!("plan logistics: {}", pretty(&logistics)?);
-    check!(plan, str_of(list(&logistics["research"]).last().unwrap_or(&Value::Null)).starts_with("logistics:"), "the goal is researched last");
-    check!(plan, list(&logistics["science_packs"]).iter().any(|l| str_of(l).starts_with("automation-science-pack:")), "logistics takes red science");
-    check!(plan, some_match(&logistics["build"], &re("assembling-machine-1 .*making automation-science-pack")?), "red science is made in assemblers");
+    check!(
+        plan,
+        str_of(list(&logistics["research"]).last().unwrap_or(&Value::Null))
+            .starts_with("logistics:"),
+        "the goal is researched last"
+    );
+    check!(
+        plan,
+        list(&logistics["science_packs"])
+            .iter()
+            .any(|l| str_of(l).starts_with("automation-science-pack:")),
+        "logistics takes red science"
+    );
+    check!(
+        plan,
+        some_match(
+            &logistics["build"],
+            &re("assembling-machine-1 .*making automation-science-pack")?
+        ),
+        "red science is made in assemblers"
+    );
     let steel = c.tool("plan", json!({"goal": "steel-plate"})).await?;
     println!("plan steel: {}", pretty(&steel)?);
-    check!(plan, str_of(list(&steel["research"]).last().unwrap_or(&Value::Null)).starts_with("steel-processing:"), "an item goal researches the technology that unlocks it");
-    let blue = c.tool("plan", json!({"goal": "chemical-science-pack"})).await?;
+    check!(
+        plan,
+        str_of(list(&steel["research"]).last().unwrap_or(&Value::Null))
+            .starts_with("steel-processing:"),
+        "an item goal researches the technology that unlocks it"
+    );
+    let blue = c
+        .tool("plan", json!({"goal": "chemical-science-pack"}))
+        .await?;
     println!("plan blue: {}", pretty(&blue)?);
-    check!(plan, some_match(&blue["build"], &re("oil-refinery")?) && some_match(&blue["build"], &re("pumpjack")?), "blue science plans oil");
+    check!(
+        plan,
+        some_match(&blue["build"], &re("oil-refinery")?)
+            && some_match(&blue["build"], &re("pumpjack")?),
+        "blue science plans oil"
+    );
     let silo = c.tool("plan", json!({"goal": "rocket-silo"})).await?;
     println!("plan silo: {}", pretty(&silo)?);
     let silo_research = list(&silo["research"]);
-    check!(plan, silo_research.len() <= 26 && str_of(silo_research.last().unwrap_or(&Value::Null)).starts_with("..."), "a long research path is cut short");
-    check!(plan, !some_match(&silo["build"], &re("barrel|making rocket-silo")?), "no barrel loops, and a goal building isn't mass-produced");
+    check!(
+        plan,
+        silo_research.len() <= 26
+            && str_of(silo_research.last().unwrap_or(&Value::Null)).starts_with("..."),
+        "a long research path is cut short"
+    );
+    check!(
+        plan,
+        !some_match(&silo["build"], &re("barrel|making rocket-silo")?),
+        "no barrel loops, and a goal building isn't mass-produced"
+    );
     let fuzzy = c.game.tool("plan", json!({"goal": "oil"})).await?;
-    println!("plan oil: {}", json!({"ok": fuzzy.ok, "error": fuzzy.error}));
-    check!(plan, !fuzzy.ok && re("oil-processing")?.is_match(&fuzzy.error), "an unknown goal lists technologies with that in the name");
+    println!(
+        "plan oil: {}",
+        json!({"ok": fuzzy.ok, "error": fuzzy.error})
+    );
+    check!(
+        plan,
+        !fuzzy.ok && re("oil-processing")?.is_match(&fuzzy.error),
+        "an unknown goal lists technologies with that in the name"
+    );
     Ok(())
 }
