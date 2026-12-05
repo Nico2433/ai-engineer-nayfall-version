@@ -900,6 +900,18 @@ local function owned(rec, m)
   return m.unit_number ~= nil and (rec.built or {})[m.unit_number] == m
 end
 
+-- Whether `m` is a building of another engineer (any record's `built` but `rec`'s): its private stock, never collected as
+-- the base's by this one, with using the base off or on.
+local function siblings(rec, m)
+  local unit = m.unit_number
+  if unit == nil then return false end
+  for _, id in ipairs(util.engineer_order()) do
+    local other = storage.engineers[id]
+    if other ~= rec and (other.built or {})[unit] == m then return true end
+  end
+  return false
+end
+
 -- An errand bringing the engineer's count of `item` up to `target`, one source a trip (the nearest that
 -- covers what's still short, else the fullest), looking again after each, never waiting at a machine.
 -- `opts`: trips (at most that many; keep-busy: one, then it decides again), exclude (a unit number never
@@ -1088,7 +1100,7 @@ local function machines_with(rec, item, radius, exclude)
       type = {"furnace", "assembling-machine", "container", "logistic-container"}}) do
     -- (Never a belt line's fuel chest: it's the line's.)
     if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not goals.fuel_chest(m)
-      and not (exclude and m.unit_number == exclude) then
+      and not siblings(rec, m) and not (exclude and m.unit_number == exclude) then
       found[#found + 1] = m
     end
   end
@@ -1163,10 +1175,11 @@ local function collected(rec, job, target)
     -- of its force and surface; and once there, right before taking, fully: not a fuel chest, not reserved,
     -- reservations read fresh.)
     local on = base_supply.on()
-    local fine = m.valid and (not on or (owned(rec, m) and m.force == e.force and m.surface == e.surface))
+    local fine = m.valid and not siblings(rec, m) and (not on or (owned(rec, m) and m.force == e.force and m.surface == e.surface))
     if fine then
       if not approach(rec, job, m.position, e.reach_distance - 0.5) then return false end
-      fine = not on or own_ok(rec, m, base_supply.reservations(e.surface, true))
+      -- (Right before taking: a building that became a sibling's meanwhile isn't taken from.)
+      fine = not siblings(rec, m) and (not on or own_ok(rec, m, base_supply.reservations(e.surface, true)))
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
