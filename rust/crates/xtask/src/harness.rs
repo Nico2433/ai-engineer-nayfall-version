@@ -9,37 +9,23 @@ use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
-pub async fn with_server<F>(suite: &str, options: StartOptions, body: F) -> R<()>
-where
-    F: AsyncFnOnce(&Server) -> R<()>,
-{
-    with_server_until(
-        suite,
-        options,
-        async { tokio::signal::ctrl_c().await.ok() },
-        body,
-    )
-    .await
+/// One suite's run: the lock is held for all of it, and each server of it (a suite that stops a server and loads its save in
+/// another asks for them one after the other) has its own cleanup, all of which end before the lock is let go.
+pub struct Session {
+    suite: String,
+    failed_saves: Option<std::path::PathBuf>,
+    cleanups: std::sync::Mutex<Vec<Cleanup>>,
 }
 
-/// `with_server` with the interruption given (Ctrl-C for real; the tests send their own).
-pub async fn with_server_until<F, I>(
-    suite: &str,
-    options: StartOptions,
-    interrupt: I,
-    body: F,
-) -> R<()>
-where
-    F: AsyncFnOnce(&Server) -> R<()>,
-    I: Future,
-{
-    let failed_saves = options.failed_saves.clone();
-    let _lock = match &options.lock_file {
-        Some(path) => limits::acquire_at(path)?,
-        None => limits::acquire()?,
-    }; // (dropped last: after every process is reaped and the folder removed)
-    let cleanup = Cleanup::new();
-    let run = async {
+impl Session {
+    /// Starts a server, runs `body` on it (a panic is an error) and closes it: whatever ends the body, the server is stopped and
+    /// waited for. A failed body prints the server's log tail and keeps the world for loading again.
+    pub async fn server<F>(&self, options: StartOptions, body: F) -> R<()>
+    where
+        F: AsyncFnOnce(&Server) -> R<()>,
+    {
+        let cleanup = Cleanup::new();
+        self.cleanups.lock().unwrap().push(cleanup.clone());
         let server = Server::start(options, &cleanup).await?;
         let result = match AssertUnwindSafe(body(&server)).catch_unwind().await {
             Ok(r) => r,
@@ -53,8 +39,8 @@ where
         };
         if let Err(e) = &result {
             eprintln!("{}", server.log_tail(3000));
-            eprintln!("[{suite}] failed: {e}");
-            keep_failed_world(suite, &server, failed_saves.as_deref()).await;
+            eprintln!("[{}] failed: {e}", self.suite);
+            keep_failed_world(&self.suite, &server, self.failed_saves.as_deref()).await;
         }
         let stopped = server.stop().await;
         match (result, stopped) {
@@ -63,17 +49,91 @@ where
             (Err(e), Ok(())) => Err(e),
             (Err(e), Err(s)) => Err(format!("{e}; and closing the server: {s}")),
         }
+    }
+}
+
+pub async fn with_session<F>(suite: &str, body: F) -> R<()>
+where
+    F: AsyncFnOnce(&Session) -> R<()>,
+{
+    with_session_until(
+        suite,
+        None,
+        None,
+        async { tokio::signal::ctrl_c().await.ok() },
+        body,
+    )
+    .await
+}
+
+pub async fn with_session_until<F, I>(
+    suite: &str,
+    lock_file: Option<std::path::PathBuf>,
+    failed_saves: Option<std::path::PathBuf>,
+    interrupt: I,
+    body: F,
+) -> R<()>
+where
+    F: AsyncFnOnce(&Session) -> R<()>,
+    I: Future,
+{
+    let _lock = match &lock_file {
+        Some(path) => limits::acquire_at(path)?,
+        None => limits::acquire()?,
+    }; // (dropped last: after every process is reaped and every folder removed)
+    let session = Session {
+        suite: suite.to_string(),
+        failed_saves,
+        cleanups: Default::default(),
     };
     let outcome = tokio::select! {
-        r = run => r,
+        r = body(&session) => r,
         _ = interrupt => Err("interrupted".to_string()),
     };
-    // (After an interruption the dropped run left its server unclosed: the cleanup ends its group and removes its folder.)
-    match (outcome, cleanup.finish().await) {
-        (r, Ok(())) => r,
-        (Ok(()), Err(c)) => Err(format!("cleanup: {c}")),
-        (Err(e), Err(c)) => Err(format!("{e}; cleanup: {c}")),
+    // (After an interruption the dropped run left its server unclosed: the cleanups end its group and remove its folder.)
+    let cleanups: Vec<Cleanup> = std::mem::take(&mut *session.cleanups.lock().unwrap());
+    let mut errors = vec![];
+    for c in cleanups {
+        if let Err(e) = c.finish().await {
+            errors.push(e);
+        }
     }
+    match (outcome, errors.is_empty()) {
+        (r, true) => r,
+        (Ok(()), false) => Err(format!("cleanup: {}", errors.join("; "))),
+        (Err(e), false) => Err(format!("{e}; cleanup: {}", errors.join("; "))),
+    }
+}
+
+pub async fn with_server<F>(suite: &str, options: StartOptions, body: F) -> R<()>
+where
+    F: AsyncFnOnce(&Server) -> R<()>,
+{
+    with_server_until(
+        suite,
+        options,
+        async { tokio::signal::ctrl_c().await.ok() },
+        body,
+    )
+    .await
+}
+
+/// One server for one suite, with the interruption given (Ctrl-C for real; the tests send their own).
+pub async fn with_server_until<F, I>(
+    suite: &str,
+    options: StartOptions,
+    interrupt: I,
+    body: F,
+) -> R<()>
+where
+    F: AsyncFnOnce(&Server) -> R<()>,
+    I: Future,
+{
+    let (lock, saves) = (options.lock_file.clone(), options.failed_saves.clone());
+    with_session_until(suite, lock, saves, interrupt, async |s: &Session| {
+        s.server(options, body).await
+    })
+    .await
 }
 
 /// The world as it was, for loading again (`save` option): off with XTASK_NO_FAILURE_SAVE=1; bounded by a minute and a half. Said

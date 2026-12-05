@@ -3,9 +3,13 @@ use crate::R;
 use std::future::Future;
 use std::pin::Pin;
 
+pub mod engineer_ids;
+pub mod models;
 pub mod route;
 pub mod startup;
 pub mod stash;
+pub mod tasks;
+pub mod util;
 
 pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
 
@@ -13,8 +17,11 @@ pub type SuiteFn = fn() -> Pin<Box<dyn Future<Output = R<()>>>>;
 pub fn ported(name: &str) -> Option<SuiteFn> {
     Some(match name {
         "startup" => || Box::pin(startup::run()),
+        "engineer-ids" => || Box::pin(engineer_ids::run()),
+        "models" => || Box::pin(models::run()),
         "route" => || Box::pin(route::run()),
         "stash" => || Box::pin(stash::run()),
+        "tasks" => || Box::pin(tasks::run()),
         _ => return None,
     })
 }

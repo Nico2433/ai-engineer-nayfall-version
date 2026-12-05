@@ -1,0 +1,215 @@
+//! The task queue on a fresh map (scripts/test-tasks.ts): queued walks run one after another without waking the AI (task_done rides
+//! along, queue_done at the end), a failing task pauses the queue, a direct job puts the running task back at the front, stop
+//! pauses the queue, and tasks can be moved and cancelled.
+use super::util::{Feed, flat, int};
+use crate::harness::with_server;
+use crate::server::{Server, StartOptions};
+use crate::{R, check, check_eq, check_match};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+pub async fn run() -> R<()> {
+    with_server("tasks", StartOptions::port(34460), body).await
+}
+
+async fn queue(feed: &Feed, args: Value) -> R<Value> {
+    let r = feed.game.tool("queue", args.clone()).await?;
+    check!("tasks/queue", r.ok, "queue {args}: {}", r.error);
+    Ok(r.result)
+}
+
+async fn walk(feed: &Feed, x: i64, y: i64, title: &str) -> R<Value> {
+    queue(
+        feed,
+        json!({"tool": "walk_to", "args": {"x": x, "y": y}, "title": title}),
+    )
+    .await
+}
+
+fn started(title: &'static str) -> impl Fn(&Feed) -> bool {
+    move |f| f.field("task_started", "title").contains(&json!(title))
+}
+
+fn done(title: &'static str) -> impl Fn(&Feed) -> bool {
+    move |f| f.field("task_done", "title").contains(&json!(title))
+}
+
+fn status_of(q: &Value, title: &str) -> Value {
+    q["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["title"] == title)
+        .map(|t| t["status"].clone())
+        .unwrap_or(Value::Null)
+}
+
+async fn body(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("tasks-test"));
+    server.lua("rcon.print(1)").await?;
+    // Flat empty ground so walks are quick and sure.
+    server.lua(&flat(120, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+
+    // 1. Three walks run one after another; only queue_done would wake the AI.
+    walk(&feed, 15, 0, "east").await?;
+    walk(&feed, 15, 15, "south-east").await?;
+    walk(&feed, 0, 0, "home").await?;
+    feed.until(server, "the queue to run out", 60.0, |f| {
+        f.count("queue_done") > 0
+    })
+    .await?;
+    check_eq!("tasks/done", feed.count("task_done"), 3, "three tasks done");
+    check_eq!(
+        "tasks/order",
+        feed.field("task_done", "title"),
+        vec![json!("east"), json!("south-east"), json!("home")],
+        "in order"
+    );
+    check_eq!(
+        "tasks/no-job-done",
+        feed.count("job_done"),
+        0,
+        "queued jobs don't send job_done (it would wake the AI each time)"
+    );
+    let listed = queue(&feed, json!({"action": "list"})).await?;
+    check!(
+        "tasks/listed",
+        listed["tasks"]
+            .as_array()
+            .is_some_and(|t| t.iter().all(|t| t["status"] == "done")),
+        "listed as done"
+    );
+
+    // 2. A task that can't start fails, pauses the queue, and the rest waits.
+    queue(
+        &feed,
+        json!({"tool": "place", "args": {"item": "no-such-item", "x": 5, "y": 5}, "title": "bad"}),
+    )
+    .await?;
+    walk(&feed, 10, 0, "after the bad one").await?;
+    feed.until(server, "the failure", 30.0, |f| f.count("task_failed") > 0)
+        .await?;
+    check_match!(
+        "tasks/failure-reason",
+        feed.of("task_failed")[0]["data"]["reason"]
+            .as_str()
+            .unwrap_or(""),
+        "No item called",
+        "the reason names the item"
+    );
+    check_eq!(
+        "tasks/failure-pauses",
+        queue(&feed, json!({"action": "list"})).await?["paused"],
+        json!(true),
+        "a failure pauses the queue"
+    );
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    check!(
+        "tasks/paused-idle",
+        !feed
+            .field("task_started", "title")
+            .contains(&json!("after the bad one")),
+        "nothing runs while paused"
+    );
+    queue(&feed, json!({"action": "resume"})).await?;
+    feed.until(
+        server,
+        "the next task after resuming",
+        30.0,
+        done("after the bad one"),
+    )
+    .await?;
+
+    // 3. A direct job puts the running task back at the front; it runs again afterwards.
+    walk(&feed, 100, 0, "far east").await?;
+    feed.until(server, "the far walk to start", 20.0, started("far east"))
+        .await?;
+    let direct = feed.game.tool("walk_to", json!({"x": 10, "y": 10})).await?;
+    check!("tasks/direct-starts", direct.ok, "a direct job starts");
+    let back = status_of(&queue(&feed, json!({"action": "list"})).await?, "far east");
+    check_eq!(
+        "tasks/interrupted-waits",
+        back,
+        json!("queued"),
+        "the interrupted task waits in the queue"
+    );
+    feed.until(server, "the direct job", 30.0, |f| f.count("job_done") > 0)
+        .await?;
+    feed.until(server, "the far walk, resumed", 90.0, done("far east"))
+        .await?;
+
+    // 4. Stop pauses the queue; moving and cancelling work on queued tasks.
+    walk(&feed, -100, 0, "far west").await?;
+    feed.until(
+        server,
+        "the far west walk to start",
+        20.0,
+        started("far west"),
+    )
+    .await?;
+    feed.game.tool("stop", json!({})).await?;
+    let mut q = queue(&feed, json!({"action": "list"})).await?;
+    check_eq!(
+        "tasks/stop-pauses",
+        q["paused"],
+        json!(true),
+        "stop pauses the queue"
+    );
+    check_eq!(
+        "tasks/stopped-waits",
+        status_of(&q, "far west"),
+        json!("queued"),
+        "the stopped task waits"
+    );
+    let a = walk(&feed, 0, 20, "a").await?["queued"]["id"].clone();
+    let b = walk(&feed, 0, -20, "b").await?["queued"]["id"].clone();
+    q = feed
+        .game
+        .tool("queue", json!({"action": "cancel", "id": a}))
+        .await?
+        .result;
+    let cancelled = q["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["id"] == a)
+        .map(|t| t["status"].clone())
+        .unwrap_or(Value::Null);
+    check_eq!(
+        "tasks/cancelled",
+        cancelled,
+        json!("cancelled"),
+        "a cancelled task says so"
+    );
+    let open: Vec<Value> = q["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["status"] == "queued")
+        .map(|t| t["title"].clone())
+        .collect();
+    check_eq!(
+        "tasks/order-before-moving",
+        open,
+        vec![json!("far west"), json!("b")],
+        "order before moving"
+    );
+    let cleared = feed.game.tool("queue", json!({"action": "clear"})).await?;
+    check!("tasks/clear-works", cleared.ok, "clear works");
+    q = queue(&feed, json!({"action": "list"})).await?;
+    check!(
+        "tasks/clear-cancels",
+        !q["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|t| t["status"] == "queued"),
+        "clear cancels every open task"
+    );
+    check!("tasks/ids-grow", int(&b) > int(&a), "task ids grow");
+    println!("events: {}", feed.kinds());
+    println!("Tasks test passed.");
+    Ok(())
+}
