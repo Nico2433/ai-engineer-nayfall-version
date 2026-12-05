@@ -50,7 +50,7 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | `lines` | 47 | 1 | 34490 | SPEED | - | 4 / 1 | **ported** | TS passed (12 s) |
 | `lines-race` | 182 | 1 | 34446 | - | - | 21 / 0 | **ported** | TS passed (133 s) |
 | `startup` | 22 | 1 | 34490 | - | -; mods any-planet-start, fulgora-extended-1 | 2 / 0 | **ported** | passed (3 s) |
-| `planets` | 2152 | 2 | 34500 | PLANET | - | 303 / 4 | bun only | not run (pending) |
+| `planets` | 2152 | 2 | 34500 | PLANET | - | 303 / 4 | bun only (the Rust helper `planets.rs` = scripts/planets.ts is done; the suite itself is an uncompiled, unrun draft on branch `harness-rust-wip`) | not run (pending) |
 | `planet-goals` | 1090 | 1 | 34500 | IDLE, ITEM, MINUTES, PLANET, RATE, SPEED, WALL | - | 56 / 15 | bun only | not run (pending) |
 | `outposts` | 714 | 2 | 34600, 34620 | CASE, MINUTES, PLANET, SPEED, WALL | - | 112 / 24 | bun only | not run (pending) |
 | `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | bun only | not run (pending) |
@@ -199,3 +199,9 @@ The 15 Bun unit files under `scripts/lib/test/` (`agent`, `cli`, `config`, `cred
 ## 6. Fixtures and artifacts
 
 `scripts/fixtures/protocol-6.json`, `protocol-8.json` (used by `migration`, `engineer-ids`, `models`; moved, never regenerated, in commit 3; `UPDATE_FIXTURES=1` stays an explicit act). Artifacts written by the TS side: `.local/test-server/<ms>/` (removed on stop), `.local/eval/results.jsonl` and `.local/eval/<time>/` (eval), `dist/ai-engineer_<version>.zip` (mod package), `KEEP_SAVES` copies (migration), logs the callers redirect. Rust side adds `.local/failed-saves/`.
+
+## 6. Commit 5 status (planet and performance matrix): stopped early, quota
+- **Done on this branch:** `xtask/src/planets.rs` (scripts/planets.ts: the seven start cases with their mods and startup settings, `start_planet` on a started server, the copied Obsidiax first visit with its version guard) and `Game::tips` (the mod's `tips` op parsed with `engineer_core::tips`). They compile and are exercised by no suite yet.
+- **Not ported (still `bun run test:<suite>`, answering `not ported yet` in `cargo xtask`):** `planets`, `planet-goals`, `outposts`, `fluid-lines`. No TS baselines were run for them (idle-host baselines are still pending).
+- **Draft, not on this branch:** branch `harness-rust-wip` holds a first draft of the `planets` suite (`xtask/src/suites/planets/`: facts and checks, tips, notes, makeable, world op, fuel/oil/imports, peat chest, advice, planting, Obsidiax site and lava heat, tower soil, milestones, trigger executor, delivery). It was written from test-planets.ts but never compiled, registered or run; treat it as a starting point and review every Lua string against the TS.
+- **Intended substitution (game suite):** the catalog the mod answers is compared with the checked-in `rust/crates/engineer-core/tests/fixtures/tools.json` instead of the TS `TOOL_DEFS`; the same file is what `engineer-core`'s tests pin.

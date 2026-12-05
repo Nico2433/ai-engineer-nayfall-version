@@ -6,7 +6,7 @@ use crate::{R, check, check_eq, check_match};
 use engineer_core::tools::Catalog;
 use serde_json::{Value, json};
 
-const HARNESS_PROTOCOL: i64 = 8;
+use crate::game::HARNESS_PROTOCOL;
 
 /// Like the TS `raw` of the model block: a call that isn't hello, pair or a test op names the protocol and the pairing the app holds.
 async fn sraw(c: &Ctx<'_>, app: &str, op: &str, payload: Value) -> R<Value> {
@@ -93,7 +93,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     let hello = game.hello().await?;
     check!(
         "game/hello",
-        !hello["session"].is_null() && !hello["mod_version"].is_null(),
+        !crate::case::falsy(&hello["session"]) && !crate::case::falsy(&hello["mod_version"]),
         "hello"
     );
     check_eq!(
@@ -319,7 +319,9 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         "Already the default",
         "B's default"
     );
-    let id = first["id"].as_i64().unwrap_or(-1);
+    let id = first["id"]
+        .as_i64()
+        .ok_or_else(|| format!("[game/models] the request has no id: {first}"))?;
     game.engineer_model(json!({"active": "claude-sonnet", "ack": id + 1000}))
         .await?;
     check_eq!(

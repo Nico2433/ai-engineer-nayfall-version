@@ -245,6 +245,33 @@ impl Game {
         self.call("world", payload).await
     }
 
+    /// The game's tips for the planet of `surface` (default the engineer's), as the game wrote them (rich text and all; not JSON:
+    /// see `engineer_core::tips::parse_tips`).
+    pub async fn tips(&self, surface: Option<&str>) -> R<Vec<engineer_core::tips::Tip>> {
+        let mut p = Map::new();
+        if let Some(s) = surface {
+            p.insert("surface".into(), json!(s));
+        }
+        let body = self.scoped("tips", &p).await?;
+        let mut m = Map::new();
+        m.insert("op".into(), json!("tips"));
+        m.insert("app".into(), json!(self.app));
+        for (k, v) in body {
+            m.insert(k, v);
+        }
+        let text = self
+            .rcon
+            .lock()
+            .await
+            .command(&format!(
+                "/aie {}",
+                engineer_core::js::stringify(&Value::Object(m))
+            ))
+            .await
+            .map_err(|e| e.0)?;
+        engineer_core::tips::parse_tips(&text)
+    }
+
     /// The mod's tool by name. Tool failures are results for the AI, not errors.
     pub async fn tool(&self, name: &str, args: Value) -> R<ToolResult> {
         let response = self

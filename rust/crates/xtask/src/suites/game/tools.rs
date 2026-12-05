@@ -781,7 +781,7 @@ async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
             .all(|&k| !falsy(&water[k])),
         "shore and a power layout"
     );
-    let deep = c.lua(&r###"local s=game.surfaces[1] local w={${water.position.x},${water.position.y}} local best for _,t in pairs(s.find_tiles_filtered{position=w,radius=40,collision_mask="water_tile"}) do local p=t.position if s.count_tiles_filtered{area={{p.x-4,p.y-4},{p.x+5,p.y+5}},collision_mask="water_tile"}==81 then best=p break end end rcon.print(best and (best.x..","..best.y) or "")"###.replace("${water.position.x}",&water["position"]["x"].to_string()).replace("${water.position.y}",&water["position"]["y"].to_string())).await?;
+    let deep = c.lua(&format!(r###"local s=game.surfaces[1] local w={{{},{}}} local best for _,t in pairs(s.find_tiles_filtered{{position=w,radius=40,collision_mask="water_tile"}}) do local p=t.position if s.count_tiles_filtered{{area={{{{p.x-4,p.y-4}},{{p.x+5,p.y+5}}}},collision_mask="water_tile"}}==81 then best=p break end end rcon.print(best and (best.x..","..best.y) or "")"###,water["position"]["x"],water["position"]["y"])).await?;
     if !deep.trim().is_empty() {
         let (dx, dy) = deep
             .trim()

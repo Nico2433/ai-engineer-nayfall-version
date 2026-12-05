@@ -10,6 +10,7 @@ pub mod game;
 pub mod harness;
 pub mod limits;
 pub mod modzip;
+pub mod planets;
 pub mod server;
 pub mod suites;
 pub mod zipread;
