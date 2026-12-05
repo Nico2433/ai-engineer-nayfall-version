@@ -136,6 +136,9 @@ impl ProfileSwitcher for SharedSwitcher {
     fn active(&self) -> Option<String> {
         self.inner.active()
     }
+    fn alias(&self, old: &str) -> Option<String> {
+        self.inner.alias(old)
+    }
 }
 
 /// What the supervisor needs besides the bridge: where conversations live, the tools, how to report.
@@ -855,6 +858,14 @@ impl Supervisor {
         self.drop_all("the session ended").await;
     }
 
+    /// A line in the owner's game log, through the first engineer hosted (no engineer: nothing to say it through).
+    async fn tell_owner(&self, text: &str) {
+        let game = self.hosts.borrow().values().next().map(|h| h.game.clone());
+        if let Some(g) = game {
+            let _ = g.log(text).await;
+        }
+    }
+
     /// The app's models: a request made in game is taken once (and acknowledged) and becomes the app's switch; the catalog is
     /// published when it changed or the mod doesn't hold it. A failed publish is tried again on the next round.
     async fn sync_models(&self, roster: &Roster) {
@@ -883,11 +894,24 @@ impl Supervisor {
                             ""
                         }
                     ));
+                } else if let Some(now) = self
+                    .switcher
+                    .alias(name)
+                    .filter(|n| catalog.iter().any(|p| &p.name == n))
+                {
+                    // A dropdown from before an update named it the old way, and exactly one current model is that one.
+                    self.request_model(&now, Some(roster.pairing));
+                    self.say(&format!(
+                        "model: request {id} used a model name from before the update; switching to {now}{}",
+                        if self.busy() { " as each turn ends" } else { "" }
+                    ));
                 } else {
                     // (The name is the game's text: the request's number says which, the name stays out of the log.)
                     self.say(&format!(
                         "model: request {id} from the game isn't one the app offers; ignored"
                     ));
+                    self.tell_owner("The model you chose is no longer in the list (the list changed). Choose it again from the dropdown.")
+                        .await;
                 }
             }
         }

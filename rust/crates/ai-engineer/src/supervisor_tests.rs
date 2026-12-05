@@ -75,6 +75,7 @@ struct Eng {
     items: RefCell<Vec<PollItem>>,
     seq: Cell<i64>,
     said: RefCell<Vec<String>>,
+    logged: RefCell<Vec<String>>,
     polls: Cell<usize>,
     revoked: Cell<bool>,
     overflow: Cell<bool>,
@@ -137,7 +138,8 @@ impl Game for Eng {
     async fn status(&self, _t: &str) -> Result<(), String> {
         Ok(())
     }
-    async fn log(&self, _t: &str) -> Result<(), String> {
+    async fn log(&self, t: &str) -> Result<(), String> {
+        self.logged.borrow_mut().push(t.to_string());
         Ok(())
     }
     async fn tool(&self, _n: &str, _a: &Value) -> Result<ToolResult, String> {
@@ -235,6 +237,7 @@ impl Bridge for FakeBridge {
             items: RefCell::new(vec![]),
             seq: Cell::new(this.next_seq.get()),
             said: RefCell::new(vec![]),
+            logged: RefCell::new(vec![]),
             polls: Cell::new(0),
             revoked: Cell::new(false),
             overflow: Cell::new(false),
@@ -259,6 +262,8 @@ struct Profiles {
     hide: RefCell<Vec<String>>,
     /// Every name the catalog listed (what the real profiles keep of what the game was shown).
     remembered: RefCell<Vec<String>>,
+    /// Old names a dropdown from before an update may still send, and what they are now.
+    aliases: RefCell<Vec<(String, String)>>,
 }
 
 #[async_trait(?Send)]
@@ -305,6 +310,13 @@ impl ProfileSwitcher for Profiles {
     }
     fn active(&self) -> Option<String> {
         Some(self.active.borrow().clone())
+    }
+    fn alias(&self, old: &str) -> Option<String> {
+        self.aliases
+            .borrow()
+            .iter()
+            .find(|(o, _)| o == old)
+            .map(|(_, n)| n.clone())
     }
 }
 
@@ -371,6 +383,7 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
         active: RefCell::new("small".into()),
         fail_commit: Cell::new(false),
         hide: RefCell::new(vec![]),
+        aliases: RefCell::new(vec![]),
         remembered: RefCell::new(vec![]),
     });
     let queues = QueueSet::new(1);
@@ -1561,5 +1574,50 @@ fn what_the_game_was_shown_is_forgotten_with_its_pairing_and_save() {
         );
         assert_eq!(*r.profiles.active.borrow(), "small");
         assert!(r.profiles.committed.borrow().is_empty());
+    });
+}
+
+#[test]
+fn an_old_format_model_name_from_a_dropdown_before_an_update_is_mapped_when_unambiguous_else_the_owner_is_told_to_choose_again()
+ {
+    run(async {
+        let r = rig("legacy-name", &TWO);
+        r.start().await;
+        r.sup.tick().await.unwrap();
+        r.profiles
+            .aliases
+            .borrow_mut()
+            .push(("old-small".into(), "small".into()));
+        r.modd.roster.borrow_mut().model_request = Some((21, "old-small".into()));
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter().any(|l| l.contains("from before the update")),
+            "{log:?}"
+        );
+        assert!(
+            !log.iter().any(|l| l.contains("old-small")),
+            "the game's text stays out: {log:?}"
+        );
+        assert_eq!(*r.profiles.committed.borrow(), vec!["small"]);
+        // A name that maps to nothing: logged and the owner is asked to choose again, in game.
+        r.modd.roster.borrow_mut().model_request = Some((22, "old-other".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let log = r.log.borrow().clone();
+        assert!(
+            log.iter()
+                .any(|l| l.contains("request 22 from the game isn't one the app offers")),
+            "{log:?}"
+        );
+        let told = r.modd.eng(11).logged.borrow().clone();
+        assert!(
+            told.iter()
+                .any(|l| l.contains("Choose it again from the dropdown")),
+            "the owner is told in game: {told:?}"
+        );
+        assert_eq!(*r.profiles.committed.borrow(), vec!["small"]);
     });
 }

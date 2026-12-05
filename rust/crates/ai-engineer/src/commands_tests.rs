@@ -635,9 +635,16 @@ fn choosing_a_model_edits_behaviour_and_the_overview_follows() {
     let src: std::rc::Rc<dyn engineer_core::detect::DetectionSource> =
         std::rc::Rc::new(found.clone());
     assert!(choose_model(&fx.opts(), src.clone(), "nope").is_err());
-    assert!(choose_model(&fx.opts(), src, "local-llama3").is_ok());
+    // The name carries the server's identity; take it from the error's own list of choices.
+    let err = choose_model(&fx.opts(), src.clone(), "nope").unwrap_err();
+    let name = err
+        .split([' ', ',', '.'])
+        .find(|w| w.starts_with("local-llama3--"))
+        .unwrap_or_else(|| panic!("{err}"))
+        .to_string();
+    assert!(choose_model(&fx.opts(), src, &name).is_ok());
     let o = overview(&fx.opts(), &found).unwrap();
-    assert_eq!(o.active_profile, "local-llama3");
+    assert_eq!(o.active_profile, name);
     edit_config(&fx.opts(), |c, _| {
         engineer_core::settings::set_humor(c, 3).map(|_| "ok".into())
     })

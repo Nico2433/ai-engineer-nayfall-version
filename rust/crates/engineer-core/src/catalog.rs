@@ -9,8 +9,8 @@ use crate::credentials::{Env, Slot};
 use crate::detect::Detection;
 use crate::openai::OpenAiApi;
 use crate::profiles::{
-    active_name, attach, claude_name, detected_name, is_claude, label_of, materialize, model_alias,
-    safe_model, slug, token_like, unique_name,
+    active_name, attach, claude_name, detected_name, endpoint_detected_name, is_claude, label_of,
+    materialize, model_alias, safe_model, slug, token_like, unique_name,
 };
 use crate::runner::{Backend as Ready, CatalogEntry, ProfileSwitcher};
 use async_trait::async_trait;
@@ -195,6 +195,18 @@ pub fn choices(config: &Config, env: &Env) -> Vec<Choice> {
 /// detected ones not saved yet (named as saving them would name them, so choosing one makes exactly that profile).
 /// Doesn't change `config` and reads no key.
 pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choice> {
+    choices_with_legacy(config, env, found).0
+}
+
+/// `choices_found`, and for each detected profile that isn't saved the name the app before the identity-based names gave it
+/// (`legacy`, its readable base) beside its current one: what a dropdown held before an update called it.
+pub fn choices_with_legacy(
+    config: &Config,
+    env: &Env,
+    found: &Detection,
+) -> (Vec<Choice>, Vec<(String, String)>) {
+    let mut legacy: Vec<(String, String)> = vec![];
+    let mut seen: HashSet<String> = HashSet::new();
     let saved = list_profiles(config, env);
     let mut copy = config.clone();
     materialize(&mut copy);
@@ -396,7 +408,16 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
                 Some(m) => m.clone(),
                 None => base.clone(),
             };
-            let name = detected_name(&base, &id_for_name(&raw_id), &identity, &mut taken.clone());
+            // (The same program and model listed twice is one profile.)
+            if !seen.insert(identity.clone()) {
+                continue;
+            }
+            let name = if o.local.is_some() {
+                endpoint_detected_name(&base, &identity, &mut taken.clone())
+            } else {
+                detected_name(&base, &id_for_name(&raw_id), &identity, &mut taken.clone())
+            };
+            legacy.push((base.clone(), name.clone()));
             let mut candidate = serde_json::json!({"name": name, "backend": kind.as_str()});
             if let Some(m) = &o.model {
                 candidate["model"] = serde_json::json!(m);
@@ -459,7 +480,11 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
                 template.backend.as_str(),
                 trim_url(&template.url)
             );
-            profile.name = detected_name(&base, &id_for_name(model), &identity, &mut taken.clone());
+            if !seen.insert(identity.clone()) {
+                continue;
+            }
+            profile.name = endpoint_detected_name(&base, &identity, &mut taken.clone());
+            legacy.push((base.clone(), profile.name.clone()));
 
             profile.model = model.clone();
             profile.cheats = None;
@@ -506,7 +531,7 @@ pub fn choices_found(config: &Config, env: &Env, found: &Detection) -> Vec<Choic
             }
         })
     });
-    indexed.into_iter().map(|(_, c)| c).collect()
+    (indexed.into_iter().map(|(_, c)| c).collect(), legacy)
 }
 
 /// The providers of a choice list, in order: id and label.
@@ -1078,6 +1103,33 @@ impl Profiles {
             .unwrap_or_default()
     }
 
+    /// The current name of the one detected profile an older name stood for (the readable base the app used before names were made by
+    /// identity), when exactly one current profile does: a dropdown from before an update can still be answered. None when no
+    /// profile or several have it, or when `old` is a current name itself.
+    pub fn legacy_alias(&self, old: &str) -> Option<String> {
+        let found = match &self.found {
+            Some(f) => f.snapshot(),
+            None => Rc::new(Detection::default()),
+        };
+        let (list, legacy) =
+            choices_with_legacy(&self.config.borrow(), &self.options.env(), &found);
+        let current: HashSet<&str> = list.iter().map(|c| c.profile.name()).collect();
+        if current.contains(old) {
+            return None;
+        }
+        let mut hits = legacy
+            .iter()
+            .filter(|(base, name)| base == old && current.contains(name.as_str()))
+            .map(|(_, name)| name.clone());
+        let first = hits.next()?;
+        hits.next().is_none().then_some(first)
+    }
+
+    /// How many prepared switches are pinned (tests).
+    pub fn pinned_len(&self) -> usize {
+        self.pinned.borrow().len()
+    }
+
     /// How many profiles the app remembers having listed (tests).
     pub fn shown_len(&self) -> usize {
         self.shown.borrow().len()
@@ -1135,10 +1187,8 @@ impl Profiles {
                     .join(", ")
             )
         })?;
-        // (Pinned: the commit of this backend is of exactly this profile.)
-        self.pinned
-            .borrow_mut()
-            .insert(p.name().to_string(), p.clone());
+        // A new switch supersedes any earlier one that was prepared and never committed (it failed, was cancelled, or lost its round).
+        self.pinned.borrow_mut().clear();
         let key = profile_key(&self.config.borrow(), &p, &self.options).map_err(|e| match e {
             // Nothing is asked in game or here: a key that's missing is set in setup.
             ConfigError::Credential { message, .. } => format!(
@@ -1147,12 +1197,18 @@ impl Profiles {
             ),
             other => other.to_string(),
         })?;
-        create_backend_in(
+        let backend = create_backend_in(
             &p,
             key.as_deref(),
             &self.config.borrow(),
             self.options.cli_path.as_deref(),
-        )
+        )?;
+        // Pinned only now that the backend exists: the commit of this backend is of exactly this profile. Nothing is pinned by a
+        // failed prepare, and the pin is released by the commit (or by the next switch's prepare).
+        self.pinned
+            .borrow_mut()
+            .insert(p.name().to_string(), p.clone());
+        Ok(backend)
     }
 
     /// Saves `backend` as the active profile (config.json, without secrets). On failure nothing changes.
@@ -1222,5 +1278,8 @@ impl ProfileSwitcher for ProfileSwitch {
     }
     fn active(&self) -> Option<String> {
         Some(self.profiles.active())
+    }
+    fn alias(&self, old: &str) -> Option<String> {
+        self.profiles.legacy_alias(old)
     }
 }

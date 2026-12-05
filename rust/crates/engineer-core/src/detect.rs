@@ -71,20 +71,29 @@ pub fn parse_model_list(body: &Value) -> Vec<String> {
 /// error page, another shape): None for the latter.
 pub fn parse_model_list_checked(body: &Value) -> Option<Vec<String>> {
     let data = body.get("data").and_then(Value::as_array)?;
-    Some(dedup_cut(
+    let ids = dedup_cut(
         data.iter()
             .filter_map(|m| m.get("id").and_then(Value::as_str))
             .filter(|id| !id.is_empty() && id.encode_utf16().count() <= 200)
             .map(String::from),
-    ))
+    );
+    // Rows, none of them usable: not a list this app reads (only an empty array is "no models").
+    if ids.is_empty() && !data.is_empty() {
+        return None;
+    }
+    Some(ids)
 }
 
 /// `parse_codex_models`, telling a catalog with no models (`{"models": []}`) from output that isn't a catalog (not JSON, no
 /// `models` array): None for the latter.
 pub fn parse_codex_models_checked(text: &str) -> Option<Vec<String>> {
     let value = serde_json::from_str::<Value>(text).ok()?;
-    value.get("models").and_then(Value::as_array)?;
-    Some(parse_codex_models(text))
+    let models = value.get("models").and_then(Value::as_array)?;
+    let ids = parse_codex_models(text);
+    if ids.is_empty() && !models.is_empty() {
+        return None;
+    }
+    Some(ids)
 }
 
 /// The slugs in `codex debug models` (a JSON catalog): the ones it lists to pick from, else every one.

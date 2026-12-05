@@ -135,9 +135,9 @@ fn opencode_also_offers_the_configured_local_servers_models_through_its_local_pr
         "{on:?}"
     );
     assert!(hashed("opencode-local-qwen3-4b").is_match(on[1]), "{on:?}");
-    assert_eq!(
-        on[2], "opencode-local-llama3",
-        "an id that is its own slug keeps the plain name"
+    assert!(
+        hashed("opencode-local-llama3").is_match(on[2]),
+        "an endpoint-backed model is named by identity even for a plain id: {on:?}"
     );
     assert_eq!(on.len(), 3);
     let Profile::Cli { profile, .. } = &oc[1].profile else {
@@ -161,7 +161,10 @@ fn opencode_also_offers_the_configured_local_servers_models_through_its_local_pr
         .filter(|c| c.provider == "local")
         .map(|c| (c.profile.name(), c.saved))
         .collect();
-    assert_eq!(server, [("local-qwen3-4b", true), ("local-llama3", false)]);
+    assert_eq!(
+        server,
+        [("local-qwen3-4b", true), ("local-llama3--e26aa154", false)]
+    );
 }
 
 fn real_profiles(config: Config, fx: &Fx, d: Detection) -> Rc<Profiles> {
@@ -222,7 +225,7 @@ fn choosing_an_unsaved_server_model_saves_a_profile_on_that_servers_settings_wit
             .insert(format!("local {LOCAL}"), ids(&["qwen3:4b", "llama3"]));
     });
     let profiles = real_profiles(settings(), &fx, d);
-    let backend = profiles.prepare_sync("local-llama3").unwrap();
+    let backend = profiles.prepare_sync("local-llama3--e26aa154").unwrap();
     let block = backend.settings.local.clone().unwrap();
     assert_eq!(
         (
@@ -234,7 +237,7 @@ fn choosing_an_unsaved_server_model_saves_a_profile_on_that_servers_settings_wit
         (Some(LOCAL), Some("llama3"), Some(32768), Some(true))
     );
     profiles.commit_sync(&backend).unwrap();
-    assert_eq!(profiles.active(), "local-llama3");
+    assert_eq!(profiles.active(), "local-llama3--e26aa154");
 }
 
 #[test]
@@ -996,16 +999,24 @@ fn a_model_the_game_was_shown_stays_switchable_after_a_look_loses_it_and_is_chec
         .iter()
         .map(|c| c.profile.name().to_string())
         .collect();
-    assert!(shown.contains(&"local-llama3".to_string()), "{shown:?}");
+    assert!(
+        shown.contains(&"local-llama3--e26aa154".to_string()),
+        "{shown:?}"
+    );
     // A look at the machine that finds nothing: the live list lost it…
     *source.0.borrow_mut() = Rc::new(Detection::default());
-    assert!(profiles.find("local-llama3").is_none());
+    assert!(profiles.find("local-llama3--e26aa154").is_none());
     // …but the owner's choice from what they were shown can still be prepared and made the active model.
-    let backend = profiles.prepare_sync("local-llama3").unwrap();
+    let backend = profiles.prepare_sync("local-llama3--e26aa154").unwrap();
     profiles.commit_sync(&backend).unwrap();
-    assert_eq!(profiles.active(), "local-llama3");
+    assert_eq!(profiles.active(), "local-llama3--e26aa154");
     // A name that was never listed is nothing: it is not made into a profile from the text.
-    for never in ["local-never-shown", "local-llama3-evil", "opencode-x", ""] {
+    for never in [
+        "local-never-shown",
+        "local-llama3--e26aa154-evil",
+        "opencode-x",
+        "",
+    ] {
         let e = profiles.prepare_sync(never).map(|_| ()).unwrap_err();
         assert!(e.contains("There's no model called"), "{never}: {e}");
     }
@@ -1025,7 +1036,7 @@ fn a_model_shown_earlier_is_checked_again_for_its_key_and_its_program_before_it_
     let _ = profiles.choices();
     *source.0.borrow_mut() = Rc::new(Detection::default());
     // (The local server's key isn't required: a model on it needs none, so only a profile that has one is asked.)
-    assert!(profiles.prepare_sync("local-llama3").is_ok());
+    assert!(profiles.prepare_sync("local-llama3--e26aa154").is_ok());
     // The program: a coding CLI shown, then not found any more (the program was uninstalled or its policy changed).
     let fx = Fx::new();
     let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
@@ -1248,10 +1259,10 @@ fn a_switch_is_committed_as_the_exact_profile_that_was_prepared_even_if_the_name
     })))));
     let profiles = Profiles::with_detection(config, fx.opts(), source);
     let _ = profiles.choices();
-    let backend = profiles.prepare_sync("local-llama3").unwrap();
+    let backend = profiles.prepare_sync("local-llama3--e26aa154").unwrap();
     // Between the prepare and the commit another profile takes that name (a saved one, made by hand).
     profiles.config.borrow_mut().profiles = Some(vec![
-        serde_json::from_value(json!({"name": "local-llama3", "backend": "local", "url": OTHER, "model": "impostor", "context": 32768, "think": false})).unwrap(),
+        serde_json::from_value(json!({"name": "local-llama3--e26aa154", "backend": "local", "url": OTHER, "model": "impostor", "context": 32768, "think": false})).unwrap(),
     ]);
     profiles.commit_sync(&backend).unwrap();
     let saved = profiles.config.borrow().clone();
@@ -1264,4 +1275,133 @@ fn a_switch_is_committed_as_the_exact_profile_that_was_prepared_even_if_the_name
         saved.local.as_ref().and_then(|l| l.url.as_deref()),
         Some(LOCAL)
     );
+}
+
+#[test]
+fn two_servers_offering_the_same_plain_id_get_names_of_their_own_whatever_the_order() {
+    let mut config = settings();
+    config.profiles = Some(vec![
+        serde_json::from_value(json!({"name": "local-ok", "backend": "local", "url": OTHER, "model": "ok", "context": 8192, "think": false})).unwrap(),
+    ]);
+    let name_on = |urls: &[&str], url: &str| -> String {
+        let d = found(|d| {
+            for u in urls {
+                d.endpoints.insert(format!("local {u}"), ids(&["foo"]));
+            }
+        });
+        choices_found(&config, &no_env(), &d)
+            .iter()
+            .find(|c| matches!(&c.profile, Profile::Stored { profile, .. } if profile.model == "foo" && profile.url.trim_end_matches('/') == url))
+            .map(|c| c.profile.name().to_string())
+            .unwrap()
+    };
+    let (a, b) = (
+        name_on(&[LOCAL, OTHER], LOCAL),
+        name_on(&[LOCAL, OTHER], OTHER),
+    );
+    assert_ne!(a, b);
+    assert_eq!(name_on(&[OTHER, LOCAL], LOCAL), a);
+    assert_eq!(
+        name_on(&[OTHER], OTHER),
+        b,
+        "the other server showing up doesn't rename it"
+    );
+    assert!(a.contains("--") && b.contains("--"), "{a} {b}");
+}
+
+#[test]
+fn names_stay_bounded_and_ids_listed_twice_are_one_profile() {
+    use engineer_core::profiles::{detected_name, endpoint_detected_name};
+    use std::collections::HashSet;
+    let long = "x".repeat(300);
+    for taken_all in [false, true] {
+        let mut taken: HashSet<String> = HashSet::new();
+        if taken_all {
+            // Every width of the hash already taken: still a valid, bounded name.
+            for w in [8, 16, 24] {
+                let h =
+                    engineer_core::profiles::detected_name(&long, "A/b", "id", &mut HashSet::new());
+                taken.insert(h[..h.len() - 8].to_string());
+                let _ = w;
+            }
+        }
+        let n = detected_name(&long, "A/b", "id", &mut taken);
+        assert!(n.chars().count() <= 64 && !n.is_empty(), "{n}");
+        let e = endpoint_detected_name(&long, "id2", &mut taken);
+        assert!(e.chars().count() <= 64, "{e}");
+    }
+    let d = found(|d| {
+        d.cli.insert("opencode".into(), ids(&["a/b", "a/b", "a/b"]));
+    });
+    let list = choices_found(&settings(), &no_env(), &d);
+    let n = names(&list);
+    let unique: HashSet<&String> = n.iter().collect();
+    assert_eq!(unique.len(), n.len(), "{n:?}");
+    assert_eq!(
+        n.iter().filter(|x| x.starts_with("opencode-a-b")).count(),
+        1,
+        "{n:?}"
+    );
+}
+
+#[test]
+fn an_old_unsaved_name_maps_to_the_one_current_profile_it_stood_for_else_to_none() {
+    let fx = Fx::filled();
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
+        d.cli.insert(
+            "opencode".into(),
+            ids(&["opencode/free-one", "a/b:c", "a/b-c"]),
+        );
+    })))));
+    let profiles = Profiles::with_detection(settings(), fx.opts(), source);
+    let _ = profiles.choices();
+    let current = profiles.legacy_alias("opencode-opencode-free-one").unwrap();
+    assert!(
+        current.starts_with("opencode-opencode-free-one--"),
+        "{current}"
+    );
+    assert!(profiles.find_shown(&current).is_some());
+    // Two current profiles had that old name: unambiguous only when exactly one does.
+    assert_eq!(profiles.legacy_alias("opencode-a-b-c"), None);
+    assert_eq!(
+        profiles.legacy_alias(&current),
+        None,
+        "a current name isn't an old one"
+    );
+    assert_eq!(profiles.legacy_alias("never-existed"), None);
+}
+
+#[test]
+fn a_failed_prepare_pins_nothing_and_a_commit_releases_the_pin() {
+    let fx = Fx::filled();
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
+        d.cli.insert("codex".into(), ids(&["gpt-x"]));
+        d.endpoints
+            .insert(format!("local {LOCAL}"), ids(&["llama3"]));
+    })))));
+    let profiles = Profiles::with_detection(settings(), fx.opts(), source);
+    let _ = profiles.choices();
+    assert!(profiles.prepare_sync("nope").is_err());
+    assert_eq!(profiles.pinned_len(), 0);
+    let b = profiles.prepare_sync("codex-gpt-x").unwrap();
+    assert_eq!(profiles.pinned_len(), 1);
+    // A later switch supersedes one that was never committed.
+    let b2 = profiles.prepare_sync("codex").unwrap();
+    assert_eq!(profiles.pinned_len(), 1);
+    drop(b);
+    profiles.commit_sync(&b2).unwrap();
+    assert_eq!(profiles.pinned_len(), 0);
+}
+
+#[test]
+fn rows_with_no_usable_id_are_a_failure_not_an_empty_list() {
+    assert_eq!(
+        parse_model_list_checked(&json!({"data": [{"x": 1}, {"id": 3}]})),
+        None
+    );
+    assert_eq!(
+        parse_codex_models_checked(r#"{"models": [{"nothing": 1}]}"#),
+        None
+    );
+    assert_eq!(parse_model_list_checked(&json!({"data": []})), Some(vec![]));
 }

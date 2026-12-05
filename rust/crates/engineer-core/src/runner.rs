@@ -68,6 +68,10 @@ pub trait ProfileSwitcher {
     fn active(&self) -> Option<String> {
         None
     }
+    /// The current name of the one profile an older name (from a dropdown made before an update) stood for, if exactly one.
+    fn alias(&self, _old: &str) -> Option<String> {
+        None
+    }
 }
 
 /// At most this many models are published per provider, and this many in all.
