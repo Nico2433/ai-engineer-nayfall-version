@@ -200,34 +200,47 @@ fn a_login_folder_is_made_private_or_the_check_fails_closed() {
     }
 }
 
+/// Runs `run_quiet` on its own thread and waits for it on a channel: a probe that never returned would fail this test
+/// after a generous cap instead of hanging the suite. Nothing here depends on how fast the machine is.
+fn run_quiet_capped(
+    env: &BTreeMap<String, String>,
+    dir: &Path,
+    script: &str,
+    limit: Duration,
+) -> Option<(i32, String)> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let out = engineer_core::cli::resolve::run_quiet(
+                Path::new("/bin/sh"),
+                &["-c", script],
+                env,
+                dir,
+                limit,
+            );
+            let _ = tx.send(out);
+        });
+        rx.recv_timeout(Duration::from_secs(120))
+            .expect("run_quiet never returned")
+    })
+}
+
 #[test]
 fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it_up() {
-    use engineer_core::cli::resolve::run_quiet;
     let dir = TempDir::new("quiet");
     let env = env();
-    // A timeout: the program and the helper it started both go.
+    // A timeout: the program and the helper it started both go. Both sleep for five minutes, so only the probe's own
+    // timeout can end the call, and only its kill can end them: no timing is assumed beyond that.
     let pids = dir.join("pids");
     let script = format!(
         "sleep 300 & echo $! > {}; echo $$ >> {}; wait",
         pids.display(),
         pids.display()
     );
+    let limit = Duration::from_secs(3);
     let started = Instant::now();
-    assert_eq!(
-        run_quiet(
-            Path::new("/bin/sh"),
-            &["-c", &script],
-            &env,
-            dir.path(),
-            Duration::from_millis(2500)
-        ),
-        None
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
+    assert_eq!(run_quiet_capped(&env, dir.path(), &script, limit), None);
+    assert!(started.elapsed() >= limit, "ended before its timeout");
     let ids: Vec<u32> = std::fs::read_to_string(&pids)
         .unwrap()
         .lines()
@@ -235,37 +248,29 @@ fn a_probe_that_times_out_ends_its_whole_group_and_a_pipe_held_open_cant_hold_it
         .collect();
     assert_eq!(ids.len(), 2);
     assert!(
-        wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p)), 5000),
+        wait_until(|| ids.iter().all(|p| !alive(*p) || is_zombie(*p)), 30000),
         "a process outlived the probe"
     );
-    // A normal exit with a descendant (in a group of its own) keeping stdout open: answered within the drain bound.
+    // A normal exit with a descendant (in a group of its own) keeping stdout open: answered although that process is
+    // still running (it sleeps five minutes), so the call can't have waited for the pipe.
     let held = dir.join("held");
     let script = format!(
-        "echo version-1.2.3; (set -m; sleep 20 & echo $! > {}) ; exit 0",
+        "echo version-1.2.3; (set -m; sleep 300 & echo $! > {}) ; exit 0",
         held.display()
     );
-    let started = Instant::now();
-    let out = run_quiet(
-        Path::new("/bin/sh"),
-        &["-c", &script],
-        &env,
-        dir.path(),
-        Duration::from_secs(10),
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(8),
-        "waited for the pipe: {:?}",
-        started.elapsed()
-    );
+    let out = run_quiet_capped(&env, dir.path(), &script, Duration::from_secs(60));
     assert!(out.is_some_and(|(code, text)| code == 0 && text.contains("version-1.2.3")));
-    if let Ok(t) = std::fs::read_to_string(&held)
-        && let Ok(pid) = t.trim().parse::<u32>()
-    {
-        kill_group(pid, true);
-        unsafe {
-            libc::kill(pid as i32, libc::SIGKILL);
-        }
+    let pid: u32 = std::fs::read_to_string(&held)
+        .expect("the helper was started")
+        .trim()
+        .parse()
+        .unwrap();
+    let still_running = alive(pid) && !is_zombie(pid);
+    kill_group(pid, true);
+    unsafe {
+        libc::kill(pid as i32, libc::SIGKILL);
     }
+    assert!(still_running, "the call waited for the held pipe's process");
 }
 
 /// A killed child nobody has waited for yet still answers `kill 0`; this tells it from a live one.
