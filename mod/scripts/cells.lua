@@ -1288,7 +1288,7 @@ local function build(rec, w, goal, h)
       -- The chest first: an inserter with nothing to drop into drops onto the ground.)
       if not steps and not present(surface, "transport-belt", o.inserter) then
         if not chest then
-          back[#back + 1] = {action = "place", item = CHEST, x = o.chest.x, y = o.chest.y}
+          back[#back + 1] = {action = "place", item = CHEST, x = o.chest.x, y = o.chest.y, exact = true}
           need[CHEST] = (need[CHEST] or 0) + 1
         end
         if not inserter then

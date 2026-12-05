@@ -1149,7 +1149,7 @@ local function build(rec, w, goal)
   else
     local c = chest_spot(p)
     steps[1] = {action = "place", item = DRILL, x = p.x, y = p.y, direction = SOUTH}
-    steps[2] = {action = "place", item = CHEST, x = c.x, y = c.y}
+    steps[2] = {action = "place", item = CHEST, x = c.x, y = c.y, exact = true}
     steps[3] = {action = "insert", item = burn, count = fuel.drill, x = p.x, y = p.y}
   end
   return {kind = "steps", args = {steps = steps}, describe = "building a " .. goal.label, goal = goal, spot = p}
@@ -1216,7 +1216,7 @@ local function repair(rec, w)
       elseif e.get_item_count(item) > 0 or (e.crafting_queue_size == 0 and e.get_craftable_count(item) > 0) then
         -- A steps job waits for the crafting.
         if e.get_item_count(item) == 0 then craft(rec, item, 1) end
-        return {kind = "steps", args = {steps = {{action = "place", item = item, x = spot.x, y = spot.y}}},
+        return {kind = "steps", args = {steps = {{action = "place", item = item, x = spot.x, y = spot.y, exact = true}}},
           describe = "fixing a drill that feeds nothing", fix = fix}
       end
       -- Can't make the missing piece yet: the goals below gather for it, so leave it for now.
@@ -1267,7 +1267,7 @@ local function place_all(rec, w, places, extra, label)
       if not counts[item] then counts[item] = 0; order[#order + 1] = item end
       counts[item] = counts[item] + 1
       steps[#steps + 1] = {action = "place", item = item, x = at.position.x, y = at.position.y, direction = at.direction, recipe = at.recipe,
-        belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard}
+        belt_type = at.belt_type, farm_chest = at.farm_chest, seed = at.seed, guard = at.guard, exact = true}
     end
   end
   local list = {}
@@ -4786,7 +4786,7 @@ function M.fuel_drill(rec, w)
       -- (A budget per drill: one that can't be finished doesn't use up the next one's.)
       s.fuel_drill_repairs[u.drill.unit_number] = (s.fuel_drill_repairs[u.drill.unit_number] or 0) + 1
       return {kind = "steps", describe = "finishing the " .. fuel_item .. " drill: its chest", args = {steps = {
-        {action = "place", item = CHEST, x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}}}}
+        {action = "place", item = CHEST, x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5, exact = true}}}}
     end
   end
   if (s.fuel_drill_tries or 0) >= M.FUEL_DRILL_TRIES or s.skipped["chest:" .. res] then return nil end

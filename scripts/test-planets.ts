@@ -651,6 +651,80 @@ async function checkPeatChest(world: Awaited<ReturnType<typeof startPlanet>>) {
   return `chest asked for ${say(chestWanted)} stood at the drop position ${say(tile)}; ${peat} peat collected; a drill with output=chest is fed by its chest`;
 }
 
+// The same placements, safely (review of the chest-snap change): a chest is never snapped to a drill that isn't the engineer's own (another
+// engineer's, a player's); a drill with output = "chest" whose output tile is blocked leaves neither the drill nor a chest and both items held; the
+// snap compares real output tiles with the coordinates as asked, rotated drills included, and equal distances go to the lowest unit number.
+async function checkPeatChestSafety(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const { lua, game, surface } = world;
+  const S = JSON.stringify(surface);
+  await lua(`local e=game.surfaces[${S}].find_entities_filtered{type="character"}[1] e.insert{name="burner-mining-drill",count=3} e.insert{name="wooden-chest",count=4} e.insert{name="peat",count=10} rcon.print("given")`);
+  const wait = async (code: string, secs = 90) => {
+    await lua("game.speed = 20");
+    let out = "";
+    for (let i = 0; i < secs && !out; i++) { await Bun.sleep(1000); out = (await lua(code)).trim(); if (out === "no") out = ""; }
+    await lua("game.speed = 1");
+    return out;
+  };
+
+  // 1. A foreign drill (made by script: nobody's engineer built it) with a free output: a chest asked for near it stands where it was asked.
+  const foreign = JSON.parse((await lua(
+    `local s=game.surfaces[${S}] local e=s.find_entities_filtered{type="character"}[1] local p=s.find_non_colliding_position("burner-mining-drill",{e.position.x+12,e.position.y+12},30,2) ` +
+      `local d=s.create_entity{name="burner-mining-drill",position=p,direction=defines.direction.north,force="player"} ` +
+      `rcon.print(helpers.table_to_json({x=d.position.x,y=d.position.y,ox=d.drop_position.x,oy=d.drop_position.y}))`)));
+  const want = { x: Math.floor(foreign.ox + 2.4) + 0.5, y: Math.floor(foreign.oy - 0.7) + 0.5 };
+  const r1 = (await game.tool("place", { item: "wooden-chest", x: want.x, y: want.y })) as any;
+  assert.ok(r1.ok, `the chest place started (${JSON.stringify(r1)})`);
+  const stood = await wait(`local c=game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${want.x},${want.y}},radius=0.4}[1] rcon.print(c and "yes" or "no")`);
+  assert.equal(stood, "yes", "the chest stands where it was asked, not on a foreign drill's output tile");
+  const taken = Number(await lua(`rcon.print(#game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${Math.floor(foreign.ox) + 0.5},${Math.floor(foreign.oy) + 0.5}},radius=0.4})`));
+  assert.equal(taken, 0, "no chest went onto the foreign drill's output tile");
+
+  // 2. output = "chest" with the output tile blocked: nothing is left standing, both items stay held.
+  const spot = JSON.parse((await lua(
+    `local s=game.surfaces[${S}] local e=s.find_entities_filtered{type="character"}[1] local res={} for _,r in pairs(s.find_entities_filtered{type="resource",position=e.position,radius=120}) do ` +
+      `for _,pr in pairs(r.prototype.mineable_properties.products or {}) do if pr.name=="peat" then res[math.floor(r.position.x*2)..","..math.floor(r.position.y*2)]=true end end end ` +
+      `local best for k in pairs(res) do local x,y=k:match("(-?%d+),(-?%d+)") x,y=tonumber(x)/2+0.5,tonumber(y)/2+0.5 local ok=true ` +
+      `for _,o in ipairs({{-1,-1},{0,-1},{-1,0},{0,0}}) do if not res[math.floor((x+o[1])*2)..","..math.floor((y+o[2])*2)] then ok=false end end ` +
+      `if ok and #s.find_entities_filtered{position={x,y},radius=4,type={"mining-drill","container"}}==0 then local d=(x-e.position.x)^2+(y-e.position.y)^2 if not best or d<best.d then best={x=x,y=y,d=d} end end end ` +
+      `rcon.print(best and helpers.table_to_json(best) or "none")`)));
+  assert.ok(spot && spot.x !== undefined, "a free spot fully on peat for the blocked-output case");
+  const probe = JSON.parse((await lua(
+    `local s=game.surfaces[${S}] local d=s.create_entity{name="burner-mining-drill",position={${spot.x},${spot.y}},direction=defines.direction.north,force="player"} ` +
+      `local t={x=math.floor(d.drop_position.x)+0.5,y=math.floor(d.drop_position.y)+0.5} d.destroy() ` +
+      `s.create_entity{name="small-electric-pole",position=t,force="player"} rcon.print(helpers.table_to_json(t))`)));
+  const count = async (item: string) => Number(await lua(`rcon.print(game.surfaces[${S}].find_entities_filtered{type="character"}[1].get_item_count(${JSON.stringify(item)}))`));
+  const before = { drill: await count("burner-mining-drill"), chest: await count("wooden-chest") };
+  const r2 = (await game.tool("place", { item: "burner-mining-drill", x: spot.x, y: spot.y, output: "chest" })) as any;
+  assert.ok(r2.ok, `the drill with output chest started (${JSON.stringify(r2)})`);
+  // (Long enough for the walk and the failing placement.)
+  await lua("game.speed = 20"); await Bun.sleep(40000); await lua("game.speed = 1");
+  const left = Number(await lua(`rcon.print(#game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill",position={${spot.x},${spot.y}},radius=1.6})`));
+  assert.equal(left, 0, "no drill is left standing when its chest could not be placed");
+  assert.deepEqual({ drill: await count("burner-mining-drill"), chest: await count("wooden-chest") }, before, "both items are still held");
+  const pole = Number(await lua(`rcon.print(#game.surfaces[${S}].find_entities_filtered{name="small-electric-pole",position={${probe.x},${probe.y}},radius=0.4})`));
+  assert.equal(pole, 1, "what blocked the tile is untouched");
+
+  // 3. The snap by real output tiles: drills of the engineer's own record, rotated, and equal distances (the module's own function with a stand-in record).
+  const geometry = JSON.parse((await lua(
+    `__ai-engineer__ local J for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v end end ` +
+      `local s=game.surfaces[${S}] local e=s.find_entities_filtered{type="character"}[1] local proto=prototypes.entity["wooden-chest"] local out={rot={},tie={}} ` +
+      `local function tile(d) return {x=math.floor(d.drop_position.x)+0.5,y=math.floor(d.drop_position.y)+0.5} end ` +
+      `local function free(dx) local p=s.find_non_colliding_position("burner-mining-drill",{e.position.x+30+dx,e.position.y-30},40,2) return p end ` +
+      `for _,dir in ipairs({defines.direction.north,defines.direction.east,defines.direction.south,defines.direction.west}) do ` +
+      `local d=s.create_entity{name="burner-mining-drill",position=free(0),direction=dir,force="player"} local rec={entity=e,built={[d.unit_number]=d}} ` +
+      `local t=tile(d) local got,_,drill=J.container_at_drill(rec,proto,{x=t.x+0.3,y=t.y-0.2}) out.rot[#out.rot+1]={dir=dir,ok=got~=nil and got.x==t.x and got.y==t.y and drill==d} d.destroy() end ` +
+      `for round=1,2 do local base=free(10*round) local a,b ` +
+      `local function mk(x) return s.create_entity{name="burner-mining-drill",position={base.x+x,base.y},direction=defines.direction.north,force="player"} end ` +
+      `if round==1 then a=mk(0) b=mk(3) else b=mk(3) a=mk(0) end ` +
+      `local ta,tb=tile(a),tile(b) local mid={x=(ta.x+tb.x)/2,y=(ta.y+tb.y)/2} local rec={entity=e,built={[a.unit_number]=a,[b.unit_number]=b}} ` +
+      `local got,_,drill=J.container_at_drill(rec,proto,mid) local low=a.unit_number<b.unit_number and a or b ` +
+      `out.tie[#out.tie+1]={round=round,low=drill==low,tile=got~=nil} a.destroy() b.destroy() end ` +
+      `rcon.print(helpers.table_to_json(out))`)));
+  for (const r of geometry.rot) assert.ok(r.ok, `a drill facing ${r.dir}: a chest asked for near its real output tile snaps to it (${JSON.stringify(geometry)})`);
+  for (const t of geometry.tie) assert.ok(t.low && t.tile, `equal distances go to the drill with the lowest unit number, whichever stands left or right (${JSON.stringify(geometry)})`);
+  return "no snap to foreign drills; blocked output leaves nothing and both items held; rotated and equidistant drills snap by real tile";
+}
+
 async function checkBurnerPlan(world: Awaited<ReturnType<typeof startPlanet>>) {
   const r = (await world.game.tool("goal", { item: "stone-brick", per_minute: 10 })) as any;
   assert.ok(r.ok && r.result.id, `a stone-brick goal on Lignumis (${JSON.stringify(r)})`);
@@ -2030,6 +2104,7 @@ for (const name of names) {
     if (/^(gleba|gleba-reborn|fulgora|fulgora-ext)$/.test(name)) console.log(`  ${await checkOil(name, world)}`);
     if (name === "lignumis") console.log(`  ${await checkBurnerPlan(world)}`);
     if (name === "lignumis") console.log(`  ${await checkPeatChest(world)}`);
+    if (name === "lignumis") console.log(`  ${await checkPeatChestSafety(world)}`);
     console.log(`  ${await checkRev(world)}`);
     console.log(`  ${await checkModded(name, world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);
