@@ -588,6 +588,69 @@ const list = (x: unknown) => (Array.isArray(x) ? x : []);
 
 // A stone-brick goal on Lignumis is planned with this world's burner parts: no electric network, no trip to
 // Nauvis. (Running it: test:planet-goals.)
+// A burner drill and a chest on Lignumis's peat (the owner's live report: the model put the chest up and to the side of the drill, where it
+// collected nothing, then fed and mined by hand). Placed near the drill, a chest snaps onto the drill's drop position; a drill placed with
+// output = "chest" brings its chest to that tile; the result says where the chest is; fueled, the drill fills the chest with peat.
+async function checkPeatChest(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const { lua, game, surface } = world;
+  const S = JSON.stringify(surface);
+  const say = (r: any) => JSON.stringify(r);
+  await lua(`local e=game.surfaces[${S}].find_entities_filtered{type="character"}[1] e.insert{name="burner-mining-drill",count=2} e.insert{name="wooden-chest",count=3} ` +
+    `e.insert{name="wood",count=20} e.insert{name="peat",count=20} rcon.print("given")`);
+  const found = (await lua(
+    `local s=game.surfaces[${S}] local e=s.find_entities_filtered{type="character"}[1] local best,bd for _,r in pairs(s.find_entities_filtered{type="resource",position=e.position,radius=200}) do ` +
+      `for _,p in pairs(r.prototype.mineable_properties.products or {}) do if p.name=="peat" then local d=(r.position.x-e.position.x)^2+(r.position.y-e.position.y)^2 if not bd or d<bd then best,bd=r,d end end end end ` +
+      `rcon.print(best and (best.position.x..","..best.position.y) or "none")`)).trim();
+  assert.notEqual(found, "none", "peat near the engineer");
+  const [px, py] = found.split(",").map(Number) as [number, number];
+  const drillAt = async (x: number, y: number, args: Record<string, unknown> = {}) => {
+    for (let tries = 0; tries < 4; tries++) {
+      const r = (await game.tool("place", { item: "burner-mining-drill", x, y, ...args })) as any;
+      if (r.ok) return { x, y };
+      const m = /Nearest spot fully on [\w-]+: \{\s*x = ([-\d.]+),\s*y = ([-\d.]+)/.exec(String(r.error));
+      assert.ok(m, `a drill on the peat or where to put it (${say(r)})`);
+      x = Number(m![1]); y = Number(m![2]);
+    }
+    throw new Error("no spot fully on peat for a drill");
+  };
+  const waitFor = async (what: string, code: string, secs = 150) => {
+    await lua("game.speed = 20");
+    let out = "";
+    for (let i = 0; i < secs && !out; i++) { await Bun.sleep(1000); out = (await lua(code)).trim(); if (out === "no") out = ""; }
+    await lua("game.speed = 1");
+    assert.ok(out, `${what} came up in time`);
+    return out;
+  };
+  const drillCode = (x: number, y: number) => `local d=game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill",position={${x},${y}},radius=1.6}[1] ` +
+    `rcon.print(d and (d.position.x..","..d.position.y..","..d.drop_position.x..","..d.drop_position.y..","..tostring(d.drop_target and d.drop_target.name)) or "no")`;
+
+  // 1. a drill, then a chest asked for up and to the side of it: snapped onto the drop position.
+  const first = await drillAt(px, py);
+  const got = (await waitFor("the drill", drillCode(first.x, first.y))).split(",");
+  const [dx, dy, ox, oy] = got.map(Number) as [number, number, number, number];
+  const tile = { x: Math.floor(ox) + 0.5, y: Math.floor(oy) + 0.5 };
+  const chestWanted = { x: dx + 2.5, y: dy - 2.5 };
+  const placed = (await game.tool("place", { item: "wooden-chest", x: chestWanted.x, y: chestWanted.y })) as any;
+  assert.ok(placed.ok, `the chest place started (${say(placed)})`);
+  const chestAt = await waitFor("the chest", `local c=game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${tile.x},${tile.y}},radius=0.4}[1] ` +
+    `local d=game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill",position={${dx},${dy}},radius=1.6}[1] ` +
+    `rcon.print(c and (c.position.x..","..c.position.y..",fed="..tostring(d.drop_target==c)) or "no")`);
+  assert.match(chestAt, /fed=true$/, `the chest asked for beside the drill stands at its drop position and receives its output (${chestAt}, tile ${say(tile)})`);
+  const stray = Number(await lua(`rcon.print(#game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${chestWanted.x},${chestWanted.y}},radius=0.4})`));
+  assert.equal(stray, 0, "no chest stands where the model asked for it, off the output");
+  // 2. fueled, the drill fills the chest with peat.
+  const fueled = (await game.tool("insert", { x: dx, y: dy, item: "peat", count: 5 })) as any;
+  assert.ok(fueled.ok, `fuel into the drill (${say(fueled)})`);
+  const peat = await waitFor("peat in the chest", `local c=game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${tile.x},${tile.y}},radius=0.4}[1] ` +
+    `local n=c and c.get_item_count("peat") or 0 rcon.print(n>0 and n or "no")`);
+  // 3. place with output = "chest": the drill and its chest together, the chest at the drop position.
+  const second = await drillAt(px + 6, py, { output: "chest" });
+  const got2 = (await waitFor("the second drill and its chest", `local d=game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill",position={${second.x},${second.y}},radius=1.6}[1] ` +
+    `rcon.print(d and d.drop_target and d.drop_target.name=="wooden-chest" and "fed" or "no")`));
+  assert.equal(got2, "fed", "the drill placed with output = chest drops into its own chest");
+  return `chest asked for ${say(chestWanted)} stood at the drop position ${say(tile)}; ${peat} peat collected; a drill with output=chest is fed by its chest`;
+}
+
 async function checkBurnerPlan(world: Awaited<ReturnType<typeof startPlanet>>) {
   const r = (await world.game.tool("goal", { item: "stone-brick", per_minute: 10 })) as any;
   assert.ok(r.ok && r.result.id, `a stone-brick goal on Lignumis (${JSON.stringify(r)})`);
@@ -1966,6 +2029,7 @@ for (const name of names) {
     console.log(`  ${await checkImports(name, world)}`);
     if (/^(gleba|gleba-reborn|fulgora|fulgora-ext)$/.test(name)) console.log(`  ${await checkOil(name, world)}`);
     if (name === "lignumis") console.log(`  ${await checkBurnerPlan(world)}`);
+    if (name === "lignumis") console.log(`  ${await checkPeatChest(world)}`);
     console.log(`  ${await checkRev(world)}`);
     console.log(`  ${await checkModded(name, world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);

@@ -619,15 +619,21 @@ local function smeltable(drill)
   return false
 end
 
+local function tile_of(p) return {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
+
 -- How a just-placed drill's output is used: what it feeds, or where a furnace or chest would catch it.
 local function drill_output_note(drill)
   local target = util.drill_target(drill)
   if target then return "It feeds the " .. target.name .. " at " .. serpent.line(util.pos(target.position)) end
   local furnace = prototypes.entity["stone-furnace"]
   local spot = furnace and feed_spot(drill, furnace)
+  local tile = serpent.line(util.pos(tile_of(drill.drop_position)))
   local catch = spot and (smeltable(drill) and "a stone-furnace placed at " or "a chest or another drill placed at ") ..
     serpent.line(util.pos(spot)) .. " would take it"
-  return "Its output drops on the ground at " .. serpent.line(util.pos(drill.drop_position)) .. (catch and ("; " .. catch) or "")
+  -- (The exact output tile, and the easy way: a chest placed near the drill snaps onto it, and place with output = "chest" puts both in.)
+  return "Its output drops on the ground at " .. serpent.line(util.pos(drill.drop_position)) .. " (tile " .. tile .. ")" ..
+    (catch and ("; " .. catch) or "") .. ". To collect it, place a chest at " .. tile .. " (a chest placed within 5 tiles of the drill snaps there); " ..
+    "for ore, coal or peat into a chest with fuel handled, mine_patch (resource, drills = 1) builds the drill, chest and fuel"
 end
 
 -- For a just-placed furnace: which drill feeds it, or why a drill next to it doesn't.
@@ -1252,6 +1258,50 @@ local function craft_one(rec, name)
   rec.crafting = true
 end
 
+-- A container goes where a drill of this force drops its output, not beside it: how far from where it was asked for such a spot still takes it.
+local DRILL_SNAP = 5
+local CONTAINERS = {container = true, ["logistic-container"] = true}
+
+-- For a container of `proto` asked for at `p`: the tile of a nearby unfed drill's output when it is free and close, and a sentence saying where the chest
+-- is relative to the drills' outputs. Nil, nil when no drill of the force stands near.
+local function container_at_drill(e, proto, p)
+  local best, best_d, nearest, nearest_d
+  for _, drill in ipairs(e.surface.find_entities_filtered{type = "mining-drill", force = e.force, position = p, radius = DRILL_SNAP + 7}) do
+    local tile = tile_of(drill.drop_position)
+    local target = util.drill_target(drill)
+    local dist = util.distance(tile, p)
+    if not nearest_d or dist < nearest_d then nearest, nearest_d = {drill = drill, tile = tile, fed = target}, dist end
+    if not target and dist <= DRILL_SNAP and (not best_d or dist < best_d)
+        and e.surface.can_place_entity{name = proto.name, position = tile, force = e.force} then
+      best, best_d = {drill = drill, tile = tile}, dist
+    end
+  end
+  if best then
+    local at = serpent.line(util.pos(best.drill.position))
+    if best_d < 0.6 then return best.tile, "the chest is at the drill's output: the " .. best.drill.name .. " at " .. at .. " drops into it" end
+    return best.tile, "placed at the output of the " .. best.drill.name .. " at " .. at .. " (it drops at " .. serpent.line(util.pos(best.tile)) ..
+      "), not where you asked: a chest beside a drill takes nothing"
+  end
+  if nearest then
+    return nil, "not at any drill's output: the " .. nearest.drill.name .. " at " .. serpent.line(util.pos(nearest.drill.position)) ..
+      (nearest.fed and (" already feeds the " .. nearest.fed.name) or (" drops at " .. serpent.line(util.pos(nearest.tile)) ..
+        (nearest_d > DRILL_SNAP and ", too far from here to snap to it (place the chest there)" or ", where it can't be placed")))
+  end
+end
+
+-- The first container item held (a wooden chest first), else one the engineer can craft: for `place` with output = "chest".
+local function chest_item(e)
+  local best
+  for name, item in pairs(prototypes.item) do
+    local r = item.place_result
+    if r and CONTAINERS[r.type] and not item.hidden and r.inventory_size and r.inventory_size > 0 and e.get_item_count(name) > 0 then
+      if not best or name == "wooden-chest" or (best ~= "wooden-chest" and name < best) then best = name end
+    end
+  end
+  if best then return best end
+  return e.get_craftable_count("wooden-chest") > 0 and "wooden-chest" or nil
+end
+
 kinds.place = {
   start = function(rec, args)
     local item = prototypes.item[args.item]
@@ -1328,6 +1378,22 @@ kinds.place = {
       problem, note = check_drill_spot(rec.entity, item.place_result, snapped(item.place_result, args, direction), direction)
       if problem then util.fail(problem) end
     end
+    -- A drill with `output = "chest"`: the chest goes in with it, at its drop position (chosen once it stands). One held or makeable now.
+    local out_chest
+    if args.output ~= nil then
+      if args.output ~= "chest" then util.fail("output can only be \"chest\" (a chest placed with the drill, at its output)") end
+      if item.place_result.type ~= "mining-drill" then util.fail("output = \"chest\" is for placing a mining drill") end
+      out_chest = chest_item(e)
+      if not out_chest then util.fail("A chest goes with the drill, and none is held or makeable: craft or get one first") end
+      if e.get_item_count(out_chest) == 0 then craft_one(rec, out_chest) end
+    end
+    -- A chest or other container beside a drill: snapped onto the drill's output tile when that is free and near; else said where the output is.
+    local container_at
+    if CONTAINERS[item.place_result.type] and not args.exact then
+      local spot, why = container_at_drill(e, item.place_result, snapped(item.place_result, args, direction))
+      container_at = spot
+      if why then note = (note and (note .. ". ") or "") .. why end
+    end
     -- A lab one gap (a tile) from a lab of this force, in a row or a column: packs pass from one to the next by an inserter in the gap, so only
     -- the first needs packs put into it. Said with the spot and the direction, when no inserter is there yet.
     if item.place_result.type == "lab" then
@@ -1349,8 +1415,8 @@ kinds.place = {
     end
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
-    return {item = args.item, entity = item.place_result.name, position = snapped(item.place_result, args, direction), recipe = args.recipe,
-      direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard,
+    return {item = args.item, entity = item.place_result.name, position = container_at or snapped(item.place_result, args, direction), recipe = args.recipe,
+      direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}
   end,
@@ -1376,6 +1442,11 @@ kinds.place = {
     if e.get_item_count(job.item) == 0 then
       if e.crafting_queue_size > 0 then return nil end
       util.fail("No " .. job.item .. " in inventory")
+    end
+    -- (The drill's chest, when asked for, crafted on the way too.)
+    if job.out_chest and e.get_item_count(job.out_chest) == 0 then
+      if e.crafting_queue_size > 0 then return nil end
+      util.fail("No " .. job.out_chest .. " for the drill's output")
     end
     if job.clear_until then
       if game.tick < job.clear_until then return nil end
@@ -1461,6 +1532,29 @@ kinds.place = {
     -- (An assembling machine takes its direction only once a recipe gives it fluid boxes: create_entity leaves it facing
     -- north, so the planned direction is set now, which turns the boxes' connections as the layout planned.)
     if recipe_set and job.direction and placed.direction ~= job.direction then pcall(function() placed.direction = job.direction end) end
+    -- A drill placed with output = "chest": the chest at its drop position, which is where its output goes.
+    if job.out_chest and placed.type == "mining-drill" then
+      local tile = tile_of(placed.drop_position)
+      local proto = prototypes.item[job.out_chest].place_result
+      local spec = {name = proto.name, position = tile, force = e.force}
+      if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec) then
+        local chest = e.surface.create_entity(spec)
+        if chest then
+          e.remove_item({name = job.out_chest, count = 1})
+          if chest.unit_number then
+            rec.built = rec.built or {}
+            rec.built[chest.unit_number] = chest
+          end
+          if M.on_placed then M.on_placed(rec, chest) end
+          compat.built(chest)
+          triggers.built(rec, chest)
+          note = (note and (note .. ". ") or "") .. "Its " .. proto.name .. " is at its output " .. serpent.line(util.pos(tile)) ..
+            ": what it mines collects there (take it from the chest)"
+        end
+      else
+        note = (note and (note .. ". ") or "") .. "The drill's output tile " .. serpent.line(util.pos(tile)) .. " is blocked, so no chest went in: clear it and place a chest there"
+      end
+    end
     -- Drills and furnaces only connect when the furnace is right in front of the drill: say whether they do.
     local link = (placed.type == "mining-drill" and drill_output_note(placed))
       or (placed.type == "furnace" and furnace_input_note(placed)) or nil

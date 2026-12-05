@@ -140,9 +140,10 @@ M.list = {
   },
   job {
     name = "place",
-    short_description = "Place a building at a position, walking there first; crafts one (and its ingredients) if none is held. direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembler makes.",
-    description = "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. Fails with what's blocking the spot.",
-    input_schema = object({item = item_name(), x = coordinate(), y = coordinate(), direction = int(0, 3), recipe = item_name()},
+    short_description = "Place a building at a position, walking there first; crafts one (and its ingredients) if none is held. direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembler makes. A chest within 5 tiles of one of your drills snaps onto its output; drill with output \"chest\" brings its chest.",
+    description = "Place a building from the inventory at a position, walking into range first. With none in the inventory it crafts one, gathering or crafting the missing ingredients itself (so \"place a wooden chest\" is one call). direction: 0 north, 1 east, 2 south, 3 west. recipe: what an assembling machine makes. A chest placed within 5 tiles of one of your drills snaps onto the drill's output tile (exact: true places it exactly where asked); the result says whether it is at a drill's output. For a drill, output: \"chest\" places the chest at its output together with it, so what it mines collects there. Fails with what's blocking the spot.",
+    input_schema = object({item = item_name(), x = coordinate(), y = coordinate(), direction = int(0, 3), recipe = item_name(),
+      output = {type = "string", enum = {"chest"}}, exact = {type = "boolean"}},
       {"item", "x", "y"}),
   },
   job {
