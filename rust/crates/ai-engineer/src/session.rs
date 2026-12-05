@@ -36,6 +36,9 @@ pub struct Shell {
     pub profiles: Rc<Profiles>,
     backend: RefCell<Backend>,
     supervisor: RefCell<Option<Rc<Supervisor>>>,
+    /// The inference queues of the local endpoints: kept across reconnects (a request still queued or out when the connection
+    /// dropped is cancelled by its own host; the endpoint's slots are never forgotten and handed out twice).
+    queues: Rc<QueueSet>,
     /// A switch asked for while there was no paired runner; `pairing`: chosen in game under that pairing.
     queued_model: RefCell<Option<(String, Option<i64>)>>,
 }
@@ -64,6 +67,7 @@ impl Shell {
             profiles,
             backend: RefCell::new(backend),
             supervisor: RefCell::new(None),
+            queues: QueueSet::new(DEFAULT_SLOTS),
             queued_model: RefCell::new(None),
         })
     }
@@ -126,12 +130,11 @@ impl Shell {
     }
 
     /// Gets a local model loaded and its prompt and tools cached once paired (or switched to), not on the owner's first message.
-    fn warm(agent: &Rc<Agent>) {
-        if agent.warm_up_request().is_none() {
-            return;
-        }
+    /// The task belongs to the engineer's host: cancelled with it, and a request it waits with leaves the queue.
+    fn warm(agent: &Rc<Agent>) -> Option<tokio::task::JoinHandle<()>> {
+        agent.warm_up_request()?;
         let agent = agent.clone();
-        tokio::task::spawn_local(async move {
+        Some(tokio::task::spawn_local(async move {
             let started = std::time::Instant::now();
             // (Ollama not running yet: the first request says so.)
             if let Some(Ok(())) = agent.warm_up().await {
@@ -140,7 +143,7 @@ impl Shell {
                     started.elapsed().as_secs_f64()
                 ));
             }
-        });
+        }))
     }
 }
 
@@ -226,13 +229,13 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     let inner: Rc<dyn ProfileSwitcher> = Rc::new(ProfileSwitch {
         profiles: shell.profiles.clone(),
         settings_path: config_path(options).display().to_string(),
-        after: Box::new(|_, agent| Shell::warm(agent)),
+        // (Warming is the supervisor's: each host owns its warm-up.)
+        after: Box::new(|_, _| {}),
         committed: Box::new(move |b| *me.backend.borrow_mut() = b.clone()), // a reconnect keeps it
         seen: Default::default(),
     });
     // One inference queue per local endpoint, shared by every engineer the owner has.
-    let queues = QueueSet::new(DEFAULT_SLOTS);
-    let switcher = SharedSwitcher::new(inner, queues, backend);
+    let switcher = SharedSwitcher::new(inner, shell.queues.clone(), backend);
     let env = Env {
         conversations,
         session: session_id,

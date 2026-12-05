@@ -394,7 +394,11 @@ local BY_ENGINEER = {"goals", "tasks", "milestones", "pings", "chat_log", "keep_
 -- refer to them). Derived caches are the caller's to drop.
 function M.migrate()
   local top = 0
+  -- (An engineer that was there before ids is the one-engineer app's: its conversation, if the app kept one for this save, is the
+  -- first engineer's to adopt: `legacy`, told in the roster.)
+  local from_old = storage.schema == nil
   for key, rec in pairs(storage.engineers) do
+    if from_old and rec.legacy == nil then rec.legacy = true end
     rec.id = rec.id or key
     rec.owner = rec.owner or key
     if rec.id ~= key then util.fail("Engineer " .. tostring(key) .. " is stored under another id: " .. tostring(rec.id)) end

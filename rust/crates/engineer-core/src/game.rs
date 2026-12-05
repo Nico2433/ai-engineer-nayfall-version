@@ -17,6 +17,16 @@ pub const STALE_PAIRING: &str = "Stale pairing";
 /// What it says when a call names an engineer the app's owner doesn't have (removed, or someone else's).
 pub const FOREIGN_ENGINEER: &str = "Not your engineer";
 
+/// What a call says when its engineer was let go before the call reached the game: nothing was sent.
+pub const NOT_SENT: &str = "Stale pairing: the engineer was let go before this call was sent";
+/// What it says when the engineer was let go while the call was out: Factorio may have acted on it; its reply is dropped.
+pub const SENT_UNHEARD: &str = "Stale pairing: the engineer was let go while this call was out; the game may have acted on it and its reply is dropped";
+
+/// Whether a failed call reached the game (it may have acted) rather than failing before anything was sent.
+pub fn reached_game(error: &str) -> bool {
+    error.starts_with(SENT_UNHEARD)
+}
+
 /// Whether a failed call says the pairing it was made under is gone.
 pub fn is_stale_pairing(error: &str) -> bool {
     error.starts_with(STALE_PAIRING)
@@ -74,6 +84,8 @@ pub struct Poll {
     pub model_request: Option<(i64, String)>,
     /// Events after the cursor were dropped (the engineer's stream is bounded): what the runner holds may be incomplete.
     pub overflow: bool,
+    /// How many times this engineer's chat was cleared (durable: unlike the `reset` event it can't be lost).
+    pub clear_generation: Option<i64>,
 }
 
 impl Poll {
@@ -121,17 +133,23 @@ impl Poll {
                 .as_object()
                 .and_then(|r| Some((r.get("id")?.as_i64()?, r.get("name")?.as_str()?.to_string()))),
             overflow: b("overflow"),
+            clear_generation: v["clear_generation"].as_i64(),
         }
     }
 }
 
 /// One engineer of the app's owner, as the roster lists it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RosterEntry {
     pub id: i64,
     /// Its place in its owner's roster (#1 is the first).
     pub number: i64,
     pub name: String,
+    /// It was there before engineers had ids (a save migrated from the one-engineer mod): the engineer that may adopt the old
+    /// conversation of the save, if the app kept one.
+    pub legacy: bool,
+    /// How many times its chat was cleared.
+    pub clear_generation: i64,
 }
 
 /// The app's owned engineers and the app-scope state that goes with them (`roster` op).
@@ -166,6 +184,8 @@ impl Roster {
                                 id: e["id"].as_i64()?,
                                 number: e["number"].as_i64().unwrap_or(0),
                                 name: e["name"].as_str().unwrap_or("Engineer").to_string(),
+                                legacy: e["legacy"] == Value::Bool(true),
+                                clear_generation: e["clear_generation"].as_i64().unwrap_or(0),
                             })
                         })
                         .collect()
@@ -239,6 +259,8 @@ pub struct RconGame {
     pub app: String,
     /// The pairing generation `hello` or `roster` last reported (0: not known yet).
     pairing: std::cell::Cell<i64>,
+    /// The save `hello` named: every later call is bound to it (another save loaded in the game refuses it).
+    session: std::cell::RefCell<Option<String>>,
 }
 
 impl RconGame {
@@ -247,6 +269,7 @@ impl RconGame {
             rcon: tokio::sync::Mutex::new(rcon),
             app: app.into(),
             pairing: std::cell::Cell::new(0),
+            session: std::cell::RefCell::new(None),
         }
     }
 
@@ -255,20 +278,36 @@ impl RconGame {
         self.pairing.get()
     }
 
-    async fn raw(&self, op: &str, payload: &[(&str, Value)]) -> Result<String, String> {
+    /// Sends one request. `scope`: the engineer's token, looked at again after the connection is won (a call queued behind
+    /// another while its engineer is let go is never sent) and once the reply is in (a reply for a let-go engineer is dropped,
+    /// and the error says the game may have acted).
+    async fn raw(&self, op: &str, payload: &[(&str, Value)], scope: Option<&std::cell::Cell<bool>>) -> Result<String, String> {
         let mut body = Map::new();
         body.insert("op".into(), json!(op));
         body.insert("app".into(), json!(self.app));
         body.insert("protocol".into(), json!(PROTOCOL));
+        if op != "hello" && op != "pair" {
+            if let Some(s) = self.session.borrow().clone() {
+                body.insert("session".into(), json!(s));
+            }
+        }
         for (k, v) in payload {
             body.insert((*k).into(), v.clone());
         }
         let text = format!("/aie {}", js::stringify(&Value::Object(body)));
-        self.rcon.lock().await.command(&text).await.map_err(|e| e.0)
+        let mut rcon = self.rcon.lock().await;
+        if scope.is_some_and(|s| s.get()) {
+            return Err(NOT_SENT.into());
+        }
+        let reply = rcon.command(&text).await.map_err(|e| e.0);
+        if scope.is_some_and(|s| s.get()) {
+            return Err(SENT_UNHEARD.into());
+        }
+        reply
     }
 
-    async fn request(&self, op: &str, payload: &[(&str, Value)]) -> Result<Value, String> {
-        let text = self.raw(op, payload).await?;
+    async fn request(&self, op: &str, payload: &[(&str, Value)], scope: Option<&std::cell::Cell<bool>>) -> Result<Value, String> {
+        let text = self.raw(op, payload, scope).await?;
         js::parse(&text).map_err(|_| {
             if text.contains("Unknown command") {
                 "The AI Engineer mod isn't enabled in this game".to_string()
@@ -287,7 +326,7 @@ impl RconGame {
         if self.pairing.get() != 0 && !all.iter().any(|(k, _)| *k == "pairing") && op != "hello" && op != "pair" {
             all.push(("pairing", json!(self.pairing.get())));
         }
-        let response = self.request(op, &all).await?;
+        let response = self.request(op, &all, None).await?;
         if response["ok"] != Value::Bool(true) {
             return Err(response["error"]
                 .as_str()
@@ -298,18 +337,18 @@ impl RconGame {
         Ok(response)
     }
 
-    async fn raw_scoped(&self, op: &str, engineer: i64, pairing: i64, payload: &[(&str, Value)]) -> Result<String, String> {
+    async fn raw_scoped(&self, op: &str, engineer: i64, pairing: i64, payload: &[(&str, Value)], scope: &std::cell::Cell<bool>) -> Result<String, String> {
         let mut all: Vec<(&str, Value)> = vec![("engineer", json!(engineer)), ("pairing", json!(pairing))];
         all.extend(payload.iter().cloned());
-        self.raw(op, &all).await
+        self.raw(op, &all, Some(scope)).await
     }
 
     /// An engineer-scope call: names the engineer and the pairing generation. The result is the whole response (`ok` told
     /// apart by the caller: tools report failures as results).
-    async fn scoped(&self, op: &str, engineer: i64, pairing: i64, payload: &[(&str, Value)]) -> Result<Value, String> {
+    async fn scoped(&self, op: &str, engineer: i64, pairing: i64, payload: &[(&str, Value)], scope: &std::cell::Cell<bool>) -> Result<Value, String> {
         let mut all: Vec<(&str, Value)> = vec![("engineer", json!(engineer)), ("pairing", json!(pairing))];
         all.extend(payload.iter().cloned());
-        self.request(op, &all).await
+        self.request(op, &all, Some(scope)).await
     }
 
     /// Closes the RCON connection (the session ended).
@@ -321,6 +360,9 @@ impl RconGame {
         let hello = self.call("hello", &[]).await?;
         if let Some(p) = hello["pairing"].as_i64() {
             self.pairing.set(p);
+        }
+        if let Some(s) = hello["session"].as_str() {
+            *self.session.borrow_mut() = Some(s.to_string());
         }
         Ok(hello)
     }
@@ -390,7 +432,7 @@ impl ScopedGame {
 
     fn check(&self) -> Result<(), String> {
         if self.revoked.get() {
-            Err(format!("{STALE_PAIRING}: engineer {} was let go by this app", self.engineer))
+            Err(NOT_SENT.to_string())
         } else {
             Ok(())
         }
@@ -398,7 +440,7 @@ impl ScopedGame {
 
     async fn call(&self, op: &str, payload: &[(&str, Value)]) -> Result<Value, String> {
         self.check()?;
-        let response = self.app.scoped(op, self.engineer, self.pairing, payload).await?;
+        let response = self.app.scoped(op, self.engineer, self.pairing, payload, &self.revoked).await?;
         if response["ok"] != Value::Bool(true) {
             return Err(response["error"]
                 .as_str()
@@ -446,6 +488,7 @@ impl Game for ScopedGame {
                 self.engineer,
                 self.pairing,
                 &[("name", json!(name)), ("args", args.clone())],
+                &self.revoked,
             )
             .await?;
         Ok(if response["ok"] == Value::Bool(true) {
@@ -474,7 +517,7 @@ impl Game for ScopedGame {
     }
     async fn tips(&self) -> Result<Vec<Tip>, String> {
         self.check()?;
-        let text = self.app.raw_scoped("tips", self.engineer, self.pairing, &[]).await?;
+        let text = self.app.raw_scoped("tips", self.engineer, self.pairing, &[], &self.revoked).await?;
         parse_tips(&text)
     }
     async fn models(&self, payload: &Value) -> Result<(), String> {

@@ -22,8 +22,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// What a runner's turn takes from the mod's tick: how far back a game tick may go before it's a loaded older save.
-const REWIND_TICKS: i64 = 120;
 
 /// The model switch of the app: every runner asks this, which prepares the backend once (behind its endpoint's inference
 /// queue) and commits it once, whichever engineer's turn boundary comes first.
@@ -138,7 +136,9 @@ pub struct Env {
     /// What an engineer says it's doing (`#n` prefixed when it has siblings).
     pub on_status: Option<Rc<dyn Fn(&str)>>,
     /// Called with every new agent (a local model gets loaded and its prompt cached).
-    pub warm: Option<Rc<dyn Fn(&Rc<Agent>)>>,
+    /// A warm-up task for a new agent (a local model gets loaded and its prompt cached), owned by its host: cancelled when the
+    /// engineer goes, so a request it holds in the inference queue goes with it.
+    pub warm: Option<Rc<dyn Fn(&Rc<Agent>) -> Option<tokio::task::JoinHandle<()>>>>,
     /// The settings file's path, for the context warning.
     pub settings_path: String,
 }
@@ -152,6 +152,16 @@ pub struct Host {
     pub agent: Rc<Agent>,
     pub runner: Rc<Runner>,
     key: String,
+    warm: RefCell<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl Host {
+    /// Replaces the warm-up in flight (the old one is cancelled).
+    fn set_warm(&self, task: Option<tokio::task::JoinHandle<()>>) {
+        if let Some(old) = self.warm.replace(task) {
+            old.abort();
+        }
+    }
 }
 
 /// The file key of an engineer's conversation, under (save session, owner, engineer id).
@@ -170,46 +180,79 @@ fn session_key(session: &str) -> String {
         .collect()
 }
 
-/// A conversation of the one-engineer app (files named for the save alone) belongs to the owner's first engineer, once: its
-/// files are renamed to the engineer's key. Only when the save has no engineer's conversation yet and nobody adopted it
-/// (`<session>.adopted`: the owner), so a second engineer or a second owner never inherits it. True when it was adopted.
-pub fn adopt_legacy(dir: &Path, session: &str, owner: i64, key: &str) -> bool {
+/// What adopting the one-engineer app's conversation came to.
+#[derive(Debug, PartialEq)]
+pub enum Adoption {
+    /// Nothing old to adopt (none, or already adopted).
+    None,
+    Adopted,
+    /// There is an old conversation but whose it is can't be told: left untouched, with why.
+    Ambiguous(String),
+}
+
+/// A conversation of the one-engineer app (files named for the save alone) goes to the owner's first engineer, once, and only with
+/// verified provenance: the mod says this engineer existed before ids (`legacy`) and is the only such engineer of the roster, and the
+/// old saved state (when it names the engineer) names this one. Anything else is left exactly where it is. The files are renamed to
+/// the engineer's key, all or none; `<session>.adopted` (the owner) is written only after they all moved.
+pub fn adopt_legacy(dir: &Path, session: &str, owner: i64, key: &str, entry: &RosterEntry, legacy_engineers: usize) -> Adoption {
     let old = session_key(session);
     let marker = dir.join(format!("{old}.adopted"));
     if marker.exists() {
-        return false;
+        return Adoption::None;
     }
     let history = dir.join(format!("{old}.json"));
     let state = dir.join(format!("{old}.state"));
     if !history.exists() && !state.exists() {
-        return false;
+        return Adoption::None;
     }
-    if dir.join(format!("{key}.json")).exists() {
-        return false;
+    if !entry.legacy {
+        return Adoption::Ambiguous(format!("#{} {} wasn't the one engineer of this save before engineers had ids", entry.number, entry.name));
     }
-    for (from, to) in [
-        (history, dir.join(format!("{key}.json"))),
-        (state, dir.join(format!("{key}.state"))),
-    ] {
-        if from.exists() {
-            let _ = std::fs::rename(&from, &to);
-        }
+    if legacy_engineers != 1 {
+        return Adoption::Ambiguous(format!("{legacy_engineers} engineers of this save are from before ids; whose conversation it is can't be told"));
     }
-    // (Anything else the old conversation kept beside it: the handoff of an earlier model.)
+    if dir.join(format!("{key}.json")).exists() || dir.join(format!("{key}.state")).exists() {
+        return Adoption::Ambiguous("this engineer already has a conversation of its own".into());
+    }
+    if let Some(saved_name) = std::fs::read_to_string(&state)
+        .ok()
+        .and_then(|t| engineer_core::js::parse(&t).ok())
+        .and_then(|v| v["name"].as_str().map(String::from))
+        && saved_name != entry.name
+    {
+        return Adoption::Ambiguous(format!("the old saved state is of an engineer called {saved_name}, not {}", entry.name));
+    }
+    // Everything the old conversation kept: the history, the state and what hangs off them (a handoff of an earlier model).
+    let mut moves: Vec<(PathBuf, PathBuf)> = vec![];
     if let Ok(entries) = std::fs::read_dir(dir) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if let Some(rest) = name.strip_prefix(&format!("{old}.")) {
-                if rest != "adopted" && !rest.starts_with("json") && !rest.starts_with("state") {
-                    let _ = std::fs::rename(e.path(), dir.join(format!("{key}.{rest}")));
-                } else if rest.starts_with("json.") || rest.starts_with("state.") {
-                    let _ = std::fs::rename(e.path(), dir.join(format!("{key}.{rest}")));
+                if rest != "adopted" {
+                    moves.push((e.path(), dir.join(format!("{key}.{rest}"))));
                 }
             }
         }
     }
-    let _ = std::fs::write(&marker, owner.to_string());
-    true
+    moves.sort();
+    let mut done: Vec<(PathBuf, PathBuf)> = vec![];
+    for (from, to) in &moves {
+        if let Err(e) = std::fs::rename(from, to) {
+            // (All or none: what moved goes back, no marker is written.)
+            for (f, t) in done.iter().rev() {
+                let _ = std::fs::rename(t, f);
+            }
+            return Adoption::Ambiguous(format!("the old files couldn't be moved ({e})"));
+        }
+        done.push((from.clone(), to.clone()));
+    }
+    if std::fs::write(&marker, owner.to_string()).is_err() {
+        for (f, t) in done.iter().rev() {
+            let _ = std::fs::rename(t, f);
+        }
+        return Adoption::Ambiguous("the adoption couldn't be recorded".into());
+    }
+    Adoption::Adopted
 }
 
 /// Removes an engineer's conversation files (it was removed for good: ids are never given again).
@@ -236,6 +279,8 @@ pub struct Supervisor {
     owner: Cell<i64>,
     taken_request: Cell<Option<i64>>,
     pending_model: RefCell<Option<String>>,
+    /// The pairing an in-game request was made under (kept across a reconnect: a request is dropped under another pairing).
+    pending_pairing: Cell<Option<i64>>,
     published: RefCell<String>,
     warned_room: Cell<bool>,
 }
@@ -253,6 +298,7 @@ impl Supervisor {
             owner: Cell::new(0),
             taken_request: Cell::new(None),
             pending_model: RefCell::new(None),
+            pending_pairing: Cell::new(None),
             published: RefCell::new(String::new()),
             warned_room: Cell::new(false),
         })
@@ -286,14 +332,12 @@ impl Supervisor {
     pub fn request_model(&self, name: &str, pairing: Option<i64>) {
         self.switcher.begin(name);
         *self.pending_model.borrow_mut() = Some(name.to_string());
-        for h in self.hosts.borrow().values() {
-            h.runner.request_profile(name, pairing);
-        }
+        self.pending_pairing.set(pairing);
     }
 
     /// The pending switch (the one a request typed meanwhile left behind), for the next session.
     pub fn pending_request(&self) -> Option<(String, Option<i64>)> {
-        self.pending_model.borrow().clone().map(|n| (n, None))
+        self.pending_model.borrow().clone().map(|n| (n, self.pending_pairing.get()))
     }
 
     /// One round: the roster, the hosts made to match it, the models, then every engineer's runner. Err: the connection is
@@ -312,7 +356,82 @@ impl Supervisor {
                 Err(e) => return Err(e),
             }
         }
+        // The app's model switch, once every engineer has drained: all of them or none.
+        self.drive_switch().await;
         Ok(())
+    }
+
+    /// Switches every engineer to the model asked for, atomically: each stops starting turns (`hold`) and finishes the one it is in;
+    /// when all are between turns the backend is prepared once, every history is staged for it, the profile is committed once, and
+    /// only then does any engineer use it. If any staging or the commit fails, every history is put back as it was and the old model
+    /// stays; the owner is told why.
+    async fn drive_switch(&self) {
+        let Some(name) = self.pending_model.borrow().clone() else { return };
+        let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
+        if hosts.is_empty() {
+            return;
+        }
+        for h in &hosts {
+            h.runner.hold(true);
+        }
+        if hosts.iter().any(|h| h.runner.busy()) {
+            return; // (drained next round)
+        }
+        let release = |hosts: &[Rc<Host>]| {
+            for h in hosts {
+                h.runner.hold(false);
+            }
+        };
+        let fail = |why: String| {
+            *self.pending_model.borrow_mut() = None;
+            self.pending_pairing.set(None);
+            self.say(&format!("model: couldn't switch to {name}, every engineer stays on the previous one: {why}"));
+        };
+        let backend = match self.switcher.prepare(&name).await {
+            Ok(b) => b,
+            Err(e) => {
+                fail(e);
+                release(&hosts);
+                return;
+            }
+        };
+        let mut staged = vec![];
+        for h in &hosts {
+            match h.runner.begin_switch(&backend) {
+                Ok((before, outcome)) => staged.push((h.clone(), before, outcome)),
+                Err(e) => {
+                    self.roll_back(staged);
+                    fail(format!("#{} {}: {e}", h.number, h.name));
+                    release(&hosts);
+                    return;
+                }
+            }
+        }
+        if let Err(e) = self.switcher.commit(&backend).await {
+            self.roll_back(staged);
+            fail(e);
+            release(&hosts);
+            return;
+        }
+        for (h, _, outcome) in staged {
+            h.runner.finish_switch(&backend, outcome);
+            // (Its warm-up, owned by the host: the old one is cancelled.)
+            if let Some(warm) = &self.env.warm {
+                h.set_warm(warm(&h.agent));
+            }
+        }
+        *self.pending_model.borrow_mut() = None;
+        self.pending_pairing.set(None);
+        release(&hosts);
+    }
+
+    /// Puts every staged engineer back as it was.
+    fn roll_back(&self, staged: Vec<(Rc<Host>, engineer_core::agent::AgentSnapshot, engineer_core::agent::SwitchOutcome)>) {
+        for (h, before, _) in staged.into_iter().rev() {
+            if let Err(e) = h.runner.rollback_switch(before) {
+                self.say(&format!("model: #{} {}'s conversation file couldn't be put back ({e}); it goes on with it in memory", h.number, h.name));
+            }
+        }
     }
 
     /// A new pairing, another save or an older one loaded: nothing from before may go on (the cursors, turns and replies of
@@ -323,7 +442,8 @@ impl Supervisor {
             let s = self.session.borrow();
             s.is_some() && roster.session.is_some() && *s != roster.session
         };
-        let rewound = roster.tick.is_some_and(|t| t + REWIND_TICKS < self.last_tick.get());
+        // (The connection is ordered: a tick that is lower than one already seen, by however little, is an earlier point of a save.)
+        let rewound = roster.tick.is_some_and(|t| t < self.last_tick.get());
         if (seen_pairing != 0 && roster.pairing != seen_pairing) || session_changed || rewound {
             let why = if seen_pairing != 0 && roster.pairing != seen_pairing {
                 "the app was paired again"
@@ -332,9 +452,19 @@ impl Supervisor {
             } else {
                 "an earlier point of the save was loaded"
             };
-            self.drop_all(why).await;
+            // A rewind or another save makes the cursors, queued work and resume markers of every host untrue: its saved state goes.
+            self.drop_all_with(why, rewound || session_changed).await;
             self.taken_request.set(None);
             self.published.borrow_mut().clear();
+            // (An in-game model request belongs to the pairing it was made under.)
+            if let Some(p) = self.pending_pairing.get() {
+                if p != roster.pairing {
+                    if let Some(n) = self.pending_model.borrow_mut().take() {
+                        self.say(&format!("model: dropped {n}, chosen in game before the app was paired again"));
+                    }
+                    self.pending_pairing.set(None);
+                }
+            }
         }
         self.pairing.set(roster.pairing);
         self.owner.set(roster.owner);
@@ -365,8 +495,13 @@ impl Supervisor {
         let game = self.bridge.engineer(entry.id, roster.pairing);
         let session = roster.session.clone().unwrap_or_else(|| self.session.borrow().clone().unwrap_or_default());
         let key = engineer_key(&session, roster.owner, entry.id);
-        if entry.number == 1 && adopt_legacy(&self.env.conversations, &session, roster.owner, &key) {
-            self.say(&format!("engineer #1 {}: took over the conversation of this save", entry.name));
+        if entry.number == 1 {
+            let legacy = roster.engineers.iter().filter(|e| e.legacy).count();
+            match adopt_legacy(&self.env.conversations, &session, roster.owner, &key, entry, legacy) {
+                Adoption::Adopted => self.say(&format!("engineer #1 {}: took over the conversation of this save", entry.name)),
+                Adoption::Ambiguous(why) => self.say(&format!("engineer #1 {}: the old conversation of this save is left as it is: {why}", entry.name)),
+                Adoption::None => {}
+            }
         }
         let world_game: Rc<dyn Game> = game.clone();
         let here = world_game.world().await.ok();
@@ -388,9 +523,7 @@ impl Supervisor {
             backend.cli.clone(),
         )?);
         agent.set_map_cheats(roster.cheats_allowed);
-        if let Some(warm) = &self.env.warm {
-            warm(&agent);
-        }
+        let warm_task = self.env.warm.as_ref().and_then(|warm| warm(&agent));
         if !self.warned_room.get() {
             self.warned_room.set(true);
             if let Some(w) = room_warning(&agent, &self.env.settings_path) {
@@ -429,8 +562,9 @@ impl Supervisor {
         if let Some(w) = &here {
             runner.seed_world(w.world["surface"].as_str().map(String::from), w.world_rev, w.status.clone());
         }
-        if let Some(p) = self.pending_model.borrow().clone() {
-            runner.request_profile(&p, Some(roster.pairing));
+        // (A model switch that is pending holds the new engineer too: it joins the switch at the next boundary.)
+        if self.pending_model.borrow().is_some() {
+            runner.hold(true);
         }
         self.hosts.borrow_mut().insert(
             entry.id,
@@ -442,6 +576,7 @@ impl Supervisor {
                 agent,
                 runner,
                 key,
+                warm: RefCell::new(warm_task),
             }),
         );
         self.say(&format!("engineer #{} {} (id {}) is here", entry.number, entry.name, entry.id));
@@ -453,6 +588,7 @@ impl Supervisor {
     pub async fn remove(&self, id: i64, why: &str) {
         let Some(host) = self.hosts.borrow_mut().remove(&id) else { return };
         host.game.revoke();
+        host.set_warm(None);
         let _ = host.runner.shutdown().await;
         forget_files(&self.env.conversations, &host.key);
         self.say(&format!("engineer #{} {} {why}: its conversation is closed", host.number, host.name));
@@ -460,14 +596,20 @@ impl Supervisor {
 
     /// Lets every engineer go but keeps their conversations (the pairing or the save changed, the session ended).
     pub async fn drop_all(&self, why: &str) {
+        self.drop_all_with(why, false).await;
+    }
+
+    /// `forget_state`: their saved state goes too (cursors, queued work, resume markers), so none of it is believed again.
+    async fn drop_all_with(&self, why: &str, forget_state: bool) {
         let hosts: Vec<Rc<Host>> = std::mem::take(&mut *self.hosts.borrow_mut()).into_values().collect();
         for h in &hosts {
             h.game.revoke();
+            h.set_warm(None);
         }
         for h in hosts {
             let _ = h.runner.shutdown().await;
-            if let Some(p) = h.runner.pending_request() {
-                *self.pending_model.borrow_mut() = Some(p.0);
+            if forget_state {
+                let _ = std::fs::remove_file(self.env.conversations.join(format!("{}.state", h.key)));
             }
         }
         self.say(&format!("engineers let go: {why}"));
@@ -496,16 +638,6 @@ impl Supervisor {
                         if self.busy() { "; switching as each turn ends" } else { "" }
                     ));
                 }
-            }
-        }
-        // A switch every engineer has made is over.
-        let pending_now = self.pending_model.borrow().clone();
-        if let Some(p) = pending_now {
-            let done = !self.hosts.borrow().is_empty()
-                && self.hosts.borrow().values().all(|h| h.runner.pending_model().is_none())
-                && active == p;
-            if done {
-                *self.pending_model.borrow_mut() = None;
             }
         }
         let pending = self.pending_model.borrow().clone();

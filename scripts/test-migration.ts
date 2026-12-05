@@ -280,6 +280,8 @@ async function check(before: Before, outstanding: number, preA: any[], preB: any
     assert.equal(requestA, undefined, "A has no model request");
     assert.equal(LOAD_OLD ? pollB.model_request?.name : rosterB!.model_request?.name, "mini", "B's request is kept");
     if (rosterB) assert.deepEqual(rosterB.engineers!.map((e) => [e.id, e.number, e.name]), [[7, 1, "Second engineer"]], "B's roster: its one engineer");
+    // The engineer that was there before ids says so (the host adopts the old conversation only from that), and a cleared chat is counted.
+    if (rosterB) assert.deepEqual(rosterB.engineers!.map((e: any) => [e.legacy, e.clear_generation]), [[true, 0]], "a migrated engineer is legacy");
 
     // Protocol answers, normalized, match the committed fixture.
     const sayA = await a.say("hello from the app");

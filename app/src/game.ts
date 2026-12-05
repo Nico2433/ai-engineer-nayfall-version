@@ -103,7 +103,7 @@ export class Game {
   ) {}
 
   /** The pairing generation and first engineer of this app's owner, as protocol 7 wants every call to name them; undefined until asked. */
-  private scope?: { legacy: boolean; pairing?: number; engineer?: number };
+  private scope?: { legacy: boolean; pairing?: number; engineer?: number; session?: string };
 
   /** Forgets what was learned of the pairing and roster (the test ops that change them call this). */
   forget() {
@@ -116,15 +116,15 @@ export class Game {
     if (!this.scope) {
       const hello = await this.rawRequest("hello", {});
       const legacy = hello.protocol !== HARNESS_PROTOCOL;
-      const scope: { legacy: boolean; pairing?: number; engineer?: number } = { legacy, pairing: hello.pairing as number | undefined };
+      const scope: { legacy: boolean; pairing?: number; engineer?: number; session?: string } = { legacy, pairing: hello.pairing as number | undefined, session: hello.session as string | undefined };
       if (!legacy && hello.paired === true) {
-        const roster = await this.rawRequest("roster", { protocol: HARNESS_PROTOCOL, pairing: scope.pairing });
+        const roster = await this.rawRequest("roster", { protocol: HARNESS_PROTOCOL, pairing: scope.pairing, session: scope.session });
         scope.engineer = (roster.engineers as Array<{ id: number }> | undefined)?.[0]?.id;
       }
       this.scope = scope;
     }
     if (this.scope.legacy || !(ENGINEER.includes(op) || APP.includes(op) || op === "tools")) return payload;
-    const out: Record<string, unknown> = { protocol: HARNESS_PROTOCOL, ...payload };
+    const out: Record<string, unknown> = { protocol: HARNESS_PROTOCOL, session: this.scope.session, ...payload };
     if (op === "tools") return out;
     if (this.scope.pairing !== undefined) out.pairing = this.scope.pairing;
     if (ENGINEER.includes(op) && this.scope.engineer !== undefined) out.engineer = this.scope.engineer;

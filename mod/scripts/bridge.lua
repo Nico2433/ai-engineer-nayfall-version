@@ -207,6 +207,9 @@ function M.clear(player)
   if not id then return end
   local rec = engineer.get(id)
   if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, false) end
+  -- (Counted: the app sees a clear in the poll even when the event is lost.)
+  local own = storage.engineers[id]
+  own.chat_gen = (own.chat_gen or 0) + 1
   gui.clear(id)
   gui.log(id, "AI Engineer", "New chat started. Your engineer has forgotten the earlier conversation.")
   util.emit(id, "reset", {})
@@ -528,7 +531,7 @@ ops.roster = function(req)
   local list = {}
   for _, id in ipairs(util.engineer_ids(owner)) do
     local r = storage.engineers[id]
-    list[#list + 1] = {id = id, number = r.number or #list + 1, name = r.name or "Engineer"}
+    list[#list + 1] = {id = id, number = r.number or #list + 1, name = r.name or "Engineer", legacy = r.legacy or nil, clear_generation = r.chat_gen or 0}
   end
   local m = (storage.models or {})[req.app]
   local request = m and m.request
@@ -570,7 +573,7 @@ ops.poll = function(req)
   local unavailable = rec and rec.entity and rec.entity.valid and not rec.corpse and {"recover_corpse"} or nil
   -- (Events dropped after the cursor because the engineer's stream is bounded: the app is told, util.emit.)
   local overflow = ((storage.event_lost or {})[id] or 0) > after or nil
-  return {pairing = pairing_of(req.app), overflow = overflow,
+  return {pairing = pairing_of(req.app), overflow = overflow, clear_generation = rec and rec.chat_gen or 0,
     paired = true, world_rev = world_rev, unavailable_tools = unavailable, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(id) or nil, name = rec and rec.name or nil,
@@ -858,6 +861,10 @@ local function admit(req, name)
   if name == "hello" or name == "pair" or name:sub(1, 5) == "test_" then return end
   if req.protocol ~= PROTOCOL then
     util.fail("Protocol mismatch: this mod speaks protocol " .. PROTOCOL .. ", the app sent " .. tostring(req.protocol) .. ". Update the older side.")
+  end
+  -- (Bound to the save too: a call made for another save that was loaded in the game since is stale, not for this world.)
+  if req.session ~= storage.session then
+    util.fail("Stale pairing: this call is for save " .. tostring(req.session) .. ", the game has " .. tostring(storage.session))
   end
   if name == "tools" then return end
   local owner = owner_of(req.app)

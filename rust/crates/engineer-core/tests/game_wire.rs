@@ -1,7 +1,7 @@
 //! The protocol 7 client against a fake RCON server standing in for the mod: what each call names, what a refusal looks like
 //! and that a revoked engineer's calls never reach the wire.
 use engineer_core::agent::ToolResult;
-use engineer_core::game::{Game, PROTOCOL, PollOptions, RconGame, is_foreign_engineer, is_stale_pairing};
+use engineer_core::game::{Game, NOT_SENT, PROTOCOL, PollOptions, RconGame, SENT_UNHEARD, is_foreign_engineer, is_stale_pairing, reached_game};
 use engineer_core::rcon::{Rcon, RconOptions, encode};
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -74,6 +74,7 @@ async fn fake_mod() -> (u16, Arc<Mutex<Vec<Value>>>) {
         let op = req["op"].as_str().unwrap_or("").to_string();
         let reply = match op.as_str() {
             "hello" => json!({"ok": true, "protocol": PROTOCOL, "paired": true, "pairing": 5, "owner_index": 7, "session": "s"}),
+            _ if req["session"] != json!("s") => json!({"ok": false, "error": "Stale pairing: this call is for another save"}),
             "roster" => json!({"ok": true, "pairing": 5, "revision": 3, "owner_index": 7, "session": "s", "tick": 900,
                 "engineers": [{"id": 11, "number": 1, "name": "Alpha"}, {"id": 12, "number": 2, "name": "Beta"}],
                 "models_known": true, "model_request": {"id": 4, "name": "big"}}),
@@ -152,5 +153,101 @@ fn a_refused_call_is_an_error_of_the_app_not_a_failed_tool_and_a_revoked_enginee
         assert!(alpha.poll(0, PollOptions::default()).await.is_err());
         assert!(matches!(alpha.tool("observe", &json!({})).await, Err(_)));
         assert_eq!(seen.lock().unwrap().len(), before, "a revoked engineer's calls never reach the game");
+    });
+}
+
+/// A server that holds the answer to the requests whose op is in `held` until `gate` opens, and keeps every body it saw.
+async fn gated_server(held: &'static [&'static str], gate: Arc<tokio::sync::Notify>) -> (u16, Arc<Mutex<Vec<Value>>>) {
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let log = seen.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        while let Some((id, kind, body)) = read_packet(&mut s).await {
+            if kind == 3 {
+                s.write_all(&encode(id, 0, "")).await.unwrap();
+                s.write_all(&encode(id, 2, "")).await.unwrap();
+                continue;
+            }
+            let req: Value = serde_json::from_str(body.trim_start_matches("/aie ")).unwrap();
+            log.lock().unwrap().push(req.clone());
+            let op = req["op"].as_str().unwrap_or("").to_string();
+            if held.contains(&op.as_str()) {
+                gate.notified().await;
+            }
+            let reply = if op == "hello" {
+                json!({"ok": true, "protocol": PROTOCOL, "paired": true, "pairing": 5, "session": "s"})
+            } else {
+                json!({"ok": true, "result": {"done": op}})
+            };
+            s.write_all(&encode(id, 0, &reply.to_string())).await.unwrap();
+        }
+    });
+    (port, seen)
+}
+
+async fn settle() {
+    for _ in 0..30 {
+        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+}
+
+#[test]
+fn a_call_queued_behind_another_is_never_sent_when_its_engineer_is_let_go_meanwhile() {
+    local(async {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let (port, seen) = gated_server(&["hello"], gate.clone()).await;
+        let mut r = rcon(port, "pw", 5000);
+        r.connect().await.unwrap();
+        let game = Rc::new(RconGame::new(r, "app"));
+        // The connection is busy with a slow call; the engineer's tool waits for it.
+        let slow = {
+            let g = game.clone();
+            tokio::task::spawn_local(async move { g.hello().await })
+        };
+        settle().await;
+        let alpha = game.engineer(11, 5);
+        let queued = {
+            let a = alpha.clone();
+            tokio::task::spawn_local(async move { a.tool("build", &json!({})).await })
+        };
+        settle().await;
+        // Let go while it waits: the token is looked at again once the connection is won, so it never goes out.
+        alpha.revoke();
+        gate.notify_one();
+        slow.await.unwrap().unwrap();
+        let e = queued.await.unwrap().unwrap_err();
+        assert_eq!(e, NOT_SENT);
+        assert!(!reached_game(&e) && is_stale_pairing(&e), "nothing was sent: {e}");
+        assert_eq!(seen.lock().unwrap().iter().filter(|r| r["op"] == "tool").count(), 0, "the game never saw the call");
+    });
+}
+
+#[test]
+fn a_reply_that_comes_back_for_an_engineer_let_go_while_the_call_was_out_is_dropped_and_says_the_game_may_have_acted() {
+    local(async {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let (port, seen) = gated_server(&["tool"], gate.clone()).await;
+        let mut r = rcon(port, "pw", 5000);
+        r.connect().await.unwrap();
+        let game = Rc::new(RconGame::new(r, "app"));
+        game.hello().await.unwrap();
+        let alpha = game.engineer(11, 5);
+        let out = {
+            let a = alpha.clone();
+            tokio::task::spawn_local(async move { a.tool("build", &json!({})).await })
+        };
+        settle().await;
+        assert_eq!(seen.lock().unwrap().iter().filter(|r| r["op"] == "tool").count(), 1, "the call reached the game");
+        alpha.revoke();
+        gate.notify_one();
+        let e = out.await.unwrap().unwrap_err();
+        assert_eq!(e, SENT_UNHEARD);
+        assert!(reached_game(&e), "the game may have acted on it");
+        // Every call after hello is bound to the save hello named.
+        let sent = seen.lock().unwrap().clone();
+        assert!(sent.iter().filter(|r| r["op"] != "hello").all(|r| r["session"] == "s"), "{sent:?}");
     });
 }

@@ -586,7 +586,7 @@ try {
     const raw = async (app: string, op: string, payload: Record<string, unknown> = {}) => {
       if (op.startsWith("test_") || op === "hello" || op === "pair") return send(app, op, payload);
       const hello = await send(app, "hello", {});
-      return send(app, op, { protocol: HARNESS_PROTOCOL, ...(hello.pairing !== undefined ? { pairing: hello.pairing } : {}), ...payload });
+      return send(app, op, { protocol: HARNESS_PROTOCOL, session: hello.session, ...(hello.pairing !== undefined ? { pairing: hello.pairing } : {}), ...payload });
     };
     const choose = async (as: number, name?: string) => String((await raw("test-app", "test_model", { as, ...(name ? { name } : {}) })).answer);
     const gameB = new Game(server.rcon, "app-b");

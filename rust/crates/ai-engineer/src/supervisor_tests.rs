@@ -62,6 +62,8 @@ struct Eng {
     said: RefCell<Vec<String>>,
     polls: Cell<usize>,
     revoked: Cell<bool>,
+    overflow: Cell<bool>,
+    clear_gen: Cell<i64>,
     /// Calls that still reached this scope after it was revoked (must stay 0: they fail locally in the real one).
     after_revoke: Cell<usize>,
     tick: Cell<i64>,
@@ -91,6 +93,8 @@ impl Game for Eng {
             items: self.items.borrow().iter().filter(|i| i.id > after).cloned().collect(),
             alive: Some(true),
             pairing: Some(self.pairing),
+            overflow: self.overflow.get(),
+            clear_generation: Some(self.clear_gen.get()),
             ..Default::default()
         })
     }
@@ -139,6 +143,9 @@ struct FakeMod {
     scopes: RefCell<Vec<Rc<Eng>>>,
     published: RefCell<Vec<Value>>,
     roster_error: RefCell<Option<String>>,
+    /// What a scope made from now on starts with (a restarted app finds the game where it was).
+    next_seq: Cell<i64>,
+    clear_gen: Cell<i64>,
 }
 
 impl FakeMod {
@@ -148,7 +155,7 @@ impl FakeMod {
             pairing: 5,
             revision: 1,
             owner: 7,
-            engineers: entries.iter().map(|(id, number, name)| RosterEntry { id: *id, number: *number, name: name.to_string() }).collect(),
+            engineers: entries.iter().map(|(id, number, name)| RosterEntry { id: *id, number: *number, name: name.to_string(), ..Default::default() }).collect(),
             session: Some("save1".into()),
             tick: Some(1000),
             models_known: true,
@@ -186,10 +193,12 @@ impl Bridge for FakeBridge {
             id,
             pairing,
             items: RefCell::new(vec![]),
-            seq: Cell::new(0),
+            seq: Cell::new(this.next_seq.get()),
             said: RefCell::new(vec![]),
             polls: Cell::new(0),
             revoked: Cell::new(false),
+            overflow: Cell::new(false),
+            clear_gen: Cell::new(this.clear_gen.get()),
             after_revoke: Cell::new(0),
             tick: Cell::new(this.roster.borrow().tick.unwrap_or(0)),
         });
@@ -205,6 +214,7 @@ struct Profiles {
     prepared: RefCell<Vec<String>>,
     committed: RefCell<Vec<String>>,
     active: RefCell<String>,
+    fail_commit: Cell<bool>,
 }
 
 #[async_trait(?Send)]
@@ -214,6 +224,9 @@ impl ProfileSwitcher for Profiles {
         self.backends.get(name).cloned().ok_or_else(|| format!("no profile {name}"))
     }
     async fn commit(&self, backend: &Backend) -> Result<(), String> {
+        if self.fail_commit.get() {
+            return Err("the settings file can't be written".into());
+        }
         self.committed.borrow_mut().push(backend.name.clone());
         *self.active.borrow_mut() = backend.name.clone();
         Ok(())
@@ -255,6 +268,10 @@ fn dir(tag: &str) -> PathBuf {
 }
 
 fn rig(tag: &str, entries: &[(i64, i64, &str)]) -> Rig {
+    rig_with(tag, entries, false)
+}
+
+fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
     let model = Rc::new(Model::default());
     let big = Rc::new(Model::default());
     let modd = FakeMod::new(entries);
@@ -264,6 +281,7 @@ fn rig(tag: &str, entries: &[(i64, i64, &str)]) -> Rig {
         prepared: RefCell::new(vec![]),
         committed: RefCell::new(vec![]),
         active: RefCell::new("small".into()),
+        fail_commit: Cell::new(false),
     });
     let queues = QueueSet::new(1);
     let switcher = SharedSwitcher::new(profiles.clone(), queues.clone(), profiles.backends["small"].clone());
@@ -276,7 +294,15 @@ fn rig(tag: &str, entries: &[(i64, i64, &str)]) -> Rig {
         catalog: Catalog::new(&tools),
         log: Rc::new(move |l: &str| sink.borrow_mut().push(l.to_string())),
         on_status: None,
-        warm: None,
+        warm: warm.then(|| -> Rc<dyn Fn(&Rc<engineer_core::agent::Agent>) -> Option<tokio::task::JoinHandle<()>>> {
+            Rc::new(|agent| {
+                let agent = agent.clone();
+                agent.warm_up_request()?;
+                Some(tokio::task::spawn_local(async move {
+                    let _ = agent.warm_up().await;
+                }))
+            })
+        }),
         settings_path: "config.json".into(),
     };
     let bridge: Rc<dyn Bridge> = Rc::new(FakeBridge(modd.clone()));
@@ -439,43 +465,115 @@ fn a_save_loaded_from_earlier_starts_every_cursor_again() {
     });
 }
 
-#[test]
-fn the_old_conversation_of_the_save_goes_to_the_first_engineer_once() {
-    let d = dir("legacy");
-    std::fs::write(d.join("save1.json"), "{}").unwrap();
-    std::fs::write(d.join("save1.state"), "{\"after\":3,\"autoTurns\":0}").unwrap();
-    let k1 = engineer_key("save1", 7, 11);
-    let k2 = engineer_key("save1", 7, 12);
-    assert!(adopt_legacy(&d, "save1", 7, &k1));
-    assert!(d.join(format!("{k1}.json")).exists() && d.join(format!("{k1}.state")).exists());
-    assert!(!d.join("save1.json").exists() && !d.join("save1.state").exists());
-    assert!(!adopt_legacy(&d, "save1", 7, &k2), "nobody inherits it a second time");
-    assert!(!d.join(format!("{k2}.json")).exists());
-    // Another owner's engineer never takes it either, and a save with nothing old has nothing to adopt.
-    let d2 = dir("legacy2");
-    assert!(!adopt_legacy(&d2, "save1", 7, &k1));
+fn legacy_entry(id: i64, number: i64, name: &str, legacy: bool) -> RosterEntry {
+    RosterEntry { id, number, name: name.into(), legacy, ..Default::default() }
 }
 
 #[test]
-fn the_first_engineer_of_a_one_engineer_save_picks_up_its_old_conversation_and_the_second_starts_empty() {
+fn the_old_conversation_goes_to_the_one_engineer_the_mod_says_was_there_before_ids_and_only_once() {
+    let d = dir("legacy");
+    std::fs::write(d.join("save1.json"), "{}").unwrap();
+    std::fs::write(d.join("save1.state"), "{\"after\":3,\"autoTurns\":0,\"name\":\"Alpha\"}").unwrap();
+    std::fs::write(d.join("save1.json.handoff"), "{}").unwrap();
+    let k1 = engineer_key("save1", 7, 11);
+    let k2 = engineer_key("save1", 7, 12);
+    let alpha = legacy_entry(11, 1, "Alpha", true);
+    assert_eq!(adopt_legacy(&d, "save1", 7, &k1, &alpha, 1), Adoption::Adopted);
+    assert!(d.join(format!("{k1}.json")).exists() && d.join(format!("{k1}.state")).exists() && d.join(format!("{k1}.json.handoff")).exists());
+    assert!(!d.join("save1.json").exists() && !d.join("save1.state").exists());
+    assert!(d.join("save1.adopted").exists(), "the marker is written once everything moved");
+    assert_eq!(adopt_legacy(&d, "save1", 7, &k2, &legacy_entry(12, 2, "Beta", true), 1), Adoption::None, "nobody inherits it a second time");
+    assert!(!d.join(format!("{k2}.json")).exists());
+    // A save with nothing old has nothing to adopt.
+    assert_eq!(adopt_legacy(&dir("legacy2"), "save1", 7, &k1, &alpha, 1), Adoption::None);
+}
+
+#[test]
+fn an_old_conversation_whose_owner_cant_be_told_is_left_exactly_where_it_is() {
+    let k = engineer_key("save1", 7, 11);
+    let files = |d: &std::path::Path| {
+        let mut v: Vec<String> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        v.sort();
+        v
+    };
+    let setup = |tag: &str, state: &str| {
+        let d = dir(tag);
+        std::fs::write(d.join("save1.json"), "{}").unwrap();
+        std::fs::write(d.join("save1.state"), state).unwrap();
+        d
+    };
+    // The engineer wasn't there before ids: not its to take.
+    let d = setup("amb1", "{\"after\":0,\"autoTurns\":0}");
+    let before = files(&d);
+    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", false), 1), Adoption::Ambiguous(_)));
+    assert_eq!(files(&d), before, "untouched, no marker");
+    // Two engineers of the save are from before ids (two owners in the save): whose conversation this machine kept is unknown.
+    let d = setup("amb2", "{\"after\":0,\"autoTurns\":0}");
+    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 2), Adoption::Ambiguous(w) if w.contains("2 engineers")));
+    assert!(d.join("save1.json").exists() && !d.join("save1.adopted").exists());
+    // The old state names another engineer: not this one's.
+    let d = setup("amb3", "{\"after\":0,\"autoTurns\":0,\"name\":\"Zed\"}");
+    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(w) if w.contains("Zed")));
+    assert!(d.join("save1.state").exists() && !d.join("save1.adopted").exists());
+    // The engineer has a conversation of its own already.
+    let d = setup("amb4", "{\"after\":0,\"autoTurns\":0}");
+    std::fs::write(d.join(format!("{k}.json")), "{}").unwrap();
+    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(_)));
+    assert!(d.join("save1.json").exists());
+}
+
+#[test]
+fn a_failed_move_puts_every_file_back_and_writes_no_marker() {
+    let d = dir("fail");
+    std::fs::write(d.join("save1.json"), "{}").unwrap();
+    std::fs::write(d.join("save1.state"), "{\"after\":0,\"autoTurns\":0}").unwrap();
+    let k = engineer_key("save1", 7, 11);
+    // A directory where the history is to go: that rename fails after the state's (sorted before it) has moved.
+    std::fs::create_dir_all(d.join(format!("{k}.state")).join("blocker")).ok();
+    std::fs::remove_dir_all(d.join(format!("{k}.state"))).ok();
+    std::fs::create_dir(d.join(format!("{k}.json"))).unwrap();
+    std::fs::write(d.join(format!("{k}.json")).join("x"), "x").unwrap();
+    let r = adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1);
+    assert!(matches!(r, Adoption::Ambiguous(_)), "{r:?}");
+    assert!(d.join("save1.json").exists() && d.join("save1.state").exists(), "both old files are back");
+    assert!(!d.join(format!("{k}.state")).exists());
+    assert!(!d.join("save1.adopted").exists(), "no marker without success");
+}
+
+#[test]
+fn the_first_engineer_of_a_one_engineer_save_picks_up_its_old_conversation_when_the_mod_vouches_for_it() {
     run(async {
         let r = rig("adopt", &TWO);
+        r.modd.roster.borrow_mut().engineers[0].legacy = true;
         std::fs::write(r.dir.join("save1.state"), "{\"after\":0,\"autoTurns\":0}").unwrap();
         r.start().await;
         let k1 = engineer_key("save1", 7, 11);
         assert!(r.dir.join(format!("{k1}.state")).exists(), "#1 took it over");
         assert!(!r.dir.join("save1.state").exists());
         assert!(r.log.borrow().iter().any(|l| l.contains("took over the conversation")));
+        let k2 = engineer_key("save1", 7, 12);
+        assert!(!r.dir.join(format!("{k2}.json")).exists(), "#2 starts empty");
     });
 }
 
 #[test]
-fn a_model_asked_for_in_game_switches_every_engineer_at_its_own_turn_boundary_and_is_committed_once() {
+fn without_the_mods_word_the_old_conversation_stays_and_the_owner_is_told() {
+    run(async {
+        let r = rig("noadopt", &TWO);
+        std::fs::write(r.dir.join("save1.state"), "{\"after\":0,\"autoTurns\":0}").unwrap();
+        r.start().await;
+        assert!(r.dir.join("save1.state").exists(), "left where it is");
+        assert!(r.log.borrow().iter().any(|l| l.contains("left as it is")));
+    });
+}
+
+#[test]
+fn a_model_asked_for_in_game_switches_every_engineer_together_once_all_are_between_turns_and_is_committed_once() {
     run(async {
         let r = rig("models", &TWO);
         r.model.hold.set(true);
         r.start().await;
-        // Alpha is in a turn when the request comes; Beta is idle.
+        // Alpha is in a turn when the request comes; Beta is idle: nobody switches until both are.
         r.say(11, "a");
         r.sup.tick().await.unwrap();
         settle().await;
@@ -483,27 +581,71 @@ fn a_model_asked_for_in_game_switches_every_engineer_at_its_own_turn_boundary_an
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.sup.pending_model().as_deref(), Some("big"));
-        assert_eq!(r.profiles.committed.borrow().len(), 1, "committed once, by the engineer that was free");
-        assert_eq!(*r.profiles.prepared.borrow(), vec!["big"], "prepared once for both");
-        // Alpha's turn ends: its next boundary switches it too, with the same backend, and nothing is committed again.
+        assert!(r.profiles.committed.borrow().is_empty(), "not committed while Alpha is in its turn: Beta waits for it");
+        assert!(r.profiles.prepared.borrow().is_empty());
+        // A message to Beta meanwhile waits too (the switch drains everyone first).
+        r.say(12, "b");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(*r.model.order.borrow(), vec!["a"], "Beta's turn doesn't start under the old model while a switch waits");
+        // Alpha's turn ends: every engineer switches, once, with the same backend, then Beta's message goes to the new model.
         r.model.release.notify_one();
         settle().await;
         r.sup.tick().await.unwrap();
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(r.profiles.committed.borrow().len(), 1);
-        assert_eq!(*r.profiles.prepared.borrow(), vec!["big"]);
+        assert_eq!(*r.profiles.prepared.borrow(), vec!["big"], "prepared once for both");
+        assert_eq!(*r.profiles.committed.borrow(), vec!["big"], "committed once");
         assert_eq!(r.sup.pending_model(), None, "every engineer is on the new model");
-        // The next request of either goes to the new model, not the old one.
+        assert_eq!(r.big.order.borrow().len(), 1, "Beta's waiting message went to the new model");
+        assert_eq!(r.model.order.borrow().len(), 1, "and nothing more to the old");
+        let acked = r.modd.published.borrow().iter().any(|p| p["ack"] == json!(9));
+        assert!(acked, "{:?}", r.modd.published.borrow());
+    });
+}
+
+#[test]
+fn if_the_commit_fails_no_engineer_switches_and_the_owner_is_told_why() {
+    run(async {
+        let r = rig("badcommit", &TWO);
+        r.start().await;
+        r.profiles.fail_commit.set(true);
+        r.modd.roster.borrow_mut().model_request = Some((3, "big".into()));
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.sup.pending_model(), None, "the request is over");
+        assert!(r.profiles.committed.borrow().is_empty());
+        assert_eq!(*r.profiles.active.borrow(), "small");
+        assert!(r.log.borrow().iter().any(|l| l.contains("every engineer stays on the previous one") && l.contains("can't be written")), "{:?}", r.log.borrow());
+        // Both go on with the old model, and the hold is released.
         r.say(11, "a");
         r.say(12, "b");
         r.sup.tick().await.unwrap();
         settle().await;
-        assert_eq!(r.big.order.borrow().len() + r.model.order.borrow().len(), 3, "two new requests, one old");
-        assert!(r.big.order.borrow().len() >= 1, "the new model is asked");
-        // The request was acknowledged to the game with the catalog.
-        let acked = r.modd.published.borrow().iter().any(|p| p["ack"] == json!(9) && p["active"] == json!("big"));
-        assert!(acked || r.modd.published.borrow().iter().any(|p| p["ack"] == json!(9)), "{:?}", r.modd.published.borrow());
+        assert_eq!(r.model.order.borrow().len(), 2);
+        assert_eq!(r.big.order.borrow().len(), 0);
+        assert_eq!(r.modd.eng(11).say_text(), vec!["reply a"]);
+    });
+}
+
+#[test]
+fn an_in_game_request_keeps_the_pairing_it_was_made_under_across_a_reconnect_and_dies_under_another() {
+    run(async {
+        let r = rig("pairing", &TWO);
+        r.start().await;
+        r.sup.request_model("big", Some(5));
+        assert_eq!(r.sup.pending_request(), Some(("big".to_string(), Some(5))), "the next session gets the pairing too");
+        // The app is paired again before it was applied: the request is dropped, not carried to the new pairing.
+        r.modd.roster.borrow_mut().pairing = 6;
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.pending_model(), None);
+        assert!(r.log.borrow().iter().any(|l| l.contains("chosen in game before the app was paired again")));
+        // The terminal's request (no pairing) survives a re-pair.
+        r.sup.request_model("big", None);
+        r.modd.roster.borrow_mut().pairing = 7;
+        r.sup.tick().await.unwrap();
+        assert_eq!(*r.profiles.committed.borrow(), vec!["big"], "the terminal's request survived the re-pair and was applied");
     });
 }
 
@@ -528,7 +670,7 @@ fn engineers_added_to_the_roster_later_are_hosted_with_their_own_files_and_a_lab
         let r = rig("added", &[(11, 1, "Alpha")]);
         r.start().await;
         assert_eq!(r.sup.ids(), vec![11]);
-        r.modd.roster.borrow_mut().engineers.push(RosterEntry { id: 14, number: 2, name: "Gamma".into() });
+        r.modd.roster.borrow_mut().engineers.push(RosterEntry { id: 14, number: 2, name: "Gamma".into(), ..Default::default() });
         r.sup.tick().await.unwrap();
         settle().await;
         assert_eq!(r.sup.ids(), vec![11, 14], "ids are the roster's, in order");
@@ -549,6 +691,8 @@ fn a_clear_in_game_drops_the_running_turn_of_that_engineer_only_and_its_reply_is
         settle().await;
         assert_eq!(r.model.active.get(), 1);
         // The owner cleared Alpha's chat while its model request is out; Beta (idle) is untouched.
+        // (The mod counts the clear in the poll and tells it as an event too.)
+        r.modd.eng(11).clear_gen.set(1);
         r.modd.eng(11).push("reset", json!({}));
         r.sup.tick().await.unwrap();
         settle().await;
@@ -564,4 +708,117 @@ fn a_clear_in_game_drops_the_running_turn_of_that_engineer_only_and_its_reply_is
         settle().await;
         assert_eq!(r.modd.eng(12).say_text(), vec!["reply b"]);
     });
+}
+
+#[test]
+fn a_game_tick_that_goes_back_by_one_with_the_same_events_drops_what_was_queued_and_what_was_running() {
+    run(async {
+        let r = rig("rewind1", &TWO);
+        r.model.hold.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.model.active.get(), 1, "a turn is out");
+        let key = engineer_key("save1", 7, 11);
+        let had_state = r.dir.join(format!("{key}.state")).exists();
+        // One tick back, the same event sequence: an earlier point of the same save.
+        r.modd.roster.borrow_mut().tick = Some(999);
+        let scopes = r.modd.scopes_of(11);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.modd.scopes_of(11), scopes + 1, "the host was made again");
+        assert!(r.log.borrow().iter().any(|l| l.contains("earlier point of the save")));
+        let saved = std::fs::read_to_string(r.dir.join(format!("{key}.state"))).unwrap_or_default();
+        assert!(!saved.contains("queued") && !saved.contains("awaiting"), "no queued work or resume marker survives: {saved} (before: {had_state})");
+        r.model.release.notify_one();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(*r.model.order.borrow(), vec!["a"], "the turn of the other timeline wasn't run again");
+        assert!(r.modd.eng(11).say_text().is_empty());
+    });
+}
+
+#[test]
+fn dropped_events_drop_the_stale_turn_and_the_engineer_starts_again_from_what_is_left() {
+    run(async {
+        let r = rig("overflow", &TWO);
+        r.model.hold.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.model.active.get(), 1);
+        r.modd.eng(11).overflow.set(true);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.modd.eng(11).overflow.set(false);
+        r.model.release.notify_one();
+        settle().await;
+        assert!(r.modd.eng(11).say_text().is_empty(), "the turn made from a stream with a hole is not told");
+        assert!(r.log.borrow().iter().any(|l| l.contains("dropped events")));
+        // It goes on from there.
+        r.model.hold.set(false);
+        r.say(11, "a2");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.modd.eng(11).say_text().len(), 1);
+    });
+}
+
+#[test]
+fn a_clear_shows_in_the_polls_generation_even_when_its_event_was_never_seen_and_survives_a_restart() {
+    run(async {
+        let r = rig("cleargen", &[(11, 1, "Alpha")]);
+        r.modd.clear_gen.set(2);
+        r.model_free();
+        r.start().await;
+        // A turn runs to its end (so the conversation and the saved state exist).
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let host = r.sup.host(11).unwrap();
+        assert!(host.agent.history_len() > 0);
+        // Cleared in game: only the generation says so (no `reset` event).
+        r.modd.eng(11).clear_gen.set(3);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        assert_eq!(host.agent.history_len(), 0, "the conversation started again");
+        // The app restarts while the game is at generation 4: the saved state knew 3, so the clear made meanwhile still applies.
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let seq = r.modd.eng(11).seq.get();
+        r.sup.shutdown().await;
+        r.modd.next_seq.set(seq);
+        r.modd.clear_gen.set(4);
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let again = r.sup.host(11).unwrap();
+        assert_eq!(again.agent.history_len(), 0, "a clear made while the app was away is applied");
+    });
+}
+
+#[test]
+fn a_warm_up_belongs_to_its_engineer_and_goes_with_it_leaving_the_queue_free() {
+    run(async {
+        let r = rig_with("warm", &TWO, true);
+        r.model.hold.set(true);
+        r.start().await;
+        assert!(r.queue().in_flight() + r.queue().waiting() >= 1, "the warm-ups are in the queue");
+        r.modd.roster.borrow_mut().engineers.clear();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!((r.queue().in_flight(), r.queue().waiting()), (0, 0), "no warm-up outlives its engineer");
+    });
+}
+
+impl Rig {
+    /// The model answers at once from here on.
+    fn model_free(&self) {
+        self.model.hold.set(false);
+    }
 }

@@ -514,6 +514,8 @@ struct Inner {
     world_told: Option<String>,
     pending_world: Option<WorldFacts>,
     reset_pending: bool,
+    /// The chat's clear generation the mod last reported (durable: a clear whose event was lost still shows).
+    clear_gen: Option<i64>,
     pending_profile: Option<String>,
     pending_pairing: Option<i64>,
     published_models: String,
@@ -554,6 +556,8 @@ pub struct Runner {
     store: Option<Box<dyn StateStore>>,
     profiles: Option<Rc<dyn ProfileSwitcher>>,
     app_models: bool,
+    /// While held no new turn starts (the supervisor is switching the app's model: every engineer drains first).
+    held: Cell<bool>,
     inner: RefCell<Inner>,
     play_start: std::time::Instant,
 }
@@ -650,6 +654,7 @@ impl Runner {
             store: options.store,
             profiles: options.profiles,
             app_models: options.app_models,
+            held: Cell::new(false),
             play_start: std::time::Instant::now(),
             inner: RefCell::new(Inner {
                 after: 0,
@@ -672,6 +677,7 @@ impl Runner {
                 world_told: None,
                 pending_world: None,
                 reset_pending: false,
+                clear_gen: None,
                 pending_profile: None,
                 pending_pairing: None,
                 published_models: String::new(),
@@ -716,6 +722,73 @@ impl Runner {
         let game = self.game.clone();
         let line = line.to_string();
         fire(async move { game.log(&line).await });
+    }
+
+    /// The chat was cleared: the running turn is dropped with everything queued or in flight, and the conversation starts again at
+    /// the next turn boundary.
+    fn apply_reset(&self) {
+        if let Some(a) = self.inner.borrow().abort.clone() {
+            a.abort();
+        }
+        let mut i = self.inner.borrow_mut();
+        i.messages.clear();
+        i.events.clear();
+        i.in_flight = None;
+        i.awaiting = None;
+        i.resume_pending = false;
+        i.auto_turns = 0;
+        i.reset_pending = true;
+    }
+
+    /// While held no new turn starts (a running one goes on to its end).
+    pub fn hold(&self, on: bool) {
+        self.held.set(on);
+    }
+
+    /// The game tick of the last poll.
+    pub fn last_tick(&self) -> i64 {
+        self.inner.borrow().last_tick
+    }
+
+    /// The first half of an app-wide model switch: the agent takes the backend (its history written or handed over), keeping what
+    /// is needed to put it back. Only between turns (the supervisor holds and drains first).
+    pub fn begin_switch(&self, backend: &Backend) -> Result<(crate::agent::AgentSnapshot, SwitchOutcome), String> {
+        if self.inner.borrow().turn.is_some() {
+            return Err("a turn is running".into());
+        }
+        let before = self.agent.snapshot();
+        let outcome = self
+            .agent
+            .switch_backend(backend.api.clone(), backend.settings.clone(), backend.cli.clone())?;
+        Ok((before, outcome))
+    }
+
+    /// Puts the engineer back as it was before `begin_switch` (another engineer's switch or the commit failed).
+    pub fn rollback_switch(&self, before: crate::agent::AgentSnapshot) -> Result<(), String> {
+        self.agent.restore(before, true)
+    }
+
+    /// The second half, once the profile is committed: what the owner is told and what the new backend needs.
+    pub fn finish_switch(&self, backend: &Backend, outcome: SwitchOutcome) {
+        self.note(&format!(
+            "model: now {}{}",
+            backend.label,
+            if outcome == SwitchOutcome::Summarized {
+                " (the earlier conversation was handed over as a summary)"
+            } else {
+                ""
+            }
+        ));
+        if let Some(profiles) = self.profiles.clone() {
+            if let Some(warning) = room_warning(&self.agent, &profiles.settings_path().unwrap_or_else(|| "config.json".into())) {
+                self.note(&warning);
+            }
+            if let Some(notice) = &backend.notice {
+                (self.log)(&format!("warning: {notice}"));
+            }
+            profiles.switched(backend, &self.agent);
+        }
+        self.inner.borrow_mut().last_status = None;
     }
 
     pub fn busy(&self) -> bool {
@@ -834,6 +907,7 @@ impl Runner {
             {
                 // First run for this save: don't replay anything from before the app started.
                 self.inner.borrow_mut().after = poll.seq.unwrap_or(0);
+                self.inner.borrow_mut().clear_gen = poll.clear_generation;
                 self.save_state()?;
                 return Ok(());
             }
@@ -847,13 +921,18 @@ impl Runner {
                 i.auto_turns = saved["autoTurns"].as_i64().unwrap_or(0);
                 i.spent = saved["spent"].as_f64().unwrap_or(0.0);
                 i.keep_busy = saved["keepBusy"] == true;
+                // (The generation the saved conversation was at: a clear made while the app was away shows in the poll.)
+                i.clear_gen = saved["clearGen"].as_i64().or(poll.clear_generation);
                 i.name = saved["name"].as_str().map(String::from);
                 i.world_told = saved["world"].as_str().map(String::from);
                 i.owner_asked_last = saved["ownerAsked"] == true;
                 // Work taken past the cursor but not into the conversation before the stop, unless it's gone stale.
                 if let Some(q) = saved["queued"]
                     .as_object()
-                    .filter(|q| q.get("tick").and_then(Value::as_i64).unwrap_or(i64::MIN) >= recent)
+                    .filter(|q| {
+                        let t = q.get("tick").and_then(Value::as_i64).unwrap_or(i64::MIN);
+                        t >= recent && t <= poll.tick.unwrap_or(i64::MAX)
+                    })
                 {
                     i.messages = q
                         .get("messages")
@@ -875,7 +954,9 @@ impl Runner {
                     }
                 }
             }
-            items.retain(|item| item.id > saved_after && item.tick >= recent);
+            // (Fresh from both sides: not older than the resume window and not from a future the game has since rewound.)
+            let now = poll.tick.unwrap_or(i64::MAX);
+            items.retain(|item| item.id > saved_after && item.tick >= recent && item.tick <= now);
             // A turn cut off before its first response is resumed once, only if the conversation still ends with exactly
             // that input and it isn't stale. Already resumed once: dropped.
             if let Some(marker) = saved["awaiting"].as_object() {
@@ -890,6 +971,7 @@ impl Runner {
                 if let Some(input) = input
                     && !resumed
                     && mtick >= recent
+                    && mtick <= poll.tick.unwrap_or(i64::MAX)
                     && self.agent.history_len() - 1 == at
                     && js::digest16(&[&input]) == hash
                 {
@@ -913,6 +995,31 @@ impl Runner {
                 });
             }
         }
+        // The chat's clear generation is durable in the poll: a clear whose event was never seen (the stream overflowed, the app
+        // was away) still drops the conversation.
+        if let Some(g) = poll.clear_generation {
+            let seen = self.inner.borrow().clear_gen;
+            if seen.is_some_and(|s| g > s) {
+                (self.log)("chat cleared in game while the app wasn't looking");
+                self.apply_reset();
+            }
+            self.inner.borrow_mut().clear_gen = Some(g);
+        }
+        // Events were dropped after the cursor (the engineer's stream is bounded): what is queued or running was made from a stream
+        // with a hole in it. It is dropped, and the engineer goes on from what the game still holds (these items, its view).
+        if poll.overflow {
+            (self.log)("the game dropped events this engineer hadn't read: starting again from what is left");
+            if let Some(a) = self.inner.borrow().abort.clone() {
+                a.abort();
+            }
+            let mut i = self.inner.borrow_mut();
+            i.messages.clear();
+            i.events.clear();
+            i.in_flight = None;
+            i.awaiting = None;
+            i.resume_pending = false;
+            i.world_told = None;
+        }
         for item in &items {
             match item.kind.as_str() {
                 "message" => {
@@ -932,19 +1039,9 @@ impl Runner {
                     i.auto_turns = AUTO_TURNS;
                 }
                 "stop" => self.stop(),
-                "reset" => {
-                    if let Some(a) = self.inner.borrow().abort.clone() {
-                        a.abort();
-                    }
-                    let mut i = self.inner.borrow_mut();
-                    i.messages.clear();
-                    i.events.clear();
-                    i.in_flight = None;
-                    i.awaiting = None;
-                    i.resume_pending = false;
-                    i.auto_turns = 0;
-                    i.reset_pending = true;
-                }
+                // (Protocol 7 says it in the poll's clear generation, which can't be lost; the event is the old way.)
+                "reset" if poll.clear_generation.is_none() => self.apply_reset(),
+                "reset" => {}
                 "paired" => {}
                 kind => {
                     // Crafting finishing while a job still runs can wait for that job's event; finished research and the
@@ -1117,7 +1214,9 @@ impl Runner {
                 i.resume_pending,
             )
         };
-        if no_turn && !reset_pending && resume_pending {
+        if no_turn && !reset_pending && self.held.get() {
+            // (Held for a model switch: events wait in the queue.)
+        } else if no_turn && !reset_pending && resume_pending {
             self.inner.borrow_mut().resume_pending = false;
             self.start_turn(true);
         } else if no_turn && !reset_pending {
@@ -1304,6 +1403,9 @@ impl Runner {
         m.insert("autoTurns".into(), json!(i.auto_turns));
         m.insert("spent".into(), js::num(i.spent));
         m.insert("keepBusy".into(), json!(i.keep_busy));
+        if let Some(g) = i.clear_gen {
+            m.insert("clearGen".into(), json!(g));
+        }
         if let Some(n) = &i.name {
             m.insert("name".into(), json!(n));
         }

@@ -53,6 +53,7 @@
     "autopilot": true,
     "busy": true,
     "cheats_allowed": false,
+    "clear_generation": 0,
     "items": [
       {
         "id": "<n>",
@@ -89,6 +90,7 @@
     "build_log": "<log>",
     "busy": true,
     "cheats_allowed": false,
+    "clear_generation": 0,
     "items": [
       {
         "id": "<n>",
@@ -118,7 +120,9 @@
     "cheats_allowed": false,
     "engineers": [
       {
+        "clear_generation": 0,
         "id": "<n>",
+        "legacy": true,
         "name": "Test engineer",
         "number": 1
       }

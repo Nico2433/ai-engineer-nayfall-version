@@ -125,8 +125,9 @@ async function main() {
     assert.deepEqual([rosterA.engineers!.map((e) => e.id), rosterB.engineers!.map((e) => e.id)], [[7], [3]], "each roster lists its own owner's engineers");
     assert.equal(rosterA.owner_index, 3);
     const gen = rosterA.pairing;
+    const hello0 = await a.hello();
     // (`null`: left out of the call.)
-    const as = (engineer: number | undefined, extra: Record<string, unknown> = {}, pairing: number | null = gen, protocol: number | null = 7) => ({ ...(protocol !== null ? { protocol } : {}), ...(pairing !== null ? { pairing } : {}), ...(engineer !== undefined ? { engineer } : {}), ...extra });
+    const as = (engineer: number | undefined, extra: Record<string, unknown> = {}, pairing: number | null = gen, protocol: number | null = 7) => ({ session: hello0.session, ...(protocol !== null ? { protocol } : {}), ...(pairing !== null ? { pairing } : {}), ...(engineer !== undefined ? { engineer } : {}), ...extra });
     const untouched = JSON.stringify(await json2());
     const scopedOps: Array<[string, Record<string, unknown>]> = [
       ["poll", { after: 0 }], ["world", {}], ["tips", {}], ["tool", { name: "walk_to", args: { x: 60, y: 60 } }],
@@ -142,14 +143,16 @@ async function main() {
       assert.match(String((await a.rawCall(op, as(7, extra, null))).error), /^Stale pairing/, `${op}: no pairing generation`);
       assert.match(String((await a.rawCall(op, as(7, extra, gen, null))).error), /^Protocol mismatch/, `${op}: no protocol`);
       assert.match(String((await a.rawCall(op, as(7, extra, gen, 6))).error), /^Protocol mismatch/, `${op}: a protocol 6 app`);
+      assert.match(String((await a.rawCall(op, { ...as(7, extra), session: "another-save" })).error), /^Stale pairing/, `${op}: a call for another save`);
+      assert.match(String((await a.rawCall(op, { ...as(7, extra), session: undefined })).error), /^Stale pairing/, `${op}: a call bound to no save`);
     }
     assert.equal(await json2().then((x) => JSON.stringify(x)), untouched, "refused calls changed nothing: B's engineer still has no job, no ping, no turn of its own");
     for (const op of ["roster", "models"]) {
-      assert.match(String((await a.rawCall(op, { protocol: 7, pairing: gen - 1 })).error), /^Stale pairing/, `${op} under an old generation`);
-      assert.match(String((await a.rawCall(op, { pairing: gen })).error), /^Protocol mismatch/, `${op} with no protocol`);
+      assert.match(String((await a.rawCall(op, { protocol: 7, pairing: gen - 1, session: hello0.session })).error), /^Stale pairing/, `${op} under an old generation`);
+      assert.match(String((await a.rawCall(op, { pairing: gen, session: hello0.session })).error), /^Protocol mismatch/, `${op} with no protocol`);
     }
-    assert.equal((await new Game(server.rcon, "ids-nobody").rawCall("roster", { protocol: 7, pairing: 1 })).ok, false, "an unpaired app has no roster");
-    assert.deepEqual(await new Game(server.rcon, "ids-nobody").rawCall("poll", { protocol: 7 }), { ok: true, paired: false }, "an unpaired app's poll says so");
+    assert.equal((await new Game(server.rcon, "ids-nobody").rawCall("roster", { protocol: 7, pairing: 1, session: hello0.session })).ok, false, "an unpaired app has no roster");
+    assert.deepEqual(await new Game(server.rcon, "ids-nobody").rawCall("poll", { protocol: 7, session: hello0.session }), { ok: true, paired: false }, "an unpaired app's poll says so");
     // The mod answers hello for any protocol, naming its own, so each side can refuse the other.
     assert.equal((await new Game(server.rcon, "ids-nobody").rawCall("hello", { protocol: 6 })).protocol, 7);
     assert.equal((await a.rawCall("poll", as(7, { after: 0 }))).ok, true, "the right engineer, protocol and generation work");
@@ -159,7 +162,7 @@ async function main() {
     const flooded = (await a.rawCall("poll", as(7, { after: 0 }))) as any;
     assert.ok(flooded.items.length <= 100 && flooded.overflow === true, `the flooding engineer's stream is bounded and says so: ${flooded.items.length} ${flooded.overflow}`);
     assert.equal(flooded.items.at(-1).data.note, "flood-130", "the newest are kept");
-    const calm = (await b.rawCall("poll", { protocol: 7, pairing: rosterB.pairing, engineer: 3, after: 0 })) as any;
+    const calm = (await b.rawCall("poll", { protocol: 7, session: hello0.session, pairing: rosterB.pairing, engineer: 3, after: 0 })) as any;
     assert.equal(calm.overflow, undefined, "the other engineer's stream is not touched");
     assert.ok((calm.items ?? []).some((i: any) => i.data?.note === "for-id-3"), "and still holds its own events");
     assert.equal(((await a.rawCall("poll", as(7, { after: flooded.items.at(-1).id }))) as any).overflow, undefined, "an app that caught up is told nothing more");
