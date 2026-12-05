@@ -368,10 +368,11 @@ async fn build(server: &Server, ctx: &Ctx) -> R<Built> {
     a.test_message("first message").await?;
     a.test_message("second [gps=5,5] message").await?;
     modl(server, "local U = mod('util') U.emit(7, 'reminder', {note = 'b-reminder-1'}) U.emit(7, 'reminder', {note = 'b-reminder-2'}) rcon.print('ok')").await?;
-    // The shared chat (headless: no window to write to, so the conversation is stored as gui.lua does) and statuses. (Written, as
-    // the TS suite does, from the scenario's own context: the mod's `storage` is not the one touched here.)
+    // The shared chat (headless: no window to write to, so the conversation is stored as gui.lua does) and statuses, written into
+    // the mod's own `storage` (the TS suite wrote them through a plain `/sc`, i.e. into the scenario's storage, so its chat and status
+    // comparisons compared nothing; here they are real).
     server
-        .lua(concat!(
+        .mod_lua(concat!(
             "storage.chat_log[0] = {{who='Owner',by=0,text='hello engineer'},{who='Test engineer',text='hello owner',color='0.6,0.85,1'},{text='walking',log=true},{who='Guest',by=3,text='can I help?'}} ",
             "storage.chat_log[7] = {{who='Seven',by=7,text='hi second'},{who='Second engineer',text='hi',color='0.6,0.85,1'}} ",
             "storage.status[0] = 'Thinking... · $0.12' storage.status[7] = 'Working' rcon.print('ok')",
@@ -453,6 +454,17 @@ async fn build(server: &Server, ctx: &Ctx) -> R<Built> {
         "a path request and a planner key are pending: {} {}",
         before["paths"],
         before["turn"]
+    );
+    // The seeding reached the mod's storage: the chat and status comparisons below are about something.
+    check!(
+        "migration/build",
+        list(&before["chat"]["0"]).len() == 4
+            && list(&before["chat"]["7"]).len() == 2
+            && before["status"]["0"] == "Thinking... · $0.12"
+            && before["status"]["7"] == "Working",
+        "the chat and statuses were seeded into the mod's storage: {} {}",
+        before["chat"],
+        before["status"]
     );
     let artifact = root().join(".local").join("migration-before.json");
     std::fs::write(
