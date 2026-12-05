@@ -64,15 +64,27 @@ fn dedup_cut(ids: impl Iterator<Item = String>) -> Vec<String> {
 
 /// The ids in a `/v1/models` answer, in its order, de-duplicated and cut. Anything else is no list.
 pub fn parse_model_list(body: &Value) -> Vec<String> {
-    let Some(data) = body.get("data").and_then(Value::as_array) else {
-        return vec![];
-    };
-    dedup_cut(
+    parse_model_list_checked(body).unwrap_or_default()
+}
+
+/// The same, but telling a list that is really empty (`{"data": []}`) from an answer that isn't one at all (no `data` array: an
+/// error page, another shape): None for the latter.
+pub fn parse_model_list_checked(body: &Value) -> Option<Vec<String>> {
+    let data = body.get("data").and_then(Value::as_array)?;
+    Some(dedup_cut(
         data.iter()
             .filter_map(|m| m.get("id").and_then(Value::as_str))
             .filter(|id| !id.is_empty() && id.encode_utf16().count() <= 200)
             .map(String::from),
-    )
+    ))
+}
+
+/// `parse_codex_models`, telling a catalog with no models (`{"models": []}`) from output that isn't a catalog (not JSON, no
+/// `models` array): None for the latter.
+pub fn parse_codex_models_checked(text: &str) -> Option<Vec<String>> {
+    let value = serde_json::from_str::<Value>(text).ok()?;
+    value.get("models").and_then(Value::as_array)?;
+    Some(parse_codex_models(text))
 }
 
 /// The slugs in `codex debug models` (a JSON catalog): the ones it lists to pick from, else every one.
@@ -160,9 +172,13 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
         {
             Ok(body) => {
                 // (An empty list is an answer: nothing is offered there now.)
-                let ids = parse_model_list(&body);
-                if !ids.is_empty() {
-                    found.endpoints.insert(key, ids);
+                match parse_model_list_checked(&body) {
+                    Some(ids) if !ids.is_empty() => {
+                        found.endpoints.insert(key, ids);
+                    }
+                    Some(_) => {}
+                    // A 200 that isn't a model list (an error page, another API): says nothing about what is there.
+                    None => found.transient.push(format!("endpoint {key}")),
                 }
             }
             // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
@@ -203,10 +219,14 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             CliKind::ClaudeCode => CLAUDE_CODE_MODELS.iter().map(|s| s.to_string()).collect(),
             CliKind::Codex => {
                 let listed = deps.run(&path, &["debug", "models"], kind).await;
-                if listed.is_none() {
-                    found.transient.push(format!("cli {}", kind.as_str()));
+                match listed.as_deref().and_then(parse_codex_models_checked) {
+                    Some(ids) => ids,
+                    // Nothing came, or it wasn't Codex's catalog: not "no models".
+                    None => {
+                        found.transient.push(format!("cli {}", kind.as_str()));
+                        vec![]
+                    }
                 }
-                parse_codex_models(&listed.unwrap_or_default())
             }
             CliKind::OpenCode => {
                 let listed = deps.run(&path, &["models", "--standalone"], kind).await;
@@ -219,6 +239,13 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
                     .map(|l| l.trim().to_string())
                     .filter(|l| opencode_id(l))
                     .collect();
+                // Text that holds no model at all is an empty list only when it is empty; a message in its place is a failure.
+                if ids.is_empty()
+                    && !text.trim().is_empty()
+                    && !found.transient.contains(&format!("cli {}", kind.as_str()))
+                {
+                    found.transient.push(format!("cli {}", kind.as_str()));
+                }
                 ids.truncate(MAX_PER_PROVIDER);
                 ids
             }

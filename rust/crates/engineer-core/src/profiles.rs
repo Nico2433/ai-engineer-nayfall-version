@@ -173,6 +173,38 @@ pub fn unique_name(base: &str, taken: &mut HashSet<String>) -> String {
     name
 }
 
+/// The name of a detected, unsaved profile. A function of what the profile is and of the saved names only; never of the order
+/// in which things were found. When the readable `base` stands for exactly this model (the id already is its own slug, so no
+/// other id makes the same one) it is the name; otherwise the name is the base and `--` and a short hash of the exact identity
+/// (provider, address, model id): a slug never contains `--`, so no plain name can equal a hashed one, and two ids that slug
+/// alike (`vendor/a:b`, `vendor/a-b`) get different names, whichever is found first. `taken` (the saved names) is only ever
+/// consulted for a real clash, which then widens the hash.
+pub fn detected_name(base: &str, id: &str, identity: &str, taken: &mut HashSet<String>) -> String {
+    let exact = slug(id) == id;
+    let hash: String = Sha256::digest(identity.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let cut = |s: &str, n: usize| -> String { s.chars().take(n).collect() };
+    let mut width = 8;
+    loop {
+        let name = if exact {
+            cut(base, PROFILE_NAME_MAX)
+        } else {
+            let tail = format!("--{}", &hash[..width]);
+            format!("{}{tail}", cut(base, PROFILE_NAME_MAX - tail.len()))
+        };
+        if !taken.contains(&name) {
+            taken.insert(name.clone());
+            return name;
+        }
+        if exact || width >= hash.len() {
+            return unique_name(&name, taken);
+        }
+        width += 8;
+    }
+}
+
 pub fn claude_name(key: &str) -> String {
     format!("claude-{key}")
 }

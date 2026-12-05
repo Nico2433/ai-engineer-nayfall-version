@@ -18,6 +18,7 @@ use std::rc::Rc;
 const APP2: &str = "app-1";
 const LOCAL: &str = "http://127.0.0.1:9999";
 const OPENAI: &str = "https://api.openai.com/v1";
+const OTHER: &str = "http://127.0.0.1:9998";
 
 fn settings() -> Config {
     serde_json::from_value(json!({
@@ -71,8 +72,11 @@ fn detected_clis_and_their_models_appear_unsaved_named_as_saving_them_would_save
     });
     let list = choices_found(&config, &no_env(), &d);
     let n = names(&list);
+    // (An id that is not already its own slug, like opencode/big-pickle, is named with a short hash of its exact identity.)
+    let hashed = regex::Regex::new(r"^opencode-opencode-big-pickle--[0-9a-f]{8}$").unwrap();
+    assert_eq!(n.len(), 8, "{n:?}");
     assert_eq!(
-        n,
+        [&n[..6], &n[7..]].concat(),
         [
             "claude-code",
             "claude-code-sonnet",
@@ -80,10 +84,10 @@ fn detected_clis_and_their_models_appear_unsaved_named_as_saving_them_would_save
             "my-codex",
             "codex",
             "codex-gpt-y",
-            "opencode-opencode-big-pickle",
             "local-qwen3-4b"
         ]
     );
+    assert!(hashed.is_match(&n[6]), "{}", n[6]);
     assert!(
         list.iter()
             .find(|c| c.profile.name() == "my-codex")
@@ -122,14 +126,20 @@ fn opencode_also_offers_the_configured_local_servers_models_through_its_local_pr
     });
     let list = choices_found(&settings(), &no_env(), &d);
     let oc: Vec<&Choice> = list.iter().filter(|c| c.provider == "opencode").collect();
-    assert_eq!(
-        oc.iter().map(|c| c.profile.name()).collect::<Vec<_>>(),
-        [
-            "opencode-opencode-free-one",
-            "opencode-local-qwen3-4b",
-            "opencode-local-llama3"
-        ]
+    let on: Vec<&str> = oc.iter().map(|c| c.profile.name()).collect();
+    let hashed = |base: &str| {
+        regex::Regex::new(&format!(r"^{}--[0-9a-f]{{8}}$", regex::escape(base))).unwrap()
+    };
+    assert!(
+        hashed("opencode-opencode-free-one").is_match(on[0]),
+        "{on:?}"
     );
+    assert!(hashed("opencode-local-qwen3-4b").is_match(on[1]), "{on:?}");
+    assert_eq!(
+        on[2], "opencode-local-llama3",
+        "an id that is its own slug keeps the plain name"
+    );
+    assert_eq!(on.len(), 3);
     let Profile::Cli { profile, .. } = &oc[1].profile else {
         panic!("not a CLI profile")
     };
@@ -736,7 +746,11 @@ fn after_switching_to_an_opencode_model_the_local_server_model_is_still_offered_
     );
     let free = choices_found(&config, &env, &detection)
         .into_iter()
-        .find(|c| c.profile.name() == "opencode-opencode-deepseek-v4.1-flash-free")
+        .find(|c| {
+            c.profile
+                .name()
+                .starts_with("opencode-opencode-deepseek-v4.1-flash-free--")
+        })
         .expect("the detected OpenCode model is offered");
     engineer_core::catalog::activate(&mut config, &free.profile, None);
     let after: Vec<String> = choices_found(&config, &env, &detection)
@@ -751,7 +765,7 @@ fn after_switching_to_an_opencode_model_the_local_server_model_is_still_offered_
     }
     assert_eq!(
         engineer_core::profiles::active_name(&config),
-        "opencode-opencode-deepseek-v4.1-flash-free"
+        free.profile.name()
     );
 }
 
@@ -1038,4 +1052,216 @@ fn a_model_shown_earlier_is_checked_again_for_its_key_and_its_program_before_it_
         .unwrap_err();
     assert!(!e.is_empty(), "the program is found and vetted again: {e}");
     assert_eq!(profiles.active(), "local-qwen3-4b", "nothing changed");
+}
+
+#[test]
+fn a_detected_models_name_depends_on_what_it_is_never_on_the_order_things_are_found_in() {
+    // Two ids that slug alike: "vendor/a:b" and "vendor/a-b".
+    let (a, b) = ("vendor/a:b", "vendor/a-b");
+    let name_in = |order: &[&str], of: &str| -> String {
+        let d = found(|d| {
+            d.cli.insert("opencode".into(), ids(order));
+        });
+        choices_found(&settings(), &no_env(), &d)
+            .iter()
+            .find(|c| matches!(&c.profile, Profile::Cli { profile, .. } if profile.model.as_deref() == Some(of)))
+            .map(|c| c.profile.name().to_string())
+            .unwrap()
+    };
+    let (na, nb) = (name_in(&[a, b], a), name_in(&[a, b], b));
+    assert_ne!(na, nb);
+    // The other way round, with only one of them, with another before them: the same names.
+    assert_eq!(name_in(&[b, a], a), na);
+    assert_eq!(name_in(&[b, a], b), nb);
+    assert_eq!(
+        name_in(&[a], a),
+        na,
+        "a sibling that shows up later doesn't rename it"
+    );
+    assert_eq!(name_in(&["other/x", b], b), nb);
+    // A plain id is its readable slug; a hashed name can't equal one (a slug never holds `--`).
+    assert_eq!(
+        name_in(&["plain-model"], "plain-model"),
+        "opencode-plain-model"
+    );
+    assert!(na.contains("--") && nb.contains("--"));
+    // The same id on another provider's list isn't the same profile.
+    let d = found(|d| {
+        d.cli.insert("opencode".into(), ids(&["x/a:b"]));
+    });
+    let other = choices_found(&settings(), &no_env(), &d)
+        .iter()
+        .find(|c| c.provider == "opencode")
+        .map(|c| c.profile.name().to_string())
+        .unwrap();
+    assert_ne!(other, na);
+}
+
+#[test]
+fn what_the_game_was_shown_is_kept_when_the_list_grows_never_evicting_the_current_list_or_a_pinned_profile()
+ {
+    let fx = Fx::filled();
+    let many =
+        |n: usize, tag: &str| -> Vec<String> { (0..n).map(|i| format!("{tag}{i}")).collect() };
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
+        d.cli.insert("codex".into(), many(40, "m"));
+    })))));
+    let profiles = Profiles::with_detection(settings(), fx.opts(), source.clone());
+    let first: Vec<String> = profiles
+        .choices()
+        .iter()
+        .map(|c| c.profile.name().to_string())
+        .collect();
+    assert!(first.iter().any(|n| n == "codex-m5"));
+    // A pinned profile (prepared) survives the churn below.
+    assert!(profiles.prepare_sync("codex-m5").is_ok());
+    // Many looks with different, overlapping lists: the memory stays bounded, the current list is complete, and the same list
+    // shown again doesn't count twice.
+    for round in 0..40 {
+        *source.0.borrow_mut() = Rc::new(found(|d| {
+            d.cli
+                .insert("codex".into(), many(40, &format!("r{round}-")));
+        }));
+        let now: Vec<String> = profiles
+            .choices()
+            .iter()
+            .map(|c| c.profile.name().to_string())
+            .collect();
+        assert!(now.iter().any(|n| n.contains(&format!("r{round}-39"))));
+        for n in &now {
+            assert!(profiles.find_shown(n).is_some(), "{n} just listed");
+        }
+    }
+    assert!(
+        profiles.shown_len() <= 600 + 41,
+        "bounded: {}",
+        profiles.shown_len()
+    );
+    assert!(
+        profiles.find_shown("codex-m5").is_some(),
+        "the pinned profile was never evicted"
+    );
+    // The same 40 shown again and again never grow it.
+    let before = profiles.shown_len();
+    for _ in 0..5 {
+        let _ = profiles.choices();
+    }
+    assert_eq!(profiles.shown_len(), before);
+}
+
+#[test]
+fn a_two_hundred_status_200_that_is_not_a_model_list_or_a_codex_catalog_is_a_failure_not_an_empty_answer()
+ {
+    use serde_json::json;
+    assert_eq!(parse_model_list_checked(&json!({"data": []})), Some(vec![]));
+    assert_eq!(
+        parse_model_list_checked(&json!({"data": [{"id": "a"}]})),
+        Some(ids(&["a"]))
+    );
+    for not_a_list in [
+        json!({"error": "nope"}),
+        json!("<html>"),
+        json!({"data": "x"}),
+        json!({"models": []}),
+        json!(null),
+    ] {
+        assert_eq!(parse_model_list_checked(&not_a_list), None, "{not_a_list}");
+    }
+    assert_eq!(
+        parse_codex_models_checked(r#"{"models": []}"#),
+        Some(vec![])
+    );
+    assert_eq!(
+        parse_codex_models_checked(r#"{"models": [{"slug": "gpt-5"}]}"#),
+        Some(ids(&["gpt-5"]))
+    );
+    for not_a_catalog in [
+        "",
+        "not json",
+        "{}",
+        r#"{"data": []}"#,
+        r#"{"models": 3}"#,
+        "[]",
+    ] {
+        assert_eq!(
+            parse_codex_models_checked(not_a_catalog),
+            None,
+            "{not_a_catalog}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn detect_treats_a_malformed_answer_as_transient_and_a_valid_empty_one_as_the_answer() {
+    let config = with_openai(settings());
+    // The local server answers 200 with something that isn't a model list; Codex prints something that isn't its catalog;
+    // OpenCode prints a message in place of its list.
+    let mut m = Machine::new(
+        &[
+            (
+                "codex",
+                &[
+                    ("--version", "codex-cli 0.172.0"),
+                    ("debug models", "warning: nope"),
+                ],
+            ),
+            (
+                "opencode",
+                &[
+                    ("--version", "2.4.9"),
+                    ("models --standalone", "Error: the database is locked"),
+                ],
+            ),
+        ],
+        &[
+            (format!("{LOCAL}/v1/models"), json!({"error": "overloaded"})),
+            (format!("{OPENAI}/models"), json!({"data": []})),
+        ],
+    );
+    m.keys = Box::new(|p| Ok((p.backend == Backend::Openai).then(|| "k".to_string())));
+    let r = detect(&config, &m).await.unwrap();
+    let mut t = r.transient.clone();
+    t.sort();
+    assert_eq!(
+        t,
+        [
+            "cli codex".to_string(),
+            "cli opencode".to_string(),
+            format!("endpoint local {LOCAL}")
+        ],
+        "{r:?}"
+    );
+    assert!(
+        !r.transient.iter().any(|x| x.contains("openai")),
+        "a valid empty list is an answer"
+    );
+}
+
+#[test]
+fn a_switch_is_committed_as_the_exact_profile_that_was_prepared_even_if_the_name_moves_meanwhile() {
+    let fx = Fx::filled();
+    let mut config = settings();
+    config.credentials = None;
+    let source = Rc::new(Changing(RefCell::new(Rc::new(found(|d| {
+        d.endpoints
+            .insert(format!("local {LOCAL}"), ids(&["qwen3:4b", "llama3"]));
+    })))));
+    let profiles = Profiles::with_detection(config, fx.opts(), source);
+    let _ = profiles.choices();
+    let backend = profiles.prepare_sync("local-llama3").unwrap();
+    // Between the prepare and the commit another profile takes that name (a saved one, made by hand).
+    profiles.config.borrow_mut().profiles = Some(vec![
+        serde_json::from_value(json!({"name": "local-llama3", "backend": "local", "url": OTHER, "model": "impostor", "context": 32768, "think": false})).unwrap(),
+    ]);
+    profiles.commit_sync(&backend).unwrap();
+    let saved = profiles.config.borrow().clone();
+    assert_eq!(
+        saved.local.as_ref().and_then(|l| l.model.as_deref()),
+        Some("llama3"),
+        "the model that was prepared is the one made active, not whatever the name means now"
+    );
+    assert_eq!(
+        saved.local.as_ref().and_then(|l| l.url.as_deref()),
+        Some(LOCAL)
+    );
 }

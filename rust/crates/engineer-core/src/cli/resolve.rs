@@ -460,6 +460,7 @@ fn display_name(name: &str, id: &str) -> Option<String> {
     let plain = |t: &str| {
         !t.is_empty()
             && t.chars().count() <= 30
+            && !crate::profiles::token_like(t)
             && t.chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
     };
