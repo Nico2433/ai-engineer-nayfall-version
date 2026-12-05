@@ -3,7 +3,7 @@
 Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScript tooling does; a row is closed only when the Rust command ran the same scenario under the same lock and the result was compared (see "Per-suite parity" in the plan). Nothing is "passed" here unless it ran.
 
 - **Pinned revision for baselines:** `f0cf384` (main, mod and app 0.2.44; `scripts/` unchanged since). Bun 1.4.5 comparison run (package.json pins @types/bun 1.3.6), Factorio 2.1.25 (Steam flatpak, `FACTORIO_BINARY` discovered), the planet mods of the owner's mods folder (read only: their zips are symlinked into the scratch folder, nothing is installed into it).
-- **Run rules (both versions):** one at a time under `flock /tmp/claude-1000/factorio-tests.lock`; Factorio under `systemd-run --user --scope -q -p MemoryMax=4G` + `nice -n 19` (Bun runs wrapped by hand; `cargo xtask` wraps the game itself and takes the same lock itself, or honours `FACTORIO_TESTS_LOCK_HELD=1` when an outer `flock` already holds it); builds `-j 2`, `cargo test -- --test-threads=1`, cargo steps `MemoryMax=2G`, `MemorySwapMax=0`.
+- **Run rules (both versions):** one at a time under `flock /tmp/claude-1000/factorio-tests.lock`; Factorio under `systemd-run --user --scope -q -p MemoryMax=4G` + `nice -n 19` (Bun runs wrapped by hand with `flock`; `cargo xtask` is never wrapped in an outer `flock`: it takes the same lock itself, re-executes itself inside a 2G/no-swap/nice-19 scope and starts the game in its own 4G scope. Limits are enforced or the run is an error; `XTASK_NO_LIMITS=1` is the explicit opt-out); builds `-j 2`, `cargo test -- --test-threads=1`, cargo steps `MemoryMax=2G`, `MemorySwapMax=0`.
 - **Status words:** `passed` / `failed` / `blocked` / `not run (pending)`. "Paired" means TS then Rust in this order on the same host. Wall times are informative, not limits.
 
 ## 1. Commands
@@ -18,9 +18,9 @@ Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScrip
 | `bun run mod:package` (`scripts/package-mod.ts`) | `cargo xtask mod package` | **ported**: writes `dist/ai-engineer_<version>.zip` from `engineer-core`'s embedded zip (no second packager) after verifying its members and bytes against `mod/` + `LICENSE` and its `info.json` version. The TS packager's check against `package.json` goes with that file |
 | `bun run mod:install` (`scripts/install-mod.ts`) | `ai-engineer mod install` (exists, `engineer-core/src/modinstall.rs`) | already in Rust; no xtask command and no harness use (a test world gets the zip staged in a scratch mods folder) |
 
-`cargo xtask check` ran green on this tree under the limits (version script, fmt, `cargo check --workspace --all-targets --locked` 41 s, `cargo test --workspace --locked -- --test-threads=1` 136 s; the flaky `cli_proc` timeout test is made deterministic in 77476f8).
+`cargo xtask check` ran green on this tree under the limits, twice (commit 2: 41 s check, 136 s tests; after the review fixes and commit 3: 106 s in all, including the xtask lifecycle tests; the flaky `cli_proc` timeout test is made deterministic in 77476f8).
 
-Env selectors and options keep their names when a suite is ported (`PLANET`, `CASE`, `SPEED`, `MINUTES`, `WALL`, `WATCH_SPEED`, `FACTORIO_BINARY`, `FACTORIO_MODS`, `TEST_ENGINEER_ID`, …). New: `XTASK_NO_LIMITS=1` (no systemd scope; for hosts without a user systemd), `XTASK_NO_FAILURE_SAVE=1`, `FACTORIO_TESTS_LOCK` (path), `FACTORIO_TESTS_LOCK_HELD=1`.
+Env selectors and options keep their names when a suite is ported (`PLANET`, `CASE`, `SPEED`, `MINUTES`, `WALL`, `WATCH_SPEED`, `FACTORIO_BINARY`, `FACTORIO_MODS`, `TEST_ENGINEER_ID`, …). New: `XTASK_NO_LIMITS=1` (explicit opt-out of the systemd scopes), `XTASK_NO_FAILURE_SAVE=1`, `FACTORIO_TESTS_LOCK` (path), `XTASK_BREAK=<case id>[,…]` (turns the named cases' expectations around, to see a failure reported under its own label). `FACTORIO_TESTS_LOCK_HELD` is gone: one locking layer.
 
 ## 2. Suites (27, 11,422 lines at 0.2.44)
 
@@ -28,7 +28,7 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 
 | Suite | Lines | Servers | Ports | Env | Fixtures / mods | Asserts / waits | Rust | Baseline |
 |---|---:|---:|---|---|---|---|---|---|
-| `game` | 1857 | 1 | default 34398 | PERF_REPORT_ONLY, TEST_SPACE_AGE | - | 431 / 1 | bun only | not run (pending) |
+| `game` | 1857 | 1 | default 34398 | PERF_REPORT_ONLY, TEST_SPACE_AGE | - | 431 / 1 | partly: `game-agent` | TS passed (696 s, whole suite) |
 | `autopilot` | 380 | 2 | default 34398 | MAX_MINUTES, SPEED, USE_BASE | - | 42 / 0 | bun only | not run (pending) |
 | `goals` | 196 | 1 | 34420 | SPEED, TEST_SPACE_AGE | - | 24 / 0 | bun only | not run (pending) |
 | `pollution` | 153 | 1 | 34430 | SPEED | - | 8 / 9 | bun only | not run (pending) |
@@ -41,12 +41,12 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | `stash` | 58 | 1 | 34450 | - | - | 2 / 0 | **ported** | passed (3 s) |
 | `order` | 94 | 1 | 34460 | - | - | 9 / 0 | bun only | not run (pending) |
 | `corpse` | 90 | 1 | 34440 | - | - | 13 / 4 | bun only | not run (pending) |
-| `tasks` | 101 | 1 | 34460 | - | - | 17 / 8 | bun only | not run (pending) |
-| `migration` | 447 | 3 | 34480, 34482, 34484 | KEEP_SAVES, MOD, OLD_REF, UPDATE_FIXTURES | fixtures/protocol-6.json | 80 / 5 | bun only | not run (pending) |
-| `engineer-ids` | 239 | 2 | 34486, 34488 | - | - | 67 / 4 | bun only | not run (pending) |
-| `multi-engineer` | 304 | 2 | 34490, 34492 | - | - | 54 / 7 | bun only | not run (pending) |
-| `roster` | 321 | 1 | 34500 | - | - | 111 / 0 | bun only | not run (pending) |
-| `models` | 158 | 1 | 34510 | - | - | 66 / 0 | bun only | not run (pending) |
+| `tasks` | 101 | 1 | 34460 | - | - | 17 / 8 | **ported** | TS passed (25 s) |
+| `migration` | 447 | 3 | 34480, 34482, 34484 | KEEP_SAVES, MOD, OLD_REF, UPDATE_FIXTURES | fixtures/protocol-6.json | 80 / 5 | **ported** (+ `MOD=old`) | TS passed (45 s; `MOD=old` 42 s) |
+| `engineer-ids` | 239 | 2 | 34486, 34488 | - | - | 67 / 4 | **ported** | TS passed (16 s) |
+| `multi-engineer` | 304 | 2 | 34490, 34492 | - | - | 54 / 7 | **ported** | TS passed (30 s) |
+| `roster` | 321 | 1 | 34500 | - | - | 111 / 0 | **ported** | TS passed (5 s) |
+| `models` | 158 | 1 | 34510 | - | - | 66 / 0 | **ported** | TS passed (4 s) |
 | `lines` | 47 | 1 | 34490 | SPEED | - | 4 / 1 | bun only | not run (pending) |
 | `lines-race` | 182 | 1 | 34446 | - | - | 21 / 0 | bun only | not run (pending) |
 | `startup` | 22 | 1 | 34490 | - | -; mods any-planet-start, fulgora-extended-1 | 2 / 0 | **ported** | passed (3 s) |
@@ -56,7 +56,7 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | bun only | not run (pending) |
 | `soak` | 60 | 1 | default 34398 | SOAK_MINUTES, SPEED | - | 2 / 0 | bun only | not run (pending) |
 
-Known baseline failures/skips: none observed in the three suites run. The other 24 have no baseline yet: several are long (bus ≈ 10 min, planets and planet-goals tens of minutes, soak 30 min by default) and some are known to be intermittent (`test:autopilot`, see `test-lines-race.ts`'s header); each is recorded here with its evidence when its port starts, on an idle host, and a failure is entered as `failed`, never as a skip.
+Known baseline failures/skips: none observed in the ten suites run (`game` took 696 s). The other 17 have no baseline yet: several are long (bus ≈ 10 min, planets and planet-goals tens of minutes, soak 30 min by default) and some are known to be intermittent (`test:autopilot`, see `test-lines-race.ts`'s header); each is recorded here with its evidence when its port starts, on an idle host, and a failure is entered as `failed`, never as a skip.
 
 ## 3. Ported suites in detail
 
@@ -83,33 +83,71 @@ Known baseline failures/skips: none observed in the three suites run. The other 
 - **Variants:** one world, flat grass 121×121, test engineer at (0,0) (`test_spawn`, id 0 or `TEST_ENGINEER_ID`) given 24 iron plates and ore (50 of iron/copper ore alternating) until 3 empty stacks remain; game speed 10; keep-busy on through `test_keep_busy`. Port 34450.
 - **Assertion groups:** `stash/chests` (at least 3 iron chests and at least 3600 ore in them, polled once a second for up to 90 s); `stash/inventory` (at least 6 free stacks and no ore left on the engineer). Printed `before:`, `chest:` / `after:` lines kept (same key order and numbers).
 - **Timeouts:** readiness 90 s; chest polling 90 × 1 s.
-- **Paired run:** TS `passed` (3 s), Rust `passed` (4 s, with the outer `flock` and `FACTORIO_TESTS_LOCK_HELD=1`); `before: free 3, ore 3650`, `chest: n 3, ore 3650`, `after: free 77, ore 0` identical.
+- **Paired run:** TS `passed` (3 s), Rust `passed` (4 s); `before: free 3, ore 3650`, `chest: n 3, ore 3650`, `after: free 77, ore 0` identical.
 
-## 4. Lifecycle and helpers (scripts/factorio.ts → `xtask/src/server.rs`, `harness.rs`, `limits.rs`)
+### Commit 3 suites (ported with paired runs; each has `XTASK_BREAK` evidence below)
+
+Common to all: the Lua is copied verbatim (raw strings or `concat!` of the TS lines), RCON kinds kept apart (`/sc` = `lua`, `/sc __ai-engineer__` = `mod_lua`, `/aie` through `Game`/`raw`), the helper apps' scoping is `xtask/src/game.rs` (a port of `scripts/lib/game.ts`'s request path, legacy-mod aware), polls and waits keep the TS cadence (`until` 300 ms; tasks/migration/ids drain events on every look), assertions are `check!`/`check_eq!`/`check_match!` with case ids (`<suite>/<group>`). Quirk kept on purpose: migration's chat/status seeding in the TS suite runs in the scenario's `storage`, not the mod's (so those comparisons are vacuous there); the Rust port does the same and says so in a comment.
+
+| Suite | Rust case ids (assertion groups) | Servers / ports | Waits and budgets | Artifacts | Paired run (TS then Rust, this host, Factorio 2.1.25) |
+|---|---|---|---|---|---|
+| `tasks` (test-tasks.ts, 101) | `tasks/done` `order` `no-job-done` `listed` · `failure-reason` `failure-pauses` `paused-idle` · `direct-starts` `interrupted-waits` · `stop-pauses` `stopped-waits` `cancelled` `order-before-moving` `clear-works` `clear-cancels` `ids-grow` | 1 / 34460 | queue_done 60 s, failure 30 s, resume 30 s, starts 20 s, direct job 30 s, resumed walk 90 s; 2 s sleep while paused | none | passed 25 s / passed 26 s; the printed event sequence (`task_started task_done … queue_done task_started`) is identical |
+| `models` (test-models.ts, 158) | `models/protocol` `before-publish` `default` `follow-default` `list-marks-default` `own` `select` `default-scope` `all-scope` `ack` `refusals` `mirror` `other-owner` `assign` `window` `new-engineer` `requests-wait` `unavailable` `repair` | 1 / 34510, apps mo-a/b/c | none | none | passed 4 s / passed 4 s |
+| `engineer-ids` (test-engineer-ids.ts, 239) | `ids/identity` `who-is-who` `events` `ledgers` `pings` `models` `turns` `refusals` (7 scoped ops × 10 refusal shapes, plus roster/models/unpaired/hello) `overflow` `death` `monotonic` `refused-test-ops` `config-change` | 2 sequential servers in one session: 34486, then 34488 loading the kept save with `mod_version` 0.2.43 | queues 90 s, goals 240 s, game time 10 s, death 30 s | `.local/ids-save.zip` (removed on exit, also on failure) | passed 16 s / passed 17 s |
+| `roster` (test-roster.ts, 321) | `roster/cap` `guest` `viewers` `bob` `revoke` `blacklist` `clear` `two-owners` `remove` `window` `film` `dead-removal` `player-removed` `window-send` `bound-controls` `hand-back` `failed-spill` `rescue` `revision` | 1 / 34500 | none (all synchronous test ops) | none | passed 5 s / passed 6 s |
+| `multi-engineer` (test-multi-engineer.ts, 304) | `multi/setup` `ledgers` `areas` `outputs` `queues` `stop` `credit` `scans` `plan-surface` `privacy` `claims` `dead-plan` `survey` `starvation` `turns` `save` `reload` | 2 sequential servers in one session: 34490, then 34492 on the kept save | blocks 420 s, goals 420 s, queues 120 s, tasks 60 s, force production 120 s, walk after reload 120 s; the held-order survey under 10 ms | `.local/multi-save.zip` (removed on exit) | passed 30 s / passed 32 s; printed `goals`, `outputs`, `force's plates` (`a 25, b 4, left 1`) and the survey line identical (survey duration 0.403 vs 0.401 ms) |
+| `migration` (test-migration.ts, 447) | `migration/build` `load` (identity, hello, events and cursors, models, fixture) `static` (same_static: the same engineers, kits, goals, tasks, chat, status, pings, apps, pairing, models, options, paths, turn queue, session) `goals-chat` `fixture` `again` | 3 sequential servers in one session: 34480 (0.2.40 folder from git), 34482 (save 1, current mod; `MOD=old` loads 0.2.40 as 0.2.41), 34484 (save 2 under 0.2.43; `MOD=old` 0.2.42) | task start 30 s, B's walk 120 s, A's queue 240 s, goals 360 s, death 30 s, corpse 90 s, research 30 s | `.local/old-mod/<ref>/mod` (git archive of `OLD_REF`, default `a05b0b3`, validated as a plain ref), `.local/migration-save-{1,2}.zip` (removed unless `KEEP_SAVES`), `.local/migration-before.json` | passed 45 s / passed 45 s; `MOD=old` passed 42 s / passed 43 s. The normalized protocol answers equal `scripts/fixtures/protocol-8.json` (`protocol-6.json` with `MOD=old`); the fixtures stay where they are until the cutover commit. Only difference: the printed `goal events:` list is grouped by app in Rust, in arrival order in TS |
+| `game-agent` (the end of test-game.ts) | `game-agent/pairing` `wake` (the job_done event woke the AI: two requests, the wake-up names `job_done: mining iron-ore`) `world` (brief in the system prompt, no tips on Nauvis, `[World]` line on the first turn, the prompt unchanged) `inventory` | 1 / default 34398 | job wake-up 90 s | none | TS baseline is the whole `test:game` run: TS passed (696 s, whole suite). Rust `game-agent` passed 15 s on the same host; it differs from TS by design in two places: the model is a scripted `MessagesApi` driving the **production** `Agent`/`Runner`/`RconGame` over a second RCON connection (TS drove its own agent), and the tool catalog comes from the running mod (`tools` op), not a checked-in copy |
+
+`game` itself stays "bun only" except `game-agent`: its ~1,500 lines of tool-by-tool cases are commit 4. The catalog-equals-TOOL_DEFS assertion of `game` is not part of `game-agent` (the Rust catalog parity lives in `engineer-core` tests against `tests/fixtures/tools.json`).
+
+### Deliberately broken expectation per suite (`XTASK_BREAK`)
+
+`XTASK_BREAK=<case>` makes a passing check of that case fail with its label and "(broken on purpose)"; the run keeps the failure log and the failure save, stops the server and leaves nothing behind. Run on this host:
+
+| Suite | `XTASK_BREAK` | Reported as |
+|---|---|---|
+| `startup` | `startup/settings` | exit 1: `[startup/settings] aps-planet read back: "fulgora" == "fulgora" (broken on purpose)` |
+| `route` | `route/carries-ore` | exit 1: `[route/carries-ore] the ore reached the end of the belt (broken on purpose)` |
+| `stash` | `stash/inventory` | exit 1: `[stash/inventory] the inventory has room again, with no ore in it (broken on purpose)` |
+| `tasks` | `tasks/failure-pauses` | exit 1: `[tasks/failure-pauses] a failure pauses the queue: Bool(true) == Bool(true) (broken on purpose)` |
+| `models` | `models/own` | exit 1: `[models/own] the first engineer: "A1: switching to prov-a two once its current turn ends." matches /(?i)A1: switching to prov-a two/ (broken on purpose)` |
+| `engineer-ids` | `ids/identity` | exit 1: `[ids/identity] records carry their own id and owner: [Number(7), Number(3), Number(3), Number(7)] == [Number(7), Number(3), Number(3), Number(7)] (broken on purpose)` |
+| `roster` | `roster/cap` | exit 1: `[roster/cap] second: "made|Anna · #2 · Two|31" matches /^made\|.*#2.*Two/ (broken on purpose)` |
+| `multi-engineer` | `multi/ledgers` | exit 1: `[multi/ledgers]  (broken on purpose)` |
+| `migration` | `migration/load` | exit 1: `[migration/load] schema 2, ids kept from the owner keys, display numbers #1, the allocator above every key in use: Object {"schema": Number(2), "next": Number(8), "e": Array [Object {"key": Number(0),` |
+| `game-agent` | `game-agent/wake` | exit 1: `[game-agent/wake] the job_done event woke the AI: 2 == 2 (broken on purpose)` |
+
+Value-level mutation (editing the expected number in the source) was done once, for `route` (`unders.len()` 2 → 3: `[route/underground] one pair of underground belts: 2 != 3`); the switch above is what repeats for every suite.
+
+## 4. Lifecycle and helpers (scripts/factorio.ts → `xtask/src/{server,cleanup,harness,limits,game,fake}.rs`)
 
 | TS behaviour | Rust | Test |
 |---|---|---|
 | Binary discovery (`FACTORIO_BINARY`, Windows/Steam/flatpak/macOS paths) | `factorio_binary` | live runs |
-| Isolated folder `.local/test-server/<ms>-<pid>`, own `config.ini`, `mods/`, `server-settings.json` | `Server::start` | unit: failed start leaves nothing (stub binary) |
-| Seed 424242 or a copied save (`save`) | same; a save is copied, never opened in place | live (seed); save path unported until `migration`/`diag` |
-| Mod: copied `mod/` folder; `modDir`/`modVersion` historical overrides | the **embedded zip** staged as `ai-engineer_<version>.zip` (what a player installs, LICENSE included); `mod_dir`/`mod_version` keep the folder copy for old refs (`with_version` keeps the rest of `info.json`) | `modzip` unit tests (members, bytes, LICENSE, version, a tampered zip refused); `with_version` unit test |
-| DLC on with `spaceAge` or any extra mod; `mod-list.json` order | same | `startup` live |
-| Extra mods and their required dependencies from zips (`modZips`; optional `?`, `(?)`, incompatible `!`, prefixed ones skipped); symlink → hard link → copy | `mod_zips`, `required_name`, `link_zip`; `zipread` reads only the central directory and `info.json` | unit (`required_name`, zip reader); `startup` live |
-| Startup settings → `mod-settings.dat` before `--create`, read back in the running game | `engineer-core` `modsettings.rs`; `startup_matches`; mismatch error shows the log tail | unit (`startup_matches`); wrong-value live case is a gap (below) |
-| Loopback only: RCON `--rcon-bind 127.0.0.1:<port>`, game `--bind 127.0.0.1 --port <port-1>`; first free (TCP port, UDP port-1) pair from the asked one | `free_ports` | unit: a held TCP port and a held UDP port each skip a pair |
-| Random RCON password | `uuid` v4 | - |
-| Readiness: connect every 300 ms until 90 s, fail when the child exits first | same, error carries the log | unit: a server that ends at once fails immediately and leaves nothing |
-| Log tail (last 40000 chars of stdout+stderr), 3000 shown on failure | `pump`, `tail_of` | unit (char boundary) |
-| Watcher: join → spectator (character destroyed), game speed to `WATCH_SPEED` (default 1), remembered test speed restored on leave, watched time excluded from `until` | `watch_in_background`, `poll_until`'s `watched` clock | unit (`until` with a watched clock); the join itself is not exercised (needs a real client) |
+| Isolated folder, own `config.ini`, `mods/`, `server-settings.json` | an **exclusive** `0700` folder `.local/test-server/<ms>-<pid>-<n>` (`create_dir`, never `create_dir_all` on the leaf; `.local` and `test-server` must be real directories, not links, and canonical); only that folder is ever removed (`remove_scratch` refuses a link) and removal errors are reported | `server::tests::a_scratch_folder_is_new_private_and_under_the_repository` |
+| Seed 424242 or a copied save (`save`); the source save is never opened in place | same; the save is copied | `lifecycle::the_source_save_is_never_touched…` (source bytes unchanged, the kept copy is the server's saved world) |
+| Mod: copied `mod/` folder; `modDir`/`modVersion` historical overrides | the **embedded zip** staged as `ai-engineer_<version>.zip`; `mod_dir`/`mod_version` keep the folder copy for old refs (`with_version` keeps the rest of `info.json`) | `modzip` unit tests (members, bytes, LICENSE, version, a tampered zip refused); `with_version` |
+| Extra mods and their required dependencies from the owner's mods folder (read only); `?`, `(?)`, `!` and prefixed dependencies skipped | `mod_zips`, `required_name`; the zips are **copied** into the scratch folder (no symlink or hard link into the owner's files) | `required_name` unit; `startup` live |
+| Bounded zip reading | `zipread`: central directory ≤ 16 MB and inside the file, member sizes capped (info.json 1 MB, members 64 MB), inflate cut at the cap, lengths checked against the directory | `zipread` tests with archives that lie about sizes, and a bomb |
+| Startup settings → `mod-settings.dat` before `--create`, read back in the running game | `engineer-core` `modsettings.rs`; `startup_matches`; a mismatch error carries the log tail and the run cleans up | `lifecycle::a_startup_setting_the_running_game_reports_wrongly…` (wrong value → error + nothing left; right value accepted) |
+| Loopback only: `--rcon-bind 127.0.0.1:<port>`, `--bind 127.0.0.1 --port <port-1>`; first free (TCP port, UDP port-1) pair | `free_ports`; a start that dies on a taken port (output says so) is retried on the next pair, up to six | `server::tests::ports_skip_a_pair…`; `lifecycle::a_taken_port_is_retried_on_the_next_pair` |
+| Random RCON password | `uuid` v4; **redacted** from every log read (`Log::get/tail`, also split across chunks) and from the errors that embed it | `server::tests::the_rcon_password_never_shows_in_the_log`; `lifecycle::the_rcon_password_never_shows_in_the_retained_output` |
+| Map creation | spawned under the same cleanup, with a **deadline** (`create_timeout`, default 300 s) | `lifecycle::a_failed_map_creation…`, `a_map_creation_that_hangs_is_stopped_at_its_deadline` |
+| Readiness: connect every 300 ms until 90 s, fail when the child exits first | same (`boot`); error carries the redacted log | `lifecycle::a_server_that_ends_before_rcon_answers_fails_at_once`, `a_server_that_never_answers_is_stopped_at_the_readiness_deadline` |
+| Log tail (last 40000 chars of stdout+stderr), 3000 shown on failure | `Log`, `tail_of` | unit (char boundary) |
+| Watcher: join → spectator, game speed to `WATCH_SPEED`, test speed restored, watched time excluded from `until` | `watch_in_background`, `poll_until`'s `watched` clock | `until` with a watched clock (unit). **The join itself is not automated** (it needs a real client): check by hand with a second Factorio on `127.0.0.1:<port-1>` |
 | `until(what, seconds, check, every = 300)` | `Server::until` / `until_every`, `poll_until` | unit: value, timeout label, error passthrough, watched time |
-| `keep(to)` (save, wait for the file, 3 s, copy) | `keep_save`; also called on every failed suite (`.local/failed-saves/<suite>-<unix>.zip`; `XTASK_NO_FAILURE_SAVE=1` disables) | live mutation run |
-| `stop()`: stop watcher, close RCON, kill child, remove folder | `Server::stop`: abort watcher, close RCON, SIGTERM to the child's **group**, SIGKILL after 15 s, wait, remove folder; `with_server` always calls it (error, panic caught with `catch_unwind`, Ctrl-C) before the lock drops | live (no orphans seen after any run); interruption not yet exercised by a test (gap) |
-| Failed creation / failed start kills what started and removes the folder | `Partial` + the same cleanup | unit (stub binaries) |
-| `Game` scoping (`hello` → pairing/session/first engineer, protocol 8, retry once on `Stale pairing`/`Not your engineer`), `test_spawn`, `test_keep_busy`, `tool` | `Server::tool`, `test_spawn`, `test_keep_busy` (a small port of `scripts/lib/game.ts`'s request path; `RconGame` is used by the app-facing tests of commit 3) | `stash` live; `tool` first used in commit 3 |
-| Shared lock across worktrees and Bun runs | `limits::acquire` (OS `flock`, waits and says so; no-op under `FACTORIO_TESTS_LOCK_HELD=1`) | live |
-| Game limits (4G, nice 19) | `limits::limited` around the game | live |
+| `keep(to)` | `keep_save`: an **error** when the save wasn't written inside the wait (mtime unchanged), the copy goes to `<to>.partial` and is renamed only when complete; also called on every failed suite (`.local/failed-saves/<suite>-<unix>.zip`; `XTASK_NO_FAILURE_SAVE=1` disables) | `lifecycle::the_source_save_is_never_touched…` (a server that never saves → error, nothing published) |
+| `stop()` / teardown | **ownership from before the first spawn**: `Cleanup` registers the scratch folder and every process group *before* it can run; `terminate_group` sends SIGTERM to the group, waits for the leader (wait errors are errors), SIGKILLs what remains (a leader that ignored TERM, descendants that outlived it) and waits until `kill(-pgid, 0)` says no member exists; `Cleanup::finish` repeats this for every registered group and removes the folder, reporting everything that failed; its `Drop` is the last-resort SIGKILL | `lifecycle::repeated_start_and_stop_leave_nothing_and_a_descendant_does_not_outlive_its_leader` (a TERM-ignoring helper, three rounds, ports free again); a mutation that removed the SIGKILL step made this test fail |
+| Interruption (Ctrl-C), panic, early error | `with_session_until`/`with_server_until`: the lock first, the whole run (start included) inside one `select!` against the interruption, a panic caught with `catch_unwind` and reported as an error; the explicit close-and-wait and every cleanup finish before the lock is dropped | `lifecycle::interruption_during_map_creation_readiness_and_the_body_leaves_nothing`, `a_panic_in_the_body_is_an_error_and_cleans_up_and_a_good_run_returns_ok` |
+| `Game` scoping (`hello` → pairing/session/first engineer, protocol 8, retry once on `Stale pairing`/`Not your engineer`), test ops, `tool` | `game.rs` (one `Game` per app name over the one RCON connection); the app-facing production client (`RconGame`/`ScopedGame`) over a second connection in `game-agent` | commit 3 suites live |
+| Shared lock across worktrees and Bun runs | `limits::acquire` (OS `flock`, says so when it waits; unsupported platforms are an error); **no environment bypass** | live; the lifecycle tests use their own lock file |
+| Limits | the game under `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 nice -n 19`; the harness re-executes itself under 2G/no swap/nice 19; cargo steps of `check` 2G; `cargo xtask` is `run --locked -j 2`. A scope that can't be started is an **error**; only `XTASK_NO_LIMITS=1` runs unbounded | live (every run shows the scoped child); the lifecycle tests also run the game stand-in in its scope |
 
-Gaps in the lifecycle tests, to close with commit 3 (they need a fake RCON server or a real wrong world): a wrong startup value read back, a readiness timeout, interruption mid-suite, repeated start/stop in one process, a source save unchanged after a run (no suite uses `save` yet).
+The lifecycle tests run against `xtask __fake-factorio` (`src/fake.rs`): a stand-in that makes a "map", serves real RCON framing with the password, answers the few commands the harness sends (startup setting read-back, `game.server_save()`, `rcon.print(1)`) and can fail creation, hang, die, stay silent, report a wrong setting, refuse to save, echo the password or leave a TERM-ignoring descendant. They take about 19 s.
+
+Not automated, by decision: the spectator join (needs a client). Everything else in the earlier gap list is covered above.
 
 ## 5. Other TS checks to reconcile (commit 6)
 
