@@ -2,7 +2,7 @@
 //! belt to the boilers, crossing the way) to the other. Without underground belts there's no way through; with them the route
 //! goes under the wall, and ore put on its start comes out at its end.
 use crate::R;
-use crate::case::{ensure, ensure_eq, number};
+use crate::case::{ensure, ensure_eq, falsy, number};
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use serde_json::Value;
@@ -48,12 +48,15 @@ async fn body(server: &Server) -> R<()> {
     );
     ensure(
         "route/no-underground",
-        without.get("route").is_none_or(Value::is_null),
+        falsy(&without["route"]),
         "no way over the wall without underground belts",
     )?;
 
     let with_ug = route(server, true).await?;
-    let pieces = with_ug.get("route").and_then(Value::as_array);
+    let pieces = with_ug
+        .get("route")
+        .filter(|r| !falsy(r))
+        .and_then(Value::as_array);
     ensure(
         "route/underground",
         pieces.is_some(),
