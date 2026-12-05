@@ -1,0 +1,11 @@
+# The mod is zipped byte for byte (rust/crates/engineer-core/build.rs) and every player in a multiplayer game must load
+# identical contents: pin line endings so a Windows checkout builds the same zip as Linux.
+mod/**/*.lua text eol=lf
+mod/**/*.json text eol=lf
+mod/**/*.cfg text eol=lf
+mod/**/*.md text eol=lf
+mod/**/*.txt text eol=lf
+mod/**/*.png binary
+mod/**/*.ogg binary
+mod/**/*.jpg binary
+LICENSE text eol=lf

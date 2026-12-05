@@ -46,16 +46,46 @@ pub fn mods_dir() -> PathBuf {
     }
 }
 
-/// Whether this entry of the mods folder is a copy of this mod (folder or zip, any version).
-fn is_ours(name: &str) -> bool {
+/// `x.y.z` with each part one or more ASCII digits, exactly.
+fn is_version(v: &str) -> bool {
+    let parts: Vec<&str> = v.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether this entry of the mods folder is a copy of this mod, judged by name and by the entry's own type (never following
+/// a link): the `ai-engineer` folder, an `ai-engineer_x.y.z.zip` file, an `ai-engineer_x.y.z` folder. A link with such a name
+/// counts (it is the link that is removed, never its target); an entry of another type with such a name is not ours.
+fn is_ours(name: &str, kind: &std::fs::FileType) -> bool {
     if name == "ai-engineer" {
-        return true;
+        return kind.is_dir() || kind.is_symlink();
     }
     let Some(rest) = name.strip_prefix("ai-engineer_") else {
         return false;
     };
-    let version = rest.strip_suffix(".zip").unwrap_or(rest);
-    !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    match rest.strip_suffix(".zip") {
+        Some(v) => is_version(v) && (kind.is_file() || kind.is_symlink()),
+        None => is_version(rest) && (kind.is_dir() || kind.is_symlink()),
+    }
+}
+
+/// Our entries in `dir` (name, path), sorted by name.
+fn ours(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+    {
+        let name = e.file_name().to_string_lossy().into_owned();
+        // (DirEntry::file_type doesn't follow links.)
+        if e.file_type().is_ok_and(|k| is_ours(&name, &k)) {
+            found.push((name, e.path()));
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 fn version_key(v: &str) -> Vec<u64> {
@@ -88,24 +118,18 @@ impl Status {
 
 pub fn status(dir: &Path) -> Status {
     let mut installed = Vec::new();
-    if let Ok(read) = std::fs::read_dir(dir) {
-        for entry in read.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !is_ours(&name) {
-                continue;
-            }
-            if name == "ai-engineer" {
-                let info = std::fs::read_to_string(entry.path().join("info.json"))
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-                installed.push(
-                    info.and_then(|i| i["version"].as_str().map(String::from))
-                        .unwrap_or_else(|| "unknown".into()),
-                );
-            } else {
-                let rest = name.strip_prefix("ai-engineer_").unwrap_or(&name);
-                installed.push(rest.strip_suffix(".zip").unwrap_or(rest).to_string());
-            }
+    for (name, path) in ours(dir).unwrap_or_default() {
+        if name == "ai-engineer" {
+            let info = std::fs::read_to_string(path.join("info.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            installed.push(
+                info.and_then(|i| i["version"].as_str().map(String::from))
+                    .unwrap_or_else(|| "unknown".into()),
+            );
+        } else {
+            let rest = name.strip_prefix("ai-engineer_").unwrap_or(&name);
+            installed.push(rest.strip_suffix(".zip").unwrap_or(rest).to_string());
         }
     }
     installed.sort_by_key(|v| std::cmp::Reverse(version_key(v)));
@@ -135,26 +159,114 @@ pub struct Installed {
     pub removed: Vec<PathBuf>,
 }
 
-/// Writes `bytes` to `path` through a temporary file in the same folder, so a reader sees the old or the new file, never half.
+/// A file made exclusively (never an existing file or a link) under a random name in the folder it will live in; removed
+/// again unless it was renamed into place.
+struct Temp {
+    path: PathBuf,
+    kept: bool,
+}
+
+impl Temp {
+    /// Writes and syncs `bytes` into a fresh file in `dir`.
+    fn create(dir: &Path, bytes: &[u8]) -> Result<Temp, String> {
+        use std::io::Write;
+        let path = dir.join(format!(".aie-{}.tmp", uuid::Uuid::new_v4().simple()));
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            open.mode(0o644).custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut file = open
+            .open(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let temp = Temp { path, kept: false };
+        file.write_all(bytes)
+            .and_then(|_| file.sync_all())
+            .map_err(|e| format!("{}: {e}", temp.path.display()))?;
+        Ok(temp)
+    }
+
+    /// Renames it over `dest` (atomic; the old file, if any, is replaced).
+    fn persist(mut self, dest: &Path) -> Result<(), String> {
+        std::fs::rename(&self.path, dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        self.kept = true;
+        sync_dir(dest);
+        Ok(())
+    }
+
+    /// Puts it at `dest` only if nothing is there (a hard link that fails when `dest` exists, else a rename after a check).
+    fn persist_new(&self, dest: &Path) -> std::io::Result<()> {
+        match std::fs::hard_link(&self.path, dest) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+            Err(_) if dest.symlink_metadata().is_err() => std::fs::rename(&self.path, dest),
+            other => other,
+        }
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        if !self.kept {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Makes a rename durable where the platform lets a folder be synced (best effort).
+fn sync_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent()
+        && let Ok(d) = std::fs::File::open(dir)
+    {
+        let _ = d.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Writes `bytes` to `path` through an exclusive temporary file in the same folder, so a reader sees the old or the new file.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = tmp_path(path);
-    std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    Temp::create(dir, bytes)?.persist(path)
 }
 
-fn tmp_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".aie-tmp");
-    path.with_file_name(name)
+/// Removes an entry without following it: a link goes, its target stays.
+fn remove_entry(path: &Path) -> std::io::Result<()> {
+    let kind = path.symlink_metadata()?.file_type();
+    if kind.is_symlink() {
+        std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path))
+    } else if kind.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
 }
 
-/// Installs this version's zip into `dir`, which must exist. Older `ai-engineer` folders and `ai-engineer_<x.y.z>(.zip)`
-/// entries are removed (multiplayer needs identical contents), and the mod is enabled in mod-list.json (created if missing).
-/// A damaged mod-list.json or an unwritable folder fails before anything is removed.
+/// The steps of an installation a test can make fail.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stage {
+    PublishZip,
+    PublishList,
+}
+
+/// Installs this version's zip into `dir`, which must exist. The new zip and the new mod-list.json are staged first (a
+/// damaged list or an unwritable folder fails before anything changes), the zip is published, older `ai-engineer` folders and
+/// `ai-engineer_x.y.z(.zip)` entries are retired by renaming them aside (multiplayer needs identical contents), and the list
+/// is published. Any failure puts everything back; the retired copies are deleted only after all of it worked.
 pub fn install(dir: &Path) -> Result<Installed, String> {
+    install_with(dir, MOD_ZIP, &mut |_| Ok(()))
+}
+
+fn install_with(
+    dir: &Path,
+    zip: &[u8],
+    hook: &mut dyn FnMut(Stage) -> Result<(), String>,
+) -> Result<Installed, String> {
     if !dir.is_dir() {
         return Err(format!(
             "No Factorio mods folder at {} (set FACTORIO_MODS)",
@@ -177,54 +289,95 @@ pub fn install(dir: &Path) -> Result<Installed, String> {
         }
         Err(e) => return Err(format!("{}: {e}", list_path.display())),
     };
+    let mods = list["mods"].as_array_mut().expect("checked above");
+    match mods.iter_mut().find(|m| m["name"] == "ai-engineer") {
+        Some(m) => m["enabled"] = json!(true),
+        None => mods.push(json!({"name": "ai-engineer", "enabled": true})),
+    }
+    let list_text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
+    let zip_tmp = Temp::create(dir, zip)?;
+    let list_tmp = Temp::create(dir, list_text.as_bytes())?;
     let target = dir.join(zip_name());
-    // The new zip is written beside its place first: if that fails nothing has been removed.
-    let tmp = tmp_path(&target);
-    std::fs::write(&tmp, MOD_ZIP).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    let mut removed = Vec::new();
-    let result = (|| -> Result<(), String> {
-        let mut names: Vec<String> = std::fs::read_dir(dir)
-            .map_err(|e| format!("{}: {e}", dir.display()))?
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| is_ours(n))
-            .collect();
-        names.sort();
-        for name in names {
-            let path = dir.join(&name);
-            let gone = if path.is_dir() {
-                std::fs::remove_dir_all(&path)
-            } else {
-                std::fs::remove_file(&path)
-            };
-            gone.map_err(|e| format!("{}: {e}", path.display()))?;
-            removed.push(path);
+    let old = ours(dir)?;
+    // (original path, where it was put aside), in the order retired.
+    let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let retire = |path: &PathBuf, name: &str, aside: &mut Vec<(PathBuf, PathBuf)>| {
+        let to = dir.join(format!(".aie-old-{}-{name}", uuid::Uuid::new_v4().simple()));
+        std::fs::rename(path, &to).map_err(|e| format!("{}: {e}", path.display()))?;
+        aside.push((path.clone(), to));
+        Ok::<(), String>(())
+    };
+    let mut published = false;
+    let result = (|| {
+        // A copy under the new zip's own name can't be renamed over by a folder, and is the one to restore: put it aside first.
+        for (name, path) in old.iter().filter(|(_, p)| *p == target) {
+            retire(path, name, &mut aside)?;
         }
-        std::fs::rename(&tmp, &target).map_err(|e| format!("{}: {e}", target.display()))?;
-        let mods = list["mods"].as_array_mut().expect("checked above");
-        match mods.iter_mut().find(|m| m["name"] == "ai-engineer") {
-            Some(m) => m["enabled"] = json!(true),
-            None => mods.push(json!({"name": "ai-engineer", "enabled": true})),
+        hook(Stage::PublishZip)?;
+        zip_tmp.persist(&target)?;
+        published = true;
+        for (name, path) in old.iter().filter(|(_, p)| *p != target) {
+            retire(path, name, &mut aside)?;
         }
-        let text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-        write_atomic(&list_path, text.as_bytes())
+        hook(Stage::PublishList)?;
+        list_tmp.persist(&list_path)
     })();
     if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
+        if published {
+            let _ = remove_entry(&target);
+        }
+        for (orig, to) in aside.iter().rev() {
+            let _ = std::fs::rename(to, orig);
+        }
         return Err(e);
+    }
+    let mut removed: Vec<PathBuf> = aside.iter().map(|(orig, _)| orig.clone()).collect();
+    removed.sort();
+    for (_, to) in &aside {
+        let _ = remove_entry(to);
     }
     Ok(Installed { target, removed })
 }
 
-/// Writes the zip to `path` (a folder: the zip's own name inside it), atomically; returns where it went.
+/// Writes the zip to `path`. A file path is replaced atomically. A folder gets `ai-engineer_<version>.zip`: left alone when a
+/// file with the same bytes is already there, else written under the first unused name (`… (2).zip`, `… (3).zip`), never over
+/// something that exists. Returns where the zip is.
 pub fn write_zip(path: &Path) -> Result<PathBuf, String> {
-    let target = if path.is_dir() {
-        path.join(zip_name())
-    } else {
-        path.to_path_buf()
-    };
-    write_atomic(&target, MOD_ZIP)?;
-    Ok(target)
+    if !path.is_dir() {
+        write_atomic(path, MOD_ZIP)?;
+        return Ok(path.to_path_buf());
+    }
+    let mut temp: Option<Temp> = None;
+    for n in 1u32.. {
+        let name = if n == 1 {
+            zip_name()
+        } else {
+            format!("ai-engineer_{} ({n}).zip", crate::VERSION)
+        };
+        let candidate = path.join(name);
+        match candidate.symlink_metadata() {
+            Ok(meta) => {
+                if meta.is_file() && std::fs::read(&candidate).is_ok_and(|b| b == MOD_ZIP) {
+                    return Ok(candidate);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if temp.is_none() {
+                    temp = Some(Temp::create(path, MOD_ZIP)?);
+                }
+                match temp.as_ref().expect("just made").persist_new(&candidate) {
+                    Ok(()) => {
+                        sync_dir(&candidate);
+                        return Ok(candidate);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(format!("{}: {e}", candidate.display())),
+                }
+            }
+            Err(e) => return Err(format!("{}: {e}", candidate.display())),
+        }
+    }
+    unreachable!("an unused name is always found")
 }
 
 /// Where "save the zip for friends" goes when no file dialog is available: the Downloads folder, else home.
@@ -352,7 +505,7 @@ mod tests {
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
-        assert!(!names.iter().any(|n| n.ends_with(".aie-tmp")), "{names:?}");
+        assert!(!names.iter().any(|n| n.starts_with(".aie-")), "{names:?}");
         // Again: the same result, nothing to remove but itself.
         let again = install(&d).unwrap();
         assert_eq!(again.removed, vec![d.join(zip_name())]);
@@ -504,5 +657,182 @@ mod tests {
         let v: Value = serde_json::from_slice(&info.1).unwrap();
         assert_eq!(v["version"], crate::VERSION);
         assert_eq!(MOD_ZIP, crate::zipwrite::zip_stored(&got), "deterministic");
+    }
+
+    fn names(d: &Path) -> Vec<String> {
+        let mut n: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        n.sort();
+        n
+    }
+
+    #[test]
+    fn only_exact_names_of_the_right_type_are_ours() {
+        let d = temp("names");
+        // Ours: a version folder, a version zip, the `ai-engineer` folder.
+        std::fs::create_dir_all(d.join("ai-engineer")).unwrap();
+        std::fs::create_dir_all(d.join("ai-engineer_1.2.3")).unwrap();
+        std::fs::write(d.join("ai-engineer_1.2.4.zip"), b"x").unwrap();
+        // Not ours: loose digits and dots, extra parts, other types, other names.
+        let keep_files = [
+            "ai-engineer_1.2.zip",
+            "ai-engineer_1..2.zip",
+            "ai-engineer_1.2.3.4.zip",
+            "ai-engineer_.1.2.zip",
+            "ai-engineer_1.2.3.zip.bak",
+            "ai-engineer_1.2.3x.zip",
+            "ai-engineer_...zip",
+            "ai-engineer_1.2.5", // a file where a folder is expected
+        ];
+        for f in keep_files {
+            std::fs::write(d.join(f), b"keep").unwrap();
+        }
+        std::fs::create_dir_all(d.join("ai-engineer_1.2.6.zip")).unwrap(); // a folder where a file is expected
+        std::fs::create_dir_all(d.join("ai-engineer_1.2")).unwrap();
+        let done = install(&d).unwrap();
+        assert_eq!(
+            done.removed
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+            ["ai-engineer", "ai-engineer_1.2.3", "ai-engineer_1.2.4.zip"]
+        );
+        for f in keep_files {
+            assert_eq!(std::fs::read(d.join(f)).unwrap(), b"keep", "{f}");
+        }
+        assert!(d.join("ai-engineer_1.2.6.zip").is_dir());
+        assert!(d.join("ai-engineer_1.2").is_dir());
+        assert_eq!(status(&d).installed, vec![crate::VERSION.to_string()]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_with_our_name_is_removed_itself_and_its_target_is_left_alone() {
+        use std::os::unix::fs::symlink;
+        let d = temp("links");
+        let outside = temp("links-outside");
+        std::fs::create_dir_all(outside.join("real")).unwrap();
+        std::fs::write(outside.join("real/info.json"), b"{}").unwrap();
+        std::fs::write(outside.join("victim.zip"), b"victim").unwrap();
+        symlink(outside.join("real"), d.join("ai-engineer")).unwrap();
+        symlink(outside.join("victim.zip"), d.join("ai-engineer_0.1.0.zip")).unwrap();
+        // The old, predictable temporary name is no longer written through.
+        symlink(
+            outside.join("victim.zip"),
+            d.join(format!("{}.aie-tmp", zip_name())),
+        )
+        .unwrap();
+        install(&d).unwrap();
+        assert!(d.join("ai-engineer").symlink_metadata().is_err());
+        assert!(d.join("ai-engineer_0.1.0.zip").symlink_metadata().is_err());
+        assert_eq!(
+            std::fs::read(outside.join("victim.zip")).unwrap(),
+            b"victim"
+        );
+        assert_eq!(
+            std::fs::read(outside.join("real/info.json")).unwrap(),
+            b"{}"
+        );
+        assert_eq!(std::fs::read(d.join(zip_name())).unwrap(), MOD_ZIP);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn temporary_files_are_exclusive_with_random_names_and_cleaned_up() {
+        let d = temp("temp");
+        let a = Temp::create(&d, b"a").unwrap();
+        let b = Temp::create(&d, b"b").unwrap();
+        assert_ne!(a.path, b.path);
+        assert_eq!(std::fs::read(&a.path).unwrap(), b"a");
+        let (pa, pb) = (a.path.clone(), b.path.clone());
+        drop(a);
+        assert!(!pa.exists(), "dropped unless renamed into place");
+        b.persist(&d.join("final")).unwrap();
+        assert!(!pb.exists());
+        assert_eq!(std::fs::read(d.join("final")).unwrap(), b"b");
+        assert!(Temp::create(&d.join("missing"), b"x").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_failure_after_publishing_puts_everything_back() {
+        for stage in [Stage::PublishZip, Stage::PublishList] {
+            let d = temp(&format!("rollback-{stage:?}"));
+            std::fs::create_dir_all(d.join("ai-engineer")).unwrap();
+            std::fs::write(d.join("ai-engineer/info.json"), b"{}").unwrap();
+            std::fs::write(d.join("ai-engineer_0.1.0.zip"), b"old").unwrap();
+            // A copy under the new zip's own name (a reinstall of this version).
+            std::fs::write(d.join(zip_name()), b"same-name").unwrap();
+            let list = r#"{"mods":[{"name":"base","enabled":true},{"name":"ai-engineer","enabled":false}]}"#;
+            std::fs::write(d.join("mod-list.json"), list).unwrap();
+            let before = names(&d);
+            let err = install_with(&d, MOD_ZIP, &mut |s| {
+                if s == stage {
+                    Err("disk full".into())
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+            assert_eq!(err, "disk full");
+            assert_eq!(
+                names(&d),
+                before,
+                "{stage:?}: nothing left behind, nothing lost"
+            );
+            assert_eq!(
+                std::fs::read(d.join("ai-engineer_0.1.0.zip")).unwrap(),
+                b"old"
+            );
+            assert_eq!(std::fs::read(d.join(zip_name())).unwrap(), b"same-name");
+            assert_eq!(
+                std::fs::read(d.join("ai-engineer/info.json")).unwrap(),
+                b"{}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(d.join("mod-list.json")).unwrap(),
+                list
+            );
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    #[test]
+    fn saving_the_zip_into_a_folder_reuses_an_identical_file_and_never_overwrites_another() {
+        let d = temp("unique");
+        let first = write_zip(&d).unwrap();
+        assert_eq!(first, d.join(zip_name()));
+        assert_eq!(write_zip(&d).unwrap(), first, "identical: reused");
+        assert_eq!(names(&d).len(), 1, "{:?}", names(&d));
+        std::fs::write(&first, b"someone else's file").unwrap();
+        let second = write_zip(&d).unwrap();
+        assert_eq!(
+            second,
+            d.join(format!("ai-engineer_{} (2).zip", crate::VERSION))
+        );
+        assert_eq!(std::fs::read(&first).unwrap(), b"someone else's file");
+        assert_eq!(std::fs::read(&second).unwrap(), MOD_ZIP);
+        assert_eq!(
+            write_zip(&d).unwrap(),
+            second,
+            "the (2) copy is identical: reused"
+        );
+        std::fs::write(&second, b"also different").unwrap();
+        let third = write_zip(&d).unwrap();
+        assert_eq!(
+            third,
+            d.join(format!("ai-engineer_{} (3).zip", crate::VERSION))
+        );
+        assert!(
+            !names(&d).iter().any(|n| n.starts_with(".aie-")),
+            "{:?}",
+            names(&d)
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
