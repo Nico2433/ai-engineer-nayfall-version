@@ -473,7 +473,7 @@ fn legacy_entry(id: i64, number: i64, name: &str, legacy: bool) -> RosterEntry {
 fn the_old_conversation_goes_to_the_one_engineer_the_mod_says_was_there_before_ids_and_only_once() {
     let d = dir("legacy");
     std::fs::write(d.join("save1.json"), "{}").unwrap();
-    std::fs::write(d.join("save1.state"), "{\"after\":3,\"autoTurns\":0,\"name\":\"Alpha\"}").unwrap();
+    std::fs::write(d.join("save1.state"), "{\"after\":3,\"autoTurns\":0,\"owner\":7}").unwrap();
     std::fs::write(d.join("save1.json.handoff"), "{}").unwrap();
     let k1 = engineer_key("save1", 7, 11);
     let k2 = engineer_key("save1", 7, 12);
@@ -502,21 +502,26 @@ fn an_old_conversation_whose_owner_cant_be_told_is_left_exactly_where_it_is() {
         std::fs::write(d.join("save1.state"), state).unwrap();
         d
     };
+    // The state records no owner (what the one-engineer app wrote): nobody can be shown to be its owner.
+    let d = setup("amb0", "{\"after\":0,\"autoTurns\":0}");
+    let before = files(&d);
+    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(w) if w.contains("doesn't record whose it is")));
+    assert_eq!(files(&d), before, "untouched, no marker");
     // The engineer wasn't there before ids: not its to take.
-    let d = setup("amb1", "{\"after\":0,\"autoTurns\":0}");
+    let d = setup("amb1", "{\"after\":0,\"autoTurns\":0,\"owner\":7}");
     let before = files(&d);
     assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", false), 1), Adoption::Ambiguous(_)));
     assert_eq!(files(&d), before, "untouched, no marker");
     // Two engineers of the save are from before ids (two owners in the save): whose conversation this machine kept is unknown.
-    let d = setup("amb2", "{\"after\":0,\"autoTurns\":0}");
-    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 2), Adoption::Ambiguous(w) if w.contains("2 engineers")));
+    let d = setup("amb2", "{\"after\":0,\"autoTurns\":0,\"owner\":7}");
+    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 2), Adoption::Ambiguous(w) if w.contains("2 of them")));
     assert!(d.join("save1.json").exists() && !d.join("save1.adopted").exists());
-    // The old state names another engineer: not this one's.
-    let d = setup("amb3", "{\"after\":0,\"autoTurns\":0,\"name\":\"Zed\"}");
-    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(w) if w.contains("Zed")));
+    // The old state was kept for another player: not this owner's.
+    let d = setup("amb3", "{\"after\":0,\"autoTurns\":0,\"owner\":9}");
+    assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(w) if w.contains("player 9")));
     assert!(d.join("save1.state").exists() && !d.join("save1.adopted").exists());
     // The engineer has a conversation of its own already.
-    let d = setup("amb4", "{\"after\":0,\"autoTurns\":0}");
+    let d = setup("amb4", "{\"after\":0,\"autoTurns\":0,\"owner\":7}");
     std::fs::write(d.join(format!("{k}.json")), "{}").unwrap();
     assert!(matches!(adopt_legacy(&d, "save1", 7, &k, &legacy_entry(11, 1, "Alpha", true), 1), Adoption::Ambiguous(_)));
     assert!(d.join("save1.json").exists());
@@ -526,7 +531,7 @@ fn an_old_conversation_whose_owner_cant_be_told_is_left_exactly_where_it_is() {
 fn a_failed_move_puts_every_file_back_and_writes_no_marker() {
     let d = dir("fail");
     std::fs::write(d.join("save1.json"), "{}").unwrap();
-    std::fs::write(d.join("save1.state"), "{\"after\":0,\"autoTurns\":0}").unwrap();
+    std::fs::write(d.join("save1.state"), "{\"after\":0,\"autoTurns\":0,\"owner\":7}").unwrap();
     let k = engineer_key("save1", 7, 11);
     // A directory where the history is to go: that rename fails after the state's (sorted before it) has moved.
     std::fs::create_dir_all(d.join(format!("{k}.state")).join("blocker")).ok();
@@ -545,7 +550,7 @@ fn the_first_engineer_of_a_one_engineer_save_picks_up_its_old_conversation_when_
     run(async {
         let r = rig("adopt", &TWO);
         r.modd.roster.borrow_mut().engineers[0].legacy = true;
-        std::fs::write(r.dir.join("save1.state"), "{\"after\":0,\"autoTurns\":0}").unwrap();
+        std::fs::write(r.dir.join("save1.state"), "{\"after\":0,\"autoTurns\":0,\"owner\":7}").unwrap();
         r.start().await;
         let k1 = engineer_key("save1", 7, 11);
         assert!(r.dir.join(format!("{k1}.state")).exists(), "#1 took it over");
@@ -563,7 +568,7 @@ fn without_the_mods_word_the_old_conversation_stays_and_the_owner_is_told() {
         std::fs::write(r.dir.join("save1.state"), "{\"after\":0,\"autoTurns\":0}").unwrap();
         r.start().await;
         assert!(r.dir.join("save1.state").exists(), "left where it is");
-        assert!(r.log.borrow().iter().any(|l| l.contains("left as it is")));
+        assert!(r.log.borrow().iter().any(|l| l.contains("left as it is") && l.contains("starts clean")));
     });
 }
 
@@ -635,7 +640,7 @@ fn an_in_game_request_keeps_the_pairing_it_was_made_under_across_a_reconnect_and
         let r = rig("pairing", &TWO);
         r.start().await;
         r.sup.request_model("big", Some(5));
-        assert_eq!(r.sup.pending_request(), Some(("big".to_string(), Some(5))), "the next session gets the pairing too");
+        assert_eq!(r.sup.pending_request(), Some(("big".to_string(), Some(5), Some("save1".to_string()))), "the next session gets the pairing too");
         // The app is paired again before it was applied: the request is dropped, not carried to the new pairing.
         r.modd.roster.borrow_mut().pairing = 6;
         r.sup.tick().await.unwrap();
@@ -821,4 +826,58 @@ impl Rig {
     fn model_free(&self) {
         self.model.hold.set(false);
     }
+}
+
+#[test]
+fn a_message_a_clear_and_a_message_in_one_batch_keep_only_what_came_after_the_clear() {
+    run(async {
+        let r = rig("order", &[(11, 1, "Alpha")]);
+        r.start().await;
+        let e = r.modd.eng(11);
+        e.push("message", json!({"text": "from-a"}));
+        e.clear_gen.set(1);
+        e.push("reset", json!({}));
+        e.push("message", json!({"text": "from-b"}));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(*r.model.order.borrow(), vec!["b"], "what was asked before the clear is gone, what came after stays");
+        assert_eq!(e.say_text(), vec!["reply b"]);
+    });
+}
+
+#[test]
+fn a_poll_that_goes_back_in_time_while_the_roster_did_not_is_a_rewind_too() {
+    run(async {
+        let r = rig("pollrewind", &TWO);
+        r.start().await;
+        let scopes = r.modd.scopes_of(12);
+        // Only Beta's poll shows it: the roster still says 1000.
+        r.modd.eng(12).tick.set(700);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(r.sup.ids().is_empty(), "every host was let go at once");
+        // The game is at 700 now: the hosts made from the roster poll at 700, and nothing is a rewind from there.
+        r.modd.roster.borrow_mut().tick = Some(700);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.modd.scopes_of(12), scopes + 1, "made again from the roster");
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.modd.scopes_of(12), scopes + 1, "no second rewind");
+        assert!(r.log.borrow().iter().any(|l| l.contains("earlier point of the save")));
+    });
+}
+
+#[test]
+fn a_model_chosen_in_game_is_dropped_when_another_save_is_loaded_even_under_the_same_pairing_number() {
+    run(async {
+        let r = rig("modelsave", &TWO);
+        r.sup.restore_request("big", Some(5), Some("another-save".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.sup.pending_model(), None);
+        assert!(r.profiles.committed.borrow().is_empty());
+    });
 }

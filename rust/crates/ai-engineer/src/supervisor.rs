@@ -191,9 +191,10 @@ pub enum Adoption {
 }
 
 /// A conversation of the one-engineer app (files named for the save alone) goes to the owner's first engineer, once, and only with
-/// verified provenance: the mod says this engineer existed before ids (`legacy`) and is the only such engineer of the roster, and the
-/// old saved state (when it names the engineer) names this one. Anything else is left exactly where it is. The files are renamed to
-/// the engineer's key, all or none; `<session>.adopted` (the owner) is written only after they all moved.
+/// trusted provenance: the old saved state itself records the owner index it was kept for (`"owner"`) and it is this owner's, and the
+/// mod says this engineer is the one from before ids (`legacy`, the only one). The one-engineer app never wrote an owner, so its
+/// files can't be matched to anyone: they are left exactly where they are, and the engineer starts clean (the log says so). The
+/// files are renamed to the engineer's key, all or none; `<session>.adopted` is written only after they all moved.
 pub fn adopt_legacy(dir: &Path, session: &str, owner: i64, key: &str, entry: &RosterEntry, legacy_engineers: usize) -> Adoption {
     let old = session_key(session);
     let marker = dir.join(format!("{old}.adopted"));
@@ -205,22 +206,29 @@ pub fn adopt_legacy(dir: &Path, session: &str, owner: i64, key: &str, entry: &Ro
     if !history.exists() && !state.exists() {
         return Adoption::None;
     }
-    if !entry.legacy {
-        return Adoption::Ambiguous(format!("#{} {} wasn't the one engineer of this save before engineers had ids", entry.number, entry.name));
+    let recorded = std::fs::read_to_string(&state)
+        .ok()
+        .and_then(|t| engineer_core::js::parse(&t).ok())
+        .and_then(|v| v["owner"].as_i64());
+    match recorded {
+        None => {
+            return Adoption::Ambiguous(
+                "the old saved conversation doesn't record whose it is, so it can't be given to anyone; this engineer starts clean".into(),
+            );
+        }
+        Some(o) if o != owner => {
+            return Adoption::Ambiguous(format!("the old saved conversation was kept for player {o}, not for this owner ({owner})"));
+        }
+        Some(_) => {}
     }
-    if legacy_engineers != 1 {
-        return Adoption::Ambiguous(format!("{legacy_engineers} engineers of this save are from before ids; whose conversation it is can't be told"));
+    if !entry.legacy || legacy_engineers != 1 {
+        return Adoption::Ambiguous(format!(
+            "#{} {} isn't the one engineer that existed before ids ({} of them)",
+            entry.number, entry.name, legacy_engineers
+        ));
     }
     if dir.join(format!("{key}.json")).exists() || dir.join(format!("{key}.state")).exists() {
         return Adoption::Ambiguous("this engineer already has a conversation of its own".into());
-    }
-    if let Some(saved_name) = std::fs::read_to_string(&state)
-        .ok()
-        .and_then(|t| engineer_core::js::parse(&t).ok())
-        .and_then(|v| v["name"].as_str().map(String::from))
-        && saved_name != entry.name
-    {
-        return Adoption::Ambiguous(format!("the old saved state is of an engineer called {saved_name}, not {}", entry.name));
     }
     // Everything the old conversation kept: the history, the state and what hangs off them (a handoff of an earlier model).
     let mut moves: Vec<(PathBuf, PathBuf)> = vec![];
@@ -275,12 +283,16 @@ pub struct Supervisor {
     /// The pairing generation and save the hosts were made under (0: none yet), and the last game tick seen.
     pairing: Cell<i64>,
     session: RefCell<Option<String>>,
-    last_tick: Cell<i64>,
+    /// The highest game tick seen on the (ordered) connection, from every response: roster and every engineer's polls.
+    max_tick: Cell<i64>,
+    /// A tick lower than `max_tick` was seen: an earlier point of the save was loaded; it is where the game is now.
+    rewound_to: Cell<Option<i64>>,
     owner: Cell<i64>,
     taken_request: Cell<Option<i64>>,
     pending_model: RefCell<Option<String>>,
     /// The pairing an in-game request was made under (kept across a reconnect: a request is dropped under another pairing).
     pending_pairing: Cell<Option<i64>>,
+    pending_session: RefCell<Option<String>>,
     published: RefCell<String>,
     warned_room: Cell<bool>,
 }
@@ -294,11 +306,13 @@ impl Supervisor {
             hosts: RefCell::new(BTreeMap::new()),
             pairing: Cell::new(0),
             session: RefCell::new(None),
-            last_tick: Cell::new(0),
+            max_tick: Cell::new(0),
+            rewound_to: Cell::new(None),
             owner: Cell::new(0),
             taken_request: Cell::new(None),
             pending_model: RefCell::new(None),
             pending_pairing: Cell::new(None),
+            pending_session: RefCell::new(None),
             published: RefCell::new(String::new()),
             warned_room: Cell::new(false),
         })
@@ -333,11 +347,19 @@ impl Supervisor {
         self.switcher.begin(name);
         *self.pending_model.borrow_mut() = Some(name.to_string());
         self.pending_pairing.set(pairing);
+        // (An in-game choice is also bound to the save it was made in.)
+        *self.pending_session.borrow_mut() = pairing.and_then(|_| self.session.borrow().clone());
+    }
+
+    /// A request carried over from an earlier session (its pairing and save kept, checked against this one's first roster).
+    pub fn restore_request(&self, name: &str, pairing: Option<i64>, session: Option<String>) {
+        self.request_model(name, pairing);
+        *self.pending_session.borrow_mut() = session;
     }
 
     /// The pending switch (the one a request typed meanwhile left behind), for the next session.
-    pub fn pending_request(&self) -> Option<(String, Option<i64>)> {
-        self.pending_model.borrow().clone().map(|n| (n, self.pending_pairing.get()))
+    pub fn pending_request(&self) -> Option<(String, Option<i64>, Option<String>)> {
+        self.pending_model.borrow().clone().map(|n| (n, self.pending_pairing.get(), self.pending_session.borrow().clone()))
     }
 
     /// One round: the roster, the hosts made to match it, the models, then every engineer's runner. Err: the connection is
@@ -355,6 +377,16 @@ impl Supervisor {
                 Err(e) if is_foreign_engineer(&e) => self.remove(h.id, "the game no longer lists it").await,
                 Err(e) => return Err(e),
             }
+        }
+        // A poll that went back in time (not the roster's): everything is made again from here, now.
+        if self.rewound_to.get().is_some() {
+            self.drop_all_with("an earlier point of the save was loaded", true).await;
+            if let Some(t) = self.rewound_to.take() {
+                self.max_tick.set(t);
+            }
+            self.published.borrow_mut().clear();
+            self.taken_request.set(None);
+            return Ok(());
         }
         // The app's model switch, once every engineer has drained: all of them or none.
         self.drive_switch().await;
@@ -385,6 +417,7 @@ impl Supervisor {
         let fail = |why: String| {
             *self.pending_model.borrow_mut() = None;
             self.pending_pairing.set(None);
+            *self.pending_session.borrow_mut() = None;
             self.say(&format!("model: couldn't switch to {name}, every engineer stays on the previous one: {why}"));
         };
         let backend = match self.switcher.prepare(&name).await {
@@ -422,6 +455,7 @@ impl Supervisor {
         }
         *self.pending_model.borrow_mut() = None;
         self.pending_pairing.set(None);
+        *self.pending_session.borrow_mut() = None;
         release(&hosts);
     }
 
@@ -443,7 +477,10 @@ impl Supervisor {
             s.is_some() && roster.session.is_some() && *s != roster.session
         };
         // (The connection is ordered: a tick that is lower than one already seen, by however little, is an earlier point of a save.)
-        let rewound = roster.tick.is_some_and(|t| t < self.last_tick.get());
+        if let Some(t) = roster.tick {
+            self.observe(t);
+        }
+        let rewound = self.rewound_to.get().is_some();
         if (seen_pairing != 0 && roster.pairing != seen_pairing) || session_changed || rewound {
             let why = if seen_pairing != 0 && roster.pairing != seen_pairing {
                 "the app was paired again"
@@ -457,13 +494,27 @@ impl Supervisor {
             self.taken_request.set(None);
             self.published.borrow_mut().clear();
             // (An in-game model request belongs to the pairing it was made under.)
+            let other_save = self.pending_session.borrow().as_ref().is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
             if let Some(p) = self.pending_pairing.get() {
-                if p != roster.pairing {
+                if p != roster.pairing || other_save {
                     if let Some(n) = self.pending_model.borrow_mut().take() {
                         self.say(&format!("model: dropped {n}, chosen in game before the app was paired again"));
                     }
                     self.pending_pairing.set(None);
+                    *self.pending_session.borrow_mut() = None;
                 }
+            }
+        }
+        // An in-game model choice that was carried over (or made earlier) is bound to the pairing and save it was made under.
+        {
+            let wrong_pairing = self.pending_pairing.get().is_some_and(|p| p != roster.pairing);
+            let wrong_save = self.pending_session.borrow().as_ref().is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
+            if wrong_pairing || wrong_save {
+                if let Some(n) = self.pending_model.borrow_mut().take() {
+                    self.say(&format!("model: dropped {n}, chosen in game before the app was paired again or another save was loaded"));
+                }
+                self.pending_pairing.set(None);
+                *self.pending_session.borrow_mut() = None;
             }
         }
         self.pairing.set(roster.pairing);
@@ -471,8 +522,21 @@ impl Supervisor {
         if roster.session.is_some() {
             *self.session.borrow_mut() = roster.session.clone();
         }
-        if let Some(t) = roster.tick {
-            self.last_tick.set(t);
+        // (Where the game is now: observations from here are compared with this.)
+        if let Some(t) = self.rewound_to.take() {
+            self.max_tick.set(t);
+        }
+    }
+
+    /// Notes a game tick seen in a response. The connection is ordered, so one lower than any seen before means an earlier point of
+    /// the save was loaded, whichever response it came in.
+    fn observe(&self, tick: i64) {
+        if tick < self.max_tick.get() {
+            if self.rewound_to.get().is_none_or(|t| tick < t) {
+                self.rewound_to.set(Some(tick));
+            }
+        } else if self.rewound_to.get().is_none() {
+            self.max_tick.set(tick);
         }
     }
 
@@ -503,7 +567,7 @@ impl Supervisor {
                 Adoption::None => {}
             }
         }
-        let world_game: Rc<dyn Game> = game.clone();
+        let world_game: Rc<dyn Game> = Rc::new(Observed { inner: game.clone(), sup: Rc::downgrade(self) });
         let here = world_game.world().await.ok();
         let world: Option<WorldFacts> = match &here {
             Some(w) => {
@@ -657,5 +721,43 @@ impl Supervisor {
                 self.say(&format!("model: couldn't tell the game the models: {e}"));
             }
         }
+    }
+}
+
+/// An engineer's game as its runner sees it, with every poll's tick noted by the supervisor (a rewind can show in any engineer's poll).
+struct Observed {
+    inner: Rc<dyn EngineerGame>,
+    sup: std::rc::Weak<Supervisor>,
+}
+
+#[async_trait(?Send)]
+impl Game for Observed {
+    async fn poll(&self, after: i64, o: engineer_core::game::PollOptions) -> Result<engineer_core::game::Poll, String> {
+        let poll = self.inner.poll(after, o).await?;
+        if let (Some(t), Some(sup)) = (poll.tick, self.sup.upgrade()) {
+            sup.observe(t);
+        }
+        Ok(poll)
+    }
+    async fn say(&self, text: &str, progress: bool) -> Result<(), String> {
+        self.inner.say(text, progress).await
+    }
+    async fn status(&self, text: &str) -> Result<(), String> {
+        self.inner.status(text).await
+    }
+    async fn log(&self, text: &str) -> Result<(), String> {
+        self.inner.log(text).await
+    }
+    async fn tool(&self, name: &str, args: &Value) -> Result<engineer_core::agent::ToolResult, String> {
+        self.inner.tool(name, args).await
+    }
+    async fn world(&self) -> Result<engineer_core::game::WorldReply, String> {
+        self.inner.world().await
+    }
+    async fn tips(&self) -> Result<Vec<engineer_core::tips::Tip>, String> {
+        self.inner.tips().await
+    }
+    async fn models(&self, payload: &Value) -> Result<(), String> {
+        self.inner.models(payload).await
     }
 }

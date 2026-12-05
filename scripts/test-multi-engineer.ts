@@ -169,6 +169,14 @@ async function main() {
     assert.deepEqual([surfaces.made_elsewhere, surfaces.made_here > 0, surfaces.body_elsewhere > 0], [0, true, true], `claims follow the plan's own surface: ${JSON.stringify(surfaces)}`);
     assert.match(surfaces.clash, /another plan's or goal's ground/, "a plant footprint over another plan is refused whole");
     assert.equal(surfaces.free, "", "and one clear of every claim is not");
+    // A plan from an older save has no surface: it is the one its engineer's body stands on, until migration (or the next plan) tags it.
+    const untagged = await json(
+      "local ap, cells, E = mod('autopilot'), mod('cells'), mod('engineer') local a, b = storage.engineers[11], storage.engineers[12] " +
+        "b.auto.ore_plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, done = true} local out = {} " +
+        "out.here = #cells.sibling_areas(a, false, ap.H.planned_areas) b.entity.teleport({0, 0}, game.surfaces['aie-second']) out.moved = #cells.sibling_areas(a, false, ap.H.planned_areas) " +
+        "E.tag_plans() out.tag = b.auto.ore_plan.surface b.entity.teleport({0, 10}, game.surfaces[1]) out.back = #cells.sibling_areas(a, false, ap.H.planned_areas) b.auto.ore_plan = nil rcon.print(helpers.table_to_json(out))",
+    );
+    assert.deepEqual([untagged.here > 0, untagged.moved, untagged.tag, untagged.back], [true, 0, "aie-second", 0], `an untagged plan follows its body until migration tags it: ${JSON.stringify(untagged)}`);
 
     // With using the base off, a sibling's private chest isn't collected from (selection and right before taking); one nobody owns is.
     await lua("settings.global['ai-engineer-use-force-production'] = {value = false} rcon.print('ok')");

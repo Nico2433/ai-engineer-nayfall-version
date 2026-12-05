@@ -353,7 +353,7 @@ function M.sibling_areas(rec, without_bus, planned)
     if os then
       local plant = os.plant
       if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end
-      for _, box in ipairs(planned and planned(os, false, name) or {}) do out[#out + 1] = box end
+      for _, box in ipairs(planned and planned(os, false, name, where) or {}) do out[#out + 1] = box end
     end
   end
   return out

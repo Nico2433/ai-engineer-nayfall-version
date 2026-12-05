@@ -168,10 +168,14 @@ async function main() {
     assert.equal(((await a.rawCall("poll", as(7, { after: flooded.items.at(-1).id }))) as any).overflow, undefined, "an app that caught up is told nothing more");
 
     // Death is told to the app of the engineer that died.
+    // (A chat cleared before it dies is still at its generation: the poll reads the record, not the body.)
+    await lua(MOD + " storage.engineers[7].chat_gen = 5 rcon.print('ok')");
+    assert.equal(((await a.poll(0)) as any).clear_generation, 5);
     await lua(MOD + " for _, r in pairs(storage.engineers) do if r.id == 7 then r.entity.die() end end rcon.print('ok')");
     await server.until("A's death event", 30, async () => (await drain(), events.a.some((e) => e.kind === "engineer_died")));
     assert.ok(!events.b.some((e) => e.kind === "engineer_died"), "B isn't told");
     assert.equal(((await a.poll(0)) as any).alive, false);
+    assert.equal(((await a.poll(0)) as any).clear_generation, 5, "dead, it still reports the generation (no spurious clear on respawn)");
     assert.equal(((await b.poll(0)) as any).alive, true);
     await lua(MOD + " for _, r in pairs(storage.engineers) do if r.id == 3 then r.entity.insert{name='iron-plate',count=1} end end rcon.print('ok')");
 

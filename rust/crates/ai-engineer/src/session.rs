@@ -40,7 +40,7 @@ pub struct Shell {
     /// dropped is cancelled by its own host; the endpoint's slots are never forgotten and handed out twice).
     queues: Rc<QueueSet>,
     /// A switch asked for while there was no paired runner; `pairing`: chosen in game under that pairing.
-    queued_model: RefCell<Option<(String, Option<i64>)>>,
+    queued_model: RefCell<Option<(String, Option<i64>, Option<String>)>>,
 }
 
 impl Shell {
@@ -113,7 +113,7 @@ impl Shell {
                         s.busy()
                     }
                     None => {
-                        *self.queued_model.borrow_mut() = Some((name.clone(), None));
+                        *self.queued_model.borrow_mut() = Some((name.clone(), None, None));
                         false
                     }
                 };
@@ -249,13 +249,15 @@ async fn session(shell: &Rc<Shell>, rcon: Rcon, options: &ConfigOptions) -> Resu
     let supervisor = Supervisor::new(bridge, env, switcher);
     // A switch asked for while disconnected, or not applied before the connection dropped. An in-game choice only under
     // the pairing it was made in; the terminal's always.
-    if let Some((name, pairing)) = shell.queued_model.borrow_mut().take() {
-        if pairing.is_some() && pairing != hello["pairing"].as_i64() {
+    if let Some((name, pairing, save)) = shell.queued_model.borrow_mut().take() {
+        // (A choice made in game belongs to the pairing and the save it was made in.)
+        let other_save = save.as_deref().is_some_and(|s| hello["session"].as_str() != Some(s));
+        if (pairing.is_some() && pairing != hello["pairing"].as_i64()) || other_save {
             log(&format!(
-                "model: dropped {name}, chosen in game before the app was paired again"
+                "model: dropped {name}, chosen in game before the app was paired again or another save was loaded"
             ));
         } else {
-            supervisor.request_model(&name, pairing);
+            supervisor.restore_request(&name, pairing, save);
         }
     }
     *shell.supervisor.borrow_mut() = Some(supervisor.clone());

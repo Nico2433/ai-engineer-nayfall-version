@@ -997,9 +997,12 @@ impl Runner {
         }
         // The chat's clear generation is durable in the poll: a clear whose event was never seen (the stream overflowed, the app
         // was away) still drops the conversation.
+        // A `reset` event in this batch is an ordered boundary (below: what came before it is dropped, what came after it stays);
+        // the generation only stands in for one that was lost.
+        let has_reset_event = items.iter().any(|i| i.kind == "reset");
         if let Some(g) = poll.clear_generation {
             let seen = self.inner.borrow().clear_gen;
-            if seen.is_some_and(|s| g > s) {
+            if seen.is_some_and(|s| g > s) && !has_reset_event {
                 (self.log)("chat cleared in game while the app wasn't looking");
                 self.apply_reset();
             }
@@ -1039,9 +1042,11 @@ impl Runner {
                     i.auto_turns = AUTO_TURNS;
                 }
                 "stop" => self.stop(),
-                // (Protocol 7 says it in the poll's clear generation, which can't be lost; the event is the old way.)
-                "reset" if poll.clear_generation.is_none() => self.apply_reset(),
-                "reset" => {}
+                // Where it stands in the batch: everything queued before it (this batch's earlier items too) goes, what follows stays.
+                "reset" => {
+                    (self.log)("chat cleared in game");
+                    self.apply_reset();
+                }
                 "paired" => {}
                 kind => {
                     // Crafting finishing while a job still runs can wait for that job's event; finished research and the

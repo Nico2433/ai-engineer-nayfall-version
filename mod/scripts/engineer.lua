@@ -387,6 +387,19 @@ M.SCHEMA = 2
 -- The tables whose keys are engineer ids (goals' ledgers, task queues, milestones, pings, chat, keep-busy, the AI's turns, status).
 local BY_ENGINEER = {"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status"}
 
+-- Plans made before they carried their surface get it: the one their engineer's body stands on, or died on.
+function M.tag_plans()
+  for _, rec in pairs(storage.engineers) do
+    local name = rec.entity and rec.entity.valid and rec.entity.surface.name or rec.died_on
+    local s = rec.auto
+    if s and name then
+      for _, plan in ipairs({s.plant or false, s.science_spot or false, s.ore_plan or false}) do
+        if plan and plan.surface == nil then plan.surface = name end
+      end
+    end
+  end
+end
+
 -- The one-time migration (on_configuration_changed, before the GUI and goal migrations), deterministic and idempotent: run
 -- twice it changes nothing. The old owner key of an engineer becomes its id (the test owner 0 too), so everything keyed by
 -- it (ledgers, queues, milestones, pings, chat, in-flight jobs and paths, planner turns, event cursors) already stands under
@@ -434,6 +447,7 @@ function M.migrate()
       c.owner = nil
     end
   end
+  M.tag_plans()
   storage.schema = M.SCHEMA
 end
 

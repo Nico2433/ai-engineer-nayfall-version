@@ -1306,7 +1306,7 @@ local function steam(rec, w)
     -- (planned_areas isn't declared yet here: the shared claims helper reads it when called.)
     for _, box in ipairs(M.claims(rec)) do fluid_areas[#fluid_areas + 1] = box end
     spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
-    spot.surface = e.surface.name
+    if spot then spot.surface = e.surface.name end -- (no room: spot is nil and the check below says so)
     s.plant = spot
     goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
   end
@@ -1406,9 +1406,10 @@ end
 M.plan_changed = plan_changed
 
 -- With `surface` (a name): only the plans made on it (a plan without one, from an older save, counts).
-local function planned_areas(s, without_bus, surface)
+local function planned_areas(s, without_bus, surface, default)
   local out = {}
-  local function here(plan) return not (surface and plan and plan.surface) or plan.surface == surface end
+  -- (A plan from an older save carries no surface: it is the one its engineer's body stands on, or died on, `default`.)
+  local function here(plan) return not (surface and plan) or (plan.surface or default or surface) == surface end
   if s.science_spot and s.science_spot.places and here(s.science_spot) then out[#out + 1] = places_box(s.science_spot.places) end
   if s.ore_plan and s.ore_plan.box and here(s.ore_plan) then out[#out + 1] = s.ore_plan.box end
   local plan = here(s.ore_plan) and s.ore_plan
