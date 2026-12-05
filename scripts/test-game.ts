@@ -652,6 +652,7 @@ try {
     // a provider's id wins over a model of the same name; a bad provider id is refused whole.
     const entry = (name: string, provider: string, provider_label: string, model: string) => ({ name, label: `${provider_label} ${model}`, provider, provider_label, model, model_label: model });
     const grouped = [entry("claude-sonnet", "claude", "Claude API", "sonnet"), entry("codex", "codex", "Codex", "default"), entry("codex-gpt-5", "codex", "Codex", "gpt-5")];
+    await game.engineerModel({}); // (the engineer follows the default again: the list marks the default as its model)
     await game.models({ catalog: grouped, default: "claude-sonnet" });
     const groupedList = await choose(0);
     assert.match(groupedList, /Claude API \(claude\)\n {2}sonnet: sonnet \(active\)/, `grouped by provider: ${groupedList}`);
