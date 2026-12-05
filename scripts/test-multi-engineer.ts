@@ -79,6 +79,29 @@ async function main() {
     console.log("outputs:", JSON.stringify(outputs));
     assert.ok(!("iron-gear-wheel" in outputs["11"]) && !("electronic-circuit" in outputs["12"]), "no goal's chest holds the other's product");
 
+    // Task queues are theirs: each runs its own tasks in order, the app of #11 hears only #11's, and pausing #12's queue leaves #11's.
+    const queued = await json(
+      "local o = {} o.a = run(11, 'queue', {action = 'add', tool = 'walk_to', args = {x = 20, y = 0}, title = 'a-walk'}) " +
+        "o.b = run(12, 'queue', {action = 'add', tool = 'walk_to', args = {x = -20, y = 0}, title = 'b-walk'}) " +
+        "o.c = run(12, 'queue', {action = 'add', tool = 'walk_to', args = {x = -30, y = 0}, title = 'b-walk-2'}) rcon.print(helpers.table_to_json(o))",
+    );
+    assert.ok(queued.a.ok && queued.b.ok && queued.c.ok, JSON.stringify(queued));
+    await server.until("both queues to run out", 120, async () => {
+      const r = await json("local o = {} for _, id in ipairs({11, 12}) do local n = 0 for _, t in ipairs(storage.tasks[id].list) do if t.status ~= 'done' then n = n + 1 end end o[#o + 1] = n end rcon.print(helpers.table_to_json(o))");
+      return r[0] === 0 && r[1] === 0;
+    });
+    const titles = JSON.parse(await json("local o = {} for _, id in ipairs({11, 12}) do local l = {} for _, t in ipairs(storage.tasks[id].list) do l[#l + 1] = t.id .. ':' .. t.title end o[tostring(id)] = l end rcon.print(helpers.table_to_json(o))").then((x) => JSON.stringify(x)));
+    assert.deepEqual(titles, { "11": ["1:a-walk"], "12": ["1:b-walk", "2:b-walk-2"] }, "task ids are each queue's own");
+    const told = ((await app.poll(0)) as any).items.filter((i: any) => i.kind === "task_done").map((i: any) => i.data.title);
+    assert.deepEqual(told, ["a-walk"], "the app hears its own engineer's tasks only");
+    await json("rcon.print(helpers.table_to_json(run(12, 'queue', {action = 'pause'})))");
+    const paused = await json("local o = {a = run(11, 'queue', {action = 'add', tool = 'walk_to', args = {x = 10, y = 0}, title = 'a-again'}), b = run(12, 'queue', {action = 'add', tool = 'walk_to', args = {x = -10, y = 0}, title = 'b-again'})} rcon.print(helpers.table_to_json(o))");
+    assert.ok(paused.a.ok && paused.b.ok);
+    await server.until("#11's second task", 60, async () => (await json("rcon.print(helpers.table_to_json({storage.tasks[11].list[2].status}))"))[0] === "done");
+    assert.deepEqual(await json("rcon.print(helpers.table_to_json({storage.tasks[12].list[3].status, storage.tasks[12].paused == true}))"), ["queued", true], "#12's paused queue holds its task while #11's ran");
+    await json("rcon.print(helpers.table_to_json(run(12, 'queue', {action = 'resume'})))");
+    await server.until("#12's task after resuming", 60, async () => (await json("rcon.print(helpers.table_to_json({storage.tasks[12].list[3].status}))"))[0] === "done");
+
     // Stopping one leaves the other running.
     await lua("game.speed = 1 rcon.print('ok')");
     const walks = await json("rcon.print(helpers.table_to_json({a = run(11, 'walk_to', {x = 140, y = 0}), b = run(12, 'walk_to', {x = -140, y = 0})}))");
