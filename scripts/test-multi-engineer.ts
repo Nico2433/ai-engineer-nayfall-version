@@ -147,6 +147,29 @@ async function main() {
     assert.equal(scans.keys.length, 2, `two surfaces asked: ${JSON.stringify(scans)}`);
     assert.deepEqual(scans.seen, [scans.keys[0], scans.keys[1], scans.keys[0], scans.keys[1], scans.keys[0], scans.keys[1]], `with a budget for one scan a tick, the two surfaces' scans alternate: ${JSON.stringify(scans)}`);
 
+    // A scan that has nothing to do doesn't take the turn: the cursor moves only with progress.
+    const idle = await json(
+      "local B = mod('base_supply') local s1, s2 = game.surfaces[1], game.surfaces['aie-second'] B.drop() B.request(s1, game.forces.player, {x = 0, y = 0}) " +
+        "local key1 for k in pairs(storage.base_supply.scans) do key1 = k end local n = 0 " +
+        "while n < 3000 do n = n + 1 B.tick() local sc = storage.base_supply.scans[key1] if sc and #sc.queue == 0 and not sc.cur then break end end " +
+        "B.request(s2, game.forces.player, {x = 0, y = 0}) storage.base_supply.scan_last = nil local u, c = B.UNITS_PER_TICK, B.CELLS_PER_TICK B.UNITS_PER_TICK, B.CELLS_PER_TICK = 1, 1 B.tick() " +
+        "local out = {first_idle = key1, last = storage.base_supply.scan_last} B.UNITS_PER_TICK, B.CELLS_PER_TICK = u, c rcon.print(helpers.table_to_json(out))",
+    );
+    assert.ok(idle.last && idle.last !== idle.first_idle, `a finished scan never takes the turn from one that works: ${JSON.stringify(idle)}`);
+
+    // A plan belongs to the surface it was made on: a body elsewhere (or none) neither hides it nor puts it on another surface.
+    const surfaces = await json(
+      "local ap, cells = mod('autopilot'), mod('cells') local a, b = storage.engineers[11], storage.engineers[12] " +
+        "local plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, done = true} b.auto.ore_plan = plan " +
+        "local out = {} plan.surface = 'aie-second' out.made_elsewhere = #cells.sibling_areas(a, false, ap.H.planned_areas) plan.surface = 'nauvis' out.made_here = #cells.sibling_areas(a, false, ap.H.planned_areas) " +
+        "b.entity.teleport({0, 0}, game.surfaces['aie-second']) out.body_elsewhere = #cells.sibling_areas(a, false, ap.H.planned_areas) b.entity.teleport({0, 10}, game.surfaces[1]) b.auto.ore_plan = nil " +
+        "local places = {{'steam-engine', {position = {x = 312, y = 298}}}} b.auto.ore_plan = {site = {x = 295, y = 295}, chests = {{x = 302.5, y = 295}, {x = 302.5, y = 307}}, done = true, surface = 'nauvis'} out.clash = ap.footprint_clash(a, places) or '' " +
+        "b.auto.ore_plan = nil out.free = ap.footprint_clash(a, {{'steam-engine', {position = {x = 900, y = 900}}}}) or '' rcon.print(helpers.table_to_json(out))",
+    );
+    assert.deepEqual([surfaces.made_elsewhere, surfaces.made_here > 0, surfaces.body_elsewhere > 0], [0, true, true], `claims follow the plan's own surface: ${JSON.stringify(surfaces)}`);
+    assert.match(surfaces.clash, /another plan's or goal's ground/, "a plant footprint over another plan is refused whole");
+    assert.equal(surfaces.free, "", "and one clear of every claim is not");
+
     // With using the base off, a sibling's private chest isn't collected from (selection and right before taking); one nobody owns is.
     await lua("settings.global['ai-engineer-use-force-production'] = {value = false} rcon.print('ok')");
     const privacy = await json(

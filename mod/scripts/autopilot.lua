@@ -1303,8 +1303,10 @@ local function steam(rec, w)
         end
       end
     end
-    for _, box in ipairs(cells.sibling_areas(rec, false, planned_areas)) do fluid_areas[#fluid_areas + 1] = box end
+    -- (planned_areas isn't declared yet here: the shared claims helper reads it when called.)
+    for _, box in ipairs(M.claims(rec)) do fluid_areas[#fluid_areas + 1] = box end
     spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
+    spot.surface = e.surface.name
     s.plant = spot
     goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
   end
@@ -1313,6 +1315,12 @@ local function steam(rec, w)
   for _, p in ipairs(spot.pipes) do places[#places + 1] = {"pipe", {position = p}} end
   places[#places + 1] = {items[2], spot.boiler}
   places[#places + 1] = {items[3], spot.steam_engine}
+  -- The whole footprint against every claim as it stands now (a plan kept from before may sit on what was claimed since).
+  local clash = M.footprint_clash(rec, places)
+  if clash then
+    s.plant = nil
+    return nil, "steam power: the planned plant " .. clash .. "; planning it again", true
+  end
   local action, waiting, steps = place_all(rec, w, places, {{"coal", 20}}, STEAM.label)
   if not steps then return action, waiting end
   steps[#steps + 1] = {action = "insert", item = "coal", count = 20, x = spot.boiler.position.x, y = spot.boiler.position.y}
@@ -1397,20 +1405,39 @@ local function plan_changed(rec)
 end
 M.plan_changed = plan_changed
 
-local function planned_areas(s, without_bus)
+-- With `surface` (a name): only the plans made on it (a plan without one, from an older save, counts).
+local function planned_areas(s, without_bus, surface)
   local out = {}
-  if s.science_spot and s.science_spot.places then out[#out + 1] = places_box(s.science_spot.places) end
-  if s.ore_plan and s.ore_plan.box then out[#out + 1] = s.ore_plan.box end
-  local plan = s.ore_plan
+  local function here(plan) return not (surface and plan and plan.surface) or plan.surface == surface end
+  if s.science_spot and s.science_spot.places and here(s.science_spot) then out[#out + 1] = places_box(s.science_spot.places) end
+  if s.ore_plan and s.ore_plan.box and here(s.ore_plan) then out[#out + 1] = s.ore_plan.box end
+  local plan = here(s.ore_plan) and s.ore_plan
   for _, pl in ipairs(plan and not plan.done and plan.box and plan.places or {}) do
     local p, sb = pl[2].position, plan.box
     if not (p.x > sb.left_top.x and p.x < sb.right_bottom.x and p.y > sb.left_top.y and p.y < sb.right_bottom.y) then
       out[#out + 1] = M.place_box(pl)
     end
   end
-  local g = not without_bus and bus.geometry(s.ore_plan, true)
+  local g = not without_bus and here(s.ore_plan) and bus.geometry(s.ore_plan, true)
   if g then out[#out + 1] = bus.area(g) end
   return out
+end
+
+-- Whether any part of `places` ({item, {position}} as built) lies on a claim of anyone else's (M.claims): why, or nil. Used
+-- for a footprint as a whole, poles and pipes included, right before it is published or built.
+function M.footprint_clash(rec, places)
+  local claims = M.claims(rec)
+  for _, pl in ipairs(places) do
+    local proto = prototypes.item[pl[1]] and prototypes.item[pl[1]].place_result
+    local cb = proto and proto.collision_box
+    local half = cb and math.max(math.abs(cb.left_top.x), math.abs(cb.left_top.y), math.abs(cb.right_bottom.x), math.abs(cb.right_bottom.y)) or 0.5
+    local p = pl[2].position
+    local box = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+    for _, c in ipairs(claims) do
+      if overlaps(c, box) then return "has a " .. pl[1] .. " at " .. serpent.line(util.pos(p)) .. " on another plan's or goal's ground" end
+    end
+  end
+  return nil
 end
 
 -- Everything claimed on the engineer's surface by anyone else's plans: every goal's areas, and the other engineers' plant room,
@@ -1626,6 +1653,10 @@ local function science_spot(e, lab, poles, room, built, units, claims)
           if math.abs(o[1]) <= 6 and math.abs(o[2]) <= 6 then
             local q = {x = math.floor(first.x) + o[1] + 0.5, y = math.floor(first.y) + o[2] + 0.5}
             local free = util.distance(q, first) <= wire and wired(q) and can_place(e.surface, e.force, POLE, q, NORTH)
+            -- (The pole is part of the footprint too: it keeps out of every claim.)
+            for _, c in ipairs(free and claims or {}) do
+              if overlaps(box_at(q, 0.5), c) then free = false break end
+            end
             for _, pl in ipairs(free and places or {}) do
               local half = (pl[1] == ASSEMBLER or pl[1] == LAB) and 1.5 or 0.5
               if overlaps(box_at(q, 0.5), box_at(pl[2].position, half)) then free = false end
@@ -1659,6 +1690,7 @@ local function science_plan(rec, w)
   end
   if not spot then return nil end
   spot.lab = lab.unit_number
+  spot.surface = e.surface.name -- (a plan belongs to the surface it was made on, whatever becomes of the body)
   s.science_spot = spot
   plan_changed(rec)
   return spot
@@ -3698,6 +3730,7 @@ local function ore_lines(rec, w, limited)
       return nil
     end
     s.skipped.ore_lines, s.lines_why = nil, nil
+    plan.surface = e.surface.name
     s.ore_plan = plan
     plan_changed(rec)
     tell(rec, "Setting up ore lines: electric drills putting iron, copper and coal on belts to a smelting area at "

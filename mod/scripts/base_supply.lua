@@ -356,8 +356,10 @@ function M.tick()
     if #scan.queue == 0 and not scan.cur and game.tick - scan.asked > ASKED_TICKS then
       d.scans[key] = nil
     elseif units > 0 then
-      d.scan_last = key
+      local c0, u0 = cells, units
       cells, units = step(d, key, scan, cells, units)
+      -- (Only a scan that did something takes the turn: one waiting on something never holds the others back.)
+      if cells < c0 or units < u0 then d.scan_last = key end
     end
   end
 end

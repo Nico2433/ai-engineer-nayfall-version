@@ -348,10 +348,12 @@ function M.sibling_areas(rec, without_bus, planned)
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
     local os = other ~= rec and other.auto
+    -- (Each plan carries the surface it was made on; one from an older save has the body's, or the one it died on.)
     local where = other.entity and other.entity.valid and other.entity.surface.name or other.died_on
-    if os and where == name then
-      if os.plant and os.plant.room then out[#out + 1] = power.growth_area(os.plant) end
-      for _, box in ipairs(planned and planned(os, false) or {}) do out[#out + 1] = box end
+    if os then
+      local plant = os.plant
+      if plant and plant.room and (plant.surface or where) == name then out[#out + 1] = power.growth_area(plant) end
+      for _, box in ipairs(planned and planned(os, false, name) or {}) do out[#out + 1] = box end
     end
   end
   return out
