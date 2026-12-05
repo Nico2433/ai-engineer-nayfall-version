@@ -34,7 +34,8 @@ async fn body(server: &Server) -> R<()> {
             r#"local t={} for x=-60,60 do for y=-60,60 do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) rcon.print("ok")"#,
         ))
         .await?;
-    server.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    let game = server.game("test-app");
+    game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     // Plates for three iron chests (8 each): the flat ground has no iron ore to smelt more from.
     server
         .lua(concat!(
@@ -46,7 +47,7 @@ async fn body(server: &Server) -> R<()> {
     let (free, ore) = inventory(server).await?;
     println!("before: {{\"free\":{free},\"ore\":{ore}}}");
     server.lua("game.speed=10").await?;
-    server.test_keep_busy(true).await?;
+    game.test_keep_busy(true).await?;
     // Once started it puts all of the ore away, a chest at a time (3650 ore fills two and a bit).
     let (mut chests, mut chest_ore) = (0.0, 0.0);
     // (The build order may smelt a few itself, in a furnace fed by hand.)

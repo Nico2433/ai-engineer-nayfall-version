@@ -3,6 +3,7 @@
 mod case;
 mod check;
 mod commands;
+mod game;
 mod harness;
 mod limits;
 mod modzip;

@@ -9,7 +9,7 @@
 use crate::{R, zipread};
 use engineer_core::modsettings::{StartupValue, encode_mod_settings};
 use engineer_core::rcon::{Rcon, RconOptions};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -312,28 +312,6 @@ struct WatchState {
     since: Option<Instant>,
 }
 
-/// What `tool` answers: a failure is a result for the AI, not an error.
-#[derive(Debug, Clone)]
-pub struct ToolResult {
-    pub ok: bool,
-    pub result: Value,
-    pub error: String,
-}
-
-#[derive(Clone, Debug)]
-struct Scope {
-    legacy: bool,
-    pairing: Option<i64>,
-    engineer: Option<i64>,
-    session: Option<Value>,
-}
-
-const HARNESS_PROTOCOL: i64 = 8;
-const ENGINEER_OPS: [&str; 8] = [
-    "poll", "tool", "world", "tips", "say", "status", "log", "model",
-];
-const APP_OPS: [&str; 2] = ["roster", "models"];
-
 pub struct Server {
     root: PathBuf,
     pub port: u16,
@@ -343,14 +321,14 @@ pub struct Server {
     watch: Arc<StdMutex<WatchState>>,
     stopped: Arc<AtomicBool>,
     watcher: StdMutex<Option<tokio::task::JoinHandle<()>>>,
-    scope: Mutex<Option<Scope>>,
-    app: String,
+    pid: u32,
 }
 
 /// What was started so far, so a failure can stop it.
 #[derive(Default)]
 struct Partial {
     child: Option<Child>,
+    pid: u32,
 }
 
 impl Server {
@@ -537,6 +515,7 @@ impl Server {
             ],
             log,
         )?);
+        partial.pid = partial.child.as_ref().and_then(Child::id).unwrap_or(0);
         let mut rcon = Rcon::new(RconOptions::new("127.0.0.1", port, &password));
         let deadline = Instant::now() + Duration::from_secs(90);
         while !rcon.connected() {
@@ -593,8 +572,7 @@ impl Server {
             })),
             stopped: Arc::new(AtomicBool::new(false)),
             watcher: StdMutex::new(None),
-            scope: Mutex::new(None),
-            app: "test-app".into(),
+            pid: partial.pid,
         };
         server.watch_in_background();
         Ok(server)
@@ -765,176 +743,19 @@ impl Server {
             .map_err(|e| format!("{}: {e}", to.display()))
     }
 
-    // ---- the mod's /aie protocol, as the harness speaks it (scripts/lib/game.ts `Game`) ----
-
-    async fn aie_raw(&self, op: &str, payload: &Map<String, Value>) -> R<Value> {
-        let mut body = Map::new();
-        body.insert("op".into(), json!(op));
-        body.insert("app".into(), json!(self.app));
-        for (k, v) in payload {
-            body.insert(k.clone(), v.clone());
-        }
-        let text = self
-            .command(&format!(
-                "/aie {}",
-                engineer_core::js::stringify(&Value::Object(body))
-            ))
-            .await?;
-        engineer_core::js::parse(&text).map_err(|_| {
-            if text.contains("Unknown command") {
-                "The AI Engineer mod isn't enabled in this game".to_string()
-            } else {
-                format!(
-                    "Unexpected reply from Factorio: {}",
-                    text.chars().take(200).collect::<String>()
-                )
-            }
-        })
+    /// A helper app's view of the mod's protocol (one per app name; they share the server's one RCON connection).
+    pub fn game(&self, app: &str) -> crate::game::Game {
+        crate::game::Game::new(self.rcon.clone(), app)
     }
 
-    async fn aie_scoped(&self, op: &str, payload: &Map<String, Value>) -> R<Map<String, Value>> {
-        let mut slot = self.scope.lock().await;
-        if slot.is_none() {
-            let hello = self.aie_raw("hello", &Map::new()).await?;
-            let legacy = hello["protocol"] != json!(HARNESS_PROTOCOL);
-            let mut scope = Scope {
-                legacy,
-                pairing: hello["pairing"].as_i64(),
-                engineer: None,
-                session: hello.get("session").cloned(),
-            };
-            if !legacy && hello["paired"] == json!(true) {
-                let mut ask = Map::new();
-                ask.insert("protocol".into(), json!(HARNESS_PROTOCOL));
-                ask.insert("pairing".into(), json!(scope.pairing));
-                ask.insert(
-                    "session".into(),
-                    scope.session.clone().unwrap_or(Value::Null),
-                );
-                let roster = self.aie_raw("roster", &ask).await?;
-                scope.engineer = roster["engineers"].get(0).and_then(|e| e["id"].as_i64());
-            }
-            *slot = Some(scope);
-        }
-        let scope = slot.clone().expect("just set");
-        if scope.legacy || !(ENGINEER_OPS.contains(&op) || APP_OPS.contains(&op) || op == "tools") {
-            return Ok(payload.clone());
-        }
-        let mut out = Map::new();
-        out.insert("protocol".into(), json!(HARNESS_PROTOCOL));
-        if let Some(s) = &scope.session {
-            out.insert("session".into(), s.clone());
-        }
-        for (k, v) in payload {
-            out.insert(k.clone(), v.clone());
-        }
-        if op == "tools" {
-            return Ok(out);
-        }
-        if let Some(p) = scope.pairing {
-            out.insert("pairing".into(), json!(p));
-        }
-        if ENGINEER_OPS.contains(&op) && !out.contains_key("engineer") {
-            if let Some(e) = scope.engineer {
-                out.insert("engineer".into(), json!(e));
-            }
-        }
-        Ok(out)
+    /// A request exactly as the console would carry it, with no scoping (`/aie {op, app, ...payload}`): the parsed answer.
+    pub async fn raw(&self, app: &str, op: &str, payload: Value) -> R<Value> {
+        self.game(app).raw_call(op, payload).await
     }
 
-    async fn aie_request(&self, op: &str, payload: Map<String, Value>) -> R<Value> {
-        let test = op.starts_with("test_");
-        if test {
-            *self.scope.lock().await = None;
-        }
-        let send = if op == "hello" || op == "pair" || test {
-            payload.clone()
-        } else {
-            self.aie_scoped(op, &payload).await?
-        };
-        let response = self.aie_raw(op, &send).await?;
-        if test || op == "pair" {
-            *self.scope.lock().await = None;
-        }
-        // (A stale pairing or an engineer that changed: asked again once, with what the mod says now.)
-        let error = response["error"].as_str().unwrap_or("");
-        if response["ok"] != json!(true)
-            && (error.starts_with("Stale pairing") || error.starts_with("Not your engineer"))
-            && !test
-        {
-            *self.scope.lock().await = None;
-            let send = self.aie_scoped(op, &payload).await?;
-            return self.aie_raw(op, &send).await;
-        }
-        Ok(response)
-    }
-
-    async fn aie_call(&self, op: &str, payload: Map<String, Value>) -> R<Value> {
-        let response = self.aie_request(op, payload).await?;
-        if response["ok"] != json!(true) {
-            return Err(response["error"]
-                .as_str()
-                .filter(|e| !e.is_empty())
-                .unwrap_or("Request failed")
-                .to_string());
-        }
-        Ok(response)
-    }
-
-    /// The mod's tool by name. Tool failures are results for the AI, not errors.
-    pub async fn tool(&self, name: &str, args: Value) -> R<ToolResult> {
-        let mut p = Map::new();
-        p.insert("name".into(), json!(name));
-        p.insert("args".into(), args);
-        let response = self.aie_request("tool", p).await?;
-        Ok(if response["ok"] == json!(true) {
-            ToolResult {
-                ok: true,
-                result: response["result"].clone(),
-                error: String::new(),
-            }
-        } else {
-            ToolResult {
-                ok: false,
-                result: Value::Null,
-                error: response["error"]
-                    .as_str()
-                    .filter(|e| !e.is_empty())
-                    .unwrap_or("Tool failed")
-                    .to_string(),
-            }
-        })
-    }
-
-    /// Test-only: a player-less engineer. Fails when `surface` doesn't exist; returns where it really is. `engineer_id` (the first
-    /// spawn only): the engineer's id, 0 by default, which the suites' own Lua addresses it by (TEST_ENGINEER_ID sets another).
-    pub async fn test_spawn(
-        &self,
-        position: Option<(f64, f64)>,
-        surface: Option<&str>,
-        engineer_id: Option<i64>,
-    ) -> R<Value> {
-        let from_env = std::env::var("TEST_ENGINEER_ID")
-            .ok()
-            .and_then(|v| v.parse::<i64>().ok());
-        let mut p = Map::new();
-        if let Some((x, y)) = position {
-            p.insert("position".into(), json!({"x": x, "y": y}));
-        }
-        if let Some(s) = surface {
-            p.insert("surface".into(), json!(s));
-        }
-        if let Some(id) = engineer_id.or(from_env) {
-            p.insert("engineer_id".into(), json!(id));
-        }
-        self.aie_call("test_spawn", p).await
-    }
-
-    /// Test-only stand-in for the owner's keep-busy checkbox.
-    pub async fn test_keep_busy(&self, on: bool) -> R<Value> {
-        let mut p = Map::new();
-        p.insert("on".into(), json!(on));
-        self.aie_call("test_keep_busy", p).await
+    /// The game process's id (its group's, too).
+    pub fn pid(&self) -> u32 {
+        self.pid
     }
 
     /// Closes the server and waits for it: stops the watcher, the RCON connection and the process (its whole group), then removes
