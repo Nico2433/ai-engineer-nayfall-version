@@ -634,8 +634,8 @@ async function checkPeatChest(world: Awaited<ReturnType<typeof startPlanet>>) {
   assert.ok(placed.ok, `the chest place started (${say(placed)})`);
   const chestAt = await waitFor("the chest", `local c=game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${tile.x},${tile.y}},radius=0.4}[1] ` +
     `local d=game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill",position={${dx},${dy}},radius=1.6}[1] ` +
-    `rcon.print(c and (c.position.x..","..c.position.y..",fed="..tostring(d.drop_target==c)) or "no")`);
-  assert.match(chestAt, /fed=true$/, `the chest asked for beside the drill stands at its drop position and receives its output (${chestAt}, tile ${say(tile)})`);
+    `rcon.print(c and (c.position.x..","..c.position.y..",fed="..tostring(d.drop_target ~= nil and d.drop_target.unit_number == c.unit_number)..",target="..tostring(d.drop_target and d.drop_target.name)..",drop="..d.drop_position.x..","..d.drop_position.y) or "no")`);
+  assert.match(chestAt, /fed=true,/, `the chest asked for beside the drill stands at its drop position and receives its output (${chestAt}, tile ${say(tile)})`);
   const stray = Number(await lua(`rcon.print(#game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${chestWanted.x},${chestWanted.y}},radius=0.4})`));
   assert.equal(stray, 0, "no chest stands where the model asked for it, off the output");
   // 2. fueled, the drill fills the chest with peat.
