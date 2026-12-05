@@ -178,6 +178,61 @@ fn to_fixed(n: f64, digits: usize) -> String {
     format!("{n:.digits$}")
 }
 
+/// What the app tells the mod about its models: the bounded catalog (always with the active and the pending ones), the
+/// active name when it is in the catalog and the pending switch.
+pub fn models_payload(catalog: &[CatalogEntry], active: &str, pending: Option<&str>) -> Map<String, Value> {
+    let bounded = bound_catalog(catalog, &[Some(active.to_string()), pending.map(String::from)]);
+    let mut payload = Map::new();
+    payload.insert(
+        "catalog".into(),
+        Value::Array(
+            bounded
+                .iter()
+                .map(|p| {
+                    let mut e = Map::new();
+                    e.insert("name".into(), json!(p.name));
+                    e.insert("label".into(), json!(js::slice(&p.label, 0, Some(120))));
+                    if let Some(provider) = &p.provider {
+                        e.insert("provider".into(), json!(provider));
+                        e.insert(
+                            "provider_label".into(),
+                            json!(js::slice(
+                                p.provider_label.as_deref().unwrap_or(provider),
+                                0,
+                                Some(60)
+                            )),
+                        );
+                        e.insert(
+                            "model".into(),
+                            json!(js::slice(
+                                p.model.as_deref().unwrap_or(&p.name),
+                                0,
+                                Some(80)
+                            )),
+                        );
+                        e.insert(
+                            "model_label".into(),
+                            json!(js::slice(
+                                p.model_label.as_deref().unwrap_or(&p.label),
+                                0,
+                                Some(80)
+                            )),
+                        );
+                    }
+                    Value::Object(e)
+                })
+                .collect(),
+        ),
+    );
+    if catalog.iter().any(|p| p.name == active) {
+        payload.insert("active".into(), json!(active));
+    }
+    if let Some(p) = pending.filter(|p| !p.is_empty()) {
+        payload.insert("pending".into(), json!(p));
+    }
+    payload
+}
+
 pub trait StateStore {
     fn load(&self) -> Option<Value>;
     fn save(&self, state: &Value) -> Result<(), String>;
@@ -486,6 +541,9 @@ pub struct RunnerOptions {
     pub on_status: Option<Log>,
     pub store: Option<Box<dyn StateStore>>,
     pub profiles: Option<Rc<dyn ProfileSwitcher>>,
+    /// The app's models are the supervisor's to publish and take requests for (one catalog for every engineer): this runner
+    /// neither publishes them nor acts on a model request of its own poll.
+    pub app_models: bool,
 }
 
 pub struct Runner {
@@ -495,6 +553,7 @@ pub struct Runner {
     on_status: Option<Log>,
     store: Option<Box<dyn StateStore>>,
     profiles: Option<Rc<dyn ProfileSwitcher>>,
+    app_models: bool,
     inner: RefCell<Inner>,
     play_start: std::time::Instant,
 }
@@ -590,6 +649,7 @@ impl Runner {
             on_status: options.on_status,
             store: options.store,
             profiles: options.profiles,
+            app_models: options.app_models,
             play_start: std::time::Instant::now(),
             inner: RefCell::new(Inner {
                 after: 0,
@@ -955,7 +1015,9 @@ impl Runner {
                 i.name_notice = true;
             }
         }
-        self.sync_models(&poll).await;
+        if !self.app_models {
+            self.sync_models(&poll).await;
+        }
         {
             let mut i = self.inner.borrow_mut();
             for item in &poll.items {
@@ -1196,55 +1258,7 @@ impl Runner {
             }
         }
         let pending = self.inner.borrow().pending_profile.clone();
-        let bounded = bound_catalog(&catalog, &[Some(active.clone()), pending.clone()]);
-        let mut payload = Map::new();
-        payload.insert(
-            "catalog".into(),
-            Value::Array(
-                bounded
-                    .iter()
-                    .map(|p| {
-                        let mut e = Map::new();
-                        e.insert("name".into(), json!(p.name));
-                        e.insert("label".into(), json!(js::slice(&p.label, 0, Some(120))));
-                        if let Some(provider) = &p.provider {
-                            e.insert("provider".into(), json!(provider));
-                            e.insert(
-                                "provider_label".into(),
-                                json!(js::slice(
-                                    p.provider_label.as_deref().unwrap_or(provider),
-                                    0,
-                                    Some(60)
-                                )),
-                            );
-                            e.insert(
-                                "model".into(),
-                                json!(js::slice(
-                                    p.model.as_deref().unwrap_or(&p.name),
-                                    0,
-                                    Some(80)
-                                )),
-                            );
-                            e.insert(
-                                "model_label".into(),
-                                json!(js::slice(
-                                    p.model_label.as_deref().unwrap_or(&p.label),
-                                    0,
-                                    Some(80)
-                                )),
-                            );
-                        }
-                        Value::Object(e)
-                    })
-                    .collect(),
-            ),
-        );
-        if catalog.iter().any(|p| p.name == active) {
-            payload.insert("active".into(), json!(active));
-        }
-        if let Some(p) = pending.filter(|p| !p.is_empty()) {
-            payload.insert("pending".into(), json!(p));
-        }
+        let payload = models_payload(&catalog, &active, pending.as_deref());
         let key = js::stringify(&Value::Object(payload.clone()));
         if key == self.inner.borrow().published_models && poll.models_known && ack.is_none() {
             return;

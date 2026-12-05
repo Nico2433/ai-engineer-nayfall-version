@@ -10,6 +10,7 @@ pub mod credentials;
 pub mod detect;
 pub mod game;
 pub mod http;
+pub mod inference;
 pub mod instance;
 pub mod integration;
 pub mod js;

@@ -167,6 +167,7 @@ async fn run(sc: &Value) -> Value {
                 store: Some(Box::new(FileStore(dir.join("s.state")))),
                 profiles: switcher.clone().map(|s| s as Rc<dyn ProfileSwitcher>),
                 on_status: None,
+                ..Default::default()
             },
         )
     };

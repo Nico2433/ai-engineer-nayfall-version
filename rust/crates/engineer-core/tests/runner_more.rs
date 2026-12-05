@@ -328,6 +328,7 @@ async fn a_state_write_failing_after_the_turn_started_aborts_and_drains_it_no_to
                 store: Some(Box::new(SharedStore(store.clone()))),
                 profiles: None,
                 on_status: None,
+                ..Default::default()
             },
         );
         r.tick().await.unwrap();
