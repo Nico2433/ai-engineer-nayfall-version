@@ -60,9 +60,9 @@ The window can't be opened headless; `test:roster` drives the same handlers (`ro
 - Removing the selected engineer: the window falls back to the owner's first; the drop-down loses its row.
 - Desktop status page: with two or more engineers a row per engineer (`#n name (id n)`, state colour, what it is doing); "waiting for the model" appears for the one in line.
 
-## Step 7 (design only): a model per engineer
+## Step 7: a model per engineer (implemented in 0.2.44)
 
-Owner decision 2026-12-05 ([decisions.md](../decisions.md) "A model per engineer"). Not implemented: it waits for `rust-fixes` (the in-game switch bug, OpenCode models, per-engineer logs) to merge, because it rewrites the same supervisor and switcher code. Names below are those of the multi-engineer branch (`supervisor.rs`, `SharedSwitcher`, `bridge.choose_model`).
+Owner decision 2026-12-05 ([decisions.md](../decisions.md) "A model per engineer"), protocol 8 (a protocol 7 app is refused), `/ai model default` and `/ai model all` kept. Implemented in 0.2.44 as designed below, with these settled details: an engineer without a model of its own **follows the default** (a new default switches such engineers at their turn boundaries, so an app with no customised engineer behaves exactly as before; an engineer with its own model keeps it), the default is saved at once (no engineer's turn is needed), the mod's `rec.model.active` is nil for followers, a saved model that can no longer be made starts the engineer on the default with a log line, console choices are not kept across a reconnect (the game's are, in the mod). Names below are those of the code (`supervisor.rs` `SharedSwitcher`/`HostSwitch`, `bridge.choose_model`, `roster.lua`).
 
 ### Today (one model per app)
 Mod: `storage.models[app]` (catalog, `active`, `pending`), `bridge.choose_model/pick_model` for `/ai model` and the window's drop-downs, the poll's `model_request` until acknowledged. Rust: one `SharedSwitcher` for the whole app (`hold` every runner, drain, prepare once, stage every history, commit once, all-or-none); the profile is saved in `config.json` as the active one.
@@ -103,3 +103,10 @@ Mod: `storage.models[app]` (catalog, `active`, `pending`), `bridge.choose_model/
 2. Mod storage, handlers and commands with the roster fields and the per-engineer ack, tested with the harness's `Game` and fake models.
 3. Rust per-host switcher and supervisor reconcile with the fake v8 bridge; then desktop rows and console.
 4. Migration fixture and the release gate.
+
+### Step 7 visual checks left for the owner / @pilot
+
+- The window's provider and model drop-downs follow the engineer the picker shows (own model, else the default); the "-> model" beside them appears only for that engineer; picking one switches that engineer alone at its next turn boundary.
+- A guest window (assigned engineer) shows no model controls; `/ai model x` with such an engineer selected says whose it is.
+- Desktop, status page: each engineer row ends with its model (and "(default)" when it follows the default); Model & keys: the default pickers on top, then one drop-down per engineer ("Follow the default" and every available model), "-> name" while it switches.
+- A switch while two engineers share one local server: the one whose turn runs finishes first, then switches; the other's turns are not interrupted.
