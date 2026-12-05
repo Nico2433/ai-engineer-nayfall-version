@@ -115,7 +115,7 @@ try {
     ),
   ) as { x: number; y: number };
   const old = `{left_top={x=${drill.x - 1.5},y=${drill.y - 1.5}},right_bottom={x=${drill.x + 1.5},y=${drill.y + 1.5}}}`;
-  await modLua(`table.insert(storage.goals[0].list, {id=991, item="race-test-2", status="PAUSED", origin="PLAYER", block={area=${old}}}) rcon.print("ok")`);
+  await modLua(`table.insert(storage.goals[0].list, {id=991, item="race-test-2", surface="nauvis", status="PAUSED", origin="PLAYER", block={area=${old}}}) rcon.print("ok")`);
   await startPlan();
   await finishPlan();
   const fields = JSON.parse(
@@ -129,6 +129,31 @@ try {
   console.log("with an older area over a drill:", JSON.stringify(drill), JSON.stringify(fields));
   assert.equal(fields.clash, "nil", "the plan fits");
   assert.equal(fields.inside, 0, "no field part in the older area");
+
+  // Another engineer's published plan is as much in the way as a goal's column: engineer #5 (a made record) published an ore plan
+  // over the box this plan took meanwhile; the finished plan is found to clash, and planned again it keeps out of it.
+  const sibling = JSON.parse(
+    await modLua(
+      AP + 'local w=rec.auto.lines_work local b=w.plan.box local before=tostring(ap.lines_clash(rec, w)) ' +
+        'storage.engineers[5]={id=5,owner=0,entity=rec.entity,auto={ore_plan={box=b}}} local with=tostring(ap.lines_clash(rec, w)) ' +
+        'rcon.print(helpers.table_to_json({before=before, with=with}))',
+    ),
+  ) as { before: string; with: string };
+  console.log("a sibling's ore plan over it:", JSON.stringify(sibling));
+  assert.equal(sibling.before, "nil", "the plan fits with nobody else planning");
+  assert.match(sibling.with, /smelting area goes/, "the finished plan clashes with another engineer's published plan");
+  await startPlan();
+  await finishPlan();
+  const kept = JSON.parse(
+    await modLua(
+      AP + 'local w=rec.auto.lines_work assert(w.plan, tostring(w.why)) local a, b=storage.engineers[5].auto.ore_plan.box, w.plan.box ' +
+        'local over=b.left_top.x<a.right_bottom.x and a.left_top.x<b.right_bottom.x and b.left_top.y<a.right_bottom.y and a.left_top.y<b.right_bottom.y ' +
+        'rcon.print(helpers.table_to_json({clash=tostring(ap.lines_clash(rec, w)), overlap=over}))',
+    ),
+  ) as { clash: string; overlap: boolean };
+  console.log("planned again with the sibling's plan there:", JSON.stringify(kept));
+  assert.deepEqual(kept, { clash: "nil", overlap: false }, "a new plan keeps out of another engineer's");
+  await modLua("storage.engineers[5]=nil rcon.print('ok')");
 
   // Copper: the plan published, an iron line furnace holding iron ore only.
   const copper = JSON.parse(
