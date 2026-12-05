@@ -193,10 +193,20 @@ pub fn models_payload(
     active: &str,
     pending: Option<&str>,
 ) -> Map<String, Value> {
-    let bounded = bound_catalog(
-        catalog,
-        &[Some(active.to_string()), pending.map(String::from)],
-    );
+    models_payload_with(catalog, active, pending, &[])
+}
+
+/// `models_payload`, also keeping in the bounded catalog every name in `extra` (each engineer's model and the one it is switching
+/// to, the requests waiting): the game must be able to show and acknowledge them whatever the bounds cut.
+pub fn models_payload_with(
+    catalog: &[CatalogEntry],
+    active: &str,
+    pending: Option<&str>,
+    extra: &[String],
+) -> Map<String, Value> {
+    let mut keep = vec![Some(active.to_string()), pending.map(String::from)];
+    keep.extend(extra.iter().map(|n| Some(n.clone())));
+    let bounded = bound_catalog(catalog, &keep);
     let mut payload = Map::new();
     payload.insert(
         "catalog".into(),

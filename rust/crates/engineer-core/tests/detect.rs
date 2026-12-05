@@ -1447,3 +1447,40 @@ fn long_plain_ids_that_would_be_cut_are_named_by_identity_and_an_endpoint_name_i
     let _ = profiles.choices();
     assert_eq!(profiles.legacy_alias("local-llama3"), None);
 }
+
+/// Every engineer's own model, its switch and the requests waiting stay in the catalog the game is shown, whatever the bounds cut.
+#[test]
+fn the_published_catalog_keeps_every_engineers_targets() {
+    use engineer_core::runner::models_payload_with;
+    let big: Vec<CatalogEntry> = (0..200)
+        .map(|i| CatalogEntry {
+            name: format!("m-{i:03}"),
+            label: format!("Model {i}"),
+            provider: Some("p".into()),
+            ..Default::default()
+        })
+        .collect();
+    let names = |p: &serde_json::Map<String, serde_json::Value>| -> Vec<String> {
+        p["catalog"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let plain = models_payload_with(&big, "m-000", None, &[]);
+    assert!(
+        !names(&plain).contains(&"m-199".to_string()),
+        "cut by the bounds"
+    );
+    let kept = models_payload_with(
+        &big,
+        "m-000",
+        Some("m-150"),
+        &["m-199".into(), "m-120".into()],
+    );
+    for n in ["m-000", "m-150", "m-199", "m-120"] {
+        assert!(names(&kept).contains(&n.to_string()), "{n} kept");
+    }
+    assert!(names(&kept).len() <= MODELS_TOTAL);
+}

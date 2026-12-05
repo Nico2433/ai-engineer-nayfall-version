@@ -125,16 +125,22 @@ async function main() {
     assert.match((await say(3, `remove ${made.id} confirm`)).lines[0]!, /^removed/);
     assert.equal((await a.roster()).engineers!.some((e) => e.id === made.id), false);
 
-    // A model the app stops offering drops the requests for it (the engineer's and the default's).
+    // A request stays until the app answers it: a model missing from the list (it may only not be found yet) doesn't drop it; the app
+    // acknowledges or refuses every request itself. Re-pairing drops what was pending but keeps each engineer's confirmed model.
     await a.models({ catalog, default: "m1" });
     assert.match(await model(3, "m3"), /switching/i, "(the selection fell back to #1 when #3 went)");
     assert.match(await model(3, "default m3"), /default model/);
     await a.models({ catalog: catalog.slice(0, 2), default: "m1" });
-    assert.deepEqual([(await eng(a, 0)).model_request, (await a.roster()).default_request], [undefined, undefined]);
+    const kept = [(await eng(a, 0)).model_request?.name, (await a.roster()).default_request?.name];
+    assert.deepEqual(kept, ["m3", "m3"], "the requests wait for the app's answer");
+    await a.engineerModel({ engineer: 20, active: "m2", pending: "m1" });
+    assert.equal((await eng(a, 0)).model_pending, "m1");
 
     // Models and requests are dropped with the pairing (one owner, one app).
     assert.equal((await raw("mo-c", "test_pair", { owner: 3 })).ok, true);
     assert.equal((await new Game(server.rcon, "mo-c").roster()).models_known, undefined, "a new pairing starts with nothing published");
+    const after = (await new Game(server.rcon, "mo-c").roster()).engineers![0]!;
+    assert.deepEqual([after.model_request, after.model_pending, after.model_active], [undefined, undefined, "m2"], "pending and requests go with the pairing, the confirmed model stays");
     console.log("Models test passed.");
   } finally {
     await server.stop();

@@ -641,10 +641,13 @@ try {
     await game.engineerModel({ active: "claude-sonnet", pending: "local-a", ack: first.id });
     assert.equal((await game.roster()).engineers![0]!.model_request, undefined, "acknowledged");
     assert.match(await choose(0), /local-a: A \(local\) \(switching to it\)/);
-    // A request for a model the app no longer offers is dropped.
+    // A request for a model the app no longer offers stays until the app answers it (it may only not have found it yet).
     assert.match(await choose(0, "claude-sonnet"), /switching to/i);
+    const waiting = (await game.roster()).engineers![0]!.model_request!;
     await game.models({ catalog: [{ name: "local-a", label: "A" }], default: "local-a" });
-    assert.equal((await game.roster()).engineers![0]!.model_request, undefined);
+    assert.deepEqual((await game.roster()).engineers![0]!.model_request, waiting, "the catalog doesn't drop it");
+    await game.engineerModel({ active: "local-a", ack: waiting.id });
+    assert.equal((await game.roster()).engineers![0]!.model_request, undefined, "the app's answer does");
     // Grouped models (protocol 6): the list is grouped by provider; `<provider>` alone lists its models, `<provider> <model>` chooses,
     // a provider's id wins over a model of the same name; a bad provider id is refused whole.
     const entry = (name: string, provider: string, provider_label: string, model: string) => ({ name, label: `${provider_label} ${model}`, provider, provider_label, model, model_label: model });

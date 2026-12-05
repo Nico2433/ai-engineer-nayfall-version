@@ -12,8 +12,8 @@ use engineer_core::game::{Bridge, EngineerGame, Game, Roster, RosterEntry, is_fo
 use engineer_core::inference::QueueSet;
 use engineer_core::prompt::{WorldFacts, world_facts};
 use engineer_core::runner::{
-    Backend, CatalogEntry, FileStore, Log, ProfileSwitcher, Runner, RunnerOptions, models_payload,
-    room_warning,
+    Backend, CatalogEntry, FileStore, Log, ProfileSwitcher, Runner, RunnerOptions,
+    models_payload_with, room_warning,
 };
 use engineer_core::tips::{TIP_MAX, TIPS_MAX, fit_tips};
 use engineer_core::tools::Catalog;
@@ -152,6 +152,8 @@ pub struct Host {
     deferred: Cell<Option<std::time::Instant>>,
     /// What the mod was last refused when told its model (said once).
     model_error: RefCell<String>,
+    /// The model it chose that can't be made now (nothing else is run in its place: it stays on hold until it is given another).
+    missing: RefCell<Option<String>>,
 }
 
 /// A model switch of one engineer.
@@ -160,6 +162,9 @@ pub struct HostSwitch {
     pub name: String,
     /// Its own choice (kept in its saved state, whatever the default becomes), else it follows the app's default.
     pub own: bool,
+    /// The game's request (its id) it answers: acknowledged only when the switch is done (or refused), so the mod keeps it, and a
+    /// reconnect takes it up again.
+    pub request: Option<i64>,
 }
 
 /// Which engineers a console command means: one by id or by its number (#n), or all.
@@ -184,6 +189,16 @@ impl Who {
     }
 }
 
+/// Where an engineer's host starts.
+enum Start {
+    /// On this backend (second: it is the engineer's own choice, else it follows the default).
+    Ready(Backend, bool),
+    /// Its model may only not be found yet: not made now.
+    Wait,
+    /// Its own model, which can't be made: the host is made on the default's backend but on hold.
+    Unavailable(Backend, String),
+}
+
 /// The file an engineer's own model choice is kept in, beside its conversation (the name of a profile, nothing else).
 fn model_file(dir: &Path, key: &str) -> PathBuf {
     dir.join(format!("{key}.model"))
@@ -196,6 +211,20 @@ fn read_model(dir: &Path, key: &str) -> Option<String> {
 }
 
 impl Host {
+    /// A switch is asked for: no new turn starts from now on (before the runner's next tick), until it is done or given up.
+    fn set_switch(&self, sw: HostSwitch) {
+        *self.switch.borrow_mut() = Some(sw);
+        self.runner.hold(true);
+    }
+
+    /// The switch is over (done, refused or no longer needed): turns start again, unless it waits for a model to be chosen.
+    fn end_switch(&self) {
+        *self.switch.borrow_mut() = None;
+        if self.missing.borrow().is_none() {
+            self.runner.hold(false);
+        }
+    }
+
     /// Replaces the warm-up in flight (the old one is cancelled).
     fn set_warm(&self, task: Option<tokio::task::JoinHandle<()>>) {
         if let Some(old) = self.warm.replace(task) {
@@ -338,6 +367,8 @@ pub struct Supervisor {
     reported: RefCell<Option<Vec<crate::events::EngineerRow>>>,
     /// The labels of the models in the app's list, by name (the rows show them).
     labels: RefCell<std::collections::HashMap<String, String>>,
+    /// Since when an engineer's saved model waits for the first look at the machine (its host isn't made until it is found, or the wait ends).
+    spawn_wait: RefCell<std::collections::HashMap<i64, std::time::Instant>>,
     /// A tick lower than `max_tick` was seen: an earlier point of the save was loaded; it is where the game is now.
     rewound_to: Cell<Option<i64>>,
     owner: Cell<i64>,
@@ -368,6 +399,7 @@ impl Supervisor {
             max_tick: Cell::new(0),
             reported: RefCell::new(None),
             labels: RefCell::new(Default::default()),
+            spawn_wait: RefCell::new(Default::default()),
             rewound_to: Cell::new(None),
             owner: Cell::new(0),
             taken_request: Cell::new(None),
@@ -415,12 +447,15 @@ impl Supervisor {
                 },
                 doing: h.doing.borrow().clone(),
                 model: h.model.borrow().clone(),
-                model_label: self
-                    .labels
-                    .borrow()
-                    .get(&*h.model.borrow())
-                    .cloned()
-                    .unwrap_or_else(|| h.model.borrow().clone()),
+                model_label: match h.missing.borrow().as_ref() {
+                    Some(n) => format!("{n} (not available: waiting for a choice)"),
+                    None => self
+                        .labels
+                        .borrow()
+                        .get(&*h.model.borrow())
+                        .cloned()
+                        .unwrap_or_else(|| h.model.borrow().clone()),
+                },
                 own_model: !h.follows.get(),
                 switching: h.switch.borrow().as_ref().map(|s| s.name.clone()),
             })
@@ -555,81 +590,135 @@ impl Supervisor {
             "model: the default is now {}; engineers without a model of their own switch as each turn ends",
             backend.label
         ));
-        for h in self.hosts.borrow().values() {
-            let busy_own = h.switch.borrow().as_ref().is_some_and(|s| s.own);
-            if h.follows.get() && !busy_own && *h.model.borrow() != name {
-                *h.switch.borrow_mut() = Some(HostSwitch {
+        let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
+        for h in hosts {
+            if !h.follows.get() {
+                continue;
+            }
+            let own_switch = h.switch.borrow().as_ref().is_some_and(|s| s.own);
+            if own_switch {
+                continue;
+            }
+            if *h.model.borrow() == name {
+                // (Back to what it runs: a switch still waiting for its turn to end is no longer needed.)
+                if h.switch.borrow().is_some() {
+                    h.end_switch();
+                    self.tell_model(&h, None, None).await;
+                }
+            } else {
+                h.set_switch(HostSwitch {
                     name: name.clone(),
                     own: false,
+                    request: None,
                 });
             }
         }
     }
 
-    /// Every engineer with a switch asked for stops starting turns, finishes the one it is in, and then, between turns, takes the
-    /// backend (its history handed over by its own agent; the others' are not touched). A failure keeps its old model, its
-    /// history and settings, and says why.
+    /// Every engineer with a switch asked for stops starting turns (from the moment it was asked), finishes the one it is in, and
+    /// then, between turns, takes the backend (its history handed over by its own agent; the others' are not touched). Saving the
+    /// choice is part of the switch: if it can't be saved the engineer is put back as it was. A failure keeps its old model, its
+    /// history and settings, and says why. The game's request is acknowledged only now.
     async fn drive_hosts(&self) {
         let hosts: Vec<Rc<Host>> = self.hosts.borrow().values().cloned().collect();
         for h in hosts {
-            let Some(sw) = h.switch.borrow().clone() else {
+            let Some(mut sw) = h.switch.borrow().clone() else {
                 continue;
             };
+            // What it follows is the default as it is now, whatever it was when the switch was asked.
+            if !sw.own {
+                sw.name = self.switcher.default_name();
+                h.switch.borrow_mut().as_mut().unwrap().name = sw.name.clone();
+            }
+            let same_choice = h.follows.get() == !sw.own && h.missing.borrow().is_none();
+            if *h.model.borrow() == sw.name && same_choice {
+                // Nothing to change (A, then B, then A again while it was busy): no handoff, no wait.
+                h.end_switch();
+                self.tell_model(&h, sw.request, None).await;
+                continue;
+            }
             h.runner.hold(true);
             if h.runner.busy() {
                 continue; // (drained in a later round)
             }
             // Already on it: only whose choice it is changes (its own, or the default's it follows), with no handoff at all.
             if *h.model.borrow() == sw.name {
-                h.follows.set(!sw.own);
-                if sw.own {
-                    let _ = std::fs::write(model_file(&self.env.conversations, &h.key), &sw.name);
-                } else {
-                    let _ = std::fs::remove_file(model_file(&self.env.conversations, &h.key));
+                match self.persist_choice(&h, &sw) {
+                    Ok(()) => {
+                        h.follows.set(!sw.own);
+                        *h.missing.borrow_mut() = None;
+                        h.end_switch();
+                        self.tell_model(&h, sw.request, None).await;
+                    }
+                    Err(e) => self.fail_switch(&h, &sw, &e).await,
                 }
-                *h.switch.borrow_mut() = None;
-                h.runner.hold(false);
-                self.tell_model(&h, None, None).await;
                 continue;
             }
-            let outcome = match self.switcher.prepare(&sw.name).await {
+            let staged = match self.switcher.prepare(&sw.name).await {
                 Ok(backend) => h
                     .runner
                     .begin_switch(&backend)
-                    .map(|(_, outcome)| (backend, outcome)),
+                    .map(|(before, outcome)| (backend, before, outcome)),
                 Err(e) => Err(e),
             };
-            match outcome {
-                Ok((backend, outcome)) => {
+            match staged {
+                Ok((backend, before, outcome)) => {
+                    // (The choice is saved before the switch is believed: if it can't be, the history goes back as it was.)
+                    if let Err(e) = self.persist_choice(&h, &sw) {
+                        if let Err(undo) = h.runner.rollback_switch(before) {
+                            self.say(&format!(
+                                "model: #{} {}'s conversation file couldn't be put back ({undo}); it goes on with it in memory",
+                                h.number, h.name
+                            ));
+                        }
+                        self.fail_switch(&h, &sw, &e).await;
+                        continue;
+                    }
                     h.runner.finish_switch(&backend, outcome);
                     if let Some(warm) = &self.env.warm {
                         h.set_warm(warm(&h.agent));
                     }
                     *h.model.borrow_mut() = sw.name.clone();
                     h.follows.set(!sw.own);
-                    if sw.own {
-                        let _ =
-                            std::fs::write(model_file(&self.env.conversations, &h.key), &sw.name);
-                    } else {
-                        let _ = std::fs::remove_file(model_file(&self.env.conversations, &h.key));
-                    }
-                    *h.switch.borrow_mut() = None;
-                    h.runner.hold(false);
-                    self.tell_model(&h, None, None).await;
+                    *h.missing.borrow_mut() = None;
+                    h.end_switch();
+                    self.tell_model(&h, sw.request, None).await;
                 }
-                Err(e) => {
-                    *h.switch.borrow_mut() = None;
-                    h.runner.hold(false);
-                    let line = format!(
-                        "model: couldn't switch to {}, still on {}: {e}",
-                        sw.name,
-                        h.model.borrow()
-                    );
-                    self.say(&format!("#{} {}: {line}", h.number, h.name));
-                    self.tell_model(&h, None, Some(&line)).await;
-                }
+                Err(e) => self.fail_switch(&h, &sw, &e).await,
             }
         }
+    }
+
+    /// Keeps an engineer's choice beside its conversation: its own model is written, following the default removes the file (a file
+    /// that is already absent is fine; one that can't be removed or written is a failure).
+    fn persist_choice(&self, h: &Rc<Host>, sw: &HostSwitch) -> Result<(), String> {
+        let path = model_file(&self.env.conversations, &h.key);
+        if sw.own {
+            std::fs::write(&path, &sw.name)
+                .map_err(|e| format!("its choice couldn't be saved ({e})"))
+        } else {
+            match std::fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!("its saved choice couldn't be removed ({e})")),
+            }
+        }
+    }
+
+    /// A switch that didn't happen: the engineer is as it was, the owner and the mod are told why, and the request is answered.
+    async fn fail_switch(&self, h: &Rc<Host>, sw: &HostSwitch, why: &str) {
+        h.end_switch();
+        let line = format!(
+            "model: couldn't switch to {}, still on {}: {why}",
+            sw.name,
+            if h.missing.borrow().is_some() {
+                "nothing (waiting for a choice)".to_string()
+            } else {
+                h.model.borrow().clone()
+            }
+        );
+        self.say(&format!("#{} {}: {line}", h.number, h.name));
+        self.tell_model(h, sw.request, Some(&line)).await;
     }
 
     /// Tells the mod what model engineer `h` runs on and what it is switching to (engineer scope), acknowledging the request
@@ -663,25 +752,74 @@ impl Supervisor {
         }
     }
 
-    /// Where engineer `entry` starts: the model it chose (kept beside its conversation), else the one the mod last confirmed for
-    /// it, else the app's default. A model that can no longer be made (not listed, its key gone) is said, and the default is used.
-    async fn initial_backend(&self, key: &str, entry: &RosterEntry) -> (Backend, bool) {
-        let wanted =
-            read_model(&self.env.conversations, key).or_else(|| entry.model_active.clone());
-        match wanted {
-            None => (self.switcher.current(), false),
-            // (Its own choice is the default's name today: it stays its own.)
-            Some(name) if name == self.switcher.default_name() => (self.switcher.current(), true),
-            Some(name) => match self.switcher.prepare(&name).await {
-                Ok(b) => (b, true),
-                Err(e) => {
-                    self.say(&format!(
-                        "#{} {}: its model {name} can't be used ({e}); it starts on the default",
-                        entry.number, entry.name
-                    ));
-                    (self.switcher.current(), false)
+    /// Where engineer `entry` starts: the model it chose (kept beside its conversation) or the one the game last confirmed for it (if
+    /// they differ, the game's: it is what the owner sees), else the app's default. A name from before an update is mapped to the
+    /// model it stands for now. One that can't be made while the first look at the machine isn't done waits (bounded); after that it
+    /// is unavailable: the engineer is made but stays on hold until it is given a model, never silently the default.
+    async fn initial_backend(&self, key: &str, entry: &RosterEntry) -> Start {
+        let file = read_model(&self.env.conversations, key);
+        let game = entry.model_active.clone();
+        let wanted = match (&file, &game) {
+            (Some(f), Some(g)) if f != g => {
+                self.say(&format!(
+                    "#{} {}: its saved model ({f}) and the game's ({g}) differ; the game's is used",
+                    entry.number, entry.name
+                ));
+                game.clone()
+            }
+            (Some(f), _) => Some(f.clone()),
+            (None, g) => g.clone(),
+        };
+        let Some(name) = wanted else {
+            return Start::Ready(self.switcher.current(), false);
+        };
+        if name == self.switcher.default_name() {
+            self.keep_choice(key, &name);
+            return Start::Ready(self.switcher.current(), true);
+        }
+        let mut last = match self.switcher.prepare(&name).await {
+            Ok(b) => {
+                self.keep_choice(key, &name);
+                return Start::Ready(b, true);
+            }
+            Err(e) => e,
+        };
+        // A name from before an update: the one model it stands for now.
+        if let Some(now) = self.switcher.alias(&name)
+            && self
+                .switcher
+                .catalog()
+                .is_some_and(|c| c.iter().any(|p| p.name == now))
+        {
+            match self.switcher.prepare(&now).await {
+                Ok(b) => {
+                    self.keep_choice(key, &now);
+                    return Start::Ready(b, true);
                 }
-            },
+                Err(e) => last = e,
+            }
+        }
+        if !self.switcher.detection_ready() {
+            let since = *self
+                .spawn_wait
+                .borrow_mut()
+                .entry(entry.id)
+                .or_insert_with(std::time::Instant::now);
+            if since.elapsed() < self.defer_limit.get() {
+                return Start::Wait;
+            }
+        }
+        self.say(&format!(
+            "#{} {}: its model {name} can't be used ({last})",
+            entry.number, entry.name
+        ));
+        Start::Unavailable(self.switcher.current(), name)
+    }
+
+    /// Writes the choice beside the conversation when it isn't there (healing a lost file; a failure is not the start's to refuse).
+    fn keep_choice(&self, key: &str, name: &str) {
+        if read_model(&self.env.conversations, key).as_deref() != Some(name) {
+            let _ = std::fs::write(model_file(&self.env.conversations, key), name);
         }
     }
 
@@ -727,9 +865,10 @@ impl Supervisor {
         }
         let mut asked = vec![];
         for h in hosts {
-            *h.switch.borrow_mut() = Some(HostSwitch {
+            h.set_switch(HostSwitch {
                 name: name.to_string(),
                 own,
+                request: None,
             });
             asked.push((h.id, h.number, h.name.clone()));
         }
@@ -845,12 +984,20 @@ impl Supervisor {
     }
 
     async fn spawn(self: &Rc<Self>, roster: &Roster, entry: &RosterEntry) -> Result<(), String> {
-        let game = self.bridge.engineer(entry.id, roster.pairing);
         let session = roster
             .session
             .clone()
             .unwrap_or_else(|| self.session.borrow().clone().unwrap_or_default());
         let key = engineer_key(&session, roster.owner, entry.id);
+        // Its model first: a saved one that isn't found yet (the first look at the machine isn't done) holds the engineer back, with
+        // nothing else made for it meanwhile.
+        let (backend, own, missing) = match self.initial_backend(&key, entry).await {
+            Start::Wait => return Ok(()),
+            Start::Ready(b, own) => (b, own, None),
+            Start::Unavailable(b, name) => (b, true, Some(name)),
+        };
+        self.spawn_wait.borrow_mut().remove(&entry.id);
+        let game = self.bridge.engineer(entry.id, roster.pairing);
         if entry.number == 1 {
             let legacy = roster.engineers.iter().filter(|e| e.legacy).count();
             match adopt_legacy(
@@ -888,8 +1035,6 @@ impl Supervisor {
             }
             None => None,
         };
-        // Its model: what it chose (kept beside its conversation), else what the mod last confirmed for it, else the app's default.
-        let (backend, own) = self.initial_backend(&key, entry).await;
         let agent = Rc::new(Agent::new(
             backend.api.clone(),
             backend.settings.clone(),
@@ -959,6 +1104,9 @@ impl Supervisor {
             );
         }
         let model = backend.name.clone();
+        if missing.is_some() {
+            runner.hold(true);
+        }
         self.hosts.borrow_mut().insert(
             entry.id,
             Rc::new(Host {
@@ -977,18 +1125,32 @@ impl Supervisor {
                 taken: Cell::new(None),
                 deferred: Cell::new(None),
                 model_error: RefCell::new(String::new()),
+                missing: RefCell::new(missing.clone()),
             }),
         );
         self.say(&format!(
             "engineer #{} {} (id {}) is here",
             entry.number, entry.name, entry.id
         ));
+        if let Some(name) = missing {
+            // (Never the default in its place without a word: it waits, on hold, for the owner to choose.)
+            let line = format!(
+                "Its model {name} isn't available now (not found, or its key is gone), so it waits: choose another for it (/ai model <name>, or `model set --engineer {} <model>`), or `model set --engineer {} default`.",
+                entry.id, entry.id
+            );
+            self.say(&format!("#{} {}: {line}", entry.number, entry.name));
+            let h = self.hosts.borrow().get(&entry.id).cloned();
+            if let Some(h) = h {
+                self.tell_model(&h, None, Some(&line)).await;
+            }
+        }
         Ok(())
     }
 
     /// Lets one engineer go for good: the game scope is revoked first (nothing a late reply says reaches the game), its turn
     /// aborted (a request waiting for the model leaves the queue) and drained, and its conversation forgotten.
     pub async fn remove(&self, id: i64, why: &str) {
+        self.spawn_wait.borrow_mut().remove(&id);
         let Some(host) = self.hosts.borrow_mut().remove(&id) else {
             return;
         };
@@ -1010,6 +1172,7 @@ impl Supervisor {
 
     /// `forget_state`: their saved state goes too (cursors, queued work, resume markers), so none of it is believed again.
     async fn drop_all_with(&self, why: &str, forget_state: bool) {
+        self.spawn_wait.borrow_mut().clear();
         let hosts: Vec<Rc<Host>> = std::mem::take(&mut *self.hosts.borrow_mut())
             .into_values()
             .collect();
@@ -1142,7 +1305,21 @@ impl Supervisor {
             }
         }
         let pending = self.pending_model.borrow().clone();
-        let mut payload = models_payload(&catalog, &active, pending.as_deref());
+        // (Every engineer's model and switch, and every request waiting, stay in the bounded list the game is shown.)
+        let mut targets: Vec<String> = vec![];
+        for h in self.hosts.borrow().values() {
+            targets.push(h.model.borrow().clone());
+            if let Some(sw) = h.switch.borrow().as_ref() {
+                targets.push(sw.name.clone());
+            }
+        }
+        for e in &roster.engineers {
+            targets.extend(e.model_active.iter().cloned());
+            targets.extend(e.model_pending.iter().cloned());
+            targets.extend(e.model_request.iter().map(|(_, n)| n.clone()));
+        }
+        targets.extend(roster.default_request.iter().map(|(_, n)| n.clone()));
+        let mut payload = models_payload_with(&catalog, &active, pending.as_deref(), &targets);
         // (The app's active model is the default of its engineers, in protocol 8.)
         if let Some(v) = payload.remove("active") {
             payload.insert("default".into(), v);
@@ -1186,12 +1363,23 @@ impl Supervisor {
             if let Some((rid, name)) = &entry.model_request {
                 match self.resolve_request(roster, &catalog, *rid, name, &h.taken, &h.deferred) {
                     Resolution::Wait => {}
-                    Resolution::Taken => ack = Some(*rid),
+                    // (Taken: acknowledged once its switch is done, so the game keeps the request meanwhile and a reconnect takes
+                    // it up again; a request already done is acknowledged again in case the answer was lost.)
+                    Resolution::Taken => {
+                        let working = h
+                            .switch
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|s| s.request == Some(*rid));
+                        if !working {
+                            ack = Some(*rid);
+                        }
+                    }
                     Resolution::Take(n, mapped) => {
-                        ack = Some(*rid);
-                        *h.switch.borrow_mut() = Some(HostSwitch {
+                        h.set_switch(HostSwitch {
                             name: n.clone(),
                             own: true,
+                            request: Some(*rid),
                         });
                         self.say(&format!(
                             "#{} {}: model {n} chosen in game{}{}",

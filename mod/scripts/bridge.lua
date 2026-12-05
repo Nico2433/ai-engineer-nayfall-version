@@ -337,6 +337,13 @@ end
 
 -- Drops an app's pairing and everything kept for it: its owner, generation and models (with any request).
 local function unbind(app)
+  -- (What the app was asked and hadn't finished: each engineer's request and switch in progress go with the pairing; what it
+  -- confirmed, an engineer's own model, stays.)
+  local owner = storage.apps[app]
+  for _, id in ipairs(owner and util.engineer_ids(owner) or {}) do
+    local own = storage.engineers[id].model
+    if own then own.request, own.pending = nil, nil end
+  end
   storage.apps[app] = nil
   if storage.models then storage.models[app] = nil end
   if storage.app_pairing then storage.app_pairing[app] = nil end
@@ -757,13 +764,9 @@ ops.models = function(req)
   local m = storage.models[req.app] or {}
   storage.models[req.app] = m
   m.catalog, m.default, m.pending = catalog, default, pending
-  -- Taken (the app's own pending shows it from now on), or no longer a model the app offers.
-  if m.request and (m.request.id == req.ack or not known[m.request.name]) then m.request = nil end
-  -- (An engineer's request for a model that is no longer offered goes too.)
-  for _, id in ipairs(util.engineer_ids(owner)) do
-    local own = storage.engineers[id].model
-    if own and own.request and not known[own.request.name] then own.request = nil end
-  end
+  -- Taken: the app says so. (A request for a model the list doesn't hold stays: the app may only not have found it yet, and it
+  -- acknowledges or refuses every request itself.)
+  if m.request and m.request.id == req.ack then m.request = nil end
   gui.show_models(owner)
   return {}
 end
@@ -788,8 +791,8 @@ ops.model = function(req)
   rec.model = rec.model or {}
   rec.model.active, rec.model.pending = req.active, req.pending
   local request = rec.model.request
-  -- Taken (its own pending shows it from now on), refused, or no longer a model the app offers.
-  if request and (request.id == req.ack or not known[request.name]) then rec.model.request = nil end
+  -- Done or refused: the app says so (the request stays until it does, so a reconnect finds it again).
+  if request and request.id == req.ack then rec.model.request = nil end
   if req.error and req.error ~= "" then gui.log(id, "AI Engineer", plain(req.error, 300)) end
   gui.show_models(owner)
   return {}

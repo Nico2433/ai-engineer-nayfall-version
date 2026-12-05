@@ -1494,8 +1494,8 @@ fn a_newer_in_game_choice_for_a_busy_engineer_replaces_the_one_waiting_and_only_
                 .engineer_models
                 .borrow()
                 .iter()
-                .any(|(id, p)| *id == 11 && p["ack"] == json!(7) && p["pending"] == json!("big")),
-            "taken: acknowledged, and its switch in progress is told"
+                .any(|(id, p)| *id == 11 && p["pending"] == json!("big") && p.get("ack").is_none()),
+            "taken: its switch in progress is told, the request is kept (acknowledged when it is done)"
         );
         r.modd.roster.borrow_mut().engineers[0].model_request = Some((8, "small".into()));
         r.sup.tick().await.unwrap();
@@ -1938,12 +1938,17 @@ fn an_engineers_own_model_survives_a_restart_and_comes_back_from_the_mod_if_the_
         r.start().await;
         assert_eq!(r.sup.rows()[1].model, "big");
         assert!(r.sup.rows()[1].own_model);
-        // A saved model that can't be made starts on the default, said.
+        // A saved model that can't be made is never swapped for the default in silence: the engineer waits, on hold, and the owner is told.
         let r = rig("ghostfile", &TWO);
         std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "ghost").unwrap();
         r.start().await;
-        assert_eq!(r.sup.rows()[1].model, "small");
-        assert!(!r.sup.rows()[1].own_model);
+        let row = r.sup.rows()[1].clone();
+        assert!(
+            row.own_model
+                && row.model_label.contains("ghost")
+                && row.model_label.contains("not available"),
+            "{row:?}"
+        );
         assert!(
             r.log
                 .borrow()
@@ -1951,6 +1956,37 @@ fn an_engineers_own_model_survives_a_restart_and_comes_back_from_the_mod_if_the_
                 .any(|l| l.contains("its model ghost can't be used")),
             "{:?}",
             r.log.borrow()
+        );
+        assert!(
+            r.modd
+                .engineer_models
+                .borrow()
+                .iter()
+                .any(|(id, p)| *id == 12
+                    && p["error"]
+                        .as_str()
+                        .is_some_and(|e| e.contains("ghost") && e.contains("waits"))),
+            "the owner is told in its chat"
+        );
+        r.say(12, "b");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.model.order.borrow().is_empty() && r.big.order.borrow().is_empty(),
+            "no turn on any model while it waits"
+        );
+        // Given a model (the default here), it goes on.
+        r.sup.follow_default(Who::Id(12)).unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.sup.rows()[1].model, "small");
+        assert!(!r.sup.rows()[1].own_model);
+        assert_eq!(
+            r.model.order.borrow().len(),
+            1,
+            "its waiting message is handled now"
         );
         // Removing an engineer takes its choice with its conversation.
         let r = rig("forget", &TWO);
@@ -2059,4 +2095,279 @@ fn who_is_an_id_a_number_or_all() {
     assert_eq!(Who::parse(" ALL "), Some(Who::All));
     assert_eq!(Who::parse("#"), None);
     assert_eq!(Who::parse("two"), None);
+}
+
+#[test]
+fn an_engineers_request_survives_a_reconnect_it_is_acknowledged_only_when_its_switch_is_done() {
+    run(async {
+        let r = rig("reconnect", &TWO);
+        r.model.hold.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.modd.roster.borrow_mut().engineers[0].model_request = Some((7, "big".into()));
+        r.sup.tick().await.unwrap();
+        assert!(
+            !r.modd
+                .engineer_models
+                .borrow()
+                .iter()
+                .any(|(_, p)| p["ack"] == json!(7)),
+            "not acknowledged while its switch waits for the turn to end"
+        );
+        // The connection is lost and made again: the hosts are made anew from the roster, which still lists the request.
+        r.sup.drop_all("reconnect").await;
+        r.model.release.notify_one();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let rows = r.sup.rows();
+        assert_eq!(
+            (
+                rows[0].model.as_str(),
+                rows[0].own_model,
+                rows[0].switching.clone()
+            ),
+            ("big", true, None),
+            "{rows:?}"
+        );
+        assert!(
+            r.modd
+                .engineer_models
+                .borrow()
+                .iter()
+                .any(|(id, p)| *id == 11 && p["ack"] == json!(7) && p["active"] == json!("big")),
+            "acknowledged with the new model once done: {:?}",
+            r.modd.engineer_models.borrow()
+        );
+    });
+}
+
+#[test]
+fn a_follower_asked_a_b_a_while_busy_ends_on_a_following_a() {
+    run(async {
+        let r = rig("aba", &TWO);
+        r.model.hold.set(true);
+        r.start().await;
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        r.sup.request_model("big", None);
+        r.sup.tick().await.unwrap();
+        assert_eq!(r.sup.rows()[0].switching.as_deref(), Some("big"));
+        r.sup.request_model("small", None);
+        r.sup.tick().await.unwrap();
+        assert_eq!(
+            r.sup.rows()[0].switching,
+            None,
+            "the switch whose target is what it runs is cancelled"
+        );
+        r.model.release.notify_one();
+        settle().await;
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        let rows = r.sup.rows();
+        assert_eq!(
+            (rows[0].model.as_str(), rows[0].own_model),
+            ("small", false),
+            "{rows:?}"
+        );
+        assert!(r.big.order.borrow().is_empty(), "never moved");
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .all(|l| !l.contains("#1 Alpha (id 11): model: now")),
+            "no handoff: {:?}",
+            r.log.borrow()
+        );
+    });
+}
+
+#[test]
+fn a_saved_model_is_waited_for_until_the_first_look_at_the_machine_is_done_and_a_name_from_before_an_update_is_mapped()
+ {
+    run(async {
+        // Not found yet: the engineer is not made (nothing at all for it) until the model is found.
+        let r = rig("detecting", &TWO);
+        r.profiles.ready.set(false);
+        r.profiles.hide.borrow_mut().push("big".into());
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "big").unwrap();
+        r.sup.tick().await.unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.sup.ids(), vec![11], "Beta waits for the first detection");
+        assert_eq!(r.modd.scopes_of(12), 0, "nothing was made for it");
+        r.profiles.hide.borrow_mut().clear();
+        r.profiles.ready.set(true);
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(r.sup.ids(), vec![11, 12]);
+        assert_eq!(
+            (r.sup.rows()[1].model.as_str(), r.sup.rows()[1].own_model),
+            ("big", true),
+            "found: its own model, no default in its place"
+        );
+        // The wait is bounded: past it, the engineer is made on hold and the owner told.
+        let r = rig("detecting2", &TWO);
+        r.profiles.ready.set(false);
+        r.profiles.hide.borrow_mut().push("big".into());
+        r.sup.defer_limit.set(std::time::Duration::ZERO);
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "big").unwrap();
+        r.start().await;
+        assert!(
+            r.sup.rows()[1].model_label.contains("not available"),
+            "{:?}",
+            r.sup.rows()
+        );
+        // A name from before an update stands for exactly one model now.
+        let r = rig("alias", &TWO);
+        r.profiles
+            .aliases
+            .borrow_mut()
+            .push(("old-big".into(), "big".into()));
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "old-big").unwrap();
+        r.start().await;
+        assert_eq!(r.sup.rows()[1].model, "big");
+        assert_eq!(
+            std::fs::read_to_string(r.dir.join(format!("{}.model", model_key(12)))).unwrap(),
+            "big",
+            "the file says the current name now"
+        );
+    });
+}
+
+#[test]
+fn the_games_model_wins_over_a_stale_file_and_a_switch_that_cant_be_saved_is_put_back() {
+    run(async {
+        let r = rig("disagree", &TWO);
+        std::fs::write(r.dir.join(format!("{}.model", model_key(12))), "small").unwrap();
+        r.modd.roster.borrow_mut().engineers[1].model_active = Some("big".into());
+        r.start().await;
+        assert_eq!(
+            r.sup.rows()[1].model,
+            "big",
+            "what the game shows is what runs"
+        );
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("saved model (small) and the game's (big) differ")),
+            "{:?}",
+            r.log.borrow()
+        );
+        assert_eq!(
+            std::fs::read_to_string(r.dir.join(format!("{}.model", model_key(12)))).unwrap(),
+            "big",
+            "the file agrees again"
+        );
+        // A choice that can't be written is not a switch: the engineer stays on its model and its history is put back.
+        let r = rig("nosave", &TWO);
+        r.start().await;
+        std::fs::create_dir(r.dir.join(format!("{}.model", model_key(11)))).unwrap();
+        r.sup.request_engineer_model(Who::Id(11), "big").unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let rows = r.sup.rows();
+        assert_eq!(
+            (
+                rows[0].model.as_str(),
+                rows[0].own_model,
+                rows[0].switching.clone()
+            ),
+            ("small", false, None),
+            "{rows:?}"
+        );
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("couldn't switch to big, still on small")
+                    && l.contains("couldn't be saved")),
+            "{:?}",
+            r.log.borrow()
+        );
+        // Going back to following the default needs the saved choice removed: one that can't be removed is a failure too.
+        let r = rig("noremove", &TWO);
+        r.start().await;
+        r.sup.request_engineer_model(Who::Id(11), "big").unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        std::fs::remove_file(r.dir.join(format!("{}.model", model_key(11)))).unwrap();
+        std::fs::create_dir_all(r.dir.join(format!("{}.model", model_key(11))).join("keep"))
+            .unwrap();
+        r.sup.follow_default(Who::Id(11)).unwrap();
+        r.sup.tick().await.unwrap();
+        settle().await;
+        let rows = r.sup.rows();
+        assert_eq!(
+            (rows[0].model.as_str(), rows[0].own_model),
+            ("big", true),
+            "{rows:?}"
+        );
+        assert!(
+            r.log
+                .borrow()
+                .iter()
+                .any(|l| l.contains("couldn't be removed")),
+            "{:?}",
+            r.log.borrow()
+        );
+    });
+}
+
+#[test]
+fn no_turn_starts_on_the_old_model_once_a_switch_is_asked_for() {
+    run(async {
+        let r = rig("holdfirst", &TWO);
+        r.start().await;
+        r.sup.request_engineer_model(Who::Id(11), "big").unwrap();
+        r.say(11, "a");
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.model.order.borrow().is_empty(),
+            "the message didn't start a turn on the old model"
+        );
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert_eq!(
+            *r.big.order.borrow(),
+            vec!["a"],
+            "it is handled on the new one"
+        );
+        // The same for a request taken from the game.
+        r.say(12, "b");
+        r.modd.roster.borrow_mut().engineers[1].model_request = Some((3, "big".into()));
+        r.sup.tick().await.unwrap();
+        settle().await;
+        assert!(
+            r.model.order.borrow().is_empty(),
+            "{:?}",
+            r.model.order.borrow()
+        );
+    });
+}
+
+#[test]
+fn every_engineers_targets_stay_in_the_published_catalog() {
+    run(async {
+        let r = rig("targets", &TWO);
+        r.modd.roster.borrow_mut().engineers[1].model_request = Some((3, "big".into()));
+        r.start().await;
+        let shown = |r: &Rig| {
+            r.modd.published.borrow().last().unwrap()["catalog"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["name"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert!(shown(&r).contains(&"big".to_string()) && shown(&r).contains(&"small".to_string()));
+    });
 }
