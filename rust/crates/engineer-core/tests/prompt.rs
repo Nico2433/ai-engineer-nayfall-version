@@ -148,6 +148,12 @@ fn one_parser_reads_the_static_unavailable_ids_and_the_key_follows_them() {
 fn the_prompt_tells_where_a_mining_machines_chest_goes() {
     // The owner's report (Lignumis): the chest was placed beside the drill, where it collects nothing. Rust owns this text now.
     let p = SYSTEM_PROMPT.as_str();
-    assert!(p.contains("output tile"), "the chest goes on the machine's output tile");
-    assert!(p.contains("output \"chest\""), "place with output chest puts both together");
+    assert!(
+        p.contains("output tile"),
+        "the chest goes on the machine's output tile"
+    );
+    assert!(
+        p.contains("output \"chest\""),
+        "place with output chest puts both together"
+    );
 }

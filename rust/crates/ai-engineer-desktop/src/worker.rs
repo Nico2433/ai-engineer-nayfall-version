@@ -95,6 +95,8 @@ pub struct Worker {
     catalog_config: RefCell<Config>,
     run: RefCell<Option<tokio::task::JoinHandle<()>>>,
     su: RefCell<crate::model::SelfUpdate>,
+    /// Console lines for the running app (`model set --engineer ...`): the window's controls say them like the terminal does.
+    commands: RefCell<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
     /// The one look-until-it-changes after an OpenCode terminal sign-in (replaced, never doubled; ended with the app).
     oc_poll: RefCell<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -181,6 +183,7 @@ async fn run(
         catalog_config: RefCell::new(plain_config(&opts)),
         catalog: RefCell::new(make_catalog(plain_config(&opts), &opts)),
         run: RefCell::new(None),
+        commands: RefCell::new(None),
         su: RefCell::new(Default::default()),
         oc_poll: RefCell::new(None),
     });
@@ -314,8 +317,21 @@ impl Worker {
             }
             Action::ChooseModel(name) => {
                 let src: Rc<dyn DetectionSource> = Rc::new(self.catalog.borrow().clone());
-                self.notice(commands::choose_model(&opts, src, &name));
+                let result = commands::choose_model(&opts, src, &name);
+                let ok = result.is_ok();
+                self.notice(result);
+                // (A running app makes it its default now: engineers without a model of their own follow.)
+                if ok {
+                    self.say_to_app(&format!("model ={name}"));
+                }
                 self.push_overview();
+            }
+            Action::SetEngineerModel { engineer, name } => {
+                self.say_to_app(&format!(
+                    "model set --engineer {engineer} {}",
+                    name.map(|n| format!("={n}"))
+                        .unwrap_or_else(|| "default".into())
+                ));
             }
             Action::SetKey { slot, value } => {
                 if let (Slot::Anthropic, Some(v)) = (slot, &value) {
@@ -744,6 +760,18 @@ impl Worker {
         self.push_overview();
     }
 
+    /// A console line for the running app; said in the log when it isn't running.
+    fn say_to_app(&self, line: &str) {
+        let sent = self
+            .commands
+            .borrow()
+            .as_ref()
+            .is_some_and(|tx| tx.send(line.to_string()).is_ok());
+        if !sent {
+            events::log("The app isn't running: start it first, then choose the model again.");
+        }
+    }
+
     /// Starts the app: the same session the console runs, in this thread.
     fn start(self: &Rc<Self>) {
         if self.run.borrow().as_ref().is_some_and(|h| !h.is_finished()) {
@@ -772,8 +800,10 @@ impl Worker {
         ));
         let shell = Shell::new(config, self.opts.clone(), backend);
         let me = self.clone();
+        let (line_tx, line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        *self.commands.borrow_mut() = Some(line_tx);
         let handle = tokio::task::spawn_local(async move {
-            let why = run_until_fatal(shell, me.opts.clone(), None).await;
+            let why = run_until_fatal(shell, me.opts.clone(), Some(line_rx)).await;
             events::log(&why);
             me.send(Update::Event(Event::Fatal(why), now()));
         });
@@ -785,6 +815,7 @@ impl Worker {
         if let Some(h) = self.run.borrow_mut().take() {
             h.abort();
         }
+        *self.commands.borrow_mut() = None;
         engineer_core::cli::proc::kill_all();
         events::log("Stopped.");
         self.send(Update::Stopped);

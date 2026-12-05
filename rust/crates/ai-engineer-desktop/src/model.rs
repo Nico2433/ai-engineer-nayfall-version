@@ -444,6 +444,11 @@ pub enum Action {
     DismissError,
     OpenLogFolder,
     ChooseModel(String),
+    /// A model of its own for one engineer (`None`: none, it runs on the default again).
+    SetEngineerModel {
+        engineer: i64,
+        name: Option<String>,
+    },
     SetKey {
         slot: Slot,
         value: Option<String>,

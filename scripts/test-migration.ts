@@ -125,8 +125,8 @@ async function build() {
       );
     }
     // Models: A's catalog, and B's with a request B's owner made (poll returns it until acknowledged).
-    assert.ok((await a.models({ catalog: [{ name: "claude", label: "Claude" }, { name: "local", label: "Local" }], default: "claude" })).ok);
-    assert.ok((await b.models({ catalog: [{ name: "gpt", label: "GPT" }, { name: "mini", label: "Mini" }], default: "gpt" })).ok);
+    assert.ok((await a.models({ catalog: [{ name: "claude", label: "Claude" }, { name: "local", label: "Local" }], default: "claude", active: "claude" } as any)).ok);
+    assert.ok((await b.models({ catalog: [{ name: "gpt", label: "GPT" }, { name: "mini", label: "Mini" }], default: "gpt", active: "gpt" } as any)).ok);
     assert.match(String((await a.rcon.command("/aie " + JSON.stringify({ op: "test_model", app: "mig-b", as: 7, name: "mini" })))), /switching to Mini/i);
     // A pairing waiting for its owner.
     assert.ok((await new Game(server.rcon, "mig-c").pair("123456")).waiting);
@@ -275,10 +275,13 @@ async function check(before: Before, outstanding: number, preA: any[], preB: any
     assert.equal(pollA.name, "Test engineer");
     assert.equal(pollB.name, "Second engineer");
     // (Protocol 7 and 8 keep a model request in the roster, not in a poll; 8: each engineer's own.)
-    const requestA = LOAD_OLD ? pollA.model_request : (await a.roster()).engineers![0]!.model_request;
+    const requestA = LOAD_OLD ? pollA.model_request : (await a.roster()).default_request;
     const rosterB = LOAD_OLD ? null : await b.roster();
     assert.equal(requestA, undefined, "A has no model request");
-    assert.equal(LOAD_OLD ? pollB.model_request?.name : rosterB!.engineers![0]!.model_request?.name, "mini", "B's request is kept");
+    // (An app-wide request of 0.2.40 is the default's request now: the engineers follow the default, so it is the same switch.)
+    assert.equal(LOAD_OLD ? pollB.model_request?.name : rosterB!.default_request?.name, "mini", "B's request is kept");
+    if (rosterB) assert.deepEqual([rosterB.default_model, (await a.roster()).default_model], ["gpt", "claude"], "the app's active model is its default; no engineer has a model of its own");
+    if (rosterB) assert.deepEqual(rosterB.engineers!.map((e) => [e.model_active, e.model_request]), [[undefined, undefined]], "an engineer from before models follows the default");
     if (rosterB) assert.deepEqual(rosterB.engineers!.map((e) => [e.id, e.number, e.name]), [[7, 1, "Second engineer"]], "B's roster: its one engineer");
     // The engineer that was there before ids says so (the host adopts the old conversation only from that), and a cleared chat is counted.
     if (rosterB) assert.deepEqual(rosterB.engineers!.map((e: any) => [e.legacy, e.clear_generation]), [[true, 0]], "a migrated engineer is legacy");

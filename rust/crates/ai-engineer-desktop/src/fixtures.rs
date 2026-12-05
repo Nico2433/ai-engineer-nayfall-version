@@ -8,7 +8,7 @@ use engineer_core::config::Backend;
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
-pub const SCENARIOS: [&str; 25] = [
+pub const SCENARIOS: [&str; 26] = [
     "stopped",
     "running",
     "unpaired",
@@ -22,6 +22,7 @@ pub const SCENARIOS: [&str; 25] = [
     "model-opencode",
     "engineers",
     "engineers-logs",
+    "engineers-models",
     "wizard-openai",
     "claude-key",
     "settings",
@@ -322,7 +323,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
         }
         "logs" => ui.page = Page::Logs,
         // Three engineers of one owner, one in each state, with their own lines and the app's in one log.
-        "engineers" | "engineers-logs" => {
+        "engineers" | "engineers-logs" | "engineers-models" => {
             use ai_engineer::events::{EngineerRow, EngineerState};
             let row = |id, number, name: &str, state, doing: &str| EngineerRow {
                 id,
@@ -330,6 +331,16 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 name: name.into(),
                 state,
                 doing: doing.into(),
+                // (The second has a model of its own; the others follow the default.)
+                model: if id == 2 {
+                    "claude-sonnet"
+                } else {
+                    "local-qwen3"
+                }
+                .into(),
+                model_label: if id == 2 { "Claude Sonnet" } else { "qwen3:4b" }.into(),
+                own_model: id == 2,
+                switching: None,
             };
             v.engineers = vec![
                 row(
@@ -375,6 +386,9 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
                 "[10:22:05] #1 Nayfall's engineer (id 1): job done: mine gold-stromatolite x10"
                     .into(),
             ];
+            if name == "engineers-models" {
+                ui.page = Page::Model;
+            }
             if name == "engineers-logs" {
                 ui.page = Page::Logs;
                 ui.log_filter = LogFilter::Engineer(2);

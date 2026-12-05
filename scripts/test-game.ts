@@ -640,7 +640,7 @@ try {
     assert.match(await choose(0), /claude-sonnet: Claude Sonnet \(active\)/, "the published models didn't change");
     await game.engineerModel({ active: "claude-sonnet", pending: "local-a", ack: first.id });
     assert.equal((await game.roster()).engineers![0]!.model_request, undefined, "acknowledged");
-    assert.match(await choose(0), /local-a: A \(switching to it\)/);
+    assert.match(await choose(0), /local-a: A \(local\) \(switching to it\)/);
     // A request for a model the app no longer offers is dropped.
     assert.match(await choose(0, "claude-sonnet"), /switching to/i);
     await game.models({ catalog: [{ name: "local-a", label: "A" }], default: "local-a" });

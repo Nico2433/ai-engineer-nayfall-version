@@ -421,6 +421,10 @@ fn several_engineers_show_their_own_state_and_their_labelled_lines_are_read_like
             name: "Alpha".into(),
             state: EngineerState::Busy,
             doing: "mining".into(),
+            model: "small".into(),
+            model_label: "small".into(),
+            own_model: false,
+            switching: None,
         },
         EngineerRow {
             id: 12,
@@ -428,6 +432,10 @@ fn several_engineers_show_their_own_state_and_their_labelled_lines_are_read_like
             name: "Beta".into(),
             state: EngineerState::Waiting,
             doing: String::new(),
+            model: "big".into(),
+            model_label: "big".into(),
+            own_model: true,
+            switching: Some("small".into()),
         },
     ];
     v.apply(&Event::Engineers(rows.clone()), "t");

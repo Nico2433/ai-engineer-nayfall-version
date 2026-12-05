@@ -59,6 +59,7 @@ script.on_init(function()
 end)
 script.on_configuration_changed(function()
   init_storage()
+  bridge.migrate_models() -- (the app's active model is its default now)
   engineer.migrate() -- first: the GUI and goal migrations and everything after address engineers by id
   gui.migrate()
   goals.migrate()

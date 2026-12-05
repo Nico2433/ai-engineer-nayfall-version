@@ -558,6 +558,15 @@ function M.model_said(player, name, exact, id)
   gui.show_models(player.index)
 end
 
+-- Saves from before models belonged to engineers (protocol 6/7) kept the app's active model as `active`: it is the app's default now,
+-- the model every engineer without a model of its own runs on, so nothing changes on upgrade (a request pending then is the default's).
+function M.migrate_models()
+  for _, m in pairs(storage.models or {}) do
+    if m.default == nil then m.default = m.active end
+    m.active = nil
+  end
+end
+
 -- A removed player's app is unpaired, with its model data (the app finds out on its next poll).
 function M.player_removed(index)
   for app, owner in pairs(storage.apps) do

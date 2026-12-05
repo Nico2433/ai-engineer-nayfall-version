@@ -608,7 +608,8 @@ impl Supervisor {
                     *h.model.borrow_mut() = sw.name.clone();
                     h.follows.set(!sw.own);
                     if sw.own {
-                        let _ = std::fs::write(model_file(&self.env.conversations, &h.key), &sw.name);
+                        let _ =
+                            std::fs::write(model_file(&self.env.conversations, &h.key), &sw.name);
                     } else {
                         let _ = std::fs::remove_file(model_file(&self.env.conversations, &h.key));
                     }
@@ -691,6 +692,21 @@ impl Supervisor {
         who: Who,
         name: &str,
     ) -> Result<Vec<(i64, i64, String)>, String> {
+        self.ask_engineer_model(who, name, true)
+    }
+
+    /// Asks that engineers have no model of their own again: they run on the app's default (and follow it).
+    pub fn follow_default(&self, who: Who) -> Result<Vec<(i64, i64, String)>, String> {
+        let name = self.switcher.default_name();
+        self.ask_engineer_model(who, &name, false)
+    }
+
+    fn ask_engineer_model(
+        &self,
+        who: Who,
+        name: &str,
+        own: bool,
+    ) -> Result<Vec<(i64, i64, String)>, String> {
         let hosts: Vec<Rc<Host>> = self
             .hosts
             .borrow()
@@ -713,7 +729,7 @@ impl Supervisor {
         for h in hosts {
             *h.switch.borrow_mut() = Some(HostSwitch {
                 name: name.to_string(),
-                own: true,
+                own,
             });
             asked.push((h.id, h.number, h.name.clone()));
         }
@@ -1173,13 +1189,24 @@ impl Supervisor {
                     Resolution::Taken => ack = Some(*rid),
                     Resolution::Take(n, mapped) => {
                         ack = Some(*rid);
-                        *h.switch.borrow_mut() = Some(HostSwitch { name: n.clone(), own: true });
+                        *h.switch.borrow_mut() = Some(HostSwitch {
+                            name: n.clone(),
+                            own: true,
+                        });
                         self.say(&format!(
                             "#{} {}: model {n} chosen in game{}{}",
                             h.number,
                             h.name,
-                            if mapped { " (a name from before the update)" } else { "" },
-                            if h.runner.busy() { "; switching once its turn ends" } else { "" }
+                            if mapped {
+                                " (a name from before the update)"
+                            } else {
+                                ""
+                            },
+                            if h.runner.busy() {
+                                "; switching once its turn ends"
+                            } else {
+                                ""
+                            }
                         ));
                     }
                     Resolution::Ignore => {

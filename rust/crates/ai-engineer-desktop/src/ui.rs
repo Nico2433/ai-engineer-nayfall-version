@@ -333,13 +333,22 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
                 ai_engineer::events::EngineerState::Busy => ("busy", ACCENT),
                 ai_engineer::events::EngineerState::Waiting => ("waiting for the model", WARN),
             };
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
                     RichText::new(format!("#{} {} (id {})", row.number, row.name, row.id))
                         .strong()
                         .color(engineer_color(row.number)),
                 );
                 ui.label(RichText::new(state).color(color));
+                ui.label(
+                    RichText::new(format!(
+                        "· {}{}",
+                        row.model_label,
+                        if row.own_model { "" } else { " (default)" }
+                    ))
+                    .small()
+                    .color(MUTED),
+                );
                 if !row.doing.is_empty() && row.state != ai_engineer::events::EngineerState::Idle {
                     ui.label(RichText::new(row.doing.clone()).small().color(MUTED));
                 }
@@ -528,6 +537,62 @@ fn provider_model_pickers(
     }
 }
 
+/// Each engineer's own model: one drop-down per engineer (a model of its own, or the default again). Only while the app is running
+/// with engineers (the app switches it at the engineer's next turn boundary).
+fn engineer_models(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
+    if view.engineers.is_empty() {
+        return;
+    }
+    ui.add_space(8.0);
+    label_small(ui, "Engineers (each can have a model of its own):");
+    for row in &view.engineers {
+        ui.horizontal(|ui| {
+            ui.label(format!("#{} {} (id {})", row.number, row.name, row.id));
+            let shown = match &row.switching {
+                Some(n) => format!("-> {n}"),
+                None if row.own_model => row.model_label.clone(),
+                None => format!("{} (default)", row.model_label),
+            };
+            egui::ComboBox::from_id_salt(("engineer-model", row.id))
+                .width(260.0)
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(!row.own_model, "Follow the default")
+                        .hand()
+                        .clicked()
+                        && row.own_model
+                    {
+                        actions.push(Action::SetEngineerModel {
+                            engineer: row.id,
+                            name: None,
+                        });
+                    }
+                    ui.separator();
+                    for p in &view.overview.providers {
+                        for m in &p.models {
+                            let here = row.own_model && m.name == row.model;
+                            if p.unavailable.is_none()
+                                && ui
+                                    .selectable_label(here, format!("{} · {}", p.label, m.label))
+                                    .hand()
+                                    .clicked()
+                                && !here
+                            {
+                                actions.push(Action::SetEngineerModel {
+                                    engineer: row.id,
+                                    name: Some(m.name.clone()),
+                                });
+                            }
+                        }
+                    }
+                })
+                .response
+                .hand();
+        });
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn key_row(
     ui: &mut Ui,
@@ -613,7 +678,12 @@ fn confirm_remove(ui: &mut Ui, st: &mut UiState, actions: &mut Vec<Action>) {
 fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec<Action>) {
     let o = &view.overview;
     heading(ui, "Model & keys");
+    label_small(
+        ui,
+        "Default model: new engineers start with it, and so does every engineer without a model of its own.",
+    );
     provider_model_pickers(ui, st, view, actions);
+    engineer_models(ui, view, actions);
     ui.horizontal(|ui| {
         label_small(ui, "Detected on this computer:");
         if link(ui, "Refresh").clicked() {

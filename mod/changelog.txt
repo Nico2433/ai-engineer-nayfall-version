@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.44
+Date: 05. 12. 2026
+  Changes:
+    - A model per engineer (docs/plans/multi-engineer.md step 7, protocol 8): each engineer can have its own backend and model, chosen for the engineer the window displays (the provider and model drop-downs), by `/ai model <name>` for the selected engineer, `/ai model default <name>` (what new engineers start with, and what engineers without a model of their own follow) and `/ai model all <name>`. Only an engineer's owner chooses; a new engineer starts with its owner's default; engineers from before keep the app's current model (nothing switches on upgrade). Protocol 8: the roster carries each engineer's model and request, the app answers per engineer (`model` op), the default is the `models` op's `default`; a protocol 7 app is refused with the usual message.
+    - Rust: each engineer has its own profile and switch (only its own history is handed over, between its turns); engineers on one local server still share its one slot queue; the choice is kept beside the conversation. Console: `model set --engineer <id|#n> <provider> <model>`, `model set --all ...`, `model set --engineer <id|#n> default`; the desktop shows each engineer's model and Model & keys sets the default and each engineer's own.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.43
 Date: 05. 12. 2026
   Changes:

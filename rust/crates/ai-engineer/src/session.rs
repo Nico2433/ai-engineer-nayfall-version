@@ -141,10 +141,38 @@ impl Shell {
             _ => (None, rest),
         };
         if rest.is_empty() {
-            log("Say which model: model set --engineer <id|#n> <provider> <model>. `model` lists them.");
+            log(
+                "Say which model: model set --engineer <id|#n> <provider> <model>. `model` lists them.",
+            );
             return;
         }
-        match pick(&list, rest) {
+        // `model set --engineer <id|#n> default`: no model of its own, it runs on the default again.
+        if let (Some(who), ["default"]) = (who, rest) {
+            let sup = self.supervisor.borrow().clone();
+            match sup.map(|s| s.follow_default(who)) {
+                None => log("Not connected to a game yet: there are no engineers to change."),
+                Some(Err(e)) => log(&e),
+                Some(Ok(asked)) => {
+                    for (id, number, engineer) in asked {
+                        log(&format!(
+                            "#{number} {engineer} (id {id}): back on the default model once its current turn ends."
+                        ));
+                    }
+                }
+            }
+            return;
+        }
+        // `=name`: exactly that profile (what the window sends: a name is never taken for a provider).
+        let exact = match rest {
+            [w] => w.strip_prefix('=').map(str::to_string),
+            _ => None,
+        };
+        let picked = match exact {
+            Some(n) if list.iter().any(|c| c.profile.name() == n) => Picked::Name(n),
+            Some(n) => Picked::Problem(format!("There's no model called \"{n}\".")),
+            None => pick(&list, rest),
+        };
+        match picked {
             Picked::Problem(p) => log(&format!("{p} Type model to list them.")),
             Picked::Models { models, provider } => {
                 for c in models {
@@ -157,7 +185,9 @@ impl Shell {
                     // (Engineers exist only while the app is paired with a game.)
                     let sup = self.supervisor.borrow().clone();
                     match sup.map(|s| s.request_engineer_model(who, &name)) {
-                        None => log("Not connected to a game yet: there are no engineers to give a model."),
+                        None => log(
+                            "Not connected to a game yet: there are no engineers to give a model.",
+                        ),
                         Some(Err(e)) => log(&e),
                         Some(Ok(asked)) => {
                             for (id, number, engineer) in asked {
