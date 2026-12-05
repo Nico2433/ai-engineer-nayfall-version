@@ -23,6 +23,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+/// Receives what an engineer says it is doing.
+pub type StatusFn = Rc<dyn Fn(&str)>;
+/// Starts a new agent's warm-up task (None: nothing to warm).
+pub type WarmFn = Rc<dyn Fn(&Rc<Agent>) -> Option<tokio::task::JoinHandle<()>>>;
+
 /// The model switch of the app: every runner asks this, which prepares the backend once (behind its endpoint's inference
 /// queue) and commits it once, whichever engineer's turn boundary comes first.
 pub struct SharedSwitcher {
@@ -138,13 +143,13 @@ pub struct Env {
     pub catalog: Catalog,
     pub log: Log,
     /// What an engineer says it's doing (`#n` prefixed when it has siblings).
-    pub on_status: Option<Rc<dyn Fn(&str)>>,
+    pub on_status: Option<StatusFn>,
     /// What every engineer is doing (called when anything in it changes; an empty list when none are hosted).
     pub on_engineers: Option<Rc<dyn Fn(Vec<crate::events::EngineerRow>)>>,
     /// Called with every new agent (a local model gets loaded and its prompt cached).
     /// A warm-up task for a new agent (a local model gets loaded and its prompt cached), owned by its host: cancelled when the
     /// engineer goes, so a request it holds in the inference queue goes with it.
-    pub warm: Option<Rc<dyn Fn(&Rc<Agent>) -> Option<tokio::task::JoinHandle<()>>>>,
+    pub warm: Option<WarmFn>,
     /// The settings file's path, for the context warning.
     pub settings_path: String,
 }
@@ -252,10 +257,10 @@ pub fn adopt_legacy(
     if let Ok(entries) = std::fs::read_dir(dir) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if let Some(rest) = name.strip_prefix(&format!("{old}.")) {
-                if rest != "adopted" {
-                    moves.push((e.path(), dir.join(format!("{key}.{rest}"))));
-                }
+            if let Some(rest) = name.strip_prefix(&format!("{old}."))
+                && rest != "adopted"
+            {
+                moves.push((e.path(), dir.join(format!("{key}.{rest}"))));
             }
         }
     }
@@ -577,16 +582,16 @@ impl Supervisor {
                 .borrow()
                 .as_ref()
                 .is_some_and(|s| roster.session.as_ref().is_some_and(|r| r != s));
-            if let Some(p) = self.pending_pairing.get() {
-                if p != roster.pairing || other_save {
-                    if let Some(n) = self.pending_model.borrow_mut().take() {
-                        self.say(&format!(
-                            "model: dropped {n}, chosen in game before the app was paired again"
-                        ));
-                    }
-                    self.pending_pairing.set(None);
-                    *self.pending_session.borrow_mut() = None;
+            if let Some(p) = self.pending_pairing.get()
+                && (p != roster.pairing || other_save)
+            {
+                if let Some(n) = self.pending_model.borrow_mut().take() {
+                    self.say(&format!(
+                        "model: dropped {n}, chosen in game before the app was paired again"
+                    ));
                 }
+                self.pending_pairing.set(None);
+                *self.pending_session.borrow_mut() = None;
             }
         }
         // An in-game model choice that was carried over (or made earlier) is bound to the pairing and save it was made under.
@@ -642,13 +647,13 @@ impl Supervisor {
             self.remove(id, "removed").await;
         }
         for entry in &roster.engineers {
-            if self.host(entry.id).is_none() {
-                if let Err(e) = self.spawn(roster, entry).await {
-                    self.say(&format!(
-                        "engineer #{} {}: couldn't start: {e}",
-                        entry.number, entry.name
-                    ));
-                }
+            if self.host(entry.id).is_none()
+                && let Err(e) = self.spawn(roster, entry).await
+            {
+                self.say(&format!(
+                    "engineer #{} {}: couldn't start: {e}",
+                    entry.number, entry.name
+                ));
             }
         }
     }

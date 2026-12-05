@@ -31,6 +31,9 @@ impl From<String> for Ended {
     }
 }
 
+/// A model switch waiting for a paired runner: name, the pairing it was chosen under, and the save's session.
+type QueuedModel = (String, Option<i64>, Option<String>);
+
 pub struct Shell {
     pub config: Config,
     pub profiles: Rc<Profiles>,
@@ -40,7 +43,7 @@ pub struct Shell {
     /// dropped is cancelled by its own host; the endpoint's slots are never forgotten and handed out twice).
     queues: Rc<QueueSet>,
     /// A switch asked for while there was no paired runner; `pairing`: chosen in game under that pairing.
-    queued_model: RefCell<Option<(String, Option<i64>, Option<String>)>>,
+    queued_model: RefCell<Option<QueuedModel>>,
 }
 
 impl Shell {

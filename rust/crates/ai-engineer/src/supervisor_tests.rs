@@ -370,7 +370,7 @@ fn rig_with(tag: &str, entries: &[(i64, i64, &str)], warm: bool) -> Rig {
         log: Rc::new(move |l: &str| sink.borrow_mut().push(l.to_string())),
         on_status: None,
         on_engineers: Some(Rc::new(move |rows| told.borrow_mut().push(rows))),
-        warm: warm.then(|| -> Rc<dyn Fn(&Rc<engineer_core::agent::Agent>) -> Option<tokio::task::JoinHandle<()>>> {
+        warm: warm.then(|| -> WarmFn {
             Rc::new(|agent| {
                 let agent = agent.clone();
                 agent.warm_up_request()?;

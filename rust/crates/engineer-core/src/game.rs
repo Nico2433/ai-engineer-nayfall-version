@@ -295,10 +295,11 @@ impl RconGame {
         body.insert("op".into(), json!(op));
         body.insert("app".into(), json!(self.app));
         body.insert("protocol".into(), json!(PROTOCOL));
-        if op != "hello" && op != "pair" {
-            if let Some(s) = self.session.borrow().clone() {
-                body.insert("session".into(), json!(s));
-            }
+        if op != "hello"
+            && op != "pair"
+            && let Some(s) = self.session.borrow().clone()
+        {
+            body.insert("session".into(), json!(s));
         }
         for (k, v) in payload {
             body.insert((*k).into(), v.clone());

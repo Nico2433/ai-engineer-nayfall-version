@@ -182,7 +182,7 @@ fn a_refused_call_is_an_error_of_the_app_not_a_failed_tool_and_a_revoked_enginee
         alpha.revoke();
         assert!(alpha.say("late reply", false).await.is_err());
         assert!(alpha.poll(0, PollOptions::default()).await.is_err());
-        assert!(matches!(alpha.tool("observe", &json!({})).await, Err(_)));
+        assert!(alpha.tool("observe", &json!({})).await.is_err());
         assert_eq!(
             seen.lock().unwrap().len(),
             before,
