@@ -393,3 +393,36 @@ pub fn centered_text(ui: &mut Ui, rect: egui::Rect, text: &str, color: Color32) 
         color,
     );
 }
+
+/// The colour of an engineer's tag in the logs and the rows, by its number (the first is the accent; the rest keep to the
+/// warm theme's contrast on the panels).
+pub fn engineer_color(number: i64) -> Color32 {
+    const COLORS: [Color32; 4] = [
+        Color32::from_rgb(0xf0, 0xa0, 0x30),
+        Color32::from_rgb(0x6f, 0xc3, 0xe0),
+        Color32::from_rgb(0xc4, 0xa4, 0xee),
+        Color32::from_rgb(0x8f, 0xd6, 0x8f),
+    ];
+    COLORS[(number - 1).rem_euclid(4) as usize]
+}
+
+/// One line of the log: its time dim, its engineer's `#n name (id n):` tag in that engineer's colour, then the line.
+pub fn log_line(ui: &mut Ui, line: &str) {
+    let p = crate::model::parts_of(line);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        if !p.stamp.is_empty() {
+            ui.label(RichText::new(p.stamp).monospace().small().color(DIM));
+        }
+        if let Some((number, _, _)) = p.engineer {
+            ui.label(
+                RichText::new(p.label)
+                    .monospace()
+                    .small()
+                    .strong()
+                    .color(engineer_color(number)),
+            );
+        }
+        ui.label(RichText::new(p.rest).monospace().small());
+    });
+}

@@ -46,6 +46,8 @@ pub struct UiState {
     /// OpenCode's provider picked for a key, and the key typed (never kept past Connect).
     pub oc_provider: String,
     pub oc_key: String,
+    /// The Logs page's engineer selector.
+    pub log_filter: LogFilter,
     /// For fixtures and captures: scroll an anchor into view once (`openai-actions`), open a dropdown once (`provider`).
     pub scroll_to: Option<String>,
     pub open_dropdown: Option<String>,
@@ -72,6 +74,7 @@ impl UiState {
             confirm: None,
             oc_provider: String::new(),
             oc_key: String::new(),
+            log_filter: LogFilter::All,
             scroll_to: None,
             open_dropdown: None,
             synced_for: String::new(),
@@ -164,7 +167,7 @@ pub fn show(ctx: &egui::Context, st: &mut UiState, view: &ViewState) -> Vec<Acti
                     Page::Status => status_page(ui, st, view, &mut actions),
                     Page::Model => model_page(ui, st, view, &mut actions),
                     Page::Settings => settings_page(ui, st, view, &mut actions),
-                    Page::Logs => logs_page(ui, view, &mut actions),
+                    Page::Logs => logs_page(ui, st, view, &mut actions),
                 });
             st.overflow_x = out.content_size.x - out.inner_rect.width();
             st.overflow_y = out.content_size.y - out.inner_rect.height();
@@ -332,7 +335,9 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
             };
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(format!("#{} {} (id {})", row.number, row.name, row.id)).strong(),
+                    RichText::new(format!("#{} {} (id {})", row.number, row.name, row.id))
+                        .strong()
+                        .color(engineer_color(row.number)),
                 );
                 ui.label(RichText::new(state).color(color));
                 if !row.doing.is_empty() && row.state != ai_engineer::events::EngineerState::Idle {
@@ -405,7 +410,7 @@ fn status_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Ve
             ui.label(muted("Nothing yet in this run."));
         }
         for line in recent {
-            ui.label(RichText::new(line).monospace().small());
+            log_line(ui, line);
         }
         if link(ui, "See all >>").clicked() {
             st.page = Page::Logs;
@@ -1174,17 +1179,65 @@ fn mod_card(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
     notice_line(ui, view);
 }
 
-fn logs_page(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
+fn logs_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec<Action>) {
     heading(ui, "Logs");
-    ui.horizontal(|ui| {
+    let engineers = view.log_engineers();
+    // The selector: everything, the app's own lines, or one engineer's (a choice that no longer exists falls back to All).
+    if let LogFilter::Engineer(id) = st.log_filter
+        && !engineers.iter().any(|(i, _, _)| *i == id)
+    {
+        st.log_filter = LogFilter::All;
+    }
+    let shown = |f: LogFilter| match f {
+        LogFilter::All => "All".to_string(),
+        LogFilter::General => "General (the app's own)".to_string(),
+        LogFilter::Engineer(id) => engineers
+            .iter()
+            .find(|(i, _, _)| *i == id)
+            .map(|(i, n, name)| format!("#{n} {name} (id {i})"))
+            .unwrap_or_else(|| "All".into()),
+    };
+    let lines = view.filtered_logs(st.log_filter);
+    ui.horizontal_wrapped(|ui| {
+        label_small(ui, "Show");
+        egui::ComboBox::from_id_salt("log-filter")
+            .width(260.0)
+            .selected_text(shown(st.log_filter))
+            .show_ui(ui, |ui| {
+                let mut options = vec![LogFilter::All];
+                if !engineers.is_empty() {
+                    options.push(LogFilter::General);
+                }
+                options.extend(engineers.iter().map(|(id, _, _)| LogFilter::Engineer(*id)));
+                for f in options {
+                    if ui
+                        .selectable_label(st.log_filter == f, shown(f))
+                        .hand()
+                        .clicked()
+                    {
+                        st.log_filter = f;
+                    }
+                }
+            })
+            .response
+            .hand();
         if button(ui, "Copy").clicked() {
-            ui.ctx().copy_text(view.logs.join("\n"));
+            ui.ctx().copy_text(
+                lines
+                    .iter()
+                    .map(|l| l.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
         }
         if button(ui, "Open folder").clicked() {
             actions.push(Action::OpenLogFolder);
         }
-        label_small(ui, "The last lines of the app's log.");
     });
+    label_small(
+        ui,
+        "The last lines of the app's log. Each engineer's lines carry its number and name.",
+    );
     egui::Frame::new()
         .fill(PANEL)
         .stroke(Stroke::new(1.0_f32, BORDER))
@@ -1192,11 +1245,16 @@ fn logs_page(ui: &mut Ui, view: &ViewState, actions: &mut Vec<Action>) {
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            if view.logs.is_empty() {
-                ui.label(muted("Nothing logged yet."));
+            ui.spacing_mut().item_spacing.y = 3.0;
+            if lines.is_empty() {
+                ui.label(muted(if view.logs.is_empty() {
+                    "Nothing logged yet."
+                } else {
+                    "Nothing logged for this selection yet."
+                }));
             }
-            for line in &view.logs {
-                ui.label(RichText::new(line).monospace().small());
+            for line in lines {
+                log_line(ui, line);
             }
         });
 }
