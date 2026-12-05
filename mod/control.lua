@@ -3,9 +3,12 @@
 -- and the default (incremental) collector turned that into single calls of 3-9 ms (a row of seven machines: 25 of 174,000 calls over 2.5 ms; none, and 10 MB
 -- instead of 26, in this mode). Set in the main chunk, so it holds on a new game and on every load alike. Nothing in the simulation reads the collector (no
 -- __gc, no collectgarbage("count"), weak tables only for caches looked up by live keys: fluid_line RT, goals OWNERS and GRAPH_CACHE).
-pcall(collectgarbage, "generational")
+local gc_ok, gc_result = pcall(collectgarbage, "generational")
 
 local util = require("scripts.util")
+-- (What the call answered, said once in the log and kept for the tests: ok and 0 when this runtime took the mode.)
+util.gc = {ok = gc_ok, result = gc_result}
+log("AI engineer: garbage collector, generational mode: " .. tostring(gc_ok) .. " (" .. tostring(gc_result) .. ")")
 local engineer = require("scripts.engineer")
 local jobs = require("scripts.jobs")
 local gui = require("scripts.gui")

@@ -895,7 +895,7 @@ end
 -- The machine spots round a pump, as numbers sorted nearest first (the spot's squared distance from the pump,
 -- then its offset in x and y, then the direction: ties by x, y, direction), one list per machine and directions
 -- tried, from the prototypes alone (so shared by every search; a pump stands at a tile's center).
-local OFFSETS = {}
+local OFFSETS, OFFSETS_TOTAL = {}, {}
 local function offsets_ready(machine, dirs, reach)
   return OFFSETS[machine .. "|" .. table.concat(dirs, "") .. "|" .. (reach or MACHINE_REACH)] ~= nil
 end
@@ -908,7 +908,8 @@ local function offsets_step(machine, dirs, reach)
   local name = machine .. "|" .. table.concat(dirs, "") .. "|" .. reach
   if OFFSETS[name] then return true end
   local P = OFFSETS_P[name]
-  if not P then P = {i = 1, buckets = {}}; OFFSETS_P[name] = P end
+  if not P then P = {i = 1, buckets = {}, n = 0}; OFFSETS_P[name] = P end
+  P.n = P.n + 1
   if P.i <= #dirs then
     local dir = dirs[P.i]
     local mproto = prototypes.entity[machine]
@@ -948,6 +949,39 @@ local function offsets_step(machine, dirs, reach)
   P.j = last + 1
   if P.j > #P.d2s then OFFSETS[name] = P.list; OFFSETS_P[name] = nil return true end
   return false
+end
+-- How many calls of `offsets_step` the list takes from nothing (a function of the prototypes alone, the same on every peer: the control flow of a
+-- search may not depend on whether this peer happens to have the list already).
+local function offsets_total(machine, dirs, reach)
+  reach = reach or MACHINE_REACH
+  local name = machine .. "|" .. table.concat(dirs, "") .. "|" .. reach
+  local n = OFFSETS_TOTAL[name]
+  if n then return n end
+  local mproto = prototypes.entity[machine]
+  local seen, D = {}, 0
+  for _, dir in ipairs(dirs) do
+    local w, h = mproto.tile_width or 1, mproto.tile_height or 1
+    if dir == 1 or dir == 3 then w, h = h, w end
+    local fx, fy = (w % 2 == 1) and 1 or 0, (h % 2 == 1) and 1 or 0
+    for dx = -reach, reach do
+      for dy = -reach, reach do
+        local ax, ay = 2 * dx + fx - 1, 2 * dy + fy - 1
+        local d2 = ax * ax + ay * ay
+        if not seen[d2] then seen[d2] = true; D = D + 1 end
+      end
+    end
+  end
+  n = #dirs * math.ceil((2 * reach + 1) / 8) + 1 + math.ceil(D / 16)
+  OFFSETS_TOTAL[name] = n
+  return n
+end
+-- (Tests: a peer that joins from a save has none of the runtime tables; and the calls a list takes from nothing, to compare with offsets_total.)
+M.drop_runtime = function() OFFSETS, OFFSETS_P, OFFSETS_TOTAL = {}, {}, {} end
+M.offsets_total = offsets_total
+M.offsets_calls = function(machine, dirs, reach)
+  local n = 0
+  repeat n = n + 1 until offsets_step(machine, dirs, reach)
+  return n
 end
 local function offsets_for(machine, dirs, reach)
   while not offsets_step(machine, dirs, reach) do end
@@ -2131,10 +2165,22 @@ local function sites_step(S, ctx, W)
       break
     end
     -- (A graph machine's list of spots round a feeding machine is made once per machine type, sorted: a call of its own.)
-    if o.graph and not o.fixed and not offsets_ready(o.machine, S.o.dirs or {0, 1, 2, 3}, GRAPH_REACH) then
-      offsets_step(o.machine, S.o.dirs or {0, 1, 2, 3}, GRAPH_REACH)
-      S.yielded = true
-      return W
+    -- (How far the list is is kept in the saved state, `storage.offsets`, and the call's course follows that and the prototypes alone: a call a step, `offsets_total` of them.
+    -- The runtime list, a peer's own, is only filled in meanwhile (a step of it a call; a peer that joined from a save has none, or part of one, and `offsets_for` makes the
+    -- rest inside the call that needs it), so every peer takes the same calls whatever its runtime holds.)
+    if o.graph and not o.fixed then
+      local dirs = S.o.dirs or {0, 1, 2, 3}
+      local name = o.machine .. "|" .. table.concat(dirs, "") .. "|" .. GRAPH_REACH
+      storage.offsets = storage.offsets or {}
+      local done = storage.offsets[name] or 0
+      local total = offsets_total(o.machine, dirs, GRAPH_REACH)
+      if done < total then
+        offsets_step(o.machine, dirs, GRAPH_REACH)
+        storage.offsets[name] = done + 1
+        S.yielded = true
+        return W
+      end
+      if not offsets_ready(o.machine, dirs, GRAPH_REACH) then offsets_for(o.machine, dirs, GRAPH_REACH) end
     end
     local P, built = pump_rt(S, ctx)
     -- (A spot's surroundings read is a call of its own: its candidates start in the next one.)
@@ -2450,7 +2496,7 @@ local function options(rec, goal, home, avoid, noground)
   o.graph = F.graph
   -- (A graph's nets ask the map about the same tiles: what it answered stays with the goal for the plan, in the state like the memo, and is dropped with the plan.)
   if o.graph then
-    goal.fluid_cache = goal.fluid_cache or {can = {}, warm = {}}
+    goal.fluid_cache = goal.fluid_cache or {can = {}, warm = {}, rev = -1}
     o.gcache = goal.fluid_cache
   end
   if o.graph and (goal.fluid_variant or 0) > 0 then o.dirs = VARIANT_DIRS[goal.fluid_variant] end
@@ -3121,6 +3167,12 @@ function M.step(rec, goal, home, avoid, C)
   -- (The reservation index is made a few goals a call before anything reads it; a layout already searched waits too.)
   if pt then pt.stop(); rcon.print({"", "  [turn+take] ", pt}); pt.reset(); pt.restart() end
   if C.layout_ready and not C.layout_ready(e.surface.name, M.clock) then return nil end
+  -- (What the map answered for a graph's plan is kept while nothing moves in the layout: once any goal's reservations change, it is read again.)
+  local G = goal.fluid_cache
+  if G then
+    local rev = C.layout_rev and C.layout_rev(e.surface.name) or 0
+    if G.rev ~= rev then G.can, G.warm, G.rev = {}, {}, rev end
+  end
   if pt then pt.stop(); rcon.print({"", "  [layout_ready] ", pt}); pt.reset(); pt.restart() end
   local S = goal.fluid_search
   if not S then
