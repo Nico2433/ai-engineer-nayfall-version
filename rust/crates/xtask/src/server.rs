@@ -1,11 +1,10 @@
 //! A disposable headless Factorio server with this mod, for the integration suites (port of scripts/factorio.ts): binary
-//! discovery, isolated write and mod folders, a copied save or seed 424242, DLC and required mods, startup settings written
-//! before the map is made and read back from the running game, loopback-only game and RCON ports, a random RCON password, a
-//! readiness deadline, a bounded log tail, a spectator watcher, failure-save capture and an explicit close-and-wait that reaps
-//! the process and removes the folder.
-// (Helpers the suites to come use: tool, mod_lua_json, until, watched, log.)
-#![allow(dead_code)]
-
+//! discovery, an exclusive private scratch folder, a copied save or seed 424242, DLC and required mods (copied, never linked),
+//! startup settings written before the map is made and read back from the running game, loopback-only game and RCON ports (a taken
+//! pair is retried), a random RCON password kept out of every log, a readiness deadline, a deadline on map creation, a bounded log
+//! tail, a spectator watcher, and an explicit close-and-wait that ends the whole process group and removes the folder. Everything
+//! it creates is registered with a `Cleanup` first, so interruption at any point still leaves nothing.
+use crate::cleanup::{Cleanup, terminate_group};
 use crate::{R, zipread};
 use engineer_core::modsettings::{StartupValue, encode_mod_settings};
 use engineer_core::rcon::{Rcon, RconOptions};
@@ -119,22 +118,6 @@ pub fn mod_zips(names: &[String], dir: &Path) -> R<Vec<(String, PathBuf)>> {
     Ok(found)
 }
 
-/// A mod zip into a test's mods folder without copying it where it can (cr-commons is 244 MB, and ~/.factorio/mods is often on
-/// another filesystem): a symlink, else a hard link, else a copy. Absolute, so the link still points at it from the test's folder.
-fn link_zip(from: &Path, to: &Path) -> R<()> {
-    let from = std::path::absolute(from).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    if std::os::unix::fs::symlink(&from, to).is_ok() {
-        return Ok(());
-    }
-    if std::fs::hard_link(&from, to).is_ok() {
-        return Ok(());
-    }
-    std::fs::copy(&from, to)
-        .map(|_| ())
-        .map_err(|e| format!("{}: {e}", from.display()))
-}
-
 fn copy_dir(from: &Path, to: &Path) -> R<()> {
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     for e in std::fs::read_dir(from)
@@ -172,116 +155,6 @@ pub fn startup_matches(got: &str, want: &StartupValue) -> bool {
     }
 }
 
-#[derive(Clone, Default)]
-pub struct StartOptions {
-    pub space_age: bool,
-    pub port: Option<u16>,
-    pub save: Option<PathBuf>,
-    pub mods: Vec<String>,
-    pub startup: BTreeMap<String, StartupValue>,
-    /// Another copy of the mod's folder than the embedded zip (an older release, to build a save with its code).
-    pub mod_dir: Option<PathBuf>,
-    /// Replaces `version` in the copied mod's info.json, so loading an older save runs on_configuration_changed.
-    pub mod_version: Option<String>,
-}
-
-impl StartOptions {
-    pub fn port(port: u16) -> StartOptions {
-        StartOptions {
-            port: Some(port),
-            ..Default::default()
-        }
-    }
-}
-
-/// The last 40000 characters.
-fn tail_of(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        return s;
-    }
-    let mut i = s.len() - max;
-    while !s.is_char_boundary(i) {
-        i += 1;
-    }
-    &s[i..]
-}
-
-const LOG_KEEP: usize = 40_000;
-
-fn pump<T: tokio::io::AsyncRead + Unpin + Send + 'static>(mut from: T, log: Arc<StdMutex<String>>) {
-    tokio::spawn(async move {
-        let mut buf = vec![0u8; 8192];
-        loop {
-            match from.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let mut l = log.lock().unwrap();
-                    l.push_str(&String::from_utf8_lossy(&buf[..n]));
-                    let cut = l.len().saturating_sub(LOG_KEEP);
-                    if cut > 0 {
-                        let mut i = cut;
-                        while !l.is_char_boundary(i) {
-                            i += 1;
-                        }
-                        l.drain(..i);
-                    }
-                }
-            }
-        }
-    });
-}
-
-/// Starts Factorio with `args` under the game's limits (4G, low priority) in its own process group.
-fn spawn_factorio(
-    binary: &Path,
-    common: &[String],
-    args: &[String],
-    log: &Arc<StdMutex<String>>,
-) -> R<Child> {
-    let mut all: Vec<String> = vec![];
-    all.extend(common.iter().cloned());
-    all.extend(args.iter().cloned());
-    let (program, full) = if std::env::var_os("XTASK_NO_LIMITS").is_some() {
-        (binary.to_string_lossy().into_owned(), all)
-    } else {
-        crate::limits::limited_parts("4G", &binary.to_string_lossy(), &all)
-    };
-    let mut cmd = Command::new(program);
-    cmd.args(full)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    cmd.process_group(0);
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("{}: {e}", binary.display()))?;
-    pump(child.stdout.take().expect("piped"), log.clone());
-    pump(child.stderr.take().expect("piped"), log.clone());
-    Ok(child)
-}
-
-/// Ends a child's whole group and waits for it: SIGTERM, then SIGKILL after fifteen seconds.
-async fn killed(child: &mut Child) {
-    if matches!(child.try_wait(), Ok(Some(_))) {
-        return;
-    }
-    #[cfg(unix)]
-    if let Some(pid) = child.id() {
-        unsafe { libc::kill(-(pid as i32), libc::SIGTERM) };
-        if tokio::time::timeout(Duration::from_secs(15), child.wait())
-            .await
-            .is_ok()
-        {
-            return;
-        }
-        unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
-    }
-    let _ = child.kill().await;
-    let _ = child.wait().await;
-}
-
 /// Polls `check` until it gives something, for up to `seconds` of waiting that doesn't count the time `watched` grew meanwhile.
 pub async fn poll_until<T>(
     what: &str,
@@ -312,78 +185,281 @@ struct WatchState {
     since: Option<Instant>,
 }
 
+#[derive(Clone, Default)]
+pub struct StartOptions {
+    pub space_age: bool,
+    pub port: Option<u16>,
+    pub save: Option<PathBuf>,
+    pub mods: Vec<String>,
+    pub startup: BTreeMap<String, StartupValue>,
+    /// Another copy of the mod's folder than the embedded zip (an older release, to build a save with its code).
+    pub mod_dir: Option<PathBuf>,
+    /// Replaces `version` in the copied mod's info.json, so loading an older save runs on_configuration_changed.
+    pub mod_version: Option<String>,
+    /// Another `factorio` than the discovered one (the lifecycle tests' stand-in).
+    pub binary: Option<PathBuf>,
+    /// How long the server may take to answer RCON (default 90 s) and the map to be made (default 300 s).
+    pub ready_timeout: Option<Duration>,
+    pub create_timeout: Option<Duration>,
+    /// Another lock file than the shared one (the lifecycle tests).
+    pub lock_file: Option<PathBuf>,
+    /// Where a failed run's world is kept (default `.local/failed-saves`).
+    pub failed_saves: Option<PathBuf>,
+}
+
+impl StartOptions {
+    pub fn port(port: u16) -> StartOptions {
+        StartOptions {
+            port: Some(port),
+            ..Default::default()
+        }
+    }
+}
+
+/// The last `max` bytes (on a character boundary).
+fn tail_of(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        return s;
+    }
+    let mut i = s.len() - max;
+    while !s.is_char_boundary(i) {
+        i += 1;
+    }
+    &s[i..]
+}
+
+const LOG_KEEP: usize = 40_000;
+const SECRET_SHOWN: &str = "<rcon-password>";
+
+/// What the game printed, bounded, with the RCON password redacted wherever it is read (also when it was split across chunks).
+#[derive(Default)]
+pub struct Log {
+    text: StdMutex<String>,
+    secret: StdMutex<Option<String>>,
+}
+
+impl Log {
+    pub fn set_secret(&self, secret: &str) {
+        *self.secret.lock().unwrap() = Some(secret.to_string());
+    }
+
+    pub fn push(&self, chunk: &str) {
+        let mut l = self.text.lock().unwrap();
+        l.push_str(chunk);
+        let cut = l.len().saturating_sub(LOG_KEEP);
+        if cut > 0 {
+            let mut i = cut;
+            while !l.is_char_boundary(i) {
+                i += 1;
+            }
+            l.drain(..i);
+        }
+    }
+
+    pub fn get(&self) -> String {
+        let text = self.text.lock().unwrap().clone();
+        match self.secret.lock().unwrap().as_deref() {
+            Some(s) if !s.is_empty() => text.replace(s, SECRET_SHOWN),
+            _ => text,
+        }
+    }
+
+    pub fn tail(&self, n: usize) -> String {
+        tail_of(&self.get(), n).to_string()
+    }
+}
+
+fn pump<T: tokio::io::AsyncRead + Unpin + Send + 'static>(mut from: T, log: Arc<Log>) {
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 8192];
+        loop {
+            match from.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => log.push(&String::from_utf8_lossy(&buf[..n])),
+            }
+        }
+    });
+}
+
+/// Starts Factorio with `args` under the game's limits (4G, no swap, low priority) in its own process group, registered with
+/// `cleanup` before it can do anything.
+fn spawn_factorio(
+    binary: &Path,
+    common: &[String],
+    args: &[String],
+    log: &Arc<Log>,
+    cleanup: &Cleanup,
+) -> R<Child> {
+    let mut all: Vec<String> = vec![];
+    all.extend(common.iter().cloned());
+    all.extend(args.iter().cloned());
+    let (program, full) = crate::limits::limited_parts("4G", &binary.to_string_lossy(), &all)?;
+    let mut cmd = Command::new(program);
+    cmd.args(full)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("{}: {e}", binary.display()))?;
+    if let Some(pid) = child.id() {
+        cleanup.add_group(pid);
+    }
+    pump(child.stdout.take().expect("piped"), log.clone());
+    pump(child.stderr.take().expect("piped"), log.clone());
+    Ok(child)
+}
+
+/// The scratch folder for one server: made exclusively (a fresh name, never an existing path), private to the user, under
+/// `.local/test-server` of the repository whose own components are checked not to be links. Only this folder is ever removed.
+fn make_scratch() -> R<PathBuf> {
+    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let top = root();
+    let mut base = top.clone();
+    for part in [".local", "test-server"] {
+        base.push(part);
+        match base.symlink_metadata() {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(format!(
+                    "{} is a link: refusing to put test worlds under it",
+                    base.display()
+                ));
+            }
+            Ok(m) if !m.is_dir() => return Err(format!("{} is not a directory", base.display())),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&base).map_err(|e| format!("{}: {e}", base.display()))?;
+            }
+            Err(e) => return Err(format!("{}: {e}", base.display())),
+        }
+    }
+    if base.canonicalize().map_err(|e| e.to_string())? != base {
+        return Err(format!(
+            "{} resolves elsewhere: refusing to use it",
+            base.display()
+        ));
+    }
+    for _ in 0..100 {
+        let name = format!(
+            "{}-{}-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0),
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        );
+        let dir = base.join(name);
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("{}: {e}", dir.display())),
+        }
+    }
+    Err("couldn't find an unused test folder name".into())
+}
+
+/// The mod's folder the harness copies from: this tree's `mod/` when none is given.
+fn tree_mod() -> PathBuf {
+    root().join("mod")
+}
+
+/// Whether a server's early output says a port was taken (so the next pair is worth trying) rather than anything else.
+fn bind_collision(log: &str) -> bool {
+    let l = log.to_lowercase();
+    [
+        "already in use",
+        "couldn't bind",
+        "could not bind",
+        "cannot bind",
+        "failed to bind",
+    ]
+    .iter()
+    .any(|p| l.contains(p))
+}
+
+enum Boot {
+    Ready(Rcon),
+    PortTaken,
+    Failed(String),
+}
+
+/// Waits for the server's RCON to answer: connect every 300 ms until `timeout`, and give up at once when the process ends first.
+async fn boot(child: &mut Child, port: u16, password: &str, log: &Log, timeout: Duration) -> Boot {
+    let mut rcon = Rcon::new(RconOptions::new("127.0.0.1", port, password));
+    let deadline = Instant::now() + timeout;
+    while !rcon.connected() {
+        let gone = matches!(child.try_wait(), Ok(Some(_)));
+        if gone || Instant::now() > deadline {
+            if gone {
+                tokio::time::sleep(Duration::from_millis(200)).await; // (the output still being read)
+            }
+            let text = log.get();
+            if gone && bind_collision(&text) {
+                return Boot::PortTaken;
+            }
+            return Boot::Failed(format!("Factorio server didn't start:\n{text}"));
+        }
+        if rcon.connect().await.is_err() {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    }
+    Boot::Ready(rcon)
+}
+
 pub struct Server {
     root: PathBuf,
     pub port: u16,
     rcon: Arc<Mutex<Rcon>>,
-    log: Arc<StdMutex<String>>,
+    log: Arc<Log>,
     child: Mutex<Option<Child>>,
     watch: Arc<StdMutex<WatchState>>,
     stopped: Arc<AtomicBool>,
     watcher: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     pid: u32,
-}
-
-/// What was started so far, so a failure can stop it.
-#[derive(Default)]
-struct Partial {
-    child: Option<Child>,
-    pid: u32,
+    cleanup: Cleanup,
 }
 
 impl Server {
-    pub async fn start(options: StartOptions) -> R<Server> {
-        Self::start_with(options, factorio_binary()?).await
-    }
-
-    pub async fn start_with(options: StartOptions, binary: PathBuf) -> R<Server> {
-        let root = root().join(".local").join("test-server").join(format!(
-            "{}-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0),
-            std::process::id()
-        ));
-        std::fs::create_dir_all(root.join("mods"))
-            .map_err(|e| format!("{}: {e}", root.display()))?;
-        let log = Arc::new(StdMutex::new(String::new()));
-        let mut partial = Partial::default();
-        // Anything failing from here on (a missing mod, map creation, a server that never answers, a startup setting read back
-        // wrong) stops the process it started and removes the test's folder, so no server holds the ports.
-        match Self::launch(&options, &binary, &root, &log, &mut partial).await {
-            Ok(server) => Ok(server),
-            Err(error) => {
-                if let Some(mut c) = partial.child.take() {
-                    killed(&mut c).await;
-                }
-                let _ = std::fs::remove_dir_all(&root);
-                Err(error)
-            }
-        }
+    /// Starts a server; everything it makes (the folder, the processes) is registered with `cleanup` before it exists, so the
+    /// caller can finish the cleanup whatever happens here, including being interrupted at any await.
+    pub async fn start(options: StartOptions, cleanup: &Cleanup) -> R<Server> {
+        let binary = match &options.binary {
+            Some(b) => b.clone(),
+            None => factorio_binary()?,
+        };
+        let root = make_scratch()?;
+        cleanup.set_dir(root.clone());
+        Self::launch(&options, &binary, &root, cleanup).await
     }
 
     async fn launch(
         options: &StartOptions,
         binary: &Path,
         root: &Path,
-        log: &Arc<StdMutex<String>>,
-        partial: &mut Partial,
+        cleanup: &Cleanup,
     ) -> R<Server> {
+        let log = Arc::new(Log::default());
         let mods = root.join("mods");
+        std::fs::create_dir(&mods).map_err(|e| format!("{}: {e}", mods.display()))?;
         let io = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
         // The mod: the embedded zip (what a player installs), or a folder copy for historical versions.
         if options.mod_dir.is_some() || options.mod_version.is_some() {
-            let from = options
-                .mod_dir
-                .clone()
-                .unwrap_or_else(|| root_of(root).join("mod"));
+            let from = options.mod_dir.clone().unwrap_or_else(tree_mod);
             copy_dir(&from, &mods.join("ai-engineer"))?;
             if let Some(v) = &options.mod_version {
                 let info = mods.join("ai-engineer").join("info.json");
                 let text = std::fs::read_to_string(&info).map_err(|e| io(&info, e))?;
-                let re = with_version(&text, v)?;
-                std::fs::write(&info, re).map_err(|e| io(&info, e))?;
+                std::fs::write(&info, with_version(&text, v)?).map_err(|e| io(&info, e))?;
             }
         } else {
             std::fs::write(
@@ -401,8 +477,10 @@ impl Server {
         } else {
             mod_zips(&options.mods, &mods_dir)?
         };
+        // Copies, never links: the owner's zips are read, and what the game opens in the scratch folder is its own file.
         for (_, path) in &extra {
-            link_zip(path, &mods.join(path.file_name().expect("a file name")))?;
+            let to = mods.join(path.file_name().expect("a file name"));
+            std::fs::copy(path, &to).map_err(|e| format!("copying {}: {e}", path.display()))?;
         }
         let dlc = options.space_age || !options.mods.is_empty();
         let data = binary
@@ -474,19 +552,33 @@ impl Server {
                     "--map-gen-seed".into(),
                     "424242".into(),
                 ],
-                log,
+                &log,
+                cleanup,
             )?;
-            let status = created.wait().await.map_err(|e| e.to_string())?;
+            let pgid = created.id().unwrap_or(0);
+            let limit = options.create_timeout.unwrap_or(Duration::from_secs(300));
+            let finished = tokio::time::timeout(limit, created.wait()).await;
+            let status = match finished {
+                Ok(s) => s.map_err(|e| format!("waiting for the map creation: {e}"))?,
+                Err(_) => {
+                    terminate_group(Some(&mut created), pgid as i32, Duration::from_secs(5))
+                        .await?;
+                    return Err(format!(
+                        "Creating the test map took over {} s and was stopped:\n{}",
+                        limit.as_secs(),
+                        log.get()
+                    ));
+                }
+            };
+            // (Whatever the creator left running in its group goes too.)
+            terminate_group(Some(&mut created), pgid as i32, Duration::from_secs(1)).await?;
+            cleanup.forget_group(pgid);
             if !status.success() {
-                return Err(format!(
-                    "Creating the test map failed:\n{}",
-                    log.lock().unwrap()
-                ));
+                return Err(format!("Creating the test map failed:\n{}", log.get()));
             }
         }
-        // The asked port, or the next free pair after it (another test, maybe one you're running yourself, may hold it).
-        let port = free_ports(options.port.unwrap_or(34398))?;
         let password = uuid::Uuid::new_v4().to_string();
+        log.set_secret(&password);
         let settings = root.join("server-settings.json");
         std::fs::write(
             &settings,
@@ -495,44 +587,80 @@ impl Server {
             .to_string(),
         )
         .map_err(|e| io(&settings, e))?;
-        partial.child = Some(spawn_factorio(
-            binary,
-            &common,
-            &[
-                "--start-server".into(),
-                save.to_string_lossy().into_owned(),
-                "--server-settings".into(),
-                settings.to_string_lossy().into_owned(),
-                // RCON on this computer only (--rcon-port alone listens on every network interface).
-                "--rcon-bind".into(),
-                format!("127.0.0.1:{port}"),
-                "--rcon-password".into(),
-                password.clone(),
-                "--port".into(),
-                (port - 1).to_string(),
-                "--bind".into(),
-                "127.0.0.1".into(),
-            ],
-            log,
-        )?);
-        partial.pid = partial.child.as_ref().and_then(Child::id).unwrap_or(0);
-        let mut rcon = Rcon::new(RconOptions::new("127.0.0.1", port, &password));
-        let deadline = Instant::now() + Duration::from_secs(90);
-        while !rcon.connected() {
-            let gone = partial
-                .child
-                .as_mut()
-                .is_some_and(|c| matches!(c.try_wait(), Ok(Some(_))));
-            if gone || Instant::now() > deadline {
-                return Err(format!(
-                    "Factorio server didn't start:\n{}",
-                    log.lock().unwrap()
-                ));
-            }
-            if rcon.connect().await.is_err() {
-                tokio::time::sleep(Duration::from_millis(300)).await;
+        // The asked port, or the next free pair after it (another test, maybe one you're running yourself, may hold it): a pair
+        // that was free when looked at can be taken before the game binds it, so a start that dies on a taken port tries the next.
+        let mut from = options.port.unwrap_or(34398);
+        let mut started = None;
+        for _ in 0..6 {
+            let port = free_ports(from)?;
+            let mut child = spawn_factorio(
+                binary,
+                &common,
+                &[
+                    "--start-server".into(),
+                    save.to_string_lossy().into_owned(),
+                    "--server-settings".into(),
+                    settings.to_string_lossy().into_owned(),
+                    // RCON on this computer only (--rcon-port alone listens on every network interface).
+                    "--rcon-bind".into(),
+                    format!("127.0.0.1:{port}"),
+                    "--rcon-password".into(),
+                    password.clone(),
+                    "--port".into(),
+                    (port - 1).to_string(),
+                    "--bind".into(),
+                    "127.0.0.1".into(),
+                ],
+                &log,
+                cleanup,
+            )?;
+            let pid = child.id().unwrap_or(0);
+            match boot(
+                &mut child,
+                port,
+                &password,
+                &log,
+                options.ready_timeout.unwrap_or(Duration::from_secs(90)),
+            )
+            .await
+            {
+                Boot::Ready(rcon) => {
+                    started = Some((port, rcon, child, pid));
+                    break;
+                }
+                Boot::PortTaken => {
+                    terminate_group(Some(&mut child), pid as i32, Duration::from_secs(5)).await?;
+                    cleanup.forget_group(pid);
+                    from = port + 2;
+                }
+                Boot::Failed(e) => {
+                    terminate_group(Some(&mut child), pid as i32, Duration::from_secs(5)).await?;
+                    cleanup.forget_group(pid);
+                    return Err(e);
+                }
             }
         }
+        let (port, mut rcon, child, pid) = started
+            .ok_or_else(|| format!("Factorio kept finding its ports taken:\n{}", log.get()))?;
+        let server = Server {
+            root: root.to_path_buf(),
+            port,
+            rcon: Arc::new(Mutex::new(Rcon::new(RconOptions::new(
+                "127.0.0.1",
+                port,
+                &password,
+            )))),
+            log: log.clone(),
+            child: Mutex::new(Some(child)),
+            watch: Arc::new(StdMutex::new(WatchState {
+                wanted: 1.0,
+                ..Default::default()
+            })),
+            stopped: Arc::new(AtomicBool::new(false)),
+            watcher: StdMutex::new(None),
+            pid,
+            cleanup: cleanup.clone(),
+        };
         // The startup settings the game really has (a wrong mod-settings.dat would silently give the defaults).
         if !options.startup.is_empty() {
             rcon.command("/sc rcon.print(1)").await.map_err(|e| e.0)?; // the first Lua command only warns about achievements
@@ -555,25 +683,13 @@ impl Server {
                     };
                     return Err(format!(
                         "Startup setting {name} is {got} in the game, not {shown}:\n{}",
-                        tail_of(&log.lock().unwrap(), 3000)
+                        log.tail(3000)
                     ));
                 }
             }
         }
-        let server = Server {
-            root: root.to_path_buf(),
-            port,
-            rcon: Arc::new(Mutex::new(rcon)),
-            log: log.clone(),
-            child: Mutex::new(partial.child.take()),
-            watch: Arc::new(StdMutex::new(WatchState {
-                wanted: 1.0,
-                ..Default::default()
-            })),
-            stopped: Arc::new(AtomicBool::new(false)),
-            watcher: StdMutex::new(None),
-            pid: partial.pid,
-        };
+        // (The connection that read the settings back is the one the suites use.)
+        *server.rcon.lock().await = rcon;
         server.watch_in_background();
         Ok(server)
     }
@@ -581,7 +697,8 @@ impl Server {
     /// Watching: you can join the test from your own Factorio (same mods: `ai-engineer mod install`). While a player is connected
     /// the game slows to WATCH_SPEED (default 1) so your client keeps up, and goes back to the test's speed when they leave; a
     /// test setting game.speed meanwhile is remembered for then. Joining players become spectators (a stray character would get
-    /// in the tests' way). Time spent watching doesn't count against `until`'s wait.
+    /// in the tests' way). Time spent watching doesn't count against `until`'s wait. (Not exercised by a test: it needs a real
+    /// client; check it by hand with a second Factorio.)
     fn watch_in_background(&self) {
         let watch_speed: f64 = std::env::var("WATCH_SPEED")
             .ok()
@@ -661,13 +778,13 @@ impl Server {
         w.watched + w.since.map(|s| s.elapsed()).unwrap_or_default()
     }
 
-    /// The server's output so far (the last 40000 characters).
+    /// The server's output so far (the last 40000 characters, the RCON password redacted).
     pub fn log(&self) -> String {
-        self.log.lock().unwrap().clone()
+        self.log.get()
     }
 
     pub fn log_tail(&self, n: usize) -> String {
-        tail_of(&self.log.lock().unwrap(), n).to_string()
+        self.log.tail(n)
     }
 
     /// A raw RCON command (what you'd type in the console, `/sc …` included): the printed text, untrimmed.
@@ -719,28 +836,48 @@ impl Server {
         poll_until(what, seconds, every, || self.watched(), check).await
     }
 
-    /// Saves the game and copies it to `to` (to load again with `save`, e.g. after a failure).
+    /// Saves the game and copies it to `to` (to load again with `save`, e.g. after a failure): an error when the server didn't
+    /// write the save, and the copy appears at `to` only once it is complete.
     pub async fn keep_save(&self, to: &Path) -> R<()> {
+        self.keep_save_within(to, Duration::from_secs(60), Duration::from_secs(3))
+            .await
+    }
+
+    /// `keep_save` with its own wait for the save to be written and the pause for the writer to finish after it.
+    pub async fn keep_save_within(&self, to: &Path, wait: Duration, settle: Duration) -> R<()> {
         // (Saved over the map it was started from.)
         let saved = self.root.join("test.zip");
         let mtime = || {
             std::fs::metadata(&saved)
                 .and_then(|m| m.modified())
-                .map_err(|e| e.to_string())
+                .map_err(|e| format!("{}: {e}", saved.display()))
         };
         let before = mtime()?;
         self.lua("game.server_save() rcon.print(\"ok\")").await?;
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while mtime()? == before && Instant::now() < deadline {
+        let deadline = Instant::now() + wait;
+        while mtime()? == before {
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "the server didn't write the save within {} s: nothing kept",
+                    wait.as_secs_f64()
+                ));
+            }
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        tokio::time::sleep(settle).await;
         if let Some(dir) = to.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::copy(&saved, to)
-            .map(|_| ())
-            .map_err(|e| format!("{}: {e}", to.display()))
+        let partial = PathBuf::from(format!("{}.partial", to.display()));
+        let copied = std::fs::copy(&saved, &partial)
+            .map_err(|e| format!("{}: {e}", partial.display()))
+            .and_then(|_| {
+                std::fs::rename(&partial, to).map_err(|e| format!("{}: {e}", to.display()))
+            });
+        if copied.is_err() {
+            let _ = std::fs::remove_file(&partial);
+        }
+        copied
     }
 
     /// A helper app's view of the mod's protocol (one per app name; they share the server's one RCON connection).
@@ -758,34 +895,36 @@ impl Server {
         self.pid
     }
 
-    /// Closes the server and waits for it: stops the watcher, the RCON connection and the process (its whole group), then removes
-    /// the folder. Safe after a failure.
-    pub async fn stop(self) {
+    /// Closes the server and waits for it: stops the watcher and the RCON connection, ends the process's whole group and waits
+    /// until no member remains, then removes the folder. Everything that went wrong is reported.
+    pub async fn stop(self) -> R<()> {
         self.stopped.store(true, Ordering::SeqCst);
         if let Some(w) = self.watcher.lock().unwrap().take() {
             w.abort();
             let _ = w.await;
         }
         self.rcon.lock().await.close();
+        let mut errors = vec![];
         if let Some(mut c) = self.child.lock().await.take() {
-            killed(&mut c).await;
+            match terminate_group(Some(&mut c), self.pid as i32, Duration::from_secs(15)).await {
+                Ok(()) => self.cleanup.forget_group(self.pid),
+                Err(e) => errors.push(e),
+            }
         }
-        let _ = std::fs::remove_dir_all(&self.root);
+        if let Err(e) = self.cleanup.finish().await {
+            errors.push(e);
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
     }
 
     /// Where the test world lives (it exists until `stop`).
     pub fn folder(&self) -> &Path {
         &self.root
     }
-}
-
-/// The repository root from a test folder `<root>/.local/test-server/<id>`.
-fn root_of(folder: &Path) -> PathBuf {
-    folder
-        .ancestors()
-        .nth(3)
-        .map(Path::to_path_buf)
-        .unwrap_or_else(root)
 }
 
 /// `text` with the value of its `"version"` replaced (the rest, spacing included, untouched).
@@ -910,84 +1049,32 @@ mod tests {
         assert_eq!(got, Ok(6));
     }
 
-    /// A stand-in `factorio` (a shell script at `<dir>/bin/x64/factorio`): `body` is its code after the arguments are known.
-    #[cfg(unix)]
-    fn stub(name: &str, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("xtask-stub-{name}-{}", std::process::id()));
-        let bin = dir.join("bin").join("x64");
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::create_dir_all(dir.join("data")).unwrap();
-        let path = bin.join("factorio");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
-    }
-
-    /// The two lifecycle tests look at the same folder of leftovers, so they take turns.
-    static TURNS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-    /// The test folders this process made and didn't remove.
-    fn leftovers() -> Vec<PathBuf> {
-        let suffix = format!("-{}", std::process::id());
-        std::fs::read_dir(root().join(".local").join("test-server"))
-            .map(|d| {
-                d.flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.to_string_lossy().ends_with(&suffix))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    #[cfg(unix)]
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_failed_map_creation_is_an_error_with_the_log_and_leaves_nothing_behind() {
-        let _turn = TURNS.lock().await;
-        let binary = stub("create", "echo creating-failed-here; exit 3");
-        let error = Server::start_with(StartOptions::port(36200), binary)
-            .await
-            .err()
-            .expect("must fail");
-        assert!(
-            error.starts_with("Creating the test map failed:")
-                && error.contains("creating-failed-here"),
-            "{error}"
-        );
-        assert!(leftovers().is_empty(), "{:?}", leftovers());
-    }
-
-    #[cfg(unix)]
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_server_that_ends_before_rcon_answers_fails_at_once_and_leaves_nothing_behind() {
-        // Creates the map (touches the file after --create), then the server run ends by itself.
-        let _turn = TURNS.lock().await;
-        let binary = stub(
-            "dies",
-            r#"case "$*" in *--create*) while [ $# -gt 0 ]; do [ "$1" = --create ] && : > "$2"; shift; done;; *) echo server-died-early; exit 1;; esac"#,
-        );
-        let started = Instant::now();
-        let error = Server::start_with(StartOptions::port(36210), binary)
-            .await
-            .err()
-            .expect("must fail");
-        assert!(
-            error.starts_with("Factorio server didn't start:")
-                && error.contains("server-died-early"),
-            "{error}"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(60),
-            "waited for the deadline"
-        );
-        assert!(leftovers().is_empty(), "{:?}", leftovers());
-    }
-
     #[test]
     fn a_log_keeps_its_tail_on_a_character_boundary() {
         let s = "é".repeat(100);
         assert!(tail_of(&s, 51).chars().all(|c| c == 'é'));
         assert_eq!(tail_of("abc", 10), "abc");
+    }
+
+    #[test]
+    fn the_rcon_password_never_shows_in_the_log() {
+        let log = Log::default();
+        log.set_secret("s3cret-pw");
+        log.push("started with --rcon-password s3cret-pw ok\n");
+        log.push("and s3cret");
+        log.push("-pw split over two chunks");
+        let all = log.get();
+        assert!(!all.contains("s3cret"), "{all}");
+        assert!(all.contains("<rcon-password>") && !log.tail(60).contains("s3cret"));
+    }
+
+    #[test]
+    fn a_taken_port_is_told_from_other_failures() {
+        assert!(bind_collision(
+            "Error: Network error has occurred: Address already in use"
+        ));
+        assert!(bind_collision("Couldn't bind socket"));
+        assert!(!bind_collision("Error: mod ai-engineer failed to load"));
     }
 
     #[test]
@@ -1001,5 +1088,28 @@ mod tests {
             out,
             "{\n  \"name\": \"x\",\n  \"version\": \"0.2.40\",\n  \"a\": 1\n}"
         );
+    }
+
+    #[test]
+    fn a_scratch_folder_is_new_private_and_under_the_repository() {
+        let a = make_scratch().unwrap();
+        let b = make_scratch().unwrap();
+        assert_ne!(a, b);
+        assert!(a.starts_with(root().join(".local").join("test-server")));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(a.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        // Only a real directory is removed: a link in its place is left alone.
+        std::fs::remove_dir(&b).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&a, &b).unwrap();
+            assert!(crate::cleanup::remove_scratch(&b).is_err());
+            std::fs::remove_file(&b).unwrap();
+        }
+        crate::cleanup::remove_scratch(&a).unwrap();
+        assert!(!a.exists());
     }
 }

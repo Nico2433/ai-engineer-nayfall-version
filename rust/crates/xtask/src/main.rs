@@ -1,25 +1,15 @@
-//! `cargo xtask`: the developer-only tools: the Factorio test harness, eval and repo tools. Depends on engineer-core, never the
-//! reverse; release bundles don't contain it. See docs/plans/harness-rust.md and its ledger.
-mod case;
-mod check;
-mod commands;
-mod game;
-mod harness;
-mod limits;
-mod modzip;
-mod server;
-mod suites;
-mod zipread;
-
+//! `cargo xtask`: see the library for what it is.
 use std::process::ExitCode;
-
-/// Every harness function fails with a message (a case label first, when an assertion made it).
-pub type R<T = ()> = Result<T, String>;
+use xtask::{R, check, commands, fake, limits, modzip, suites};
 
 const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list\n  test <suite>\n  diag <base|lines|red|spot> <save> …\n  smoke-app | eval planets\n  mod package\n(`cargo xtask list` shows the suites and what is ported)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The lifecycle tests' stand-in for the game binary (see fake.rs); not a user command.
+    if args.first().map(String::as_str) == Some("__fake-factorio") {
+        return ExitCode::from(fake::run(args[1..].to_vec()) as u8);
+    }
     let rest: Vec<&str> = args.iter().map(String::as_str).collect();
     let outcome: R<()> = match rest.as_slice() {
         ["check"] => check::all(),
@@ -55,6 +45,8 @@ fn run_suite(name: &str) -> R<()> {
     let Some(run) = suites::ported(name) else {
         return Err(commands::not_ported(bun));
     };
+    // The harness itself runs bounded, not only the game it starts.
+    limits::reexec_limited()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

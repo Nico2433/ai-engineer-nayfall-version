@@ -4,7 +4,8 @@ use crate::{R, limits, server::root};
 use std::process::Command;
 use std::time::Instant;
 
-fn run_step(name: &str, mut cmd: Command) -> R<()> {
+fn run_step(name: &str, cmd: R<Command>) -> R<()> {
+    let mut cmd = cmd?;
     println!("==> {name}");
     let started = Instant::now();
     let status = cmd
@@ -18,7 +19,7 @@ fn run_step(name: &str, mut cmd: Command) -> R<()> {
     Ok(())
 }
 
-fn cargo(args: &[&str]) -> Command {
+fn cargo(args: &[&str]) -> R<Command> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     limits::limited("2G", "cargo", &args)
 }
@@ -27,7 +28,7 @@ fn cargo(args: &[&str]) -> Command {
 pub fn version() -> R<()> {
     let mut c = Command::new("bash");
     c.arg("tools/sync-version.sh").arg("--check");
-    run_step("check-version", c)
+    run_step("check-version", Ok(c))
 }
 
 pub fn all() -> R<()> {
