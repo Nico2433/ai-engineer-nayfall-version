@@ -1,6 +1,6 @@
 //! The static command table: names matching the old `bun run` aliases. A suite not ported yet says so and names the old command;
 //! it never reports a pass.
-use crate::R;
+use crate::{R, suites};
 
 pub struct Suite {
     pub name: &'static str,
@@ -88,7 +88,11 @@ pub const SUITES: &[Suite] = &[
 pub fn list() {
     println!("{:<16} {:<10} {}", "suite", "status", "old command; needs");
     for s in SUITES {
-        let status = "bun only";
+        let status = if suites::ported(s.name).is_some() {
+            "ported"
+        } else {
+            "bun only"
+        };
         let needs = if s.needs.is_empty() {
             String::new()
         } else {
@@ -135,12 +139,7 @@ mod tests {
 
     #[test]
     fn the_package_json_aliases_are_all_in_the_table() {
-        let text = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../..")
-                .join("package.json"),
-        )
-        .unwrap();
+        let text = std::fs::read_to_string(crate::server::root().join("package.json")).unwrap();
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
         for key in json["scripts"]
             .as_object()

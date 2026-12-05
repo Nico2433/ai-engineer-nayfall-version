@@ -1,6 +1,6 @@
 # Move the Factorio harness to Rust
 
-Status: planned (2026-12-05). Owner decisions: the Bun app is deleted (2026-12-05); the remaining TypeScript/Bun tooling (Factorio test harness, eval, repo tools) moves to Rust so Bun is no longer needed.
+Status: in progress (2026-12-05): commits 1-2 done (ledger, xtask registered, server lifecycle, `startup`, `route`, `stash`; paired runs in docs/plans/harness-rust-ledger.md). Owner decisions: the Bun app is deleted (2026-12-05); the remaining TypeScript/Bun tooling (Factorio test harness, eval, repo tools) moves to Rust so Bun is no longer needed.
 
 **Decision:** one developer-only `xtask` crate in the Rust workspace. Port the tests and diagnostics, not the deleted app: use `engineer-core` for the game protocol, model clients, agent, runner, startup settings and mod zip. Bun stays as the comparison implementation until parity is shown. No player-facing protocol or mod change.
 

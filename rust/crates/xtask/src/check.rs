@@ -1,6 +1,6 @@
 //! `cargo xtask check` / `check-version`: the fast, non-interactive gate. No Factorio, model, credentials or personal mods folder.
 //! Builds run `-j 2`, tests serially, each cargo step under a 2G memory cap with no swap (outside Cargo, see limits.rs).
-use crate::{R, limits};
+use crate::{R, limits, server::root};
 use std::process::Command;
 use std::time::Instant;
 
@@ -8,7 +8,7 @@ fn run_step(name: &str, mut cmd: Command) -> R<()> {
     println!("==> {name}");
     let started = Instant::now();
     let status = cmd
-        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .current_dir(root().join("rust"))
         .status()
         .map_err(|e| format!("{name}: {e}"))?;
     if !status.success() {

@@ -5326,9 +5326,12 @@ name = "xtask"
 version = "0.2.44"
 dependencies = [
  "engineer-core",
+ "flate2",
+ "futures-util",
  "libc",
  "serde_json",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

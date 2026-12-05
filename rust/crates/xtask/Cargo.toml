@@ -10,9 +10,9 @@ publish.workspace = true
 engineer-core = { path = "../engineer-core" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "process", "net", "io-util", "signal"] }
-
-
-
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+flate2 = "1"
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

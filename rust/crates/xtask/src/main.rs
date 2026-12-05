@@ -1,11 +1,14 @@
 //! `cargo xtask`: the developer-only tools: the Factorio test harness, eval and repo tools. Depends on engineer-core, never the
 //! reverse; release bundles don't contain it. See docs/plans/harness-rust.md and its ledger.
-#[allow(dead_code)] // (the lifecycle commit uses the assertions)
 mod case;
 mod check;
 mod commands;
-#[allow(dead_code)] // (the lifecycle commit uses the lock and the game limits)
+mod harness;
 mod limits;
+mod modzip;
+mod server;
+mod suites;
+mod zipread;
 
 use std::process::ExitCode;
 
@@ -34,7 +37,7 @@ fn main() -> ExitCode {
         ),
         ["smoke-app"] => Err(commands::not_ported("bun run smoke:rust")),
         ["eval", "planets"] => Err(commands::not_ported("bun run eval:planets")),
-        ["mod", "package"] => Err(commands::not_ported("bun run mod:package")),
+        ["mod", "package"] => modzip::package().map(|_| ()),
         _ => Err(USAGE.into()),
     };
     match outcome {
@@ -47,5 +50,13 @@ fn main() -> ExitCode {
 }
 
 fn run_suite(name: &str) -> R<()> {
-    Err(commands::not_ported(commands::suite_bun(name)?))
+    let bun = commands::suite_bun(name)?;
+    let Some(run) = suites::ported(name) else {
+        return Err(commands::not_ported(bun));
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(run())
 }
