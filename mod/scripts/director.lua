@@ -22,10 +22,16 @@ local function target(player, id)
   return rec.entity
 end
 
--- Which engineer a player films: their own (the first), else the nearest one they may talk to; nil when none.
+-- Which engineer a player films: the one they selected while they may still use it, else their own (the first), else the nearest one
+-- they may talk to; nil when none.
 local function film_engineer(player)
+  local sel = (storage.selected or {})[player.index]
+  local rec = sel and storage.engineers[sel]
+  if rec and util.may_use(rec, player) then return sel end
   return engineer.id_of(player.index) or engineer.talk_target(player)
 end
+
+M.film_engineer = film_engineer
 
 -- Saves from before filming existed load without on_configuration_changed when the version is the same.
 local function ensure()
@@ -157,6 +163,8 @@ function M.tick(event)
     if not (player and player.controller_type == defines.controllers.spectator) then
       park(cam)
       storage.cams[index] = nil
+    elseif cam.engineer and not storage.engineers[cam.engineer] then
+      cam_off(player) -- (its engineer is gone)
     else
       local e = target(player, cam.engineer)
       if e then
@@ -176,6 +184,26 @@ function M.tick(event)
       tl.next = event.tick + tl.interval
       local player = game.get_player(index)
       if player and player.connected then shoot(player, tl) end
+    end
+  end
+end
+
+-- Engineer `id` is being removed: whoever films it gets their character back (a viewer in spectator mode would be stranded
+-- there), and its timelapses end.
+function M.engineer_removed(id)
+  ensure()
+  for index, cam in pairs(storage.cams) do
+    if cam.engineer == id then
+      local player = game.get_player(index)
+      if player and player.valid then cam_off(player) else park(cam) storage.cams[index] = nil end
+      if player and player.valid and player.print then player.print("The engineer you were following was removed: back to your character.") end
+    end
+  end
+  for index, tl in pairs(storage.timelapses) do
+    if tl.engineer == id then
+      storage.timelapses[index] = nil
+      local player = game.get_player(index)
+      if player and player.valid then player.print("The engineer you were filming was removed: the timelapse stopped.") end
     end
   end
 end

@@ -130,7 +130,7 @@ function M.help(player)
 end
 
 -- Called from /ai and the chat panel; returns an error message for the player, or nil.
-function M.player_says(player, text)
+function M.player_says(player, text, target)
   text = (text or ""):match("^%s*(.-)%s*$")
   if text == "" then return nil end
   if text:lower() == "help" then M.help(player); return nil end
@@ -165,12 +165,18 @@ function M.player_says(player, text)
   -- Who it is for: the engineer the player selected (checked now: the settings, the blacklist and assignments change), their own
   -- first one, else the nearest they may talk to. `own`: it is theirs; stop, clear, autopilot, its name and the model stay its owner's.
   local sel, own = roster.selected(player)
+  if target then
+    -- From a window: for the engineer it displays, never redirected. One the player may not use (any more) gets nothing.
+    local rec = storage.engineers[target]
+    if not (rec and util.may_use(rec, player)) then return {"ai-engineer-roster.stale-window"} end
+    sel, own = target, rec.owner == player.index
+  end
   local mine = own and sel or nil
   if sel and not own then
     local lower_word = text:lower()
     if lower_word == "stop" or lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
       or text:match("^[Nn][Aa][Mm][Ee]%s") then
-      return "Only " .. (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name .. " can do that to " .. roster.label(storage.engineers[sel]) .. "."
+      return {"ai-engineer-roster.owner-only-do", (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name, roster.label(storage.engineers[sel])}
     end
     local id = sel
     local name = engineer_name(id)
@@ -217,9 +223,10 @@ end
 
 -- New chat: stops the engineer and has the app start a fresh Claude conversation. Every request
 -- resends the whole conversation, so a short one is cheaper. The game itself is untouched.
-function M.clear(player)
-  local id = util.owned_selected(player.index)
-  if not id then return end
+function M.clear(player, id)
+  id = id or util.owned_selected(player.index)
+  local owned = id and storage.engineers[id]
+  if not (owned and owned.owner == player.index) then return end -- (owners only, rechecked here, right before it changes)
   local rec = engineer.get(id)
   if rec then jobs.cancel(rec); rec.remind = nil; jobs.drop_starter(rec, false) end
   -- (Counted: the app sees a clear in the poll even when the event is lost.)
@@ -228,6 +235,11 @@ function M.clear(player)
   gui.clear(id)
   gui.log(id, "AI Engineer", "New chat started. Your engineer has forgotten the earlier conversation.")
   util.emit(id, "reset", {})
+end
+
+-- The window's new-chat button, bound to the engineer it displays: the owner's, rechecked in M.clear.
+function M.clear_for(player, id)
+  M.clear(player, id)
 end
 
 -- `/ai name <name>`: the owner names their engineer. Brackets are dropped so the name can't carry rich text
@@ -243,6 +255,7 @@ function M.rename(player, name)
   util.roster_changed()
   engineer.decorate(rec)
   gui.log(rec.id, name, "From now on I'm " .. name .. ".")
+  gui.rebuild_all() -- (every picker lists its name)
   return nil
 end
 
@@ -284,9 +297,10 @@ local function set_keep_busy(id, on)
   if rec then autopilot.reset(rec, on) end
 end
 
-function M.set_keep_busy(player, on)
-  local id = util.owned_selected(player.index)
-  if not id then return end
+function M.set_keep_busy(player, on, id)
+  id = id or util.owned_selected(player.index)
+  local owned = id and storage.engineers[id]
+  if not (owned and owned.owner == player.index) then return end
   set_keep_busy(id, on)
   gui.set_keep_busy(player, on)
   gui.log(id, "AI Engineer", on and "Autopilot is on: between your requests your engineer builds and grows a burner base (iron, a coal loop, stone, copper, then more of each) and keeps it fueled."
@@ -478,6 +492,8 @@ function M.player_removed(index)
   for app, owner in pairs(storage.apps) do
     if owner == index then unbind(app) end
   end
+  -- Their engineers go by the removal's own cleanup, their grants are taken back, the windows are drawn again.
+  roster.player_removed(index)
 end
 
 -- The only app waiting to pair, for an admin's `/ai-pair` without a code (an app started in the background,
@@ -519,8 +535,15 @@ end
 
 local ops = {}
 
+-- A message as plain text for the tests: a locale key's name and its arguments, nested keys the same way.
 local function plain_error(err)
-  return type(err) == "table" and tostring(err[1]) or tostring(err)
+  if type(err) ~= "table" then return tostring(err) end
+  local parts = {}
+  for i, v in ipairs(err) do
+    if i == 1 then parts[1] = tostring(v):gsub("^ai%-engineer[%w%-]*%.", "") else parts[#parts + 1] = plain_error(v) end
+  end
+  if parts[1] == "" and #err > 1 then table.remove(parts, 1) end
+  return table.concat(parts, "|")
 end
 
 ops.hello = function(req)
@@ -888,7 +911,8 @@ end
 ops.test_say = function(req)
   test_world("test_say")
   local p, lines = fake_player(req.as)
-  local err = M.player_says(p, tostring(req.text or ""))
+  -- (`window`: typed in a window that displays engineer `window`, as its send button does.)
+  local err = M.player_says(p, tostring(req.text or ""), tonumber(req.window))
   return {lines = lines, error = err ~= nil and plain_error(err) or nil}
 end
 
@@ -896,8 +920,8 @@ end
 ops.test_gui = function(req)
   test_world("test_gui")
   local p, lines = fake_player(req.as)
-  local answer = roster.gui_action(p, tostring(req.action), req.arg)
-  return {answer = answer, lines = lines}
+  local answer = roster.gui_action(p, tostring(req.action), req.arg, tonumber(req.id))
+  return {answer = plain_error(answer), lines = lines}
 end
 
 -- Test-only: what player `as` sees of the roster: the picker rows, the ids they stand for, the selected id and what they may use.

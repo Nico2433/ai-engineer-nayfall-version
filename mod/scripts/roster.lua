@@ -1,16 +1,21 @@
 -- An owner's engineers (docs/plans/multi-engineer.md step 5): creating, removing and assigning them, who may use which, and the
 -- selection a viewer addresses. The /ai commands, the chat window's picker and its buttons are all this module's `command` and
--- `gui_action`, so they behave alike (and the game test can exercise them without a window).
+-- `gui_action`, so they behave alike (and the game test can exercise them without a window). Everything it tells a player is a
+-- locale key under [ai-engineer-roster].
 local util = require("scripts.util")
 local engineer = require("scripts.engineer")
 local gui = require("scripts.gui")
 local jobs = require("scripts.jobs")
 local pollution = require("scripts.pollution")
 local autopilot = require("scripts.autopilot")
+local goals = require("scripts.goals")
+local director = require("scripts.director")
 local M = {}
 
 local MAX_NAME = 30
 local CONFIRM_TICKS = 180 -- the remove button's second click comes within this
+
+local function L(key, ...) return {"ai-engineer-roster." .. key, ...} end
 
 -- Engineers one player may have: the map setting (1-8, default 3). Dead and offline ones count; assigned ones don't.
 function M.cap()
@@ -68,11 +73,12 @@ end
 -- Chooses engineer `id` for `player`. Returns whether it worked and what to tell them.
 function M.select(player, id)
   local rec = storage.engineers[id]
-  if not (rec and util.may_use(rec, player)) then return false, "There's no engineer " .. tostring(id) .. " you may use. /ai list shows yours." end
+  if not (rec and util.may_use(rec, player)) then return false, L("not-usable", tostring(id)) end
   storage.selected = storage.selected or {}
   storage.selected[player.index] = id
   follow(player, id)
-  return true, "Now addressing " .. M.label(rec) .. (rec.owner ~= player.index and " (not yours: you can chat and watch, its owner controls it)" or "") .. "."
+  if rec.owner ~= player.index then return true, L("selected-guest", M.label(rec)) end
+  return true, L("selected", M.label(rec))
 end
 
 -- The picker as the window draws it: rows `owner · #n · name`, the ids they stand for (in the row's tags, so a choice is read by id
@@ -91,15 +97,19 @@ function M.picker(player)
     count = #util.engineer_ids(player.index)}
 end
 
+-- The windows (every viewer's) drawn again after the roster changed: the pickers list what each may use now.
+local function changed()
+  util.roster_changed()
+  gui.rebuild_all()
+end
+
 -- Makes `player`'s next engineer. The owner needs an app (it is what plays them), and fewer than the cap.
 function M.create(player, name)
-  if not util.owns_app(player.index) then return false, "Pair the AI Engineer app first (/ai-pair <code>): it is what plays your engineers." end
+  if not util.owns_app(player.index) then return false, L("no-app") end
   local owned = util.engineer_ids(player.index)
-  if #owned >= M.cap() then
-    return false, "You already have " .. #owned .. " engineers, the most one player may have (map setting: engineers per player " .. M.cap() .. ")."
-  end
+  if #owned >= M.cap() then return false, L("cap", #owned, M.cap()) end
   name = (name or ""):gsub("[%[%]%c]", ""):match("^%s*(.-)%s*$")
-  if #name > MAX_NAME then return false, "That name is too long (" .. MAX_NAME .. " characters max)." end
+  if #name > MAX_NAME then return false, L("name-long", MAX_NAME) end
   local n = #owned + 1
   if name == "" then name = player.name .. "'s engineer" .. (n > 1 and (" " .. n) or "") end
   -- Beside the owner's first engineer that is in the world (else their character, else the first surface's spawn).
@@ -117,61 +127,117 @@ function M.create(player, name)
   storage.selected = storage.selected or {}
   storage.selected[player.index] = rec.id
   follow(player, rec.id)
-  gui.log(rec.id, "AI Engineer", "Created: " .. M.label(rec) .. ". Its app session starts by itself.")
-  return true, "Made " .. M.label(rec) .. " (id " .. rec.id .. ")."
+  gui.log(rec.id, "AI Engineer", L("created-log", M.label(rec)))
+  changed()
+  return true, L("made", M.label(rec), rec.id)
 end
 
--- A removed engineer, for good: its turn and job stop, what it carries comes back to the owner (what doesn't fit is spilled where it
--- stood, queued craft ingredients included), its reservations, planner places and chat go; what it built stays. Returns a summary.
-function M.remove_engineer(id)
-  local rec = storage.engineers[id]
-  if not rec then return nil end
+-- Where what a removed engineer carries goes: its owner's inventory when they are in the game on the same surface, else nothing
+-- (it is put down where it stood). Replaceable by tests.
+function M.destination(rec)
   local e = rec.entity
-  local carried, spilled = 0, 0
-  if e and e.valid then
-    jobs.cancel(rec)
-    jobs.drop_starter(rec, true)
-    pollution.release(rec) -- (drills it paused for the nests start again)
-    rec.remind, rec.starter, rec.held_order = nil, nil, nil
-    -- Queued crafts: cancelling them gives the ingredients back to its inventory (native), then everything below.
-    while e.crafting_queue_size > 0 do
-      local item = e.crafting_queue[e.crafting_queue_size]
-      e.cancel_crafting{index = item.index, count = item.count}
-    end
-    local owner = rec.owner > 0 and game.get_player(rec.owner) or nil
-    local target = owner and owner.valid and owner.connected and owner.character and owner.character.valid
-      and owner.character.surface == e.surface and owner.character or nil
-    local dest = target and target.get_main_inventory() or nil
-    for _, kind in ipairs({defines.inventory.character_main, defines.inventory.character_guns, defines.inventory.character_ammo,
-        defines.inventory.character_armor, defines.inventory.character_trash}) do
-      local inv = e.get_inventory(kind)
-      for i = 1, inv and #inv or 0 do
-        local stack = inv[i]
-        if stack.valid_for_read then
-          local count = stack.count
-          local moved = dest and dest.insert(stack) or 0
-          if moved >= count then
+  local owner = rec.owner > 0 and game.get_player(rec.owner) or nil
+  local body = owner and owner.valid and owner.connected and owner.character
+  if body and body.valid and e and e.valid and body.surface == e.surface then return body.get_main_inventory() end
+  return nil
+end
+
+-- Puts every item of `stack` into inventory `dest` with the game's own stack transfer (health, durability, equipment grids,
+-- tags and the inventories of item-with-inventory items travel with it). True when nothing is left in `stack`.
+local function transfer(dest, stack)
+  for i = 1, #dest do
+    local slot = dest[i]
+    if not stack.valid_for_read then return true end
+    if slot.valid_for_read and slot.name == stack.name and slot.count < slot.prototype.stack_size then slot.transfer_stack(stack) end
+  end
+  while stack.valid_for_read do
+    local empty = dest.find_empty_stack(stack.name)
+    if not empty then return false end
+    if not empty.transfer_stack(stack) and stack.valid_for_read then return false end
+  end
+  return true
+end
+
+-- Puts `stack` on the ground where the engineer stood, verified: true only when items for all of it exist (those made by a failed
+-- try are taken away again, so nothing is duplicated). Replaceable by tests.
+function M.spill(e, stack)
+  local count = stack.count
+  local made = e.surface.spill_item_stack{position = e.position, stack = stack, enable_looted = false, allow_belts = false}
+  local got = 0
+  for _, item in ipairs(made or {}) do if item.valid then got = got + item.stack.count end end
+  if got >= count then return true end
+  for _, item in ipairs(made or {}) do if item.valid then item.destroy() end end
+  return false
+end
+
+-- Hands what an engineer carries back (its owner's inventory, else the ground), queued craft ingredients first. Returns the
+-- counts, or nil and how many stacks couldn't be placed anywhere: then nothing is lost, the engineer keeps those.
+local function hand_back(rec)
+  local e = rec.entity
+  local carried, spilled, stuck = 0, 0, 0
+  -- Queued crafts: cancelling them gives the ingredients back to its inventory (native); one that can't be cancelled is stuck.
+  for _ = 1, 500 do
+    if e.crafting_queue_size == 0 then break end
+    local item = e.crafting_queue[e.crafting_queue_size]
+    e.cancel_crafting{index = item.index, count = item.count}
+  end
+  if e.crafting_queue_size > 0 then return nil, e.crafting_queue_size end
+  local dest = M.destination(rec)
+  for _, kind in ipairs({defines.inventory.character_main, defines.inventory.character_guns, defines.inventory.character_ammo,
+      defines.inventory.character_armor, defines.inventory.character_trash}) do
+    local inv = e.get_inventory(kind)
+    for i = 1, inv and #inv or 0 do
+      local stack = inv[i]
+      if stack.valid_for_read then
+        local count = stack.count
+        if dest and transfer(dest, stack) then
+          carried = carried + count
+        elseif stack.valid_for_read then
+          -- (Whatever the transfer left stays in the stack, whole: on the ground, or kept with the engineer.)
+          local left = stack.count
+          carried = carried + (count - left)
+          if M.spill(e, stack) then
             stack.clear()
-            carried = carried + count
+            spilled = spilled + left
           else
-            carried = carried + moved
-            if moved > 0 then stack.count = count - moved end
-            spilled = spilled + (count - moved)
-            e.surface.spill_item_stack{position = e.position, stack = stack, enable_looted = false, allow_belts = false}
-            stack.clear()
+            stuck = stuck + 1
           end
+        else
+          carried = carried + count
         end
       end
     end
   end
+  if stuck > 0 then return nil, stuck end
+  return {carried = carried, spilled = spilled}
+end
+
+-- A removed engineer, for good: its turn and job stop, what it carries comes back to the owner (what can't is put down where it
+-- stood), its reservations, planner places, camera and chat go; what it built stays. Returns a summary, or nil and how many stacks
+-- couldn't be put anywhere (then nothing is deleted: the engineer stays).
+function M.remove_engineer(id)
+  local rec = storage.engineers[id]
+  if not rec then return nil, 0 end
+  local e = rec.entity
+  local carried, spilled = 0, 0
+  if e and e.valid then
+    jobs.cancel(rec)
+    local summary, stuck = hand_back(rec)
+    if not summary then return nil, stuck end
+    carried, spilled = summary.carried, summary.spilled
+  end
+  -- (Whatever its body, dead or alive: the drills it paused for the nests start again, its job and orders go.)
+  pollution.release(rec)
+  rec.remind, rec.starter, rec.held_order = nil, nil, nil
+  -- Whoever films it is let go first (a viewer in spectator mode gets their character back).
+  director.engineer_removed(id)
   -- Its marks in the world and on the map.
   for _, key in ipairs({"label", "marker", "marker_name"}) do
     if rec[key] and rec[key].valid then rec[key].destroy() end
   end
   if e and e.valid then e.destroy() end
   -- The records of everything it had (its conversation, queue, goals, milestones, pings, keep-busy, turn and events).
-  for key, tbl in pairs({goals = true, tasks = true, milestones = true, pings = true, chat_log = true, keep_busy = true, ai_turn = true,
-      status = true, grants = true, event_lost = true}) do
+  for _, key in ipairs({"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status", "grants", "event_lost"}) do
     if storage[key] then storage[key][id] = nil end
   end
   local events = storage.events or {}
@@ -185,12 +251,9 @@ function M.remove_engineer(id)
   for i = #q, 1, -1 do
     if tostring(q[i][1]):match("^" .. id .. ":") then table.remove(q, i) end
   end
-  for _, tbl in ipairs({storage.cams or {}, storage.timelapses or {}}) do
-    for k, c in pairs(tbl) do if c.engineer == id then tbl[k] = nil end end
-  end
   for player, sel in pairs(storage.selected or {}) do if sel == id then storage.selected[player] = nil end end
   for player, sel in pairs(storage.chat_guest or {}) do if sel == id then storage.chat_guest[player] = nil end end
-  for key, c in pairs((storage.world_dynamic or {})) do
+  for _, c in pairs((storage.world_dynamic or {})) do
     for _, by_surface in pairs(c) do
       for ckey in pairs(by_surface) do if ckey:match("|" .. id .. "$") then by_surface[ckey] = nil end end
     end
@@ -198,56 +261,60 @@ function M.remove_engineer(id)
   storage.engineers[id] = nil
   storage.engineer_order = nil
   autopilot.milestones.forget(id)
-  util.roster_changed()
+  -- Its reservations are gone: the layout index is made again and every surface's revision moves, so no cached box of its plans
+  -- is believed.
+  storage.layout_index = nil
+  for _, surface in pairs(game.surfaces) do goals.bump(surface.name) end
+  changed()
   return {carried = carried, spilled = spilled}
 end
 
 -- `player` removes engineer `id` of theirs. `confirmed`: the command's word or the button's second click.
 function M.remove(player, id, confirmed)
   local rec = storage.engineers[id]
-  if not rec then return false, "There's no engineer " .. tostring(id) .. "." end
-  if rec.owner ~= player.index then return false, "Only " .. name_of(rec.owner) .. " can remove " .. M.label(rec) .. "." end
-  if not confirmed then
-    return false, "Removing " .. M.label(rec) .. " is for good (what it carries comes back to you, what it built stays): /ai remove " .. id .. " confirm."
-  end
+  if not rec then return false, L("no-engineer", tostring(id)) end
+  if rec.owner ~= player.index then return false, L("only-owner-remove", name_of(rec.owner), M.label(rec)) end
+  if not confirmed then return false, L("remove-confirm", M.label(rec), id) end
   local label = M.label(rec)
-  local result = M.remove_engineer(id)
+  local result, stuck = M.remove_engineer(id)
+  if not result then return false, L("remove-failed", label, stuck) end
   gui.rebuild_all()
-  return true, "Removed " .. label .. ": " .. result.carried .. " items returned" .. (result.spilled > 0 and (", " .. result.spilled .. " dropped where it stood") or "") .. "."
+  if result.spilled > 0 then return true, L("removed-dropped", label, result.carried, result.spilled) end
+  return true, L("removed", label, result.carried)
 end
 
 -- `owner` lets player `who` (a name or index) use engineer `id`: chat and watch, never control. Returns ok and what to tell.
 function M.assign(player, id, who)
   local rec = storage.engineers[id]
-  if not rec then return false, "There's no engineer " .. tostring(id) .. "." end
-  if rec.owner ~= player.index then return false, "Only " .. name_of(rec.owner) .. " can assign " .. M.label(rec) .. "." end
+  if not rec then return false, L("no-engineer", tostring(id)) end
+  if rec.owner ~= player.index then return false, L("only-owner-assign", name_of(rec.owner), M.label(rec)) end
   local target = util.find_player(who)
-  if not target then return false, "There's no player " .. tostring(who) .. "." end
-  if target.index == rec.owner then return false, "It is already yours." end
-  if (storage.grants or {})[id] and storage.grants[id][target.index] then return false, target.name .. " already has " .. M.label(rec) .. "." end
+  if not target then return false, L("no-player", tostring(who)) end
+  if target.index == rec.owner then return false, L("already-yours") end
+  if (storage.grants or {})[id] and storage.grants[id][target.index] then return false, L("already-assigned", target.name, M.label(rec)) end
   storage.grants = storage.grants or {}
   storage.grants[id] = storage.grants[id] or {}
   storage.grants[id][target.index] = true
-  util.roster_changed()
-  if target.print then target.print(player.name .. " assigned you " .. M.label(rec) .. ": /ai select " .. id .. " to talk to it.") end
-  local blocked = util.may_use(rec, target) and "" or (" (" .. target.name .. " is on the blacklist: it takes no effect)")
-  return true, "Assigned " .. M.label(rec) .. " to " .. target.name .. blocked .. "."
+  if target.print then target.print(L("assigned-you", player.name, M.label(rec), id)) end
+  changed()
+  if not util.may_use(rec, target) then return true, L("assigned-blacklisted", M.label(rec), target.name) end
+  return true, L("assigned", M.label(rec), target.name)
 end
 
 function M.unassign(player, id, who)
   local rec = storage.engineers[id]
-  if not rec then return false, "There's no engineer " .. tostring(id) .. "." end
-  if rec.owner ~= player.index then return false, "Only " .. name_of(rec.owner) .. " can unassign " .. M.label(rec) .. "." end
+  if not rec then return false, L("no-engineer", tostring(id)) end
+  if rec.owner ~= player.index then return false, L("only-owner-unassign", name_of(rec.owner), M.label(rec)) end
   local target = util.find_player(who)
   if not (target and (storage.grants or {})[id] and storage.grants[id][target.index]) then
-    return false, tostring(who) .. " isn't assigned " .. M.label(rec) .. "."
+    return false, L("not-assigned", tostring(who), M.label(rec))
   end
   storage.grants[id][target.index] = nil
   if next(storage.grants[id]) == nil then storage.grants[id] = nil end
-  util.roster_changed()
-  -- (Their window and selection end at their next look: gui.revalidate, M.selected.)
+  -- (Their window and selection end at their next look: gui.revalidate, M.selected; every picker is drawn again.)
+  changed()
   gui.revalidate(target)
-  return true, "Took " .. M.label(rec) .. " back from " .. target.name .. "."
+  return true, L("took-back", M.label(rec), target.name)
 end
 
 -- /ai list: what `player` may use, and how.
@@ -256,12 +323,12 @@ function M.list(player)
   local chosen = M.selected(player)
   for _, id in ipairs(M.accessible(player)) do
     local rec = storage.engineers[id]
-    local how = rec.owner == player.index and "yours" or ((storage.grants or {})[id] or {})[player.index] and "assigned to you" or "allowed by the settings"
-    local alive = rec.entity and rec.entity.valid and "" or ", not in the world"
-    lines[#lines + 1] = (id == chosen and "> " or "  ") .. "id " .. id .. ": " .. M.label(rec) .. " (" .. how .. alive .. ")"
+    local how = rec.owner == player.index and "yours" or ((storage.grants or {})[id] or {})[player.index] and "assigned" or "settings"
+    local away = not (rec.entity and rec.entity.valid)
+    lines[#lines + 1] = L("list-row", id == chosen and ">" or " ", id, M.label(rec), L("how-" .. how), away and L("away") or "")
   end
-  if #lines == 0 then return {"You can't use any engineer yet. Start the AI Engineer app and /ai-pair <code>."} end
-  lines[#lines + 1] = "You may have " .. M.cap() .. " engineers of your own; " .. #util.engineer_ids(player.index) .. " now."
+  if #lines == 0 then return {L("list-none")} end
+  lines[#lines + 1] = L("list-cap", M.cap(), #util.engineer_ids(player.index))
   return lines
 end
 
@@ -278,16 +345,15 @@ local function parse_id(player, word)
 end
 
 -- The /ai roster commands. Returns the lines to show, or nil when `text` is not one of them (it is a message for the engineer):
--- list, select <id>, create [name], remove <id> confirm, assign <id> <player>, unassign <id> <player>.
+-- list, select <id>, create ["name"], remove <id> confirm, assign <id> <player>, unassign <id> <player>.
 function M.command(player, text)
   local words = {}
   for w in text:gmatch("%S+") do words[#words + 1] = w end
   local verb = (words[1] or ""):lower()
-  local function say(ok, msg) return {msg} end
   if verb == "list" and #words == 1 then return M.list(player) end
   if verb == "select" and #words == 2 then
     local id = parse_id(player, words[2])
-    if not id then return {"No engineer " .. words[2] .. " of yours. /ai list shows what you may use."} end
+    if not id then return {L("not-usable", words[2])} end
     return {select(2, M.select(player, id))}
   end
   -- (A name is quoted: "create a furnace" is a message for the engineer, not a new engineer called "a".)
@@ -306,11 +372,14 @@ function M.command(player, text)
 end
 
 -- The window's controls (control.lua): `action` is create, remove (a first click arms it; the second within CONFIRM_TICKS removes),
--- assign or unassign (`arg` the player's name), select (`arg` an id). Returns what to tell the player.
-function M.gui_action(player, action, arg)
+-- assign or unassign (`arg` the player's name), select (`arg` an id). `id`: the engineer the window DISPLAYS (every control and
+-- every confirmation is bound to it, never to whatever is selected by the time of the click). Returns what to tell the player.
+function M.gui_action(player, action, arg, id)
   if action == "select" then return select(2, M.select(player, tonumber(arg))) end
   if action == "create" then return select(2, M.create(player, arg)) end
-  local id = util.owned_selected(player.index)
+  local rec = id and storage.engineers[id]
+  if not rec then return L("no-engineer", tostring(id)) end
+  if rec.owner ~= player.index then return L("only-owner-" .. action, name_of(rec.owner), M.label(rec)) end
   if action == "remove" then
     storage.remove_armed = storage.remove_armed or {}
     local armed = storage.remove_armed[player.index]
@@ -319,18 +388,30 @@ function M.gui_action(player, action, arg)
       return select(2, M.remove(player, id, true))
     end
     storage.remove_armed[player.index] = {id = id, tick = game.tick}
-    return "Click remove again to remove " .. (storage.engineers[id] and M.label(storage.engineers[id]) or "it") .. " for good."
+    return L("click-again", M.label(rec))
   end
   if action == "assign" then return select(2, M.assign(player, id, arg)) end
   if action == "unassign" then return select(2, M.unassign(player, id, arg)) end
   return ""
 end
 
--- A removed player: what was assigned to them is taken back, their selection ends (their engineers stay, as they always did).
+-- A removed player: their engineers go, by the same cleanup as a removal and in id order (what they carried is put down where it
+-- stood), what was assigned to them is taken back, their selection ends, and every window is drawn again.
 function M.player_removed(index)
+  for _, id in ipairs(util.engineer_ids(index)) do
+    local ok = M.remove_engineer(id)
+    if not ok then
+      -- Nothing could be put down: the body goes anyway with its owner (the stacks are lost with it, said in the log).
+      local rec = storage.engineers[id]
+      if rec and rec.entity and rec.entity.valid then rec.entity.clear_items_inside() end
+      M.remove_engineer(id)
+    end
+  end
   for _, who in pairs(storage.grants or {}) do who[index] = nil end
+  for id, who in pairs(storage.grants or {}) do if next(who) == nil then storage.grants[id] = nil end end
   if storage.selected then storage.selected[index] = nil end
   if storage.remove_armed then storage.remove_armed[index] = nil end
+  gui.rebuild_all()
 end
 
 -- The window draws its picker from here (gui.lua can't require this module: it requires gui).

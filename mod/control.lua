@@ -142,6 +142,11 @@ end)
 -- old way keeps only the engineer's own buildings from then on: jobs' `collected`.)
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   if event.setting == base_supply.SETTING and not base_supply.on() then base_supply.drop() end
+  -- Who may use which engineer (or how many a player may have) changed: every open window checks again and draws its picker anew.
+  if event.setting == "ai-engineer-access" or event.setting == "ai-engineer-whitelist" or event.setting == "ai-engineer-blacklist"
+    or event.setting == "ai-engineer-max-per-player" then
+    gui.rebuild_all()
+  end
 end)
 -- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined); a tower the
 -- engineer builds for one is bound to it (farm.placed).
@@ -166,13 +171,39 @@ script.on_event(defines.events.on_gui_click, function(event)
   if not (element and element.valid) then return end
   local player = game.get_player(event.player_index)
   gui.clicked(player, element)
+  -- Only this mod's current window acts. The engineer it displays is the one every control and confirmation is bound to; a window
+  -- whose engineer is not (any more) one the player may use, or not the one selected, does nothing but draw itself again.
+  local ours = gui.is_ours(player, element)
+  local shown, open = gui.displayed(player)
+  local function current()
+    if not (ours and open) then return false end
+    local rec = shown and storage.engineers[shown]
+    local fine = shown == nil or (rec ~= nil and util.may_use(rec, player) and (rec.owner ~= player.index or util.owned_selected(player.index) == shown)
+      and (rec.owner == player.index or gui.guest_open(player)))
+    if not fine then
+      player.print({"ai-engineer-roster.stale-window"})
+      gui.rebuild(player)
+    end
+    return fine
+  end
+  -- Management and the owner's own controls: the displayed engineer must be theirs, rechecked right here.
+  local function mine()
+    if not current() then return nil end
+    local rec = shown and storage.engineers[shown]
+    if rec and rec.owner == player.index then return shown end
+    return nil
+  end
   if element.name == "aie_close" then
     gui.toggle(player)
   elseif element.name == "aie_send" then
-    local err = bridge.player_says(player, gui.take_input(player))
-    if err then player.print(err) end
+    -- (A draft stays in its field when the window was stale: nothing is sent, nothing is redirected.)
+    if current() then
+      local err = bridge.player_says(player, gui.take_input(player), shown)
+      if err then player.print(err) end
+    end
   elseif element.name == "aie_stop" then
-    bridge.player_says(player, "stop")
+    local id = mine()
+    if id then bridge.player_says(player, "stop", id) end
   elseif element.name == "aie_size" then
     gui.cycle_size(player, event.button == defines.mouse_button_type.right and -1 or 1)
   elseif element.name == "aie_follow" then
@@ -186,9 +217,10 @@ script.on_event(defines.events.on_gui_click, function(event)
     end
   elseif element.tags and (element.tags.aie_task or element.tags.aie_queue or element.tags.aie_goal)
     and not gui.guest_open(player) then
-    -- The tasks view's buttons: the owner's own queue and goals only (the window is the owner's).
+    -- The tasks view's buttons: the owner's own queue and goals only (the window is the owner's), for the engineer it displays.
     local tags = element.tags
-    local id = gui.shown_engineer(player)
+    local id = mine()
+    if not id then return end
     local ok, err = pcall(function()
       if not id then return end
       if tags.aie_queue then tasks.act(id, tags.aie_queue)
@@ -198,15 +230,20 @@ script.on_event(defines.events.on_gui_click, function(event)
     if not ok then player.print(type(err) == "table" and err.message or tostring(err)) end
     if id then bridge.refresh_tasks(id) end
   elseif element.name == "aie_create" or element.name == "aie_remove" or element.name == "aie_assign" or element.name == "aie_unassign" then
-    -- The picker's controls: the same handlers as /ai create | remove | assign | unassign (roster.lua), owners only.
+    -- The picker's controls: the same handlers as /ai create | remove | assign | unassign (roster.lua), owners only, for the
+    -- engineer the window displays (create needs none).
     local action = element.name:sub(5)
+    local id = action ~= "create" and mine() or nil
+    if action ~= "create" and not id then return end
     local who = (action == "assign" or action == "unassign") and gui.who_text(player) or nil
-    local answer = roster.gui_action(player, action, who)
+    local answer = roster.gui_action(player, action, who, id)
     if answer and answer ~= "" and not gui.show_here(player, "AI Engineer", answer) then player.print(answer) end
   elseif element.name == "aie_help" then
     bridge.help(player)
   elseif element.name == "aie_clear" then
-    if gui.confirm_clear(player) then bridge.player_says(player, "clear") end
+    -- Armed for the engineer shown: the second click counts only for the same one, and only its owner clears.
+    local id = mine()
+    if id and gui.confirm_clear(player, id) then bridge.clear_for(player, id) end
   end
 end)
 
@@ -225,7 +262,14 @@ end)
 
 script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   if event.element.valid and event.element.name == "aie_keep_busy" then
-    bridge.set_keep_busy(game.get_player(event.player_index), event.element.state)
+    local player = game.get_player(event.player_index)
+    local shown = gui.displayed(player)
+    local rec = shown and storage.engineers[shown]
+    if gui.is_ours(player, event.element) and rec and rec.owner == player.index and util.owned_selected(player.index) == shown then
+      bridge.set_keep_busy(player, event.element.state, shown)
+    else
+      gui.rebuild(player)
+    end
   end
 end)
 
@@ -248,8 +292,15 @@ end)
 script.on_event(defines.events.on_gui_confirmed, function(event)
   if event.element.valid and event.element.name == "aie_message" then
     local player = game.get_player(event.player_index)
-    local err = bridge.player_says(player, gui.take_input(player))
-    if err then player.print(err) end
+    local shown, open = gui.displayed(player)
+    local rec = shown and storage.engineers[shown]
+    if open and (shown == nil or (rec and util.may_use(rec, player))) and gui.is_ours(player, event.element) then
+      local err = bridge.player_says(player, gui.take_input(player), shown)
+      if err then player.print(err) end
+    else
+      player.print({"ai-engineer-roster.stale-window"})
+      gui.rebuild(player)
+    end
   end
 end)
 
@@ -261,7 +312,6 @@ end)
 script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed},
   function(event) gui.refit(game.get_player(event.player_index)) end)
 script.on_event(defines.events.on_player_removed, function(event)
-  roster.player_removed(event.player_index)
   gui.player_removed(event.player_index)
   marks.player_removed(event.player_index)
   bridge.player_removed(event.player_index)

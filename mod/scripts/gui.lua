@@ -399,7 +399,7 @@ build = function(player, location)
     row.style.vertical_align = "center"
     row.style.horizontally_stretchable = true
     local list = row.add{type = "drop-down", name = "aie_engineer", items = pick.items, selected_index = pick.selected > 0 and pick.selected or nil,
-      tags = {ids = pick.ids}, tooltip = "The engineer this window talks to (owner · #n · name)"}
+      tags = {ids = pick.ids}, tooltip = {"ai-engineer-roster.picker-tooltip"}}
     list.style.horizontally_stretchable = true
     list.style.minimal_width = 120
     list.style.height = 24
@@ -411,17 +411,17 @@ build = function(player, location)
         b.style.height = 24
         b.style.padding = 0
       end
-      small("aie_create", "+", "Make another engineer (" .. pick.count .. " of " .. pick.cap .. " allowed per player)")
+      small("aie_create", "+", {"ai-engineer-roster.create-tooltip", pick.count, pick.cap})
       if not guest then
-        small("aie_remove", "-", "Remove the selected engineer for good (click twice; what it carries comes back to you, what it built stays)")
-        local who = row.add{type = "textfield", name = "aie_who", tooltip = "A player's name, for assign / unassign"}
+        small("aie_remove", "-", {"ai-engineer-roster.remove-tooltip"})
+        local who = row.add{type = "textfield", name = "aie_who", tooltip = {"ai-engineer-roster.who-tooltip"}}
         who.style.width = 90
         who.style.height = 24
-        local a = row.add{type = "button", name = "aie_assign", caption = "assign", tooltip = "Let that player chat with and watch the selected engineer (never control it)"}
+        local a = row.add{type = "button", name = "aie_assign", caption = {"ai-engineer-roster.assign-caption"}, tooltip = {"ai-engineer-roster.assign-tooltip"}}
         a.style.minimal_width = 0
         a.style.height = 24
         a.style.padding = {0, 4}
-        local u = row.add{type = "button", name = "aie_unassign", caption = "unassign", tooltip = "Take it back from that player"}
+        local u = row.add{type = "button", name = "aie_unassign", caption = {"ai-engineer-roster.unassign-caption"}, tooltip = {"ai-engineer-roster.unassign-tooltip"}}
         u.style.minimal_width = 0
         u.style.height = 24
         u.style.padding = {0, 4}
@@ -521,7 +521,9 @@ end
 -- The open window drawn again (the engineers list or the selection changed): its place and draft kept. A closed one stays closed.
 function M.rebuild(player)
   local screen = player.gui and player.gui.screen
-  local frame = screen and screen[PANEL]
+  if not (screen and screen[PANEL] and screen[PANEL].valid) then return end
+  -- (The window's own checks first: a guest who may no longer use the engineer loses it instead of being drawn again.)
+  local frame = panel(player)
   if not (frame and frame.valid) then return end
   local location = frame.location
   local field = old_field_of(frame)
@@ -547,6 +549,27 @@ function M.engineer_choice(player, element)
   local ids = element.tags and element.tags.ids
   local id = type(ids) == "table" and ids[element.selected_index] or nil
   return type(id) == "number" and id or nil
+end
+
+-- The engineer id the player's open window displays (what it was drawn for), and whether a window is open. A control acts on this
+-- one, never on whatever is selected by the time of the click.
+function M.displayed(player)
+  local frame = player.gui and player.gui.screen and player.gui.screen[PANEL]
+  if not (frame and frame.valid) then return nil, false end
+  return frame.tags.shown, true
+end
+
+-- Whether `element` is a part of this mod's current window of `player` (a stale or foreign element is no click of ours).
+function M.is_ours(player, element)
+  if not (element and element.valid and element.get_mod() == "ai-engineer") then return false end
+  local frame = player.gui.screen[PANEL]
+  if not (frame and frame.valid) then return false end
+  local e = element
+  while e and e.valid do
+    if e == frame then return true end
+    e = e.parent
+  end
+  return false
 end
 
 -- What is typed in the window's player field.
@@ -728,17 +751,18 @@ end
 
 -- The new-chat button's first click arms it (red, for 3 seconds); returns true on the second click.
 local CLEAR_ARMED = 180
-function M.confirm_clear(player)
+function M.confirm_clear(player, id)
   storage.clear_armed = storage.clear_armed or {}
   local armed = storage.clear_armed[player.index]
   local frame = panel(player)
   local button = frame and frame.body.content.input.row.aie_clear
-  if armed and game.tick - armed <= CLEAR_ARMED then
+  -- (Armed for one engineer: a click after the selection moved only arms the new one.)
+  if type(armed) == "table" and armed.id == id and game.tick - armed.tick <= CLEAR_ARMED then
     storage.clear_armed[player.index] = nil
     if button then button.style = "tool_button"; button.style.size = ROW_HEIGHT end
     return true
   end
-  storage.clear_armed[player.index] = game.tick
+  storage.clear_armed[player.index] = {tick = game.tick, id = id}
   if button then
     button.style = "tool_button_red"
     button.style.size = ROW_HEIGHT
