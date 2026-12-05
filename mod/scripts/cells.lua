@@ -340,14 +340,18 @@ local TOWER_REACH = 256
 -- What the other engineers on `rec`'s surface have reserved but not built: their power plant's room and what keep-busy
 -- planned (`planned(state, without_bus)`: autopilot's planned_areas: science unit, ore plan, bus), in engineer id order.
 -- Planning, publishing and parking storage of every engineer keep out of all of it.
+-- A claim belongs to the surface it was made on and stays while the plan does: a dead engineer's plan (no body: the surface
+-- it died on) still reserves, and `without_bus` (this engineer's own column going on its own bus) never takes away another
+-- engineer's bus.
 function M.sibling_areas(rec, without_bus, planned)
-  local out, surface = {}, rec.entity.surface
+  local out, name = {}, rec.entity.surface.name
   for _, id in ipairs(util.engineer_order()) do
     local other = storage.engineers[id]
     local os = other ~= rec and other.auto
-    if os and other.entity and other.entity.valid and other.entity.surface == surface then
+    local where = other.entity and other.entity.valid and other.entity.surface.name or other.died_on
+    if os and where == name then
       if os.plant and os.plant.room then out[#out + 1] = power.growth_area(os.plant) end
-      for _, box in ipairs(planned and planned(os, without_bus) or {}) do out[#out + 1] = box end
+      for _, box in ipairs(planned and planned(os, false) or {}) do out[#out + 1] = box end
     end
   end
   return out

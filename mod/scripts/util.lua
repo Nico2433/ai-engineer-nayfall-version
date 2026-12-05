@@ -405,8 +405,11 @@ function M.turn(id, clock, ready)
   local turn = storage.outpost_turn
   local now = clock or game.tick
   local q = turn.q
+  -- (A place is kept while the work still asks: engineers decide in turn, each every 30 ticks times their number, so the
+  -- time without asking that gives a place up grows with it.)
+  local ttl = 600 + 60 * table_size(storage.engineers)
   for i = #q, 1, -1 do
-    if now - q[i][2] > 300 or now < q[i][2] then table.remove(q, i) end
+    if now - q[i][2] > ttl or now < q[i][2] then table.remove(q, i) end
   end
   local mine
   for _, x in ipairs(q) do if x[1] == id then mine = x end end

@@ -1292,14 +1292,18 @@ local function steam(rec, w)
   if not (spot and (present(e.surface, "boiler", spot.boiler.position)
       or can_place(e.surface, e.force, "boiler", spot.boiler.position, spot.boiler.direction))) then
     -- (Out of fluid lines' blocks, a tile round: a steam pipe beside a line's would join the two.)
+    -- (Every engineer's fluid goals on this surface, and everything the others have planned, not just this one's.)
     local fluid_areas = {}
-    for _, goal in ipairs(goals.list(rec.id)) do
-      local a = goal.status ~= "CANCELLED" and goal.block and goal.block.fluid and goal.block.area
-      if a then
-        fluid_areas[#fluid_areas + 1] = {left_top = {x = a.left_top.x - 1, y = a.left_top.y - 1},
-          right_bottom = {x = a.right_bottom.x + 1, y = a.right_bottom.y + 1}}
+    for _, id in ipairs(util.engineer_order()) do
+      for _, goal in ipairs(goals.list(id)) do
+        local a = goal.status ~= "CANCELLED" and goal.surface == e.surface.name and goal.block and goal.block.fluid and goal.block.area
+        if a then
+          fluid_areas[#fluid_areas + 1] = {left_top = {x = a.left_top.x - 1, y = a.left_top.y - 1},
+            right_bottom = {x = a.right_bottom.x + 1, y = a.right_bottom.y + 1}}
+        end
       end
     end
+    for _, box in ipairs(cells.sibling_areas(rec, false, planned_areas)) do fluid_areas[#fluid_areas + 1] = box end
     spot = power.plant(e.surface, e.force, water, s.home, (unlocked(e.force, {"pipe"})), fluid_areas)
     s.plant = spot
     goals.bump(e.surface.name) -- (a plant's room is reserved: a row's check reads it)
@@ -1406,6 +1410,14 @@ local function planned_areas(s, without_bus)
   end
   local g = not without_bus and bus.geometry(s.ore_plan, true)
   if g then out[#out + 1] = bus.area(g) end
+  return out
+end
+
+-- Everything claimed on the engineer's surface by anyone else's plans: every goal's areas, and the other engineers' plant room,
+-- science unit, ore plan and bus.
+function M.claims(rec)
+  local out = goals.areas_on(rec.entity.surface.name)
+  for _, box in ipairs(cells.sibling_areas(rec, false, planned_areas)) do out[#out + 1] = box end
   return out
 end
 
@@ -1538,7 +1550,7 @@ end
 -- unit are `extra` (built later, by more_science). Science already by the lab (an older save's) keeps its
 -- side; what's already in place counts as fitting, so the rest is added around it.
 local SCIENCE_UNITS = 3
-local function science_spot(e, lab, poles, room, built, units)
+local function science_spot(e, lab, poles, room, built, units, claims)
   local wire = wire_reach()
   local L = lab.position
   local sides = {}
@@ -1593,6 +1605,12 @@ local function science_spot(e, lab, poles, room, built, units)
         local name, where = pl[1], pl[2]
         local half = (name == ASSEMBLER or name == LAB) and 1.5 or 0.5
         local in_room = room and overlaps(box_at(where.position, half), room)
+        -- (Everything else claimed on the surface: goals' areas and other engineers' plant room, science, ore plan and bus.)
+        local claimed
+        for _, c in ipairs(claims or {}) do
+          if overlaps(box_at(where.position, half), c) then claimed = true break end
+        end
+        in_room = in_room or claimed
         if in_room or not (present(e.surface, name, where.position)
             or can_place(e.surface, e.force, name, where.position, where.direction or NORTH)) then
           fits = false
@@ -1633,10 +1651,11 @@ local function science_plan(rec, w)
   if spot and spot.lab == lab.unit_number and spot.places and spot.units then return spot end
   local room = w.engine and keep_clear(s, w.engine)
   local why
-  spot, why = science_spot(e, lab, w.poles, room, w.assembler, SCIENCE_UNITS)
+  local claims = M.claims(rec)
+  spot, why = science_spot(e, lab, w.poles, room, w.assembler, SCIENCE_UNITS, claims)
   if not spot then
     note(rec, "red science: no room by the lab for " .. SCIENCE_UNITS .. " units (" .. tostring(why) .. "), planning one")
-    spot = science_spot(e, lab, w.poles, room, w.assembler, 1)
+    spot = science_spot(e, lab, w.poles, room, w.assembler, 1, claims)
   end
   if not spot then return nil end
   spot.lab = lab.unit_number
@@ -3333,6 +3352,14 @@ do
     for _, box in ipairs(cells.sibling_areas(rec, false, planned_areas)) do areas[#areas + 1] = box end
     for _, a in ipairs(plan.box and areas or {}) do
       if overlaps(a, plan.box) then why = "a goal's machines went where the smelting area goes while it was planned"; break end
+    end
+    -- (The whole published footprint: the plan's future main bus too, against every claim.)
+    local g = not why and bus.geometry(plan, true)
+    if g then
+      local corridor = bus.area(g)
+      for _, a in ipairs(areas) do
+        if overlaps(a, corridor) then why = "a goal's or another engineer's claim went where the main bus goes while it was planned"; break end
+      end
     end
     for _, pl in ipairs(why and {} or plan.places) do
       local name = prototypes.item[pl[1]].place_result.name
@@ -5137,11 +5164,15 @@ end
 -- the engineer built is about to run out, the order is set aside (rec.held_order) for a refueling trip,
 -- and picked up again when the trip ends (M.finished), keep-busy on or off. (On M: this file is at Lua's
 -- limit of 200 locals.)
+M.SURVEY_UNITS = 24 -- of the tick's planning budget a survey for a held order's refuelling takes (all of it: one a tick)
 M.ORDER_KINDS = {give = true, insert = true}
 function M.fuel_order(rec, s)
   local job = rec.job
   -- (Not while it's taking from the base, jobs' stock stage: short trips, around where it stands.)
   if not M.ORDER_KINDS[job.kind] or job.stock or rec.crafting or game.tick < (s.order_check or 0) then return end
+  -- (A survey of the whole base: one a tick across all engineers, under the shared budget; one that isn't served asks again.)
+  if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end
+  util.take(M.SURVEY_UNITS)
   s.order_check = game.tick + 300
   local action = maintenance(rec, survey(rec), true)
   if not action then return end

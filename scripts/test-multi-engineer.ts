@@ -26,6 +26,12 @@ const FLAT =
   "local f=game.forces.player for _,n in pairs({'steam-power','electronics','automation-science-pack','automation','logistics'}) do f.technologies[n].researched=true end " +
   "f.chart(s,{{-96,-96},{96,96}}) rcon.print('ready')";
 
+const SIM = (rounds: number) =>
+  "local U = mod('util') local S = storage.sim local order = U.engineer_order() " +
+  `for k = 1, ${rounds} do S.t = S.t + 30 local t = S.t for _, id in ipairs(U.decision_order()) do if U.decision_turn(id, t) then ` +
+  "if U.turn(id .. ':g1', t, U.budget_left(t) >= 4) then U.take(4, t) S.served[id] = (S.served[id] or 0) + 1 local gap = t - (S.last[id] or S.start) if gap > (S.maxgap[id] or 0) then S.maxgap[id] = gap end S.last[id] = t end end end end " +
+  "rcon.print(helpers.table_to_json({order = #order, served = S.served, maxgap = S.maxgap}))";
+
 async function main() {
   const server = await startServer({ port: 34490 });
   const lua = (code: string) => server.rcon.command("/sc " + MOD + code);
@@ -130,6 +136,86 @@ async function main() {
     assert.equal(credit.a + credit.b + credit.left, 30, "what was taken and what is left are the 30 there were");
     assert.equal(credit.a, 25, "the first took its 25");
 
+    // Two busy surfaces' scans take turns: the scan served last is kept, the next goes first (not always the first key).
+    const scans = await json(
+      "local B = mod('base_supply') local s2 = game.surfaces['aie-second'] or game.create_surface('aie-second') s2.request_to_generate_chunks({0, 0}, 4) s2.force_generate_chunk_requests() " +
+        "B.drop() B.request(game.surfaces[1], game.forces.player, {x = 0, y = 0}) B.request(s2, game.forces.player, {x = 0, y = 0}) local seen, keys = {}, {} " +
+        "for k in pairs(storage.base_supply.scans) do keys[#keys + 1] = k end table.sort(keys) " +
+        "local u, c = B.UNITS_PER_TICK, B.CELLS_PER_TICK B.UNITS_PER_TICK, B.CELLS_PER_TICK = 1, 1 " +
+        "for i = 1, 6 do B.tick() seen[#seen + 1] = storage.base_supply.scan_last end B.UNITS_PER_TICK, B.CELLS_PER_TICK = u, c rcon.print(helpers.table_to_json({keys = keys, seen = seen}))",
+    );
+    assert.equal(scans.keys.length, 2, `two surfaces asked: ${JSON.stringify(scans)}`);
+    assert.deepEqual(scans.seen, [scans.keys[0], scans.keys[1], scans.keys[0], scans.keys[1], scans.keys[0], scans.keys[1]], `with a budget for one scan a tick, the two surfaces' scans alternate: ${JSON.stringify(scans)}`);
+
+    // With using the base off, a sibling's private chest isn't collected from (selection and right before taking); one nobody owns is.
+    await lua("settings.global['ai-engineer-use-force-production'] = {value = false} rcon.print('ok')");
+    const privacy = await json(
+      "storage.test_furnace.destroy() local s = game.surfaces[1] local c = s.create_entity{name = 'wooden-chest', position = {80, 80}, force = 'player'} c.insert{name = 'iron-plate', count = 50} " +
+        "local a, b = storage.engineers[11], storage.engineers[12] b.built = b.built or {} b.built[c.unit_number] = c a.entity.teleport({82, 80}) a.entity.clear_items_inside() local J = mod('jobs') " +
+        "local ok1, err = pcall(J.start, a, 'collect', {item = 'iron-plate', count = 10}) local out = {sibling = ok1, why = ok1 and '' or (type(err) == 'table' and err.message or tostring(err))} J.cancel(a) " +
+        "b.built[c.unit_number] = nil local ok2 = pcall(J.start, a, 'collect', {item = 'iron-plate', count = 10}) out.nobody = ok2 J.cancel(a) c.destroy() rcon.print(helpers.table_to_json(out))",
+    );
+    assert.equal(privacy.sibling, false, `a sibling's chest isn't collected from: ${JSON.stringify(privacy)}`);
+    assert.match(privacy.why, /Nothing nearby has or makes iron-plate/);
+    assert.equal(privacy.nobody, true, "the same chest with no owner is");
+
+    // Claims are reciprocal and belong to the plan, not the body. Engineer #12 published an ore plan (its future bus corridor
+    // included) and holds a goal; #11's plans keep out of all of it, and a plan of #11's whose only overlap is a corridor is refused.
+    const claims = await json(
+      "local ap, cells, bus = mod('autopilot'), mod('cells'), mod('bus') local a, b = storage.engineers[11], storage.engineers[12] " +
+        "local plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, done = true} b.auto = b.auto or {} b.auto.ore_plan = plan " +
+        "local out = {with = #cells.sibling_areas(a, false, ap.H.planned_areas), without = #cells.sibling_areas(a, true, ap.H.planned_areas), claims = #ap.claims(a)} " +
+        "local mine = {site = {x = 500, y = 500}, chests = {{x = 507.5, y = 500}, {x = 507.5, y = 512}}, box = {left_top = {x = 500, y = 500}, right_bottom = {x = 506, y = 512}}, places = {}, done = true} " +
+        "local c2 = bus.area(bus.geometry(mine, true)) out.before = tostring(ap.lines_clash(a, {plan = mine})) " +
+        "table.insert(storage.goals[12].list, {id = 'g99', item = 'race', surface = 'nauvis', status = 'PAUSED', origin = 'PLAYER', block = {area = {left_top = {x = c2.right_bottom.x - 3, y = c2.left_top.y + 2}, right_bottom = {x = c2.right_bottom.x - 1, y = c2.left_top.y + 4}}}}) " +
+        "out.corridor_only = tostring(ap.lines_clash(a, {plan = mine})) table.remove(storage.goals[12].list) rcon.print(helpers.table_to_json(out))",
+    );
+    assert.ok(claims.with >= 1 && claims.without === claims.with, `one engineer's own column on its own bus never takes away another's bus: ${JSON.stringify(claims)}`);
+    assert.equal(claims.before, "nil", "a plan with no claim over it fits");
+    assert.match(claims.corridor_only, /main bus/, "a plan whose only overlap is its future bus corridor over another's claim is refused");
+    // A dead engineer's plan goes on reserving (its body is gone, its plan's surface is kept), and after a respawn too.
+    const reserve = () =>
+      json(
+        "local ap, cells = mod('autopilot'), mod('cells') local a, b = storage.engineers[11], storage.engineers[12] " +
+          "local plan = {site = {x = 300, y = 300}, chests = {{x = 307.5, y = 300}, {x = 307.5, y = 312}}, box = {left_top = {x = 300, y = 300}, right_bottom = {x = 306, y = 312}}, places = {}, done = true} " +
+          "b.auto.ore_plan = {site = plan.site, chests = plan.chests, done = true, box = plan.box} " +
+          "rcon.print(helpers.table_to_json({valid = b.entity.valid, areas = #cells.sibling_areas(a, false, ap.H.planned_areas), clash = tostring(ap.lines_clash(a, {plan = plan}))}))",
+      );
+    assert.equal((await reserve()).valid, true);
+    await lua("storage.engineers[12].entity.die() rcon.print('ok')");
+    const dead = await reserve();
+    assert.equal(dead.valid, false, "#12 is dead");
+    assert.ok(dead.areas >= 1, "its plan still reserves with no body");
+    assert.match(dead.clash, /smelting area goes/, "a competing publish clashes with a dead engineer's plan");
+    await lua("mod('engineer').respawn({index = 7, force = game.forces.player, color = {1, 1, 1}, name = 'Seven'}, storage.engineers[12]) rcon.print('ok')");
+    const back = await reserve();
+    assert.deepEqual([back.valid, back.areas >= 1], [true, true], "and after the respawn");
+    assert.match(back.clash, /smelting area goes/);
+    await lua("storage.engineers[12].auto.ore_plan = nil rcon.print('ok')");
+
+    // Simultaneous held-order surveys: one a tick across engineers (the shared budget), measured in real tick time.
+    const survey = await lua(
+      "local ap = mod('autopilot') local recs = {storage.engineers[11], storage.engineers[12], storage.engineers[13]} local ss = {} " +
+        "for i, r in ipairs(recs) do r.job = {kind = 'insert'} r.crafting = false ss[i] = ap.H.state(r) ss[i].order_check = 0 end storage.tick_budget = nil storage.outpost_turn = nil " +
+        "local p = helpers.create_profiler() for i, r in ipairs(recs) do ap.fuel_order(r, ss[i]) end p.stop() local n = 0 for i = 1, 3 do if ss[i].order_check > 0 then n = n + 1 end end " +
+        "for _, r in ipairs(recs) do r.job = nil r.held_order = nil end rcon.print({'', n, ' surveys, ', p})",
+    );
+    console.log("held-order surveys in one tick:", survey.trim());
+    assert.match(survey.trim(), /^1 surveys/, "three engineers with an order each: one survey this tick");
+    const surveyMs = Number(survey.match(/Duration: ([\d.]+)ms/)?.[1]);
+    assert.ok(surveyMs < 10, `the whole tick of three engineers' order checks took ${surveyMs} ms`);
+
+    // Starvation: twelve ready engineers, the production cadence (a decision every 30 ticks, in turn): every planner waiting for its turn
+    // is served again and again, none gives up its place.
+    await lua("for i = 1, 9 do storage.engineers[100 + i] = {id = 100 + i, owner = 7} end storage.engineer_order = nil storage.outpost_turn = nil storage.decision_turn = nil storage.tick_budget = nil storage.sim = {t = 200000, start = 200000, served = {}, last = {}, maxgap = {}} rcon.print('ok')");
+    const first = await json(SIM(60));
+    assert.equal(first.order, 12);
+    const counts1 = Object.values<number>(first.served);
+    assert.equal(counts1.length, 12, "every engineer's planner was served");
+    assert.ok(Math.min(...counts1) >= 4, `each of twelve is served every round, not starved: ${JSON.stringify(first.served)}`);
+    assert.ok(Math.max(...Object.values<number>(first.maxgap)) <= 30 * 12 * 2, `no engineer waits more than two rounds between turns: ${JSON.stringify(first.maxgap)}`);
+    await lua("for i = 1, 9 do storage.engineers[100 + i] = nil end storage.engineer_order = nil rcon.print('ok')");
+
     // Ordered ids, rotating decision turns and a shared tick budget (a made-up clock: nothing waits for real time).
     const sim = await json(
       "local U = mod('util') storage.decision_turn = nil storage.outpost_turn = nil storage.tick_budget = nil local served, seq, lines, worst = {}, {}, {}, 0 " +
@@ -145,7 +231,7 @@ async function main() {
     assert.ok(sim.worst <= 24, `no tick spends more than the shared budget: ${sim.worst}`);
 
     // A save in the middle: a pending planning turn queue and a decision turn load to the same, and both engineers go on.
-    await lua("local U = mod('util') U.turn('11:g1', game.tick, false) U.turn('12:g1', game.tick, false) U.decision_turn(12) game.tick_paused = true rcon.print('ok')");
+    await lua("local U = mod('util') storage.outpost_turn = nil U.turn('11:g1', game.tick, false) U.turn('12:g1', game.tick, false) U.decision_turn(12) game.tick_paused = true rcon.print('ok')");
     const pending = await json("rcon.print(helpers.table_to_json({q = storage.outpost_turn.q, d = storage.decision_turn, a = storage.engineers[11].job ~= nil}))");
     assert.equal(pending.q.length, 2);
     await server.keep(save);
@@ -158,6 +244,11 @@ async function main() {
       const loaded = JSON.parse(await l2("rcon.print(helpers.table_to_json({q = storage.outpost_turn.q, d = storage.decision_turn, a = storage.engineers[11].job ~= nil}))"));
       assert.deepEqual(loaded, pending, "the turn queue, the decision turn and the jobs survive the save");
       assert.deepEqual(JSON.parse(await l2("rcon.print(helpers.table_to_json(mod('util').engineer_order()))")), [11, 12, 13]);
+      // The planners' turns after the reload: twelve engineers again, the same cadence, every one still served.
+      await l2("for i = 1, 9 do storage.engineers[100 + i] = {id = 100 + i, owner = 7} end storage.engineer_order = nil storage.outpost_turn = nil rcon.print('ok')");
+      const second = JSON.parse(await l2(SIM(60)));
+      assert.ok(Object.values<number>(second.served).length === 12 && Object.entries<number>(second.served).every(([id, n]) => n >= (first.served[id] ?? 0) + 4), `after the reload every planner goes on being served: ${JSON.stringify([first.served, second.served])}`);
+      await l2("for i = 1, 9 do storage.engineers[100 + i] = nil end storage.engineer_order = nil rcon.print('ok')");
       await l2("game.tick_paused = false game.speed = 4 rcon.print('ok')");
       await again.until("#11's walk to end", 120, async () => (await l2("rcon.print(storage.engineers[11].job == nil)")).trim() === "true");
       assert.equal(JSON.parse(await l2("rcon.print(helpers.table_to_json({a = storage.goals[11].list[1].status, b = storage.goals[12].list[1].status}))")).b, "PAUSED", "#12 stays stopped across the save, #11 finished its own walk");

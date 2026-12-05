@@ -344,11 +344,19 @@ function M.tick()
   for k in pairs(d.scans) do keys[#keys + 1] = k end
   table.sort(keys)
   local cells, units = M.CELLS_PER_TICK, M.UNITS_PER_TICK
-  for _, key in ipairs(keys) do
+  -- (Round robin: the scan after the one that last had work goes first, so with several forces and surfaces asking, the
+  -- first key never takes the whole budget every tick.)
+  local first = 1
+  for i, key in ipairs(keys) do
+    if d.scan_last and key > d.scan_last then first = i break end
+  end
+  for k = 0, #keys - 1 do
+    local key = keys[(first - 1 + k) % #keys + 1]
     local scan = d.scans[key]
     if #scan.queue == 0 and not scan.cur and game.tick - scan.asked > ASKED_TICKS then
       d.scans[key] = nil
     elseif units > 0 then
+      d.scan_last = key
       cells, units = step(d, key, scan, cells, units)
     end
   end
