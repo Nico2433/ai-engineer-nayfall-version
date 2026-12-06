@@ -9,6 +9,7 @@ use engineer_core::catalog::*;
 use engineer_core::config::*;
 use engineer_core::credentials::{Env, Slot, credential_name};
 use engineer_core::detect::*;
+use engineer_core::profiles::active_name;
 use engineer_core::runner::{CatalogEntry, MODELS_PER_PROVIDER, MODELS_TOTAL, bound_catalog};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -361,6 +362,100 @@ fn with_openai(mut config: Config) -> Config {
     let p: StoredProfile = serde_json::from_value(json!({"name": "openai-m", "backend": "openai", "url": OPENAI, "model": "gpt-m", "context": 1000, "think": false})).unwrap();
     config.profiles = Some(vec![p]);
     config
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn strata_and_radiance_join_local_without_reusing_the_llama_endpoint_or_key() {
+    let mut config = settings();
+    let strata = "http://127.0.0.1:8095";
+    let radiance = "http://127.0.0.1:8000";
+    let shared_id = "shared-model";
+    let mut llama = vec![json!({"id": shared_id})];
+    llama.extend((0..MODELS_PER_PROVIDER).map(|i| json!({"id": format!("llama-{i}")})));
+    let servers = [
+        (models_url(LOCAL), json!({"data": llama})),
+        (
+            models_url(strata),
+            json!({"object": "list", "data": [
+                {"id": shared_id, "owned_by": "strata", "status": {"value": "unloaded"}},
+                {"id": "image", "owned_by": "strata", "architecture": {"output_modalities": ["image"]}}
+            ]}),
+        ),
+        (
+            models_url(radiance),
+            json!({"object": "list", "data": [
+                {"id": shared_id, "owned_by": "radiance", "state": "cold"},
+                {"id": "reranker", "owned_by": "radiance", "capabilities": {"chat": false}},
+                {"id": "foreign", "owned_by": "vllm"}
+            ]}),
+        ),
+    ];
+    let mut machine = Machine::new(&[], &servers);
+    machine.keys = Box::new(|_| Ok(Some("llama-key".into())));
+    let detection = detect(&config, &machine).await.unwrap();
+    assert_eq!(
+        *machine.calls.borrow(),
+        [
+            format!("GET {} with key", models_url(LOCAL)),
+            format!("GET {}", models_url(strata)),
+            format!("GET {}", models_url(radiance)),
+        ]
+    );
+    let choices = choices_found(&config, &no_env(), &detection);
+    assert!(choices.iter().all(|c| c.provider == "local"));
+    assert_eq!(choices.len(), llama.len() + 3); // existing default plus the three servers' lists
+    let published = bound_catalog(&choices.iter().map(public_choice).collect::<Vec<_>>(), &[]);
+    let mut routed = Vec::new();
+    for (label, url) in [("Strata", strata), ("Radiance", radiance)] {
+        let label = format!("{label}: {shared_id}");
+        let Picked::Name(name) = pick(&choices, &["local", &label]) else {
+            panic!("{label} was not selectable");
+        };
+        assert!(published.iter().any(|p| p.name == name));
+        let choice = choices.iter().find(|c| c.profile.name() == name).unwrap();
+        let Profile::Stored { profile, .. } = &choice.profile else {
+            panic!("expected a Local profile");
+        };
+        assert_eq!((&*profile.url, &*profile.model), (url, shared_id));
+        assert!(profile.credential.is_none());
+        let ready = create_backend(&choice.profile, None, &config).unwrap();
+        let local = ready.settings.local.unwrap();
+        assert_eq!(local.url.as_deref(), Some(url));
+        assert_eq!(local.model.as_deref(), Some(shared_id));
+        assert!(ready.settings.openai.is_none());
+        routed.push((name, choice.profile.clone()));
+    }
+    assert_ne!(routed[0].0, routed[1].0);
+    let llama_choice = choices.iter().find(|c| c.model == shared_id).unwrap();
+    assert!(
+        routed
+            .iter()
+            .all(|(name, _)| name != llama_choice.profile.name())
+    );
+    assert_eq!(active_name(&config), "local-qwen3-4b");
+
+    // A selected profile survives refresh and needs no copy of the old endpoint's key.
+    activate(&mut config, &routed[0].1, None);
+    let saved = choices_found(&config, &no_env(), &detection);
+    assert!(
+        saved
+            .iter()
+            .any(|c| c.profile.name() == routed[0].0 && c.saved)
+    );
+    assert_eq!(endpoint_of(&config, Slot::Local).as_deref(), Some(strata));
+    assert!(secret_of(&config, Slot::Local).is_none());
+
+    // An absent Strata and a different process on Radiance's port don't add offers.
+    let other = Machine::new(
+        &[],
+        &[(
+            models_url(radiance),
+            json!({"data": [{"id": "foreign", "owned_by": "vllm"}]}),
+        )],
+    );
+    let absent = detect(&settings(), &other).await.unwrap();
+    assert!(absent.endpoints.is_empty());
+    assert!(absent.local_engines.is_empty());
 }
 
 #[tokio::test(flavor = "current_thread")]

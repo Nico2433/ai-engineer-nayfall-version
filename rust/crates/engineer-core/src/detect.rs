@@ -20,6 +20,12 @@ use tokio::sync::Notify;
 /// How long a detection stands before the next catalog read starts another in the background.
 pub const DETECT_TTL_MS: u64 = 10 * 60 * 1000;
 
+/// Default loopback addresses used by the Strata Qwen launcher and Radiance.
+pub(crate) const LOCAL_ENGINES: [(&str, &str, &str); 2] = [
+    ("http://127.0.0.1:8095", "strata", "Strata"),
+    ("http://127.0.0.1:8000", "radiance", "Radiance"),
+];
+
 /// What a background look found. `unavailable` says why a coding CLI isn't offered (shown in the terminal).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Detection {
@@ -28,6 +34,8 @@ pub struct Detection {
     pub unavailable: IndexMap<String, String>,
     /// Models of each configured server: "<backend> <address>" -> ids; absent when it couldn't be asked.
     pub endpoints: IndexMap<String, Vec<String>>,
+    /// Engine labels confirmed by the model list, keyed like `endpoints`.
+    pub local_engines: IndexMap<String, &'static str>,
     /// Servers whose key is missing: "<backend> <address>".
     pub keyless: Vec<String>,
     /// Probes that failed for a reason that says nothing about what is there (a server that timed out or was busy, a program that
@@ -71,17 +79,20 @@ pub fn parse_model_list(body: &Value) -> Vec<String> {
 /// error page, another shape): None for the latter.
 pub fn parse_model_list_checked(body: &Value) -> Option<Vec<String>> {
     let data = body.get("data").and_then(Value::as_array)?;
-    let ids = dedup_cut(
-        data.iter()
-            .filter_map(|m| m.get("id").and_then(Value::as_str))
-            .filter(|id| !id.is_empty() && id.encode_utf16().count() <= 200)
-            .map(String::from),
-    );
+    let ids = model_ids(data.iter());
     // Rows, none of them usable: not a list this app reads (only an empty array is "no models").
     if ids.is_empty() && !data.is_empty() {
         return None;
     }
     Some(ids)
+}
+
+fn model_ids<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<String> {
+    dedup_cut(
+        rows.filter_map(|m| m.get("id").and_then(Value::as_str))
+            .filter(|id| !id.trim().is_empty() && id.encode_utf16().count() <= 200)
+            .map(String::from),
+    )
 }
 
 /// `parse_codex_models`, telling a catalog with no models (`{"models": []}`) from output that isn't a catalog (not JSON, no
@@ -148,7 +159,7 @@ pub trait DetectDeps {
 }
 
 /// Looks at the machine: which coding CLIs are installed and accepted (their version, the administrator's policy), what
-/// models each offers, and what each configured server lists. Everything that fails is just absent.
+/// models each offers, and what each configured or known local server lists.
 pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection, String> {
     let mut found = Detection::default();
     let mut copy = config.clone();
@@ -180,8 +191,21 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             .await
         {
             Ok(body) => {
+                let engine = LOCAL_ENGINES
+                    .iter()
+                    .find(|(url, _, _)| key == endpoint_key(Backend::Local, url))
+                    .and_then(|(_, owner, label)| {
+                        engine_models(&body, owner).map(|ids| (ids, *label))
+                    });
+                let models = match engine {
+                    Some((ids, label)) => {
+                        found.local_engines.insert(key.clone(), label);
+                        Some(ids)
+                    }
+                    None => parse_model_list_checked(&body),
+                };
                 // (An empty list is an answer: nothing is offered there now.)
-                match parse_model_list_checked(&body) {
+                match models {
                     Some(ids) if !ids.is_empty() => {
                         found.endpoints.insert(key, ids);
                     }
@@ -193,6 +217,22 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
             // A refusal (401, 403, 404…) is an answer too; a timeout, a connection that failed or a server error says nothing.
             Err(e) if transient_failure(&e) => found.transient.push(format!("endpoint {key}")),
             Err(_) => {}
+        }
+    }
+
+    // No credentials or generation requests for unconfigured servers. Require the engine's
+    // model-card signature: another service (for example vLLM) can use the same port.
+    for (url, owner, label) in LOCAL_ENGINES {
+        let key = endpoint_key(Backend::Local, url);
+        if done.contains(&key) {
+            continue;
+        }
+        if let Ok(body) = deps.fetch_json(&models_url(url), None).await
+            && let Some(ids) = engine_models(&body, owner)
+            && !ids.is_empty()
+        {
+            found.local_engines.insert(key.clone(), label);
+            found.endpoints.insert(key, ids);
         }
     }
 
@@ -262,6 +302,19 @@ pub async fn detect(config: &Config, deps: &dyn DetectDeps) -> Result<Detection,
         found.cli.insert(kind.as_str().into(), ids);
     }
     Ok(found)
+}
+
+fn engine_models(body: &Value, owner: &str) -> Option<Vec<String>> {
+    let rows = body.get("data")?.as_array()?;
+    let is_ours = |m: &&Value| m["owned_by"].as_str() == Some(owner);
+    rows.iter().any(|m| is_ours(&m)).then(|| {
+        model_ids(rows.iter().filter(is_ours).filter(|m| {
+            m.pointer("/capabilities/chat").and_then(Value::as_bool) != Some(false)
+                && m.pointer("/architecture/output_modalities")
+                    .and_then(Value::as_array)
+                    .is_none_or(|modalities| modalities.iter().any(|v| v == "text"))
+        }))
+    })
 }
 
 /// `^[\w.-]+\/\S+$` (ASCII word characters, as JavaScript's \w).
@@ -349,6 +402,9 @@ pub fn merge_probes(
         if let Some(k) = key.strip_prefix("endpoint ") {
             if let Some(models) = before.endpoints.get(k) {
                 now.endpoints.insert(k.to_string(), models.clone());
+                if let Some(label) = before.local_engines.get(k) {
+                    now.local_engines.insert(k.to_string(), label);
+                }
             }
         } else if let Some(k) = key.strip_prefix("cli ")
             && let Some(models) = before.cli.get(k)

@@ -58,6 +58,8 @@ Older parts of the conversation are left out once it no longer fits in the conte
 
 **llama.cpp works too:** start `llama-server` with `--jinja` (for tool calls) and `-c 16384` or more, and give the app its address (e.g. `http://127.0.0.1:8080`) instead of Ollama's.
 
+**Strata and Radiance:** with `strata-qwen4` serving on `127.0.0.1:8095` or Radiance serving on `127.0.0.1:8000`, refresh **Model & keys** to see their models alongside llama.cpp under **Local server**. The app lists what each running server advertises, including models it loads on demand. On a different port or a server that requires a key, add it as a Local server with its base address (without `/v1`). The selection is also available in the console and in `/ai model`.
+
 ### Option B: Claude
 
 Claude plays much better than a small local model, but usage is billed to your own Anthropic account.

@@ -6,7 +6,7 @@ use crate::anthropic::AnthropicApi;
 use crate::api::MessagesApi;
 use crate::config::*;
 use crate::credentials::{Env, Slot};
-use crate::detect::Detection;
+use crate::detect::{Detection, LOCAL_ENGINES};
 use crate::openai::OpenAiApi;
 use crate::profiles::{
     active_name, attach, claude_name, detected_name, endpoint_detected_name, is_claude, label_of,
@@ -242,11 +242,21 @@ pub fn choices_with_legacy(
             servers.push(key.clone());
         }
     }
+    let engine_address = |key: &str| {
+        let url = key.strip_prefix("local ")?;
+        LOCAL_ENGINES
+            .iter()
+            .find(|(address, _, _)| *address == url)
+            .map(|(address, _, _)| *address)
+    };
     let server_id = |key: &str| -> (String, String) {
         let backend = key.split(' ').next().unwrap_or("");
+        if engine_address(key).is_some() {
+            return ("local".into(), "Local server".into());
+        }
         let same: Vec<&String> = servers
             .iter()
-            .filter(|s| s.starts_with(&format!("{backend} ")))
+            .filter(|s| s.starts_with(&format!("{backend} ")) && engine_address(s).is_none())
             .collect();
         let n = same
             .iter()
@@ -272,6 +282,15 @@ pub fn choices_with_legacy(
             }
         );
         (id, label)
+    };
+    let model_names = |key: &str, model: &str| {
+        let shown = shown_model(model);
+        let Some(url) = engine_address(key) else {
+            return (shown.clone(), shown);
+        };
+        let address = url.trim_start_matches("http://");
+        let label = found.local_engines.get(key).copied().unwrap_or(address);
+        (format!("{address}: {shown}"), format!("{label}: {shown}"))
     };
     let mut out: Vec<Choice> = vec![];
     for p in &saved {
@@ -304,13 +323,13 @@ pub fn choices_with_legacy(
             Profile::Stored { profile, .. } => {
                 let key = endpoint_key(profile.backend, &profile.url);
                 let (id, label) = server_id(&key);
-                let shown = shown_model(&profile.model);
+                let (model, model_label) = model_names(&key, &profile.model);
                 out.push(Choice {
                     profile: p.clone(),
                     provider: id,
                     provider_label: label,
-                    model: shown.clone(),
-                    model_label: shown,
+                    model,
+                    model_label,
                     saved: true,
                 });
             }
@@ -360,6 +379,12 @@ pub fn choices_with_legacy(
                 let Some(address) = key.strip_prefix("local ") else {
                     continue;
                 };
+                if !stored
+                    .iter()
+                    .any(|p| &endpoint_key(p.backend, &p.url) == key)
+                {
+                    continue;
+                }
                 let base = if address.ends_with("/v1") {
                     address.to_string()
                 } else {
@@ -448,17 +473,20 @@ pub fn choices_with_legacy(
         }
     }
 
-    // Detected, not saved: a configured server's models, on that server's settings (context, thinking, key binding).
+    // Reuse each configured server's settings. A newly found engine starts with keyless local defaults.
     for key in &servers {
         let Some(ids) = found.endpoints.get(key) else {
             continue;
         };
-        let Some(template) = stored
+        let template = stored
             .iter()
-            .find(|p| &endpoint_key(p.backend, &p.url) == key)
-        else {
+            .find(|p| &endpoint_key(p.backend, &p.url) == key);
+        let discovered_url = engine_address(key).filter(|_| found.local_engines.contains_key(key));
+        if template.is_none() && discovered_url.is_none() {
             continue;
-        };
+        }
+        let backend = template.map_or(Backend::Local, |p| p.backend);
+        let url = template.map(|p| p.url.as_str()).or(discovered_url).unwrap();
         let (id, label) = server_id(key);
         for model in ids {
             if stored
@@ -470,37 +498,35 @@ pub fn choices_with_legacy(
             let safe = safe_model(model);
             let base = format!(
                 "{}-{}",
-                template.backend.as_str(),
+                backend.as_str(),
                 slug(&if token_like(model) {
                     safe.key
                 } else {
                     model_alias(model)
                 })
             );
-            let mut profile = template.clone();
-            let identity = format!(
-                "stored|{}|{}|{model}",
-                template.backend.as_str(),
-                trim_url(&template.url)
-            );
+            let identity = format!("stored|{}|{}|{model}", backend.as_str(), trim_url(url));
             if !seen.insert(identity.clone()) {
                 continue;
             }
-            profile.name = endpoint_detected_name(&base, &identity, &mut taken.clone());
-
-            profile.model = model.clone();
-            profile.cheats = None;
-            let Ok(profile) = check_profile(&serde_json::to_value(&profile).unwrap_or_default())
-            else {
+            let name = endpoint_detected_name(&base, &identity, &mut taken.clone());
+            let mut candidate = match template {
+                Some(p) => serde_json::to_value(p).unwrap_or_default(),
+                None => serde_json::json!({"backend": backend.as_str(), "url": url}),
+            };
+            candidate["name"] = serde_json::json!(name);
+            candidate["model"] = serde_json::json!(model);
+            candidate["cheats"] = serde_json::Value::Null;
+            let Ok(profile) = check_profile(&candidate) else {
                 continue;
             };
             taken.insert(profile.name.clone());
-            let shown = shown_model(model);
+            let (model, model_label) = model_names(key, model);
             out.push(Choice {
                 provider: id.clone(),
                 provider_label: label.clone(),
-                model: shown.clone(),
-                model_label: shown,
+                model,
+                model_label,
                 saved: false,
                 profile: Profile::Stored {
                     label: label_of(profile.backend, &profile.model),
@@ -523,17 +549,29 @@ pub fn choices_with_legacy(
                     },
             )
     };
-    let mut indexed: Vec<(usize, Choice)> = out.into_iter().enumerate().collect();
-    indexed.sort_by(|(ia, a), (ib, b)| {
+    // The game caps each provider's list. Give each endpoint under Local one slot before
+    // a single server's long model list can use up the remaining slots.
+    let mut represented = HashSet::new();
+    let mut indexed: Vec<_> = out
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let first = c.provider == "local"
+                && matches!(&c.profile, Profile::Stored { profile, .. }
+                    if represented.insert(trim_url(&profile.url)));
+            (i, first, c)
+        })
+        .collect();
+    indexed.sort_by(|(ia, first_a, a), (ib, first_b, b)| {
         rank(a).cmp(&rank(b)).then_with(|| {
             if a.provider == b.provider {
-                ia.cmp(ib)
+                first_b.cmp(first_a).then_with(|| ia.cmp(ib))
             } else {
                 a.provider.cmp(&b.provider)
             }
         })
     });
-    (indexed.into_iter().map(|(_, c)| c).collect(), legacy)
+    (indexed.into_iter().map(|(_, _, c)| c).collect(), legacy)
 }
 
 /// The providers of a choice list, in order: id and label.

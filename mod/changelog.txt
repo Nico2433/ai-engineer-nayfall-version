@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.45
+Date: 06. 12. 2026
+  Changes:
+    - The Rust app discovers Strata and Radiance models on their default local addresses and lists them alongside llama.cpp under Local server.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.44
 Date: 05. 12. 2026
   Changes:
