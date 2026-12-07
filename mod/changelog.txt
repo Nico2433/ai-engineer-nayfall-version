@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.53
+Date: 07. 12. 2026
+  Changes:
+    - A farm goal on an existing tower that has no seed loop yet (from an older save, or made before the seed recipe was researched) gets one by itself: checked after each research and every 5 minutes, no need to cancel and ask again.
+    - While a seed loop's parts are still missing, the harvest keeps going out as before.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.52
 Date: 07. 12. 2026
   Changes:
