@@ -434,6 +434,8 @@ impl ViewState {
 pub enum ModelsTarget {
     Wizard,
     Page,
+    LocalWizard(engineer_core::config::LocalApi),
+    LocalPage(engineer_core::config::LocalApi),
 }
 
 /// What the owner asked. The core does it (`worker`) and answers with a new overview and a notice.

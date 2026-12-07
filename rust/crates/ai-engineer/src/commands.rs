@@ -479,36 +479,52 @@ pub fn list_openai_models(
     if let Some(problem) = url_problem(&url) {
         return Err(format!("That address can't be used: {problem}."));
     }
-    let typed = key
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
-        .map(String::from);
-    let key = match typed {
-        Some(k) => Some(k),
-        None => {
-            let vars = opts.env();
-            let saved = load_config(&ConfigOptions {
-                read_only: true,
-                slots: Some(vec![Slot::Openai]),
-                lenient: true,
-                ..opts.clone()
-            })
-            .ok()
-            .flatten();
-            match saved {
-                Some(c) if endpoint_of(&c, Slot::Openai).as_deref() == Some(url.as_str()) => {
-                    secret_of(&c, Slot::Openai)
-                }
-                _ => None,
-            }
-            .or_else(|| {
-                vars.get(Slot::Openai.env_var())
-                    .filter(|v| !v.is_empty())
-                    .map(String::from)
-            })
-        }
-    };
+    let key = model_list_key(opts, Slot::Openai, &url, key).or_else(|| {
+        opts.env()
+            .get(Slot::Openai.env_var())
+            .filter(|v| !v.is_empty())
+            .map(String::from)
+    });
     crate::host::ConsoleHost::new().list_openai_models(&url, key.as_deref())
+}
+
+fn model_list_key(
+    opts: &ConfigOptions,
+    slot: Slot,
+    url: &str,
+    key: Option<&str>,
+) -> Option<String> {
+    if let Some(typed) = key.map(str::trim).filter(|k| !k.is_empty()) {
+        return Some(typed.to_string());
+    }
+    let saved = load_config(&ConfigOptions {
+        read_only: true,
+        slots: Some(vec![slot]),
+        lenient: true,
+        ..opts.clone()
+    })
+    .ok()
+    .flatten()?;
+    if endpoint_of(&saved, slot).as_deref() == Some(url) {
+        secret_of(&saved, slot)
+    } else {
+        None
+    }
+}
+
+/// List models without saving the form or sending the Local key to a different address.
+pub fn list_local_models(
+    opts: &ConfigOptions,
+    api: LocalApi,
+    url: &str,
+    key: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let url = trim_url(url);
+    if let Some(problem) = url_problem(&url) {
+        return Err(format!("That address can't be used: {problem}."));
+    }
+    let key = model_list_key(opts, Slot::Local, &url, key);
+    crate::host::ConsoleHost::new().list_local_models(api, &url, key.as_deref())
 }
 
 /// The game's RCON settings. An empty password keeps the saved one for the same address.

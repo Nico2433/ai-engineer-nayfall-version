@@ -48,6 +48,7 @@ pub enum Update {
     /// The answer to `Action::ListModels`.
     Models {
         target: ModelsTarget,
+        url: String,
         result: Result<Vec<String>, String>,
     },
     WizardError(String),
@@ -359,13 +360,23 @@ impl Worker {
             Action::ListModels { url, key, target } => {
                 self.send(Update::Busy(Some("Asking the API for its models".into())));
                 let o = opts.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    commands::list_openai_models(&o, &url, key.as_deref())
+                let address = url.clone();
+                let result = tokio::task::spawn_blocking(move || match target {
+                    ModelsTarget::LocalPage(api) | ModelsTarget::LocalWizard(api) => {
+                        commands::list_local_models(&o, api, &address, key.as_deref())
+                    }
+                    ModelsTarget::Page | ModelsTarget::Wizard => {
+                        commands::list_openai_models(&o, &address, key.as_deref())
+                    }
                 })
                 .await
                 .unwrap_or_else(|_| Err("The model list couldn't be read.".into()));
                 self.send(Update::Busy(None));
-                self.send(Update::Models { target, result });
+                self.send(Update::Models {
+                    target,
+                    url,
+                    result,
+                });
             }
             Action::SaveGame {
                 host,

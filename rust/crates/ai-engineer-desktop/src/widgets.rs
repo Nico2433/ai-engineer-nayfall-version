@@ -1,11 +1,12 @@
 //! The few widgets the design needs that egui doesn't have: cards, a toggle switch, a segmented choice, the accent and
 //! danger buttons, a state dot. Each says what it is to assistive technology, and shows keyboard focus.
+use crate::model::{Action, ModelsTarget};
 use crate::theme::*;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Margin, Response, RichText, Sense, Stroke, Ui, Vec2,
     WidgetInfo, WidgetType,
 };
-use engineer_core::config::LocalApi;
+use engineer_core::config::{LocalApi, trim_url, url_problem};
 
 pub fn local_api_picker(ui: &mut Ui, api: &mut LocalApi) {
     label_small(ui, "Server API");
@@ -22,6 +23,106 @@ pub fn local_api_picker(ui: &mut Ui, api: &mut LocalApi) {
                 }
             }
         });
+}
+
+/// The reply belongs to the requested address and API, even if the form has since changed.
+#[derive(Clone, Default)]
+pub struct LocalModels {
+    loading: bool,
+    reply: Option<(LocalApi, String, Result<Vec<String>, String>)>,
+}
+
+impl LocalModels {
+    pub fn got(&mut self, api: LocalApi, url: String, result: Result<Vec<String>, String>) {
+        self.loading = false;
+        self.reply = Some((api, url, result));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        url: &str,
+        key: &str,
+        model: &mut String,
+        target: ModelsTarget,
+        width: f32,
+        actions: &mut Vec<Action>,
+    ) {
+        let url = trim_url(url);
+        let api = match target {
+            ModelsTarget::LocalPage(api) | ModelsTarget::LocalWizard(api) => api,
+            _ => unreachable!("Local model list requires a local form"),
+        };
+        if self
+            .reply
+            .as_ref()
+            .is_some_and(|(a, u, _)| *a != api || *u != url)
+        {
+            self.reply = None;
+        }
+        ui.horizontal(|ui| {
+            label_small(ui, "Model");
+            let enabled = !self.loading && url_problem(&url).is_none();
+            let label = if self.loading {
+                "Asking…"
+            } else {
+                "Load models"
+            };
+            if ui
+                .add_enabled_ui(enabled, |ui| link(ui, label))
+                .inner
+                .clicked()
+            {
+                self.loading = true;
+                self.reply = None;
+                actions.push(Action::ListModels {
+                    url,
+                    key: Some(key.trim().to_string()).filter(|k| !k.is_empty()),
+                    target,
+                });
+            }
+        });
+        let reply = self.reply.as_ref().map(|(_, _, reply)| reply);
+        if let Some(Ok(models)) = reply
+            && !models.is_empty()
+        {
+            let mut manual = false;
+            egui::ComboBox::from_id_salt("local-server-model")
+                .width(width)
+                .selected_text(if model.is_empty() {
+                    "Choose a model"
+                } else {
+                    model.as_str()
+                })
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(false, "Enter a model manually")
+                        .hand()
+                        .clicked()
+                    {
+                        manual = true;
+                    }
+                    for name in models {
+                        if ui.selectable_label(model == name, name).hand().clicked() {
+                            model.clone_from(name);
+                        }
+                    }
+                });
+            if manual {
+                self.reply = None;
+            }
+        } else {
+            ui.add(field(model, "e.g. local-model", width));
+            match reply {
+                Some(Ok(_)) => label_small(ui, "The server lists no models."),
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).color(WARN));
+                }
+                None => {}
+            }
+        }
+    }
 }
 
 /// The pointing-hand cursor over something clickable that is enabled (a disabled one keeps the arrow).

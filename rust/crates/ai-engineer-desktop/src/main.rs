@@ -87,13 +87,23 @@ impl Persist {
                 };
             }
             Update::OpenCodeProviders(list) => self.view.opencode.integrations = list,
-            Update::Models { target, result } => match target {
+            Update::Models {
+                target,
+                url,
+                result,
+            } => match target {
                 ModelsTarget::Wizard => {
                     if let Some(w) = &mut self.ui.wizard {
                         w.got_models(result);
                     }
                 }
                 ModelsTarget::Page => self.ui.openai.got_models(result),
+                ModelsTarget::LocalPage(api) => self.ui.server.models.got(api, url, result),
+                ModelsTarget::LocalWizard(api) => {
+                    if let Some(w) = &mut self.ui.wizard {
+                        w.local_models.got(api, url, result);
+                    }
+                }
             },
             Update::WizardError(e) => {
                 if let Some(w) = &mut self.ui.wizard {

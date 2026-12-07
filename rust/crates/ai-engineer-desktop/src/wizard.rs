@@ -33,6 +33,7 @@ pub struct Wizard {
     pub think: bool,
     pub local_api: LocalApi,
     pub local_key: String,
+    pub local_models: LocalModels,
     pub advanced: bool,
     pub claude_key: String,
     pub claude_model: usize,
@@ -91,6 +92,7 @@ impl Wizard {
                 .as_ref()
                 .map_or(LocalApi::default(), |s| s.local_api),
             local_key: String::new(),
+            local_models: LocalModels::default(),
             advanced: false,
             claude_key: String::new(),
             claude_model: 0,
@@ -462,38 +464,20 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
     ui.separator();
     match w.brain {
         BrainKind::Local => {
-            let models: Vec<String> = o
-                .providers
-                .iter()
-                .filter(|p| p.id == "local")
-                .flat_map(|p| p.models.iter().map(|m| m.model.clone()))
-                .collect();
             ui.columns(2, |cols| {
                 let ui = &mut cols[0];
                 let width = ui.available_width().min(260.0);
                 label_small(ui, "Server address");
                 ui.add(field(&mut w.url, "", width));
-                label_small(ui, "Model");
-                if models.is_empty() {
-                    ui.add(field(&mut w.model, "e.g. qwen3:4b", width));
-                } else {
-                    egui::ComboBox::from_id_salt("wiz-model")
-                        .width(width)
-                        .selected_text(if w.model.is_empty() {
-                            "Choose a model".to_string()
-                        } else {
-                            w.model.clone()
-                        })
-                        .show_ui(ui, |ui| {
-                            for m in &models {
-                                if ui.selectable_label(&w.model == m, m).hand().clicked() {
-                                    w.model = m.clone();
-                                }
-                            }
-                        })
-                        .response
-                        .hand();
-                }
+                w.local_models.show(
+                    ui,
+                    &w.url,
+                    &w.local_key,
+                    &mut w.model,
+                    ModelsTarget::LocalWizard(w.local_api),
+                    width,
+                    actions,
+                );
                 let ui = &mut cols[1];
                 let width = ui.available_width().min(260.0);
                 local_api_picker(ui, &mut w.local_api);

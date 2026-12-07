@@ -18,6 +18,7 @@ pub struct ServerForm {
     pub context: String,
     pub key: String,
     pub local_api: LocalApi,
+    pub models: LocalModels,
 }
 
 #[derive(Default, Clone)]
@@ -98,12 +99,20 @@ impl UiState {
         let first = self.synced_for.is_empty() && !self.provider.is_empty();
         self.synced_for = signature;
         if let Some(s) = &o.server {
+            let models = if engineer_core::config::trim_url(&self.server.url) == s.url
+                && self.server.local_api == s.local_api
+            {
+                std::mem::take(&mut self.server.models)
+            } else {
+                LocalModels::default()
+            };
             self.server = ServerForm {
                 url: s.url.clone(),
                 model: s.model.clone(),
                 context: s.context.to_string(),
                 key: String::new(),
                 local_api: s.local_api,
+                models,
             };
         }
         if let Some(s) = &o.openai {
@@ -960,8 +969,15 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             label_small(ui, "Server address");
             ui.add(field(&mut st.server.url, "", 340.0));
             local_api_picker(ui, &mut st.server.local_api);
-            label_small(ui, "Model");
-            ui.add(field(&mut st.server.model, "", 260.0));
+            st.server.models.show(
+                ui,
+                &st.server.url,
+                &st.server.key,
+                &mut st.server.model,
+                ModelsTarget::LocalPage(st.server.local_api),
+                260.0,
+                actions,
+            );
             label_small(ui, "Context length (tokens, at least 8192)");
             ui.add(field(&mut st.server.context, "", 100.0));
             ui.label(

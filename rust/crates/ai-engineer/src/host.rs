@@ -1,5 +1,6 @@
 //! The terminal and network side of console setup (what `engineer_core::setup::Host` needs).
-use engineer_core::config::{ANTHROPIC_ENDPOINT, CliKind};
+use engineer_core::config::{ANTHROPIC_ENDPOINT, CliKind, LocalApi};
+use engineer_core::detect::models_url;
 use engineer_core::setup::{Host, KeyCheck, ModelsError, factorio_config_path_default};
 use serde_json::Value;
 use std::io::IsTerminal;
@@ -53,11 +54,36 @@ impl ConsoleHost {
         url: &str,
         api_key: Option<&str>,
     ) -> Result<Vec<String>, String> {
+        let list = self.list_models_at(&format!("{url}/models"), api_key)?;
+        if list.is_empty() {
+            Err("The server's answer has no model list.".into())
+        } else {
+            Ok(list)
+        }
+    }
+
+    pub fn list_local_models(
+        &self,
+        api: LocalApi,
+        url: &str,
+        api_key: Option<&str>,
+    ) -> Result<Vec<String>, String> {
+        if api == LocalApi::Messages
+            && let Ok((200..=299, Some(body))) =
+                self.get(&format!("{url}/api/tags"), &key_headers(api_key))
+            && body["models"].is_array()
+        {
+            return Ok(ids(&Some(body), "models", "name"));
+        }
+        self.list_models_at(&models_url(url), api_key)
+    }
+
+    fn list_models_at(&self, url: &str, api_key: Option<&str>) -> Result<Vec<String>, String> {
         let headers: Vec<(&str, String)> = api_key
             .map(|k| vec![("authorization", format!("Bearer {k}"))])
             .unwrap_or_default();
         let (status, body) = self
-            .get(&format!("{url}/models"), &headers)
+            .get(url, &headers)
             .map_err(|_| "The server didn't answer.".to_string())?;
         match status {
             200..=299 => {}
@@ -66,10 +92,14 @@ impl ConsoleHost {
             s => return Err(format!("The server answered {s}.")),
         }
         let list = ids(&body, "data", "id");
-        if list.is_empty() {
-            Err("The server's answer has no model list.".into())
-        } else {
+        if !list.is_empty()
+            || body
+                .as_ref()
+                .is_some_and(|v| v["data"].as_array().is_some_and(Vec::is_empty))
+        {
             Ok(list)
+        } else {
+            Err("The server's answer has no model list.".into())
         }
     }
 }

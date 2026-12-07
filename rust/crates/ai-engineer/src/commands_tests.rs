@@ -562,6 +562,86 @@ fn keys_are_checked_set_and_removed_one_at_a_time_without_touching_the_rest() {
 }
 
 #[test]
+fn local_gateway_model_listing_uses_the_key_for_the_form_address_without_saving() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let fx = Fx::new("local-gateway-list");
+    set_up(&fx);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    save_server(
+        &fx.opts(),
+        &ServerInput {
+            backend: Backend::Local,
+            local_api: LocalApi::ChatCompletions,
+            url: url.clone(),
+            model: "local-model".into(),
+            context: 16384,
+            think: true,
+            key: Some("test-saved-key".into()),
+            effort: None,
+        },
+        false,
+    )
+    .unwrap();
+    let before = fx.disk();
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let request: Vec<_> = BufReader::new(&stream)
+                .lines()
+                .map(Result::unwrap)
+                .take_while(|line| !line.is_empty())
+                .collect();
+            let body =
+                r#"{"data":[{"id":"local-model"},{"id":"strata-qwen"},{"id":"radiance-qwen"}]}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            requests.push(request);
+        }
+        requests
+    });
+    let api = LocalApi::ChatCompletions;
+    let expected = ["local-model", "strata-qwen", "radiance-qwen"];
+    assert_eq!(
+        list_local_models(&fx.opts(), api, &url, None).unwrap(),
+        expected
+    );
+    assert_eq!(
+        list_local_models(&fx.opts(), api, &url, Some("test-new-key")).unwrap(),
+        expected
+    );
+    assert_eq!(
+        list_local_models(&fx.opts(), api, &format!("{url}/other/v1"), None).unwrap(),
+        expected
+    );
+    let calls = server.join().unwrap();
+    assert_eq!(calls[0][0], "GET /v1/models HTTP/1.1");
+    assert!(
+        calls[0]
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case("authorization: Bearer test-saved-key"))
+    );
+    assert!(
+        calls[1]
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case("authorization: Bearer test-new-key"))
+    );
+    assert_eq!(calls[2][0], "GET /other/v1/models HTTP/1.1");
+    assert!(
+        !calls[2]
+            .iter()
+            .any(|h| h.to_ascii_lowercase().starts_with("authorization:"))
+    );
+    assert_eq!(fx.disk(), before);
+}
+
+#[test]
 fn a_server_and_the_game_connection_are_saved_with_the_setups_validation() {
     let fx = Fx::new("server");
     set_up(&fx);
