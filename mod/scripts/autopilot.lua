@@ -5203,7 +5203,7 @@ M.ORDER_KINDS = {give = true, insert = true}
 function M.fuel_order(rec, s)
   local job = rec.job
   -- (Not while it's taking from the base, jobs' stock stage: short trips, around where it stands.)
-  if not M.ORDER_KINDS[job.kind] or job.stock or rec.crafting or game.tick < (s.order_check or 0) then return end
+  if not M.ORDER_KINDS[job.kind] or job.stock or job.direct or rec.crafting or game.tick < (s.order_check or 0) then return end
   -- (A survey of the whole base: one a tick across all engineers, under the shared budget; one that isn't served asks again.)
   if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end
   util.take(M.SURVEY_UNITS)
@@ -5602,6 +5602,21 @@ local function run(eid, rec, keep_busy)
   if ai and game.tick - ai < M.AI_QUIET_TICKS then return end
   -- One engineer decides a tick (survey, planning, searches): the others ask again 30 ticks on, in turn.
   if not util.decision_turn(eid) then return end
+  local st = rec.starter
+  if st and (st.direct or st.supplied) then
+    if st.task and jobs.task_running and not jobs.task_running(rec, st.task) then
+      rec.starter = nil
+    elseif st.supplied and rec.entity.get_item_count(st.order.args.item) >= st.order.args.count then
+      rec.starter = nil
+      M.start_order(rec, st)
+      return
+    elseif st.direct then
+      jobs.start(rec, "order_supply", {}, {order_supply = true, origin = "PLAYER"})
+      return
+    else
+      st.supplied = nil
+    end
+  end
   if not rec.adopted then adopt(rec) end
   if not s.home then
     local _, first = next(rec.built or {})
@@ -5625,6 +5640,7 @@ local function run(eid, rec, keep_busy)
   local info = action.info or {goal = action.goal and id(action.goal), label = action.goal and action.goal.label, spot = action.spot, fix = action.fix,
     partial = action.partial, upgrade = action.upgrade, grow_power = action.grow_power, mine = action.mine, turrets = action.turrets,
     guard_turrets = action.guard_turrets}
+  if action.starter_order then info.starter_order = true end
   local ok, err = pcall(jobs.start, rec, action.kind, action.args, info)
   if not ok then M.finished(rec, {auto = info, describe = action.describe}, false, type(err) == "table" and err.message or tostring(err)) end
 end
@@ -5632,6 +5648,7 @@ end
 -- jobs calls this when a build order job ends (it doesn't wake the AI).
 function M.finished(rec, job, ok, result)
   local s, info = state(rec), job.auto
+  if info.order_supply then return end
   -- A refueling trip during an order: the order carries on (unless the owner stopped it meanwhile).
   if info.held_order then
     local held = rec.held_order
@@ -5848,7 +5865,10 @@ function M.starter(rec, w)
       if s.skipped[id(goal)] then return give_up("the " .. goal.label .. " failed too often") end
       local action, why, stuck = build(rec, w, goal)
       if stuck then return give_up(why) end
-      if action then action.describe = "for your " .. st.order.kind .. ": " .. action.describe end
+      if action then
+        action.starter_order = true
+        action.describe = "for your " .. st.order.kind .. ": " .. action.describe
+      end
       return action, why and ("for your " .. st.order.kind .. ": " .. why) or nil
     end
   end

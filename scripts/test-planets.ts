@@ -812,6 +812,65 @@ async function checkPeatChestSafety(world: Awaited<ReturnType<typeof startPlanet
   return "no snap to foreign drills; blocked output leaves nothing and both items held; rotated and equidistant drills snap by real tile";
 }
 
+// `supply [gps=...]` (the owner's live report: gathering peat for fuel ignored a chest of peat they pointed at). An automatic
+// mine of a named item takes exactly what it is short of from the marked plain chest; a guest is refused. The engineer
+// starts with no peat source within 32 tiles, so it can't mine any before the command arrives.
+async function checkSupplyChest(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const { lua, game, surface, server } = world;
+  const raw = async (op: string, payload: Record<string, unknown>) =>
+    JSON.parse(await server.rcon.command("/aie " + JSON.stringify({ op, app: "planet-lignumis", ...payload }))) as any;
+  // (`window`: typed in the window showing engineer 0, so the guest needn't stand near it.)
+  const say = async (as: number, text: string) => {
+    const r = await raw("test_say", { as, text, window: 0 });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r as { lines: string[]; error?: string };
+  };
+  for (const [index, name] of [[0, "Owner"], [5, "Guest"]] as const) assert.equal((await raw("test_player", { index, name })).ok, true);
+  const ai = `__ai-engineer__ local J for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v end end ` +
+    `local rec = storage.engineers[0] local e = rec.entity local s = e.surface `;
+  await game.tool("stop", {});
+  const out = await lua(ai +
+    `storage.grants = storage.grants or {} storage.grants[0] = {[5] = true} local names = J.resolve("peat") local home = e.position local from ` +
+    `for r = 0, 192, 16 do for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}}) do ` +
+    `local q = not from and s.find_non_colliding_position("character", {home.x + r * d[1], home.y + r * d[2]}, 4, 0.5) ` +
+    `if q and s.count_entities_filtered{name = names, position = q, radius = 32} == 0 then from = q end end end ` +
+    `if not from then rcon.print("no spot without peat") return end e.teleport(from) ` +
+    `local p = s.find_non_colliding_position("wooden-chest", {from.x + 14, from.y}, 8, 1, true) ` +
+    `local c = s.create_entity{name = "wooden-chest", position = p, force = e.force} c.insert{name = "peat", count = 50} c.insert{name = "wood", count = 7} ` +
+    `J.start(rec, "mine", {name = "peat", count = 20}, {}) ` +
+    `rcon.print(helpers.table_to_json({x = c.position.x, y = c.position.y, held = rec.job.start_count, target = rec.job.start_count + rec.job.wanted, home = home}))`);
+  assert.ok(out.startsWith("{"), `the supply fixture (${out})`);
+  const at = JSON.parse(out) as { x: number; y: number; held: number; target: number; home: { x: number; y: number } };
+  const chest = `local c = s.find_entities_filtered{name = "wooden-chest", position = {${at.x}, ${at.y}}, radius = 0.4}[1] `;
+  const state = async () => JSON.parse(await lua(ai + chest +
+    `rcon.print(helpers.table_to_json({peat = c.get_item_count("peat"), wood = c.get_item_count("wood"), held = e.get_item_count("peat"), ` +
+    `mining = rec.job ~= nil and rec.job.kind == "mine", direct = rec.job ~= nil and rec.job.direct ~= nil}))`)) as
+    { peat: number; wood: number; held: number; mining: boolean; direct: boolean };
+  try {
+    // (The made-up players stand on Nauvis, so the mark names the surface.)
+    const command = `supply [gps=${at.x},${at.y},${surface}]`;
+    const guest = await say(5, command);
+    assert.match(guest.error ?? "", /owner-only-do/, `a guest is refused (${JSON.stringify(guest)})`);
+    const untouched = await state();
+    assert.deepEqual(untouched, { peat: 50, wood: 7, held: at.held, mining: true, direct: false }, "the guest changed nothing");
+    const said = await say(0, command);
+    assert.ok(!said.error && said.lines.some((l) => /^One pickup of peat/.test(l)), `the owner's pickup is accepted (${JSON.stringify(said)})`);
+    let now = await state();
+    await lua("game.speed = 10");
+    for (let i = 0; i < 60 && now.mining; i++) {
+      await Bun.sleep(250);
+      now = await state();
+    }
+    assert.deepEqual(now, { peat: 50 - (at.target - at.held), wood: 7, held: at.target, mining: false, direct: false },
+      `exactly the shortfall taken from the marked chest (${JSON.stringify({ at, now })})`);
+  } finally {
+    await lua("game.speed = 1");
+    await game.tool("stop", {});
+    await lua(ai + chest + `if c then c.destroy() end e.remove_item{name = "peat", count = ${at.target - at.held}} e.teleport({${at.home.x}, ${at.home.y}}) storage.grants[0] = nil storage.test_players = nil rcon.print(1)`);
+  }
+  return `supply: a guest refused; the owner's marked chest gave the ${at.target - at.held} peat the automatic mine was short of`;
+}
+
 async function checkBurnerPlan(world: Awaited<ReturnType<typeof startPlanet>>) {
   const r = (await world.game.tool("goal", { item: "stone-brick", per_minute: 10 })) as any;
   assert.ok(r.ok && r.result.id, `a stone-brick goal on Lignumis (${JSON.stringify(r)})`);
@@ -2194,6 +2253,7 @@ for (const name of names) {
     if (name === "lignumis") console.log(`  ${await checkOutpostBlockers(world)}`);
     if (name === "lignumis") console.log(`  ${await checkPeatChest(world)}`);
     if (name === "lignumis") console.log(`  ${await checkPeatChestSafety(world)}`);
+    if (name === "lignumis") console.log(`  ${await checkSupplyChest(world)}`);
     console.log(`  ${await checkRev(world)}`);
     console.log(`  ${await checkModded(name, world)}`);
     if (name === "nauvis") console.log(`  ${await checkUranium(world)}`);

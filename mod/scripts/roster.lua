@@ -298,6 +298,7 @@ function M.assign(player, id, who)
   storage.grants = storage.grants or {}
   storage.grants[id] = storage.grants[id] or {}
   storage.grants[id][target.index] = true
+  jobs.clear_direct(rec)
   if target.print then target.print(L("assigned-you", player.name, M.label(rec), id)) end
   changed()
   if not util.may_use(rec, target) then return true, L("assigned-blacklisted", M.label(rec), target.name) end
@@ -313,6 +314,7 @@ function M.unassign(player, id, who)
     return false, L("not-assigned", tostring(who), M.label(rec))
   end
   storage.grants[id][target.index] = nil
+  jobs.clear_direct(rec)
   if next(storage.grants[id]) == nil then storage.grants[id] = nil end
   -- (Their window and selection end at their next look: gui.revalidate, M.selected; every picker is drawn again.)
   changed()

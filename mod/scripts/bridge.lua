@@ -174,9 +174,10 @@ function M.player_says(player, text, target)
     sel, own = target, rec.owner == player.index
   end
   local mine = own and sel or nil
+  local supply = lower_text == "supply" or lower_text:match("^supply%s+off$") or lower_text:match("^supply%s+%[gps=")
   if sel and not own then
     local lower_word = text:lower()
-    if lower_word == "stop" or lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
+    if supply or lower_word == "stop" or lower_word == "clear" or lower_word == "autopilot" or lower_word == "busy" or lower_word == "keep busy"
       or text:match("^[Nn][Aa][Mm][Ee]%s") then
       return {"ai-engineer-roster.owner-only-do", (util.find_player(storage.engineers[sel].owner) or {name = "its owner"}).name, roster.label(storage.engineers[sel])}
     end
@@ -193,6 +194,17 @@ function M.player_says(player, text, target)
   end
   -- (An owner whose app is paired but who has no engineer has nobody to talk to.)
   if not mine then return M.not_paired(player) end
+  if supply then
+    local x, y, surface
+    if not lower_text:match("^supply%s+off$") then
+      local inner = text:match("^%S+%s+%[[Gg][Pp][Ss]=([^%]]+)%]$")
+      if inner then x, y, surface = marks.parse(inner) end
+      if not x or math.abs(x) > 1000000 or math.abs(y) > 1000000 then return "Use supply [gps=x,y,surface] or supply off." end
+    end
+    local line = jobs.direct_supply(storage.engineers[mine], player, x, y, surface or player.surface.name)
+    if not gui.show_here(player, "AI Engineer", line) then player.print(line) end
+    return nil
+  end
   local lower = text:lower()
   if lower == "autopilot" or lower == "busy" or lower == "keep busy" then
     M.set_keep_busy(player, not M.keep_busy(mine))

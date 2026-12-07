@@ -39,9 +39,11 @@ function M.path_finished(event)
   -- A steps job walks inside its current step (a give making its items first runs one), and give or insert
   -- inside the mining they do first.
   local active = rec and rec.job
-  if active and active.making then active = active.making end
-  active = active and (active.current or active)
-  if active and active.gather then active = active.gather end
+  if not (active and active.direct and active.direct.started) then
+    if active and active.making then active = active.making end
+    active = active and (active.current or active)
+    if active and active.gather then active = active.gather end
+  end
   local walk = active and active.walk
   if not (walk and walk.request == event.id) then return end
   walk.request = nil
@@ -385,13 +387,15 @@ kinds.mine = {
     local e = rec.entity
     -- (A target counts once gone: a mined one, or one taken by something else meanwhile, which the recheck
     -- after the job sees.)
+    if job.direct and M.direct_tick(rec, job, job, job.start_count + job.wanted) then return nil end
     if job.targets and job.target and not job.target.valid then job.mined, job.target = job.mined + 1, nil end
     local progress = (not job.targets and job.item) and (e.get_item_count(job.item) - job.start_count) or job.mined
+    local mined = math.max(0, progress - (job.from_mark or 0))
     if progress >= job.wanted then
       engineer.halt(rec)
       -- A small model mined 250 ore and waited for a furnace to smelt it from its inventory.
       local plate = job.named and job.item and smelts_into(e.force, job.item)
-      return mined_result(rec, {mined = progress, item = job.item, next = plate and ("It's in your inventory, which no furnace takes from. To get " ..
+      return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, next = plate and ("It's in your inventory, which no furnace takes from. To get " ..
         plate .. ", insert the " .. job.item .. " into a fueled furnace, then take the " .. plate ..
         " out; or call give or insert with " .. plate .. " and a count, which does all of that") or nil})
     end
@@ -410,7 +414,7 @@ kinds.mine = {
         local function at(p) return string.format("{x = %d, y = %d}", math.floor(p.x + 0.5), math.floor(p.y + 0.5)) end
         local why = "biters came within " .. BITER_RADIUS .. " tiles at " .. at(job.fleeing) ..
           ", so the engineer went back to " .. at(job.home)
-        if progress > 0 then return mined_result(rec, {mined = progress, item = job.item, note = "Stopped early: " .. why}) end
+        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "Stopped early: " .. why}) end
         util.fail("Stopped mining: " .. why)
       end
     end
@@ -441,7 +445,7 @@ kinds.mine = {
         engineer.halt(rec)
         -- (Planning remembers sources as present for a while: it looks again next time.)
         if job.item then sources.forget(e.surface, job.item) end
-        if progress > 0 then return mined_result(rec, {mined = progress, item = job.item, note = "nothing left nearby"}) end
+        if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}) end
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
         if soon then util.fail(plant .. " near home still growing, ready in " .. math.ceil(soon / 60) .. " s") end
@@ -1718,6 +1722,123 @@ local function container_at(rec, args, neutral)
   return target
 end
 
+-- One explicit pickup for this order only. A refuelling mine measures progress from
+-- its starting inventory, so a partial pickup naturally leaves only the rest to mine.
+local function direct_ok(rec, chest, destination)
+  local e = rec.entity
+  return chest and chest.valid and chest.type == "container" and chest ~= destination
+    and chest.force == e.force and chest.surface == e.surface and not siblings(rec, chest) and not goals.fuel_chest(chest)
+end
+
+function M.clear_direct(rec)
+  if rec.job then rec.job.direct = nil end
+  if rec.starter then rec.starter.direct = nil end
+  if rec.held_order then rec.held_order.direct = nil end
+end
+
+function M.direct_supply(rec, player, x, y, surface)
+  if player.index ~= rec.owner then return "Only the owner can direct a pickup." end
+  if not x then M.clear_direct(rec); return "Supply pickup off." end
+  local st = rec.starter
+  local job = rec.held_order or rec.job
+  local order = st and st.order or job
+  local mine = rec.job
+  mine = mine and mine.kind == "mine" and mine.auto and (mine.auto.held_order or mine.auto.starter_order
+      or (not st and not rec.held_order and mine.named))
+    and not mine.targets and mine.item and mine or nil
+  if not order or ((order.kind ~= "insert" and order.kind ~= "give" or order.auto) and order ~= mine) then
+    return "No pending give, insert or counted gathering job."
+  end
+  local args = st and order.args or order
+  local holder = st or job
+  local e = rec.entity
+  if not (e and e.valid and player.force == e.force and surface == e.surface.name) then
+    return "Mark a chest on the engineer's surface and force."
+  end
+  local destination = order.kind == "insert" and job and not st and job.target or nil
+  if st and order.kind == "insert" then
+    local ok, target = pcall(container_at, rec, args)
+    if not ok then return "The insert destination is gone." end
+    destination = target
+  end
+  local chest = e.surface.find_entities_filtered{position = {x, y}, type = "container", force = e.force, limit = 1}[1]
+  if not direct_ok(rec, chest, destination) then return "Mark a plain chest, not the destination or a protected chest." end
+  if mine and takeable(chest, mine.item) > 0 and mine.start_count + mine.wanted > e.get_item_count(mine.item) then
+    holder.direct = nil
+    holder, args = mine, mine
+  elseif not args.count or takeable(chest, args.item) == 0 or args.count - (args.done or 0) <= e.get_item_count(args.item) then
+    return "The marked chest has nothing needed for this order."
+  elseif job and not st and job.making then
+    local making = job.making
+    if making.results[#making.results] and making.results[#making.results].given then return "Already delivered." end
+    if takeable(chest, args.item) < args.count - e.get_item_count(args.item) then
+      return "A make plan is already running. Mark a chest covering the remaining order, or let the plan finish."
+    end
+  end
+  if mine and holder ~= mine then mine.direct = nil end
+  holder.direct = {chest = chest, item = args.item, destination = destination, owner = player.index}
+  return "One pickup of " .. args.item .. " from the marked chest for this order."
+end
+
+-- true while walking. Check the cheap conditions en route; recheck protections
+-- at the actual transfer. An inaccessible or emptied source never fails the order.
+function M.direct_tick(rec, job, holder, target)
+  local d, e = holder.direct, rec.entity
+  local chest = d.chest
+  local need = target - e.get_item_count(d.item)
+  local pending = rec.starter or rec.held_order or job
+  if pending.task and M.task_running and not M.task_running(rec, pending.task) then need = 0 end
+  if need > 0 and d.owner == rec.owner and chest.valid and chest.surface == e.surface and chest.force == e.force
+      and takeable(chest, d.item) > 0 then
+    if not d.started then
+      engineer.halt(rec)
+      job.walk = nil
+      local sub = job.making and job.making.current or job
+      if sub then (sub.gather or sub).walk = nil end
+      d.started = game.tick
+    end
+    local ok, arrived = pcall(approach, rec, job, chest.position, e.reach_distance - 0.5, true)
+    if ok and not arrived and game.tick - d.started < 3 * 60 * 60 then return true end
+    local destination = d.destination
+    if ok and arrived and rec.starter and rec.starter.order.kind == "insert" then
+      local found, target_entity = pcall(container_at, rec, rec.starter.order.args)
+      destination = found and target_entity or chest -- No destination: no withdrawal.
+    end
+    if ok and arrived and util.distance(e.position, chest.position) <= e.reach_distance
+        and (not destination or destination.valid) and direct_ok(rec, chest, destination)
+        and (not job.making or takeable(chest, d.item) >= need) then
+      local taken = take_out(e, chest, d.item, math.min(need, takeable(chest, d.item)), "normal")
+      local mine = job.kind == "mine" and job or job.gather
+      if mine and taken > 0 then mine.from_mark = (mine.from_mark or 0) + taken end
+    end
+  end
+  holder.direct, job.walk = nil, nil
+  engineer.halt(rec)
+  return false
+end
+
+-- Don't discard a partial nested make, or interrupt a queued craft. A full
+-- pickup can replace its remaining steps before their final handover.
+function M.order_pickup(rec, job)
+  if job.making and rec.entity.crafting_queue_size > 0 then return true end
+  local remaining = job.count - (job.done or 0)
+  if M.direct_tick(rec, job, job, remaining) then return true end
+  if rec.entity.get_item_count(job.item) >= remaining then
+    job.making, job.gather, job.collect, job.stock = nil, nil, nil, nil
+  end
+  return false
+end
+
+kinds.order_supply = {
+  start = function() return {describe = "collecting from the marked chest for your order"} end,
+  tick = function(rec, job)
+    local st = rec.starter
+    if st and st.direct and not M.direct_tick(rec, job, st, st.order.args.count) then
+      st.supplied = rec.entity.get_item_count(st.order.args.item) >= st.order.args.count
+    end
+    if not st or not st.direct then return {finished = true} end
+  end,
+}
 
 kinds.insert = {
   start = function(rec, args)
@@ -1758,6 +1879,7 @@ kinds.insert = {
   tick = function(rec, job)
     local e = rec.entity
     if not job.target.valid then util.fail("The building is gone") end
+    if job.direct and M.order_pickup(rec, job) then return nil end
     if job.stock then
       if not M.stock_done(rec, job) then return nil end
       M.insert_plan(rec, job, job.plan_args)
@@ -2241,6 +2363,7 @@ kinds.give = {
     return job
   end,
   tick = function(rec, job)
+    if job.direct and M.order_pickup(rec, job) then return nil end
     if job.stock then
       if not M.stock_done(rec, job) then return nil end
       job.stocked = true
@@ -2992,6 +3115,7 @@ end
 function M.drop_starter(rec, stopped)
   local st = rec.starter
   rec.starter = nil
+  M.clear_direct(rec)
   if st and st.task and M.on_task_interrupted then M.on_task_interrupted(rec, {task = st.task}, stopped) end
 end
 

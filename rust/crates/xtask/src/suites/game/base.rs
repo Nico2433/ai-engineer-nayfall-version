@@ -506,6 +506,94 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         task_end["data"].to_string()
     );
 
+    // A second queued insert, this time with no test-side restart or inventory changes once queued.
+    let owner = c
+        .server
+        .raw("test-app", "test_player", json!({"index":0,"name":"Owner"}))
+        .await?;
+    check!("game/base", owner["ok"] == true, "register owner: {owner}");
+    let before = parse(&cmd(r#"T.stock = s.create_entity{name = "wooden-chest", position = {236.5, -8.5}, force = e.force} T.stock.insert{name = "stone", count = 45} T.stock.insert{name = "copper-plate", count = 9} e.remove_item{name = "stone", count = 100000} e.insert{name = "stone", count = 3} rcon.print(helpers.table_to_json({held = e.get_item_count("stone"), isolated = not B.classify(T.stock), dest = T.D2.get_item_count("stone"), drills = s.count_entities_filtered{type = "mining-drill", force = e.force}}))"#).await?)?;
+    check!(
+        "game/base",
+        before["held"] == 3 && before["isolated"] == true,
+        "stock fixture: {before}"
+    );
+    let title = "stone from the owner's stock";
+    let order = c.tool("queue", json!({"tool":"insert","args":{"x":230.5,"y":-10.5,"item":"stone","count":23},"title":title})).await?;
+    let id = order["queued"]["id"]
+        .as_i64()
+        .ok_or("missing queued stock task id")?;
+    let started = c.wait(&["task_started", "task_failed"]).await?;
+    check!(
+        "game/base",
+        started["kind"] == "task_started" && started["data"]["id"] == id,
+        "stock task: {started}"
+    );
+    let mut armed = false;
+    for _ in 0..80 {
+        armed = cmd(&format!(
+            "rcon.print(tostring(rec.starter ~= nil and rec.starter.task == {id}))"
+        ))
+        .await?
+        .trim()
+            == "true";
+        if armed {
+            break;
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    check!(
+        "game/base",
+        armed,
+        "stock task {id} never reached the drill handoff"
+    );
+    let say = c
+        .server
+        .raw(
+            "test-app",
+            "test_say",
+            json!({"as":0,"text":"supply [gps=236.5,-8.5]"}),
+        )
+        .await?;
+    check!(
+        "game/base",
+        say["ok"] == true && say["error"].is_null(),
+        "owner's supply command: {say}"
+    );
+    let done = c.wait_for(&["task_done", "task_failed"], 240000).await?;
+    check!(
+        "game/base",
+        done["kind"] == "task_done"
+            && done["data"]["id"] == id
+            && done["data"]["result"]["inserted"] == 23,
+        "stock task completion: {done}"
+    );
+    let after_done = c.after.get();
+    let end = c.wait(&["task_done", "task_failed", "queue_done"]).await?;
+    check!(
+        "game/base",
+        end["kind"] == "queue_done" && end["data"]["last"] == title,
+        "stock queue end: {end}"
+    );
+    let after = parse(&cmd(r#"rcon.print(helpers.table_to_json({stone = T.stock.get_item_count("stone"), copper = T.stock.get_item_count("copper-plate"), dest = T.D2.get_item_count("stone"), held = e.get_item_count("stone"), drills = s.count_entities_filtered{type = "mining-drill", force = e.force}, waiting = rec.starter ~= nil}))"#).await?)?;
+    check!(
+        "game/base",
+        after
+            == json!({"stone":25,"copper":9,"dest":before["dest"].as_i64().ok_or("missing initial destination count")? + 23,"held":0,"drills":before["drills"],"waiting":false}),
+        "stock delivery: before {before}, after {after}"
+    );
+    let feed = c.game.poll(after_done).await?;
+    check!(
+        "game/base",
+        !array(&feed["items"])?.iter().any(|i| i["data"]["id"] == id
+            && matches!(
+                i["kind"].as_str(),
+                Some("task_done" | "task_started" | "task_failed")
+            )),
+        "duplicate stock task event: {feed}"
+    );
+    cmd("T.stock.destroy() T.stock = nil rcon.print(1)").await?;
+
     for how in ["cancel", "stop"] {
         c.game.tool("queue", json!({"action":"resume"})).await?;
         c.game.tool("queue",json!({"tool":"insert","args":{"x":230.5,"y":-10.5,"item":"stone","count":60},"title":format!("stone, then {how}")})).await?;
