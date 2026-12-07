@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.51
+Date: 07. 12. 2026
+  Bugfixes:
+    - A seed loop's wood inserter is switched back on whenever its farm goal ends, is blocked, loses its tower or its engineer is removed.
+    - A directed pickup no longer leaves the engineer walking while it waits for crafting, and also works for the AI's own mining jobs.
+    - A seed loop counts a seed as returned only once the tower has planted it.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.50
 Date: 07. 12. 2026
   Changes:
