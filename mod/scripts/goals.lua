@@ -1153,19 +1153,22 @@ function M.fuel_chest(entity)
   if not (entity and entity.valid and (entity.type == "container" or entity.type == "logistic-container"
       or entity.type == "assembling-machine")) then return false end
   local p = entity.position
+  -- (An assembler is only ever a seed loop's: no belt or outpost chests to look through for one.)
+  local assembler = entity.type == "assembling-machine"
   for _, book in pairs(storage.goals or {}) do
     for _, goal in ipairs(book.list) do
       local loop = goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and goal.farm and goal.farm.loop
       for _, part in ipairs(loop and loop.parts or {}) do
-        if (part.fuel or part.role == "assembler") and math.abs(part.position.x - p.x) < 0.1 and math.abs(part.position.y - p.y) < 0.1 then
+        if (part.role == "assembler" or (not assembler and part.fuel))
+            and math.abs(part.position.x - p.x) < 0.1 and math.abs(part.position.y - p.y) < 0.1 then
           return true
         end
       end
-      local L = goal.status ~= "CANCELLED" and goal.block and goal.block.belt
+      local L = not assembler and goal.status ~= "CANCELLED" and goal.block and goal.block.belt
       local at = L and L.fuel_chest
       if at and goal.surface == entity.surface.name and math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return true end
       -- (A mining outpost's burner lanes' chests.)
-      local chests = goal.outpost and goal.outpost.fuel_chests
+      local chests = not assembler and goal.outpost and goal.outpost.fuel_chests
       if chests and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
         for _, c in ipairs(chests) do
           if math.abs(c.x - p.x) < 0.1 and math.abs(c.y - p.y) < 0.1 then return true end
@@ -1186,11 +1189,11 @@ function M.loop_tower(rec, name, p)
     if F and F.loop and F.site and goal.status ~= "CANCELLED" and goal.surface == surface then
       if name == F.entity and at(F.site.tower) then return F.unit end
       for _, part in ipairs(F.loop.parts) do
-        if prototypes.item[part.item].place_result.name == name and at(part.position) then return F.unit end
+        if at(part.position) and prototypes.item[part.item].place_result.name == name then return F.unit end
       end
       -- (A harvest inserter and chest already there aren't among the parts.)
-      if (name == prototypes.item[F.inserter].place_result.name and at(F.site.inserter))
-        or (name == prototypes.item[F.chest].place_result.name and at(F.site.chest)) then return F.unit end
+      if (at(F.site.inserter) and name == prototypes.item[F.inserter].place_result.name)
+        or (at(F.site.chest) and name == prototypes.item[F.chest].place_result.name) then return F.unit end
     end
   end
 end
@@ -2649,7 +2652,10 @@ function M.add_farm_at(rec, item, at, rate, origin)
       -- (A goal blocked because the tower it farmed was replaced doesn't hold this one: the caller's own is
       -- cancelled, as a blocked goal asked for again is.)
       local stale = F and F.unit and F.unit ~= tower.unit_number and goal.status == "BLOCKED"
-      if stale and o == rec.id then goal.status = "CANCELLED" M.touch(goal, o) end
+      if stale and o == rec.id then
+        goal.status = "CANCELLED" M.touch(goal, o)
+        if M.farm_release then M.farm_release(goal) end
+      end
       if F and not stale and goal.surface == surface.name and goal.status ~= "CANCELLED"
           and (F.unit == tower.unit_number or same(F.at) or same(F.site and F.site.tower)) then
         if o ~= rec.id then
@@ -2798,6 +2804,7 @@ function M.add(rec, item, rate, origin, recipe, tag)
       for _, goal in ipairs(book.list) do
         if goal.farm and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == farm.product then
           goal.status = "CANCELLED" M.touch(goal, rec.id)
+          if M.farm_release then M.farm_release(goal) end
         end
       end
       return add_farm(rec, book, "farm:" .. farm.product .. ":" .. e.surface.name, rate, origin, farm)
@@ -3061,6 +3068,7 @@ M.verified_text = verified_text
 local function finish(rec, goal, status, text)
   goal.status, goal.reason = status, text
   goal.finished = game.tick
+  if goal.farm and status ~= "COMPLETE" and M.farm_release then M.farm_release(goal) end
   if M.on_change then M.on_change(rec, goal, text) end
 end
 M.finish = finish
@@ -3225,6 +3233,7 @@ function M.keep_busy_changed(rec, on)
     if goal.origin == "AUTONOMOUS" then
       if not on and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
         goal.paused_from, goal.status = goal.status, "PAUSED"
+        if goal.farm and M.farm_release then M.farm_release(goal) end
       elseif on and goal.status == "PAUSED" then
         goal.status, goal.paused_from = goal.paused_from or "ACTIVE", nil
       end

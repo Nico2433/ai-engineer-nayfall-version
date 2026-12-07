@@ -813,7 +813,7 @@ async function checkPeatChestSafety(world: Awaited<ReturnType<typeof startPlanet
 }
 
 // `supply [gps=...]` (the owner's live report: gathering peat for fuel ignored a chest of peat they pointed at). An automatic
-// mine of a named item takes exactly what it is short of from the marked plain chest; a guest is refused. The engineer
+// mine of a named item (here the AI's own mine job) takes exactly what it is short of from the marked plain chest; a guest is refused. The engineer
 // starts with no peat source within 32 tiles, so it can't mine any before the command arrives.
 async function checkSupplyChest(world: Awaited<ReturnType<typeof startPlanet>>) {
   const { lua, game, surface, server } = world;
@@ -837,7 +837,7 @@ async function checkSupplyChest(world: Awaited<ReturnType<typeof startPlanet>>) 
     `if not from then rcon.print("no spot without peat") return end e.teleport(from) ` +
     `local p = s.find_non_colliding_position("wooden-chest", {from.x + 14, from.y}, 8, 1, true) ` +
     `local c = s.create_entity{name = "wooden-chest", position = p, force = e.force} c.insert{name = "peat", count = 50} c.insert{name = "wood", count = 7} ` +
-    `J.start(rec, "mine", {name = "peat", count = 20}, {}) ` +
+    `J.start(rec, "mine", {name = "peat", count = 20}) ` + // (as the AI's own mine tool: no autopilot info)
     `rcon.print(helpers.table_to_json({x = c.position.x, y = c.position.y, held = rec.job.start_count, target = rec.job.start_count + rec.job.wanted, home = home}))`);
   assert.ok(out.startsWith("{"), `the supply fixture (${out})`);
   const at = JSON.parse(out) as { x: number; y: number; held: number; target: number; home: { x: number; y: number } };

@@ -239,6 +239,10 @@ function M.remove_engineer(id, forced)
     if rec[key] and rec[key].valid then rec[key].destroy() end
   end
   if e and e.valid then e.destroy() end
+  -- Its farms' wood arms stay in the world: switched back on while their goals can still be read.
+  for _, goal in ipairs(goals.list(id)) do
+    if goal.farm and goals.farm_release then goals.farm_release(goal) end
+  end
   -- The records of everything it had (its conversation, queue, goals, milestones, pings, keep-busy, turn and events).
   for _, key in ipairs({"goals", "tasks", "milestones", "pings", "chat_log", "keep_busy", "ai_turn", "status", "grants", "event_lost"}) do
     if storage[key] then storage[key][id] = nil end

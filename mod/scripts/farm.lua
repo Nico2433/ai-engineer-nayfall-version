@@ -202,6 +202,7 @@ local function seed_loop(rec, goal, tower, reused)
   local function no(why) return nil, nil, nil, why end
   local fuel = goals.fuel_item(surface, force)
   local ins = prototypes.item[F.inserter].place_result
+  if (ins.filter_count or 0) == 0 then return no("the " .. F.inserter .. " can't be filtered") end
   local burner = reach.burner(ins)
   local drop, pick = ins.inserter_drop_position, ins.inserter_pickup_position
   local function reach_of(v) return math.max(math.abs(v.x or v[1]), math.abs(v.y or v[2])) end
@@ -299,8 +300,10 @@ local function seed_loop(rec, goal, tower, reused)
         if not overlaps_any(cell, boxes) then cells = cells + 1 end
       end
       if cells > 0 then
+        -- (primed: seeds not from this loop, those already in the tower and those put in later, M.inserted.)
+        local input = tower.get_inventory(defines.inventory.agricultural_tower_input)
         return {parts = parts, fuel = fuel, input = goal.item, need = ing[1].amount, yield = out[1].amount,
-          crafted = 0, returned = 0}, harvest, cells
+          crafted = 0, returned = 0, planted = 0, primed = input and input.get_item_count(F.seed) or 0}, harvest, cells
       end
     end
   end
@@ -330,7 +333,8 @@ local function cap(surface, F, tower)
   if arm then arm.disabled_by_script = seed_stock(surface, F, tower) >= SEED_STOCK end
 end
 
--- A paused or cancelled farm leaves its wood arm working.
+-- A farm that is paused, blocked, cancelled or has lost its tower leaves its wood arm working (the arm is found
+-- by its own spot, tower or not).
 function M.release(goal)
   local F = goal.farm
   local surface = F and F.loop and game.surfaces[goal.surface]
@@ -837,9 +841,23 @@ function M.tower_planted(event)
   local tower = event.tower
   if not (tower and tower.valid) then return end
   each_farm_of(tower, function(goal, F)
-    if F.loop and running(goal) then cap(tower.surface, F, tower) end
+    local L = F.loop
+    if not L then return end
+    L.planted = (L.planted or 0) + 1
+    if running(goal) then cap(tower.surface, F, tower) end
   end)
 end
+
+-- jobs' insert (goals.farm_inserted): seeds the engineer put into its loop's tower, whose plantings don't prove the loop.
+function M.inserted(rec, target, item, n)
+  for _, goal in ipairs(goals.list(rec.id)) do
+    local F = goal.farm
+    if F and F.loop and goal.status ~= "CANCELLED" and F.unit == target.unit_number and F.seed == item then
+      F.loop.primed = (F.loop.primed or 0) + n
+    end
+  end
+end
+goals.farm_inserted = M.inserted
 
 -- The farm's status from the world: built (tower, chest, inserter, power for an electric tower), what its
 -- tower harvested (M.tower_mined) and, apart, what reached the chest (delivered: the most it has held past
@@ -862,7 +880,8 @@ function M.evaluate(rec, goal)
   F.harvested = F.harvested or 0
   local supplies = goals.farm_supplies(e, F.home or e.position)
   -- The seed loop, in stages. Returned: what the assembler made that is no longer in it or in the arm back,
-  -- with that arm dropping into this tower (the engineer never takes from this assembler: goals.fuel_chest).
+  -- with that arm dropping into this tower (the engineer never takes from this assembler: goals.fuel_chest), and
+  -- no more than the tower planted past the seeds from elsewhere (one a player took out proves nothing).
   local L = F.loop
   if L then
     for _, part in ipairs(L.parts) do
@@ -878,11 +897,11 @@ function M.evaluate(rec, goal)
         local held = arm.held_stack
         local pending = asm.get_output_inventory().get_item_count(F.seed) +
           (held.valid_for_read and held.name == F.seed and held.count or 0)
-        L.returned = math.max(L.returned, crafted - pending)
+        L.returned = math.max(L.returned, math.min(crafted - pending, (L.planted or 0) - (L.primed or 0)))
       end
     end
     L.built = built
-    if tower then cap(surface, F, tower) end
+    if tower then cap(surface, F, tower) else M.release(goal) end
   end
   local input = tower and tower.get_inventory(defines.inventory.agricultural_tower_input)
   F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +

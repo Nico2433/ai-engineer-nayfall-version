@@ -1731,6 +1731,11 @@ local function direct_ok(rec, chest, destination)
     and chest.force == e.force and chest.surface == e.surface and not siblings(rec, chest) and not goals.fuel_chest(chest)
 end
 
+-- What a marked chest can give: take_out moves normal quality only.
+local function markable(chest, item)
+  return chest.get_item_count{name = item, quality = "normal"}
+end
+
 function M.clear_direct(rec)
   if rec.job then rec.job.direct = nil end
   if rec.starter then rec.starter.direct = nil end
@@ -1744,7 +1749,7 @@ function M.direct_supply(rec, player, x, y, surface)
   local job = rec.held_order or rec.job
   local order = st and st.order or job
   local mine = rec.job
-  mine = mine and mine.kind == "mine" and mine.auto and (mine.auto.held_order or mine.auto.starter_order
+  mine = mine and mine.kind == "mine" and ((mine.auto and (mine.auto.held_order or mine.auto.starter_order))
       or (not st and not rec.held_order and mine.named))
     and not mine.targets and mine.item and mine or nil
   if not order or ((order.kind ~= "insert" and order.kind ~= "give" or order.auto) and order ~= mine) then
@@ -1764,15 +1769,15 @@ function M.direct_supply(rec, player, x, y, surface)
   end
   local chest = e.surface.find_entities_filtered{position = {x, y}, type = "container", force = e.force, limit = 1}[1]
   if not direct_ok(rec, chest, destination) then return "Mark a plain chest, not the destination or a protected chest." end
-  if mine and takeable(chest, mine.item) > 0 and mine.start_count + mine.wanted > e.get_item_count(mine.item) then
+  if mine and markable(chest, mine.item) > 0 and mine.start_count + mine.wanted > e.get_item_count(mine.item) then
     holder.direct = nil
     holder, args = mine, mine
-  elseif not args.count or takeable(chest, args.item) == 0 or args.count - (args.done or 0) <= e.get_item_count(args.item) then
+  elseif not args.count or markable(chest, args.item) == 0 or args.count - (args.done or 0) <= e.get_item_count(args.item) then
     return "The marked chest has nothing needed for this order."
   elseif job and not st and job.making then
     local making = job.making
     if making.results[#making.results] and making.results[#making.results].given then return "Already delivered." end
-    if takeable(chest, args.item) < args.count - e.get_item_count(args.item) then
+    if markable(chest, args.item) < args.count - e.get_item_count(args.item) then
       return "A make plan is already running. Mark a chest covering the remaining order, or let the plan finish."
     end
   end
@@ -1787,15 +1792,17 @@ function M.direct_tick(rec, job, holder, target)
   local d, e = holder.direct, rec.entity
   local chest = d.chest
   local need = target - e.get_item_count(d.item)
-  local pending = rec.starter or rec.held_order or job
+  -- The order this pickup serves: the starter's or the held one for their own mine, else the holder itself.
+  local auto = holder.auto
+  local pending = (auto and auto.starter_order and rec.starter) or (auto and auto.held_order and rec.held_order) or holder
   if pending.task and M.task_running and not M.task_running(rec, pending.task) then need = 0 end
   if need > 0 and d.owner == rec.owner and chest.valid and chest.surface == e.surface and chest.force == e.force
-      and takeable(chest, d.item) > 0 then
+      and markable(chest, d.item) > 0 then
     if not d.started then
       engineer.halt(rec)
-      job.walk = nil
       local sub = job.making and job.making.current or job
-      if sub then (sub.gather or sub).walk = nil end
+      job.walk, sub.walk = nil, nil
+      if sub.gather then sub.gather.walk = nil end
       d.started = game.tick
     end
     local ok, arrived = pcall(approach, rec, job, chest.position, e.reach_distance - 0.5, true)
@@ -1807,8 +1814,8 @@ function M.direct_tick(rec, job, holder, target)
     end
     if ok and arrived and util.distance(e.position, chest.position) <= e.reach_distance
         and (not destination or destination.valid) and direct_ok(rec, chest, destination)
-        and (not job.making or takeable(chest, d.item) >= need) then
-      local taken = take_out(e, chest, d.item, math.min(need, takeable(chest, d.item)), "normal")
+        and (not job.making or markable(chest, d.item) >= need) then
+      local taken = take_out(e, chest, d.item, math.min(need, markable(chest, d.item)), "normal")
       local mine = job.kind == "mine" and job or job.gather
       if mine and taken > 0 then mine.from_mark = (mine.from_mark or 0) + taken end
     end
@@ -1821,7 +1828,10 @@ end
 -- Don't discard a partial nested make, or interrupt a queued craft. A full
 -- pickup can replace its remaining steps before their final handover.
 function M.order_pickup(rec, job)
-  if job.making and rec.entity.crafting_queue_size > 0 then return true end
+  if job.making and rec.entity.crafting_queue_size > 0 then
+    engineer.halt(rec) -- (nothing steers it this tick: it would walk on)
+    return true
+  end
   local remaining = job.count - (job.done or 0)
   if M.direct_tick(rec, job, job, remaining) then return true end
   if rec.entity.get_item_count(job.item) >= remaining then
@@ -1963,6 +1973,7 @@ function M.insert_tick(rec, job)
     end
     -- (Each item as it is: its durability, spoilage and tags go with it.)
     local inserted = count > 0 and util.move_from(e, into, job.item, nil, count) or 0
+    if inserted > 0 and goals.farm_inserted then goals.farm_inserted(rec, job.target, job.item, inserted) end
     -- A furnace still smelting with no room left: wait for room, as a player feeding it would (a batch of
     -- ore for one furnace can arrive before the last batch is smelted).
     if inserted > 0 or not job.progress_at then job.progress_at = game.tick end
