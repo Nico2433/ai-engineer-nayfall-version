@@ -894,6 +894,41 @@ async fn a_local_model_that_answers_a_request_with_chat_only_is_told_to_start_it
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_local_model_that_goes_silent_mid_request_is_told_to_go_on() {
+    // Live Qwen3.5-9B: recipes and find, then a reply of only reasoning, and the request just stopped.
+    let t = local(
+        vec![
+            reply(
+                "tool_use",
+                vec![call("t1", "find", json!({"name": "stone", "limit": 5}))],
+            ),
+            reply(
+                "end_turn",
+                vec![
+                    json!({"type": "thinking", "thinking": "Now place a furnace.", "signature": ""}),
+                ],
+            ),
+            reply(
+                "tool_use",
+                vec![call("t2", "mine", json!({"name": "stone", "count": 20}))],
+            ),
+        ],
+        "qwen3:4b-instruct",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] make me 10 stone bricks").await;
+    assert_eq!(t.hooks.tool_names(), vec!["find", "mine"]);
+    assert!(
+        t.agent
+            .history()
+            .iter()
+            .any(|m| m["content"] == json!([{"type": "text", "text": SILENT_NUDGE}]))
+    );
+    // (The mine job ends the turn: no fourth request.)
+    assert_eq!(t.api.request_count(), 3);
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_local_model_saying_following_you_is_nudged_and_a_bare_tool_name_as_the_reply_is_run_as_that_tool()
  {
     let t = local(

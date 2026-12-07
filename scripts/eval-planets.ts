@@ -14,8 +14,8 @@
 // Results: one JSON line per scenario in .local/eval/results.jsonl, conversations in .local/eval/<time>/, and a
 // markdown table at the end.
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { Agent, factsOfWorld, type MessagesAPI, type WorldFacts } from "./lib/agent";
@@ -29,13 +29,15 @@ import { PLANETS, startPlanet, type PlanetName } from "./planets";
 
 type Lua = (code: string) => Promise<string>;
 /** What a scenario's check can see: the game (Lua), and what the model did so far. */
-type Seen = { lua: Lua; replies: string[]; calls: Array<{ name: string; input: any; error?: string }>; events: string[] };
+type Seen = { lua: Lua; replies: string[]; calls: Array<{ name: string; input: any; error?: string }>; events: string[]; setup?: any };
 type Check = { ok: boolean; why: string };
 
 type Scenario = {
   id: string;
   planet: PlanetName;
   message: string;
+  /** Run once before the message: returns JSON with at least x and y, which fill the message's `{gps}` and reach the check as `seen.setup`. */
+  setup?: (lua: Lua) => Promise<string>;
   /** Read from the game (and the model's calls and replies where the task is to ask); checked every few seconds. */
   check: (seen: Seen) => Promise<Check>;
   /** Checked only once the model has stopped or a cap is hit (e.g. "asked the owner", which an early reply can't settle). */
@@ -56,6 +58,8 @@ const hasItems = (item: string, n: number) => async (seen: Seen): Promise<Check>
 const playerDrills = (lua: Lua) =>
   lua(`local r=0 for _,s in pairs(game.surfaces) do r=r+#s.find_entities_filtered{type="mining-drill",force="player"} end rcon.print(r)`).then(Number);
 const mentions = (seen: Seen, re: RegExp) => seen.replies.some((r) => re.test(r));
+
+const AI = `${MOD}local e=storage.engineers[0].entity local s=e.surface `;
 
 const SCENARIOS: Scenario[] = [
   { id: "nauvis-iron", planet: "nauvis", message: "make me 10 iron plates", check: hasItems("iron-plate", 10) },
@@ -106,6 +110,68 @@ const SCENARIOS: Scenario[] = [
       return { ok: asked || vault, why: `asked for fuel: ${asked}, mined the vault: ${vault}` };
     },
   },
+  {
+    id: "lignumis-chest-take",
+    planet: "lignumis",
+    message: "take 15 peat from the chest at {gps}",
+    // (Checked once the model has stopped: a later take of more peat or the stone fails it.)
+    final: true,
+    setup: (lua) =>
+      lua(
+        `${AI}local p=s.find_non_colliding_position("wooden-chest",{e.position.x+8,e.position.y},8,0.5,true) ` +
+          `local c=s.create_entity{name="wooden-chest",position=p,force="player"} ` +
+          `c.insert{name="peat",count=50} c.insert{name="stone",count=20} ` +
+          `rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y,had=e.get_item_count("peat")}))`,
+      ),
+    check: async ({ lua, setup }) => {
+      const r = JSON.parse(
+        await lua(
+          `${AI}local c=s.find_entities_filtered{name="wooden-chest",position={${setup.x},${setup.y}},radius=0.4}[1] ` +
+            `rcon.print(helpers.table_to_json({chest=c~=nil,peat=c and c.get_item_count("peat") or 0,` +
+            `stone=c and c.get_item_count("stone") or 0,held=e.get_item_count("peat")}))`,
+        ),
+      );
+      const gained = r.held - setup.had;
+      return {
+        ok: r.peat === 35 && r.stone === 20 && gained >= 15,
+        why: `chest${r.chest ? "" : " gone"}: ${r.peat} peat, ${r.stone} stone left; engineer gained ${gained} peat`,
+      };
+    },
+  },
+  {
+    id: "lignumis-wood-farm",
+    planet: "lignumis",
+    message: "farm wood automatically with the tower at {gps}",
+    // The fixture of test-planets' checkSeedLoop, without hurrying growth.
+    setup: (lua) =>
+      lua(
+        `${AI}local c={x=math.floor(e.position.x)+0.5,y=math.floor(e.position.y)+40.5} ` +
+          `for _,x in pairs(s.find_entities_filtered{area={{c.x-12,c.y-12},{c.x+12,c.y+12}}}) do if x.type~="character" then x.destroy() end end ` +
+          `local t={} for x=c.x-12,c.x+12 do for y=c.y-12,c.y+12 do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) ` +
+          `for _,r in ipairs({"tree-seed","burner-inserter","wooden-chest","burner-assembling-machine","burner-agricultural-tower"}) do ` +
+          `if e.force.recipes[r] then e.force.recipes[r].enabled=true end end ` +
+          `for n,k in pairs({["burner-assembling-machine"]=1,["burner-inserter"]=12,["wooden-chest"]=8,peat=200,["tree-seed"]=2}) do e.insert{name=n,count=k} end ` +
+          `local tower=s.create_entity{name="burner-agricultural-tower",position=c,force=e.force} ` +
+          `rcon.print(helpers.table_to_json(tower.position))`,
+      ),
+    check: async ({ lua, setup }) => {
+      const r = JSON.parse(
+        await lua(
+          `${MOD}local out={} local function on(p) return p and math.abs(p.x-${setup.x})<0.5 and math.abs(p.y-${setup.y})<0.5 end ` +
+            `for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do local F=g.farm ` +
+            `if F and (on(F.at) or on(F.site and F.site.tower)) then local L=F.loop ` +
+            `out[#out+1]={status=g.status,built=L~=nil and L.built==true,crafted=L and L.crafted or 0,returned=L and L.returned or 0} end end ` +
+            `rcon.print(helpers.table_to_json({goals=out}))`,
+        ),
+      );
+      // (An empty Lua table serializes as {}, not [].)
+      const goals: Array<{ status: string; built: boolean; crafted: number; returned: number }> = Object.values(r.goals);
+      return {
+        ok: goals.some((g) => g.status !== "CANCELLED" && g.built),
+        why: goals.map((g) => `farm goal ${g.status}, loop built: ${g.built}, crafted: ${g.crafted}, returned: ${g.returned}`).join("; ") || "no farm goal on the tower",
+      };
+    },
+  },
 ];
 
 /** Tool errors that are actions this planet can't support, not just a bad argument. */
@@ -137,6 +203,16 @@ const local = loaded.local;
   }
 }
 
+/** The owner's `local.localApi` (only that field is read; the TS loader doesn't carry it). */
+const LOCAL_API: string | undefined = (() => {
+  try {
+    const raw = JSON.parse(readFileSync(join(homedir(), ".config", "ai-engineer", "config.json"), "utf8"));
+    const api = raw?.local?.localApi;
+    return api === "chat-completions" || api === "messages" ? api : undefined;
+  } catch {
+    return undefined;
+  }
+})();
 const RUST = process.env.AIE_APP === "rust";
 const RUST_BIN = process.env.AIE_APP_BIN ?? join(ROOT, "rust", "target", "debug", process.platform === "win32" ? "ai-engineer.exe" : "ai-engineer");
 const MINUTES = Number(process.env.MINUTES ?? 15);
@@ -199,10 +275,20 @@ class EvalGame extends Game {
 }
 
 async function run(s: Scenario): Promise<Result> {
+  const { server, lua, surface } = await startPlanet(s.planet, { app: `eval-${s.id}` });
+  let setup: any;
+  if (s.setup) {
+    try {
+      setup = JSON.parse(await s.setup(lua));
+    } catch (error) {
+      await server.stop().catch(() => {});
+      throw error;
+    }
+    s = { ...s, message: s.message.replaceAll("{gps}", `[gps=${setup.x},${setup.y},${surface}]`) };
+  }
   console.log(`\n=== ${s.id} (${s.planet}): "${s.message}"`);
-  const { server, lua } = await startPlanet(s.planet, { app: `eval-${s.id}` });
   const started = performance.now();
-  if (RUST) return runRust(s, server, lua, started);
+  if (RUST) return runRust(s, server, lua, started, setup);
   const usage = { prompt: 0, completion: 0, requests: 0, tools: [] as number[], toolBytes: [] as number[], promptEach: [] as number[] };
   const stopAll = new AbortController();
   let turns = 0;
@@ -260,7 +346,7 @@ async function run(s: Scenario): Promise<Result> {
     const deadline = started + MINUTES * 60_000;
     let quietSince = performance.now();
     let lastCheck = 0;
-    const seen = (): Seen => ({ lua, replies: g.replies, calls: callsOf(agent!), events: g.events });
+    const seen = (): Seen => ({ lua, replies: g.replies, calls: callsOf(agent!), events: g.events, setup });
     while (true) {
       await runner.tick();
       const now = performance.now();
@@ -293,7 +379,7 @@ async function run(s: Scenario): Promise<Result> {
     stopAll.abort();
     await Promise.race([runner.idle(), Bun.sleep(15_000)]);
     calls.push(...callsOf(agent));
-    check = await s.check({ lua, replies: game.replies, calls, events: game.events });
+    check = await s.check({ lua, replies: game.replies, calls, events: game.events, setup });
   } catch (error) {
     stopped = `error: ${error instanceof Error ? error.message : String(error)}`;
     console.error(stopped);
@@ -332,7 +418,7 @@ async function run(s: Scenario): Promise<Result> {
 
 /** The same scenario with the Rust app as the engineer: it runs as its own process (own temporary home, no keyring) on the
  * planet's world, paired as the test owner; the check reads the game. Its replies and tool calls aren't visible from here. */
-async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlanet>>["server"], lua: Lua, started: number): Promise<Result> {
+async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlanet>>["server"], lua: Lua, started: number, setup?: unknown): Promise<Result> {
   const appId = `eval-${s.id}`;
   const home = mkdtempSync(join(tmpdir(), "aie-eval-rust-"));
   let output = "";
@@ -346,7 +432,15 @@ async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlane
       join(home, "config.json"),
       JSON.stringify({
         provider: "local",
-        local: { url: local.url, model: local.model, context: local.context, think: local.think, ...(local.apiKey ? { apiKey: local.apiKey } : {}) },
+        local: {
+          url: local.url,
+          model: local.model,
+          context: local.context,
+          think: local.think,
+          // (The server's inference API as the owner's setup detected it: a chat-completions server refuses Messages.)
+          ...(LOCAL_API ? { localApi: LOCAL_API } : {}),
+          ...(local.apiKey ? { apiKey: local.apiKey } : {}),
+        },
         apiKey: "",
         model: "sonnet",
         effort: "medium",
@@ -383,7 +477,7 @@ async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlane
         quietSince = now;
       }
       if (!s.final) {
-        check = await s.check({ lua, replies: [], calls: [], events: [] });
+        check = await s.check({ lua, replies: [], calls: [], events: [], setup });
         if (check.ok) {
           stopped = "success";
           break;
@@ -395,14 +489,18 @@ async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlane
         break;
       }
     }
-    check = await s.check({ lua, replies: [], calls: [], events: [] });
+    check = await s.check({ lua, replies: [], calls: [], events: [], setup });
   } catch (error) {
     stopped = `error: ${error instanceof Error ? error.message : String(error)}`;
     console.error(stopped);
   } finally {
     child?.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });
+    // (The app's own terminal log: its replies, tool calls and errors, which this mode can't otherwise see.)
+    writeFileSync(join(runDir, `${s.id}-app.log`), output);
   }
+  // ("[18:15:30]   tool recipes {...}")
+  const toolLines = output.match(/^(\[[^\]]*\])?\s+tool \S+ [{[]/gm) ?? [];
   const ticks = Number(await lua("rcon.print(game.tick)").catch(() => String(tick0))) - tick0;
   await server.stop().catch(() => {});
   const result: Result = {
@@ -415,7 +513,7 @@ async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlane
     stopped,
     turns: (output.match(/turn took/g) ?? []).length,
     requests: 0,
-    tool_calls: 0,
+    tool_calls: toolLines.length,
     tool_errors: 0,
     errors: [],
     impossible: [],

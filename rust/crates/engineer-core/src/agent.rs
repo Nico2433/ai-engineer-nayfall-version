@@ -208,6 +208,7 @@ const CURRENT: &str = "[Current request: act on this]\n";
 pub const NUDGE: &str = "[App] You said what you'll do but called no tool, so nothing happened in the game. Call the tool for the first step now (one job), with at most one short sentence.";
 pub const GIVE_NUDGE: &str = "[App] You said you gave your owner something, but you never called give, so it's still in your inventory. Call give now, with at most one short sentence.";
 pub const REQUEST_NUDGE: &str = "[App] That was a request, but you only replied, so nothing happened in the game. Start it now: call the tool for the first step, with at most one short sentence.";
+pub const SILENT_NUDGE: &str = "[App] Your reply was empty and nothing is running, so your owner's request stopped. Call the tool for the next step now, or tell your owner in one sentence why you can't.";
 pub const INSERT_NUDGE: &str = "[App] You said you put items into a building or chest, but you never called insert, so nothing went in. Call insert with the requested item and count; report its result.";
 pub const HAND_OVER_NUDGE: &str = "[App] Your owner asked you to give them something, and it isn't in their inventory yet. Call give with the requested item and count, even if you don't have them yet; report its result.";
 
@@ -1698,6 +1699,13 @@ impl Agent {
                     Some(HAND_OVER_NUDGE.into())
                 } else if claims_inserted(&said) && !inserted {
                     Some(INSERT_NUDGE.into())
+                } else if said.trim().is_empty()
+                    && !spoken.is_empty()
+                    && !waking
+                    && !self.job_running.get()
+                {
+                    // Qwen3.5-9B ended an owner's request after a lookup with only reasoning: nothing said, nothing running.
+                    Some(SILENT_NUDGE.into())
                 } else if announces_action(&said, &self.catalog)
                     && !waking
                     && !asks_owner(&said)

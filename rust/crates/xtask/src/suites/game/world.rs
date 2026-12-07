@@ -166,6 +166,15 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
                 );
                 tool["input_schema"]["properties"]["all"] = json!({"type": "boolean"});
             }
+            // A farm on the tower the owner points at (Qwen3.5-9B left x, y out).
+            Some("goal") => {
+                let short = tool["short_description"].as_str().unwrap_or("").replacen(
+                    "when one can be used here. status,",
+                    "when one can be used here; x, y: the standing tower your owner points at. status,",
+                    1,
+                );
+                tool["short_description"] = json!(short);
+            }
             Some("steps") => {
                 tool["input_schema"]["properties"]["steps"]["items"]["properties"]["all"] =
                     json!({"type": "boolean"});
