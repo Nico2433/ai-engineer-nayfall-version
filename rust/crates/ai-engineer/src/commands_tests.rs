@@ -144,13 +144,14 @@ fn via_window(tag: &str, brain: Brain) -> (Value, Vec<String>) {
 
 #[test]
 fn the_wizard_writes_what_the_console_setup_writes_for_a_local_model() {
-    // provider 2 (local), url Enter, model 1 (qwen3:4b), context, think, cheats Enter, humor Enter, host, port, password.
+    // Provider, URL, model, API, context, thinking, cheats, humor, host, port, password.
     let (console, console_secrets) = via_setup(
         "parity-local",
-        &["2", "", "1", "", "", "", "", "", "", "pw"],
+        &["2", "", "1", "2", "", "", "", "", "", "", "pw"],
     );
     let server = ServerInput {
         backend: Backend::Local,
+        local_api: LocalApi::ChatCompletions,
         url: LOCAL_URL.into(),
         model: "qwen3:4b".into(),
         context: 16384,
@@ -185,6 +186,7 @@ fn the_wizard_writes_what_the_console_setup_writes_for_an_openai_compatible_api(
     );
     let server = ServerInput {
         backend: Backend::Openai,
+        local_api: LocalApi::Messages,
         url: OPENAI_URL.into(),
         model: "gpt-x".into(),
         context: OPENAI_CONTEXT,
@@ -202,6 +204,7 @@ fn an_openai_compatible_api_is_a_provider_with_its_models_and_a_key_that_belongs
     let fx = Fx::new("openai-provider");
     let server = |url: &str, key: Option<&str>, effort: Option<&str>| ServerInput {
         backend: Backend::Openai,
+        local_api: LocalApi::Messages,
         url: url.into(),
         model: "gpt-x".into(),
         context: 64000,
@@ -349,6 +352,7 @@ fn the_wizard_refuses_what_setup_refuses_and_writes_nothing() {
     let bad = |url: &str, context: i64| {
         Brain::Server(ServerInput {
             backend: Backend::Local,
+            local_api: LocalApi::Messages,
             url: url.into(),
             model: "m".into(),
             context,
@@ -432,6 +436,7 @@ fn a_coding_cli_through_the_wizard_is_a_profile_without_a_key() {
 fn set_up(fx: &Fx) {
     let server = ServerInput {
         backend: Backend::Local,
+        local_api: LocalApi::Messages,
         url: LOCAL_URL.into(),
         model: "qwen3:4b".into(),
         context: 16384,
@@ -562,6 +567,7 @@ fn a_server_and_the_game_connection_are_saved_with_the_setups_validation() {
     set_up(&fx);
     let server = |url: &str, model: &str, context: i64, key: Option<&str>| ServerInput {
         backend: Backend::Local,
+        local_api: LocalApi::Messages,
         url: url.into(),
         model: model.into(),
         context,

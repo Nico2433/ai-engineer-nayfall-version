@@ -78,6 +78,7 @@ impl OpenaiForm {
     pub fn input(&self) -> ServerInput {
         ServerInput {
             backend: Backend::Openai,
+            local_api: Default::default(),
             url: self.trimmed_url(),
             model: self.model.trim().into(),
             context: self.context.trim().parse().unwrap_or(0),

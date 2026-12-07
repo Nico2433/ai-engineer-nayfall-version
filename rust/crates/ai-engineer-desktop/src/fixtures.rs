@@ -130,6 +130,7 @@ fn overview() -> Overview {
         think: Some(true),
         server: Some(ServerView {
             backend: Backend::Local,
+            local_api: Default::default(),
             url: "http://127.0.0.1:11434".into(),
             model: "qwen3:4b".into(),
             context: 16384,
@@ -233,6 +234,7 @@ pub fn fixture(name: &str) -> Option<(ViewState, UiState)> {
             o.active_model = "openai/gpt-5-mini".into();
             o.server = Some(ServerView {
                 backend: Backend::Openai,
+                local_api: Default::default(),
                 url: "https://openrouter.ai/api/v1".into(),
                 model: "openai/gpt-5-mini".into(),
                 context: 128000,

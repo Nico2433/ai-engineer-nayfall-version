@@ -132,8 +132,8 @@ fn rcon_settings_are_added_to_factorios_config_ini_without_touching_other_lines(
 #[test]
 fn first_run_with_a_local_model_asks_in_order_and_saves_secret_free_settings() {
     let fx = Fx::new();
-    // provider 2, url Enter, model 1, context Enter, think Enter, cheats Enter, humor Enter, host, port, password.
-    let (mut h, script) = host(&["2", "", "1", "", "", "", "", "", "", "pw-rcon"]);
+    // Provider, URL, model, API, context, thinking, cheats, humor, host, port, password.
+    let (mut h, script) = host(&["2", "", "1", "", "", "", "", "", "", "", "pw-rcon"]);
     let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
     assert_eq!(config.provider.as_deref(), Some("local"));
     let local = config.local.as_ref().unwrap();
@@ -260,6 +260,7 @@ fn a_local_server_that_asks_for_a_key_gets_it_and_it_is_stored_not_written_to_co
         "http://127.0.0.1:8080/",
         "SERVER-KEY",
         "1",
+        "2",
         "",
         "",
         "",
@@ -270,6 +271,10 @@ fn a_local_server_that_asks_for_a_key_gets_it_and_it_is_stored_not_written_to_co
     ]);
     script.lock().unwrap().models = VecDeque::from([Err(()), Ok(vec!["m1".into()])]);
     let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
+    assert_eq!(
+        config.local.as_ref().unwrap().local_api,
+        LocalApi::ChatCompletions
+    );
     assert_eq!(
         config.local.as_ref().unwrap().url.as_deref(),
         Some("http://127.0.0.1:8080")
@@ -299,7 +304,7 @@ fn a_local_server_that_asks_for_a_key_gets_it_and_it_is_stored_not_written_to_co
 #[test]
 fn an_unlisted_local_model_is_refused_unless_used_anyway() {
     let fx = Fx::new();
-    let (mut h, script) = host(&["2", "", "nope", "n", "1", "", "", "", "", "", "", "pw"]);
+    let (mut h, script) = host(&["2", "", "nope", "n", "1", "", "", "", "", "", "", "", "pw"]);
     let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
     assert_eq!(config.local.unwrap().model.as_deref(), Some("qwen3:4b"));
     assert!(
@@ -347,7 +352,7 @@ fn factorios_own_rcon_settings_are_reused_before_asking() {
         "[other]\nlocal-rcon-socket=127.0.0.1:34000\nlocal-rcon-password=from-ini\n",
     )
     .unwrap();
-    let (mut h, script) = host(&["2", "", "1", "", "", "", ""]);
+    let (mut h, script) = host(&["2", "", "1", "", "", "", "", ""]);
     script.lock().unwrap().ini = Some(ini);
     let config = run_setup(&mut h, None, &save_options(&fx)).unwrap();
     let rcon = config.rcon.unwrap();
@@ -371,7 +376,7 @@ fn turning_on_rcon_waits_for_factorio_to_close_backs_up_and_writes_a_loopback_so
     let fx = Fx::new();
     let ini = fx.dir.join("config.ini");
     std::fs::write(&ini, "[other]\ncheck-updates=true\n").unwrap();
-    let (mut h, script) = host(&["2", "", "1", "", "", "", "", "", "", ""]);
+    let (mut h, script) = host(&["2", "", "1", "", "", "", "", "", "", "", ""]);
     {
         let mut s = script.lock().unwrap();
         s.ini = Some(ini.clone());

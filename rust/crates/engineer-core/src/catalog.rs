@@ -746,6 +746,7 @@ fn binding_of(config: &Config, p: &StoredProfile) -> Option<Binding> {
 /// The settings with `p` as its backend's block and binding: what the credentials module resolves a key from.
 fn as_active(config: &Config, p: &StoredProfile, api_key: Option<&str>) -> Config {
     let block = LocalModel {
+        local_api: p.local_api,
         url: Some(trim_url(&p.url)),
         model: Some(p.model.clone()),
         context: Some(p.context),
@@ -934,6 +935,7 @@ pub fn create_backend_in(
         }
         Profile::Stored { profile, .. } => {
             let block = LocalModel {
+                local_api: profile.local_api,
                 url: Some(trim_url(&profile.url)),
                 model: Some(profile.model.clone()),
                 context: Some(profile.context),
@@ -954,7 +956,13 @@ pub fn create_backend_in(
                     None,
                     Some(block),
                 ),
-                Backend::Local => (Rc::new(AnthropicApi::local(&url, key)), Some(block), None),
+                Backend::Local => {
+                    let api: Rc<dyn MessagesApi> = match profile.local_api {
+                        LocalApi::Messages => Rc::new(AnthropicApi::local(&url, key)),
+                        LocalApi::ChatCompletions => Rc::new(OpenAiApi::local(&url, key)),
+                    };
+                    (api, Some(block), None)
+                }
             };
             let settings = AgentConfig {
                 provider: Some(profile.backend.as_str().into()),

@@ -5,7 +5,8 @@ use common::fakes::*;
 use common::http::*;
 use engineer_core::agent::*;
 use engineer_core::api::{ApiError, MessagesApi, Signal};
-use engineer_core::config::LocalModel;
+use engineer_core::catalog::{Profile, create_backend};
+use engineer_core::config::{Config, LocalModel, check_profile};
 use engineer_core::openai::*;
 use engineer_core::runner::friendly;
 use serde_json::{Value, json};
@@ -127,6 +128,45 @@ async fn an_agent_on_an_openai_compatible_api_runs_tools_and_counts_as_paid_only
         assert!(keyed.paid());
     })
     .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_local_chat_completions_gateway_uses_bearer_auth_and_local_model_settings() {
+    local(async {
+        let server = serve(vec![
+            sse_reply(json!({"tool_calls": [{"index": 0, "id": "a", "function": {"name": "inventory", "arguments": "{}"}}]}), "tool_calls"),
+            sse_reply(json!({"content": "You have nothing."}), "stop"),
+        ]).await;
+        let profile = check_profile(&json!({
+            "name": "local-gateway", "backend": "local", "localApi": "chat-completions",
+            "model": "qwen35-9b", "url": server.url, "think": false, "cheats": true,
+        })).unwrap();
+        let backend = create_backend(
+            &Profile::Stored { label: "Gateway".into(), profile },
+            Some("gateway-key"),
+            &Config::default(),
+        ).unwrap();
+        let dir = TempDir::new("local-chat");
+        let agent = Agent::new(backend.api, backend.settings, dir.path(), "s", catalog(), None, None).unwrap();
+        assert!(!agent.paid());
+        assert!(agent.cheats_setting());
+        assert!(!agent.cheats()); // The server setting alone cannot enable map cheats.
+        agent.set_map_cheats(true);
+        let hooks = TestHooks::with(|name, _| Ok(ToolResult::Ok(json!({"tool": name}))));
+        agent.run("[Your owner says] what do I have?", &hooks, &Signal::new(), TurnRecord::default()).await.unwrap();
+        assert_eq!(hooks.said_texts(), vec!["You have nothing."]);
+        let seen = server.seen.borrow();
+        assert_eq!(seen.len(), 2);
+        for req in &*seen {
+            assert_eq!(req.path, "/v1/chat/completions");
+            assert_eq!(req.header("authorization").as_deref(), Some("Bearer gateway-key"));
+            assert!(req.header("x-api-key").is_none());
+            let body: Value = serde_json::from_str(&req.body).unwrap();
+            assert_eq!(body["model"], "qwen35-9b");
+            assert_eq!(body["chat_template_kwargs"], json!({"enable_thinking": false}));
+            assert!(body["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "run_lua"));
+        }
+    }).await;
 }
 
 #[tokio::test(flavor = "current_thread")]

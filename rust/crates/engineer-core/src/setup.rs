@@ -904,6 +904,18 @@ fn ask_local(
             break;
         }
     }
+    host.say("Server API: 1. Messages  2. Chat Completions");
+    let default_api = match start.local_api {
+        LocalApi::Messages => "1",
+        LocalApi::ChatCompletions => "2",
+    };
+    let local_api = loop {
+        match ask(host, &format!("Server API [{default_api}]: "), default_api).as_str() {
+            "1" => break LocalApi::Messages,
+            "2" => break LocalApi::ChatCompletions,
+            _ => host.say("Choose 1 or 2."),
+        }
+    };
     explain(
         host,
         previous.is_none(),
@@ -950,6 +962,7 @@ fn ask_local(
     );
     let cheats = yes_no(host, "Offer cheats to the model?", start.cheats);
     LocalModel {
+        local_api,
         url: Some(url),
         model: Some(model),
         api_key,

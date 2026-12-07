@@ -145,6 +145,7 @@ pub fn legacy_block(config: &Config, backend: Backend) -> Option<StoredProfile> 
     Some(StoredProfile {
         name: String::new(),
         backend,
+        local_api: block.local_api,
         url: trim_url(block.url.as_deref().unwrap_or(d.url.as_deref().unwrap())),
         model: model.clone(),
         context: block.context.or(d.context).unwrap(),
@@ -244,6 +245,15 @@ pub fn materialize(config: &mut Config) {
         let Some(block) = legacy_block(config, backend) else {
             continue;
         };
+        // One API per local address, including its other saved and discovered models.
+        if backend == Backend::Local {
+            for profile in stored
+                .iter_mut()
+                .filter(|p| p.backend == backend && trim_url(&p.url) == block.url)
+            {
+                profile.local_api = block.local_api;
+            }
+        }
         if let Some(existing) = stored.iter_mut().find(|p| same_model(p, &block)) {
             existing.context = block.context;
             existing.think = block.think;

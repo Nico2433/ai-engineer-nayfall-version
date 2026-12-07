@@ -76,6 +76,7 @@ pub struct Overview {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerView {
     pub backend: Backend,
+    pub local_api: LocalApi,
     pub url: String,
     pub model: String,
     pub context: i64,
@@ -210,6 +211,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
                 think = Some(profile.think);
                 server = Some(ServerView {
                     backend: profile.backend,
+                    local_api: profile.local_api,
                     url: redact_url(&profile.url),
                     model: profile.model.clone(),
                     context: profile.context,
@@ -240,6 +242,7 @@ pub fn overview(opts: &ConfigOptions, found: &Detection) -> Result<Overview, Str
         openai: config.openai.as_ref().and_then(|b| {
             Some(ServerView {
                 backend: Backend::Openai,
+                local_api: LocalApi::default(),
                 url: redact_url(b.url.as_deref()?),
                 model: b.model.clone().unwrap_or_default(),
                 context: b.context.unwrap_or(OPENAI_CONTEXT),
@@ -354,6 +357,7 @@ pub fn anthropic_key_shape(key: &str) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerInput {
     pub backend: Backend,
+    pub local_api: LocalApi,
     pub url: String,
     pub model: String,
     pub context: i64,
@@ -397,6 +401,11 @@ fn apply_server(
     }
     .unwrap_or_default();
     let block = LocalModel {
+        local_api: if input.backend == Backend::Local {
+            input.local_api
+        } else {
+            LocalApi::default()
+        },
         url: Some(url.clone()),
         model: Some(input.model.trim().to_string()),
         context: Some(input.context),

@@ -5,6 +5,24 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, Margin, Response, RichText, Sense, Stroke, Ui, Vec2,
     WidgetInfo, WidgetType,
 };
+use engineer_core::config::LocalApi;
+
+pub fn local_api_picker(ui: &mut Ui, api: &mut LocalApi) {
+    label_small(ui, "Server API");
+    egui::ComboBox::from_id_salt("local-server-api")
+        .selected_text(api.label())
+        .show_ui(ui, |ui| {
+            for choice in [LocalApi::Messages, LocalApi::ChatCompletions] {
+                if ui
+                    .selectable_label(*api == choice, choice.label())
+                    .hand()
+                    .clicked()
+                {
+                    *api = choice;
+                }
+            }
+        });
+}
 
 /// The pointing-hand cursor over something clickable that is enabled (a disabled one keeps the arrow).
 pub trait Hand {

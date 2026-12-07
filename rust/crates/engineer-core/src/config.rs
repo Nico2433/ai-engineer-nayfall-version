@@ -91,9 +91,37 @@ impl Binding {
     }
 }
 
-/// A local (Ollama, llama.cpp) or OpenAI-compatible model block. Fields the file lacks stay `None` until `normalize`.
+/// The inference API used by a Local server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LocalApi {
+    #[default]
+    Messages,
+    ChatCompletions,
+}
+
+impl LocalApi {
+    fn is_messages(&self) -> bool {
+        *self == Self::Messages
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Messages => "Messages",
+            Self::ChatCompletions => "Chat Completions",
+        }
+    }
+}
+
+/// A local or OpenAI-compatible model block. Missing optional fields get defaults in `normalize`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LocalModel {
+    #[serde(
+        default,
+        rename = "localApi",
+        skip_serializing_if = "LocalApi::is_messages"
+    )]
+    pub local_api: LocalApi,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -167,6 +195,12 @@ impl Backend {
 pub struct StoredProfile {
     pub name: String,
     pub backend: Backend,
+    #[serde(
+        default,
+        rename = "localApi",
+        skip_serializing_if = "LocalApi::is_messages"
+    )]
+    pub local_api: LocalApi,
     pub url: String,
     pub model: String,
     pub context: i64,
@@ -700,6 +734,11 @@ pub fn check_profile(value: &Value) -> Result<StoredProfile, String> {
     let mut profile = StoredProfile {
         name: name.into(),
         backend,
+        local_api: match p.get("localApi") {
+            Some(api) if backend == Backend::Local => serde_json::from_value(api.clone())
+                .map_err(|_| "its localApi isn't \"messages\" or \"chat-completions\"")?,
+            _ => LocalApi::default(),
+        },
         url: url.clone(),
         model: model.into(),
         context: p

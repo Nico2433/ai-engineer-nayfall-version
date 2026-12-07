@@ -55,6 +55,7 @@ fn the_same_model_name_on_two_backends_and_on_two_servers_gets_unique_names_that
     config.profiles = Some(vec![StoredProfile {
         name: "local-qwen3-4b".into(),
         backend: Backend::Local,
+        local_api: LocalApi::Messages,
         url: OTHER.into(),
         model: "qwen3:4b".into(),
         context: 16384,
@@ -273,6 +274,7 @@ fn generated_names_fit_the_64_character_limit_collision_suffix_included() {
     config.profiles = Some(vec![StoredProfile {
         name: format!("local-{long}").chars().take(64).collect(),
         backend: Backend::Local,
+        local_api: LocalApi::Messages,
         url: OTHER.into(),
         model: long.clone(),
         context: 16384,

@@ -239,7 +239,7 @@ impl Host for ConsoleHost {
             return Ok(ids(&body, "models", "name"));
         }
         let (status, body) = self
-            .get(&format!("{url}/v1/models"), &headers)
+            .get(&engineer_core::detect::models_url(url), &headers)
             .map_err(ModelsError::Other)?;
         if status == 401 {
             return Err(ModelsError::KeyNeeded);

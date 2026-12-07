@@ -272,6 +272,7 @@ pub struct OpenAiApi {
     pub url: String,
     pub api_key: Option<String>,
     pub effort: Option<String>,
+    local: bool,
 }
 
 impl OpenAiApi {
@@ -280,7 +281,17 @@ impl OpenAiApi {
             url: url.trim_end_matches('/').to_string(),
             api_key: api_key.filter(|k| !k.is_empty()).map(String::from),
             effort: effort.map(String::from),
+            local: false,
         }
+    }
+
+    pub fn local(url: &str, api_key: Option<&str>) -> Self {
+        let mut api = Self::new(url, api_key, None);
+        if !api.url.ends_with("/v1") {
+            api.url.push_str("/v1");
+        }
+        api.local = true;
+        api
     }
 
     async fn post(&self, request: &Value) -> Result<Value, ApiError> {
@@ -290,6 +301,19 @@ impl OpenAiApi {
         if let Some(o) = chat.as_object_mut() {
             o.insert("stream".into(), json!(true));
             o.insert("stream_options".into(), json!({"include_usage": true}));
+            if self.local {
+                match request["thinking"]["type"].as_str() {
+                    Some("enabled") => o.insert(
+                        "chat_template_kwargs".into(),
+                        json!({"enable_thinking": true}),
+                    ),
+                    Some("disabled") => o.insert(
+                        "chat_template_kwargs".into(),
+                        json!({"enable_thinking": false}),
+                    ),
+                    _ => None,
+                };
+            }
         }
         // Our client follows no redirect: the key goes to this address and nowhere else.
         let mut req = crate::http::client()
@@ -298,6 +322,9 @@ impl OpenAiApi {
             .body(js::stringify(&chat));
         if let Some(k) = &self.api_key {
             req = req.header("authorization", format!("Bearer {k}"));
+        }
+        if self.local {
+            req = req.timeout(std::time::Duration::from_secs(600));
         }
         // Unreachable server: the agent doesn't retry and the owner is told.
         let response = req

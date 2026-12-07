@@ -71,6 +71,7 @@ fn stored(
     StoredProfile {
         name: name.into(),
         backend,
+        local_api: LocalApi::Messages,
         url: url.into(),
         model: model.into(),
         context,

@@ -8,7 +8,7 @@ use crate::ui::UiState;
 use crate::widgets::*;
 use ai_engineer::commands::{Brain, ServerInput, WizardInput, anthropic_key_shape};
 use eframe::egui::{self, Key, Margin, RichText, Stroke, Vec2};
-use engineer_core::config::{Backend, CliKind, DEFAULT_HUMOR, LOCAL_URL, url_problem};
+use engineer_core::config::{Backend, CliKind, DEFAULT_HUMOR, LOCAL_URL, LocalApi, url_problem};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BrainKind {
@@ -20,7 +20,7 @@ pub enum BrainKind {
 
 pub const STEPS: [&str; 4] = ["Game", "Engineer's brain", "Name", "Start"];
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Wizard {
     pub step: usize,
     pub host: String,
@@ -31,6 +31,8 @@ pub struct Wizard {
     pub model: String,
     pub context: String,
     pub think: bool,
+    pub local_api: LocalApi,
+    pub local_key: String,
     pub advanced: bool,
     pub claude_key: String,
     pub claude_model: usize,
@@ -84,6 +86,11 @@ impl Wizard {
                 .unwrap_or(16384)
                 .to_string(),
             think: o.server.as_ref().is_none_or(|s| s.think),
+            local_api: o
+                .server
+                .as_ref()
+                .map_or(LocalApi::default(), |s| s.local_api),
+            local_key: String::new(),
             advanced: false,
             claude_key: String::new(),
             claude_model: 0,
@@ -164,11 +171,12 @@ impl Wizard {
             },
             BrainKind::Local => Brain::Server(ServerInput {
                 backend: Backend::Local,
+                local_api: self.local_api,
                 url: self.url.trim().trim_end_matches('/').into(),
                 model: self.model.trim().into(),
                 context: self.context.trim().parse().unwrap_or(0),
                 think: self.think,
-                key: None,
+                key: Some(self.local_key.trim().to_string()).filter(|k| !k.is_empty()),
                 effort: None,
             }),
             BrainKind::Openai => Brain::Server(self.openai.input()),
@@ -454,35 +462,44 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
     ui.separator();
     match w.brain {
         BrainKind::Local => {
-            label_small(ui, "Server address");
-            ui.add(field(&mut w.url, "", 360.0));
-            label_small(ui, "Model");
             let models: Vec<String> = o
                 .providers
                 .iter()
                 .filter(|p| p.id == "local")
                 .flat_map(|p| p.models.iter().map(|m| m.model.clone()))
                 .collect();
-            if models.is_empty() {
-                ui.add(field(&mut w.model, "e.g. qwen3:4b", 260.0));
-            } else {
-                egui::ComboBox::from_id_salt("wiz-model")
-                    .width(260.0)
-                    .selected_text(if w.model.is_empty() {
-                        "Choose a model".to_string()
-                    } else {
-                        w.model.clone()
-                    })
-                    .show_ui(ui, |ui| {
-                        for m in &models {
-                            if ui.selectable_label(&w.model == m, m).hand().clicked() {
-                                w.model = m.clone();
+            ui.columns(2, |cols| {
+                let ui = &mut cols[0];
+                let width = ui.available_width().min(260.0);
+                label_small(ui, "Server address");
+                ui.add(field(&mut w.url, "", width));
+                label_small(ui, "Model");
+                if models.is_empty() {
+                    ui.add(field(&mut w.model, "e.g. qwen3:4b", width));
+                } else {
+                    egui::ComboBox::from_id_salt("wiz-model")
+                        .width(width)
+                        .selected_text(if w.model.is_empty() {
+                            "Choose a model".to_string()
+                        } else {
+                            w.model.clone()
+                        })
+                        .show_ui(ui, |ui| {
+                            for m in &models {
+                                if ui.selectable_label(&w.model == m, m).hand().clicked() {
+                                    w.model = m.clone();
+                                }
                             }
-                        }
-                    })
-                    .response
-                    .hand();
-            }
+                        })
+                        .response
+                        .hand();
+                }
+                let ui = &mut cols[1];
+                let width = ui.available_width().min(260.0);
+                local_api_picker(ui, &mut w.local_api);
+                label_small(ui, "Server key (optional)");
+                ui.add(field(&mut w.local_key, "Empty keeps the saved key", width).password(true));
+            });
             if ui
                 .add(
                     egui::Label::new(

@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.46
+Date: 06. 12. 2026
+  Changes:
+    - Local servers can use Chat Completions with a Bearer key while keeping local thinking, cheat permissions, and inference queue settings.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.45
 Date: 06. 12. 2026
   Changes:

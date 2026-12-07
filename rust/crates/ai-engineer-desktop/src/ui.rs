@@ -7,7 +7,7 @@ use crate::widgets::*;
 use crate::wizard::{self, Wizard};
 use ai_engineer::commands::{KeyState, ProviderView, ServerInput};
 use eframe::egui::{self, Color32, CornerRadius, Key, Margin, RichText, Stroke, Ui, Vec2};
-use engineer_core::config::{Backend, HUMOR_LABELS};
+use engineer_core::config::{Backend, HUMOR_LABELS, LocalApi};
 use engineer_core::credentials::Slot;
 use engineer_core::settings::UpdatePolicy;
 
@@ -17,6 +17,7 @@ pub struct ServerForm {
     pub model: String,
     pub context: String,
     pub key: String,
+    pub local_api: LocalApi,
 }
 
 #[derive(Default, Clone)]
@@ -102,6 +103,7 @@ impl UiState {
                 model: s.model.clone(),
                 context: s.context.to_string(),
                 key: String::new(),
+                local_api: s.local_api,
             };
         }
         if let Some(s) = &o.openai {
@@ -957,6 +959,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             section_title(ui, title);
             label_small(ui, "Server address");
             ui.add(field(&mut st.server.url, "", 340.0));
+            local_api_picker(ui, &mut st.server.local_api);
             label_small(ui, "Model");
             ui.add(field(&mut st.server.model, "", 260.0));
             label_small(ui, "Context length (tokens, at least 8192)");
@@ -1004,26 +1007,16 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
             }
             if accent_button(ui, "Save server").clicked() {
                 let key = Some(std::mem::take(&mut st.server.key)).filter(|k| !k.trim().is_empty());
-                match st.server.context.trim().parse::<i64>() {
-                    Ok(context) => actions.push(Action::SaveServer(ServerInput {
-                        backend: server.backend,
-                        url: st.server.url.clone(),
-                        model: st.server.model.clone(),
-                        context,
-                        think: server.think,
-                        key,
-                        effort: None,
-                    })),
-                    Err(_) => actions.push(Action::SaveServer(ServerInput {
-                        backend: server.backend,
-                        url: st.server.url.clone(),
-                        model: st.server.model.clone(),
-                        context: 0,
-                        think: server.think,
-                        key,
-                        effort: None,
-                    })),
-                }
+                actions.push(Action::SaveServer(ServerInput {
+                    backend: server.backend,
+                    local_api: st.server.local_api,
+                    url: st.server.url.clone(),
+                    model: st.server.model.clone(),
+                    context: st.server.context.trim().parse().unwrap_or(0),
+                    think: server.think,
+                    key,
+                    effort: None,
+                }));
             }
         });
     } else if o.active_provider_id == "claude"
