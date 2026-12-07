@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.54
+Date: 07. 12. 2026
+  Changes:
+    - The goal tool's short description says x, y name the standing tower the owner points at, so a local model farms on that tower instead of building another.
+    - A local model whose reply is empty while nothing is running is asked once to take the next step or say why it can't, instead of the request silently stopping.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.53
 Date: 07. 12. 2026
   Changes:
