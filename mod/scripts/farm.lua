@@ -159,6 +159,8 @@ local SEED_STOCK = 2
 -- Seeds put in by hand, only to start a loop with nothing growing and no seed on the way.
 local LOOP_PRIME = 2
 local PEAT_LOW, PEAT_FILL = 5, 15
+-- A farm on a standing tower without a loop is asked again this often (and after research, M.research_changed).
+local LOOP_RECHECK = 5 * 60 * 60
 
 local function inside(p, box)
   return p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y
@@ -336,6 +338,7 @@ end
 -- has free cells no seed covers, the export arm waits, so the harvest fills the tower first (a 2-seed start
 -- filled 7 of 17 cells in 30 min while sharing). Asked at each planting and harvest, and by evaluate.
 local function cap(surface, F, tower)
+  if not F.loop.built then return end
   local stock = seed_stock(surface, F, tower)
   local free = math.max(0, (F.site and F.site.cells or 0) - surface.count_entities_filtered{name = F.plant, area = F.area})
   local arm = part_at(surface, F.loop, "wood")
@@ -361,6 +364,36 @@ local function loop_starved(surface, F, tower)
   local output = tower.get_inventory(defines.inventory.agricultural_tower_output)
   return seed_stock(surface, F, tower) == 0 and not (output and output.get_item_count(F.loop.input) >= F.loop.need)
     and surface.count_entities_filtered{name = F.plant, area = F.area} == 0
+end
+
+-- A farm sited before its loop could be planned (an older save, the seed recipe researched later): once its
+-- harvest inserter and chest stand, they're kept and the loop is added around them. The goal is ACTIVE again
+-- until a crafted seed is back (evaluate).
+local function add_loop(rec, goal, h, tower)
+  local F, S = goal.farm, goal.farm.site
+  if F.loop or not (F.at and S.existing) or (F.loop_at and game.tick < F.loop_at) then return end
+  local surface = rec.entity.surface
+  if not (find(surface, F.inserter, S.inserter) and find(surface, F.chest, S.chest)) then return end
+  F.loop_at = game.tick + LOOP_RECHECK
+  local loop, _, cells, no_loop = seed_loop(rec, goal, tower, {inserter = S.inserter, chest = S.chest})
+  F.loop, F.no_loop = loop, no_loop
+  if not loop then return end
+  S.cells = cells
+  if goal.status == "COMPLETE" then goal.status, goal.reason, goal.finished = "ACTIVE", nil, nil end
+  goal.evaluated = nil
+  h.tell(rec, "Adding a seed loop to the " .. goal.item .. " farm at " .. serpent.line(util.pos(S.tower)) ..
+    ": a burner assembler makes " .. F.seed .. " from part of the " .. goal.item .. " and returns it to this tower; I keep its " ..
+    loop.fuel .. " chests stocked. " .. cells .. " of " .. S.total .. " cells are left to plant.")
+end
+
+-- control.lua's on_research_finished: what a loop needs may be there now.
+function M.research_changed(force)
+  for _, book in pairs(storage.goals or {}) do
+    for _, goal in ipairs(book.list) do
+      local F = goal.farm
+      if F and F.at and F.force == force.name then F.loop_at = nil end
+    end
+  end
 end
 
 -- Where the tower goes: candidates nearest home first (the plant's planting tiles when it names any, else a
@@ -508,6 +541,7 @@ function M.existing_site(rec, goal)
   end
   local proto = tower.prototype
   local t = tower.position
+  F.loop_at = game.tick + LOOP_RECHECK -- (asked here: add_loop waits)
   local n, total = site.plantable(surface, F.entity, t, {plant = F.plant, free = true})
   local b = tower.bounding_box
   local around = {{b.left_top.x - 1.5, b.left_top.y - 1.5}, {b.right_bottom.x + 1.5, b.right_bottom.y + 1.5}}
@@ -765,6 +799,7 @@ function M.decide(rec, w, goal, h, C)
   end
   -- A standing tower is kept fuelled and seeded first: it plants while the rest is still being made.
   if tower then
+    add_loop(rec, goal, h, tower)
     local action, why = supply(rec, w, goal, h, tower)
     if action then return action, why end
   end
@@ -914,7 +949,8 @@ function M.evaluate(rec, goal)
       end
     end
     L.built = built
-    if tower then cap(surface, F, tower) else M.release(goal) end
+    -- (While parts are missing the harvest keeps going out as before.)
+    if tower and built then cap(surface, F, tower) else M.release(goal) end
   end
   local input = tower and tower.get_inventory(defines.inventory.agricultural_tower_input)
   F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +

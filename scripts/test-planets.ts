@@ -1859,7 +1859,9 @@ async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
 // The seed loop on a standing burner tower: a farm goal of tree-seed builds the assembler, the filtered arms and the
 // peat feeders, and is COMPLETE only once a seed made from the tower's own wood has gone back into it. Growth is
 // hurried by script; nothing else is put into the machines by the test.
-async function checkSeedLoop(world: Awaited<ReturnType<typeof startPlanet>>) {
+// `late`: the farm is sited while the seed recipe is disabled (a plain farm), then the recipe is enabled and the loop
+// is added around the standing harvest arm and chest; ends once it's built.
+async function checkSeedLoop(world: Awaited<ReturnType<typeof startPlanet>>, late = false) {
   const T = "burner-agricultural-tower";
   const ai = `__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface `;
   const GIVE = { "burner-assembling-machine": 1, "burner-inserter": 12, "wooden-chest": 8, peat: 200, "tree-seed": 2 };
@@ -1871,6 +1873,7 @@ async function checkSeedLoop(world: Awaited<ReturnType<typeof startPlanet>>) {
     `local t = {} for x = c.x - 12, c.x + 12 do for y = c.y - 12, c.y + 12 do t[#t + 1] = {name = "grass-1", position = {x, y}} end end s.set_tiles(t) ` +
     `for _, r in ipairs({"tree-seed", "burner-inserter", "wooden-chest", "burner-assembling-machine"}) do e.force.recipes[r].enabled = true end local had = {} ` +
     `for n, k in pairs({${give}}) do had[n] = e.get_item_count(n) e.insert{name = n, count = k} end ` +
+    `e.force.recipes["tree-seed"].enabled = ${!late} ` +
     `local tower = s.create_entity{name = "${T}", position = c, force = e.force} ` +
     `rcon.print(helpers.table_to_json({tower = tower.position, had = had}))`));
   const goal = await tool("goal", { item: "tree-seed", x: start.tower.x, y: start.tower.y });
@@ -1888,6 +1891,21 @@ async function checkSeedLoop(world: Awaited<ReturnType<typeof startPlanet>>) {
     }
     assert.fail(`${what} (${JSON.stringify(st)})`);
   };
+  if (late) {
+    const G = `local g for _, x in ipairs(storage.goals[0].list) do if x.id == "${goal.result.id}" then g = x end end local F = g.farm `;
+    let plain = false;
+    for (let i = 0; i < 240 && !plain; i++) {
+      await Bun.sleep(250);
+      plain = (await world.lua(ai + G + `local S = F.site rcon.print(tostring(S ~= nil ` +
+        `and s.count_entities_filtered{name = "burner-inserter", position = S.inserter, radius = 0.5} == 1 ` +
+        `and s.count_entities_filtered{name = "wooden-chest", position = S.chest, radius = 0.5} == 1))`)).trim() === "true";
+    }
+    st = await status();
+    assert.ok(plain && !st.seed_loop, `a plain farm without the seed recipe (${JSON.stringify(st)})`);
+    // (As a farm that had completed before the recipe came.)
+    await world.lua(ai + G + `g.status = "COMPLETE" e.force.recipes["tree-seed"].enabled = true ` +
+      `for k, v in pairs(package.loaded) do if k:find("scripts.farm") then v.research_changed(e.force) end end rcon.print(1)`);
+  }
   await wait("the seed loop is built", (s) => s.seed_loop?.built === true);
   assert.ok(st.seed_loop.planned && st.seed_loop.seed_returned === 0 && st.status === "ACTIVE", `built is not complete (${JSON.stringify(st)})`);
   // Every arm picks up from and drops into what it should, filtered.
@@ -1895,22 +1913,28 @@ async function checkSeedLoop(world: Awaited<ReturnType<typeof startPlanet>>) {
     `local g for _, x in ipairs(storage.goals[0].list) do if x.id == "${goal.result.id}" then g = x end end ` +
     `local F = g.farm local E = {tower = s.find_entities_filtered{name = "${T}", position = F.site.tower, radius = 0.5}[1]} ` +
     `for _, p in ipairs(F.loop.parts) do E[p.role] = s.find_entities_filtered{name = prototypes.item[p.item].place_result.name, position = p.position, radius = 0.5}[1] end ` +
+    `E.harvest = E.harvest or s.find_entities_filtered{name = "burner-inserter", position = F.site.inserter, radius = 0.5}[1] ` +
+    `E["harvest-chest"] = E["harvest-chest"] or s.find_entities_filtered{name = "wooden-chest", position = F.site.chest, radius = 0.5}[1] ` +
     `local function on(q, x) local b = x.bounding_box return q.x >= b.left_top.x - 0.2 and q.x <= b.right_bottom.x + 0.2 and q.y >= b.left_top.y - 0.2 and q.y <= b.right_bottom.y + 0.2 end ` +
-    `local links = {harvest = {"tower", "harvest-chest", "wood"}, wood = {"tower", "assembler", "wood"}, seed = {"assembler", "tower", "tree-seed"}} ` +
+    // (A harvest arm already standing keeps its own filter: none here.)
+    `local links = {harvest = {"tower", "harvest-chest", ${late ? "nil" : `"wood"`}}, wood = {"tower", "assembler", "wood"}, seed = {"assembler", "tower", "tree-seed"}} ` +
     `for _, n in ipairs({"tower", "assembler", "wood", "seed", "harvest"}) do links["fuel-" .. n] = {"fuel-" .. n .. "-chest", n, "peat"} end ` +
     `local bad, n = {}, 0 for role, l in pairs(links) do local a = E[role] n = n + 1 ` +
     `local f = a and a.get_filter(1) local name = f and (type(f) == "string" and f or f.name) ` +
     `if not (a and on(a.pickup_position, E[l[1]]) and on(a.drop_position, E[l[2]]) and name == l[3]) then bad[#bad + 1] = role .. " " .. tostring(name) end end ` +
     `rcon.print(helpers.table_to_json({n = n, bad = bad, recipe = E.assembler.get_recipe().name}))`));
   assert.ok(wired.n === 8 && Object.keys(wired.bad).length === 0 && wired.recipe === "tree-seed", `the circuit's arms (${JSON.stringify(wired)})`);
-  await wait("a crafted seed returns to the tower and wood is exported", (s) => s.status === "COMPLETE", true);
-  assert.ok(st.seed_loop.harvested > 0 && st.seed_loop.seed_crafted > 0 && st.seed_loop.seed_returned > 0 && st.seed_loop.wood_exported > 0,
-    `staged evidence (${JSON.stringify(st)})`);
+  if (!late) {
+    await wait("a crafted seed returns to the tower and wood is exported", (s) => s.status === "COMPLETE", true);
+    assert.ok(st.seed_loop.harvested > 0 && st.seed_loop.seed_crafted > 0 && st.seed_loop.seed_returned > 0 && st.seed_loop.wood_exported > 0,
+      `staged evidence (${JSON.stringify(st)})`);
+  }
   await tool("goal", { action: "cancel", id: goal.result.id });
   await tool("stop");
   const had = Object.keys(GIVE).map((n) => `["${n}"] = ${start.had[n]}`).join(", ");
   await world.lua(ai + `game.speed = 1 for _, x in pairs(s.find_entities_filtered{position = {${start.tower.x}, ${start.tower.y}}, radius = 12}) do if x.type ~= "character" then x.destroy() end end ` +
     `for n, k in pairs({${had}}) do local extra = e.get_item_count(n) - k if extra > 0 then e.remove_item{name = n, count = extra} end end rcon.print(1)`);
+  if (late) return "seed loop added to a plain farm once its recipe was enabled";
   return `seed loop: ${st.seed_loop.seed_returned} crafted seed(s) back in the tower, ${st.seed_loop.wood_exported} wood exported`;
 }
 
@@ -2325,6 +2349,7 @@ for (const name of names) {
     if (name === "gleba") console.log(`  ${await checkTowerPlanners(world)}`);
     if (name === "lignumis") console.log(`  ${await checkTowerSoil(world)}`);
     if (name === "lignumis") console.log(`  ${await checkSeedLoop(world)}`);
+    if (name === "lignumis") console.log(`  ${await checkSeedLoop(world, true)}`);
     if (name === "gleba" || name === "nauvis") console.log(`  ${await checkPlantHints(world, name)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);

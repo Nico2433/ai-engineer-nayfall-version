@@ -393,6 +393,7 @@ script.on_event(defines.events.on_research_finished, function(event)
   -- What's makeable changed: the world's dynamic facts are stale and fuels are looked for again.
   world.stale(research.force)
   autopilot.milestones.research_changed(research.force) -- (keep-busy's requests and skips look again)
+  farm.research_changed(research.force) -- (farms without a seed loop ask again)
   storage.fuel_for = {}
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
