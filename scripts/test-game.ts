@@ -1362,7 +1362,7 @@ try {
   assert.equal(rocksBefore - rocksAfter, 1, "mined one rock");
 
   // Take coal from the chest, then craft and place a furnace (needs stone: give some).
-  await tool("take", { x: 0, y: 10, item: "coal" });
+  await tool("take", { x: 0, y: 10, item: "coal", count: 25 });
   const took = await waitFor(["job_done", "job_failed"]);
   assert.equal(took.kind, "job_done", JSON.stringify(took.data));
   await lua('for _,e in pairs(game.surfaces[1].find_entities_filtered{type="character"}) do e.insert{name="stone",count=10} end');
@@ -1437,7 +1437,7 @@ try {
   await tool("insert", { x: 5, y: 12, item: "wood", count: 12 });
   const filled = await waitFor(["job_done", "job_failed"], 90000);
   assert.equal((filled.data as any).result?.now_holds, 12, `insert reports the chest's total: ${JSON.stringify(filled.data)}`);
-  const wrongWay = await tool("take", { x: 0, y: 10, item: "stone" });
+  const wrongWay = await tool("take", { x: 0, y: 10, item: "stone", count: 1 });
   assert.ok(wrongWay.started);
   const noStone = await waitFor(["job_done", "job_failed"]);
   assert.match(String((noStone.data as any).reason), /to put items in, use insert/, "take explains insert");

@@ -586,6 +586,80 @@ async function checkImports(name: PlanetName, world: Awaited<ReturnType<typeof s
 }
 const list = (x: unknown) => (Array.isArray(x) ? x : []);
 
+// mine_patch's early blockers on Lignumis, each naming the by-hand drill and chest (which checkPeatChest then places): mixed peat is
+// UNSUPPORTED at once; stone with no belt to be had is RATE_LIMIT saying a lower rate won't help. Belt recipes and the drill are put back.
+async function checkOutpostBlockers(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const { lua, game, surface } = world;
+  const S = JSON.stringify(surface);
+  // (The call to make and its two limits, not the sentence around them.)
+  const byHand = (reason: string) => {
+    for (const part of [/place \(item [^,]+,.*output = "chest"\)/, /not an outpost/, /no rate/]) assert.match(reason, part);
+  };
+  const mine = async (resource: string) => {
+    const r = (await game.tool("mine_patch", { resource, drills: 1 })) as any;
+    assert.ok(r.ok && r.result.id, `mine_patch ${resource} (${JSON.stringify(r)})`);
+    return r.result;
+  };
+  const peat = await mine("peat");
+  assert.equal(peat.status, "BLOCKED", `mixed peat is blocked at once (${JSON.stringify(peat)})`);
+  assert.match(peat.reason, /^UNSUPPORTED: .*more than one product \([^)]*peat[^)]*\)/);
+  byHand(peat.reason);
+  await game.tool("goal", { action: "cancel", id: peat.id });
+
+  const belts = (await lua(`local e=game.surfaces[${S}].find_entities_filtered{type="character"}[1] e.insert{name="burner-mining-drill",count=1} local off={} ` +
+    `for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="transport-belt"}}) do local i=p.items_to_place_this and p.items_to_place_this[1] ` +
+    `local r=i and e.force.recipes[i.name] if r and r.enabled then r.enabled=false off[#off+1]=r.name end end rcon.print(table.concat(off,","))`)).trim();
+  let stoneId: string | undefined;
+  try {
+    const stone = await mine("stone");
+    stoneId = stone.id;
+    let got: any = stone;
+    await lua("game.speed = 20");
+    for (let i = 0; i < 90 && got.status === "ACTIVE"; i++) {
+      await Bun.sleep(1000);
+      await game.poll(0, {});
+      got = ((await game.tool("goal", { action: "status", id: stone.id })) as any).result;
+    }
+    assert.equal(got.status, "BLOCKED", `no belt blocks the outpost (${JSON.stringify(got)})`);
+    assert.match(got.reason, /^RATE_LIMIT: .*no belt.*lower rate won't help/);
+    assert.doesNotMatch(got.reason, /ask for (less|at most)/);
+    byHand(got.reason);
+  } finally {
+    // (Cancelled before the belts come back, so a goal still ACTIVE after a failure can't go on to build.)
+    if (stoneId) await game.tool("goal", { action: "cancel", id: stoneId }).catch(() => {});
+    await lua(`game.speed = 1 local e=game.surfaces[${S}].find_entities_filtered{type="character"}[1] e.remove_item{name="burner-mining-drill",count=1} ` +
+      `for n in string.gmatch(${JSON.stringify(belts)},"[^,]+") do e.force.recipes[n].enabled=true end rcon.print(1)`);
+  }
+  return "outpost blockers: mixed peat UNSUPPORTED, no belt RATE_LIMIT, both naming drill + chest by hand";
+}
+
+// One rich patch and two Lignumis big-rocks, all within the first search radius. The patch has the shortest
+// trip for one stone; for ten it needs ten mining actions from the same spot, versus one on the nearer rock.
+// Asking by entity name ignores the patch and chooses the shorter of the two rock trips.
+async function checkStoneEffort(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const out = await world.lua(
+    `__ai-engineer__ local J, S for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v ` +
+      `elseif k:match("scripts[./]sources$") or k:match("scripts[./]sources%.lua$") then S = v end end ` +
+      `local names = J.resolve("stone") local rock = "big-rock" ` +
+      `local s = game.create_surface("aie_test_effort") s.request_to_generate_chunks({0, 0}, 1) s.force_generate_chunk_requests() ` +
+      `for _, x in pairs(s.find_entities_filtered{}) do x.destroy() end ` +
+      `local ok, res = pcall(function() local patch = assert(s.create_entity{name = "stone", position = {6.5, 0.5}, amount = 100}) ` +
+      `local near = assert(s.create_entity{name = rock, position = {-10, 0}}) local far = assert(s.create_entity{name = rock, position = {0, 15}}) ` +
+      `local o = {x = 0, y = 0} local function pick(list, count) local got = J.nearest(s, list, o, nil, nil, nil, o, count and {item = "stone", count = count}) ` +
+      `return got == patch and "patch" or got == near and "near rock" or got == far and "far rock" or "none" end ` +
+      `local function cost(e, n) local p = e.position return S.effort(e, "stone", n, 2 * math.sqrt(p.x^2 + p.y^2)) end ` +
+      `local own, item = J.resolve(rock) return {rock = rock, yield = S.yield(rock, "stone"), one = pick(names, 1), ten = pick(names, 10), ` +
+      `oneMargin = cost(near, 1) / cost(patch, 1), tenMargin = cost(patch, 10) / cost(near, 10), ` +
+      `own = item == nil and #own == 1 and own[1] == rock, named = pick(own)} end) ` +
+      `game.delete_surface(s) rcon.print(ok and helpers.table_to_json(res) or tostring(res))`);
+  assert.ok(out.startsWith("{"), `the stone choice was made (${out})`);
+  const got = JSON.parse(out);
+  assert.ok(got.yield >= 10, `a rock giving 10 stone or more (${out})`);
+  assert.ok(got.oneMargin > 1.2 && got.tenMargin > 1.2, `runtime walking and mining costs clearly favor the expected sources (${out})`);
+  assert.deepEqual([got.one, got.ten, got.own, got.named], ["patch", "near rock", true, "near rock"], `stone sources by effort (${out})`);
+  return `stone by effort: 1 from the patch, 10 from a ${got.rock}; asked for by name, the nearer ${got.rock}`;
+}
+
 // A stone-brick goal on Lignumis is planned with this world's burner parts: no electric network, no trip to
 // Nauvis. (Running it: test:planet-goals.)
 // A burner drill and a chest on Lignumis's peat (the owner's live report: the model put the chest up and to the side of the drill, where it
@@ -638,11 +712,22 @@ async function checkPeatChest(world: Awaited<ReturnType<typeof startPlanet>>) {
   assert.match(chestAt, /fed=true,/, `the chest asked for beside the drill stands at its drop position and receives its output (${chestAt}, tile ${say(tile)})`);
   const stray = Number(await lua(`rcon.print(#game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${chestWanted.x},${chestWanted.y}},radius=0.4})`));
   assert.equal(stray, 0, "no chest stands where the model asked for it, off the output");
+  // What observe says of the drill's outlet. (Whether it says "receiving" or "mining toward" isn't checked.)
+  const outlet = async () => {
+    const r = (await game.tool("observe", { radius: 64 })) as any;
+    const d = r.result?.buildings?.find((b: any) => b.name === "burner-mining-drill" && Math.abs(b.position.x - dx) < 1 && Math.abs(b.position.y - dy) < 1);
+    assert.ok(d, `observe lists the drill (${say(r)})`);
+    assert.match(d.feeds, /^wooden-chest /, `the drill feeds its chest (${say(d)})`);
+    return String(d.outlet);
+  };
+  assert.match(await outlet(), /^wooden-chest.*not mining: unfueled/, "installed but unfueled");
   // 2. fueled, the drill fills the chest with peat.
   const fueled = (await game.tool("insert", { x: dx, y: dy, item: "peat", count: 5 })) as any;
   assert.ok(fueled.ok, `fuel into the drill (${say(fueled)})`);
   const peat = await waitFor("peat in the chest", `local c=game.surfaces[${S}].find_entities_filtered{name="wooden-chest",position={${tile.x},${tile.y}},radius=0.4}[1] ` +
     `local n=c and c.get_item_count("peat") or 0 rcon.print(n>0 and n or "no")`);
+  const running = await outlet();
+  assert.match(running, /mining towards wooden-chest/, `fueled, mining into its chest (${running})`);
   // 3. place with output = "chest": the drill and its chest together, the chest at the drop position.
   const second = await drillAt(px + 6, py, { output: "chest" });
   const got2 = (await waitFor("the second drill and its chest", `local d=game.surfaces[${S}].find_entities_filtered{name="burner-mining-drill",position={${second.x},${second.y}},radius=1.6}[1] ` +
@@ -2105,6 +2190,8 @@ for (const name of names) {
     console.log(`  ${await checkImports(name, world)}`);
     if (/^(gleba|gleba-reborn|fulgora|fulgora-ext)$/.test(name)) console.log(`  ${await checkOil(name, world)}`);
     if (name === "lignumis") console.log(`  ${await checkBurnerPlan(world)}`);
+    if (name === "lignumis") console.log(`  ${await checkStoneEffort(world)}`);
+    if (name === "lignumis") console.log(`  ${await checkOutpostBlockers(world)}`);
     if (name === "lignumis") console.log(`  ${await checkPeatChest(world)}`);
     if (name === "lignumis") console.log(`  ${await checkPeatChestSafety(world)}`);
     console.log(`  ${await checkRev(world)}`);

@@ -38,7 +38,7 @@ Free coal loop:
 Smelting without inserters:
 - A burner drill feeds a stone furnace only when the furnace is right in front of it, touching the side it faces. Place the drill on ore at (x, y) facing south (direction 2), then the furnace at (x, y+2); it's fine for the furnace to stand on ore. Fuel both. Iron or copper ore becomes plates; stone becomes stone bricks.
 - The place result says what a drill feeds, or where the furnace has to go if it isn't connected; observe shows each drill's feeds. If a drill feeds nothing, pick the furnace up and place it where the result says.
-- Collect plates with take (no item = the furnace's output). Furnaces keep smelting while you're away, so when you need plates, first take what's ready: observe lists it under ready_to_take. Only mine and smelt more if that isn't enough. One coal smelts about a dozen plates in a stone furnace, and runs a burner drill for about 7 ore.
+- Collect plates with take by naming the plate item. Furnaces keep smelting while you're away, so when you need plates, first take what's ready: observe lists it under ready_to_take. Only mine and smelt more if that isn't enough. One coal smelts about a dozen plates in a stone furnace, and runs a burner drill for about 7 ore.
 - Hand mining (about 0.5 ore/s) is faster than one burner drill (0.25/s), but drills keep working while you do other things. Several drill+furnace pairs beat hand mining quickly.
 
 Early resources:

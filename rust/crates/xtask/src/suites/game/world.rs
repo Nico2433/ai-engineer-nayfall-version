@@ -141,7 +141,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     );
     // Already wearing armor, so it doesn't craft some from plates the tests below count (test-order covers that).
     c.lua("game.surfaces[1].find_entities_filtered{type=\"character\"}[1].get_inventory(defines.inventory.character_armor).insert{name=\"light-armor\"}").await?;
-    // The mod's catalog is what the model sees; the checked-in copy must match it exactly.
+    // Start from the frozen TS parity catalog; apply live revisions only to this test's copy.
     let mod_tools = game.tools().await?;
     let fixture_path = root()
         .join("rust")
@@ -150,16 +150,34 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         .join("tests")
         .join("fixtures")
         .join("tools.json");
-    let fixture: Value = serde_json::from_str(
+    let mut fixture: Value = serde_json::from_str(
         &std::fs::read_to_string(&fixture_path)
             .map_err(|e| format!("{}: {e}", fixture_path.display()))?,
     )
     .map_err(|e| e.to_string())?;
+    for tool in fixture.as_array_mut().ok_or("expected a tool array")? {
+        match tool["name"].as_str() {
+            Some("take") => {
+                tool["short_description"] = json!(
+                    "Take an item from the building at a position. For N items, pass item and count:N once; it waits for production. A chest needs count; from a machine, item without count collects only what's ready now. all:true (no item or count) empties its output or chest: only when the player explicitly asked for everything. Unsure what's there? observe first."
+                );
+                tool["description"] = json!(
+                    "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine is still making the rest: call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. Unsure what's there? Check with observe first (contents, ready_to_take). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."
+                );
+                tool["input_schema"]["properties"]["all"] = json!({"type": "boolean"});
+            }
+            Some("steps") => {
+                tool["input_schema"]["properties"]["steps"]["items"]["properties"]["all"] =
+                    json!({"type": "boolean"});
+            }
+            _ => {}
+        }
+    }
     check_eq!(
         "game/catalog",
         mod_tools,
         fixture,
-        "tests/fixtures/tools.json matches mod/scripts/catalog.lua"
+        "the revised parity catalog matches mod/scripts/catalog.lua"
     );
     let (a, b) = (list(&mod_tools), list(&fixture));
     check_eq!(

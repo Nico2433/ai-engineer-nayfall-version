@@ -258,6 +258,46 @@ function M.yield(name, item)
   return n, sure
 end
 
+-- Hand-mining effort, to choose between sources of one item: seconds per useful item, counting only what is
+-- still wanted (a huge rock isn't worth a long walk for 1 stone).
+local RUN = 8.9 -- tiles a second, the character's base running speed
+
+local function mine_seconds(name)
+  local props = prototypes.entity[name].mineable_properties
+  local character = prototypes.entity.character
+  return (props.mining_time or 1) / (character and character.mining_speed or 0.5)
+end
+
+-- Effort of walking `trip` tiles to `entity` for `wanted` more of `item`. A resource tile is mined again and
+-- again from where it's reached (while its amount lasts); anything else gives once.
+function M.effort(entity, item, wanted, trip)
+  local each = M.yield(entity.name, item)
+  if not (each > 0 and each < math.huge) then return math.huge end
+  local resource = entity.type == "resource"
+  local useful = math.min(resource and entity.amount * each or each, wanted)
+  if useful <= 0 then return math.huge end
+  local actions = resource and math.ceil(useful / each) or 1
+  return (trip / RUN + actions * mine_seconds(entity.name)) / useful
+end
+
+-- The least effort any entity of `names` at least `trip` tiles away could take: a search stops widening once
+-- what it found is no worse.
+function M.effort_floor(names, item, wanted, trip)
+  if wanted <= 0 then return math.huge end
+  local walk, best = trip / RUN, math.huge
+  for _, name in ipairs(names) do
+    local each = M.yield(name, item)
+    if each > 0 and each < math.huge then
+      local seconds = mine_seconds(name)
+      -- A rich resource tile spreads the walk over the whole request, but every action still costs time.
+      local floor = prototypes.entity[name].type == "resource" and (walk / wanted + seconds / each)
+        or (walk + seconds) / math.min(each, wanted)
+      best = math.min(best, floor)
+    end
+  end
+  return best
+end
+
 -- `names` (entities dropping `item`) split into the ones to mine first and the by-product ones to mine only
 -- when none of those is within reach: an entity that gives `item` only by chance, and on average under half
 -- what the best sure source gives per mining action (Lignumis's peat: wood 10% of the time, 0.45 a mine,

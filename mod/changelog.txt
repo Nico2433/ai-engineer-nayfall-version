@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.49
+Date: 07. 12. 2026
+  Changes:
+    - Chest withdrawals require an explicit item count or all:true to take all available items.
+    - Ghost material reports show reserved counts and identify the goal blocking construction.
+    - Source selection weighs yield and travel. Drill reports show outlet state, and early outpost advice suggests a fallback when belts are unavailable or output is mixed.
+    - The engineer's prompt clarifies which prerequisites to meet and when to mark a goal complete.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.48
 Date: 06. 12. 2026
   Changes:

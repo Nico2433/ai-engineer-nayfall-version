@@ -153,6 +153,29 @@ local function seed_step(surface, O)
   return false
 end
 
+-- The hand-built way round a blocker, said only for a resource a drill mines without a fluid into items. It is one drill
+-- and a chest: not an outpost, and nothing fuels, powers or measures it.
+local function by_hand(drill)
+  return "; by hand instead: place (item " .. (drill or "a drill that mines it") .. ", on the patch, output = \"chest\"), " ..
+    "one drill and chest, not an outpost: you keep it fueled or powered, no rate promised"
+end
+
+-- Why an outpost takes none of a resource with these products, or nil when it is the one item it handles.
+local function product_blocker(name, products)
+  if #products == 0 then return name .. " gives no products to put in an outpost's chest" end
+  if #products == 1 and products[1].type == "item" then return nil end
+  local names, items = {}, true
+  for _, p in ipairs(products) do
+    names[#names + 1] = p.name
+    if p.type ~= "item" then items = false end
+  end
+  if not items then
+    return name .. " gives " .. (#products ~= 1 and "more than one product, not all items" or "a fluid") .. ", not the one item an ore-only chest takes"
+  end
+  return name .. " gives more than one product (" .. table.concat(names, ", ") .. "): an outpost's belt, outlet, rate sizing and " ..
+    "output check handle one item only, so mixed output isn't supported yet" .. by_hand() .. " (the chest collects the mix)"
+end
+
 -- A new outpost goal (the mine_patch tool): `args` {resource, per_second | drills | whole, x, y}. NO_PATCH is
 -- said at once (no tile of the resource where asked); the rest is planned by the engineer's goal work.
 -- Returns the goal and whether it already existed.
@@ -191,11 +214,11 @@ function M.add(rec, args)
   goals.add_custom(rec, goal)
   -- What an ore-only chest can't take, and NO_PATCH, before anything else: cheap looks (the seed is found by the steps).
   local products = props and props.products or {}
+  local mixed = product_blocker(res.name, products)
   if props and props.required_fluid then
     goals.block(rec, goal, "UNSUPPORTED", res.name .. " needs " .. props.required_fluid .. " to mine, which an outpost doesn't bring yet")
-  elseif #products ~= 1 or products[1].type ~= "item" then
-    goals.block(rec, goal, "UNSUPPORTED", res.name .. " gives " .. (#products ~= 1 and "more than one product" or "a fluid") ..
-      ", not the one item an ore-only chest takes")
+  elseif mixed then
+    goals.block(rec, goal, "UNSUPPORTED", mixed)
   elseif not any_within(surface, res.name, at, args.x and GIVEN or SEED_RADII[#SEED_RADII]) then
     goals.block(rec, goal, "NO_PATCH", args.x
       and ("no " .. res.name .. " within " .. GIVEN .. " tiles of (" .. math.floor(args.x) .. "," .. math.floor(args.y) .. ")")
@@ -239,10 +262,8 @@ local function pick_stage(rec, goal, C)
   if res.mineable_properties.required_fluid then
     return no("NO_POWER_OR_FUEL", O.resource .. " needs " .. res.mineable_properties.required_fluid .. " to mine, which an outpost doesn't bring yet")
   end
-  local products = res.mineable_properties.products or {}
-  if #products ~= 1 or products[1].type ~= "item" then
-    return no("UNSUPPORTED", O.resource .. " gives more than the one item an ore-only chest takes")
-  end
+  local mixed = product_blocker(O.resource, res.mineable_properties.products or {})
+  if mixed then return no("UNSUPPORTED", mixed) end
   local seed = O.seed
   -- (The drills that could mine it, then, a call on, the powered network's poles nearest the patch: each is long alone.)
   if not O.pre_state then
@@ -400,8 +421,12 @@ local function kit_stage(rec, goal, C)
   end
   -- (The belt: a call to itself, the first time it asks what can be made it is long.)
   if not O.kit_belt then
-    local belt, bwhy = lines.pick_belt(force, ctx, n * per, function(item) return e.get_item_count(item) > 0 end)
-    if not belt then return no("RATE_LIMIT", bwhy) end
+    local belt, bwhy, bcode = lines.pick_belt(force, ctx, n * per, function(item) return e.get_item_count(item) > 0 end)
+    if not belt then
+      -- (No belt at all keeps the code RATE_LIMIT, one of those the tool's description lists.)
+      if bcode == "NO_BELT" then bwhy = "no belt available (a lower rate won't help): " .. bwhy .. by_hand(drill.item) end
+      return no("RATE_LIMIT", bwhy)
+    end
     O.kit_belt = belt
     return "more"
   end

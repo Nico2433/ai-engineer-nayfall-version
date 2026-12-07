@@ -1,4 +1,7 @@
-//! The prompt builders print what the TS ones print (fixture frozen: made once by the deleted TS app).
+//! The prompt builders print what the TS ones print (fixture frozen: made once by the deleted TS app), except where the
+//! system prompt was revised on purpose (`common/revisions.rs`).
+#[path = "common/revisions.rs"]
+mod revisions;
 use engineer_core::prompt::*;
 use engineer_core::tips::Tip;
 use serde_json::Value;
@@ -35,10 +38,13 @@ fn facts_of(v: &Value) -> Option<WorldFacts> {
 }
 
 #[test]
-fn the_system_prompt_is_the_ts_apps_byte_for_byte() {
+fn the_system_prompt_is_the_ts_baseline_plus_the_listed_revisions() {
+    // The fixture stays as the TS app printed it (with earlier Rust updates); newer guidance is in `common/revisions.rs`.
+    let f = fixture();
+    let baseline = f["system"].as_str().unwrap();
     assert_eq!(
         SYSTEM_PROMPT.as_str(),
-        fixture()["system"].as_str().unwrap()
+        revisions::revise(baseline, baseline).unwrap()
     );
 }
 
@@ -65,7 +71,7 @@ fn world_notes_match_for_every_shape_of_facts() {
         let facts = facts_of(facts);
         assert_eq!(
             world_notes(facts.as_ref()),
-            f["worldNotes"][i].as_str().unwrap(),
+            revisions::revise_world_notes(f["worldNotes"][i].as_str().unwrap()),
             "facts #{i}"
         );
     }

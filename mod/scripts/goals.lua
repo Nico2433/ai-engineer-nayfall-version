@@ -1430,6 +1430,48 @@ function M.areas_near(surface, area)
   return out
 end
 
+-- The goal reservation a ghost's footprint `foot` runs into, as `rec` may hear of it, or nil. Read live from the index (only the
+-- chunks under `foot`). Goal ids are per engineer: an id is only given for rec's own goal (the one it can cancel); a goal of the same
+-- owner's other engineer is named by that engineer, item and area; another owner's by nothing. When several overlap, the one rec has
+-- least say over comes first (cancelling its own wouldn't free the spot).
+-- Returns {key, goal = id|nil, item, engineer = number|nil, area = {x0, y0, x1, y1}|nil, why}.
+function M.reservation(rec, surface, foot)
+  local idx = M.layout_index(surface)
+  local best, best_rank, best_box
+  local cx0, cy0, cx1, cy1 = chunk_range(foot.left_top.x, foot.left_top.y, foot.right_bottom.x, foot.right_bottom.y)
+  for cx = cx0, cx1 do
+    for cy = cy0, cy1 do
+      for _, e in ipairs(idx.boxes[cx .. "," .. cy] or {}) do
+        if site.overlaps(foot, e.box) then
+          local id = tonumber(e.g:match("^(-?%d+):"))
+          local other = storage.engineers and storage.engineers[id]
+          local rank = id == rec.id and 3 or (other and other.owner == rec.owner) and 2 or 1
+          if not best or rank < best_rank or (rank == best_rank and e.g < best) then best, best_rank, best_box = e.g, rank, e.box end
+        end
+      end
+    end
+  end
+  if not best then return nil end
+  local why = "in an area reserved for a goal"
+  if best_rank == 1 then return {key = "other", why = why .. " of another player's engineer"} end
+  local id, goal_id = best:match("^(-?%d+):(.+)$")
+  id = tonumber(id)
+  local goal = M.get(id, goal_id)
+  local a = {x0 = math.floor(best_box.left_top.x), y0 = math.floor(best_box.left_top.y),
+    x1 = math.ceil(best_box.right_bottom.x), y1 = math.ceil(best_box.right_bottom.y)}
+  local out = {key = best, item = goal and goal.item, area = a}
+  local who
+  if best_rank == 3 then
+    out.goal, who = goal_id, ": your goal " .. goal_id
+  else
+    out.engineer = storage.engineers[id].number
+    who = " of engineer #" .. tostring(out.engineer) .. " (not one of your goals)"
+  end
+  -- (No coordinates in the words: build_ghosts groups what it skipped by them, and a goal can have many boxes.)
+  out.why = why .. who .. (out.item and (" (" .. out.item .. ")") or "")
+  return out
+end
+
 -- The claims of every owner's fluid lines inside `near` ({x0, y0, x1, y1}, tiles), as "x,y" keys, from the index.
 function M.claims_near(surface, near)
   local idx = M.layout_index(surface)

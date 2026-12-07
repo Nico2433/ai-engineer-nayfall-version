@@ -71,7 +71,7 @@ local function lane_rate(proto) return (proto.belt_speed or 0) * 60 * 4 end
 
 -- The belt for a belt line: a transport belt whose recipe works here and that the engineer can make now
 -- (enabled, reach.makeable), the slowest whose lane carries `need` items a second, then by name. Nil and why
--- when none can be made here yet (naming the research that unlocks one) or none carries `need`.
+-- when none can be made here yet (naming the research that unlocks one; a third value "NO_BELT") or none carries `need`.
 local function pick_belt(force, ctx, need, held)
   local list, locked = {}, {}
   for name, e in pairs(prototypes.get_entity_filtered({{filter = "type", type = "transport-belt"}})) do
@@ -108,7 +108,7 @@ local function pick_belt(force, ctx, need, held)
     end
   end
   return nil, "a belt line needs a transport belt, and none can be made here yet" ..
-    (tech and ("; research " .. tech .. ", then ask again") or "")
+    (tech and ("; research " .. tech .. ", then ask again") or ""), "NO_BELT"
 end
 
 M.pick_belt = pick_belt

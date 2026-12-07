@@ -1,14 +1,18 @@
 //! Parity with the TS app: scripted traces (fixtures made once by the TS runner and agent, now deleted: the fixtures are frozen) must
 //! give the same ordered game effects, the same provider request bytes (prompt, tools, history), the same OpenAI
 //! translation and the same persisted bytes (conversation, previous history, runner state).
+//! One intentional difference: the system prompt was revised since (`common/revisions.rs`). The expected values are
+//! adapted in memory, in the system prompt fields and the conversation's prompt fingerprint only.
 mod common;
+#[path = "common/revisions.rs"]
+mod revisions;
 use common::TempDir;
 use common::fakes::*;
 use engineer_core::agent::*;
 use engineer_core::config::LocalModel;
 use engineer_core::js;
 use engineer_core::openai::to_chat;
-use engineer_core::prompt::WorldFacts;
+use engineer_core::prompt::{WorldFacts, local_options};
 use engineer_core::runner::*;
 use engineer_core::tips::Tip;
 use serde_json::{Map, Value, json};
@@ -254,13 +258,73 @@ async fn run(sc: &Value) -> Value {
     js::parse(&normalize(&js::stringify(&Value::Object(out)))).unwrap()
 }
 
+/// The frozen expected values with the prompt revisions applied. The fingerprint is replaced only where the frozen one
+/// is the digest of a frozen system prompt of the same trace, so any other change to it still fails.
+fn revise_expected(expected: &mut Value) {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/prompt-parity.json"
+    ))
+    .unwrap();
+    let parity = js::parse(&text).unwrap();
+    let baseline = parity["system"].as_str().unwrap();
+    let tools = js::stringify(&Value::Array(catalog().claude_tools(false)));
+    // The fingerprint covers the prompt without the local options.
+    let digest = |system: &str| {
+        let options = local_options(true);
+        let head = system.strip_suffix(&options).unwrap_or(system);
+        js::digest16(&[head, &tools])
+    };
+    let mut fingerprints = Vec::new();
+    let mut system = |v: &mut Value| {
+        let Some(old) = v.as_str() else { return };
+        if let Some(new) = revisions::revise(baseline, old) {
+            fingerprints.push((digest(old), digest(&new)));
+            *v = Value::String(new);
+        }
+    };
+    for list in expected["requests"].as_object_mut().unwrap().values_mut() {
+        for request in list.as_array_mut().unwrap() {
+            match request.get_mut("system") {
+                Some(Value::Array(blocks)) => {
+                    blocks
+                        .iter_mut()
+                        .filter_map(|b| b.get_mut("text"))
+                        .for_each(&mut system);
+                }
+                Some(v) => system(v),
+                None => {}
+            }
+        }
+    }
+    let bodies = expected["openaiBodies"].as_object_mut().unwrap();
+    for list in bodies.values_mut() {
+        for body in list.as_array_mut().unwrap() {
+            let messages = body["messages"].as_array_mut().unwrap();
+            for message in messages.iter_mut().filter(|m| m["role"] == "system") {
+                system(&mut message["content"]);
+            }
+        }
+    }
+    if let Some(saved) = expected["conversation"].as_str() {
+        let field = |f: &str| format!("\"fingerprint\":\"{f}\"");
+        if let Some((old, new)) = fingerprints
+            .iter()
+            .find(|(old, _)| saved.contains(&field(old)))
+        {
+            expected["conversation"] = Value::String(saved.replacen(&field(old), &field(new), 1));
+        }
+    }
+}
+
 async fn check(name: &str) {
     let text = std::fs::read_to_string(format!(
         "{}/tests/fixtures/traces/{name}.json",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
-    let fixture = js::parse(&text).unwrap();
+    let mut fixture = js::parse(&text).unwrap();
+    revise_expected(&mut fixture["expected"]);
     let got = run(&fixture["scenario"]).await;
     let expected = &fixture["expected"];
     // Each part separately, as bytes (key order included), so a failure names what differs.

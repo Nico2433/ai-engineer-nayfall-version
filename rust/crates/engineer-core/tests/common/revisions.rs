@@ -1,0 +1,59 @@
+//! The system prompt's deliberate departures from the frozen fixtures, shared by `prompt.rs` and `parity.rs`.
+//! The fixtures stay as they are on disk: a new sentence is one more entry in `REVISIONS`.
+
+/// Deliberate departures from the frozen TS prompt, as (baseline sentence, guidance added right after it).
+const REVISIONS: &[(&str, &str)] = &[
+    (
+        "mine only fills your inventory.",
+        " Before taking items, use observe. For a chest, specify the item and only the count you need; use all:true only if your owner explicitly asks to empty it. For a machine, specify the item alone for what's ready, or the item and count.",
+    ),
+    // Raw output early: bring the drill's chest.
+    (
+        "(then insert fuel).",
+        " Prefer that when you want its raw output early.",
+    ),
+    // Trigger technologies: do the remainder.
+    (
+        "research lists each technology's trigger.",
+        " Do what's left of it (e.g. craft the remaining lumber); don't retry research.",
+    ),
+    // Evidence before retrying or claiming production.
+    (
+        "it confirms only the job it names.",
+        " Before re-crafting or retrying a placement, check your inventory and that result: it may already be done. A placed mining machine isn't proven working: observe its status and output before saying it produces.",
+    ),
+    // Machine-fed work is not replaced by hand feeding.
+    (
+        "say so instead of doing it another way.",
+        " For machine-only work (e.g. a farm recycling its own seeds), a separate hand-fed goal is no substitute; never call that an autonomous farm.",
+    ),
+    // A prerequisite does not end the live request.
+    (
+        "if a request is unclear, ask a short question.",
+        " A prerequisite is only a step: continue to their latest request unless they stop or replace it.",
+    ),
+];
+
+/// Only Nauvis had the obsolete bare-take example.
+pub fn revise_world_notes(text: &str) -> String {
+    if text.starts_with("\n\nOn Nauvis:\n") {
+        text.replacen(
+            "Collect plates with take (no item = the furnace's output).",
+            "Collect plates with take by naming the plate item.",
+            1,
+        )
+    } else {
+        text.to_string()
+    }
+}
+
+/// Apply the listed system and world-note revisions only to prompts starting with the baseline.
+pub fn revise(baseline: &str, text: &str) -> Option<String> {
+    let rest = text.strip_prefix(baseline)?;
+    let mut out = baseline.to_string();
+    for (after, added) in REVISIONS {
+        assert_eq!(out.matches(after).count(), 1, "anchor: {after}");
+        out = out.replacen(after, &format!("{after}{added}"), 1);
+    }
+    Some(out + &revise_world_notes(rest))
+}

@@ -159,23 +159,42 @@ end
 -- util.enemy_bases) rules out anything too close to an enemy nest. With `home` (where the things go
 -- afterwards, or where mining started), it's the shortest trip from `from` to it and on to `home`:
 -- going for each next rock nearest the engineer drifted further from the base with every one.
-function M.nearest(surface, names, from, skip, max_radius, bases, home)
-  for _, radius in ipairs({16, 48, 128, max_radius or sources.REACH}) do
-    local best, best_d
+-- With `want` ({item, count}), it's the least effort per useful item on that trip (sources.effort) instead,
+-- looking wider while something farther could still be better, up to 128 tiles once anything was found.
+function M.nearest(surface, names, from, skip, max_radius, bases, home, want)
+  local limit = max_radius or sources.REACH
+  local best, best_d = nil, math.huge
+  for _, step in ipairs({16, 48, 128, limit}) do
+    local radius = want and math.min(step, limit) or step
     local function consider(entity)
       local key = entity.position.x .. "," .. entity.position.y
       -- (A plant still growing would give nothing and be gone.)
       if not (skip and skip[key]) and not (bases and util.base_near(bases, entity.position)) and not sources.growing(entity) then
         local d = util.distance(from, entity.position) + (home and util.distance(entity.position, home) or 0)
-        if not best_d or d < best_d then best, best_d = entity, d end
+        if want then d = sources.effort(entity, want.item, want.count, d) end
+        if d < best_d then best, best_d = entity, d end
       end
     end
     for _, entity in ipairs(surface.find_entities_filtered{name = names, position = from, radius = radius}) do consider(entity) end
     if home then
       for _, entity in ipairs(surface.find_entities_filtered{name = names, position = home, radius = radius}) do consider(entity) end
     end
-    if best then return best, util.distance(from, best.position) end
+    if want and radius == limit then break end
+    if best then
+      if not want or radius >= 128 then break end
+      -- Anything not seen yet lies outside both search circles. Only widen for
+      -- names that could still beat the incumbent (don't rescan a dense ore patch).
+      local remaining = {}
+      for _, name in ipairs(names) do
+        if sources.effort_floor({name}, want.item, want.count, home and 2 * radius or radius) < best_d then
+          remaining[#remaining + 1] = name
+        end
+      end
+      if #remaining == 0 then break end
+      names = remaining
+    end
   end
+  if best then return best, util.distance(from, best.position) end
   return nil
 end
 
@@ -405,12 +424,14 @@ kinds.mine = {
         danger[#danger + 1] = {name = unit.name, position = unit.position}
       end
       target = nil
+      -- (Asked for by item with several kinds of source, rocks and patches: yield counts, not distance alone.)
+      local want = job.named and not job.targets and #job.names > 1 and {item = job.item, count = job.wanted - progress} or nil
       if job.first then
-        target = M.nearest(e.surface, job.first, e.position, job.skip, nil, danger, job.home)
+        target = M.nearest(e.surface, job.first, e.position, job.skip, nil, danger, job.home, want)
         -- (None within reach: by-products only from now on, without these wide searches again.)
         if not target then job.first = nil end
       end
-      target = target or M.nearest(e.surface, job.rest or job.names, e.position, job.skip, nil, danger, job.home)
+      target = target or M.nearest(e.surface, job.rest or job.names, e.position, job.skip, nil, danger, job.home, want)
       job.target, job.walk, job.stalled_since, job.mining_seen = target, nil, nil, nil
       -- Still "mining" the last target, the character can't select another (after a rock it never mines
       -- again): let go for a tick first.
@@ -621,12 +642,28 @@ end
 
 local function tile_of(p) return {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5} end
 
+-- What a drill's output is doing now, given util.drill_target's answer: having an outlet isn't receiving.
+function M.drill_outlet_state(drill, target)
+  local outlet = target and target.name or "no outlet (drops on the ground)"
+  local status, burner, fuel = drill.status, drill.burner, drill.get_fuel_inventory()
+  if status == defines.entity_status.waiting_for_space_in_destination then
+    return outlet .. "; blocked: no room for its output"
+  elseif status == defines.entity_status.no_fuel or (burner and fuel and fuel.is_empty() and burner.remaining_burning_fuel <= 0) then
+    return outlet .. "; not mining: unfueled"
+  elseif status == defines.entity_status.low_power then
+    return outlet .. "; low power (mining speed reduced)"
+  elseif status == defines.entity_status.working then
+    return target and ("mining towards " .. outlet) or (outlet .. "; mining")
+  end
+  return outlet .. "; status: " .. (util.status_name(status) or "unknown")
+end
+
 -- How a just-placed drill's output is used: what it feeds, or where a furnace or chest would catch it.
 local function drill_output_note(drill)
   local target = util.drill_target(drill)
   if target then
     return "It feeds the " .. target.name .. " at " .. serpent.line(util.pos(target.position)) ..
-      " (its output tile is " .. serpent.line(util.pos(tile_of(drill.drop_position))) .. ")"
+      " (its output tile is " .. serpent.line(util.pos(tile_of(drill.drop_position))) .. "): connected, not yet seen mining (observe shows its outlet)"
   end
   local furnace = prototypes.entity["stone-furnace"]
   local spot = furnace and feed_spot(drill, furnace)
@@ -636,7 +673,7 @@ local function drill_output_note(drill)
   -- (The exact output tile, and the easy way: a chest placed near the drill snaps onto it, and place with output = "chest" puts both in.)
   return "Its output drops on the ground at " .. serpent.line(util.pos(drill.drop_position)) .. " (tile " .. tile .. ")" ..
     (catch and ("; " .. catch) or "") .. ". To collect it, place a chest at " .. tile .. " (a chest placed within 5 tiles of the drill snaps there); " ..
-    "for ore, coal or peat into a chest with fuel handled, mine_patch (resource, drills = 1) builds the drill, chest and fuel"
+    "for single-product ore or coal into a chest with fuel handled, mine_patch (resource, drills = 1) builds the drill, chest and fuel"
 end
 
 -- For a just-placed furnace: which drill feeds it, or why a drill next to it doesn't.
@@ -1603,7 +1640,7 @@ kinds.place = {
       compat.built(staged_chest)
       triggers.built(rec, staged_chest)
       note = (note and (note .. ". ") or "") .. "Its " .. staged_proto.name .. " is at its output " .. serpent.line(util.pos(staged_tile)) ..
-        ": what it mines collects there (take it from the chest)"
+        ": what it mines will collect there once it runs (take it from the chest)"
     end
     -- Drills and furnaces only connect when the furnace is right in front of the drill: say whether they do.
     local link = (placed.type == "mining-drill" and drill_output_note(placed))
@@ -2346,6 +2383,9 @@ local function take_off_belts(e, item, count, only)
   return got
 end
 
+local CHESTS = {container = true, ["logistic-container"] = true, ["linked-container"] = true, ["infinity-container"] = true,
+  ["temporary-container"] = true, ["proxy-container"] = true}
+
 kinds.take = {
   start = function(rec, args)
     local belt = args.item and rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, type = "transport-belt"}[1]
@@ -2353,6 +2393,10 @@ kinds.take = {
     -- (A planned source by unit number: another entity put there since isn't taken from.)
     if args.expect_unit and target.unit_number ~= args.expect_unit then
       util.fail("The " .. target.name .. " at " .. serpent.line({args.x, args.y}) .. " isn't the one planned to take from")
+    end
+    -- (A call from outside, tools.lua: a chest is only emptied of an item when asked with all=true.)
+    if args.external and args.item and not args.count and CHESTS[target.type] then
+      util.fail("take from a chest needs count: how many " .. args.item .. " (observe shows what it holds)")
     end
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name}
   end,
@@ -2389,7 +2433,7 @@ kinds.take = {
       local blocked = job.item and output_blocked(job.target, job.item)
       util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name ..
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
-          "(take with no item), then it goes on")
+          "(take with that item's name), then it goes on")
         or (job.item and making(job.target, job.item) and " yet: it's still making the first one")
         or (job.item and short_input(job.target, job.item) and ": " .. short_input(job.target, job.item) .. ", nothing is being made")
         or ". take moves items out of a building; to put items in, use insert"))
@@ -2427,9 +2471,13 @@ local GHOST_CHECKS = 20            -- ghosts checked (and skipped) at most a tic
 
 -- Whether the engineer may build `ghost` for its owner: last_user nil (a script or planner mod's ghost, or
 -- a player no longer in the save), the owner, or a player allowed to talk to this engineer (util.may_talk).
-function M.ghost_allowed(rec, ghost)
+function M.ghost_allowed(rec, ghost, by_player)
   local user = ghost.last_user
-  return user == nil or util.may_use(rec, user)
+  if not user then return true end
+  if not by_player then return util.may_use(rec, user) end
+  local index = user.index
+  if by_player[index] == nil then by_player[index] = not not util.may_use(rec, user) end
+  return by_player[index]
 end
 
 -- The item (name, count) that places a ghost, or nil.
@@ -2439,24 +2487,34 @@ function M.ghost_item(ghost)
   return first and first.name, first and (first.count or 1)
 end
 
+local function ghost_foot(ghost)
+  local p = ghost.position
+  if ghost.type == "entity-ghost" then
+    return site.footprint(ghost.ghost_prototype, p, util.direction_index(ghost.direction) or 0)
+  end
+  return {left_top = {x = p.x - 0.45, y = p.y - 0.45}, right_bottom = {x = p.x + 0.45, y = p.y + 0.45}}
+end
+
+-- The goal reservation the ghost is in (goals.reservation), read live, or nil.
+function M.ghost_reserved(rec, ghost)
+  return goals.reservation(rec, rec.entity.surface.name, ghost_foot(ghost))
+end
+
 -- Why a ghost can't be built here whatever the engineer holds (owner's intent and the planet), else nil.
--- `job.areas`: the goals' areas, read once for the job; `job.safe`: check_safe per chunk.
+-- `job.safe`: check_safe per chunk.
 local function ghost_refusal(rec, job, ghost)
   if not M.ghost_allowed(rec, ghost) then return "placed by a player who can't use this engineer" end
   local e, p = rec.entity, ghost.position
   if not M.ghost_item(ghost) then return "no item places it" end
-  local foot = {left_top = {x = p.x - 0.45, y = p.y - 0.45}, right_bottom = {x = p.x + 0.45, y = p.y + 0.45}}
+  local reserved = M.ghost_reserved(rec, ghost)
+  if reserved then return reserved.why end
   if ghost.type == "entity-ghost" then
     local proto, dir = ghost.ghost_prototype, util.direction_index(ghost.direction) or 0
-    foot = site.footprint(proto, p, dir)
     if site.tower_refusal(e.surface, e.force, proto.name, p, dir) then return "in an agricultural tower's planting area" end
     if site.needs_heat(e.surface, proto) and not site.warm(e.surface, proto.name, p, dir)
         and not compat.heats(e.surface, proto.name, p) then
       return "it would freeze there: no heat source reaches it"
     end
-  end
-  for _, a in ipairs(job.areas) do
-    if site.overlaps(foot, a) then return "in an area reserved for a goal" end
   end
   local chunk = math.floor(p.x / 32) .. "," .. math.floor(p.y / 32)
   if job.safe[chunk] == nil then job.safe[chunk] = pcall(check_safe, rec, {x = math.floor(p.x / 32) * 32 + 16, y = math.floor(p.y / 32) * 32 + 16}) end
@@ -2528,9 +2586,16 @@ end
 -- (wait_for_drills, as give and insert do), then the job starts again by itself.
 function M.ghost_preflight(rec, list, center, radius, name)
   local e = rec.entity
-  local need = {}
+  local need, by_player = {}, {}
+  local buildable = 0
   for _, g in ipairs(list) do
-    if g.item and g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
+    -- (Ghosts known to be refused take nothing. Only the cheap checks here, over the whole list: the rest wait their turn.
+    -- An entry with no `ghost` is a plain need.)
+    local ghost = g.ghost
+    if g.item and (not ghost or (ghost.valid and M.ghost_allowed(rec, ghost, by_player) and not M.ghost_reserved(rec, ghost))) then
+      buildable = buildable + 1
+      if g.quality == "normal" then need[g.item] = (need[g.item] or 0) + g.per end
+    end
   end
   for item, n in pairs(need) do
     need[item] = n - e.get_item_count(item)
@@ -2547,7 +2612,7 @@ function M.ghost_preflight(rec, list, center, radius, name)
   end
   table.sort(starter, function(a, b) return a.ore < b.ore end)
   if #starter > 0 then
-    local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = #list}
+    local order = {x = center.x, y = center.y, radius = radius, name = name, item = "ghost buildings", count = buildable}
     local names = {}
     for _, s in ipairs(starter) do names[#names + 1] = s.ore end
     wait_for_drills(rec, "the ghosts take more " .. table.concat(names, " and ") .. " than is mined by hand (over " ..
@@ -2583,7 +2648,7 @@ kinds.ghosts = {
     for _, g in ipairs(list) do g.d, g.x, g.y = nil, nil, nil end
     -- The owner's HAND_MAX rule first (M.ghost_preflight).
     local job = {todo = list, index = 1, built = {}, skipped = {}, cant = {}, tries = {}, mined = {}, requests = {},
-      areas = goals.areas_on(rec.entity.surface.name), safe = {}, started = game.tick,
+      safe = {}, started = game.tick,
       describe = "building " .. #list .. " ghost" .. (#list == 1 and "" or "s")}
     if not args.drills_ready then
       -- (With base_supply's setting on, the force's production is looked through before drills are
@@ -2635,7 +2700,9 @@ kinds.ghosts = {
     end
     -- The next ghost to work on, checking (and skipping) a few a tick.
     local g
+    local checks = 0
     for _ = 1, GHOST_CHECKS do
+      checks = checks + 1
       g = job.todo[job.index]
       if not g then
         engineer.halt(rec)
@@ -2650,6 +2717,10 @@ kinds.ghosts = {
         if why then skip(g, why); g = nil else g.checked = true end
       elseif job.cant[g.item .. "/" .. g.quality] then
         skip(g, job.cant[g.item .. "/" .. g.quality]); g = nil
+      else
+        -- (Reservations are asked live: a goal may have been planned there since the check.)
+        local reserved = M.ghost_reserved(rec, g.ghost)
+        if reserved then skip(g, reserved.why); g = nil end
       end
       if g then break end
     end
@@ -2671,13 +2742,26 @@ kinds.ghosts = {
         job.cant[key] = "needs " .. g.quality .. " " .. g.item .. ", and none is held"
         return nil
       end
-      -- Enough for the rest of this item's ghosts (a stack at most), so a belt line isn't crafted one by one.
-      local want = 0
-      for i = job.index, #job.todo do
-        local o = job.todo[i]
-        if o.item == g.item and o.quality == "normal" and o.ghost.valid then want = want + o.per end
+      -- Enough for the rest of this item's buildable ghosts (a stack at most), so a belt line isn't crafted one by one.
+      -- Resume at the next entry, even through long runs of unrelated items. This count is an estimate,
+      -- never permission to build: each future ghost gets its own live check when its turn comes.
+      local scan, stack_size = job.want_scan, prototypes.item[g.item].stack_size
+      if not scan or scan.index ~= job.index then
+        scan = {index = job.index, cursor = job.index + 1, want = per}
+        job.want_scan = scan
       end
-      want = math.max(per, math.min(want, prototypes.item[g.item].stack_size))
+      while scan.cursor <= #job.todo and scan.want < stack_size do
+        if checks >= GHOST_CHECKS then
+          engineer.halt(rec)
+          return nil
+        end
+        local o = job.todo[scan.cursor]
+        scan.cursor, checks = scan.cursor + 1, checks + 1
+        if o.item == g.item and o.quality == "normal" and o.ghost.valid and not ghost_refusal(rec, job, o.ghost) then
+          scan.want = scan.want + o.per
+        end
+      end
+      local want = math.max(per, math.min(scan.want, stack_size))
       local have = e.get_item_count(stack)
       job.ctx = job.ctx or {}
       -- (With base_supply on, a building stocked in the engineer's own buildings or the force's production
@@ -2689,6 +2773,8 @@ kinds.ghosts = {
         if game.tick - job.scan_since <= SUPPLY_SCAN_TICKS then return nil end
       end
       job.scan_since = nil
+      local refusal = ghost_refusal(rec, job, ghost)
+      if refusal then return skip(g, refusal) end
       local stock = stocked(rec)
       local why = not (stock and stock(g.item) >= per - have) and ghost_unobtainable(rec, g.item, want - have, job.ctx) or nil
       if why then
@@ -2792,8 +2878,8 @@ kinds.ghosts = {
         end
       end
     end
-    -- (Its last user may have changed since it was checked, or the settings: asked again right before.)
-    if not M.ghost_allowed(rec, ghost) then return skip(g, "placed by a player who can't use this engineer") end
+    local refusal = ghost_refusal(rec, job, ghost)
+    if refusal then return skip(g, refusal) end
     local name = g.name
     local collided, entity, proxy = ghost.revive{raise_revive = true, overflow = e.get_main_inventory()}
     if collided == nil then return skip(g, "something is in the way") end

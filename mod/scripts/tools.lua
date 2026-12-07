@@ -52,6 +52,7 @@ local function machine_details(entity)
   if entity.type == "mining-drill" then
     local target = util.drill_target(entity)
     d.feeds = target and (target.name .. " at " .. serpent.line(util.pos(target.position))) or "nothing (drops on the ground)"
+    d.outlet = jobs.drill_outlet_state(entity, target)
   end
   if entity.type == "container" or entity.type == "logistic-container" then
     d.contents = util.contents(entity.get_inventory(defines.inventory.chest))
@@ -107,13 +108,15 @@ local FURTHER_TYPES = {"mining-drill", "furnace", "assembling-machine", "lab", "
   "inserter", "transport-belt", "electric-pole"}
 
 -- Observe's ghosts of the engineer's force (planned buildings and tiles), compact: how many, by name with the
--- nearest of each (8 names at most), for how many the held items are enough (items_ready_for: a ghost in a
--- reserved area or too cold still counts, build_ghosts finds those out), and the items short for the rest.
+-- nearest of each (8 names at most), for how many the held items are enough (items_ready_for) and the items short
+-- for the rest. Ghosts in goals' reserved areas take no items: they're counted by reservation under `reserved`
+-- (5 at most). (A ghost too cold or in a tower's area still counts, build_ghosts finds those out.)
 -- Ghosts placed by players who can't use this engineer are only counted.
 local function ghost_summary(rec, found)
   if #found == 0 then return nil end
   local e = rec.entity
   local by, others, need, allowed = {}, 0, {}, {}
+  local blocked, groups = {}, {}
   for _, g in ipairs(found) do
     -- (util.may_talk once per player: a blueprint's ghosts mostly share one.)
     local user = g.last_user
@@ -132,7 +135,20 @@ local function ghost_summary(rec, found)
       local d = util.distance(e.position, g.position)
       if not k.d or d < k.d then k.d, k.nearest = d, util.pos(g.position) end
       local item, n = jobs.ghost_item(g)
-      if item then
+      local reserved = jobs.ghost_reserved(rec, g)
+      if reserved then
+        local b = blocked[reserved.key]
+        if not b then
+          b = {count = 0, goal = reserved.goal, engineer = reserved.engineer, item = reserved.item, area = reserved.area, key = reserved.key}
+          blocked[reserved.key], groups[#groups + 1] = b, b
+        elseif b.area then
+          -- (A goal with several boxes: the region round those the ghosts are in.)
+          local a, r = b.area, reserved.area
+          a.x0, a.y0 = math.min(a.x0, r.x0), math.min(a.y0, r.y0)
+          a.x1, a.y1 = math.max(a.x1, r.x1), math.max(a.y1, r.y1)
+        end
+        b.count = b.count + 1
+      elseif item then
         local key = item .. "\0" .. g.quality.name
         need[key] = need[key] or {item = item, quality = g.quality.name, per = n, ghosts = 0}
         need[key].ghosts = need[key].ghosts + 1
@@ -165,9 +181,20 @@ local function ghost_summary(rec, found)
     if a.item ~= b.item then return a.item < b.item end
     return (a.quality or "normal") < (b.quality or "normal")
   end)
+  table.sort(groups, function(a, b)
+    if a.count ~= b.count then return a.count > b.count end
+    return a.key < b.key
+  end)
+  local held_back, shown = 0, {}
+  for i, b in ipairs(groups) do
+    held_back = held_back + b.count
+    b.key = nil
+    if i <= 5 then shown[i] = b end
+  end
   return {count = total, kinds = #out > 0 and out or nil, more_kinds = #kinds > 8 and (#kinds - 8) or nil,
     items_ready_for = now, missing_items = #missing > 0 and missing or nil,
-    not_yours = others > 0 and others or nil, hint = total > 0 and "build_ghosts builds them" or nil}
+    reserved_count = held_back > 0 and held_back or nil, reserved = #shown > 0 and shown or nil,
+    not_yours = others > 0 and others or nil, hint = total > held_back and "build_ghosts builds them" or nil}
 end
 
 tools.observe = function(rec, args)
@@ -1177,7 +1204,31 @@ tools.insert = function(rec, args)
   if advisory and type(result) == "table" then result.advisory = advisory end
   return result
 end
-tools.take = function(rec, args) return jobs.start(rec, "take", args) end
+-- Calls from outside (the AI's, and queued tasks when their turn comes) name an item, or say all=true for
+-- everything. The engineer's own jobs start kinds.take directly, where no item still means everything.
+local function check_take(args, where)
+  local why
+  if args.all ~= nil and type(args.all) ~= "boolean" then
+    why = "all must be true or false"
+  elseif args.all then
+    if args.item ~= nil or args.count ~= nil then why = "all=true takes everything: leave out item and count" end
+  elseif type(args.item) ~= "string" then
+    why = "take needs item (and count for a chest); observe shows what's there. all=true takes everything, " ..
+      "only when the player explicitly asked for that"
+  elseif args.count ~= nil and not (type(args.count) == "number" and args.count >= 1 and args.count <= 10000 and args.count % 1 == 0) then
+    why = "count must be a positive whole number no greater than 10000"
+  end
+  if why then util.fail((where or "") .. why) end
+end
+-- (A copy marked `external`: kinds.take asks a count for a chest once it knows the target.)
+local function external_take(args, where)
+  check_take(args, where)
+  local copy = {}
+  for k, v in pairs(args) do copy[k] = v end
+  copy.external = true
+  return copy
+end
+tools.take = function(rec, args) return jobs.start(rec, "take", external_take(args)) end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
 -- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses
 -- this hook, so the wording lives in one place.
@@ -1186,6 +1237,14 @@ tools.queue = function(rec, args)
   local action = args.action or (args.tool and "add") or "list"
   if action == "add" then
     if type(args.tool) ~= "string" then util.fail("add needs tool: the job tool to queue") end
+    -- (Refused now rather than pausing the queue when its turn comes.)
+    local queued = type(args.args) == "table" and args.args or {}
+    if args.tool == "take" then check_take(queued) end
+    if args.tool == "steps" and type(queued.steps) == "table" then
+      for i, step in ipairs(queued.steps) do
+        if type(step) == "table" and step.action == "take" then check_take(step, "Step " .. i .. ": ") end
+      end
+    end
     local added = tasks.add(rec.id, args.tool, args.args, args.title, "ai")
     return {queued = added, queue = tasks.list(rec.id)}
   end
@@ -1261,14 +1320,16 @@ local POSITIONED = {walk_to = true, place = true, pick_up = true, insert = true,
 tools.steps = function(rec, args)
   local steps = args.steps
   if type(steps) ~= "table" or #steps == 0 or #steps > 20 then util.fail("steps must be a list of 1 to 20 steps") end
+  local checked = {}
   for i, step in ipairs(steps) do
     if type(step) ~= "table" or not jobs.STEP_ACTIONS[step.action] then
       util.fail("Step " .. i .. ": action must be one of walk_to, mine, place, pick_up, insert, take, give")
     end
     if POSITIONED[step.action] then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
+    checked[i] = step.action == "take" and external_take(step, "Step " .. i .. ": ") or step
   end
-  return jobs.start(rec, "steps", {steps = steps})
+  return jobs.start(rec, "steps", {steps = checked})
 end
 
 ---------------------------------------------------------------------------

@@ -227,6 +227,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     mining_and_crafting(c).await?;
     orders(c).await?;
     ghosts(c).await?;
+    reserved_ghosts(c).await?;
     power_and_steps(c).await?;
     enemies(c).await
 }
@@ -284,7 +285,8 @@ async fn mining_and_crafting(c: &Ctx<'_>) -> R<()> {
         1.,
         "mined one rock"
     );
-    c.tool("take", json!({"x":0,"y":10,"item":"coal"})).await?;
+    c.tool("take", json!({"x":0,"y":10,"item":"coal","count":25}))
+        .await?;
     done(c, "game/take", 60_000).await?;
     c.lua(r###"for _,e in pairs(game.surfaces[1].find_entities_filtered{type="character"}) do e.insert{name="stone",count=10} end"###).await?;
     let crafted = c
@@ -410,7 +412,10 @@ async fn mining_and_crafting(c: &Ctx<'_>) -> R<()> {
         json!(12),
         "insert reports the chest's total: {filled}"
     );
-    let wrong = c.tool("take", json!({"x":0,"y":10,"item":"stone"})).await?;
+    chest_take(c).await?;
+    let wrong = c
+        .tool("take", json!({"x":0,"y":10,"item":"stone","count":1}))
+        .await?;
     check!("game/take", !falsy(&wrong["started"]), "take started");
     let none = c.wait(JOB).await?;
     check_match!(
@@ -421,6 +426,82 @@ async fn mining_and_crafting(c: &Ctx<'_>) -> R<()> {
     );
     c.tool("walk_to", json!({"x":-30,"y":30})).await?;
     done(c, "game/walk", 90_000).await?;
+    Ok(())
+}
+
+async fn chest_take(c: &Ctx<'_>) -> R<()> {
+    let case = "game/chest-take";
+    // The just-placed chest at (5,12) holds twelve wood.
+    let chest = r#"local chest=game.surfaces[1].find_entities_filtered{name="wooden-chest",position={5,12},radius=1}[1]"#;
+    c.lua(&format!(
+        r#"{chest} chest.insert{{name="copper-cable",count=2}}"#
+    ))
+    .await?;
+    let counts = format!(
+        r#"{chest} rcon.print(chest.get_item_count("wood")..","..chest.get_item_count("copper-cable"))"#
+    );
+    refused(c, case, "take", json!({"x":5,"y":12}), "item").await?;
+    refused(
+        c,
+        case,
+        "take",
+        json!({"x":5,"y":12,"item":"wood"}),
+        "count",
+    )
+    .await?;
+    refused(
+        c,
+        case,
+        "steps",
+        json!({"steps":[
+            {"action":"take","x":5,"y":12,"item":"wood","count":1},
+            {"action":"take","x":5,"y":12}
+        ]}),
+        "Step 2",
+    )
+    .await?;
+    check_eq!(
+        case,
+        c.modlua(&format!("{JOBS} rcon.print(tostring(rec.job == nil))"))
+            .await?
+            .trim(),
+        "true",
+        "no earlier step started"
+    );
+    check_eq!(
+        case,
+        c.lua(&counts).await?.trim(),
+        "12,2",
+        "refusals left both stacks untouched"
+    );
+
+    c.tool("take", json!({"x":5,"y":12,"item":"wood","count":3}))
+        .await?;
+    done(c, case, 60_000).await?;
+    check_eq!(
+        case,
+        c.lua(&counts).await?.trim(),
+        "9,2",
+        "only the requested wood was taken"
+    );
+    c.tool("take", json!({"x":5,"y":12,"all":true})).await?;
+    let all = done(c, case, 60_000).await?;
+    let taken = &all["data"]["result"]["taken"];
+    for (item, count) in [("wood", 9), ("copper-cable", 2)] {
+        check_eq!(
+            case,
+            find(taken, "name", item).map(|s| &s["count"]),
+            Some(&json!(count)),
+            "all took the remaining {item}"
+        );
+    }
+    check_eq!(
+        case,
+        c.lua(&counts).await?.trim(),
+        "0,0",
+        "all emptied both stacks"
+    );
+    c.lua(&format!(r#"{chest} local e=game.surfaces[1].find_entities_filtered{{type="character"}}[1] e.remove_item{{name="copper-cable",count=2}} chest.insert{{name="wood",count=e.remove_item{{name="wood",count=12}}}}"#)).await?;
     Ok(())
 }
 
@@ -767,6 +848,100 @@ async fn ghosts(c: &Ctx<'_>) -> R<()> {
         hand.is_null() || num(hand) <= 10.,
         "no more than 10 stone by hand"
     );
+    c.lua(&format!(r#"game.surfaces[1].find_entities_filtered{{type="character"}}[1].teleport({{{}}}) rcon.print(1)"#,before.trim())).await?;
+    Ok(())
+}
+
+/// Ghosts in goals' reserved areas take no items. 12 belt and 4 underground ghosts: 4 + 2 in the engineer's own g1, 3 belts in
+/// the g1 of a second engineer of the same owner, 5 + 2 free.
+async fn reserved_ghosts(c: &Ctx<'_>) -> R<()> {
+    let case = "game/reserved-ghosts";
+    let before = c.lua(POSITION).await?;
+    // (The engineer's ledger is set aside so its goal is g1 too; the underground recipe is off so one free ghost can't be had.)
+    let number = c.modlua(r###"local E, G for k,v in pairs(package.loaded) do if k:find("scripts.engineer") then E=v end if k:find("scripts.goals") then G=v end end local rec for _,r in pairs(storage.engineers) do rec=r end storage.test_rec = rec.id local e = rec.entity local s = game.surfaces[1] for _,o in pairs(s.find_entities_filtered{area={{42,20},{58,28}}}) do if o.type ~= "character" then o.destroy() end end for _,n in pairs({"transport-belt","underground-belt","iron-gear-wheel","iron-plate"}) do e.remove_item{name=n,count=100000} end for _,o in pairs(s.find_entities_filtered{type="container",force="player"}) do for _,n in pairs({"transport-belt","underground-belt","iron-gear-wheel"}) do o.remove_item{name=n,count=100000} end end e.teleport({50,18}) e.insert{name="transport-belt",count=2} e.insert{name="underground-belt",count=1} e.insert{name="iron-plate",count=20} local r = e.force.recipes["underground-belt"] storage.test_ug = r.enabled r.enabled = false local b = E.create(rec.owner, s, e.force, {x=50,y=8}, {1,1,1}, "Sibling") b.entity.clear_items_inside() storage.test_sibling = b.id storage.test_goals = storage.goals and storage.goals[rec.id] storage.goals = storage.goals or {} storage.goals[rec.id] = nil storage.layout_index = nil local function box(x0,y0,x1,y1) return {left_top={x=x0,y=y0},right_bottom={x=x1,y=y1}} end local function goal(item, boxes) return {item=item, surface=s.name, status="PAUSED", origin="PLAYER", rate=60, tasks={}, block={boxes=boxes}} end local mine = G.add_custom(rec, goal("iron-plate", {box(44,22,48,23), box(44,25,46,26)})) local theirs = G.add_custom(b, goal("copper-plate", {box(48,22,51,23)})) assert(mine.id == "g1" and theirs.id == "g1") local function ghost(name, x, y) s.create_entity{name="entity-ghost",inner_name=name,position={x,y},direction=defines.direction.east,force=e.force} end for x=44,55 do ghost("transport-belt", x+0.5, 22.5) end for _,x in pairs({44,45,51,53}) do ghost("underground-belt", x+0.5, 25.5) end rcon.print(b.number)"###).await?;
+    let number: i64 = number
+        .trim()
+        .parse()
+        .map_err(|e| format!("[{case}] fixture ({e}): {number}"))?;
+    let seen = c.tool("observe", json!({"radius":16})).await?["ghosts"].clone();
+    check_eq!(
+        case,
+        vec![
+            seen["count"].clone(),
+            seen["reserved_count"].clone(),
+            seen["items_ready_for"].clone()
+        ],
+        vec![json!(16), json!(9), json!(3)],
+        "held items go to free ghosts only: {seen}"
+    );
+    check_eq!(
+        case,
+        seen["missing_items"].as_array().map(|a| a
+            .iter()
+            .map(|v| (text(&v["item"]), num(&v["short"])))
+            .collect::<Vec<_>>()),
+        Some(vec![("transport-belt", 3.), ("underground-belt", 1.)]),
+        "reserved ghosts are no deficit: {seen}"
+    );
+    check_eq!(
+        case,
+        seen["reserved"],
+        json!([
+            {"count":6,"goal":"g1","item":"iron-plate","area":{"x0":44,"y0":22,"x1":48,"y1":26}},
+            {"count":3,"engineer":number,"item":"copper-plate","area":{"x0":48,"y0":22,"x1":51,"y1":23}}
+        ]),
+        "own goal by id, the sibling's g1 by engineer"
+    );
+    c.tool("build_ghosts", json!({"x":50,"y":24,"radius":10}))
+        .await?;
+    let built = done(c, case, 120_000).await?;
+    let r = &built["data"]["result"];
+    check_eq!(
+        case,
+        r["built"],
+        json!([{"name":"transport-belt","count":5},{"name":"underground-belt","count":1}]),
+        "only the buildable ghosts: {r}"
+    );
+    let skipped: Vec<_> = r["skipped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| (text(&v["name"]), num(&v["count"]), text(&v["why"])))
+        .collect();
+    let own = "in an area reserved for a goal: your goal g1 (iron-plate)";
+    let sibling = format!(
+        "in an area reserved for a goal of engineer #{number} (not one of your goals) (copper-plate)"
+    );
+    for (name, count, why) in [
+        ("transport-belt", 4., own),
+        ("transport-belt", 3., sibling.as_str()),
+        ("underground-belt", 2., own),
+    ] {
+        check!(
+            case,
+            skipped.contains(&(name, count, why)),
+            "{count} {name} skipped as {why}: {r}"
+        );
+    }
+    check!(
+        case,
+        skipped.len() == 4
+            && skipped
+                .iter()
+                .any(|(name, count, why)| *name == "underground-belt"
+                    && *count == 1.
+                    && why.contains("no underground-belt to be had here")),
+        "the free underground with no item says why: {r}"
+    );
+    // 3 belts short: two crafts (4 belts, 6 plates), one belt over. Counting the reserved ones would craft more.
+    let after = parsed(&c.modlua(r###"local e = storage.engineers[storage.test_rec].entity local s = game.surfaces[1] rcon.print(helpers.table_to_json({belt=e.get_item_count("transport-belt"), underground=e.get_item_count("underground-belt"), plates=e.get_item_count("iron-plate"), gears=e.get_item_count("iron-gear-wheel"), ghosts=s.count_entities_filtered{name="entity-ghost",area={{42,20},{58,28}}}}))"###).await?)?;
+    check_eq!(
+        case,
+        after,
+        json!({"belt":1,"underground":0,"plates":14,"gears":0,"ghosts":10}),
+        "nothing crafted or got for reserved ghosts"
+    );
+    c.modlua(r###"local R for k,v in pairs(package.loaded) do if k:find("scripts.roster") then R=v end end assert(R.remove_engineer(storage.test_sibling, true)) storage.goals[storage.test_rec] = storage.test_goals storage.layout_index = nil storage.engineers[storage.test_rec].entity.force.recipes["underground-belt"].enabled = storage.test_ug for _,o in pairs(game.surfaces[1].find_entities_filtered{area={{42,20},{58,28}}}) do if o.type ~= "character" then o.destroy() end end storage.test_sibling, storage.test_goals, storage.test_ug = nil, nil, nil storage.test_rec = nil rcon.print(1)"###).await?;
     c.lua(&format!(r#"game.surfaces[1].find_entities_filtered{{type="character"}}[1].teleport({{{}}}) rcon.print(1)"#,before.trim())).await?;
     Ok(())
 }

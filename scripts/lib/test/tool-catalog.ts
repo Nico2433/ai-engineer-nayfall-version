@@ -198,12 +198,12 @@ const TOOLS: Tool[] = [
   },
   {
     name: "take",
-    short_description: "For N items, pass item and count:N once; it waits for production. Without count it collects only what's ready now. Takes items or output from the building at a position (everything if item is omitted).",
+    short_description: "Take an item from the building at a position. For N items, pass item and count:N once; it waits for production. A chest needs count; from a machine, item without count collects only what's ready now. all:true (no item or count) empties its output or chest: only when the player explicitly asked for everything. Unsure what's there? observe first.",
     description:
-      "Collect stored items or available output from the building at a position: a given item, or everything from its output/chest if item is omitted. With item and count, it waits while a machine is still making the rest: call it right after starting the machine, not a timer." +
+      "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine is still making the rest: call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. Unsure what's there? Check with observe first (contents, ready_to_take)." +
       JOB,
     input_schema: object(
-      { x: coordinate, y: coordinate, item: itemName, count: { type: "integer", minimum: 1, maximum: 10000 } },
+      { x: coordinate, y: coordinate, item: itemName, count: { type: "integer", minimum: 1, maximum: 10000 }, all: { type: "boolean" } },
       ["x", "y"],
     ),
   },
@@ -261,7 +261,8 @@ const TOOLS: Tool[] = [
               name: itemName,
               direction: { type: "integer", minimum: 0, maximum: 3 },
               recipe: itemName,
-              count: { type: "integer", minimum: 1, maximum: 10000 },
+               count: { type: "integer", minimum: 1, maximum: 10000 },
+              all: { type: "boolean" },
             },
             required: ["action"],
             additionalProperties: false,
