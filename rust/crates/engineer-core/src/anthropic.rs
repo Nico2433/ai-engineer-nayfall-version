@@ -285,8 +285,9 @@ pub struct AnthropicApi {
 impl AnthropicApi {
     /// A local model server (Ollama, llama-server): a dummy key when it needs none, one retry, a ten-minute timeout.
     pub fn local(url: &str, api_key: Option<&str>) -> AnthropicApi {
+        let url = url.trim_end_matches('/');
         AnthropicApi {
-            base_url: url.trim_end_matches('/').to_string(),
+            base_url: url.strip_suffix("/v1").unwrap_or(url).to_string(),
             api_key: api_key
                 .filter(|k| !k.is_empty())
                 .unwrap_or("ollama")

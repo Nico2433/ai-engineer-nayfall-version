@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.48
+Date: 06. 12. 2026
+  Changes:
+    - Detect the Local server's inference API on save and put Load models beside the model field, matching the OpenAI-compatible form.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.47
 Date: 06. 12. 2026
   Changes:

@@ -357,7 +357,8 @@ pub fn anthropic_key_shape(key: &str) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerInput {
     pub backend: Backend,
-    pub local_api: LocalApi,
+    /// None detects the API before saving a Local server.
+    pub local_api: Option<LocalApi>,
     pub url: String,
     pub model: String,
     pub context: i64,
@@ -369,6 +370,7 @@ pub struct ServerInput {
 }
 
 fn apply_server(
+    opts: &ConfigOptions,
     config: &mut Config,
     input: &ServerInput,
     changes: &mut HashMap<Slot, Change>,
@@ -390,6 +392,15 @@ fn apply_server(
     }
     let slot = input.backend.slot();
     let old_url = endpoint_of(config, slot);
+    let local_api = match (input.backend, input.local_api) {
+        (Backend::Openai, _) => LocalApi::default(),
+        (Backend::Local, Some(api)) => api,
+        (Backend::Local, None) => {
+            use engineer_core::setup::Host;
+            let key = model_list_key(opts, slot, &url, input.key.as_deref());
+            crate::host::ConsoleHost::new().detect_local_api(&url, key.as_deref())?
+        }
+    };
     // The models set up before stay profiles to switch back to, each keeping its own endpoint's key binding.
     let mut kept = config.clone();
     detach(&mut kept);
@@ -401,11 +412,7 @@ fn apply_server(
     }
     .unwrap_or_default();
     let block = LocalModel {
-        local_api: if input.backend == Backend::Local {
-            input.local_api
-        } else {
-            LocalApi::default()
-        },
+        local_api,
         url: Some(url.clone()),
         model: Some(input.model.trim().to_string()),
         context: Some(input.context),
@@ -463,9 +470,21 @@ pub fn save_server(
 ) -> Result<String, String> {
     let mut config = need(opts)?;
     let mut changes = HashMap::new();
-    apply_server(&mut config, input, &mut changes)?;
+    apply_server(opts, &mut config, input, &mut changes)?;
     save(&mut config, opts, changes, allow_plaintext)?;
-    Ok(format!("Now using {} on the server.", input.model.trim()))
+    let model = input.model.trim();
+    if let Some(local) = config
+        .local
+        .as_ref()
+        .filter(|_| input.backend == Backend::Local)
+    {
+        Ok(format!(
+            "Now using {model} via {}.",
+            local.local_api.label()
+        ))
+    } else {
+        Ok(format!("Now using {model} on the server."))
+    }
 }
 
 /// The models an OpenAI-compatible API lists, asked with `key` (typed now) or, when none is typed and `url` is the address the
@@ -665,7 +684,7 @@ pub fn wizard_finish(
             let cheats = config.profile_cheats.get_or_insert_with(Default::default);
             cheats.entry(format!("claude-{model}")).or_insert(false);
         }
-        Brain::Server(s) => apply_server(&mut config, s, &mut changes)?,
+        Brain::Server(s) => apply_server(opts, &mut config, s, &mut changes)?,
         Brain::Cli { kind, model } => {
             let mut v = serde_json::json!({"name": kind.as_str(), "backend": kind.as_str()});
             if let Some(m) = model.as_deref().filter(|m| !m.trim().is_empty()) {

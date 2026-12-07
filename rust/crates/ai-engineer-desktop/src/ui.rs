@@ -17,7 +17,7 @@ pub struct ServerForm {
     pub model: String,
     pub context: String,
     pub key: String,
-    pub local_api: LocalApi,
+    pub local_api: Option<LocalApi>,
     pub models: LocalModels,
 }
 
@@ -99,9 +99,9 @@ impl UiState {
         let first = self.synced_for.is_empty() && !self.provider.is_empty();
         self.synced_for = signature;
         if let Some(s) = &o.server {
-            let models = if engineer_core::config::trim_url(&self.server.url) == s.url
-                && self.server.local_api == s.local_api
-            {
+            let same_address = engineer_core::config::trim_url(&self.server.url) == s.url;
+            let local_api = self.server.local_api.filter(|_| same_address);
+            let models = if same_address {
                 std::mem::take(&mut self.server.models)
             } else {
                 LocalModels::default()
@@ -111,7 +111,7 @@ impl UiState {
                 model: s.model.clone(),
                 context: s.context.to_string(),
                 key: String::new(),
-                local_api: s.local_api,
+                local_api,
                 models,
             };
         }
@@ -975,7 +975,7 @@ fn model_page(ui: &mut Ui, st: &mut UiState, view: &ViewState, actions: &mut Vec
                 &st.server.key,
                 &mut st.server.model,
                 ModelsTarget::LocalPage(st.server.local_api),
-                260.0,
+                330.0,
                 actions,
             );
             label_small(ui, "Context length (tokens, at least 8192)");

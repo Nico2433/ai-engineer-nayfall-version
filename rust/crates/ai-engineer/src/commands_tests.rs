@@ -151,7 +151,7 @@ fn the_wizard_writes_what_the_console_setup_writes_for_a_local_model() {
     );
     let server = ServerInput {
         backend: Backend::Local,
-        local_api: LocalApi::ChatCompletions,
+        local_api: Some(LocalApi::ChatCompletions),
         url: LOCAL_URL.into(),
         model: "qwen3:4b".into(),
         context: 16384,
@@ -186,7 +186,7 @@ fn the_wizard_writes_what_the_console_setup_writes_for_an_openai_compatible_api(
     );
     let server = ServerInput {
         backend: Backend::Openai,
-        local_api: LocalApi::Messages,
+        local_api: None,
         url: OPENAI_URL.into(),
         model: "gpt-x".into(),
         context: OPENAI_CONTEXT,
@@ -204,7 +204,7 @@ fn an_openai_compatible_api_is_a_provider_with_its_models_and_a_key_that_belongs
     let fx = Fx::new("openai-provider");
     let server = |url: &str, key: Option<&str>, effort: Option<&str>| ServerInput {
         backend: Backend::Openai,
-        local_api: LocalApi::Messages,
+        local_api: None,
         url: url.into(),
         model: "gpt-x".into(),
         context: 64000,
@@ -352,7 +352,7 @@ fn the_wizard_refuses_what_setup_refuses_and_writes_nothing() {
     let bad = |url: &str, context: i64| {
         Brain::Server(ServerInput {
             backend: Backend::Local,
-            local_api: LocalApi::Messages,
+            local_api: Some(LocalApi::Messages),
             url: url.into(),
             model: "m".into(),
             context,
@@ -436,7 +436,7 @@ fn a_coding_cli_through_the_wizard_is_a_profile_without_a_key() {
 fn set_up(fx: &Fx) {
     let server = ServerInput {
         backend: Backend::Local,
-        local_api: LocalApi::Messages,
+        local_api: Some(LocalApi::Messages),
         url: LOCAL_URL.into(),
         model: "qwen3:4b".into(),
         context: 16384,
@@ -562,8 +562,8 @@ fn keys_are_checked_set_and_removed_one_at_a_time_without_touching_the_rest() {
 }
 
 #[test]
-fn local_gateway_model_listing_uses_the_key_for_the_form_address_without_saving() {
-    use std::io::{BufRead, BufReader, Write};
+fn local_gateway_is_detected_and_model_listing_respects_the_key_binding() {
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::time::Duration;
 
@@ -571,11 +571,46 @@ fn local_gateway_model_listing_uses_the_key_for_the_form_address_without_saving(
     set_up(&fx);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    save_server(
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..5 {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let request: Vec<_> = {
+                let mut reader = BufReader::new(&stream);
+                let headers: Vec<_> = reader
+                    .by_ref()
+                    .lines()
+                    .map(Result::unwrap)
+                    .take_while(|line| !line.is_empty())
+                    .collect();
+                if headers[0].starts_with("POST ") {
+                    let mut body = [0];
+                    reader.read_exact(&mut body).unwrap();
+                    assert_eq!(&body, b"{");
+                }
+                headers
+            };
+            let (status, body) = match request[0].as_str() {
+                "POST /v1/messages?beta=true HTTP/1.1" => ("404 Not Found", "{}"),
+                "POST /v1/chat/completions HTTP/1.1" => ("400 Bad Request", "{}"),
+                _ => (
+                    "200 OK",
+                    r#"{"data":[{"id":"local-model"},{"id":"strata-qwen"},{"id":"radiance-qwen"}]}"#,
+                ),
+            };
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            requests.push(request);
+        }
+        requests
+    });
+    let answer = save_server(
         &fx.opts(),
         &ServerInput {
             backend: Backend::Local,
-            local_api: LocalApi::ChatCompletions,
+            local_api: None,
             url: url.clone(),
             model: "local-model".into(),
             context: 16384,
@@ -586,26 +621,9 @@ fn local_gateway_model_listing_uses_the_key_for_the_form_address_without_saving(
         false,
     )
     .unwrap();
+    assert!(answer.contains("Chat Completions"));
     let before = fx.disk();
-    let server = std::thread::spawn(move || {
-        let mut requests = Vec::new();
-        for _ in 0..3 {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
-            let request: Vec<_> = BufReader::new(&stream)
-                .lines()
-                .map(Result::unwrap)
-                .take_while(|line| !line.is_empty())
-                .collect();
-            let body =
-                r#"{"data":[{"id":"local-model"},{"id":"strata-qwen"},{"id":"radiance-qwen"}]}"#;
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-            requests.push(request);
-        }
-        requests
-    });
+    assert_eq!(before["local"]["localApi"], "chat-completions");
     let api = LocalApi::ChatCompletions;
     let expected = ["local-model", "strata-qwen", "radiance-qwen"];
     assert_eq!(
@@ -621,6 +639,14 @@ fn local_gateway_model_listing_uses_the_key_for_the_form_address_without_saving(
         expected
     );
     let calls = server.join().unwrap();
+    for probe in &calls[..2] {
+        assert!(
+            probe
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case("authorization: Bearer test-saved-key"))
+        );
+    }
+    let calls = &calls[2..];
     assert_eq!(calls[0][0], "GET /v1/models HTTP/1.1");
     assert!(
         calls[0]
@@ -647,7 +673,7 @@ fn a_server_and_the_game_connection_are_saved_with_the_setups_validation() {
     set_up(&fx);
     let server = |url: &str, model: &str, context: i64, key: Option<&str>| ServerInput {
         backend: Backend::Local,
-        local_api: LocalApi::Messages,
+        local_api: Some(LocalApi::Messages),
         url: url.into(),
         model: model.into(),
         context,

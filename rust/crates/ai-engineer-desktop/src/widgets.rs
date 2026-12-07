@@ -8,14 +8,18 @@ use eframe::egui::{
 };
 use engineer_core::config::{LocalApi, trim_url, url_problem};
 
-pub fn local_api_picker(ui: &mut Ui, api: &mut LocalApi) {
+pub fn local_api_picker(ui: &mut Ui, api: &mut Option<LocalApi>) {
     label_small(ui, "Server API");
     egui::ComboBox::from_id_salt("local-server-api")
-        .selected_text(api.label())
+        .selected_text(api.map_or("Automatic", LocalApi::label))
         .show_ui(ui, |ui| {
-            for choice in [LocalApi::Messages, LocalApi::ChatCompletions] {
+            for choice in [
+                None,
+                Some(LocalApi::Messages),
+                Some(LocalApi::ChatCompletions),
+            ] {
                 if ui
-                    .selectable_label(*api == choice, choice.label())
+                    .selectable_label(*api == choice, choice.map_or("Automatic", LocalApi::label))
                     .hand()
                     .clicked()
                 {
@@ -29,11 +33,11 @@ pub fn local_api_picker(ui: &mut Ui, api: &mut LocalApi) {
 #[derive(Clone, Default)]
 pub struct LocalModels {
     loading: bool,
-    reply: Option<(LocalApi, String, Result<Vec<String>, String>)>,
+    reply: Option<(Option<LocalApi>, String, Result<Vec<String>, String>)>,
 }
 
 impl LocalModels {
-    pub fn got(&mut self, api: LocalApi, url: String, result: Result<Vec<String>, String>) {
+    pub fn got(&mut self, api: Option<LocalApi>, url: String, result: Result<Vec<String>, String>) {
         self.loading = false;
         self.reply = Some((api, url, result));
     }
@@ -61,8 +65,40 @@ impl LocalModels {
         {
             self.reply = None;
         }
+        label_small(ui, "Model");
+        let width = width.min((ui.available_width() - 136.0).max(90.0));
         ui.horizontal(|ui| {
-            label_small(ui, "Model");
+            let mut manual = false;
+            if let Some((_, _, Ok(models))) = &self.reply
+                && !models.is_empty()
+            {
+                egui::ComboBox::from_id_salt("local-server-model")
+                    .width(width)
+                    .selected_text(if model.is_empty() {
+                        "Choose a model"
+                    } else {
+                        model.as_str()
+                    })
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(false, "Enter a model manually")
+                            .hand()
+                            .clicked()
+                        {
+                            manual = true;
+                        }
+                        for name in models {
+                            if ui.selectable_label(model == name, name).hand().clicked() {
+                                model.clone_from(name);
+                            }
+                        }
+                    });
+            } else {
+                ui.add(field(model, "e.g. local-model", width));
+            }
+            if manual {
+                self.reply = None;
+            }
             let enabled = !self.loading && url_problem(&url).is_none();
             let label = if self.loading {
                 "Asking…"
@@ -70,7 +106,7 @@ impl LocalModels {
                 "Load models"
             };
             if ui
-                .add_enabled_ui(enabled, |ui| link(ui, label))
+                .add_enabled_ui(enabled, |ui| button(ui, label))
                 .inner
                 .clicked()
             {
@@ -83,44 +119,12 @@ impl LocalModels {
                 });
             }
         });
-        let reply = self.reply.as_ref().map(|(_, _, reply)| reply);
-        if let Some(Ok(models)) = reply
-            && !models.is_empty()
-        {
-            let mut manual = false;
-            egui::ComboBox::from_id_salt("local-server-model")
-                .width(width)
-                .selected_text(if model.is_empty() {
-                    "Choose a model"
-                } else {
-                    model.as_str()
-                })
-                .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(false, "Enter a model manually")
-                        .hand()
-                        .clicked()
-                    {
-                        manual = true;
-                    }
-                    for name in models {
-                        if ui.selectable_label(model == name, name).hand().clicked() {
-                            model.clone_from(name);
-                        }
-                    }
-                });
-            if manual {
-                self.reply = None;
+        match self.reply.as_ref().map(|(_, _, reply)| reply) {
+            Some(Ok(models)) if models.is_empty() => label_small(ui, "The server lists no models."),
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).color(WARN));
             }
-        } else {
-            ui.add(field(model, "e.g. local-model", width));
-            match reply {
-                Some(Ok(_)) => label_small(ui, "The server lists no models."),
-                Some(Err(e)) => {
-                    ui.label(RichText::new(e).color(WARN));
-                }
-                None => {}
-            }
+            _ => {}
         }
     }
 }

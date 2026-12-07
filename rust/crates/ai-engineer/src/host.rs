@@ -163,6 +163,45 @@ pub fn secret_input(
 }
 
 impl Host for ConsoleHost {
+    fn detect_local_api(&self, url: &str, api_key: Option<&str>) -> Result<LocalApi, String> {
+        let base = url.strip_suffix("/v1").unwrap_or(url);
+        let probe = |path: &str| {
+            let mut req = self
+                .agent
+                .post(&format!("{base}{path}"))
+                .config()
+                .timeout_global(Some(Duration::from_secs(4)))
+                .build()
+                .header("content-type", "application/json");
+            for (name, value) in key_headers(api_key) {
+                req = req.header(name, value);
+            }
+            // Malformed JSON cannot describe a generation or select a model, even a gateway default.
+            let status = req
+                .send("{")
+                .map_err(|_| "The server didn't answer.")?
+                .status()
+                .as_u16();
+            match status {
+                400 | 422 => Ok(true),
+                404 | 405 | 501 => Ok(false),
+                401 | 403 => Err("The server didn't accept the key (or asks for one)."),
+                300..=399 => Err("The server redirected the request; that isn't followed."),
+                _ => Err("The server didn't identify its API."),
+            }
+        };
+        let detected = (|| {
+            if probe("/v1/messages?beta=true")? {
+                return Ok(LocalApi::Messages);
+            }
+            if probe("/v1/chat/completions")? {
+                return Ok(LocalApi::ChatCompletions);
+            }
+            Err("The server didn't identify its API.")
+        })();
+        detected.map_err(|e| format!("{e} Select the Server API manually to continue."))
+    }
+
     fn read_line(&mut self, question: &str) -> String {
         print!("{question}");
         let _ = std::io::stdout().flush();

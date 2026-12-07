@@ -42,6 +42,10 @@ pub trait Host {
     fn check_anthropic_key(&self, key: &str) -> Result<(), KeyCheck>;
     /// Ollama's `/api/tags`, else the OpenAI-style `/v1/models`.
     fn local_models(&self, url: &str, api_key: Option<&str>) -> Result<Vec<String>, ModelsError>;
+    /// Identifies the local server's inference API without submitting a generation request.
+    fn detect_local_api(&self, _url: &str, _api_key: Option<&str>) -> Result<LocalApi, String> {
+        Err("The server API could not be detected.".into())
+    }
     /// `{url}/models` of an OpenAI-compatible server.
     fn openai_models(&self, url: &str, api_key: Option<&str>) -> Result<Vec<String>, String>;
     /// Lines about a coding CLI found on the PATH (version, warnings).
@@ -904,8 +908,22 @@ fn ask_local(
             break;
         }
     }
-    host.say("Server API: 1. Messages  2. Chat Completions");
-    let default_api = match start.local_api {
+    let detected = match host.detect_local_api(&url, api_key.as_deref()) {
+        Ok(api) => {
+            host.say(&format!("Detected server API: {}.", api.label()));
+            api
+        }
+        Err(problem) => {
+            host.say(&problem);
+            if url == start_url {
+                start.local_api
+            } else {
+                LocalApi::default()
+            }
+        }
+    };
+    host.say("Server API: 1. Messages  2. Chat Completions (Enter keeps the default)");
+    let default_api = match detected {
         LocalApi::Messages => "1",
         LocalApi::ChatCompletions => "2",
     };

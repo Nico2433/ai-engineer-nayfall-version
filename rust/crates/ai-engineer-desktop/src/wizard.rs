@@ -31,7 +31,7 @@ pub struct Wizard {
     pub model: String,
     pub context: String,
     pub think: bool,
-    pub local_api: LocalApi,
+    pub local_api: Option<LocalApi>,
     pub local_key: String,
     pub local_models: LocalModels,
     pub advanced: bool,
@@ -87,10 +87,7 @@ impl Wizard {
                 .unwrap_or(16384)
                 .to_string(),
             think: o.server.as_ref().is_none_or(|s| s.think),
-            local_api: o
-                .server
-                .as_ref()
-                .map_or(LocalApi::default(), |s| s.local_api),
+            local_api: None,
             local_key: String::new(),
             local_models: LocalModels::default(),
             advanced: false,
@@ -475,7 +472,7 @@ fn step_brain(ui: &mut egui::Ui, w: &mut Wizard, view: &ViewState, actions: &mut
                     &w.local_key,
                     &mut w.model,
                     ModelsTarget::LocalWizard(w.local_api),
-                    width,
+                    (width - 120.0).max(90.0),
                     actions,
                 );
                 let ui = &mut cols[1];

@@ -353,7 +353,14 @@ impl Worker {
                 self.push_overview();
             }
             Action::SaveServer(input) => {
-                self.notice(commands::save_server(&opts, &input, false));
+                self.send(Update::Busy(Some("Saving server settings".into())));
+                let result = tokio::task::spawn_blocking(move || {
+                    commands::save_server(&opts, &input, false)
+                })
+                .await
+                .unwrap_or_else(|_| Err("The server settings couldn't be saved.".into()));
+                self.send(Update::Busy(None));
+                self.notice(result);
                 self.refresh_models();
                 self.push_overview();
             }
@@ -363,7 +370,12 @@ impl Worker {
                 let address = url.clone();
                 let result = tokio::task::spawn_blocking(move || match target {
                     ModelsTarget::LocalPage(api) | ModelsTarget::LocalWizard(api) => {
-                        commands::list_local_models(&o, api, &address, key.as_deref())
+                        commands::list_local_models(
+                            &o,
+                            api.unwrap_or_default(),
+                            &address,
+                            key.as_deref(),
+                        )
                     }
                     ModelsTarget::Page | ModelsTarget::Wizard => {
                         commands::list_openai_models(&o, &address, key.as_deref())
@@ -559,8 +571,15 @@ impl Worker {
                         return;
                     }
                 }
-                let saved = commands::load_plain(&opts).ok().flatten();
-                match commands::wizard_finish(&opts, &input, saved.as_ref(), false) {
+                self.send(Update::Busy(Some("Saving settings".into())));
+                let result = tokio::task::spawn_blocking(move || {
+                    let saved = commands::load_plain(&opts).ok().flatten();
+                    commands::wizard_finish(&opts, &input, saved.as_ref(), false)
+                })
+                .await
+                .unwrap_or_else(|_| Err("The settings couldn't be saved.".into()));
+                self.send(Update::Busy(None));
+                match result {
                     Ok(_) => {
                         self.send(Update::WizardDone);
                         self.notice(Ok("Settings saved.".into()));
