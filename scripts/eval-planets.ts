@@ -416,6 +416,33 @@ async function run(s: Scenario): Promise<Result> {
   return result;
 }
 
+/** What the Rust app's terminal log shows of the model: its replies ("engineer: ...", "... text" after tools) and tool
+ * calls ("tool name {json}", with a following "job_failed: ... -> reason" taken as that call's error). */
+function fromAppLog(output: string): { replies: string[]; calls: Array<{ name: string; input: any; error?: string }> } {
+  const replies: string[] = [];
+  const calls: Array<{ name: string; input: any; error?: string }> = [];
+  for (const line of output.split("\n")) {
+    const body = line.replace(/^\[[^\]]*\]/, "");
+    const said = /^\s*(?:engineer:|\.\.\.)\s+(.*)$/.exec(body);
+    if (said) {
+      replies.push(said[1]!);
+      continue;
+    }
+    const tool = /^\s+tool (\S+) (.*)$/.exec(body);
+    if (tool) {
+      let input: any = tool[2];
+      try {
+        input = JSON.parse(tool[2]!);
+      } catch {}
+      calls.push({ name: tool[1]!, input });
+      continue;
+    }
+    const failed = /^\s+job_failed: .*? -> (.*)$/.exec(body);
+    if (failed && calls.length) calls[calls.length - 1]!.error ??= failed[1];
+  }
+  return { replies, calls };
+}
+
 /** The same scenario with the Rust app as the engineer: it runs as its own process (own temporary home, no keyring) on the
  * planet's world, paired as the test owner; the check reads the game. Its replies and tool calls aren't visible from here. */
 async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlanet>>["server"], lua: Lua, started: number, setup?: unknown): Promise<Result> {
@@ -477,7 +504,7 @@ async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlane
         quietSince = now;
       }
       if (!s.final) {
-        check = await s.check({ lua, replies: [], calls: [], events: [], setup });
+        check = await s.check({ lua, ...fromAppLog(output), events: [], setup });
         if (check.ok) {
           stopped = "success";
           break;
@@ -489,7 +516,7 @@ async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlane
         break;
       }
     }
-    check = await s.check({ lua, replies: [], calls: [], events: [], setup });
+    check = await s.check({ lua, ...fromAppLog(output), events: [], setup });
   } catch (error) {
     stopped = `error: ${error instanceof Error ? error.message : String(error)}`;
     console.error(stopped);
@@ -500,6 +527,7 @@ async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlane
     writeFileSync(join(runDir, `${s.id}-app.log`), output);
   }
   // ("[18:15:30]   tool recipes {...}")
+  const logged = fromAppLog(output);
   const toolLines = output.match(/^(\[[^\]]*\])?\s+tool \S+ [{[]/gm) ?? [];
   const ticks = Number(await lua("rcon.print(game.tick)").catch(() => String(tick0))) - tick0;
   await server.stop().catch(() => {});
@@ -514,9 +542,9 @@ async function runRust(s: Scenario, server: Awaited<ReturnType<typeof startPlane
     turns: (output.match(/turn took/g) ?? []).length,
     requests: 0,
     tool_calls: toolLines.length,
-    tool_errors: 0,
-    errors: [],
-    impossible: [],
+    tool_errors: logged.calls.filter((c) => c.error).length,
+    errors: logged.calls.filter((c) => c.error).map((c) => `${c.name}: ${c.error!.slice(0, 160)}`),
+    impossible: logged.calls.filter((c) => c.error && IMPOSSIBLE.test(c.error)).map((c) => `${c.name}: ${c.error!.slice(0, 160)}`),
     prompt_tokens: 0,
     completion_tokens: 0,
     tools_per_request: [],
