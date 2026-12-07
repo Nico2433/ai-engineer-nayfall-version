@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.50
+Date: 07. 12. 2026
+  Changes:
+    - /ai supply [gps] lets the owner point the engineer's current give, insert or gathering job at a plain chest; it takes only what is still missing. /ai supply off cancels it.
+    - A farm goal on an existing burner tower can close the seed loop: a burner assembler makes seeds from part of the harvest and returns them to the same tower, with fuel chests and arms for every burner. The goal completes only after a crafted seed has returned.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.49
 Date: 07. 12. 2026
   Changes:
