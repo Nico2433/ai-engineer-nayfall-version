@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.52
+Date: 07. 12. 2026
+  Changes:
+    - A seed loop fills its tower first: the harvest goes to seeds until every free cell has one coming, then export resumes (all 17 cells planted in 14 minutes instead of 7 in 30; about 4 times the wood exported).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.51
 Date: 07. 12. 2026
   Bugfixes:
