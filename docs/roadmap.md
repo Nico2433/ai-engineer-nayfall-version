@@ -22,7 +22,7 @@ Status values: `planned`, `in progress`, `done`, `dropped`.
 | Imports: the owner brings what a planet can't make | partial | Goals, `craft` and `give` say what to ask for ("ask your owner to bring N", 10 min at the goal's rate); the engineer only asks, imports never become free items. Keep-busy off Nauvis asks once per request and reopens when the items are held (fixtures only; not yet shown end to end in a game). Not yet for the owner's own goals |
 | Factory planner: `calc` tool and a Planner tab | planned | Trees first; byproducts and oil later, with fluids in goals |
 | Blueprints: build from one the owner picks (the owner's library `player.blueprints`, the save's "game blueprints" shelf `game.blueprints`, a blueprint item handed over, or a pasted string; the engineer places each entity itself, checking it can make them; `cost_to_build` for the bill), and save its own lines as blueprints (`create_blueprint` into the game shelf, which is read/write, or as a string) | planned | `LuaRecord` (2.1). "My blueprints" records are read-only and may be previews (`is_preview`) until synced; only the owner's library, never other players' |
-| Extermination mode: targets by pollution/base, war loadout (grid energy budget), turret creep, spidertron; pick counters from enemy resistances (weakest damage types from the enemy prototypes vs. the damage of the ammo, turrets and weapons we can make) | planned | Needs the task queue |
+| Extermination mode: targets by pollution/base, war loadout (grid energy budget), turret creep, spidertron; pick counters from enemy resistances (weakest damage types from the enemy prototypes vs. the damage of the ammo, turrets and weapons we can make) | planned | Needs the task queue. Live notes: [Lignumis playtest 2026-12-06](#lignumis-extermination-playtest-notes-2026-12-06) |
 | Recipe index cache, after measuring a big modpack | planned | [performance.md](performance.md) |
 | Faster tests: SPEED 30 for the other test scripts once each passes at it | planned | autopilot: x24 real |
 | Cell parts and fuel from the world's own tech (burner goals) | done | Bricks automated on Lignumis (`test:planet-goals` lignumis stone-brick) |
@@ -82,3 +82,13 @@ None chosen yet. Measure first ([performance.md](performance.md)); record the be
 ## Dev environment
 
 - Integration tests (`bun run test:game` and the `test:*` scripts) need a Factorio binary. `scripts/factorio.ts` looks in the usual Steam paths, including Steam as a Flatpak (`~/.var/app/com.valvesoftware.Steam/...`); elsewhere set `FACTORIO_BINARY`.
+
+## Lignumis extermination playtest notes (2026-12-06)
+
+Live run on Lignumis, read from the in-game chat (23:30–23:53). Extermination mode is still planned: no nests were cleared. These notes are cases for later tests, not features. Review and reuse existing tests before adding coverage.
+
+- **Turrets and ping placement:** nine loaded turrets on the approach, confirmed by nine `job_done` (50 magazines each). A separate single placement at 15 tiles around a ping also finished with `job_done`.
+- **Different ping and radius:** asked for a circle at 15 around a different ping, the model fell back to a radius over 40 without asking. Seven placements completed, loaded with 50 magazines each; one originally planned location was blocked by a dead trunk and a cliff and was replaced. The first 4 steps persisted and the rest was recovered. The first response took over 60 s.
+- **Refusal vs. choice:** the 45-tile orbit around the latest ping failed on step 2 because another Lignumis spawner was 39 tiles away (the mod enforces 40). That is the mod's exact refusal, unlike the earlier 40+ radius, which was the model's own decision. The 100-tile retry and the return to the start had `job_done`.
+- **To fix:** tell the requested ping and radius apart from all nests in the game; checkpoint partial batches and report the actual outcome.
+- **Not verified:** artillery range and auto-targeting (only `find` and recipes, no mode change or shot). Defender capsules and turret ammo were in the inventory but unused (pistol, no ammo). The player reported shields and lasers; the model answered from the inventory without checking the equipment grid, so equipment is not confirmed.
