@@ -326,11 +326,22 @@ local function seed_stock(surface, F, tower)
   return n
 end
 
+-- The harvest's way out: the export arm (a reused inserter or the loop's own).
+local function export_arm(surface, F)
+  return F.site and F.site.inserter and find(surface, F.inserter, F.site.inserter)
+end
+
 -- The assembler makes no more seeds than the tower can use soon (the rest of the wood is for export): the wood
--- arm is switched off while SEED_STOCK are ahead. Asked at each planting and harvest, and by evaluate.
+-- arm is switched off once the seeds ahead cover the free cells (at least SEED_STOCK). While the tower still
+-- has free cells no seed covers, the export arm waits, so the harvest fills the tower first (a 2-seed start
+-- filled 7 of 17 cells in 30 min while sharing). Asked at each planting and harvest, and by evaluate.
 local function cap(surface, F, tower)
+  local stock = seed_stock(surface, F, tower)
+  local free = math.max(0, (F.site and F.site.cells or 0) - surface.count_entities_filtered{name = F.plant, area = F.area})
   local arm = part_at(surface, F.loop, "wood")
-  if arm then arm.disabled_by_script = seed_stock(surface, F, tower) >= SEED_STOCK end
+  if arm then arm.disabled_by_script = stock >= math.max(SEED_STOCK, free) end
+  local out = export_arm(surface, F)
+  if out then out.disabled_by_script = stock < free end
 end
 
 -- A farm that is paused, blocked, cancelled or has lost its tower leaves its wood arm working (the arm is found
@@ -340,6 +351,8 @@ function M.release(goal)
   local surface = F and F.loop and game.surfaces[goal.surface]
   local arm = surface and part_at(surface, F.loop, "wood")
   if arm then arm.disabled_by_script = false end
+  local out = surface and export_arm(surface, F)
+  if out then out.disabled_by_script = false end
 end
 goals.farm_release = M.release
 
