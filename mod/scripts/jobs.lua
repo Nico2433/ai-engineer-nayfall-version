@@ -498,7 +498,7 @@ local function clear_nature(e, job)
   local p = job.position
   local n = 0
   for _, thing in ipairs(e.surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}},
-      type = {"tree", "simple-entity", "item-entity"}}) do
+      type = {"tree", "simple-entity", "item-entity", job.own_tower and "plant" or nil}}) do
     if thing.valid and thing.type == "item-entity" then
       -- (What fits, with its state; the rest stays on the ground.)
       local moved = util.move_stack(thing.stack, e.get_main_inventory())
@@ -1430,8 +1430,9 @@ kinds.place = {
       snap_at, snap_note, snap_drill = container_at_drill(rec, item.place_result, {x = args.x, y = args.y})
     end
     local at, dir4 = snap_at or snapped(item.place_result, args, direction), util.direction_index(direction) or 0
+    local own_tower = goals.loop_tower(rec, item.place_result.name, at)
     local refusal, taken = site.tower_refusal(e.surface, e.force, item.place_result.name, at, dir4,
-      args.farm_chest and site.FARM_ADJACENT or nil)
+      (args.farm_chest or own_tower) and site.FARM_ADJACENT or nil, own_tower)
     if refusal then util.fail(refusal) end
     -- (Logistics may stand in a planting area: said what it costs.)
     if taken > 0 then note = "this takes " .. taken .. " planting cell" .. (taken > 1 and "s" or "") .. " of an agricultural tower" end
@@ -1486,7 +1487,7 @@ kinds.place = {
     end
     if craft_first and not to_gather then craft_one(rec, args.item) end
     -- Where the game will really put it, so stepping out of the way checks the right spot.
-    return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, snap_drill = snap_drill and snap_drill.unit_number or nil,
+    return {item = args.item, entity = item.place_result.name, position = at, recipe = args.recipe, own_tower = own_tower, snap_drill = snap_drill and snap_drill.unit_number or nil,
       direction = direction, belt_type = args.belt_type, note = note, to_gather = to_gather, guard = args.guard, out_chest = out_chest,
       describe = ((to_gather and "getting what a " .. args.item .. " needs, then placing it") or "placing " .. args.item) ..
         (item.place_result.type == "agricultural-tower" and note and (" (" .. note .. ")") or "")}

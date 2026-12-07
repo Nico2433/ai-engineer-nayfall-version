@@ -365,13 +365,12 @@ local function survey(rec)
       end
     end
   end
-  if next(belt_fed) then
-    local kept = {}
-    for _, b in ipairs(w.burners) do
-      if not (belt_fed[b.unit_number] and fuel(b) > 0) then kept[#kept + 1] = b end
-    end
-    w.burners = kept
+  -- (And a farm's seed loop, fed by its own arms: only restarted by hand once empty.)
+  local kept = {}
+  for _, b in ipairs(w.burners) do
+    if not ((belt_fed[b.unit_number] or goals.loop_tower(rec, b.name, b.position)) and fuel(b) > 0) then kept[#kept + 1] = b end
   end
+  w.burners = kept
   return w
 end
 

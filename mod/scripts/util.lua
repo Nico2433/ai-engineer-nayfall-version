@@ -187,8 +187,9 @@ M.PASSABLE = {"resource", "tree", "simple-entity", "character", "item-entity", "
 -- agricultural tower's planting area unless it's logistics (util.tower_ok, site.lua).
 -- (site.lua sets tower_ok: production buildings stay out of agricultural towers' planting areas.)
 function M.tower_ok() return true end
-function M.can_build(surface, force, name, p, dir, removable, adjacent)
-  if not M.tower_ok(surface, name, p, dir, adjacent) then return false end
+-- `own_tower` (a unit number): a part of that tower's seed loop: its area allows it, and plants there are chopped too.
+function M.can_build(surface, force, name, p, dir, removable, adjacent, own_tower)
+  if not M.tower_ok(surface, name, p, dir, adjacent, own_tower) then return false end
   if surface.can_place_entity{name = name, position = p, direction = M.direction_arg(dir), force = force,
     build_check_type = defines.build_check_type.manual} then return true end
   local box = prototypes.entity[name].collision_box
@@ -196,8 +197,13 @@ function M.can_build(surface, force, name, p, dir, removable, adjacent)
   if dir == 1 or dir == 3 then hx, hy = hy, hx end
   local area = {{p.x - hx, p.y - hy}, {p.x + hx, p.y + hy}}
   if surface.count_tiles_filtered{area = area, collision_mask = "water_tile"} > 0 then return false end
-  if not removable then return surface.count_entities_filtered{area = area, type = M.PASSABLE, invert = true} == 0 end
-  for _, other in ipairs(surface.find_entities_filtered{area = area, type = M.PASSABLE, invert = true}) do
+  local passable = M.PASSABLE
+  if own_tower then
+    passable = {"plant"}
+    for _, t in ipairs(M.PASSABLE) do passable[#passable + 1] = t end
+  end
+  if not removable then return surface.count_entities_filtered{area = area, type = passable, invert = true} == 0 end
+  for _, other in ipairs(surface.find_entities_filtered{area = area, type = passable, invert = true}) do
     if not (other.unit_number and removable[other.unit_number]) then return false end
   end
   return true

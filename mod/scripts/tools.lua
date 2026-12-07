@@ -1042,11 +1042,13 @@ tools.goal = function(rec, args)
   if not goal then util.fail("No goal " .. tostring(args.id) .. "; status lists them") end
   if action == "pause" and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
     goal.paused_from, goal.status = goal.status, "PAUSED"
+    if goal.farm then goals.farm_release(goal) end
   elseif action == "resume" and (goal.status == "PAUSED" or goal.status == "PAUSED_BY_OWNER") then
     -- (PAUSED_BY_OWNER, an outpost whose part the owner took away: only an explicit resume puts it back.)
     goal.status, goal.paused_from, goal.reason, goal.evaluated = goal.paused_from or "ACTIVE", nil, nil, nil
   elseif action == "cancel" then
     goal.status = "CANCELLED" goals.touch(goal, rec.id)
+    if goal.farm then goals.farm_release(goal) end
   elseif action ~= "status" then
     util.fail("Goal " .. goal.id .. " is " .. goal.status:lower() .. ", so it can't " .. action)
   end

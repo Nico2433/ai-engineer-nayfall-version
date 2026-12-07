@@ -60,6 +60,13 @@ end
 
 M.tower_of = tower_of -- (tests)
 
+local function set_filter(entity, item)
+  if entity.use_filters and entity.get_filter(1) then return end
+  entity.use_filters = true
+  entity.inserter_filter_mode = "whitelist"
+  entity.set_filter(1, item)
+end
+
 -- jobs' place (jobs.on_placed, set by control.lua): a tower the engineer built for one of its farm goals, at
 -- the goal's tower spot, is bound to it (unit number and force), harvest counted from zero.
 function M.placed(rec, entity)
@@ -68,6 +75,12 @@ function M.placed(rec, entity)
   for _, goal in ipairs(goals.list(rec.id)) do
     local F = goal.farm
     local at = F and F.site and F.site.tower
+    if F and F.loop and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name then
+      for _, part in ipairs(F.loop.parts) do
+        if part.filter and math.abs(part.position.x - p.x) < 0.1 and math.abs(part.position.y - p.y) < 0.1
+          and entity.type == "inserter" then set_filter(entity, part.filter) end
+      end
+    end
     if at and F.bind and not F.unit and goal.status ~= "CANCELLED" and goal.surface == entity.surface.name
       and entity.name == F.entity and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6 then
       F.unit, F.force, F.harvested = entity.unit_number, entity.force.name, 0
@@ -133,6 +146,204 @@ local function overlaps_any(box, list)
     if site.overlaps(box, k) then return true end
   end
   return false
+end
+
+---------------------------------------------------------------------------
+-- The seed loop (F.loop), on a standing tower the owner pointed at: part of the harvest goes to a burner
+-- assembler that makes the seed, which goes back into the same tower; every burner has the world's fuel brought
+-- by an inserter from a chest the engineer keeps stocked. Positions are for a 3x3 tower and assembler with
+-- one-tile inserters, from the tower's center, assembler east; tried in the four rotations.
+
+-- Seeds ahead (in the tower, the assembler and the arm back) before the wood arm is switched off.
+local SEED_STOCK = 2
+-- Seeds put in by hand, only to start a loop with nothing growing and no seed on the way.
+local LOOP_PRIME = 2
+local PEAT_LOW, PEAT_FILL = 5, 15
+
+local function inside(p, box)
+  return p.x >= box.left_top.x and p.x <= box.right_bottom.x and p.y >= box.left_top.y and p.y <= box.right_bottom.y
+end
+
+-- The loop's part with this role, standing.
+local function part_at(surface, L, role)
+  for _, p in ipairs(L.parts) do
+    if p.role == role then return find(surface, p.item, p.position) end
+  end
+end
+
+-- The assembler for the seed: a 3x3 burner one that crafts it, burns `fuel` and can be had.
+local function seed_machine(e, rctx, recipe, fuel, held)
+  local names = {}
+  for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "assembling-machine"}}) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local p = prototypes.entity[name]
+    local burner = reach.burner(p)
+    local item = p.items_to_place_this and p.items_to_place_this[1]
+    if item and burner and burner.fuel_categories and reach.burns(burner, fuel) and p.tile_width == 3 and p.tile_height == 3
+        and util.crafted_by(recipe, p.crafting_categories) and reach.surface_ok(p, e.surface) then
+      local r = e.force.recipes[item.name]
+      if held(item.name) or (r and r.enabled and reach.makeable(rctx, item.name)) then return item.name, name end
+    end
+  end
+end
+
+-- The seed loop for the standing `tower`, with the harvest inserter and chest already there (`reused`) or new
+-- ones opposite the assembler: loop, harvest {inserter, dir, chest}, cells left. Nil when this farm has no loop
+-- to close (no recipe from the harvest), or nil, nil, nil, why when it has one that can't be built.
+local function seed_loop(rec, goal, tower, reused)
+  local F, e = goal.farm, rec.entity
+  local surface, force = e.surface, e.force
+  local recipe = force.recipes[F.seed]
+  if F.self_seeding or not (F.fuel and recipe and recipe.enabled) then return nil end
+  local ing, out = recipe.ingredients, recipe.products
+  if #ing ~= 1 or ing[1].type ~= "item" or ing[1].name ~= goal.item then return nil end
+  if #out ~= 1 or out[1].type ~= "item" or out[1].name ~= F.seed or not out[1].amount then return nil end
+  local function no(why) return nil, nil, nil, why end
+  local fuel = goals.fuel_item(surface, force)
+  local ins = prototypes.item[F.inserter].place_result
+  local burner = reach.burner(ins)
+  local drop, pick = ins.inserter_drop_position, ins.inserter_pickup_position
+  local function reach_of(v) return math.max(math.abs(v.x or v[1]), math.abs(v.y or v[2])) end
+  if tower.prototype.tile_width ~= 3 or not (burner and burner.fuel_categories and reach.burns(burner, fuel))
+      or not reach.burns(reach.burner(tower.prototype) or {}, fuel) or reach_of(drop) > 1.5 or reach_of(pick) > 1.5 then
+    return no("it needs a 3x3 tower and a one-tile burner inserter that both burn " .. fuel)
+  end
+  local home = F.home or e.position
+  local supplies = goals.farm_supplies(e, home)
+  local machine, entity = seed_machine(e, reach.context(force, surface, home), recipe, fuel,
+    function(name) return supplies.held[name] or supplies.chest[name] end)
+  if not machine then return no("no burner assembler for " .. F.seed .. " can be had here") end
+  local t = tower.position
+  local chest = prototypes.item[F.chest].place_result.name
+  local g = tower.prototype.growth_grid_tile_size or 3
+  local _, _, centers = site.plantable(surface, tower.name, t, {plant = F.plant})
+  for k = 0, 3 do
+    local function turn(x, y)
+      for _ = 1, k do x, y = -y, x end
+      return x, y
+    end
+    local function at(x, y)
+      x, y = turn(x, y)
+      return {x = t.x + x, y = t.y + y}
+    end
+    local parts, boxes, ok = {}, {}, true
+    local function add(role, item, name, p, dir, more)
+      local half = prototypes.entity[name].tile_width / 2
+      local box = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+      if overlaps_any(box, boxes) or not util.can_build(surface, force, name, p, dir, nil, site.FARM_ADJACENT, tower.unit_number)
+          or not warm(surface, name, p, dir) then
+        ok = false
+        return
+      end
+      boxes[#boxes + 1] = box
+      local part = more or {}
+      part.role, part.item, part.position, part.dir = role, item, p, dir
+      parts[#parts + 1] = part
+    end
+    local function arm(role, p, vx, vy, filter)
+      add(role, F.inserter, ins.name, p, inserter_dir(ins.name, vx, vy), {filter = filter})
+    end
+    -- A fuel chest and the arm bringing from it to the burner at `to`, from (vx, vy) of it (unturned).
+    local function feeder(role, to, vx, vy)
+      add(role .. "-chest", F.chest, chest, {x = to.x + 2 * vx, y = to.y + 2 * vy}, 0, {fuel = true})
+      arm(role, {x = to.x + vx, y = to.y + vy}, -vx, -vy, fuel)
+    end
+    local harvest
+    if reused then
+      harvest = {inserter = reused.inserter, chest = reused.chest}
+      for _, p in ipairs({reused.inserter, reused.chest}) do
+        boxes[#boxes + 1] = {left_top = {x = p.x - 0.5, y = p.y - 0.5}, right_bottom = {x = p.x + 0.5, y = p.y + 0.5}}
+      end
+    else
+      harvest = {inserter = at(-2, 0), chest = at(-3, 0)}
+      local vx, vy = turn(-1, 0)
+      harvest.dir = inserter_dir(ins.name, vx, vy)
+      add("harvest-chest", F.chest, chest, harvest.chest, 0, {harvest = true})
+      add("harvest", F.inserter, ins.name, harvest.inserter, harvest.dir, {harvest = true, filter = goal.item})
+    end
+    add("assembler", machine, entity, at(4, 0), 0, {recipe = recipe.name})
+    local ex, ey = turn(1, 0)
+    arm("wood", at(2, -1), ex, ey, goal.item)
+    arm("seed", at(2, 1), -ex, -ey, F.seed)
+    -- (Each burner's feeder: the tower, the assembler and the two arms between them.)
+    local nx, ny = turn(0, -1)
+    feeder("fuel-tower", {x = t.x + nx, y = t.y + ny}, nx, ny)
+    local a = at(4, 0)
+    feeder("fuel-assembler", {x = a.x + nx, y = a.y + ny}, nx, ny)
+    feeder("fuel-wood", at(2, -1), nx, ny)
+    feeder("fuel-seed", at(2, 1), -nx, -ny)
+    -- (And the harvest inserter's, on its first free side.)
+    local standing = reused and find(surface, F.inserter, reused.inserter)
+    if ok and (not reused or (standing and standing.burner)) then
+      local served = false
+      for _, v in ipairs({{0, -1}, {0, 1}, {-1, 0}, {1, 0}}) do
+        if not served then
+          local vx, vy = turn(v[1], v[2])
+          local n = #parts
+          feeder("fuel-harvest", harvest.inserter, vx, vy)
+          served = ok
+          if not ok then
+            while #parts > n do parts[#parts], boxes[#boxes] = nil, nil end
+            ok = true
+          end
+        end
+      end
+      ok = served
+    end
+    if ok then
+      local cells = 0
+      for _, c in ipairs(centers) do
+        local cell = {left_top = {x = c.x - g / 2 + 0.01, y = c.y - g / 2 + 0.01},
+          right_bottom = {x = c.x + g / 2 - 0.01, y = c.y + g / 2 - 0.01}}
+        if not overlaps_any(cell, boxes) then cells = cells + 1 end
+      end
+      if cells > 0 then
+        return {parts = parts, fuel = fuel, input = goal.item, need = ing[1].amount, yield = out[1].amount,
+          crafted = 0, returned = 0}, harvest, cells
+      end
+    end
+  end
+  return no("no room around the tower for the assembler, its arms and fuel chests with a cell left to plant")
+end
+
+-- Seeds already on the way back to (or in) the tower.
+local function seed_stock(surface, F, tower)
+  local L = F.loop
+  local input = tower.get_inventory(defines.inventory.agricultural_tower_input)
+  local n = input and input.get_item_count(F.seed) or 0
+  local asm = part_at(surface, L, "assembler")
+  if asm then
+    n = n + asm.get_output_inventory().get_item_count(F.seed) + math.floor(asm.get_item_count(L.input) / L.need) * L.yield
+      + (asm.is_crafting() and L.yield or 0)
+  end
+  local arm = part_at(surface, L, "seed")
+  local held = arm and arm.held_stack
+  if held and held.valid_for_read and held.name == F.seed then n = n + held.count end
+  return n
+end
+
+-- The assembler makes no more seeds than the tower can use soon (the rest of the wood is for export): the wood
+-- arm is switched off while SEED_STOCK are ahead. Asked at each planting and harvest, and by evaluate.
+local function cap(surface, F, tower)
+  local arm = part_at(surface, F.loop, "wood")
+  if arm then arm.disabled_by_script = seed_stock(surface, F, tower) >= SEED_STOCK end
+end
+
+-- A paused or cancelled farm leaves its wood arm working.
+function M.release(goal)
+  local F = goal.farm
+  local surface = F and F.loop and game.surfaces[goal.surface]
+  local arm = surface and part_at(surface, F.loop, "wood")
+  if arm then arm.disabled_by_script = false end
+end
+goals.farm_release = M.release
+
+-- Whether a tower with nothing growing and no seed or wood on the way needs seeds put in by hand.
+local function loop_starved(surface, F, tower)
+  local output = tower.get_inventory(defines.inventory.agricultural_tower_output)
+  return seed_stock(surface, F, tower) == 0 and not (output and output.get_item_count(F.loop.input) >= F.loop.need)
+    and surface.count_entities_filtered{name = F.plant, area = F.area} == 0
 end
 
 -- Where the tower goes: candidates nearest home first (the plant's planting tiles when it names any, else a
@@ -303,12 +514,17 @@ function M.existing_site(rec, goal)
       -- (Its own fuel, not the kit inserter's; and what the chest held already isn't harvest.)
       F.inserter_fuel = ins.prototype.burner_prototype and goals.burner_fuel(ins.prototype, surface, e.force, F.home or e.position) or nil
       baseline(F, tower, drop, goal.item)
+      local loop, _, cells, no_loop = seed_loop(rec, goal, tower, {inserter = ins.position, chest = drop.position})
+      F.loop, F.no_loop = loop, no_loop
       return {tower = t, inserter = ins.position, dir = util.direction_index(ins.direction) or 0, chest = drop.position,
-        cells = n, total = total, bonus = 0, existing = true, reused = true}
+        cells = cells or n, total = total, bonus = 0, existing = true, reused = true}
     end
   end
   baseline(F, tower, nil, goal.item)
-  local parts = layout(e, F, t, (proto.tile_width or 3) / 2)
+  local loop, parts, cells, no_loop = seed_loop(rec, goal, tower)
+  F.loop, F.no_loop = loop, no_loop
+  n = cells or n
+  parts = parts or layout(e, F, t, (proto.tile_width or 3) / 2)
   if not parts then return nil, "no room beside the " .. F.tower .. " at " .. serpent.line(util.pos(t)) .. " for an inserter and a chest" end
   return {tower = t, inserter = parts.inserter, dir = parts.dir, chest = parts.chest, pole = parts.pole, cells = n, total = total,
     bonus = 0, existing = true}
@@ -387,14 +603,19 @@ local function supply(rec, w, goal, h, tower)
   end
   local input = tower.get_inventory(defines.inventory.agricultural_tower_input)
   local in_tower = input and input.get_item_count(F.seed) or 0
-  if in_tower < SEED_LOW then
+  -- (A seed loop seeds itself: by hand only to start it, a couple.)
+  local batch = F.loop and LOOP_PRIME or SEED_BATCH
+  local short = in_tower < SEED_LOW
+  if F.loop then short = loop_starved(e.surface, F, tower) end
+  if short then
     local held = e.get_item_count(F.seed)
-    local steps, got = starter_takes(F, e, {{F.seed, SEED_BATCH - held}})
+    if F.loop then held = math.min(held, batch) end
+    local steps, got = starter_takes(F, e, {{F.seed, batch - held}})
     for _, s in ipairs(steps) do takes[#takes + 1] = s end
     local n = held + (got[F.seed] or 0)
     -- (Seeds the plant gave back, in the farm's chest.)
     local chest = F.site and find(e.surface, F.chest, F.site.chest)
-    local back = chest and math.min(chest.get_item_count(F.seed), SEED_BATCH - n) or 0
+    local back = chest and math.min(chest.get_item_count(F.seed), batch - n) or 0
     if back > 0 then
       takes[#takes + 1] = {action = "take", item = F.seed, count = back, x = chest.position.x, y = chest.position.y}
       n = n + back
@@ -403,7 +624,7 @@ local function supply(rec, w, goal, h, tower)
       inserts[#inserts + 1] = {action = "insert", item = F.seed, count = n, x = tp.x, y = tp.y}
       F.out_of_seeds = nil
     elseif seed_makeable(rec, F) then
-      gather[#gather + 1] = {F.seed, SEED_MAKE}
+      gather[#gather + 1] = {F.seed, F.loop and LOOP_PRIME or SEED_MAKE}
       F.out_of_seeds = nil
     else
       out_of_seeds(rec, goal, h, in_tower)
@@ -426,6 +647,39 @@ local function supply(rec, w, goal, h, tower)
   return nil, F.out_of_seeds or nil
 end
 
+-- A built seed loop: filters kept, the seed cap applied, the fuel chests stocked. A steps job, or nil.
+local function keep_loop(rec, w, goal, h, tower)
+  local F, e = goal.farm, rec.entity
+  local L = F.loop
+  local low, need = {}, 0
+  for _, part in ipairs(L.parts) do
+    local entity = (part.filter or part.fuel) and find(e.surface, part.item, part.position)
+    if entity and part.filter then set_filter(entity, part.filter) end
+    if entity and part.fuel then
+      local have = entity.get_item_count(L.fuel)
+      if have < PEAT_LOW then
+        low[#low + 1] = {position = entity.position, want = PEAT_FILL - have}
+        need = need + PEAT_FILL - have
+      end
+    end
+  end
+  cap(e.surface, F, tower)
+  if need == 0 then return nil end
+  local held = e.get_item_count(L.fuel)
+  local steps, got = starter_takes(F, e, held < need and {{L.fuel, need - held}} or {})
+  local left = held + (got[L.fuel] or 0)
+  for _, c in ipairs(low) do
+    local n = math.min(c.want, left)
+    if n > 0 then
+      steps[#steps + 1] = {action = "insert", item = L.fuel, count = n, x = c.position.x, y = c.position.y}
+      left = left - n
+    end
+  end
+  if #steps > 0 then return job(goal, steps, "stocking the " .. L.fuel .. " chests of the " .. goal.item .. " farm") end
+  local action, waiting, busy = h.get_items(rec, w, {{L.fuel, need}}, goal.item .. " farm")
+  if busy then return action, waiting end
+end
+
 -- What the farm still needs placed: {item, {position, direction}} (the pole line, the tower, the chest, the
 -- inserter (after what it takes from and drops into), the tower's pole).
 local function places(F)
@@ -435,6 +689,9 @@ local function places(F)
   out[#out + 1] = {F.tower, {position = S.tower, seed = F.seed}}
   out[#out + 1] = {F.chest, {position = S.chest, farm_chest = true, exact = true}}
   out[#out + 1] = {F.inserter, {position = S.inserter, direction = S.dir}}
+  for _, p in ipairs(F.loop and F.loop.parts or {}) do
+    if not p.harvest then out[#out + 1] = {p.item, {position = p.position, direction = p.dir, recipe = p.recipe}} end
+  end
   if S.pole then out[#out + 1] = {F.pole, {position = S.pole}} end
   return out
 end
@@ -458,7 +715,10 @@ function M.decide(rec, w, goal, h, C)
       h.tell(rec, "Farming " .. goal.item .. " with the " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ": " .. s.cells ..
         " of " .. s.total .. " cells can grow " .. F.seed .. ". Automated: planting, " .. (F.fuel and ("its " .. F.fuel .. ", ") or "") ..
         "seeds while there are any, and the harvest into the chest at " .. serpent.line(util.pos(s.chest)) ..
-        (s.reused and " (its inserter and chest already there)" or "") .. ". Not automated yet: moving the harvest on to furnaces.")
+        (s.reused and " (its inserter and chest already there)" or "") .. ". Not automated yet: moving the harvest on to furnaces." ..
+        (F.loop and (" Building a seed loop too: a burner assembler makes " .. F.seed .. " from part of the " .. goal.item ..
+          " and returns it to this tower; I keep its " .. F.loop.fuel .. " chests stocked.")
+        or (F.no_loop and (" No seed loop: " .. F.no_loop .. ".") or "")))
     else
       h.tell(rec, "Farming " .. goal.item .. ": a " .. F.tower .. " at " .. serpent.line(util.pos(s.tower)) .. ", " .. s.cells ..
         " of " .. s.total .. " cells plantable" .. (s.bonus > 0 and (" (planet preference +" .. s.bonus .. ")") or "") ..
@@ -473,8 +733,10 @@ function M.decide(rec, w, goal, h, C)
     if F.fuel and e.get_item_count(F.fuel) > 0 then
       steps[#steps + 1] = {action = "insert", item = F.fuel, count = math.min(FUEL_FILL, e.get_item_count(F.fuel)), x = t.x, y = t.y}
     end
-    if e.get_item_count(F.seed) > 0 then
-      steps[#steps + 1] = {action = "insert", item = F.seed, count = math.min(SEED_BATCH, e.get_item_count(F.seed)), x = t.x, y = t.y}
+    local standing = F.loop and tower_of(surface, F, t, rec)
+    if e.get_item_count(F.seed) > 0 and (not standing or loop_starved(surface, F, standing)) then
+      steps[#steps + 1] = {action = "insert", item = F.seed, count = math.min(F.loop and LOOP_PRIME or SEED_BATCH, e.get_item_count(F.seed)),
+        x = t.x, y = t.y}
     end
     return steps
   end
@@ -498,12 +760,17 @@ function M.decide(rec, w, goal, h, C)
     -- What starter chests hold of it (the tower in Obsidiax's) is taken from there, not made.
     -- (And the seeds and the tower's fuel, on the same trip.)
     local wants = {}
-    for _, item in ipairs({F.tower, F.chest, F.inserter, F.pole}) do
-      local short = item and (missing[item] or 0) - e.get_item_count(item)
-      if short and short > 0 then wants[#wants + 1] = {item, short} end
+    local items = {F.tower, F.chest, F.inserter}
+    if F.pole then items[#items + 1] = F.pole end
+    for _, p in ipairs(F.loop and F.loop.parts or {}) do
+      if p.role == "assembler" then items[#items + 1] = p.item end
+    end
+    for _, item in ipairs(items) do
+      local short = (missing[item] or 0) - e.get_item_count(item)
+      if short > 0 then wants[#wants + 1] = {item, short} end
     end
     if #wants > 0 then
-      if e.get_item_count(F.seed) == 0 then wants[#wants + 1] = {F.seed, SEED_BATCH} end
+      if e.get_item_count(F.seed) == 0 then wants[#wants + 1] = {F.seed, F.loop and LOOP_PRIME or SEED_BATCH} end
       if F.fuel and e.get_item_count(F.fuel) == 0 then wants[#wants + 1] = {F.fuel, FUEL_FILL} end
     end
     local takes = starter_takes(F, e, wants)
@@ -512,7 +779,9 @@ function M.decide(rec, w, goal, h, C)
     if not tower and e.get_item_count(F.tower) > 0 then
       return job(goal, primed({{action = "place", item = F.tower, x = t.x, y = t.y, seed = F.seed}}), "placing the " .. F.tower .. " for " .. goal.item)
     end
-    local action, waiting, steps = h.place_all(rec, w, list, nil, goal.item .. " farm")
+    -- (A loop's new arms are primed with its fuel as they're placed.)
+    local extra = F.loop and missing[F.inserter] and {{F.loop.fuel, util.PRIME_FUEL * missing[F.inserter]}} or nil
+    local action, waiting, steps = h.place_all(rec, w, list, extra, goal.item .. " farm")
     if not steps then return action, waiting end
     if #steps > 0 then return job(goal, primed(steps), "building the " .. goal.item .. " farm") end
   end
@@ -520,6 +789,10 @@ function M.decide(rec, w, goal, h, C)
   if not tower then return nil, "waiting for the " .. F.tower end
   if F.electric and not tower.is_connected_to_electric_network() then
     return nil, "the " .. F.tower .. " has no power"
+  end
+  if F.loop then
+    local action, why = keep_loop(rec, w, goal, h, tower)
+    if action or why then return action, why end
   end
   return nil, F.out_of_seeds
 end
@@ -529,9 +802,8 @@ end
 -- The event's buffer is only valid during the event. Items put into the chest or tower by anyone else never
 -- count. Every owner's farm goals on the tower's surface, by owner and goal order, only for the tower bound
 -- to the farm (F.unit and F.force: tower_of, M.placed).
-function M.tower_mined(event)
-  local tower, buffer = event.tower, event.buffer
-  if not (tower and tower.valid and buffer and buffer.valid) then return end
+-- Every farm goal bound to `tower`, by owner and goal order.
+local function each_farm_of(tower, fn)
   local p, name = tower.position, tower.surface.name
   local owners = {}
   for owner in pairs(storage.goals or {}) do owners[#owners + 1] = owner end
@@ -542,11 +814,31 @@ function M.tower_mined(event)
       local at = F and F.site and F.site.tower
       if at and goal.status ~= "CANCELLED" and goal.surface == name and math.abs(at.x - p.x) < 0.6 and math.abs(at.y - p.y) < 0.6
         and F.unit == tower.unit_number and (not F.force or F.force == tower.force.name) then
-        local n = buffer.get_item_count(goal.item)
-        if n > 0 then F.harvested = (F.harvested or 0) + n end
+        fn(goal, F)
       end
     end
   end
+end
+
+local function running(goal) return goal.status == "ACTIVE" or goal.status == "COMPLETE" end
+
+function M.tower_mined(event)
+  local tower, buffer = event.tower, event.buffer
+  if not (tower and tower.valid and buffer and buffer.valid) then return end
+  each_farm_of(tower, function(goal, F)
+    local n = buffer.get_item_count(goal.item)
+    if n > 0 then F.harvested = (F.harvested or 0) + n end
+    if F.loop and running(goal) then cap(tower.surface, F, tower) end
+  end)
+end
+
+-- control.lua's on_tower_planted_seed: a seed left the tower, so the wood arm may be needed again.
+function M.tower_planted(event)
+  local tower = event.tower
+  if not (tower and tower.valid) then return end
+  each_farm_of(tower, function(goal, F)
+    if F.loop and running(goal) then cap(tower.surface, F, tower) end
+  end)
 end
 
 -- The farm's status from the world: built (tower, chest, inserter, power for an electric tower), what its
@@ -569,6 +861,29 @@ function M.evaluate(rec, goal)
   F.chest_max = math.max(F.chest_max or 0, (chest and chest.get_item_count(goal.item) or 0) - (F.chest_base or 0))
   F.harvested = F.harvested or 0
   local supplies = goals.farm_supplies(e, F.home or e.position)
+  -- The seed loop, in stages. Returned: what the assembler made that is no longer in it or in the arm back,
+  -- with that arm dropping into this tower (the engineer never takes from this assembler: goals.fuel_chest).
+  local L = F.loop
+  if L then
+    for _, part in ipairs(L.parts) do
+      if not find(surface, part.item, part.position) then built = false end
+    end
+    local asm, arm = part_at(surface, L, "assembler"), part_at(surface, L, "seed")
+    local recipe = asm and asm.get_recipe()
+    if not (recipe and recipe.name == F.seed) then built = false
+    else
+      local crafted = asm.products_finished * L.yield
+      L.crafted = math.max(L.crafted, crafted)
+      if arm and tower and inside(arm.drop_position, tower.bounding_box) then
+        local held = arm.held_stack
+        local pending = asm.get_output_inventory().get_item_count(F.seed) +
+          (held.valid_for_read and held.name == F.seed and held.count or 0)
+        L.returned = math.max(L.returned, crafted - pending)
+      end
+    end
+    L.built = built
+    if tower then cap(surface, F, tower) end
+  end
   local input = tower and tower.get_inventory(defines.inventory.agricultural_tower_input)
   F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +
     (out and out.get_item_count(F.seed) or 0) + (chest and chest.get_item_count(F.seed) or 0)
@@ -580,14 +895,17 @@ function M.evaluate(rec, goal)
       t.status = built and "COMPLETE" or "AVAILABLE"
     elseif t.kind == "VERIFY" then
       t.measured = F.harvested
-      t.status = (built and F.harvested > 0 and F.chest_max > 0) and "COMPLETE" or (built and "VERIFYING" or "BLOCKED")
+      t.loop = L and true or nil
+      t.status = (built and F.harvested > 0 and F.chest_max > 0 and (not L or L.returned > 0)) and "COMPLETE"
+        or (built and "VERIFYING" or "BLOCKED")
     end
     if t.status ~= before then t.changed = game.tick end
   end
   if goal.status == "ACTIVE" and goal.tasks[#goal.tasks].status == "COMPLETE" then
     goals.finish(rec, goal, "COMPLETE", goal.item .. " is farmed: a " .. F.tower .. " at " .. serpent.line(util.pos(S.tower)) ..
       " plants " .. F.seed .. " and its harvest reaches the chest (" .. F.harvested .. " harvested so far); seeds: " ..
-      (F.self_seeding and "self-seeding" or ("finite (" .. F.seeds_left .. " left)")))
+      (L and ("made from its own " .. goal.item .. " and returned to this tower (" .. L.returned .. " so far)")
+        or F.self_seeding and "self-seeding" or ("finite (" .. F.seeds_left .. " left)")))
   end
 end
 

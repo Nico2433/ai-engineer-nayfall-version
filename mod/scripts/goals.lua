@@ -1148,11 +1148,19 @@ end
 -- (fluid_line.part_removed), so it isn't put back (control.lua's mined handler).
 -- Whether `entity` is a belt line's fuel chest (any goal's, any origin, not cancelled): nothing takes from it but
 -- the line (jobs' give and collecting, other goals' stock).
+-- Also a farm's seed loop: its fuel chests, and its assembler (the seeds there are the tower's).
 function M.fuel_chest(entity)
-  if not (entity and entity.valid and (entity.type == "container" or entity.type == "logistic-container")) then return false end
+  if not (entity and entity.valid and (entity.type == "container" or entity.type == "logistic-container"
+      or entity.type == "assembling-machine")) then return false end
   local p = entity.position
   for _, book in pairs(storage.goals or {}) do
     for _, goal in ipairs(book.list) do
+      local loop = goal.status ~= "CANCELLED" and goal.surface == entity.surface.name and goal.farm and goal.farm.loop
+      for _, part in ipairs(loop and loop.parts or {}) do
+        if (part.fuel or part.role == "assembler") and math.abs(part.position.x - p.x) < 0.1 and math.abs(part.position.y - p.y) < 0.1 then
+          return true
+        end
+      end
       local L = goal.status ~= "CANCELLED" and goal.block and goal.block.belt
       local at = L and L.fuel_chest
       if at and goal.surface == entity.surface.name and math.abs(at.x - p.x) < 0.1 and math.abs(at.y - p.y) < 0.1 then return true end
@@ -1166,6 +1174,25 @@ function M.fuel_chest(entity)
     end
   end
   return false
+end
+
+-- The unit number of the tower whose seed loop (farm.lua) has a part, or the tower itself, named `name` at p, among
+-- this engineer's farms: those parts may stand in that tower's planting area, and are fed by their own arms.
+function M.loop_tower(rec, name, p)
+  local surface = rec.entity.surface.name
+  local function at(q) return math.abs(q.x - p.x) < 0.1 and math.abs(q.y - p.y) < 0.1 end
+  for _, goal in ipairs(M.list(rec.id)) do
+    local F = goal.farm
+    if F and F.loop and F.site and goal.status ~= "CANCELLED" and goal.surface == surface then
+      if name == F.entity and at(F.site.tower) then return F.unit end
+      for _, part in ipairs(F.loop.parts) do
+        if prototypes.item[part.item].place_result.name == name and at(part.position) then return F.unit end
+      end
+      -- (A harvest inserter and chest already there aren't among the parts.)
+      if (name == prototypes.item[F.inserter].place_result.name and at(F.site.inserter))
+        or (name == prototypes.item[F.chest].place_result.name and at(F.site.chest)) then return F.unit end
+    end
+  end
 end
 
 -- The underground pairs' lanes of every owner's fluid lines on `surface` (a name), not cancelled: {axis, line, lo, hi,
@@ -3208,7 +3235,10 @@ end
 -- The owner said stop: their goals pause too (the goal tool resumes them).
 function M.pause_all(rec)
   for _, goal in ipairs(ledger(rec.id).list) do
-    if goal.status == "ACTIVE" or goal.status == "COMPLETE" then goal.paused_from, goal.status = goal.status, "PAUSED" end
+    if goal.status == "ACTIVE" or goal.status == "COMPLETE" then
+      goal.paused_from, goal.status = goal.status, "PAUSED"
+      if goal.farm and M.farm_release then M.farm_release(goal) end
+    end
   end
 end
 
@@ -3286,7 +3316,8 @@ local function task_line(t)
     what = "place a " .. tostring(t.machine) .. " planting " .. t.item .. ", an inserter and a chest for the harvest" ..
       (t.built and t.built > 0 and ", placed" or "")
   elseif t.kind == "VERIFY" and t.farm then
-    what = "check " .. t.target .. " reaches the farm's chest" .. (t.measured and (", " .. t.measured .. " so far") or "")
+    what = "check " .. t.target .. " reaches the farm's chest" .. (t.loop and " and a seed made from it returns to the tower" or "") ..
+      (t.measured and (", " .. t.measured .. " so far") or "")
   elseif t.kind == "BUILD" then
     what = "build " .. (t.count or "?") .. " " .. tostring(t.machine) .. " making " .. t.item .. " (" .. util.rate_text(t.rate) ..
       (t.drills and (", fed by " .. t.drills .. " drills on the ore") or (t.executor == "fluid_line" or t.executor == "fluid_stage") and ", fed by its own pump"
@@ -3363,6 +3394,15 @@ function M.describe(goal, full)
     d.harvested = F.harvested > 0 and F.harvested or nil
     d.growing = F.growing and F.growing > 0 and F.growing or nil
     d.seeds = F.out_of_seeds
+    -- A seed loop, stage by stage: only a returned seed closes it.
+    local L = F.loop
+    if L then
+      d.fed = d.fed:gsub("; seeds: .*$", "; seeds: made from its own " .. L.input .. (L.returned > 0 and "" or " (not proven yet)"))
+      d.seed_loop = {planned = true, built = L.built == true, harvested = F.harvested, seed_crafted = L.crafted,
+        seed_returned = L.returned, wood_exported = math.max(F.chest_max or 0, 0)}
+    elseif F.no_loop then
+      d.seed_loop = {planned = false, why = F.no_loop}
+    end
   end
   -- (Plants: harvested, never planted; step E.)
   if goal.harvests then

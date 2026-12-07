@@ -154,6 +154,7 @@ end)
 jobs.on_placed = function(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) end
 jobs.place_guard = goals.place_guard
 script.on_event(defines.events.on_tower_mined_plant, farm.tower_mined)
+script.on_event(defines.events.on_tower_planted_seed, farm.tower_planted)
 script.on_event(defines.events.on_pre_player_left_game, function(event)
   director.player_left(game.get_player(event.player_index))
 end)

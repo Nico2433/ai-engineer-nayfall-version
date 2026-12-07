@@ -84,7 +84,8 @@ end
 -- The first tower (sorted) whose planting area `proto` at p facing dir may not stand in, else nil; and, when
 -- it's allowed in, how many of the towers' cells it takes. `adjacent`: how far from a tower a container may be
 -- (default ADJACENT; a farm's output chest FARM_ADJACENT).
-function M.blocking(surface, proto, p, dir, adjacent)
+-- `own` (a unit number): that tower doesn't refuse it (its seed loop's parts, farm.lua).
+function M.blocking(surface, proto, p, dir, adjacent, own)
   adjacent = adjacent or ADJACENT
   if proto.type == "plant" then return nil, 0 end
   local foot = M.footprint(proto, p, dir)
@@ -98,7 +99,7 @@ function M.blocking(surface, proto, p, dir, adjacent)
       local near = {left_top = {x = t.position.x - hx, y = t.position.y - hy}, right_bottom = {x = t.position.x + hx, y = t.position.y + hy}}
       ok = inside(foot, near)
     end
-    if not ok then return over, 0 end
+    if not ok and not (own and t.unit_number == own) then return over, 0 end
     -- (Cells of its grid the footprint overlaps, the tower's own cell aside.)
     local r, g = t.prototype.agricultural_tower_radius or 0, t.prototype.growth_grid_tile_size or 3
     for i = -r, r do
@@ -114,23 +115,23 @@ end
 
 -- For util.can_build (planners): false where the place job would refuse it. `adjacent` as for blocking (a
 -- farm's output chest: FARM_ADJACENT).
-function util.tower_ok(surface, name, p, dir, adjacent)
+function util.tower_ok(surface, name, p, dir, adjacent, own)
   local proto = prototypes.entity[name]
   if not proto or LOGISTICS[proto.type] or proto.type == "plant" then return true end
   local h = math.max(proto.tile_width or 1, proto.tile_height or 1) / 2 + REACH
   if surface.count_entities_filtered{type = "agricultural-tower", area = {{p.x - h, p.y - h}, {p.x + h, p.y + h}}, limit = 1} == 0 then
     return true
   end
-  return M.blocking(surface, proto, p, dir, adjacent) == nil
+  return M.blocking(surface, proto, p, dir, adjacent, own) == nil
 end
 
 -- Whether `name` at p facing dir may stand where it is with towers around: nil, or a message saying whose area
 -- it's in and where it could go instead (the nearest spot just outside that's buildable and allowed). Second
 -- result: the planting cells it takes when allowed in an area (logistics).
-function M.tower_refusal(surface, force, name, p, dir, adjacent)
+function M.tower_refusal(surface, force, name, p, dir, adjacent, own)
   local proto = prototypes.entity[name]
   if not proto then return nil, 0 end
-  local over, taken = M.blocking(surface, proto, p, dir, adjacent)
+  local over, taken = M.blocking(surface, proto, p, dir, adjacent, own)
   if not over then return nil, taken end
   local box, t = over.box, over.entity
   -- (The area's edges are on tile edges for a tower on the grid: half a building's size out lands on its grid.)

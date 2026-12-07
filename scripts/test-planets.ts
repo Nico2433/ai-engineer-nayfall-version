@@ -1856,6 +1856,64 @@ async function checkTowerSoil(world: Awaited<ReturnType<typeof startPlanet>>) {
     `farm goal ${goal.result.id} on the tower at (${built.tower.x},${built.tower.y}) reuses its inserter and chest; another force's refused`;
 }
 
+// The seed loop on a standing burner tower: a farm goal of tree-seed builds the assembler, the filtered arms and the
+// peat feeders, and is COMPLETE only once a seed made from the tower's own wood has gone back into it. Growth is
+// hurried by script; nothing else is put into the machines by the test.
+async function checkSeedLoop(world: Awaited<ReturnType<typeof startPlanet>>) {
+  const T = "burner-agricultural-tower";
+  const ai = `__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface `;
+  const GIVE = { "burner-assembling-machine": 1, "burner-inserter": 12, "wooden-chest": 8, peat: 200, "tree-seed": 2 };
+  const give = Object.entries(GIVE).map(([n, c]) => `["${n}"] = ${c}`).join(", ");
+  const tool = async (n: string, args: Record<string, unknown> = {}) => (await world.game.tool(n, args)) as any;
+  const start = JSON.parse(await world.lua(ai +
+    `local c = {x = math.floor(e.position.x) + 0.5, y = math.floor(e.position.y) + 40.5} ` +
+    `for _, x in pairs(s.find_entities_filtered{area = {{c.x - 12, c.y - 12}, {c.x + 12, c.y + 12}}}) do if x.type ~= "character" then x.destroy() end end ` +
+    `local t = {} for x = c.x - 12, c.x + 12 do for y = c.y - 12, c.y + 12 do t[#t + 1] = {name = "grass-1", position = {x, y}} end end s.set_tiles(t) ` +
+    `for _, r in ipairs({"tree-seed", "burner-inserter", "wooden-chest", "burner-assembling-machine"}) do e.force.recipes[r].enabled = true end local had = {} ` +
+    `for n, k in pairs({${give}}) do had[n] = e.get_item_count(n) e.insert{name = n, count = k} end ` +
+    `local tower = s.create_entity{name = "${T}", position = c, force = e.force} ` +
+    `rcon.print(helpers.table_to_json({tower = tower.position, had = had}))`));
+  const goal = await tool("goal", { item: "tree-seed", x: start.tower.x, y: start.tower.y });
+  assert.ok(goal.ok && goal.result.status === "ACTIVE" && goal.result.item === "wood", `a wood farm on the standing tower (${JSON.stringify(goal)})`);
+  const status = async () => (await tool("goal", { action: "status", id: goal.result.id })).result;
+  await world.lua("game.speed = 10 rcon.print(1)");
+  let st: any;
+  const wait = async (what: string, done: (s: any) => boolean, hurry = false) => {
+    for (let i = 0; i < 240; i++) {
+      if (hurry) await world.lua(ai + `for _, p in pairs(s.find_entities_filtered{name = "tree-plant", position = {${start.tower.x}, ${start.tower.y}}, radius = 11}) do ` +
+        `if p.tick_grown > game.tick + 60 then p.tick_grown = game.tick + 60 end end rcon.print(1)`);
+      st = await status();
+      if (done(st)) return;
+      await Bun.sleep(250);
+    }
+    assert.fail(`${what} (${JSON.stringify(st)})`);
+  };
+  await wait("the seed loop is built", (s) => s.seed_loop?.built === true);
+  assert.ok(st.seed_loop.planned && st.seed_loop.seed_returned === 0 && st.status === "ACTIVE", `built is not complete (${JSON.stringify(st)})`);
+  // Every arm picks up from and drops into what it should, filtered.
+  const wired = JSON.parse(await world.lua(ai +
+    `local g for _, x in ipairs(storage.goals[0].list) do if x.id == "${goal.result.id}" then g = x end end ` +
+    `local F = g.farm local E = {tower = s.find_entities_filtered{name = "${T}", position = F.site.tower, radius = 0.5}[1]} ` +
+    `for _, p in ipairs(F.loop.parts) do E[p.role] = s.find_entities_filtered{name = prototypes.item[p.item].place_result.name, position = p.position, radius = 0.5}[1] end ` +
+    `local function on(q, x) local b = x.bounding_box return q.x >= b.left_top.x - 0.2 and q.x <= b.right_bottom.x + 0.2 and q.y >= b.left_top.y - 0.2 and q.y <= b.right_bottom.y + 0.2 end ` +
+    `local links = {harvest = {"tower", "harvest-chest", "wood"}, wood = {"tower", "assembler", "wood"}, seed = {"assembler", "tower", "tree-seed"}} ` +
+    `for _, n in ipairs({"tower", "assembler", "wood", "seed", "harvest"}) do links["fuel-" .. n] = {"fuel-" .. n .. "-chest", n, "peat"} end ` +
+    `local bad, n = {}, 0 for role, l in pairs(links) do local a = E[role] n = n + 1 ` +
+    `local f = a and a.get_filter(1) local name = f and (type(f) == "string" and f or f.name) ` +
+    `if not (a and on(a.pickup_position, E[l[1]]) and on(a.drop_position, E[l[2]]) and name == l[3]) then bad[#bad + 1] = role .. " " .. tostring(name) end end ` +
+    `rcon.print(helpers.table_to_json({n = n, bad = bad, recipe = E.assembler.get_recipe().name}))`));
+  assert.ok(wired.n === 8 && Object.keys(wired.bad).length === 0 && wired.recipe === "tree-seed", `the circuit's arms (${JSON.stringify(wired)})`);
+  await wait("a crafted seed returns to the tower and wood is exported", (s) => s.status === "COMPLETE", true);
+  assert.ok(st.seed_loop.harvested > 0 && st.seed_loop.seed_crafted > 0 && st.seed_loop.seed_returned > 0 && st.seed_loop.wood_exported > 0,
+    `staged evidence (${JSON.stringify(st)})`);
+  await tool("goal", { action: "cancel", id: goal.result.id });
+  await tool("stop");
+  const had = Object.keys(GIVE).map((n) => `["${n}"] = ${start.had[n]}`).join(", ");
+  await world.lua(ai + `game.speed = 1 for _, x in pairs(s.find_entities_filtered{position = {${start.tower.x}, ${start.tower.y}}, radius = 12}) do if x.type ~= "character" then x.destroy() end end ` +
+    `for n, k in pairs({${had}}) do local extra = e.get_item_count(n) - k if extra > 0 then e.remove_item{name = n, count = extra} end end rcon.print(1)`);
+  return `seed loop: ${st.seed_loop.seed_returned} crafted seed(s) back in the tower, ${st.seed_loop.wood_exported} wood exported`;
+}
+
 // Gleba (Nauvis has no tower without Space Age): a vanilla agricultural tower by home (placed by script): the planners' spot checks keep production
 // buildings and storage chests out of its planting area (stash's chest spot, the hand furnace's spot, util.can_build).
 async function checkTowerPlanners(world: Awaited<ReturnType<typeof startPlanet>>) {
@@ -2266,6 +2324,7 @@ for (const name of names) {
     if (name === "obsidiax") console.log(`  ${await checkLavaHeat(world)}`);
     if (name === "gleba") console.log(`  ${await checkTowerPlanners(world)}`);
     if (name === "lignumis") console.log(`  ${await checkTowerSoil(world)}`);
+    if (name === "lignumis") console.log(`  ${await checkSeedLoop(world)}`);
     if (name === "gleba" || name === "nauvis") console.log(`  ${await checkPlantHints(world, name)}`);
     console.log(`  ${await checkBriefStable(world, w.brief)}`);
     console.log(`  ${await checkNoSecondKit(world)}`);
