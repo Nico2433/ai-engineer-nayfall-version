@@ -758,6 +758,16 @@ function M.game_graph(force, surface, center, at_hand)
   local found, machines, unfit = {}, {}, {}
   local g = {rctx = rctx, planet = chk.planet, import = chk.import, native = chk.native, elsewhere = chk.elsewhere}
   g.kind = function(name) return not prototypes.item[name] and prototypes.fluid[name] and "fluid" or "item" end
+  -- Electricity the engineer can't supply here: no power source near home (evaluate's POWER) and no water
+  -- tiles for the steam it builds (Obsidiax). Asked only when a category has both burners and other machines.
+  local no_power
+  local function unpowered()
+    if no_power == nil then
+      no_power = #M.power_sources(surface, force, center) == 0 and not g.pumps("water").present
+    end
+    return no_power
+  end
+  ctx.unpowered, hctx.unpowered = unpowered, unpowered
   -- (Recipes making it as that kind: an item and a fluid may share a name.)
   g.producers = function(item, kind)
     local want = kind == "fluid" and "fluid" or "item"
@@ -878,9 +888,14 @@ function M.game_graph(force, surface, center, at_hand)
       -- Every machine the force can build now for this is a burner nothing obtainable here fuels (Fulgora's
       -- stone furnace at the start): say so (NO_FUEL) rather than plan research for one that isn't a burner.
       local no_fuel
-      if not (m and m.built) and c.fuel_ok then
-        local any = plan.machine_for(plain, category, proto_r)
-        if any and any.built and any.proto.burner_prototype and not c.fuel_ok(any.proto) then
+      if c.fuel_ok then
+        local any = m
+        if not (m and m.built) then
+          local built = plan.machine_for(plain, category, proto_r)
+          if built and built.built and built.proto.burner_prototype then any = built end
+        end
+        -- (Also machine_for's unfuelled burner where there's no electricity.)
+        if any and any.proto.burner_prototype and not c.fuel_ok(any.proto) then
           local cats = {}
           for c in pairs(any.proto.burner_prototype.fuel_categories or {}) do cats[#cats + 1] = c end
           table.sort(cats)

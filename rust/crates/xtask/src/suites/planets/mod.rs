@@ -984,6 +984,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     println!("  {}", late::check_no_second_kit(&w).await?);
     if name == "obsidiax" {
         println!("  {}", site::check_seed_goal(&w).await?);
+        println!("  {}", site::check_burner_science(&w).await?);
     }
     if ["lignumis", "fulgora", "nauvis"].contains(&name) {
         println!("  {}", late::check_trigger_exec(name, &w).await?);

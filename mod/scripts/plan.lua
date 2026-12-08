@@ -264,20 +264,28 @@ end
 
 -- The machine for `category`; with `recipe` (one with fluids), only machines with a fluid box for each of its
 -- fluids (boxes_fit). With the context's surface, only machines that work there.
+-- `ctx.unpowered()` (goals' graph: no power network, and no water for the steam the engineer builds): burners
+-- before electric machines, even ones nothing fuels yet (Obsidiax's ice foundry over an assembling machine).
 local function machine_for(ctx, category, recipe)
   local fl = recipe and recipe_fluids(recipe)
   local key = fl and (category .. "|" .. table.concat(fl.inputs, ",") .. ">" .. table.concat(fl.outputs, ",")) or category
   if ctx.machines[key] == nil then
-    local list = {}
+    local all, burners = {}, {}
     for _, p in pairs(prototypes.entity) do
-      -- `ctx.fuel_ok(p)` (goals' graph sets it: reach.fuel_for on its surface): a burner machine nothing
-      -- obtainable fuels is passed over for the next one (Obsidiax's foundry without obsidian cubes).
       if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden
-          and not (ctx.fuel_ok and p.burner_prototype and not ctx.fuel_ok(p))
           and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not works_on(p, ctx.surface)) then
-        list[#list + 1] = p
+        all[#all + 1] = p
+        if p.burner_prototype then burners[#burners + 1] = p end
       end
     end
+    local unpowered = #burners > 0 and #burners < #all and ctx.unpowered and ctx.unpowered()
+    -- `ctx.fuel_ok(p)` (goals' graph sets it: reach.fuel_for on its surface): a burner machine nothing
+    -- obtainable fuels is passed over for the next one (Obsidiax's foundry without obsidian cubes).
+    local list = {}
+    for _, p in ipairs(unpowered and burners or all) do
+      if not (ctx.fuel_ok and p.burner_prototype and not ctx.fuel_ok(p)) then list[#list + 1] = p end
+    end
+    if unpowered and #list == 0 then list = burners end
     -- (The base's iron and copper plates don't count: they come from its own furnaces. Nor does what the
     -- engineer can craft by hand: gears for an assembler.)
     local SUPPLIED = {["iron-plate"] = true, ["copper-plate"] = true}

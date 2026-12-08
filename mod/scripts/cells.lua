@@ -16,6 +16,7 @@ local lines = require("scripts.lines")
 local belt_line = require("scripts.belt_line")
 local reach = require("scripts.reach")
 local site = require("scripts.site")
+local compat = require("scripts.compat.loader")
 local farm = require("scripts.farm")
 local outpost = require("scripts.outpost")
 local fluid_line = require("scripts.fluid_line")
@@ -649,6 +650,14 @@ local function on_bus(rec, s, recipes, product, machines, h)
   end
 end
 
+local block_places -- (defined further down)
+
+-- Whether `name` at p works there: it doesn't freeze, or a heat source or a compat pack warms it.
+local function stays_warm(surface, name, p, dir)
+  return not site.needs_heat(surface, prototypes.entity[name]) or site.warm(surface, name, p, dir or 0)
+    or compat.heats(surface, name, p)
+end
+
 -- Where a goal's column goes: on the main bus when there is one, else as near home as possible with its
 -- first pole in wire reach of a powered pole, else further out with a line of poles to it.
 local function find_column(rec, s, recipes, product, machines, h, cells_kit)
@@ -658,19 +667,54 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
   if cells_kit and not cells_kit.pole then
     local home = s.home or e.position
     local avoid = keep_out(rec, s, h)
-    local hx, hy = math.floor(home.x), math.floor(home.y)
-    for _, d in ipairs(h.offsets()) do
-      if d[1] % 2 == 0 and d[2] % 2 == 0 then
-        local c = column({x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}, recipes, product, machines)
-        local belt_ok = belt_makeable(e.force, e.surface, s.home or e.position, true)
-        settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
-        if clear(e, c.area, avoid) then
-          c.line = {}
-          return c
+    -- Where machines freeze (Obsidiax), the column goes where every part of it stays warm: also searched
+    -- around the nearest liquid of each kind (lava shores) and heat source, turned or mirrored to follow them.
+    local cold = false
+    for _, name in ipairs(machines) do cold = cold or site.needs_heat(e.surface, prototypes.entity[name]) end
+    local anchors, frames = {home}, {false}
+    if cold then
+      local near = power.nearest_fluids(e.surface, home, 256)
+      local labels = {}
+      for label in pairs(near) do labels[#labels + 1] = label end
+      table.sort(labels)
+      for _, label in ipairs(labels) do anchors[#anchors + 1] = near[label].position end
+      local heat = site.nearest_heat(e.surface, home, 64)
+      if heat then anchors[#anchors + 1] = heat.position end
+      for dir = 0, 3 do
+        frames[#frames + 1] = frame.make(dir, false)
+        frames[#frames + 1] = frame.make(dir, true)
+      end
+    end
+    local belt_ok = belt_makeable(e.force, e.surface, home, true)
+    for _, anchor in ipairs(anchors) do
+      local hx, hy = math.floor(anchor.x), math.floor(anchor.y)
+      for _, d in ipairs(h.offsets()) do
+        local o = d[1] % 2 == 0 and d[2] % 2 == 0 and {x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}
+        -- (The first machine stands on the origin whichever way the column turns: one check rules most out.)
+        if o and (not cold or stays_warm(e.surface, machines[1], o)) then
+          for _, m in ipairs(frames) do
+            local c = column(o, recipes, product, machines, m or nil)
+            settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
+            c.kit = cells_kit
+            if clear(e, c.area, avoid) then
+              local fits = true
+              for _, pl in ipairs(cold and block_places(c, {}) or {}) do
+                if not stays_warm(e.surface, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then
+                  fits = false
+                  break
+                end
+              end
+              if fits then
+                c.line = {}
+                return c
+              end
+            end
+          end
         end
       end
     end
-    return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near home"
+    return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near home" ..
+      (cold and " that stays warm (machines freeze here away from heat)" or "")
   end
   local c = on_bus(rec, s, recipes, product, machines, h)
   if c then return c end
@@ -718,7 +762,7 @@ local function cell_tasks(goal)
 end
 
 -- Everything in a goal's column ({item, {position, direction, recipe}}), in the order it goes up.
-local function block_places(b, list)
+function block_places(b, list)
   local places = {}
   local K = kit(b)
   if K.pole then
