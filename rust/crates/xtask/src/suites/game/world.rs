@@ -1,7 +1,6 @@
 //! The first part of the game suite: the test area, the protocol and the model picker, map pings, cheats and the item lookup.
 use super::Ctx;
-use crate::server::root;
-use crate::suites::util::{list, und, undefined};
+use crate::suites::util::{list, parity_catalog, und, undefined};
 use crate::{R, check, check_eq, check_match};
 use engineer_core::tools::Catalog;
 use serde_json::{Value, json};
@@ -141,47 +140,8 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     );
     // Already wearing armor, so it doesn't craft some from plates the tests below count (test-order covers that).
     c.lua("game.surfaces[1].find_entities_filtered{type=\"character\"}[1].get_inventory(defines.inventory.character_armor).insert{name=\"light-armor\"}").await?;
-    // Start from the frozen TS parity catalog; apply live revisions only to this test's copy.
     let mod_tools = game.tools().await?;
-    let fixture_path = root()
-        .join("rust")
-        .join("crates")
-        .join("engineer-core")
-        .join("tests")
-        .join("fixtures")
-        .join("tools.json");
-    let mut fixture: Value = serde_json::from_str(
-        &std::fs::read_to_string(&fixture_path)
-            .map_err(|e| format!("{}: {e}", fixture_path.display()))?,
-    )
-    .map_err(|e| e.to_string())?;
-    for tool in fixture.as_array_mut().ok_or("expected a tool array")? {
-        match tool["name"].as_str() {
-            Some("take") => {
-                tool["short_description"] = json!(
-                    "Take an item from the building at a position. For N items, pass item and count:N once; it waits for production. A chest needs count; from a machine, item without count collects only what's ready now. all:true (no item or count) empties its output or chest: only when the player explicitly asked for everything. Unsure what's there? observe first."
-                );
-                tool["description"] = json!(
-                    "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine is still making the rest: call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. Unsure what's there? Check with observe first (contents, ready_to_take). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."
-                );
-                tool["input_schema"]["properties"]["all"] = json!({"type": "boolean"});
-            }
-            // A farm on the tower the owner points at (Qwen3.5-9B left x, y out).
-            Some("goal") => {
-                let short = tool["short_description"].as_str().unwrap_or("").replacen(
-                    "when one can be used here. status,",
-                    "when one can be used here; x, y: the standing tower your owner points at. status,",
-                    1,
-                );
-                tool["short_description"] = json!(short);
-            }
-            Some("steps") => {
-                tool["input_schema"]["properties"]["steps"]["items"]["properties"]["all"] =
-                    json!({"type": "boolean"});
-            }
-            _ => {}
-        }
-    }
+    let fixture = parity_catalog()?;
     check_eq!(
         "game/catalog",
         mod_tools,

@@ -1,7 +1,7 @@
 //! Shared by the suites: the mod-context prelude the TS suites repeat, the event feed of a helper app, and JSON odds and ends.
 use crate::R;
 use crate::game::Game;
-use crate::server::Server;
+use crate::server::{Server, root};
 use serde_json::{Value, json};
 
 /// `mod(name)`: the loaded module of the mod whose path ends with `scripts/<name>` (the suites reach the mod's own Lua with it).
@@ -166,4 +166,49 @@ pub fn undefined() -> Value {
 /// Whether `TEST_SPACE_AGE` asks for the Space Age DLC in the world (any non-empty value, as the TS suites read it).
 pub fn space_age() -> bool {
     std::env::var("TEST_SPACE_AGE").is_ok_and(|v| !v.is_empty())
+}
+
+/// The tool catalog the mod must answer: the frozen TS parity catalog (`tests/fixtures/tools.json`) with the live revisions
+/// the TS `TOOL_DEFS` has gained since.
+pub fn parity_catalog() -> R<Value> {
+    let fixture_path = root()
+        .join("rust")
+        .join("crates")
+        .join("engineer-core")
+        .join("tests")
+        .join("fixtures")
+        .join("tools.json");
+    let mut fixture: Value = serde_json::from_str(
+        &std::fs::read_to_string(&fixture_path)
+            .map_err(|e| format!("{}: {e}", fixture_path.display()))?,
+    )
+    .map_err(|e| e.to_string())?;
+    for tool in fixture.as_array_mut().ok_or("expected a tool array")? {
+        match tool["name"].as_str() {
+            Some("take") => {
+                tool["short_description"] = json!(
+                    "Take an item from the building at a position. For N items, pass item and count:N once; it waits for production. A chest needs count; from a machine, item without count collects only what's ready now. all:true (no item or count) empties its output or chest: only when the player explicitly asked for everything. Unsure what's there? observe first."
+                );
+                tool["description"] = json!(
+                    "Collect an item from the building at a position (stored items or available output). A chest needs item and count; from a machine, item without count collects what's ready now. With item and count, it waits while a machine is still making the rest: call it right after starting the machine, not a timer. all:true, without item or count, takes everything from its output/chest: use it only when the player explicitly asked for everything. Unsure what's there? Check with observe first (contents, ready_to_take). Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."
+                );
+                tool["input_schema"]["properties"]["all"] = json!({"type": "boolean"});
+            }
+            // A farm on the tower the owner points at (Qwen3.5-9B left x, y out).
+            Some("goal") => {
+                let short = tool["short_description"].as_str().unwrap_or("").replacen(
+                    "when one can be used here. status,",
+                    "when one can be used here; x, y: the standing tower your owner points at. status,",
+                    1,
+                );
+                tool["short_description"] = json!(short);
+            }
+            Some("steps") => {
+                tool["input_schema"]["properties"]["steps"]["items"]["properties"]["all"] =
+                    json!({"type": "boolean"});
+            }
+            _ => {}
+        }
+    }
+    Ok(fixture)
 }

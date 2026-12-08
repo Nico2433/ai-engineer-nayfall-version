@@ -1,0 +1,406 @@
+//! Lignumis's mine_patch blockers, stone by effort, the owner's `supply [gps]` and the tree-seed loop on a farmed tower.
+use super::{parse, re, tool};
+use crate::case::falsy;
+use crate::planets::World;
+use crate::suites::util::{list, tpl};
+use crate::{R, check, check_eq, check_match};
+use serde_json::{Value, json};
+use std::time::Duration;
+use tokio::time::sleep;
+
+// mine_patch's early blockers on Lignumis, each naming the by-hand drill and chest (which check_peat_chest then places): mixed peat
+// is UNSUPPORTED at once; stone with no belt to be had is RATE_LIMIT saying a lower rate won't help. Belt recipes and the drill are
+// put back.
+pub(super) async fn check_outpost_blockers(w: &World<'_>) -> R<String> {
+    let case = "planets/outpost-blockers";
+    let s = json!(w.surface).to_string();
+    // (The call to make and its two limits, not the sentence around them.)
+    let by_hand = |reason: &str| -> R<()> {
+        for part in [
+            r#"place \(item [^,]+,.*output = "chest"\)"#,
+            "not an outpost",
+            "no rate",
+        ] {
+            check_match!(case, reason, part, "the by-hand drill and chest");
+        }
+        Ok(())
+    };
+    let mine = async |resource: &str| -> R<Value> {
+        let r = tool(w, "mine_patch", json!({"resource": resource, "drills": 1})).await?;
+        check!(
+            case,
+            r["ok"] == json!(true) && !falsy(&r["result"]["id"]),
+            "mine_patch {resource} ({r})"
+        );
+        Ok(r["result"].clone())
+    };
+    let peat = mine("peat").await?;
+    check_eq!(
+        case,
+        peat["status"],
+        json!("BLOCKED"),
+        "mixed peat is blocked at once ({peat})"
+    );
+    let reason = peat["reason"].as_str().unwrap_or("");
+    check_match!(
+        case,
+        reason,
+        r"^UNSUPPORTED: .*more than one product \([^)]*peat[^)]*\)",
+        "mixed peat"
+    );
+    by_hand(reason)?;
+    tool(w, "goal", json!({"action": "cancel", "id": peat["id"]})).await?;
+
+    let belts = w
+        .lua(&tpl(
+            r##"local e=game.surfaces[@S@].find_entities_filtered{type="character"}[1] e.insert{name="burner-mining-drill",count=1} local off={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="transport-belt"}}) do local i=p.items_to_place_this and p.items_to_place_this[1] local r=i and e.force.recipes[i.name] if r and r.enabled then r.enabled=false off[#off+1]=r.name end end rcon.print(table.concat(off,","))"##,
+            &[("S", &s)],
+        ))
+        .await?;
+    let mut stone_id = Value::Null;
+    let body = async {
+        let stone = mine("stone").await?;
+        stone_id = stone["id"].clone();
+        let mut got = stone.clone();
+        w.lua("game.speed = 20").await?;
+        for _ in 0..90 {
+            if got["status"] != "ACTIVE" {
+                break;
+            }
+            sleep(Duration::from_millis(1000)).await;
+            w.game.poll(0).await?;
+            got = tool(w, "goal", json!({"action": "status", "id": stone["id"]})).await?["result"]
+                .clone();
+        }
+        check_eq!(
+            case,
+            got["status"],
+            json!("BLOCKED"),
+            "no belt blocks the outpost ({got})"
+        );
+        let reason = got["reason"].as_str().unwrap_or("");
+        check_match!(
+            case,
+            reason,
+            r"^RATE_LIMIT: .*no belt.*lower rate won't help",
+            "no belt"
+        );
+        check!(
+            case,
+            !re(r"ask for (less|at most)")?.is_match(reason),
+            "no lower rate is suggested ({reason})"
+        );
+        by_hand(reason)
+    }
+    .await;
+    // (Cancelled before the belts come back, so a goal still ACTIVE after a failure can't go on to build.)
+    if !falsy(&stone_id) {
+        let _ = tool(w, "goal", json!({"action": "cancel", "id": stone_id})).await;
+    }
+    w.lua(&tpl(
+        r##"game.speed = 1 local e=game.surfaces[@S@].find_entities_filtered{type="character"}[1] e.remove_item{name="burner-mining-drill",count=1} for n in string.gmatch(@B@,"[^,]+") do e.force.recipes[n].enabled=true end rcon.print(1)"##,
+        &[("S", &s), ("B", &json!(belts))],
+    ))
+    .await?;
+    body?;
+    Ok("outpost blockers: mixed peat UNSUPPORTED, no belt RATE_LIMIT, both naming drill + chest by hand".into())
+}
+
+// One rich patch and two Lignumis big-rocks, all within the first search radius. The patch has the shortest trip for one stone; for
+// ten it needs ten mining actions from the same spot, versus one on the nearer rock. Asking by entity name ignores the patch and
+// chooses the shorter of the two rock trips.
+pub(super) async fn check_stone_effort(w: &World<'_>) -> R<String> {
+    let case = "planets/stone-effort";
+    let out = w
+        .lua(r##"__ai-engineer__ local J, S for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v elseif k:match("scripts[./]sources$") or k:match("scripts[./]sources%.lua$") then S = v end end local names = J.resolve("stone") local rock = "big-rock" local s = game.create_surface("aie_test_effort") s.request_to_generate_chunks({0, 0}, 1) s.force_generate_chunk_requests() for _, x in pairs(s.find_entities_filtered{}) do x.destroy() end local ok, res = pcall(function() local patch = assert(s.create_entity{name = "stone", position = {6.5, 0.5}, amount = 100}) local near = assert(s.create_entity{name = rock, position = {-10, 0}}) local far = assert(s.create_entity{name = rock, position = {0, 15}}) local o = {x = 0, y = 0} local function pick(list, count) local got = J.nearest(s, list, o, nil, nil, nil, o, count and {item = "stone", count = count}) return got == patch and "patch" or got == near and "near rock" or got == far and "far rock" or "none" end local function cost(e, n) local p = e.position return S.effort(e, "stone", n, 2 * math.sqrt(p.x^2 + p.y^2)) end local own, item = J.resolve(rock) return {rock = rock, yield = S.yield(rock, "stone"), one = pick(names, 1), ten = pick(names, 10), oneMargin = cost(near, 1) / cost(patch, 1), tenMargin = cost(patch, 10) / cost(near, 10), own = item == nil and #own == 1 and own[1] == rock, named = pick(own)} end) game.delete_surface(s) rcon.print(ok and helpers.table_to_json(res) or tostring(res))"##)
+        .await?;
+    check!(
+        case,
+        out.starts_with('{'),
+        "the stone choice was made ({out})"
+    );
+    let got = parse(&out)?;
+    let at_least = |v: &Value, n: f64| v.as_f64().is_some_and(|x| x >= n);
+    check!(
+        case,
+        at_least(&got["yield"], 10.0),
+        "a rock giving 10 stone or more ({out})"
+    );
+    let over = |v: &Value| v.as_f64().is_some_and(|x| x > 1.2);
+    check!(
+        case,
+        over(&got["oneMargin"]) && over(&got["tenMargin"]),
+        "runtime walking and mining costs clearly favor the expected sources ({out})"
+    );
+    check_eq!(
+        case,
+        json!([got["one"], got["ten"], got["own"], got["named"]]),
+        json!(["patch", "near rock", true, "near rock"]),
+        "stone sources by effort ({out})"
+    );
+    let rock = got["rock"].as_str().unwrap_or("");
+    Ok(format!(
+        "stone by effort: 1 from the patch, 10 from a {rock}; asked for by name, the nearer {rock}"
+    ))
+}
+
+// `supply [gps=...]` (the owner's live report: gathering peat for fuel ignored a chest of peat they pointed at). An automatic mine of
+// a named item (here the AI's own mine job) takes exactly what it is short of from the marked plain chest; a guest is refused. The
+// engineer starts with no peat source within 32 tiles, so it can't mine any before the command arrives.
+pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
+    let case = "planets/supply";
+    let raw = async |op: &str, payload: Value| -> R<Value> {
+        w.server.raw("planet-lignumis", op, payload).await
+    };
+    // (`window`: typed in the window showing engineer 0, so the guest needn't stand near it.)
+    let say = async |who: i64, text: &str| -> R<Value> {
+        let r = raw("test_say", json!({"as": who, "text": text, "window": 0})).await?;
+        check_eq!(case, r["ok"], json!(true), "{r}");
+        Ok(r)
+    };
+    for (index, name) in [(0, "Owner"), (5, "Guest")] {
+        let r = raw("test_player", json!({"index": index, "name": name})).await?;
+        check_eq!(case, r["ok"], json!(true), "test_player {name} ({r})");
+    }
+    let ai = r##"__ai-engineer__ local J for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v end end local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
+    tool(w, "stop", json!({})).await?;
+    let out = w
+        .lua(&format!(
+            r##"{ai}storage.grants = storage.grants or {{}} storage.grants[0] = {{[5] = true}} local names = J.resolve("peat") local home = e.position local from for r = 0, 192, 16 do for _, d in ipairs({{{{1, 0}}, {{-1, 0}}, {{0, 1}}, {{0, -1}}, {{1, 1}}, {{-1, -1}}, {{1, -1}}, {{-1, 1}}}}) do local q = not from and s.find_non_colliding_position("character", {{home.x + r * d[1], home.y + r * d[2]}}, 4, 0.5) if q and s.count_entities_filtered{{name = names, position = q, radius = 32}} == 0 then from = q end end end if not from then rcon.print("no spot without peat") return end e.teleport(from) local p = s.find_non_colliding_position("wooden-chest", {{from.x + 14, from.y}}, 8, 1, true) local c = s.create_entity{{name = "wooden-chest", position = p, force = e.force}} c.insert{{name = "peat", count = 50}} c.insert{{name = "wood", count = 7}} J.start(rec, "mine", {{name = "peat", count = 20}}) rcon.print(helpers.table_to_json({{x = c.position.x, y = c.position.y, held = rec.job.start_count, target = rec.job.start_count + rec.job.wanted, home = home}}))"##
+        ))
+        .await?;
+    check!(case, out.starts_with('{'), "the supply fixture ({out})");
+    let at = parse(&out)?;
+    let n = |v: &Value| {
+        v.as_i64()
+            .ok_or_else(|| format!("[{case}] no number in {at}"))
+    };
+    let (held, target) = (n(&at["held"])?, n(&at["target"])?);
+    let chest = format!(
+        r##"local c = s.find_entities_filtered{{name = "wooden-chest", position = {{{}, {}}}, radius = 0.4}}[1] "##,
+        at["x"], at["y"]
+    );
+    let state = async || -> R<Value> {
+        parse(
+            &w.lua(&format!(
+                r##"{ai}{chest}rcon.print(helpers.table_to_json({{peat = c.get_item_count("peat"), wood = c.get_item_count("wood"), held = e.get_item_count("peat"), mining = rec.job ~= nil and rec.job.kind == "mine", direct = rec.job ~= nil and rec.job.direct ~= nil}}))"##
+            ))
+            .await?,
+        )
+    };
+    let body = async {
+        // (The made-up players stand on Nauvis, so the mark names the surface.)
+        let command = format!("supply [gps={},{},{}]", at["x"], at["y"], w.surface);
+        let guest = say(5, &command).await?;
+        check_match!(
+            case,
+            guest["error"].as_str().unwrap_or(""),
+            "owner-only-do",
+            "a guest is refused ({guest})"
+        );
+        check_eq!(
+            case,
+            state().await?,
+            json!({"peat": 50, "wood": 7, "held": held, "mining": true, "direct": false}),
+            "the guest changed nothing"
+        );
+        let said = say(0, &command).await?;
+        let pickup = re("^One pickup of peat")?;
+        check!(
+            case,
+            falsy(&said["error"])
+                && list(&said["lines"])
+                    .iter()
+                    .any(|l| pickup.is_match(l.as_str().unwrap_or(""))),
+            "the owner's pickup is accepted ({said})"
+        );
+        let mut now = state().await?;
+        w.lua("game.speed = 10").await?;
+        for _ in 0..60 {
+            if now["mining"] != json!(true) {
+                break;
+            }
+            sleep(Duration::from_millis(250)).await;
+            now = state().await?;
+        }
+        check_eq!(
+            case,
+            now,
+            json!({"peat": 50 - (target - held), "wood": 7, "held": target, "mining": false, "direct": false}),
+            "exactly the shortfall taken from the marked chest ({at}; {now})"
+        );
+        Ok::<(), String>(())
+    }
+    .await;
+    w.lua("game.speed = 1").await?;
+    tool(w, "stop", json!({})).await?;
+    w.lua(&format!(
+        r##"{ai}{chest}if c then c.destroy() end e.remove_item{{name = "peat", count = {}}} e.teleport({{{}, {}}}) storage.grants[0] = nil storage.test_players = nil rcon.print(1)"##,
+        target - held,
+        at["home"]["x"],
+        at["home"]["y"]
+    ))
+    .await?;
+    body?;
+    Ok(format!(
+        "supply: a guest refused; the owner's marked chest gave the {} peat the automatic mine was short of",
+        target - held
+    ))
+}
+
+// The seed loop on a standing burner tower: a farm goal of tree-seed builds the assembler, the filtered arms and the peat feeders,
+// and is COMPLETE only once a seed made from the tower's own wood has gone back into it. Growth is hurried by script; nothing else is
+// put into the machines by the test. `late`: the farm is sited while the seed recipe is disabled (a plain farm), then the recipe is
+// enabled and the loop is added around the standing harvest arm and chest; ends once it's built.
+pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
+    let case = if late {
+        "planets/seed-loop-late"
+    } else {
+        "planets/seed-loop"
+    };
+    let t = "burner-agricultural-tower";
+    let ai = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
+    let given = [
+        ("burner-assembling-machine", 1),
+        ("burner-inserter", 12),
+        ("wooden-chest", 8),
+        ("peat", 200),
+        ("tree-seed", 2),
+    ];
+    let give = given
+        .iter()
+        .map(|(n, c)| format!(r#"["{n}"] = {c}"#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let start = parse(
+        &w.lua(&format!(
+            r##"{ai}local c = {{x = math.floor(e.position.x) + 0.5, y = math.floor(e.position.y) + 40.5}} for _, x in pairs(s.find_entities_filtered{{area = {{{{c.x - 12, c.y - 12}}, {{c.x + 12, c.y + 12}}}}}}) do if x.type ~= "character" then x.destroy() end end local t = {{}} for x = c.x - 12, c.x + 12 do for y = c.y - 12, c.y + 12 do t[#t + 1] = {{name = "grass-1", position = {{x, y}}}} end end s.set_tiles(t) for _, r in ipairs({{"tree-seed", "burner-inserter", "wooden-chest", "burner-assembling-machine"}}) do e.force.recipes[r].enabled = true end local had = {{}} for n, k in pairs({{{give}}}) do had[n] = e.get_item_count(n) e.insert{{name = n, count = k}} end e.force.recipes["tree-seed"].enabled = {enabled} local tower = s.create_entity{{name = "{t}", position = c, force = e.force}} rcon.print(helpers.table_to_json({{tower = tower.position, had = had}}))"##,
+            enabled = !late
+        ))
+        .await?,
+    )?;
+    let (tx, ty) = (&start["tower"]["x"], &start["tower"]["y"]);
+    let goal = tool(w, "goal", json!({"item": "tree-seed", "x": tx, "y": ty})).await?;
+    check!(
+        case,
+        goal["ok"] == json!(true)
+            && goal["result"]["status"] == "ACTIVE"
+            && goal["result"]["item"] == "wood",
+        "a wood farm on the standing tower ({goal})"
+    );
+    let gid = goal["result"]["id"].as_str().unwrap_or("").to_string();
+    let status = async || -> R<Value> {
+        Ok(tool(w, "goal", json!({"action": "status", "id": gid})).await?["result"].clone())
+    };
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let wait = async |what: &str, done: &dyn Fn(&Value) -> bool, hurry: bool| -> R<Value> {
+        let mut st = Value::Null;
+        for _ in 0..240 {
+            if hurry {
+                w.lua(&format!(
+                    r##"{ai}for _, p in pairs(s.find_entities_filtered{{name = "tree-plant", position = {{{tx}, {ty}}}, radius = 11}}) do if p.tick_grown > game.tick + 60 then p.tick_grown = game.tick + 60 end end rcon.print(1)"##
+                ))
+                .await?;
+            }
+            st = status().await?;
+            if done(&st) {
+                return Ok(st);
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        Err(format!("[{case}] {what} ({st})"))
+    };
+    let g = format!(
+        r##"local g for _, x in ipairs(storage.goals[0].list) do if x.id == "{gid}" then g = x end end local F = g.farm "##
+    );
+    if late {
+        let mut plain = false;
+        for _ in 0..240 {
+            if plain {
+                break;
+            }
+            sleep(Duration::from_millis(250)).await;
+            plain = w
+                .lua(&format!(
+                    r##"{ai}{g}local S = F.site rcon.print(tostring(S ~= nil and s.count_entities_filtered{{name = "burner-inserter", position = S.inserter, radius = 0.5}} == 1 and s.count_entities_filtered{{name = "wooden-chest", position = S.chest, radius = 0.5}} == 1))"##
+                ))
+                .await?
+                == "true";
+        }
+        let st = status().await?;
+        check!(
+            case,
+            plain && falsy(&st["seed_loop"]),
+            "a plain farm without the seed recipe ({st})"
+        );
+        // (As a farm that had completed before the recipe came.)
+        w.lua(&format!(
+            r##"{ai}{g}g.status = "COMPLETE" e.force.recipes["tree-seed"].enabled = true for k, v in pairs(package.loaded) do if k:find("scripts.farm") then v.research_changed(e.force) end end rcon.print(1)"##
+        ))
+        .await?;
+    }
+    let mut st = wait(
+        "the seed loop is built",
+        &|s| s["seed_loop"]["built"] == json!(true),
+        false,
+    )
+    .await?;
+    check!(
+        case,
+        !falsy(&st["seed_loop"]["planned"])
+            && st["seed_loop"]["seed_returned"] == json!(0)
+            && st["status"] == "ACTIVE",
+        "built is not complete ({st})"
+    );
+    // Every arm picks up from and drops into what it should, filtered. (A harvest arm already standing keeps its own filter: none.)
+    let harvest_filter = if late { "nil" } else { r#""wood""# };
+    let wired = parse(
+        &w.lua(&format!(
+            r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == "{gid}" then g = x end end local F = g.farm local E = {{tower = s.find_entities_filtered{{name = "{t}", position = F.site.tower, radius = 0.5}}[1]}} for _, p in ipairs(F.loop.parts) do E[p.role] = s.find_entities_filtered{{name = prototypes.item[p.item].place_result.name, position = p.position, radius = 0.5}}[1] end E.harvest = E.harvest or s.find_entities_filtered{{name = "burner-inserter", position = F.site.inserter, radius = 0.5}}[1] E["harvest-chest"] = E["harvest-chest"] or s.find_entities_filtered{{name = "wooden-chest", position = F.site.chest, radius = 0.5}}[1] local function on(q, x) local b = x.bounding_box return q.x >= b.left_top.x - 0.2 and q.x <= b.right_bottom.x + 0.2 and q.y >= b.left_top.y - 0.2 and q.y <= b.right_bottom.y + 0.2 end local links = {{harvest = {{"tower", "harvest-chest", {harvest_filter}}}, wood = {{"tower", "assembler", "wood"}}, seed = {{"assembler", "tower", "tree-seed"}}}} for _, n in ipairs({{"tower", "assembler", "wood", "seed", "harvest"}}) do links["fuel-" .. n] = {{"fuel-" .. n .. "-chest", n, "peat"}} end local bad, n = {{}}, 0 for role, l in pairs(links) do local a = E[role] n = n + 1 local f = a and a.get_filter(1) local name = f and (type(f) == "string" and f or f.name) if not (a and on(a.pickup_position, E[l[1]]) and on(a.drop_position, E[l[2]]) and name == l[3]) then bad[#bad + 1] = role .. " " .. tostring(name) end end rcon.print(helpers.table_to_json({{n = n, bad = bad, recipe = E.assembler.get_recipe().name}}))"##
+        ))
+        .await?,
+    )?;
+    // (`bad` is `{}` when empty, a list otherwise.)
+    let none_bad = wired["bad"].as_object().is_some_and(|o| o.is_empty())
+        || wired["bad"].as_array().is_some_and(|a| a.is_empty());
+    check!(
+        case,
+        wired["n"] == json!(8) && none_bad && wired["recipe"] == "tree-seed",
+        "the circuit's arms ({wired})"
+    );
+    if !late {
+        st = wait(
+            "a crafted seed returns to the tower and wood is exported",
+            &|s| s["status"] == "COMPLETE",
+            true,
+        )
+        .await?;
+        let positive = |k: &str| st["seed_loop"][k].as_f64().is_some_and(|n| n > 0.0);
+        check!(
+            case,
+            positive("harvested")
+                && positive("seed_crafted")
+                && positive("seed_returned")
+                && positive("wood_exported"),
+            "staged evidence ({st})"
+        );
+    }
+    tool(w, "goal", json!({"action": "cancel", "id": gid})).await?;
+    tool(w, "stop", json!({})).await?;
+    let had = given
+        .iter()
+        .map(|(n, _)| format!(r#"["{n}"] = {}"#, start["had"][*n]))
+        .collect::<Vec<_>>()
+        .join(", ");
+    w.lua(&format!(
+        r##"{ai}game.speed = 1 for _, x in pairs(s.find_entities_filtered{{position = {{{tx}, {ty}}}, radius = 12}}) do if x.type ~= "character" then x.destroy() end end for n, k in pairs({{{had}}}) do local extra = e.get_item_count(n) - k if extra > 0 then e.remove_item{{name = n, count = extra}} end end rcon.print(1)"##
+    ))
+    .await?;
+    if late {
+        return Ok("seed loop added to a plain farm once its recipe was enabled".into());
+    }
+    Ok(format!(
+        "seed loop: {} crafted seed(s) back in the tower, {} wood exported",
+        st["seed_loop"]["seed_returned"], st["seed_loop"]["wood_exported"]
+    ))
+}

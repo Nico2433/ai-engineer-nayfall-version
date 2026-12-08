@@ -1,0 +1,855 @@
+//! Obsidiax's site (towers, freezing foundries, lava heat, the seed goal) and Lignumis's tower soil.
+use super::advice::txt;
+use super::{parse, re, tool};
+use crate::case::{falsy, number};
+use crate::planets::World;
+use crate::suites::util::{list, tpl};
+use crate::{R, check, check_eq};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+use tokio::time::sleep;
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(f64::NAN)
+}
+
+fn q(s: &str) -> String {
+    json!(s).to_string()
+}
+
+// Obsidiax, after obsidiax-welcome (checkPlanting researched it): recipes ranks every match before cutting (iron-bacteria-raw first
+// for iron-plate) and describes a recipe named by its own name; agricultural towers' planting areas refuse buildings and a tower
+// reports its plantable cells; a foundry freezes away from heat with observe's hint and stays warm by a heat source.
+pub(super) async fn check_obsidiax_site(w: &World<'_>) -> R<String> {
+    let case = "planets/site";
+    let ai = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local SI for k, v in pairs(package.loaded) do if k:find("scripts.site") then SI = v end end "##;
+    let mut out: Vec<String> = vec![];
+    tool(w, "stop", json!({})).await?;
+    // (The kit's stone furnace in hand, as at the start of the owner's session; earlier checks may have used it.)
+    w.lua(&format!(r##"{ai}game.forces.player.technologies["obsidiax-welcome"].researched = true if e.get_item_count("stone-furnace") == 0 then e.insert{{name = "stone-furnace", count = 1}} end rcon.print(1)"##)).await?;
+    // A: recipes (iron-bacteria-raw in a held furnace before the foundry's, whose recipes earlier checks enabled).
+    let plates = tool(w, "recipes", json!({"item": "iron-plate"})).await?;
+    check!(
+        case,
+        plates["ok"] == json!(true)
+            && plates["result"]["recipes"][0]["recipe"] == "iron-bacteria-raw"
+            && !falsy(&plates["result"]["recipes"][0]["enabled"]),
+        "recipes(iron-plate) lists iron-bacteria-raw first ({})",
+        txt(&plates)
+    );
+    let named = tool(w, "recipes", json!({"item": "iron-bacteria-raw"})).await?;
+    let r0 = &named["result"]["recipes"][0];
+    check!(
+        case,
+        named["ok"] == json!(true)
+            && r0["recipe"] == "iron-bacteria-raw"
+            && list(&r0["makes"]).iter().any(|p| p["name"] == "iron-plate")
+            && list(&r0["ingredients"])
+                .iter()
+                .any(|i| i["name"] == "iron-rock-bacteria")
+            && named["result"]["note"]
+                .as_str()
+                .is_some_and(|n| n.contains("is a recipe")),
+        "recipes(iron-bacteria-raw) describes the recipe ({})",
+        txt(&named)
+    );
+    out.push(format!(
+        "recipes iron-plate: {}",
+        list(&plates["result"]["recipes"])
+            .iter()
+            .map(|r| r["recipe"].as_str().unwrap_or("").to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    out.push(format!(
+        "recipes iron-bacteria-raw: {}",
+        named["result"]["note"].as_str().unwrap_or("")
+    ));
+    // B: a tower placed by script (the engineer's force), a furnace inside its area refused, outside accepted.
+    let t = "obsidiax-agricultural-tower";
+    let tower = parse(
+        &w.lua(&tpl(
+            r##"@AI@local p = s.find_non_colliding_position("@T@", {e.position.x + 12, e.position.y}, 60, 1, true) local t = s.create_entity{name = "@T@", position = p, force = e.force} e.insert{name = "stone-furnace", count = 2} e.insert{name = "@T@", count = 1} rcon.print(helpers.table_to_json({x = t.position.x, y = t.position.y, box = SI.tower_box(t.prototype, t.position)}))"##,
+            &[("AI", &ai), ("T", &t)],
+        ))
+        .await?,
+    )?;
+    let (tx, ty) = (num(&tower["x"]), num(&tower["y"]));
+    let inside = tool(
+        w,
+        "place",
+        json!({"item": "stone-furnace", "x": tx + 3.0, "y": ty + 3.0}),
+    )
+    .await?;
+    let ie = inside["error"].as_str().unwrap_or("");
+    check!(
+        case,
+        inside["ok"] != json!(true)
+            && ie.contains("planting area")
+            && ie.contains("Place it outside"),
+        "a furnace inside the tower's area is refused ({})",
+        txt(&inside)
+    );
+    let at = re(r"e\.g\. at \{x = (-?[\d.]+), y = (-?[\d.]+)\}")?
+        .captures(ie)
+        .map(|m| (m[1].to_string(), m[2].to_string()));
+    check!(case, at.is_some(), "the refusal suggests a spot ({ie})");
+    let (sx, sy) = at
+        .map(|(x, y)| (number(&x), number(&y)))
+        .unwrap_or_default();
+    let outside = tool(
+        w,
+        "place",
+        json!({"item": "stone-furnace", "x": sx, "y": sy}),
+    )
+    .await?;
+    check!(
+        case,
+        outside["ok"] == json!(true),
+        "a furnace outside the area is accepted ({})",
+        txt(&outside)
+    );
+    let mut placed = String::new();
+    for _ in 0..60 {
+        if !placed.is_empty() {
+            break;
+        }
+        sleep(Duration::from_millis(250)).await;
+        placed = w.lua(&format!(r##"{ai}local f = s.find_entities_filtered{{name = "stone-furnace", position = {{{sx}, {sy}}}, radius = 1.5}}[1] rcon.print(f and "yes" or "")"##)).await?;
+    }
+    check!(
+        case,
+        !placed.is_empty(),
+        "the furnace went up outside the area at {{x: {sx}, y: {sy}}}"
+    );
+    out.push(format!(
+        "tower at ({tx},{ty}) area {}: inside refused, placed at ({sx},{sy})",
+        tower["box"]
+    ));
+    tool(w, "stop", json!({})).await?;
+    // Logistics may go in the area (an inserter, a chest next to the tower), a chest away from it may not; the planners' shared check
+    // (util.can_build) agrees.
+    let logi = parse(
+        &w.lua(&tpl(
+            r##"@AI@e.insert{name = "burner-inserter", count = 1} e.insert{name = "wooden-chest", count = 2} local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end rcon.print(helpers.table_to_json({furnace = U.can_build(s, e.force, "stone-furnace", {x = @X@ + 4, y = @Y@ + 4}, 0), inserter = U.can_build(s, e.force, "burner-inserter", {x = @X@ + 2, y = @Y@}, 1), chest_next = U.tower_ok(s, "wooden-chest", {x = @X@ + 2, y = @Y@ + 1}, 0), chest_away = U.tower_ok(s, "wooden-chest", {x = @X@ + 5, y = @Y@ + 5}, 0)}))"##,
+            &[("AI", &ai), ("X", &tx), ("Y", &ty)],
+        ))
+        .await?,
+    )?;
+    check_eq!(
+        case,
+        logi,
+        json!({"furnace": false, "inserter": true, "chest_next": true, "chest_away": false}),
+        "util.can_build in a tower's area ({logi})"
+    );
+    let ins = tool(
+        w,
+        "place",
+        json!({"item": "burner-inserter", "x": tx + 2.0, "y": ty, "direction": 1}),
+    )
+    .await?;
+    check!(
+        case,
+        ins["ok"] == json!(true),
+        "an inserter by the tower is accepted ({})",
+        txt(&ins)
+    );
+    tool(w, "stop", json!({})).await?;
+    let away = tool(
+        w,
+        "place",
+        json!({"item": "wooden-chest", "x": tx + 5.0, "y": ty + 5.0}),
+    )
+    .await?;
+    check!(
+        case,
+        away["ok"] != json!(true)
+            && away["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("only logistics"),
+        "a chest away from the tower is refused ({})",
+        txt(&away)
+    );
+    out.push(
+        "logistics: inserter accepted, chest next to the tower allowed, chest away refused".into(),
+    );
+    // A tower next to an obstruction: placed by the tool, its plantable cells counted.
+    let t2 = parse(
+        &w.lua(&tpl(
+            r##"@AI@local p = s.find_non_colliding_position("@T@", {@X@, @Y@ + 30}, 60, 1, true) local q = s.find_non_colliding_position("wooden-chest", {p.x + 3, p.y}, 2, 1, true) local c = q and s.create_entity{name = "wooden-chest", position = q, force = "neutral"} local n, total = SI.plantable(s, "@T@", p) rcon.print(helpers.table_to_json({x = p.x, y = p.y, chest = c ~= nil, n = n, total = total}))"##,
+            &[("AI", &ai), ("T", &t), ("X", &tx), ("Y", &ty)],
+        ))
+        .await?,
+    )?;
+    let second = tool(w, "place", json!({"item": t, "x": t2["x"], "y": t2["y"]})).await?;
+    check!(
+        case,
+        t2["chest"] == json!(true) && num(&t2["n"]) < num(&t2["total"]),
+        "an obstruction takes a cell ({t2})"
+    );
+    if num(&t2["n"]) > 0.0 {
+        check!(
+            case,
+            second["ok"] == json!(true)
+                && second["result"]["started"].as_str().is_some_and(
+                    |s| s.contains(&format!("{} of {} cells plantable", t2["n"], t2["total"]))
+                ),
+            "the tower reports its plantable cells ({})",
+            txt(&second)
+        );
+    } else {
+        check!(
+            case,
+            second["ok"] != json!(true)
+                && second["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("can be planted"),
+            "a tower with no plantable cell is refused ({})",
+            txt(&second)
+        );
+    }
+    out.push(format!("second tower: {}", txt(&second)));
+    tool(w, "stop", json!({})).await?;
+    // C: a foundry away from heat freezes, observe says so with the hint; one by a hot heat source stays warm.
+    let f = "obsidiax-foundry";
+    let cold = parse(
+        &w.lua(&tpl(
+            r##"@AI@local function far(p) return #s.find_entities_filtered{type = {"heat-pipe", "heat-interface", "reactor"}, position = p, radius = 12} == 0 end local p for i = 1, 20 do local q = s.find_non_colliding_position("@F@", {e.position.x - 10 * i, e.position.y - 20}, 30, 1, true) if q and far(q) then p = q break end end local f = s.create_entity{name = "@F@", position = p, force = e.force} rcon.print(helpers.table_to_json({x = f.position.x, y = f.position.y, warm = SI.warm(s, "@F@", f.position, 0), heating = f.prototype.heating_energy}))"##,
+            &[("AI", &ai), ("F", &f)],
+        ))
+        .await?,
+    )?;
+    let mut frozen = false;
+    for _ in 0..80 {
+        if frozen {
+            break;
+        }
+        sleep(Duration::from_millis(250)).await;
+        frozen = w.lua(&format!(r##"{ai}rcon.print(tostring(s.find_entities_filtered{{name = "{f}", position = {{{}, {}}}, radius = 0.5}}[1].frozen))"##, cold["x"], cold["y"])).await? == "true";
+    }
+    check!(
+        case,
+        falsy(&cold["warm"]) && frozen,
+        "a foundry away from heat freezes ({cold}, frozen {frozen})"
+    );
+    w.lua(&format!(r##"{ai}e.teleport(s.find_non_colliding_position("character", {{{}, {} + 5}}, 10, 0.5)) rcon.print(1)"##, cold["x"], cold["y"])).await?;
+    let seen = tool(w, "observe", json!({"radius": 12})).await?;
+    let fd = list(&seen["result"]["buildings"])
+        .into_iter()
+        .find(|b| b["name"] == f)
+        .unwrap_or(Value::Null);
+    check!(
+        case,
+        !falsy(&fd)
+            && fd["status"] == "frozen"
+            && fd["hint"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("frozen: needs heat"),
+        "observe: frozen with the hint ({fd})"
+    );
+    out.push(format!(
+        "cold foundry: {}",
+        fd["hint"].as_str().unwrap_or("")
+    ));
+    // Warm: by one of Obsidiax's shore heaters if the fixture has any, else by a hot heat pipe placed by script.
+    let warm = parse(
+        &w.lua(&tpl(
+            r##"@AI@local h = s.find_entities_filtered{name = "obsidiax-tile-pipe", position = e.position, radius = 512, limit = 1}[1] local o = {shore = h ~= nil} if not h then local q = s.find_non_colliding_position("@F@", {@X@ + 20, @Y@}, 40, 1, true) h = s.create_entity{name = "heat-pipe", position = {q.x - 2, q.y}, force = e.force} h.temperature = 800 o.at = q else o.at = s.find_non_colliding_position("@F@", h.position, 3, 1, true) end local f = o.at and s.create_entity{name = "@F@", position = o.at, force = e.force} o.placed = f ~= nil o.warm = f and SI.warm(s, "@F@", f.position, 0) or false o.source = h.name rcon.print(helpers.table_to_json(o))"##,
+            &[("AI", &ai), ("F", &f), ("X", &cold["x"]), ("Y", &cold["y"])],
+        ))
+        .await?,
+    )?;
+    if falsy(&warm["shore"]) {
+        out.push("no shore heaters in the fixture (Obsidiax adds them only when lava-side tiles change), so a hot heat-pipe stands in".into());
+    }
+    sleep(Duration::from_millis(5000)).await;
+    let still = w.lua(&format!(r##"{ai}rcon.print(tostring(s.find_entities_filtered{{name = "{f}", position = {{{}, {}}}, radius = 0.5}}[1].frozen))"##, warm["at"]["x"], warm["at"]["y"])).await?;
+    check!(
+        case,
+        !falsy(&warm["placed"]) && !falsy(&warm["warm"]) && still == "false",
+        "a foundry by {} stays warm ({warm}, frozen {still})",
+        warm["source"]
+    );
+    out.push(format!(
+        "warm foundry by {}: not frozen",
+        warm["source"].as_str().unwrap_or("undefined")
+    ));
+    Ok(format!("site: {}", out.join("; ")))
+}
+
+// Obsidiax (fluids plan, commit 1): with rocks-iron-copper researched, asking for iron-rock-seed is a goal for the seed itself (1000
+// lava in the ice foundry, the lava pumped from tiles near home), never the farm of iron-rock-tree already there, which is left alone;
+// it's planned as a fluid line (fluid_line.lua). Run last: it researches.
+pub(super) async fn check_seed_goal(w: &World<'_>) -> R<String> {
+    let case = "planets/seed-goal";
+    let s = q(&w.surface);
+    let ai = "__ai-engineer__ local b = storage.goals[0] ";
+    w.lua(&tpl(
+        r##"__ai-engineer__ game.forces.player.technologies["rocks-iron-copper"].research_recursive() storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} local b = storage.goals[0] b.list[#b.list + 1] = {id = "gfarm", key = "farm:iron-rock-bacteria:" .. @S@, kind = "farm", item = "iron-rock-bacteria", rate = 10, origin = "PLAYER", root_origin = "PLAYER", status = "PAUSED", paused_from = "ACTIVE", surface = @S@, made = 0, units = {}, samples = {}, trace = {}, tasks = {}, farm = {plant = "iron-rock-tree", seed = "iron-rock-seed", product = "iron-rock-bacteria", products = {"iron-rock-bacteria"}, harvested = 0, seen = 0, tower = "obsidiax-agricultural-tower"}} rcon.print(1)"##,
+        &[("S", &s)],
+    ))
+    .await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "iron-rock-seed", "per_minute": 1}),
+    )
+    .await?;
+    check!(
+        case,
+        r["ok"] == json!(true),
+        "the seed goal is added ({})",
+        r["error"].as_str().unwrap_or("undefined")
+    );
+    let g = &r["result"];
+    check!(
+        case,
+        falsy(&g["already_planned"]) && g["id"] != "gfarm" && g["item"] == "iron-rock-seed",
+        "a goal for the seed itself, not the farm ({g})"
+    );
+    let full = tool(w, "goal", json!({"action": "status", "id": g["id"]})).await?["result"].clone();
+    // (A fluid line now: one fluid pumped from its tiles into one machine; test:planet-goals builds it.)
+    check!(
+        case,
+        g["status"] == "ACTIVE"
+            && re(r"^by its own pump \(an? obsidiax-offshore-pump on lava")?
+                .is_match(g["fed"].as_str().unwrap_or("")),
+        "planned as a fluid line ({} {} | {})",
+        g["status"],
+        g["reason"],
+        g["fed"]
+    );
+    let lava = list(&full["plan"])
+        .into_iter()
+        .filter_map(|l| l.as_str().map(String::from))
+        .find(|l| l.starts_with("lava:"))
+        .unwrap_or_default();
+    check!(
+        case,
+        re(r"pumped by an? .* from lava tiles")?.is_match(&lava),
+        "the lava is pumped ({})",
+        full["plan"]
+    );
+    let farm = parse(&w.lua(&format!(r##"{ai}local f for _, x in ipairs(b.list) do if x.id == "gfarm" then f = x end end rcon.print(helpers.table_to_json({{status = f.status, origin = f.origin}}))"##)).await?)?;
+    check_eq!(
+        case,
+        farm,
+        json!({"status": "PAUSED", "origin": "PLAYER"}),
+        "the farm is left alone"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": g["id"]})).await?;
+    w.lua(&format!(r##"{ai}for i, x in ipairs(b.list) do if x.id == "gfarm" then table.remove(b.list, i) break end end rcon.print(1)"##)).await?;
+    Ok(format!(
+        "seed goal: {} for iron-rock-seed ({lava}), the farm left alone",
+        g["id"].as_str().unwrap_or("undefined")
+    ))
+}
+
+// Obsidiax (its compat pack): a foundry our engineer places within 4 tiles of lava gets Obsidiax's hidden heater (as a player's build
+// would) and doesn't freeze; one it places far from lava gets none and freezes; picking up the warm one takes its heater away.
+pub(super) async fn check_lava_heat(w: &World<'_>) -> R<String> {
+    let case = "planets/lava-heat";
+    let f = "obsidiax-foundry";
+    let h = "obsidiax-heat-pipe";
+    let ai = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end local function lava4(p) local px, py = math.floor(p.x), math.floor(p.y) for dx = -4, 4 do for dy = -4, 4 do if s.get_tile(px + dx, py + dy).name == "lava" then return true end end end return false end local function heat(p, r) return #s.find_entities_filtered{type = {"heat-pipe", "heat-interface", "reactor"}, position = p, radius = r} end "##;
+    let at = |p: &Value| format!("{{{}, {}}}", p["x"], p["y"]);
+    let state = async |p: &Value| -> R<Value> {
+        parse(
+            &w.lua(&format!(
+                r##"{ai}local f = s.find_entities_filtered{{name = "{f}", position = {a}, radius = 1}}[1] rcon.print(helpers.table_to_json({{placed = f ~= nil, frozen = f and f.frozen or false, heaters = #s.find_entities_filtered{{name = "{h}", position = {a}, radius = 1}}, ours = f and storage.compat_obsidiax and storage.compat_obsidiax.entries[f.unit_number] ~= nil or false}}))"##,
+                a = at(p)
+            ))
+            .await?,
+        )
+    };
+    // Has the engineer place a foundry at p (walking there from beside it) and waits for it to stand.
+    let place = async |p: &Value| -> R<()> {
+        tool(w, "stop", json!({})).await?;
+        w.lua(&format!(r##"{ai}e.insert{{name = "{f}", count = 1}} e.teleport(s.find_non_colliding_position("character", {{{}, {} + 5}}, 10, 0.5)) rcon.print(1)"##, p["x"], p["y"])).await?;
+        let r = tool(w, "place", json!({"item": f, "x": p["x"], "y": p["y"]})).await?;
+        check!(
+            case,
+            r["ok"] == json!(true),
+            "placing a foundry at {p} starts ({})",
+            txt(&r)
+        );
+        for _ in 0..80 {
+            if state(p).await?["placed"] == json!(true) {
+                return Ok(());
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        Err(format!("The engineer didn't place the foundry at {p}"))
+    };
+    let spots = parse(
+        &w.lua(&format!(
+            r##"{ai}local near, far local why = {{lava = 0, spot = 0, lava4 = 0, heat = 0, build = 0}} local function ok(q, w) if not q then why.spot = why.spot + 1 return false end if lava4(q) ~= w then why.lava4 = why.lava4 + 1 return false end if heat(q, 12) > 0 then why.heat = why.heat + 1 return false end if not U.can_build(s, e.force, "{f}", q, 0) then why.build = why.build + 1 return false end return true end local shore = {{}} for _, t in ipairs(s.find_tiles_filtered{{name = "lava", position = e.position, radius = 150}}) do local x, y = t.position.x, t.position.y for _, d in ipairs({{{{1, 0}}, {{-1, 0}}, {{0, 1}}, {{0, -1}}}}) do if s.get_tile(x + d[1], y + d[2]).name ~= "lava" then shore[#shore + 1] = {{x = x + 0.5, y = y + 0.5, d = (x - e.position.x) ^ 2 + (y - e.position.y) ^ 2}} break end end end table.sort(shore, function(a, b) return a.d < b.d end) for i = 1, math.min(#shore, 300) do local t = shore[i] why.lava = why.lava + 1 local q = s.find_non_colliding_position("{f}", t, 6, 1) if ok(q, true) then near = q break end end for r = 16, 160, 16 do for _, d in ipairs({{{{0, -1}}, {{1, 0}}, {{0, 1}}, {{-1, 0}}, {{1, -1}}, {{1, 1}}, {{-1, 1}}, {{-1, -1}}}}) do local q = s.find_non_colliding_position("{f}", {{e.position.x + r * d[1], e.position.y + r * d[2]}}, 6, 1) if not far and ok(q, false) then far = q end end end rcon.print(helpers.table_to_json({{near = near or false, far = far or false, why = why}}))"##
+        ))
+        .await?,
+    )?;
+    check!(
+        case,
+        !falsy(&spots["near"]) && !falsy(&spots["far"]),
+        "foundry spots by lava and away from it ({spots})"
+    );
+    // Far first: how long it takes to freeze is how long the near one must stay warm.
+    place(&spots["far"]).await?;
+    let start = Instant::now();
+    let mut far = state(&spots["far"]).await?;
+    while far["frozen"] != json!(true) && start.elapsed() < Duration::from_millis(30000) {
+        sleep(Duration::from_millis(250)).await;
+        far = state(&spots["far"]).await?;
+    }
+    let took = start.elapsed().as_millis() as u64;
+    check!(
+        case,
+        far["frozen"] == json!(true) && far["heaters"] == json!(0) && falsy(&far["ours"]),
+        "a foundry far from lava gets no heater and freezes ({far})"
+    );
+    place(&spots["near"]).await?;
+    sleep(Duration::from_millis(took.max(3000) + 2000)).await;
+    let near = state(&spots["near"]).await?;
+    check!(
+        case,
+        near["placed"] == json!(true)
+            && falsy(&near["frozen"])
+            && near["heaters"] == json!(1)
+            && !falsy(&near["ours"]),
+        "a foundry within 4 tiles of lava gets Obsidiax's heater and stays warm ({near} at {})",
+        spots["near"]
+    );
+    // Observe doesn't list the hidden heater as a building.
+    let seen = tool(w, "observe", json!({"radius": 12})).await?;
+    check!(
+        case,
+        seen["ok"] == json!(true) && !seen["result"].to_string().contains(h),
+        "observe leaves out {h} ({})",
+        txt(&seen)
+    );
+    // Gone without an event (destroyed by script): the heater left behind goes to the building rebuilt there. Died (on_entity_died):
+    // its heater goes at once, and the rebuilt one gets a new one. Each checked after a full round of the pack's tick (one entry a tick).
+    let kill = async |how: &str| -> R<Value> {
+        parse(
+            &w.lua(&format!(
+                r##"{ai}local f = s.find_entities_filtered{{name = "{f}", position = {a}, radius = 1}}[1] f.{how}() rcon.print(helpers.table_to_json({{heaters = #s.find_entities_filtered{{name = "{h}", position = {a}, radius = 1}}}}))"##,
+                a = at(&spots["near"])
+            ))
+            .await?,
+        )
+    };
+    let rounds = async || -> R<()> {
+        let n = number(&w.lua(&format!(r##"{ai}rcon.print(storage.compat_obsidiax and #storage.compat_obsidiax.keys or 0)"##)).await?);
+        sleep(Duration::from_millis(
+            (2000.0_f64).max((n + 1.0) / 60.0 * 1000.0 * 2.0) as u64,
+        ))
+        .await;
+        Ok(())
+    };
+    let destroyed = kill("destroy").await?;
+    check_eq!(
+        case,
+        destroyed["heaters"],
+        json!(1),
+        "a foundry destroyed by script leaves its heater until something happens"
+    );
+    place(&spots["near"]).await?;
+    rounds().await?;
+    let rebuilt = state(&spots["near"]).await?;
+    check!(
+        case,
+        rebuilt["placed"] == json!(true)
+            && falsy(&rebuilt["frozen"])
+            && rebuilt["heaters"] == json!(1)
+            && !falsy(&rebuilt["ours"]),
+        "a foundry rebuilt where one was destroyed by script is heated ({rebuilt})"
+    );
+    let died = kill("die").await?;
+    check_eq!(
+        case,
+        died["heaters"],
+        json!(0),
+        "a foundry that dies takes its heater with it (on_entity_died)"
+    );
+    place(&spots["near"]).await?;
+    rounds().await?;
+    let again = state(&spots["near"]).await?;
+    check!(
+        case,
+        again["placed"] == json!(true)
+            && falsy(&again["frozen"])
+            && again["heaters"] == json!(1)
+            && !falsy(&again["ours"]),
+        "a foundry rebuilt where one died is heated ({again})"
+    );
+    tool(w, "stop", json!({})).await?;
+    let up = tool(
+        w,
+        "pick_up",
+        json!({"x": spots["near"]["x"], "y": spots["near"]["y"]}),
+    )
+    .await?;
+    check!(
+        case,
+        up["ok"] == json!(true),
+        "picking the warm foundry up starts ({})",
+        txt(&up)
+    );
+    let mut gone = near.clone();
+    for _ in 0..80 {
+        if gone["placed"] != json!(true) {
+            break;
+        }
+        sleep(Duration::from_millis(250)).await;
+        gone = state(&spots["near"]).await?;
+    }
+    check!(
+        case,
+        gone["placed"] != json!(true) && gone["heaters"] == json!(0),
+        "its heater goes with it ({gone})"
+    );
+    tool(w, "stop", json!({})).await?;
+    Ok(format!(
+        "lava heat: far foundry at ({},{}) froze in {:.1} s with no heater; near one at ({},{}) warm with its heater, still after being destroyed or dying and rebuilt; not in observe; heater removed on pickup",
+        spots["far"]["x"],
+        spots["far"]["y"],
+        took as f64 / 1000.0,
+        spots["near"]["x"],
+        spots["near"]["y"]
+    ))
+}
+
+// Lignumis: a burner tower placed while holding only gold-stromatolite-seed counts only the cells on natural-gold-soil (made by
+// script), and refuses ground without any, naming the tile; a farm goal on a tower standing there (placed by script with an inserter
+// taking from it into a chest) uses that tower, inserter and chest; one of another force, or on ground the seed can't grow on, is refused.
+pub(super) async fn check_tower_soil(w: &World<'_>) -> R<String> {
+    let case = "planets/tower-soil";
+    let t = "burner-agricultural-tower";
+    let seed = "gold-stromatolite-seed";
+    let ai = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
+    // Three spots 40 tiles apart, each a cleared 21x21 of grass; the first two with natural-gold-soil under 2 cells.
+    let spots = parse(
+        &w.lua(&tpl(
+            r##"@AI@local out = {} for i = 1, 5 do local c = {x = math.floor(e.position.x) + 0.5 + 40 * i, y = math.floor(e.position.y) + 0.5} local area = {{c.x - 12, c.y - 12}, {c.x + 12, c.y + 12}} for _, x in pairs(s.find_entities_filtered{area = area}) do if x.type ~= "character" then x.destroy() end end local t = {} for x = c.x - 12, c.x + 12 do for y = c.y - 12, c.y + 12 do t[#t + 1] = {name = "grass-1", position = {x, y}} end end if i ~= 3 then for _, k in ipairs({3, 6}) do for dx = -1, 1 do for dy = -1, 1 do t[#t + 1] = {name = "natural-gold-soil", position = {c.x + k + dx, c.y + dy}} end end end end s.set_tiles(t) out[i] = c end local inv = e.get_main_inventory() for _, st in ipairs(inv.get_contents()) do if prototypes.item[st.name].plant_result then inv.remove{name = st.name, count = st.count} end end e.insert{name = "@T@", count = 1} e.insert{name = "@SEED@", count = 10} rcon.print(helpers.table_to_json(out))"##,
+            &[("AI", &ai), ("T", &t), ("SEED", &seed)],
+        ))
+        .await?,
+    )?;
+    // Placing: only the gold soil's cells count for the held seed; none at all is refused with the tile named.
+    let placed = tool(
+        w,
+        "place",
+        json!({"item": t, "x": spots[0]["x"], "y": spots[0]["y"]}),
+    )
+    .await?;
+    tool(w, "stop", json!({})).await?;
+    check!(
+        case,
+        placed["ok"] == json!(true)
+            && re(r"\(2 of \d+ cells plantable for gold-stromatolite-seed\)")?
+                .is_match(placed["result"]["started"].as_str().unwrap_or("")),
+        "cells for the held seed only ({})",
+        txt(&placed)
+    );
+    let bare = tool(
+        w,
+        "place",
+        json!({"item": t, "x": spots[2]["x"], "y": spots[2]["y"]}),
+    )
+    .await?;
+    tool(w, "stop", json!({})).await?;
+    check!(
+        case,
+        bare["ok"] != json!(true) && bare["error"].as_str().unwrap_or("").contains("can be planted with gold-stromatolite-seed (gold-stromatolite-plant needs natural-gold-soil"),
+        "no gold soil: refused naming the tile ({})",
+        txt(&bare)
+    );
+    // A tower standing (by script), its inserter and chest; a farm goal on it uses them.
+    let built = parse(
+        &w.lua(&tpl(
+            r##"@AI@local c = {x = @X1@, y = @Y1@} local t = s.create_entity{name = "@T@", position = c, force = e.force} local ch = s.create_entity{name = "wooden-chest", position = {c.x, c.y - 3}, force = e.force} local ins = s.create_entity{name = "burner-inserter", position = {c.x, c.y - 2}, direction = defines.direction.south, force = e.force} local ok = s.find_entities_filtered{position = ins.pickup_position}[1] == t and s.find_entities_filtered{position = ins.drop_position}[1] == ch s.create_entity{name = "@T@", position = {@X3@, @Y3@}, force = "enemy"} s.create_entity{name = "@T@", position = {@X4@, @Y4@}, force = e.force} ch.insert{name = "moist-stromatolite-remnant", count = 20} t.get_inventory(defines.inventory.agricultural_tower_output).insert{name = "moist-stromatolite-remnant", count = 5} rcon.print(helpers.table_to_json({tower = t.position, linked = ok}))"##,
+            &[("AI", &ai), ("T", &t), ("X1", &spots[1]["x"]), ("Y1", &spots[1]["y"]), ("X3", &spots[3]["x"]), ("Y3", &spots[3]["y"]), ("X4", &spots[4]["x"]), ("Y4", &spots[4]["y"])],
+        ))
+        .await?,
+    )?;
+    check!(
+        case,
+        !falsy(&built["linked"]),
+        "a script-placed inserter takes from the tower into the chest ({built})"
+    );
+    let (bx, by) = (&built["tower"]["x"], &built["tower"]["y"]);
+    let enemy = tool(
+        w,
+        "goal",
+        json!({"item": seed, "x": spots[3]["x"], "y": spots[3]["y"]}),
+    )
+    .await?;
+    check!(
+        case,
+        enemy["ok"] != json!(true)
+            && enemy["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("isn't one you may use"),
+        "another force's tower is refused ({})",
+        txt(&enemy)
+    );
+    // Another owner's goal on a tower (a ledger entry by script) holds it.
+    w.lua(&tpl(r##"@AI@storage.goals[7] = {next = 2, list = {{id = "g1", surface = s.name, status = "ACTIVE", farm = {seed = "@SEED@", at = {x = @X@, y = @Y@}}}}} rcon.print(1)"##, &[("AI", &ai), ("SEED", &seed), ("X", &spots[4]["x"]), ("Y", &spots[4]["y"])])).await?;
+    let claimed = tool(
+        w,
+        "goal",
+        json!({"item": seed, "x": spots[4]["x"], "y": spots[4]["y"]}),
+    )
+    .await?;
+    w.lua(&format!("{ai}storage.goals[7] = nil rcon.print(1)"))
+        .await?;
+    check!(
+        case,
+        claimed["ok"] != json!(true)
+            && claimed["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("already farmed by another player's engineer"),
+        "another owner's claim holds ({})",
+        txt(&claimed)
+    );
+    let goal = tool(w, "goal", json!({"item": seed, "x": bx, "y": by})).await?;
+    check!(
+        case,
+        goal["ok"] == json!(true)
+            && goal["result"]["status"] == "ACTIVE"
+            && goal["result"]["automated"]
+                .as_str()
+                .unwrap_or("")
+                .contains("harvest into a chest")
+            && goal["result"]["not_automated"]
+                .as_str()
+                .unwrap_or("")
+                .contains("furnaces"),
+        "a farm goal on the existing tower ({})",
+        txt(&goal)
+    );
+    let gid = goal["result"]["id"].clone();
+    let gid_s = gid.as_str().unwrap_or("").to_string();
+    let farm_lua = |body: &str| {
+        format!(
+            r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == "{gid_s}" then g = x end end {body}"##
+        )
+    };
+    let mut site = Value::Null;
+    for _ in 0..40 {
+        if !falsy(&site["existing"]) {
+            break;
+        }
+        sleep(Duration::from_millis(250)).await;
+        site = parse(
+            &w.lua(&farm_lua(
+                "rcon.print(helpers.table_to_json(g.farm.site or {}))",
+            ))
+            .await?,
+        )?;
+    }
+    check!(
+        case,
+        !falsy(&site["existing"])
+            && !falsy(&site["reused"])
+            && site["cells"] == json!(2)
+            && site["tower"]["x"] == *bx
+            && num(&site["chest"]["y"]) == num(by) - 3.0,
+        "the goal uses the standing tower, its inserter and chest, 2 cells for the seed ({site})"
+    );
+    // The same tower for another seed is refused; the same seed again is the same goal.
+    let other = tool(w, "goal", json!({"item": "tree-seed", "x": bx, "y": by})).await?;
+    check!(
+        case,
+        other["ok"] != json!(true)
+            && other["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("already farms gold-stromatolite-seed"),
+        "a second seed on a claimed tower is refused ({})",
+        txt(&other)
+    );
+    let again = tool(w, "goal", json!({"item": seed, "x": bx, "y": by})).await?;
+    check!(
+        case,
+        again["ok"] == json!(true)
+            && again["result"]["id"] == gid
+            && !falsy(&again["result"]["already_planned"]),
+        "the same goal again ({})",
+        txt(&again)
+    );
+    // The stock found there isn't harvest: after a few evaluations nothing is counted and the goal isn't complete.
+    sleep(Duration::from_millis(3000)).await;
+    let farm = parse(&w.lua(&farm_lua("rcon.print(helpers.table_to_json({status = g.status, harvested = g.farm.harvested, seen = g.farm.seen}))")).await?)?;
+    check!(
+        case,
+        farm["status"] != "COMPLETE" && farm["harvested"] == json!(0) && num(&farm["seen"]) >= 20.0,
+        "stock isn't harvest ({farm})"
+    );
+    // Items put into the farm's chest afterwards (by anyone) aren't harvest either: only what its tower mines (on_tower_mined_plant)
+    // counts; the chest's stock is the delivery check alone.
+    w.lua(&format!(
+        r##"{ai}local ch = s.find_entities_filtered{{name = "wooden-chest", position = {{{bx}, {}}}, radius = 0.6}}[1] ch.insert{{name = "{seed}", count = 15}} rcon.print(1)"##,
+        num(by) - 3.0
+    ))
+    .await?;
+    sleep(Duration::from_millis(3000)).await;
+    let deposited = parse(&w.lua(&farm_lua("rcon.print(helpers.table_to_json({status = g.status, harvested = g.farm.harvested, delivered = g.farm.chest_max or 0}))")).await?)?;
+    check!(
+        case,
+        deposited["status"] != "COMPLETE" && deposited["harvested"] == json!(0),
+        "a deposit into the farm chest isn't harvest ({deposited})"
+    );
+    // A farm's tower is bound to it: one standing at its spot that the engineer didn't build isn't taken; the one it built (farm.placed)
+    // is, and its harvest counts; a same-kind replacement isn't used or counted.
+    let bound = parse(
+        &w.lua(&tpl(
+            r##"@AI@local FM for k, v in pairs(package.loaded) do if k:find("scripts.farm") then FM = v end end local c = {x = @X@, y = @Y@} local g = {id = "gbind", surface = s.name, status = "ACTIVE", item = "moist-stromatolite-remnant", farm = {tower = "@T@", entity = "@T@", bind = true, harvested = 0, site = {tower = c}}} table.insert(storage.goals[0].list, g) local F = g.farm local t1 = s.create_entity{name = "@T@", position = c, force = e.force} local foreign = FM.tower_of(s, F, t1.position) == nil FM.placed(rec, t1) local bound = F.unit == t1.unit_number and F.force == e.force.name local buf = game.create_inventory(4) buf.insert{name = "moist-stromatolite-remnant", count = 3} FM.tower_mined({tower = t1, buffer = buf}) local h1 = F.harvested local p = t1.position t1.destroy() local t2 = s.create_entity{name = "@T@", position = p, force = e.force} local used, replaced = FM.tower_of(s, F, p) FM.tower_mined({tower = t2, buffer = buf}) local h2 = F.harvested buf.destroy() t2.destroy() for i, x in ipairs(storage.goals[0].list) do if x.id == "gbind" then table.remove(storage.goals[0].list, i) break end end rcon.print(helpers.table_to_json({foreign = foreign, bound = bound, h1 = h1, used = used ~= nil, replaced = replaced == true, h2 = h2}))"##,
+            &[("AI", &ai), ("T", &t), ("X", &spots[2]["x"]), ("Y", &spots[2]["y"])],
+        ))
+        .await?,
+    )?;
+    check_eq!(
+        case,
+        bound,
+        json!({"foreign": true, "bound": true, "h1": 3, "used": false, "replaced": true, "h2": 3}),
+        "a farm's tower is bound to it ({bound})"
+    );
+    // A farm from before towers were bound (no bind, no unit) binds only a tower that is the engineer's own build: a foreign one at its
+    // spot blocks it until the goal is added again there (x, y).
+    let legacy = parse(
+        &w.lua(&tpl(
+            r##"@AI@local FM for k, v in pairs(package.loaded) do if k:find("scripts.farm") then FM = v end end local c = {x = @X@, y = @Y@} local F = {tower = "@T@", entity = "@T@", harvested = 0, site = {tower = c}} local t = s.create_entity{name = "@T@", position = c, force = e.force} local foreign, f2 = FM.tower_of(s, F, c, rec) local unbound = F.unit == nil rec.built = rec.built or {} rec.built[t.unit_number] = t local own = FM.tower_of(s, F, c, rec) local out = {foreign = foreign == nil and f2 == true, unbound = unbound, own = own == t and F.unit == t.unit_number} rec.built[t.unit_number] = nil t.destroy() rcon.print(helpers.table_to_json(out))"##,
+            &[("AI", &ai), ("T", &t), ("X", &spots[2]["x"]), ("Y", &spots[2]["y"])],
+        ))
+        .await?,
+    )?;
+    check_eq!(
+        case,
+        legacy,
+        json!({"foreign": true, "unbound": true, "own": true}),
+        "a legacy farm binds only its own build ({legacy})"
+    );
+    // Replaced (destroyed and rebuilt by script): the goal is blocked, not carried over to the new tower.
+    w.lua(&format!(
+        r##"{ai}local t = s.find_entities_filtered{{name = "{t}", position = {{{bx}, {by}}}, radius = 0.6}}[1] t.destroy() s.create_entity{{name = "{t}", position = {{{bx}, {by}}}, force = "neutral"}} rcon.print(1)"##
+    ))
+    .await?;
+    let mut replaced = Value::Null;
+    for _ in 0..40 {
+        if replaced["status"] == "BLOCKED" {
+            break;
+        }
+        sleep(Duration::from_millis(250)).await;
+        replaced = tool(w, "goal", json!({"action": "status", "id": gid})).await?["result"].clone();
+    }
+    check!(
+        case,
+        replaced["status"] == "BLOCKED" && replaced.to_string().contains("replaced"),
+        "a replaced tower blocks the goal ({replaced})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": gid})).await?;
+    // A bare tower (no inserter or chest): a new inserter and the farm chest 2 tiles out are laid out beside it.
+    let bare_goal = tool(
+        w,
+        "goal",
+        json!({"item": seed, "x": spots[4]["x"], "y": spots[4]["y"]}),
+    )
+    .await?;
+    check!(
+        case,
+        bare_goal["ok"] == json!(true) && bare_goal["result"]["status"] == "ACTIVE",
+        "a farm goal on a bare tower ({})",
+        txt(&bare_goal)
+    );
+    let bgid = bare_goal["result"]["id"].as_str().unwrap_or("").to_string();
+    let mut bare_site = Value::Null;
+    for _ in 0..40 {
+        if !falsy(&bare_site["existing"]) {
+            break;
+        }
+        sleep(Duration::from_millis(250)).await;
+        let r = parse(&w.lua(&format!(r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == "{bgid}" then g = x end end rcon.print(helpers.table_to_json({{site = g.farm.site or false, status = g.status, reason = g.reason or false}}))"##)).await?)?;
+        bare_site = if falsy(&r["site"]) {
+            Value::Null
+        } else {
+            r["site"].clone()
+        };
+    }
+    check!(
+        case,
+        !falsy(&bare_site["existing"])
+            && falsy(&bare_site["reused"])
+            && !falsy(&bare_site["chest"])
+            && !falsy(&bare_site["inserter"]),
+        "a bare tower gets an inserter and chest laid out ({bare_site})"
+    );
+    tool(
+        w,
+        "goal",
+        json!({"action": "cancel", "id": bare_goal["result"]["id"]}),
+    )
+    .await?;
+    tool(w, "stop", json!({})).await?;
+    // Plant-sourced items (gold-ore: gold-bacteria spoil from gold-stromatolite-plant): the real path, never drills.
+    let gold_goal = tool(w, "goal", json!({"item": "gold-ore"})).await?;
+    let gold_text = txt(&gold_goal);
+    check!(
+        case,
+        gold_text.contains("gold-stromatolite")
+            && gold_text.contains("gold-stromatolite-seed")
+            && gold_text.contains("agricultural-tower")
+            && !gold_text.contains("builds drills"),
+        "goal for a plant-sourced ore names the plant, seed and tower, no drills ({gold_text})"
+    );
+    let gold_find = tool(w, "find", json!({"name": "gold-ore"})).await?;
+    let gf = txt(&gold_find);
+    let cant = re(r"can.t mine living things")?;
+    check!(
+        case,
+        gf.contains("gold-stromatolite")
+            && gf.contains("tree (living: harvest by mine")
+            && cant.is_match(&gf),
+        "find says its results are plants and the path ({gf})"
+    );
+    let gold_recipes = tool(w, "recipes", json!({"item": "gold-ore"})).await?;
+    let gr = txt(&gold_recipes);
+    check!(
+        case,
+        gr.contains("gold-stromatolite-seed") && cant.is_match(&gr),
+        "recipes gives the same path ({gr})"
+    );
+    check!(
+        case,
+        gf.contains("gold-stromatolite-seed") && goal_has_path(&gold_goal)
+            || gold_goal["ok"] != json!(true),
+        "goal carries the path ({gold_text})"
+    );
+    let on_plant = parse(&w.lua(&tpl(r##"@AI@local c = {x = @X@ + 6, y = @Y@ + 6} s.create_entity{name = "gold-stromatolite", position = c} e.insert{name = "burner-mining-drill", count = 1} rcon.print(helpers.table_to_json(c))"##, &[("AI", &ai), ("X", &spots[2]["x"]), ("Y", &spots[2]["y"])])).await?)?;
+    let drill = tool(
+        w,
+        "place",
+        json!({"item": "burner-mining-drill", "x": on_plant["x"], "y": on_plant["y"]}),
+    )
+    .await?;
+    let de = drill["error"].as_str().unwrap_or("");
+    check!(
+        case,
+        drill["ok"] != json!(true)
+            && de.contains("That's a gold-stromatolite, not an ore patch")
+            && de.contains("mine"),
+        "a drill on a plant says it's a plant ({})",
+        txt(&drill)
+    );
+    Ok(format!(
+        "plants: gold-ore's path named, find flags plants, a drill on a plant refused; tower soil: place counts 2 gold-soil cells for {seed}, bare ground refused naming natural-gold-soil; farm goal {gid_s} on the tower at ({bx},{by}) reuses its inserter and chest; another force's refused"
+    ))
+}
+
+fn goal_has_path(g: &Value) -> bool {
+    g["result"].to_string().contains("plant_path")
+}

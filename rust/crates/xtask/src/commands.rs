@@ -90,10 +90,15 @@ pub const SUITES: &[Suite] = &[
     ),
 ];
 
+/// Ported but not yet run against its Bun original (see the parity ledger).
+const PENDING_PARITY: &[&str] = &["planets"];
+
 pub fn list() {
-    println!("{:<16} {:<10} {}", "suite", "status", "old command; needs");
+    println!("{:<16} {:<22} {}", "suite", "status", "old command; needs");
     for s in SUITES {
-        let status = if suites::ported(s.name).is_some() {
+        let status = if PENDING_PARITY.contains(&s.name) {
+            "ported-pending-parity"
+        } else if suites::ported(s.name).is_some() {
             "ported"
         } else {
             "bun only"
@@ -103,7 +108,7 @@ pub fn list() {
         } else {
             format!("; needs {}", s.needs)
         };
-        println!("{:<16} {:<10} {}{}", s.name, status, s.bun, needs);
+        println!("{:<16} {:<22} {}{}", s.name, status, s.bun, needs);
     }
     println!(
         "\nother: check, check-version, list, test <suite>, diag <base|lines|red|spot> <save> …, smoke-app, eval planets, mod package"

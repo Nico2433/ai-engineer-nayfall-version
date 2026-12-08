@@ -11,7 +11,7 @@ Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScrip
 | Old command (package.json or file) | Rust command | State |
 |---|---|---|
 | `bun run check` = `check:version` + `typecheck` + `bun test scripts/lib` | `cargo xtask check` = version script + `cargo fmt --all -- --check` + `cargo check --workspace --all-targets --locked` + `cargo test --workspace --locked -- --test-threads=1` (`check-version` alone: `cargo xtask check-version`) | **ported** (commit 2). `typecheck` and the 15 Bun unit files are not part of it: they stay with `bun run check` until commit 6/7 |
-| `bun run test:<suite>` (26 aliases) + `scripts/test-soak.ts` (no alias) | `cargo xtask test <suite>` / `cargo xtask list` | table of 27 registered (commit 1); `startup`, `route`, `stash` ported (commit 2); the rest answer `not ported yet — use bun run test:<suite>` and exit 1 (never a pass) |
+| `bun run test:<suite>` (26 aliases) + `scripts/test-soak.ts` (no alias) | `cargo xtask test <suite>` / `cargo xtask list` | table of 27 registered (commit 1); `startup`, `route`, `stash` ported (commit 2); `planets` ported-pending-parity (compiled, never run live); the rest answer `not ported yet — use bun run test:<suite>` and exit 1 (never a pass) |
 | `bun scripts/diag-base.ts` / `diag-lines.ts` / `diag-red.ts` / `diag-spot.ts <save> …` (no alias) | `cargo xtask diag <base\|lines\|red\|spot> <save> …` | **ported** (commit 4): `base`, `lines`, `red`, `spot`, each on a copy of the save |
 | `bun run smoke:rust` (`scripts/smoke-app.ts`) | `cargo xtask smoke-app` | registered; not ported (commit 6) |
 | `bun run eval:planets` (`scripts/eval-planets.ts`) | `cargo xtask eval planets` | registered; not ported (commit 6) |
@@ -50,7 +50,7 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | `lines` | 47 | 1 | 34490 | SPEED | - | 4 / 1 | **ported** | TS passed (12 s) |
 | `lines-race` | 182 | 1 | 34446 | - | - | 21 / 0 | **ported** | TS passed (133 s) |
 | `startup` | 22 | 1 | 34490 | - | -; mods any-planet-start, fulgora-extended-1 | 2 / 0 | **ported** | passed (3 s) |
-| `planets` | 2152 | 2 | 34500 | PLANET | - | 303 / 4 | bun only (the Rust helper `planets.rs` = scripts/planets.ts is done; the suite itself is an uncompiled, unrun draft on branch `harness-rust-wip`) | not run (pending) |
+| `planets` | 2383 (0.2.54) | 1 per case + 1 (`gleba` again) | 34500 | PLANET | -; any-planet-start, gleba-reborn, lignumis, obsidiax, fulgora-extended-1 | 334 / 4 | **ported-pending-parity** (compiled; never run) | not run (pending) |
 | `planet-goals` | 1090 | 1 | 34500 | IDLE, ITEM, MINUTES, PLANET, RATE, SPEED, WALL | - | 56 / 15 | bun only | not run (pending) |
 | `outposts` | 714 | 2 | 34600, 34620 | CASE, MINUTES, PLANET, SPEED, WALL | - | 112 / 24 | bun only | not run (pending) |
 | `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | bun only | not run (pending) |
@@ -84,6 +84,58 @@ Known baseline failures/skips: none observed in the 23 suites run (`game` took 6
 - **Assertion groups:** `stash/chests` (at least 3 iron chests and at least 3600 ore in them, polled once a second for up to 90 s); `stash/inventory` (at least 6 free stacks and no ore left on the engineer). Printed `before:`, `chest:` / `after:` lines kept (same key order and numbers).
 - **Timeouts:** readiness 90 s; chest polling 90 × 1 s.
 - **Paired run:** TS `passed` (3 s), Rust `passed` (4 s); `before: free 3, ore 3650`, `chest: n 3, ore 3650`, `after: free 77, ore 0` identical.
+
+### `planets` (scripts/test-planets.ts, 2383 lines) → `cargo xtask test planets` — ported-pending-parity
+
+- **State:** compiles, registered, **never run** (no Rust or TS run: no baseline, no `XTASK_BREAK` evidence). Not `passed`.
+- **Cases:** `PLANET=a,b` of `nauvis`, `gleba`, `gleba-reborn`, `lignumis`, `obsidiax`, `fulgora`, `fulgora-ext` (default all), one new server each on 34500, then `gleba` again for the brief. Code in `xtask/src/suites/planets/`; the world setup is `xtask/src/planets.rs`.
+- **Static comparison with the TS:** every Lua string, assertion message and pattern was matched between the two sources by script, in both directions. That says nothing about behaviour at run time.
+- **Deliberate differences:** the tool catalog is compared with `suites/util.rs` `parity_catalog` (the checked-in fixture plus the live revisions, shared with `game`) instead of `TOOL_DEFS`; world notes come from the production `engineer_core::prompt::world_notes` instead of `agent.ts`; failure dumps are formatted differently (the tips dump is Rust `Debug`); a failed case also prints the server log tail and keeps its world, as every Rust suite does.
+
+| TS check (in run order) | Rust (`suites/planets/`) | case id `planets/…` | `PLANET` |
+|---|---|---|---|
+| `factsLua, CHECKS (per case), has/fluids/noPatches/trigger/spoils/gives/seed/strom` | mod.rs `FACTS`, `check_facts` and the same-named helpers | `facts` | all |
+| `checkKit / KIT / contents` | late.rs `check_kit`, advice.rs `kit_of`, `contents` | `kit` | all |
+| `checkMilestones / MILESTONE_FIXTURES / FIRST_INTENT` | late.rs `check_milestones`, `MILESTONE_FIXTURES`, `first_intent` | `milestones` | all |
+| `checkTips / TIPS` | mod.rs `check_tips`, `expected_tips` | `tips` | all |
+| `checkCompat` | late.rs `check_compat` | `compat` | all |
+| `checkPlaceholders` | mod.rs `check_placeholders` | `placeholders` | nauvis |
+| `checkCategories` | mod.rs `check_categories` | `categories` | gleba-reborn |
+| `checkMakeable / MAKEABLE` | mod.rs `check_makeable`, `makeable_of` | `makeable` | all |
+| `checkWorld / SUMMARY / PLANTED` | world.rs `check_world`, `summary`, `planted` | `world` | all |
+| `printNotes` | mod.rs `print_notes` (engineer-core `world_notes`) | `notes` | all |
+| `checkNative` | peat.rs `check_native` | `native` | obsidiax, fulgora |
+| `checkFuel` | peat.rs `check_fuel` | `fuel` | all |
+| `checkNoFuel` | world.rs `check_no_fuel` | `no-fuel` | fulgora, fulgora-ext |
+| `checkImports` | world.rs `check_imports` | `imports` | all |
+| `checkOil` | world.rs `check_oil` | `oil` | gleba, gleba-reborn, fulgora, fulgora-ext |
+| `checkBurnerPlan` | peat.rs `check_burner_plan` | `burner-plan` | lignumis |
+| `checkStoneEffort` | lignumis.rs `check_stone_effort` | `stone-effort` | lignumis |
+| `checkOutpostBlockers` | lignumis.rs `check_outpost_blockers` | `outpost-blockers` | lignumis |
+| `checkPeatChest (incl. the drill's outlet)` | peat.rs `check_peat_chest` | `peat-chest` | lignumis |
+| `checkPeatChestSafety` | peat.rs `check_peat_chest_safety` | `peat-safety` | lignumis |
+| `checkSupplyChest` | lignumis.rs `check_supply_chest` | `supply` | lignumis |
+| `checkRev` | peat.rs `check_rev` | `rev` | all |
+| `checkModded` | peat.rs `check_modded` | `modded` | all |
+| `checkUranium` | mod.rs `check_uranium` | `uranium` | nauvis |
+| `checkAdvice` | advice.rs `check_advice` | `advice` | obsidiax, lignumis, fulgora, nauvis |
+| `checkStarterChest` | advice.rs `check_starter_chest` | `starter-chest` | obsidiax |
+| `checkLiquids` | advice.rs `check_liquids` | `liquids` | all |
+| `checkPlanting` | advice.rs `check_planting` | `planting` | all |
+| `checkColdBrief` | advice.rs `check_cold_brief` | `cold` | obsidiax, nauvis |
+| `checkObsidiaxSite` | site.rs `check_obsidiax_site` | `site` | obsidiax |
+| `checkLavaHeat` | site.rs `check_lava_heat` | `lava-heat` | obsidiax |
+| `checkTowerPlanners` | late.rs `check_tower_planners` | `tower-planners` | gleba |
+| `checkTowerSoil` | site.rs `check_tower_soil` | `tower-soil` | lignumis |
+| `checkSeedLoop(world)` | lignumis.rs `check_seed_loop(w, false)` | `seed-loop` | lignumis |
+| `checkSeedLoop(world, true)` | lignumis.rs `check_seed_loop(w, true)` | `seed-loop-late` | lignumis |
+| `checkPlantHints` | late.rs `check_plant_hints` | `plant-hints` | gleba, nauvis |
+| `checkBriefStable` | late.rs `check_brief_stable` | `brief-stable` | all |
+| `checkNoSecondKit` | late.rs `check_no_second_kit` | `kit` | all |
+| `checkSeedGoal` | site.rs `check_seed_goal` | `seed-goal` | obsidiax |
+| `checkTriggerExec` | late.rs `check_trigger_exec` | `trigger-exec` | lignumis, fulgora, nauvis |
+| `checkDelivery` | late.rs `check_delivery` | `delivery` | fulgora |
+| `main loop, PLANET selector, the second `gleba` server, summary lines` | mod.rs `run`, `one` | `again` | all |
 
 ### Commit 3 suites (ported with paired runs; each has `XTASK_BREAK` evidence below)
 
@@ -202,6 +254,6 @@ The 15 Bun unit files under `scripts/lib/test/` (`agent`, `cli`, `config`, `cred
 
 ## 6. Commit 5 status (planet and performance matrix): stopped early, quota
 - **Done on this branch:** `xtask/src/planets.rs` (scripts/planets.ts: the seven start cases with their mods and startup settings, `start_planet` on a started server, the copied Obsidiax first visit with its version guard) and `Game::tips` (the mod's `tips` op parsed with `engineer_core::tips`). They compile and are exercised by no suite yet.
-- **Not ported (still `bun run test:<suite>`, answering `not ported yet` in `cargo xtask`):** `planets`, `planet-goals`, `outposts`, `fluid-lines`. No TS baselines were run for them (idle-host baselines are still pending).
-- **Draft, not on this branch:** branch `harness-rust-wip` holds a first draft of the `planets` suite (`xtask/src/suites/planets/`: facts and checks, tips, notes, makeable, world op, fuel/oil/imports, peat chest, advice, planting, Obsidiax site and lava heat, tower soil, milestones, trigger executor, delivery). It was written from test-planets.ts but never compiled, registered or run; treat it as a starting point and review every Lua string against the TS.
+- **Not ported (still `bun run test:<suite>`, answering `not ported yet` in `cargo xtask`):** `planet-goals`, `outposts`, `fluid-lines`. No TS baselines were run for them (idle-host baselines are still pending).
+- **`planets`:** the old `harness-rust-wip` draft was completed against the 0.2.54 TS file; see below.
 - **Intended substitution (game suite):** the catalog the mod answers is compared with the checked-in `rust/crates/engineer-core/tests/fixtures/tools.json` instead of the TS `TOOL_DEFS`; the same file is what `engineer-core`'s tests pin.

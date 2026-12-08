@@ -19,6 +19,7 @@ pub mod migration;
 pub mod models;
 pub mod multi_engineer;
 pub mod order;
+pub mod planets;
 pub mod pollution;
 pub mod roster;
 pub mod route;
@@ -41,6 +42,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "corpse" => || Box::pin(corpse::run()),
         "lines" => || Box::pin(lines::run()),
         "order" => || Box::pin(order::run()),
+        "planets" => || Box::pin(planets::run()),
         "smelter" => || Box::pin(smelter::run()),
         "grow" => || Box::pin(grow::run()),
         "layout-dir" => || Box::pin(layout_dir::run()),
