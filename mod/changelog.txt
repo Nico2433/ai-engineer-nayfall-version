@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.56
+Date: 08. 12. 2026
+  Changes:
+    - A seed loop's fuel chests are stocked from a peat drill's chest (built if missing) instead of hand-mined peat.
+    - The world brief names a planet's first research and how to unlock it (Obsidiax: mine a grown rock tree by hand); mining a plant still growing says to set a reminder.
+    - A local model asked for N of an item once is told to make and hand them over when it tries to automate that item; an identical job call that just failed isn't sent again, and a model stuck on it says so; a silent reply while the owner's request is open is nudged.
+    - A take from a chest without a count shows the corrected call.
+    - walk_to a building's center arrives beside it instead of failing with No path.
+    - The mod zip is compressed (about 660 KB).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.55
 Date: 07. 12. 2026
   Changes:
