@@ -87,6 +87,12 @@ local function craft(rec, w, tech, trigger, h)
   local e = rec.entity
   local item = names_of(trigger.item)[1]
   local recipe = item and hand_recipe(e, item)
+  -- Smelted (steam power's 50 iron plates): furnaces make them, and the game counts those itself. That much more
+  -- than is held is asked for until the technology is done.
+  if not recipe and item and h.smelt_recipe(rec, item, 0) then
+    local action, why = h.get_items(rec, w, {{item, e.get_item_count(item) + (trigger.count or 1)}}, "unlocking " .. tech.name)
+    return action, why
+  end
   if not recipe then return nil, "no recipe the engineer can hand-craft makes " .. tostring(item) .. " yet (" .. tech.name .. ")", "NO_RECIPE" end
   local queued = 0
   if e.crafting_queue_size > 0 then

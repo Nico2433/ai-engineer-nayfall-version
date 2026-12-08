@@ -1283,7 +1283,7 @@ local function steam(rec, w)
   local s, e = state(rec), rec.entity
   local items = {"offshore-pump", "boiler", "steam-engine"}
   local ok, missing = unlocked(e.force, items)
-  if not ok then return nil, "steam power: waiting for " .. unlock_hint(e.force, missing) end
+  if not ok then return nil, "steam power: waiting for " .. unlock_hint(e.force, missing), nil, true end
   local water = power.nearest_water(e.surface, s.home, 512)
   if not water then return nil, "there's no water within 512 tiles", true end
   -- Plan once: the layout is kept (also while it's half built), so gathering for its pipes doesn't change it.
@@ -4998,6 +4998,7 @@ function M.burner_lab(rec, w, name)
 end
 H.burner_lab = M.burner_lab
 H.search_center = M.search_center
+H.smelt_recipe = M.smelt_recipe
 H.hand_spot = M.hand_spot
 
 -- (get_items calls acquire, which may come back here for an ingredient: at most a few deep in a tick.)

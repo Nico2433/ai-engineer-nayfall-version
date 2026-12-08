@@ -1585,12 +1585,12 @@ function M.holding(rec, item)
   return out
 end
 
--- The goal's next research: the first unresearched technology on its list whose prerequisites are done.
-local function next_research(goal, force)
+-- The goal's next research: the first unresearched technology on its list whose prerequisites are done (and not in `skip`).
+local function next_research(goal, force, skip)
   for _, t in ipairs(goal.tasks) do
     if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then
       local tech = force.technologies[t.target]
-      if tech and not tech.researched then
+      if tech and not tech.researched and not (skip and skip[tech.name]) then
         local ready = true
         for _, pre in pairs(tech.prerequisites) do if not pre.researched then ready = false end end
         if ready then return tech end
@@ -1678,12 +1678,19 @@ local function research(rec, w, goal, h)
   local tech = next_research(goal, force)
   if not tech then return nil end
   -- Research by doing (mine, craft, build): the executor keep-busy uses too (unlock.lua).
-  if tech.prototype.research_trigger then
+  local skip, first_why, first_code = {}, nil, nil
+  while tech and tech.prototype.research_trigger do
     local action, why, code = unlock.advance(rec, w, tech, h)
-    -- (What the executor can't do here blocks the goal with its code: UNSUPPORTED, NOT_FOUND, NO_RECIPE,
-    -- NO_INGREDIENT, NO_SITE.)
-    if code then goals.block(rec, goal, code, why) end
-    return action, why
+    if not code then return action, why end
+    -- (It can't be done now: another that's ready may be what gives its recipe, Obsidiax's welcome after
+    -- electronics. With none left the goal is blocked with the first one's code: UNSUPPORTED, NOT_FOUND,
+    -- NO_RECIPE, NO_INGREDIENT, NO_SITE.)
+    first_why, first_code, skip[tech.name] = first_why or why, first_code or code, true
+    tech = next_research(goal, force, skip)
+  end
+  if not tech then
+    goals.block(rec, goal, first_code, first_why)
+    return nil, first_why
   end
   local action, why, stuck = M.in_lab(rec, w, tech, h, "for " .. goal.item)
   if stuck then goals.block(rec, goal, why:find("^no lab") and "NO_LAB" or "NO_PLACEMENT", why) end
@@ -2196,8 +2203,11 @@ function M.decide(rec, w, goal, h)
     for _, t in ipairs(goal.tasks) do
       -- (Only when a machine is electric: goals planned before that rule have the task anyway.)
       if t.kind == "POWER" and t.status ~= "COMPLETE" and goals.needs_power(goal) then
-        local action, why, stuck = h.steam(rec, w)
+        local action, why, stuck, locked = h.steam(rec, w)
         if stuck then goals.block(rec, goal, "INSUFFICIENT_POWER", why) end
+        -- (Steam still locked: the goal's research by doing, which needs no power, is what unlocks it.)
+        local tech = locked and next_research(goal, rec.entity.force)
+        if tech and tech.prototype.research_trigger then return research(rec, w, goal, h) end
         return action, why
       end
     end

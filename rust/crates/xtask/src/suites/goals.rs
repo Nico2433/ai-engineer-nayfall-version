@@ -22,7 +22,55 @@ pub async fn run() -> R<()> {
         },
         body,
     )
+    .await?;
+    with_server(
+        "goals-fresh",
+        StartOptions {
+            space_age: space_age(),
+            port: Some(34420),
+            ..Default::default()
+        },
+        fresh,
+    )
     .await
+}
+
+/// A new game, nothing researched or built, keep-busy off: an owner's powered goal does the research by doing that unlocks steam
+/// itself (the plates smelted), instead of waiting on power for good.
+async fn fresh(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    server
+        .lua("game.surfaces[1].peaceful_mode=true for _,e in pairs(game.surfaces[1].find_entities_filtered{force=\"enemy\"}) do e.destroy() end")
+        .await?;
+    game.test_spawn(None, None, None).await?;
+    tool(
+        &game,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 1}),
+    )
+    .await?;
+    server.lua("game.speed=30").await?;
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let state = server
+            .lua("rcon.print(tostring(game.forces.player.technologies[\"steam-power\"].researched)..\" \"..game.surfaces[1].count_entities_filtered{name=\"steam-engine\"})")
+            .await?;
+        if state.trim() == "true 1" {
+            println!(
+                "fresh map: steam power built at {:.1} game min",
+                game_minutes(server).await?
+            );
+            return Ok(());
+        }
+        if game_minutes(server).await? > 25.0 {
+            let status = tool(&game, "goal", json!({"action": "status"})).await?;
+            return Err(format!(
+                "[goals/fresh] no steam power after 25 game minutes ({state}): {status}"
+            ));
+        }
+    }
 }
 
 async fn tool(game: &Game, name: &str, args: Value) -> R<Value> {
