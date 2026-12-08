@@ -500,6 +500,47 @@ fn asks_for_items(input: &str) -> bool {
     })
 }
 
+/// An item name as a request and a goal both spell it: lowercase, hyphenated, singular.
+fn item_name(words: &str) -> String {
+    let name = words
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    if let Some(stem) = name.strip_suffix("ies") {
+        format!("{stem}y")
+    } else if ["sses", "xes", "ches", "shes"]
+        .iter()
+        .any(|e| name.ends_with(e))
+    {
+        name[..name.len() - 2].to_string()
+    } else if name.ends_with('s') && !name.ends_with("ss") {
+        name[..name.len() - 1].to_string()
+    } else {
+        name
+    }
+}
+
+/// The count and item of an owner's one-time "make me 10 stone bricks" (not a rate, not automation).
+fn one_time_count(input: &str) -> Option<(String, String)> {
+    spoken_lines(input).iter().rev().find_map(|line| {
+        if !line.starts_with("[Your owner says]")
+            || rx!(r"\bautomat(e|ed|es|ing)\b|\bkeep\b|\b(per|a|an|every|each) (second|sec|minute|min)\b|/\s*(s|sec|m|min)\b", i).is_match(line)
+        {
+            return None;
+        }
+        let text = strip_label(line).to_lowercase();
+        let m = rx!(r"\b(?:make|craft|get|give|bring)\s+(?:(?:me|us)\s+)?(\d+)\s+(?:more\s+)?([a-z][a-z0-9 -]*)").captures(&text)?;
+        let words: Vec<&str> = m[2]
+            .split_whitespace()
+            .take_while(|w| {
+                !matches!(*w, "and" | "then" | "for" | "please" | "pls" | "in" | "into" | "to" | "from" | "now" | "so" | "with" | "on" | "by" | "before" | "thanks")
+            })
+            .collect();
+        (!words.is_empty()).then(|| (m[1].to_string(), item_name(&words.join(" "))))
+    })
+}
+
 /// A turn starts with an input (owner message or events), never with tool results or a nudge.
 fn starts_turn(m: &Value) -> bool {
     is_user(m)
@@ -949,6 +990,9 @@ struct State {
     done: Vec<Spoken>,
     spoken_from: usize,
     hand_over: bool,
+    /// The owner's open one-time count (count, item): a goal for that item is refused once. Kept across turns, since
+    /// the mining or crafting before it ends the turn.
+    one_time: Option<(String, String)>,
     cli_sessions: IndexMap<String, String>,
     world: String,
     facts: Option<WorldFacts>,
@@ -1062,6 +1106,7 @@ impl Agent {
                 done: vec![],
                 spoken_from: 0,
                 hand_over: false,
+                one_time: None,
                 cli_sessions: IndexMap::new(),
                 world: String::new(),
                 facts: world.clone(),
@@ -1301,6 +1346,7 @@ impl Agent {
             s.done.clear();
             s.spoken_from = 0;
             s.hand_over = false;
+            s.one_time = None;
             // The CLIs' own sessions, with their private homes, go with the conversation.
             match &s.cli {
                 Some(cli) => cli.forget(&self.key),
@@ -1591,6 +1637,10 @@ impl Agent {
             } else if asks_for_action(input) {
                 self.st.borrow_mut().hand_over = false;
             }
+            let count = one_time_count(input);
+            if count.is_some() || asks_for_action(input) {
+                self.st.borrow_mut().one_time = count;
+            }
         }
         loop {
             if signal.aborted() {
@@ -1746,6 +1796,29 @@ impl Agent {
                     Self::push_tool_error(&mut results, id, "Not started: you already started a job in this response, and only one runs at a time. Start this one after its job_done.".into());
                     continue;
                 }
+                // Small local models automate "make me 10 bricks" instead of making them. Refused once, and kept out of
+                // `failed` so that insisting goes through.
+                if is_local
+                    && name == "goal"
+                    && matches!(tool_input["action"].as_str(), None | Some("add"))
+                    && let Some(item) = tool_input["item"].as_str()
+                {
+                    let refused = self
+                        .st
+                        .borrow_mut()
+                        .one_time
+                        .take_if(|(_, wanted)| *wanted == item_name(item));
+                    if let Some((count, wanted)) = refused {
+                        Self::push_tool_error(
+                            &mut results,
+                            id,
+                            format!(
+                                "Your owner asked for {count} {wanted} once, not automation: make them and hand them over with give (or insert into a chest), item and count."
+                            ),
+                        );
+                        continue;
+                    }
+                }
                 // A call that failed fails the same way again within a turn.
                 let key = format!("{name} {}", stringify_input(&tool_input));
                 if !self.catalog.job_names.contains(name)
@@ -1838,7 +1911,9 @@ impl Agent {
                 }
                 // Tried, even if refused: its error says what's missing, and nudging it to retry would loop.
                 if gives {
-                    self.st.borrow_mut().hand_over = false;
+                    let mut s = self.st.borrow_mut();
+                    s.hand_over = false;
+                    s.one_time = None;
                 }
                 let inserts = name == "insert"
                     || (name == "steps" && input_text.contains("\"action\":\"insert\""));

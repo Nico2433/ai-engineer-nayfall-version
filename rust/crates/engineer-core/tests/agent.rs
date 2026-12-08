@@ -1368,3 +1368,79 @@ fn the_last_reply_is_sent_again_as_a_bounded_excerpt_even_when_the_budget_cut_it
     let tiny = local_history(&m, 1);
     assert!(!engineer_core::js::stringify(&Value::Array(tiny)).contains("tool_use"));
 }
+
+fn goal_call(id: &str, input: Value) -> Value {
+    reply("tool_use", vec![call(id, "goal", input)])
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_one_time_count_automated_as_a_goal_is_refused_once_even_after_a_job_ended_the_turn() {
+    let goal = json!({"item": "stone-brick", "per_minute": 10});
+    let give = json!({"item": "stone-brick", "count": 10});
+    let t = local(
+        vec![
+            reply(
+                "tool_use",
+                vec![call("a", "mine", json!({"name": "stone", "count": 20}))],
+            ),
+            goal_call("b", goal.clone()),
+            reply("tool_use", vec![call("c", "give", give.clone())]),
+        ],
+        "qwen",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] make me 10 stone bricks").await;
+    t.run("[Game event] job_done mine").await;
+    assert_eq!(
+        *t.hooks.tools.borrow(),
+        vec![
+            ("mine".to_string(), json!({"name": "stone", "count": 20})),
+            ("give".to_string(), give)
+        ]
+    );
+    assert!(
+        engineer_core::js::stringify(&Value::Array(t.agent.history())).contains(
+            "Your owner asked for 10 stone-brick once, not automation: make them and hand them over with give (or insert into a chest), item and count."
+        )
+    );
+
+    let t = local(
+        vec![
+            goal_call("a", goal.clone()),
+            goal_call("b", goal.clone()),
+            reply("end_turn", vec![text("Should I keep it?")]),
+        ],
+        "qwen",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] craft 10 stone bricks please")
+        .await;
+    assert_eq!(*t.hooks.tools.borrow(), vec![("goal".to_string(), goal)]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_goal_for_a_rate_automation_or_another_item_isnt_refused() {
+    for (request, item) in [
+        ("automate stone bricks", "stone-brick"),
+        ("make 10 stone bricks per minute", "stone-brick"),
+        ("make me 10 stone bricks/min", "stone-brick"),
+        ("keep making, get me 10 stone bricks", "stone-brick"),
+        ("make me 10 stone furnaces", "stone"),
+    ] {
+        let goal = json!({"action": "add", "item": item, "per_minute": 10});
+        let t = local(
+            vec![
+                goal_call("a", goal.clone()),
+                reply("end_turn", vec![text("Should I do more?")]),
+            ],
+            "qwen",
+        );
+        *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+        t.run(&format!("[Your owner says] {request}")).await;
+        assert_eq!(
+            *t.hooks.tools.borrow(),
+            vec![("goal".to_string(), goal)],
+            "{request}"
+        );
+    }
+}
