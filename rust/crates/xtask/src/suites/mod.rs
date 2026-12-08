@@ -19,6 +19,7 @@ pub mod migration;
 pub mod models;
 pub mod multi_engineer;
 pub mod order;
+pub mod planet_goals;
 pub mod planets;
 pub mod pollution;
 pub mod roster;
@@ -48,6 +49,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "layout-dir" => || Box::pin(layout_dir::run()),
         "goals" => || Box::pin(goals::run()),
         "pollution" => || Box::pin(pollution::run()),
+        "planet-goals" => || Box::pin(planet_goals::run()),
         "lines-race" => || Box::pin(lines_race::run()),
         "bus-turned" => || Box::pin(bus_turned::run()),
         "soak" => || Box::pin(soak::run()),

@@ -50,8 +50,8 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | `lines` | 47 | 1 | 34490 | SPEED | - | 4 / 1 | **ported** | TS passed (12 s) |
 | `lines-race` | 182 | 1 | 34446 | - | - | 21 / 0 | **ported** | TS passed (133 s) |
 | `startup` | 22 | 1 | 34490 | - | -; mods any-planet-start, fulgora-extended-1 | 2 / 0 | **ported** | passed (3 s) |
-| `planets` | 2383 (0.2.54) | 1 per case + 1 (`gleba` again) | 34500 | PLANET | -; any-planet-start, gleba-reborn, lignumis, obsidiax, fulgora-extended-1 | 334 / 4 | **passed (paired 2026-12-07)** (compiled; never run) | passed: TS and Rust 7/7, 158 check lines identical but 4 world-random values |
-| `planet-goals` | 1090 | 1 | 34500 | IDLE, ITEM, MINUTES, PLANET, RATE, SPEED, WALL | - | 56 / 15 | bun only | not run (pending) |
+| `planets` | 2383 (0.2.54) | 1 per case + 1 (`gleba` again) | 34500 | PLANET | -; any-planet-start, gleba-reborn, lignumis, obsidiax, fulgora-extended-1 | 334 / 4 | **passed (paired 2026-12-07)** | passed: TS and Rust 7/7, 158 check lines identical but 4 world-random values |
+| `planet-goals` | 1090 | 1 per run (30) | 34500 | IDLE, ITEM, MINUTES, PLANET, RATE, SPEED, WALL | planet mods | 56 / 15 | **passed for PLANET=lignumis (paired 2026-12-07)** | lignumis: TS and Rust 5/5, same final states, times within 0.4 game min; other planets not paired |
 | `outposts` | 714 | 2 | 34600, 34620 | CASE, MINUTES, PLANET, SPEED, WALL | - | 112 / 24 | bun only | not run (pending) |
 | `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | bun only | not run (pending) |
 | `soak` | 60 | 1 | default 34398 | SOAK_MINUTES, SPEED | - | 2 / 0 | **ported** | TS passed (604 s) (`SOAK_MINUTES=10`) |
@@ -220,6 +220,22 @@ Same rules as commit 3 (Lua verbatim, kinds of RCON kept apart, `und`/`undefined
 - **State:** unit tests only (`eval::tests`: the app log parser on real lines, `{gps}`, the results line's keys and order, the scenario table). Never run against Factorio or a model; the paired comparison is pending.
 - **Kept:** the 8 scenarios (messages, setup Lua, checks, `final`), `PLANET`, `SCENARIO`, `MINUTES` (15), `TURNS` (30, only reported in this mode, as in TS), `QUIET` (90), `AIE_APP_BIN`; owner settings read only with `slots = [local]`; the `/v1/models` check (5 s); a world per scenario (port 34500); the app's temporary home (`config.json` 0600, `AI_ENGINEER_NO_KEYRING=1`, provider variables removed); "Paired with" (180 × 500 ms), `test_message`, a check every 2 s; `<scenario>-app.log`, `.local/eval/results.jsonl`, the markdown table.
 - **Differences:** the in-process TypeScript agent (`AIE_APP` unset) is not ported and `AIE_APP` is not read; the app binary is checked before the first world; `MINUTES`/`TURNS`/`QUIET` that aren't numbers are an error; the `/v1/models` check follows no redirect; quiet counts bytes received, so it still works once the kept log is full (200,000 bytes, TS: characters); `localApi` comes from the shared settings loader (`messages`, the default, is left out); one lock for the whole run, and a world whose start or setup fails is also kept under `.local/failed-saves/`.
+
+### `planet-goals` (scripts/test-planet-goals.ts, 1090 lines) → `cargo xtask test planet-goals` (passed for PLANET=lignumis)
+
+Paired 2026-12-07 with `PLANET=lignumis` (TS then Rust, main at 3b1498d): both 5/5 with the same final states (stone-brick 10 and 20/min COMPLETE, wood-science-pack 5/min ACTIVE, 6/min COMPLETE, keep-busy ACTIVE); finishing times within 0.4 game minutes. The other planets' runs are not paired yet. One world per run (`planets::start_planet`, port 34500), 30 runs in the TS order, filtered by `PLANET`, `ITEM`, `RATE`; `SPEED` 20, `MINUTES` 20 (a run's own 40/45 wins), `IDLE` 3 game minutes, `WALL` 900 s. Waits and cadences are the TS ones.
+
+| TS | Rust (`suites/planet_goals/`) | `XTASK_BREAK` id |
+|---|---|---|
+| `runCase`, the run loop, per-run printout, the markdown table, env selectors | `mod.rs` (`run`, `all`, `run_case`) | `planet-goals/verdict` (the run's own `expect`) |
+| `RUNS`, `KEEP_BUSY_RUNS`, `beltRun` | `cases.rs` (`runs`, `belt_run`, `keep_busy`) | |
+| `Expect` closures, `plantGoal`, `farmGoal`, `pastFirst` | `cases.rs` fns over `Got` (`plant_goal`, `farm_goal`, `past_first`, …) | |
+| `setup` closures, `patchFixture`, `KB_SETUP` | `cases.rs` `Setup { code, check }`, `patch_fixture`, `kb_setup` | |
+| `FARM_PROBE`, `FLUID_PROBE`, `kbProbe`, `watch` closures, the `wood`/`belt`/`farmSeen` globals | `cases.rs` constants and watchers over `State` | |
+| `BELT_PROBE`, `beltState`, `beltLine` (and its `fitted` block), `handMined` | `belt.rs` | `planet-goals/belt`, `planet-goals/belt-fitted` |
+| `after` functions | `after.rs` `After` enum: `lignumisLine`, the farm's timed site search, `fluidUpkeep`, `manyConsumers`, `peatDrillAndScienceRate`, `blockedDedupe`, Gleba's owner goal, Fulgora's idle decision | `planet-goals/{lignumis-line,fluid-upkeep,many-consumers,peat-and-science,blocked-dedupe,owner-goal,idle-decision}` |
+
+Differences from TS: a run that fails also ends its server as an error, so the harness prints the log tail and keeps the world in `.local/failed-saves/`; a failed assertion's text starts with its `[case id]`; the table is followed by the harness's own error exit.
 
 ## 4. Lifecycle and helpers (scripts/factorio.ts → `xtask/src/{server,cleanup,harness,limits,game,fake}.rs`)
 
