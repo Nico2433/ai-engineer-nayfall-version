@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.59
+Date: 08. 12. 2026
+  Changes:
+    - Obsidiax: a goal prefers burner machines when no power can be had (red science in the ice foundry, no steam needed) and places a burner column only where every part stays warm.
+    - goal with a technology's name explains how it unlocks and which items to ask for instead of "No item".
+    - A local model cancelling a goal it added moments ago is told once to check its status instead.
+    - Fulgora: a goal that needs what only a recycler gives blocks as NEEDS_RECYCLER with the recycler's cost, power and what to recycle.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.58
 Date: 08. 12. 2026
   Changes:
