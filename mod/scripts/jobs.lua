@@ -448,7 +448,11 @@ kinds.mine = {
         if progress > 0 then return mined_result(rec, {mined = mined, collected_from_mark = job.from_mark, item = job.item, note = "nothing left nearby"}) end
         -- Only plants still growing: say when they're ready (the build order waits that long, M.finished).
         local soon, plant = sources.grown_in(e.surface, job.names, job.home)
-        if soon then util.fail(plant .. " near home still growing, ready in " .. math.ceil(soon / 60) .. " s") end
+        if soon then
+          local s = math.ceil(soon / 60)
+          util.fail(plant .. " near home still growing, ready in " .. s .. " s; call remind_me(seconds=" .. math.min(s + 5, 600) ..
+            ") and mine it then")
+        end
         -- An item this planet never gives (Lignumis's iron ore): who can bring it.
         local away = job.item and imports.away_text(e.force, e.surface, job.home, job.item)
         if away then util.fail(away) end

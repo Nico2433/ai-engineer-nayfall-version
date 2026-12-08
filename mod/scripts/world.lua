@@ -23,6 +23,7 @@ local M = {}
 M.BRIEF_MAX = 900
 M.STATUS_MAX = 600
 local NATURE_MAX, IMPORTS_MAX, MATERIALS_MAX, RESEARCH_MAX, FUELS_MAX, KIND_MAX, PLANTING_MAX = 8, 5, 12, 5, 8, 8, 3
+local START_MAX = 2
 local PLANTING_CHARS = 340 -- the planting clause's cap in the status
 local SCAN_LIMIT = 5000 -- entities read per nature scan (one per entity type)
 local WALK_DEPTH = 4
@@ -53,6 +54,15 @@ local function cap(list, n)
 end
 
 local function plain(key) return key:sub(1, 2) == "f:" and key:sub(3) or key end
+
+local function names_of(x)
+  if type(x) == "string" then return {x} end
+  if type(x) ~= "table" then return {} end
+  if x.name then return {x.name} end
+  local out = {}
+  for _, v in ipairs(x) do out[#out + 1] = type(v) == "table" and (v.name or v[1]) or v end
+  return out
+end
 
 -- Prototype-only lookups, built once per load in sorted order (the stated exception to "no state outside
 -- storage", like reach.lua's): machine items by kind, fluid tiles by fluid, natural entities
@@ -269,6 +279,24 @@ local function static_facts(surface)
     end
     freezing = first
   end
+  -- `start`: the research by mining that arrival alone makes ready (every prerequisite unlocks this planet:
+  -- obsidiax-welcome, Fulgora's recycling). A small model built and fuelled machines instead.
+  local start = {}
+  for _, name in ipairs(next(link) and sorted_keys(prototypes.technology) or NONE) do
+    local t = prototypes.technology[name]
+    local tr = t.research_trigger
+    if #start < START_MAX and tr and tr.type == "mine-entity" and not t.hidden and next(t.prerequisites) then
+      local direct = true
+      for pre in pairs(t.prerequisites) do if not link[pre] then direct = false end end
+      if direct then
+        local names, grown = names_of(tr.entities or tr.entity), false
+        for _, n in ipairs(names) do
+          if prototypes.entity[n] and prototypes.entity[n].type == "plant" then grown = true end
+        end
+        if #names > 0 then start[#start + 1] = {tech = name, mine = names, plant = grown or nil} end
+      end
+    end
+  end
   -- `patches`: an ore patch a drill can mine without a fluid is placed here (what mine_patch needs: the app offers the
   -- tool only where it is).
   local patches = false
@@ -277,6 +305,7 @@ local function static_facts(surface)
   end
   return {resources = res, nature = nature, fluids = fluids, spoils = spoils(items), planted = planted, scripted = not any,
     cold = cold or nil, freezing = #freezing > 0 and freezing or nil, patches = patches,
+    start = #start > 0 and start or nil,
     -- Ids of the tools that can't do anything here (the app doesn't offer them to a local model); missing: unknown.
     unavailable_tools = (not patches) and {"mine_patch"} or nil}
 end
@@ -366,15 +395,6 @@ local function fuels(rctx)
   end
   table.sort(out, function(a, b) if a.mj ~= b.mj then return a.mj > b.mj end return a.name < b.name end)
   return cap(out, FUELS_MAX)
-end
-
-local function names_of(x)
-  if type(x) == "string" then return {x} end
-  if type(x) ~= "table" then return {} end
-  if x.name then return {x.name} end
-  local out = {}
-  for _, v in ipairs(x) do out[#out + 1] = type(v) == "table" and (v.name or v[1]) or v end
-  return out
 end
 
 -- Research the force can start now (`ready`) and one step after (techs whose missing prerequisites are all
@@ -1054,6 +1074,19 @@ local function cold_text(s)
     (#list > 0 and (", among them " .. and_list(list)) or "") .. "."
 end
 
+-- "First research here (obsidiax-welcome): mine a grown a, b or c; …" from static_facts' `start`.
+local function start_text(s)
+  local out = {}
+  for _, x in ipairs(s.start or NONE) do
+    local n = x.mine
+    local what = #n > 1 and (table.concat(n, ", ", 1, #n - 1) .. " or " .. n[#n]) or n[1]
+    out[#out + 1] = "First research here (" .. x.tech .. "): mine " .. (x.plant and "a grown " or "") .. what ..
+      " by hand; building or fuelling machines doesn't unlock it" ..
+      (x.plant and ". None grown yet: remind_me, then mine one" or "") .. "."
+  end
+  return table.concat(out, " ")
+end
+
 -- Static facts only (how the planet's start works, ground, tile fluids, kinds of nature, spoils), all from
 -- map generation and prototypes: the same text while the planet and mods are. A standard start gets one
 -- short line.
@@ -1096,6 +1129,7 @@ function M.brief(p)
   for _, x in ipairs(cap(s.spoils, 6)) do spoil[#spoil + 1] = x.item .. " -> " .. x.to .. " in " .. ticks_text(x.ticks) end
   return fit({
     summary,
+    start_text(s),
     #ground > 0 and ("Ground: " .. table.concat(ground, "; ") .. ".") or "",
     #fluid_text > 0 and ("Tile fluids: " .. table.concat(fluid_text, "; ") .. ".") or "No fluid tiles.",
     cold_text(s),

@@ -1970,6 +1970,12 @@ async fn scrap(w: &World<'_>) -> R<String> {
         return Err(format!("not an offset: {near:?}"));
     };
     println!("  {}", powered(w, dx, dy).await?);
+    // (Lightning strikes only at night by default, and one destroying a pole before the state sample fails the case.)
+    in_mod(
+        w,
+        "storage.engineers[0].entity.surface.always_day = true rcon.print(1)",
+    )
+    .await?;
     w.lua(r#"for _, r in pairs({"electric-mining-drill", "inserter", "transport-belt", "small-electric-pole", "wooden-chest", "iron-chest"}) do local x = game.forces.player.recipes[r] if x then x.enabled = true end end rcon.print(1)"#)
         .await?;
     give(w, json!({"electric-mining-drill": 6, "transport-belt": 80, "inserter": 6, "wooden-chest": 4, "small-electric-pole": 40})).await?;
