@@ -91,7 +91,7 @@ pub const SUITES: &[Suite] = &[
 ];
 
 /// Ported but not yet run against its Bun original (see the parity ledger).
-const PENDING_PARITY: &[&str] = &["planets"];
+const PENDING_PARITY: &[&str] = &[];
 
 pub fn list() {
     println!("{:<16} {:<22} {}", "suite", "status", "old command; needs");

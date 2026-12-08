@@ -50,7 +50,7 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | `lines` | 47 | 1 | 34490 | SPEED | - | 4 / 1 | **ported** | TS passed (12 s) |
 | `lines-race` | 182 | 1 | 34446 | - | - | 21 / 0 | **ported** | TS passed (133 s) |
 | `startup` | 22 | 1 | 34490 | - | -; mods any-planet-start, fulgora-extended-1 | 2 / 0 | **ported** | passed (3 s) |
-| `planets` | 2383 (0.2.54) | 1 per case + 1 (`gleba` again) | 34500 | PLANET | -; any-planet-start, gleba-reborn, lignumis, obsidiax, fulgora-extended-1 | 334 / 4 | **ported-pending-parity** (compiled; never run) | not run (pending) |
+| `planets` | 2383 (0.2.54) | 1 per case + 1 (`gleba` again) | 34500 | PLANET | -; any-planet-start, gleba-reborn, lignumis, obsidiax, fulgora-extended-1 | 334 / 4 | **passed (paired 2026-12-07)** (compiled; never run) | passed: TS and Rust 7/7, 158 check lines identical but 4 world-random values |
 | `planet-goals` | 1090 | 1 | 34500 | IDLE, ITEM, MINUTES, PLANET, RATE, SPEED, WALL | - | 56 / 15 | bun only | not run (pending) |
 | `outposts` | 714 | 2 | 34600, 34620 | CASE, MINUTES, PLANET, SPEED, WALL | - | 112 / 24 | bun only | not run (pending) |
 | `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | bun only | not run (pending) |
@@ -85,9 +85,9 @@ Known baseline failures/skips: none observed in the 23 suites run (`game` took 6
 - **Timeouts:** readiness 90 s; chest polling 90 × 1 s.
 - **Paired run:** TS `passed` (3 s), Rust `passed` (4 s); `before: free 3, ore 3650`, `chest: n 3, ore 3650`, `after: free 77, ore 0` identical.
 
-### `planets` (scripts/test-planets.ts, 2383 lines) → `cargo xtask test planets` — ported-pending-parity
+### `planets` (scripts/test-planets.ts, 2383 lines) → `cargo xtask test planets` — passed (paired)
 
-- **State:** compiles, registered, **never run** (no Rust or TS run: no baseline, no `XTASK_BREAK` evidence). Not `passed`.
+- **State:** passed. Paired 2026-12-07 on main 3b1498d (mod 0.2.54): `bun run test:planets` then `cargo xtask test planets`, all 7 cases, both 7/7. The 158 printed check lines match except 4 values that depend on the generated world (water 46 vs 47 and 56 vs 55 tiles away, 2 vs 3 wood exported by the seed loop, the far/near foundry spots).
 - **Cases:** `PLANET=a,b` of `nauvis`, `gleba`, `gleba-reborn`, `lignumis`, `obsidiax`, `fulgora`, `fulgora-ext` (default all), one new server each on 34500, then `gleba` again for the brief. Code in `xtask/src/suites/planets/`; the world setup is `xtask/src/planets.rs`.
 - **Static comparison with the TS:** every Lua string, assertion message and pattern was matched between the two sources by script, in both directions. That says nothing about behaviour at run time.
 - **Deliberate differences:** the tool catalog is compared with `suites/util.rs` `parity_catalog` (the checked-in fixture plus the live revisions, shared with `game`) instead of `TOOL_DEFS`; world notes come from the production `engineer_core::prompt::world_notes` instead of `agent.ts`; failure dumps are formatted differently (the tips dump is Rust `Debug`); a failed case also prints the server log tail and keeps its world, as every Rust suite does.
