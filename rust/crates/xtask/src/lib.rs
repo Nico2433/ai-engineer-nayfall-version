@@ -13,6 +13,7 @@ pub mod limits;
 pub mod modzip;
 pub mod planets;
 pub mod server;
+pub mod smoke;
 pub mod suites;
 pub mod zipread;
 

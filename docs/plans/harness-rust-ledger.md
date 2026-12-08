@@ -13,8 +13,8 @@ Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScrip
 | `bun run check` = `check:version` + `typecheck` + `bun test scripts/lib` | `cargo xtask check` = version script + `cargo fmt --all -- --check` + `cargo check --workspace --all-targets --locked` + `cargo test --workspace --locked -- --test-threads=1` (`check-version` alone: `cargo xtask check-version`) | **ported** (commit 2). `typecheck` and the 15 Bun unit files are not part of it: they stay with `bun run check` until commit 6/7 |
 | `bun run test:<suite>` (26 aliases) + `scripts/test-soak.ts` (no alias) | `cargo xtask test <suite>` / `cargo xtask list` | table of 27 registered (commit 1); `startup`, `route`, `stash` ported (commit 2); `planets` ported-pending-parity (compiled, never run live); the rest answer `not ported yet — use bun run test:<suite>` and exit 1 (never a pass) |
 | `bun scripts/diag-base.ts` / `diag-lines.ts` / `diag-red.ts` / `diag-spot.ts <save> …` (no alias) | `cargo xtask diag <base\|lines\|red\|spot> <save> …` | **ported** (commit 4): `base`, `lines`, `red`, `spot`, each on a copy of the save |
-| `bun run smoke:rust` (`scripts/smoke-app.ts`) | `cargo xtask smoke-app` | registered; not ported (commit 6) |
-| `bun run eval:planets` (`scripts/eval-planets.ts`) | `cargo xtask eval planets` | **ported-pending-parity** (Rust-app mode only; no paired run yet; section 3, `eval planets`) |
+| `bun run smoke:rust` (`scripts/smoke-app.ts`) | `cargo xtask smoke-app` | **passed (paired 2026-12-07, SMOKE_FAKE_MODEL=1, both ok)**: see "`outposts` and `smoke-app`" below |
+| `bun run eval:planets` (`scripts/eval-planets.ts`) | `cargo xtask eval planets` | **ported** (Rust-app mode only; same 8 scenarios, log and table as `AIE_APP=rust bun run eval:planets` on 2026-12-07; model results vary run to run; section 3, `eval planets`) |
 | `bun run mod:package` (`scripts/package-mod.ts`) | `cargo xtask mod package` | **ported**: writes `dist/ai-engineer_<version>.zip` from `engineer-core`'s embedded zip (no second packager) after verifying its members and bytes against `mod/` + `LICENSE` and its `info.json` version. The TS packager's check against `package.json` goes with that file |
 | `bun run mod:install` (`scripts/install-mod.ts`) | `ai-engineer mod install` (exists, `engineer-core/src/modinstall.rs`) | already in Rust; no xtask command and no harness use (a test world gets the zip staged in a scratch mods folder) |
 
@@ -52,7 +52,7 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | `startup` | 22 | 1 | 34490 | - | -; mods any-planet-start, fulgora-extended-1 | 2 / 0 | **ported** | passed (3 s) |
 | `planets` | 2383 (0.2.54) | 1 per case + 1 (`gleba` again) | 34500 | PLANET | -; any-planet-start, gleba-reborn, lignumis, obsidiax, fulgora-extended-1 | 334 / 4 | **passed (paired 2026-12-07)** | passed: TS and Rust 7/7, 158 check lines identical but 4 world-random values |
 | `planet-goals` | 1090 | 1 per run (30) | 34500 | IDLE, ITEM, MINUTES, PLANET, RATE, SPEED, WALL | planet mods | 56 / 15 | **passed for PLANET=lignumis (paired 2026-12-07)** | lignumis: TS and Rust 5/5, same final states, times within 0.4 game min; other planets not paired |
-| `outposts` | 714 | 2 | 34600, 34620 | CASE, MINUTES, PLANET, SPEED, WALL | - | 112 / 24 | bun only | not run (pending) |
+| `outposts` | 714 | 2 | 34600, 34620 | CASE, MINUTES, PLANET, SPEED, WALL | - | 112 / 24 | **passed (paired 2026-12-07)** | Rust 17/17; TS 15/17 (diagonal: one planner call 7.4 ms against 6; scrap: drill sampled unpowered after 0.97/s measured), both timing/sampling |
 | `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | bun only | not run (pending) |
 | `soak` | 60 | 1 | default 34398 | SOAK_MINUTES, SPEED | - | 2 / 0 | **ported** | TS passed (604 s) (`SOAK_MINUTES=10`) |
 
@@ -279,3 +279,21 @@ The 15 Bun unit files under `scripts/lib/test/` (`agent`, `cli`, `config`, `cred
 - **Not ported (still `bun run test:<suite>`, answering `not ported yet` in `cargo xtask`):** `planet-goals`, `outposts`, `fluid-lines`. No TS baselines were run for them (idle-host baselines are still pending).
 - **`planets`:** the old `harness-rust-wip` draft was completed against the 0.2.54 TS file; see below.
 - **Intended substitution (game suite):** the catalog the mod answers is compared with the checked-in `rust/crates/engineer-core/tests/fixtures/tools.json` instead of the TS `TOOL_DEFS`; the same file is what `engineer-core`'s tests pin.
+
+## 7. `outposts` and `smoke-app`: ported, pending parity
+
+Both compile and the xtask unit and lifecycle tests pass; neither has run against Factorio in TS or Rust, so nothing here is `passed`. No `XTASK_BREAK` evidence yet. This supersedes section 6 for `outposts`.
+
+### `outposts` (scripts/test-outposts.ts) → `cargo xtask test outposts` (`suites/outposts.rs`)
+
+- **Env:** `CASE`, `PLANET` (default `nauvis,fulgora`), `SPEED` (20), `MINUTES` (30), `WALL` (900). Port 34600 per case (34620 for the reload), first free pair at or after it. `fulgora` needs `any-planet-start`.
+- **Run:** one session (lock held for all cases), a fresh server per case, a failed case does not stop the rest; same `=== planet: case ===`, `passed:` / `FAILED:`, seconds and final table; exit 1 when any failed.
+- **Cases (TS name = Rust fn, case id `outposts/<name>`):** `diagonal` `half` `electric` `blockers` `claims` `replaced` `output` `leak` `far` `fallback` `budget` `turnqueue` `foreignchest` `conflict` `reserve` `owner` (nauvis), `scrap` (fulgora; still `ok` with "skipped: …" when there is no scrap). The per-minute check on events is `outposts/per-second`.
+- **Helpers:** `timePlanner` → `time_planner` (second longest ≤ 3 ms, longest ≤ 6), `until` → `until`/`until_stop`, `waitFor` → `wait_for`, `state`, `placesOf` → `places_of`, `fixture`, `give`, `powered`, `homeAt` → `home_at`, `startPlanet` → `planets::start_planet`.
+- **Not 1:1:** a failed case also prints the server log tail and keeps its world in `.local/failed-saves/`; `turnqueue` drives the session itself (first server saved and stopped, then the second); error texts carry the case id; checks that threw a bare `TypeError` in TS on a malformed answer fail as ordinary expectations.
+
+### `smoke-app` (scripts/smoke-app.ts, `bun run smoke:rust`) → `cargo xtask smoke-app` (`smoke.rs`)
+
+- **Env:** `AIE_APP_BIN` / `RUST_APP_BIN`, `SMOKE_FAKE_MODEL=1`, `SMOKE_LOCAL_URL`, `SMOKE_LOCAL_KEY_FROM`. Does not build the app (`cargo build -p ai-engineer`).
+- **Checks → steps:** skips (another copy on 47613, no binary; printed `SKIPPED`, exit 0 as TS) · `pairing` · `the in-game model list` · `the terminal's model list` · `a reply from the local model` · `config.json secret-free` · `credentials.json 0600`. Only fixed lines are printed.
+- **Not 1:1:** takes the shared test lock and the harness limits; the fake model is a minimal loopback HTTP server in xtask; the `/v1/models` probe follows no redirects (the app's client); the binary path is single-quoted for `script -c`; the app's group gets 15 s (TS 1.5 s) after SIGTERM before SIGKILL.

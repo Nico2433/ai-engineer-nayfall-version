@@ -26,7 +26,7 @@ fn main() -> ExitCode {
         ["diag", which, rest @ ..] if ["base", "lines", "red", "spot"].contains(which) => {
             run_diag(which, rest)
         }
-        ["smoke-app"] => Err(commands::not_ported("bun run smoke:rust")),
+        ["smoke-app"] => run_smoke(),
         ["eval", "planets"] => run_eval(),
         ["mod", "package"] => modzip::package().map(|_| ()),
         _ => Err(USAGE.into()),
@@ -64,6 +64,15 @@ fn run_eval() -> R<()> {
         .build()
         .map_err(|e| e.to_string())?;
     runtime.block_on(xtask::eval::run(local))
+}
+
+fn run_smoke() -> R<()> {
+    limits::reexec_limited()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(xtask::smoke::run())
 }
 
 fn run_diag(which: &str, rest: &[&str]) -> R<()> {

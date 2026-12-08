@@ -948,6 +948,11 @@ impl Server {
         &self.password
     }
 
+    /// The RCON password, for a program under test that connects by itself (never printed).
+    pub fn rcon_password(&self) -> &str {
+        &self.password
+    }
+
     /// The game process's id (its group's, too).
     pub fn pid(&self) -> u32 {
         self.owned.pid()
