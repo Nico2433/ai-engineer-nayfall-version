@@ -53,7 +53,7 @@ Columns: lines of the TS file, servers started in it (a case-per-server suite st
 | `planets` | 2383 (0.2.54) | 1 per case + 1 (`gleba` again) | 34500 | PLANET | -; any-planet-start, gleba-reborn, lignumis, obsidiax, fulgora-extended-1 | 334 / 4 | **passed (paired 2026-12-07)** | passed: TS and Rust 7/7, 158 check lines identical but 4 world-random values |
 | `planet-goals` | 1090 | 1 per run (30) | 34500 | IDLE, ITEM, MINUTES, PLANET, RATE, SPEED, WALL | planet mods | 56 / 15 | **passed for PLANET=lignumis (paired 2026-12-07)** | lignumis: TS and Rust 5/5, same final states, times within 0.4 game min; other planets not paired |
 | `outposts` | 714 | 2 | 34600, 34620 | CASE, MINUTES, PLANET, SPEED, WALL | - | 112 / 24 | **passed (paired 2026-12-07)** | Rust 17/17; TS 15/17 (diagonal: one planner call 7.4 ms against 6; scrap: drill sampled unpowered after 0.97/s measured), both timing/sampling |
-| `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | bun only | not run (pending) |
+| `fluid-lines` | 1989 | 4 | 34640, 34660, 34670, 34671 | BATCH_LIMIT, CASE, FIRST_BUILD, GC_MODE, MINUTES, PLANET, PLAN_DEBUG, PLAN_REPORT, SPEED, WALL | - | 240 / 44 | **passed (paired 2026-12-07)** (§8) | 31 of 34 cases equal; the other 3 differ only in planner timings or one balance sample; rerun of those 3: Rust 3/3, TS failed advanced-oil-row and row-many on timing with identical data |
 | `soak` | 60 | 1 | default 34398 | SOAK_MINUTES, SPEED | - | 2 / 0 | **ported** | TS passed (604 s) (`SOAK_MINUTES=10`) |
 
 Known baseline failures/skips: none observed in the 23 suites run (`game` took 696 s). The other 4 (`planets`, `planet-goals`, `outposts`, `fluid-lines`) have no baseline yet: several are long (bus ≈ 10 min, planets and planet-goals tens of minutes, soak 30 min by default) and some are known to be intermittent (`test:autopilot`, see `test-lines-race.ts`'s header); each is recorded here with its evidence when its port starts, on an idle host, and a failure is entered as `failed`, never as a skip.
@@ -280,9 +280,9 @@ The 15 Bun unit files under `scripts/lib/test/` (`agent`, `cli`, `config`, `cred
 - **`planets`:** the old `harness-rust-wip` draft was completed against the 0.2.54 TS file; see below.
 - **Intended substitution (game suite):** the catalog the mod answers is compared with the checked-in `rust/crates/engineer-core/tests/fixtures/tools.json` instead of the TS `TOOL_DEFS`; the same file is what `engineer-core`'s tests pin.
 
-## 7. `outposts` and `smoke-app`: ported, pending parity
+## 7. `outposts` and `smoke-app`: passed (paired)
 
-Both compile and the xtask unit and lifecycle tests pass; neither has run against Factorio in TS or Rust, so nothing here is `passed`. No `XTASK_BREAK` evidence yet. This supersedes section 6 for `outposts`.
+Paired 2026-12-07 on main (mod 0.2.54). `outposts`: Rust 17/17; TS 15/17, and again on a rerun of the two: `diagonal` (the longest planner call 7.4 then 9.9 ms, limit 6) and `scrap` (sampled later, tick 8484 against 7110, when a Fulgora lightning strike had taken one of the 6 poles, so the drill read unpowered after 0.97/s was measured). Known flake for both versions: turn Fulgora's lightning off in the `scrap` fixture. `smoke-app` with `SMOKE_FAKE_MODEL=1`: both ok on every check. This supersedes section 6 for `outposts`.
 
 ### `outposts` (scripts/test-outposts.ts) → `cargo xtask test outposts` (`suites/outposts.rs`)
 
@@ -297,3 +297,45 @@ Both compile and the xtask unit and lifecycle tests pass; neither has run agains
 - **Env:** `AIE_APP_BIN` / `RUST_APP_BIN`, `SMOKE_FAKE_MODEL=1`, `SMOKE_LOCAL_URL`, `SMOKE_LOCAL_KEY_FROM`. Does not build the app (`cargo build -p ai-engineer`).
 - **Checks → steps:** skips (another copy on 47613, no binary; printed `SKIPPED`, exit 0 as TS) · `pairing` · `the in-game model list` · `the terminal's model list` · `a reply from the local model` · `config.json secret-free` · `credentials.json 0600`. Only fixed lines are printed.
 - **Not 1:1:** takes the shared test lock and the harness limits; the fake model is a minimal loopback HTTP server in xtask; the `/v1/models` probe follows no redirects (the app's client); the binary path is single-quoted for `script -c`; the app's group gets 15 s (TS 1.5 s) after SIGTERM before SIGKILL.
+
+## 8. `fluid-lines` (scripts/test-fluid-lines.ts) → `cargo xtask test fluid-lines`: passed (paired)
+
+Paired 2026-12-07 on main (mod 0.2.54), all 34 cases each side: TS failed `advanced-oil` (balance: 16 of 37 samples backed up, limit 0.4), Rust failed `advanced-oil-row` (worst planner tick 4.57 ms, limit 3; same 174,955 calls and p95) and `row-many` (rebuild call 1.50 ms, limit 1.5; same counts). Rerun of the three: Rust 3/3; TS failed the two timing cases (7.44 ms; 1.69 ms) with the same data. The timing limits are sensitive to host load (load average 4 to 6 during the runs). Supersedes section 6 for this suite. Code in `xtask/src/suites/fluid_lines/`; its Lua (`lua.rs`) was extracted mechanically from the TS literals. Same selectors (`PLANET`, `CASE`, `SPEED`, `MINUTES`, `WALL`, `FIRST_BUILD`, `BATCH_LIMIT`, `GC_MODE`, `PLAN_DEBUG`, `PLAN_REPORT`), one fresh server a case (preferred port 34640, next free pair), every case run and the same result table at the end, exit 1 if any failed. Case ids (also for `XTASK_BREAK`) are `fluid-lines/<TS name>`, one per TS case, in TS order.
+
+Differences: assertion messages carry the case id; a failed case also gets the harness's log tail and kept world; a server that fails to close fails its case (TS ignored it); the `XTASK_BREAK` unit is the whole case; the TS storage census (`&& false`, never run) is dropped; `keep` uses `keep_save` (`/server-save`); `FIELD_SETUP`'s well amount (always 0 in TS) is not a parameter; the TS `assert` on the held sample's truthiness after `until` is implied by the wait.
+
+| TS case = Rust id suffix | Planet | What it asserts |
+|---|---|---|
+| `planner` | nauvis | open pond (no pipe-to-ground), dense lattice, walled solid, everything reserved; worst tick |
+| `wrongbox` | nauvis | WRONG_PORT empty and filled, segment ids, right port ok |
+| `saveload` | nauvis | turn queue and layout after save/load (2 servers: 34640, 34660) |
+| `legacy` | nauvis | block without units/boxes/sweep |
+| `reach` | nauvis | pairs at 10 not 11; router rivers 1..11 |
+| `underground` | nauvis | route needs a pair, mates, WRONG_MATE, LANE_BLOCKED, MISSING_PART, OWNER_REMOVED |
+| `fulgora-underground` | fulgora | Fulgora channel end to end, stolen mate, repair, owner removal |
+| `desync` | nauvis | phase-2 route state equal after load (34640, 34670) |
+| `gc-mode` | nauvis | generational collector taken |
+| `offsets-desync` | nauvis | spot-list calls equal after load (34640, 34671) |
+| `slices` | nauvis | pump mined mid-sweep; budgeted build check |
+| `boxes` | nauvis | box ordinals, live fluid filters, mirrored machine |
+| `neighbours` | nauvis | categories, endpoint list keys, two owners, live entities |
+| `combined` | nauvis | whole tick: 3 plans + 2 diagnosed + outpost |
+| `acid` | nauvis | tank outlet: shared, repair, full, gains, legacy save, event burst, port guard |
+| `field` | nauvis | NO_WELL, LOW_YIELD, RATE_LIMIT, FOREIGN_WELL x2, built, decline |
+| `field-reach` | nauvis | well past 256 tiles; 400 weak wells timed |
+| `field-rings` | nauvis | good well beyond 65+ taken/weak ones |
+| `plastic` | nauvis | chain, final stage only, EDGE_SHARED, decline |
+| `advanced-oil` | nauvis | topology, 9 slots, segments, shared/repair, 5-minute balance, owner removal |
+| `advanced-oil-row` | nauvis | rows of refineries and plants (its TS comment says optional, but it has no `optional` flag: runs by default in both) |
+| `sulfur-far` | nauvis | long water line |
+| `sulfur` | nauvis | water net beside the petroleum link |
+| `concrete` | nauvis | owner suppliers, ITEM_STARVED, paced searches, unit check, NO_FUEL, INPUT_BLOCKED |
+| `rate` | nauvis | per_second 0.02; both rates refused |
+| `fulgora-repair` | fulgora | stale verdict, per-part repair, guard before create, foreign same-name pipe |
+| `fulgora` | fulgora | goal tool end to end, parts bound |
+| `row-fulgora` | fulgora | RATE_LIMIT, two plants on one header |
+| `row-owners` | nauvis | two rows, branch pairs, end repair rules |
+| `row-nauvis` | nauvis | branch cut/mined/rebuilt (test_built), foreign pipes, revision |
+| `inserter-rate` | nauvis | whole-tick formula against the game |
+| `row-many` | nauvis | chunk index, rebuild in steps, event cap, row among 30 goals |
+| `row-reload` | nauvis | check restarted/reloaded mid-validation |

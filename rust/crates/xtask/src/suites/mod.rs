@@ -8,6 +8,7 @@ pub mod bus;
 pub mod bus_turned;
 pub mod corpse;
 pub mod engineer_ids;
+pub mod fluid_lines;
 pub mod game;
 pub mod game_agent;
 pub mod goals;
@@ -56,6 +57,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "bus-turned" => || Box::pin(bus_turned::run()),
         "soak" => || Box::pin(soak::run()),
         "bus" => || Box::pin(bus::run()),
+        "fluid-lines" => || Box::pin(fluid_lines::run()),
         "autopilot" => || Box::pin(autopilot::run()),
         "migration" => || Box::pin(migration::run()),
         "models" => || Box::pin(models::run()),
