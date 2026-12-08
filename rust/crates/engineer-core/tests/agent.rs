@@ -1595,3 +1595,42 @@ async fn automating_only_an_ingredient_of_what_the_owner_asked_for_is_nudged_onc
         );
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn hand_work_before_the_goal_the_owner_asked_for_is_refused_once() {
+    let craft = |id: &str| {
+        reply(
+            "tool_use",
+            vec![call(id, "craft", json!({"recipe":"lumber"}))],
+        )
+    };
+    let goal = || goal_call("g1", json!({"item":"wood-science-pack"}));
+    let done = || reply("end_turn", vec![text("Should I do anything else?")]);
+    for (ask, calls, ran) in [
+        (
+            "automate wood science packs",
+            vec![craft("a"), goal(), craft("b")],
+            vec!["goal", "craft"],
+        ),
+        // Insisting goes through.
+        (
+            "automate wood science packs",
+            vec![craft("a"), craft("b")],
+            vec!["craft"],
+        ),
+        (
+            "automate wood science packs",
+            vec![goal(), craft("a")],
+            vec!["goal", "craft"],
+        ),
+        ("make me 10 lumber", vec![craft("a")], vec!["craft"]),
+        ("build me a lumber mill", vec![craft("a")], vec!["craft"]),
+    ] {
+        let mut responses = calls;
+        responses.push(done());
+        let t = local(responses, "qwen");
+        *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+        t.run(&format!("[Your owner says] {ask}")).await;
+        assert_eq!(t.hooks.tool_names(), ran, "{ask}");
+    }
+}

@@ -1032,6 +1032,8 @@ struct State {
     one_time: Option<(String, String)>,
     /// The item the owner asked to automate that has no goal yet, with the other item a goal was added for instead.
     automate: Option<(String, Option<String>)>,
+    /// Hand work was already refused once for that request.
+    hand_refused: bool,
     /// The owner's request for action that nothing has closed yet (true: it asks to put something somewhere), so a
     /// silent reply to a later wake is nudged too.
     open_request: Option<bool>,
@@ -1217,6 +1219,7 @@ impl Agent {
                 hand_over: false,
                 one_time: None,
                 automate: None,
+                hand_refused: false,
                 open_request: None,
                 jobs: JobMemory::default(),
                 cli_sessions: IndexMap::new(),
@@ -1774,7 +1777,9 @@ impl Agent {
             }
             let automate = automate_item(input);
             if automate.is_some() || asks_for_action(input) {
-                self.st.borrow_mut().automate = automate.map(|item| (item, None));
+                let mut s = self.st.borrow_mut();
+                s.automate = automate.map(|item| (item, None));
+                s.hand_refused = false;
             }
             if asks_for_action(input) {
                 let puts = spoken.iter().any(|l| {
@@ -1962,6 +1967,31 @@ impl Agent {
                 if job_started && self.catalog.job_names.contains(name) {
                     Self::push_tool_error(&mut results, id, "Not started: you already started a job in this response, and only one runs at a time. Start this one after its job_done.".into());
                     continue;
+                }
+                // Qwen3.5-9B made things by hand for 36 calls instead of adding the goal, never replying so as to be
+                // nudged. Refused once, like the goal below.
+                if is_local && matches!(name, "craft" | "mine") {
+                    let wanted = {
+                        let mut s = self.st.borrow_mut();
+                        match &s.automate {
+                            Some((wanted, _)) if !s.hand_refused => {
+                                let wanted = wanted.clone();
+                                s.hand_refused = true;
+                                Some(wanted)
+                            }
+                            _ => None,
+                        }
+                    };
+                    if let Some(wanted) = wanted {
+                        Self::push_tool_error(
+                            &mut results,
+                            id,
+                            format!(
+                                "Your owner asked to automate {wanted}: call goal with item {wanted} first (it researches, builds and feeds what {wanted} needs itself); don't make it by hand."
+                            ),
+                        );
+                        continue;
+                    }
                 }
                 // Small local models automate "make me 10 bricks" instead of making them. Refused once, and kept out of
                 // `failed` so that insisting goes through.
