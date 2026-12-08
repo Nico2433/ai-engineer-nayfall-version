@@ -8,7 +8,7 @@
 //! 2. It is loaded by the mod under test (`MOD=old` loads it with 0.2.40 again: the characterization checks itself against the code it
 //!    describes), with a newer version number, so on_configuration_changed runs as it does for a real update. What is checked is what
 //!    an owner sees: the same engineers, kits, goals, queue, chat, pings, pairing and event cursors, jobs that go on to their ends,
-//!    protocol answers shaped as `scripts/fixtures/protocol-8.json` (`protocol-6.json` with `MOD=old`) says, and one-engineer
+//!    protocol answers shaped as `rust/crates/xtask/fixtures/protocol-8.json` (`protocol-6.json` with `MOD=old`) says, and one-engineer
 //!    regressions (death and respawn, research, tasks).
 //! 3. The result is saved and loaded under yet another version: nothing changes (the migration is idempotent).
 //!
@@ -75,7 +75,7 @@ pub async fn run() -> R<()> {
         } else {
             vec![save1.clone(), save2.clone()]
         });
-        let fixture = top.join("scripts").join("fixtures").join(if load_old {
+        let fixture = top.join("rust/crates/xtask/fixtures").join(if load_old {
             "protocol-6.json"
         } else {
             "protocol-8.json"

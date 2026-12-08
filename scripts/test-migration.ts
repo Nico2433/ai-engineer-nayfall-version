@@ -7,7 +7,7 @@
 // 2. It is loaded by the mod under test (`MOD=old` loads it with 0.2.40 again: the characterization checks itself against
 //    the code it describes), with a newer version number, so on_configuration_changed runs as it does for a real update.
 //    What is checked is what an owner sees: the same engineers, kits, goals, queue, chat, pings, pairing and event
-//    cursors, jobs that go on to their ends, protocol answers shaped as `scripts/fixtures/protocol-6.json` says
+//    cursors, jobs that go on to their ends, protocol answers shaped as `rust/crates/xtask/fixtures/protocol-6.json` says
 //    (UPDATE_FIXTURES=1 rewrites it), and one-engineer regressions (death and respawn, research, tasks).
 // 3. The result is saved and loaded under yet another version: nothing changes (the migration is idempotent).
 //
@@ -22,7 +22,7 @@ import { Game } from "./lib/game";
 
 const OLD_REF = process.env.OLD_REF ?? "a05b0b3"; // the commit whose mod/ is 0.2.40
 const LOAD_OLD = process.env.MOD === "old";
-const FIXTURE = join(ROOT, "scripts", "fixtures", LOAD_OLD ? "protocol-6.json" : "protocol-8.json");
+const FIXTURE = join(ROOT, "rust", "crates", "xtask", "fixtures", LOAD_OLD ? "protocol-6.json" : "protocol-8.json");
 
 const oldMod = join(ROOT, ".local", "old-mod", OLD_REF);
 if (!existsSync(join(oldMod, "mod", "info.json"))) {
@@ -356,11 +356,11 @@ async function check(before: Before, outstanding: number, preA: any[], preB: any
     const stopA = await a.tool("stop", {});
     const protocol = normalize({ ...early, stop: stopA });
     if (process.env.UPDATE_FIXTURES) {
-      mkdirSync(join(ROOT, "scripts", "fixtures"), { recursive: true });
+      mkdirSync(join(ROOT, "rust", "crates", "xtask", "fixtures"), { recursive: true });
       writeFileSync(FIXTURE, JSON.stringify(protocol, null, 2) + "\n");
       console.log("wrote", FIXTURE);
     } else {
-      assert.deepEqual(protocol, JSON.parse(readFileSync(FIXTURE, "utf8")), "protocol 6 answers match scripts/fixtures/protocol-6.json");
+      assert.deepEqual(protocol, JSON.parse(readFileSync(FIXTURE, "utf8")), "protocol 6 answers match rust/crates/xtask/fixtures/protocol-6.json");
     }
 
     // One-engineer regressions on A (death and respawn, research, task refresh), then B stays itself.

@@ -141,21 +141,4 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), SUITES.len());
     }
-
-    #[test]
-    fn the_package_json_aliases_are_all_in_the_table() {
-        let text = std::fs::read_to_string(crate::server::root().join("package.json")).unwrap();
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        for key in json["scripts"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .filter_map(|k| k.strip_prefix("test:"))
-        {
-            assert!(
-                SUITES.iter().any(|s| s.name == key),
-                "test:{key} is not in the xtask table"
-            );
-        }
-    }
 }

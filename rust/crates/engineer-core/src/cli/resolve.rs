@@ -64,7 +64,7 @@ pub fn version_verdict(kind: CliKind, version: Option<[u32; 3]>) -> Verdict {
     };
     Verdict {
         refuse: None,
-        warn: above.then(|| format!("{label} {text} is newer than the ones tested ({tested}); it may offer tools the app's lock-down doesn't know. Run `bun run test:cli` to check.")),
+        warn: above.then(|| format!("{label} {text} is newer than the ones tested ({tested}); it may offer tools the app's lock-down doesn't know.")),
     }
 }
 

@@ -123,7 +123,7 @@ user can't write.
 
 ## One version
 
-`mod/info.json` is the source of truth; `package.json` must agree. After bumping them run `rust/tools/sync-version.sh` (sets
+`mod/info.json` is the source of truth; `package.json`, while it exists, must agree. After bumping them run `rust/tools/sync-version.sh` (sets
 `rust/Cargo.toml` `[workspace.package]` and the three crates in `Cargo.lock`; `--check` only verifies). That one number is what
 `ai-engineer cli version`, the desktop About, the bundle / AppImage file names (`package.sh`, `appimage.sh` read `Cargo.toml` and refuse to run if `sync-version.sh --check` fails; `bun run check` runs it too)
 and the Windows exe's Details tab (generated in `ai-engineer-desktop/build.rs`) show. `engineer-core/tests/version_sync.rs` fails if

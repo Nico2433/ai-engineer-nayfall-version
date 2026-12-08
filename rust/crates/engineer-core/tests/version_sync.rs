@@ -10,12 +10,7 @@ fn field(path: &str) -> String {
 }
 
 #[test]
-fn app_version_is_the_mod_and_package_version() {
+fn app_version_is_the_mod_version() {
     let hint = "run rust/tools/sync-version.sh";
     assert_eq!(engineer_core::VERSION, field("mod/info.json"), "{hint}");
-    assert_eq!(
-        field("package.json"),
-        field("mod/info.json"),
-        "package.json vs mod/info.json"
-    );
 }

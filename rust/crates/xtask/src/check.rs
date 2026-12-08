@@ -24,7 +24,7 @@ fn cargo(args: &[&str]) -> R<Command> {
     limits::limited("2G", "cargo", &args)
 }
 
-/// mod/info.json is the version authority: rust/Cargo.toml, Cargo.lock and package.json (while it exists) must agree.
+/// mod/info.json is the version authority: rust/Cargo.toml and Cargo.lock must agree (so must a package.json, if there is one).
 pub fn version() -> R<()> {
     let mut c = Command::new("bash");
     c.arg("tools/sync-version.sh").arg("--check");
