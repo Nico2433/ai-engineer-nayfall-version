@@ -969,6 +969,18 @@ async fn reserved_ghosts(c: &Ctx<'_>) -> R<()> {
 
 async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
     let case = "game/steam";
+    // walk_to onto a building's center ends beside it (no free spot is within a tile of it).
+    let before = c.lua(POSITION).await?;
+    let center = parsed(&c.lua(r###"local s=game.surfaces[1] local e=s.find_entities_filtered{type="character"}[1] local p=s.find_non_colliding_position("assembling-machine-1",{e.position.x+8,e.position.y},16,1,true) local m=s.create_entity{name="assembling-machine-1",position=p,force="player"} rcon.print(helpers.table_to_json(m.position))"###).await?)?;
+    c.tool("walk_to", center.clone()).await?;
+    let walked = c.wait_for(JOB, 30_000).await?;
+    check_eq!(
+        "game/walk",
+        walked["kind"],
+        json!("job_done"),
+        "walk to a building's center: {walked}"
+    );
+    c.lua(&format!(r#"local s=game.surfaces[1] s.find_entities_filtered{{name="assembling-machine-1",position={{{},{}}}}}[1].destroy() s.find_entities_filtered{{type="character"}}[1].teleport({{{}}}) rcon.print(1)"#, center["x"], center["y"], before.trim())).await?;
     let water = &c.tool("find", json!({"name":"water"})).await?["found"][0];
     check!(
         case,

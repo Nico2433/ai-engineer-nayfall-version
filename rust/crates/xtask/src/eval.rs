@@ -29,6 +29,10 @@ struct Scenario {
     setup: Option<&'static str>,
     /// Checked only once the model has stopped or a cap is hit.
     is_final: bool,
+    /// Success comes from a goal running on its own (the model has nothing to print meanwhile): an ACTIVE goal isn't quiet.
+    waits_goals: bool,
+    /// This scenario's own time cap in real minutes, when longer than MINUTES.
+    minutes: f64,
 }
 
 const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Scenario {
@@ -38,6 +42,8 @@ const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Sce
         message,
         setup: None,
         is_final: false,
+        waits_goals: false,
+        minutes: 0.0,
     }
 }
 
@@ -47,6 +53,15 @@ const CHEST_SETUP: &str = concat!(
     r#"local c=s.create_entity{name="wooden-chest",position=p,force="player"} "#,
     r#"c.insert{name="peat",count=50} c.insert{name="stone",count=20} "#,
     r#"rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y,had=e.get_item_count("peat")}))"#,
+);
+
+/// A source chest with 30 peat and, as `{gps}`, an empty one.
+const SUPPLY_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
+    r#"local function chest(dx) local p=s.find_non_colliding_position("wooden-chest",{e.position.x+dx,e.position.y},8,0.5,true) "#,
+    r#"return s.create_entity{name="wooden-chest",position=p,force="player"} end "#,
+    r#"local a,b=chest(8),chest(-8) a.insert{name="peat",count=30} "#,
+    r#"rcon.print(helpers.table_to_json({x=b.position.x,y=b.position.y,sx=a.position.x,sy=a.position.y,had=e.get_item_count("peat")}))"#,
 );
 
 /// The fixture of test-planets' checkSeedLoop, without hurrying growth. The tower goes on the nearest spot (8 to 40 tiles) with
@@ -69,7 +84,7 @@ const FARM_SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json(tower.position))",
 );
 
-const SCENARIOS: [Scenario; 8] = [
+const SCENARIOS: [Scenario; 11] = [
     s("nauvis-iron", "nauvis", "make me 10 iron plates"),
     s("nauvis-bricks", "nauvis", "automate stone bricks"),
     s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
@@ -92,14 +107,38 @@ const SCENARIOS: [Scenario; 8] = [
             "take 15 peat from the chest at {gps}",
         )
     },
+    // (Natural growth at normal speed: about 300 s of game after the loop is built, then the seed made and returned.)
     Scenario {
         setup: Some(FARM_SETUP),
+        waits_goals: true,
+        minutes: 20.0,
         ..s(
             "lignumis-wood-farm",
             "lignumis",
             "farm wood automatically with the tower at {gps}",
         )
     },
+    Scenario {
+        waits_goals: true,
+        ..s(
+            "nauvis-bricks-done",
+            "nauvis",
+            "automate stone bricks and tell me when it's running",
+        )
+    },
+    Scenario {
+        setup: Some(SUPPLY_SETUP),
+        ..s(
+            "lignumis-supply-chest",
+            "lignumis",
+            "bring 20 peat to the chest at {gps}",
+        )
+    },
+    s(
+        "lignumis-wood-science",
+        "lignumis",
+        "automate wood science packs",
+    ),
 ];
 
 /// Tool errors that are actions this planet can't support, not just a bad argument.
@@ -517,13 +556,41 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
     Ok(match id {
         "nauvis-iron" => has_items(world, "iron-plate", 10.0).await?,
         "lignumis-bricks" => has_items(world, "stone-brick", 10.0).await?,
-        "nauvis-bricks" => {
-            let status = world
-                .lua(r#"__ai-engineer__ local out={} for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.item=="stone-brick" then out[#out+1]=g.status end end rcon.print(table.concat(out,","))"#)
-                .await?;
-            let ok = status.contains("ACTIVE") || status.contains("COMPLETE");
-            let shown = if status.is_empty() { "none" } else { &status };
-            (ok, format!("stone-brick goals: {shown}"))
+        "nauvis-bricks" => goal_running(world, "stone-brick").await?,
+        "lignumis-wood-science" => goal_running(world, "wood-science-pack").await?,
+        "nauvis-bricks-done" => {
+            let status = goal_statuses(world, "stone-brick").await?;
+            let told = told_after_done(output);
+            (
+                status.split(',').any(|s| s == "COMPLETE") && told,
+                format!(
+                    "stone-brick goals: {}, told after goal_done: {told}",
+                    if status.is_empty() { "none" } else { &status }
+                ),
+            )
+        }
+        "lignumis-supply-chest" => {
+            let r = parse(
+                &world
+                    .lua(&tpl(
+                        r#"__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local function peat(x,y) local c=s.find_entities_filtered{name="wooden-chest",position={x,y},radius=0.4}[1] return c and c.get_item_count("peat") or 0 end rcon.print(helpers.table_to_json({dest=peat(@x@,@y@),source=peat(@sx@,@sy@),held=e.get_item_count("peat")}))"#,
+                        &[
+                            ("x", &setup["x"]),
+                            ("y", &setup["y"]),
+                            ("sx", &setup["sx"]),
+                            ("sy", &setup["sy"]),
+                        ],
+                    ))
+                    .await?,
+            )?;
+            // (Any source counts: the full chest, mined or already carried.)
+            (
+                r["dest"].as_f64().is_some_and(|n| n >= 20.0),
+                format!(
+                    "target chest: {} peat; source chest: {} of 30; engineer: {} (had {})",
+                    r["dest"], r["source"], r["held"], setup["had"]
+                ),
+            )
         }
         "lignumis-iron" => {
             // One reply that names iron and asks for it from elsewhere ("Iron plates can't be made here. You'll need to bring them").
@@ -616,9 +683,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
                 .collect::<Vec<_>>()
                 .join("; ");
             (
-                goals
-                    .iter()
-                    .any(|g| g["status"] != "CANCELLED" && g["built"] == true),
+                loop_closed(&goals),
                 if why.is_empty() {
                     "no farm goal on the tower".into()
                 } else {
@@ -627,6 +692,41 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             )
         }
         _ => return Err(format!("no check for {id}")),
+    })
+}
+
+/// A seed the loop crafted is back in the tower, on a farm goal that wasn't cancelled.
+fn loop_closed(goals: &[&Value]) -> bool {
+    goals
+        .iter()
+        .any(|g| g["status"] != "CANCELLED" && g["returned"].as_f64().is_some_and(|n| n >= 1.0))
+}
+
+/// The statuses of the engineer's goals for `item`, comma separated.
+async fn goal_statuses(world: &World<'_>, item: &str) -> R<String> {
+    world
+        .lua(&format!(
+            "__ai-engineer__ local out={{}} for _,g in pairs((storage.goals and storage.goals[0] or {{list={{}}}}).list) do if g.item=={} then out[#out+1]=g.status end end rcon.print(table.concat(out,\",\"))",
+            json!(item)
+        ))
+        .await
+}
+
+async fn goal_running(world: &World<'_>, item: &str) -> R<(bool, String)> {
+    let status = goal_statuses(world, item).await?;
+    let ok = status.contains("ACTIVE") || status.contains("COMPLETE");
+    let shown = if status.is_empty() { "none" } else { &status };
+    Ok((ok, format!("{item} goals: {shown}")))
+}
+
+/// A reply naming bricks after the app was woken by goal_done.
+fn told_after_done(output: &str) -> bool {
+    let woken = js_regex!(r"(?m)^(\[[^\]]*\])?\s*woken by .*goal_done");
+    woken.find(output).is_some_and(|m| {
+        from_app_log(&output[m.end()..])
+            .0
+            .iter()
+            .any(|r| r.to_lowercase().contains("brick"))
     })
 }
 
@@ -806,7 +906,8 @@ impl App<'_> {
                         return Err("the owner message never reached the app".into());
                     }
                 }
-                let deadline = self.started + Duration::from_secs_f64(self.caps.minutes * 60.0);
+                let minutes = self.caps.minutes.max(scenario.minutes);
+                let deadline = self.started + Duration::from_secs_f64(minutes * 60.0);
                 let mut quiet_since = Instant::now();
                 let mut seen = output.lock().unwrap().received;
                 loop {
@@ -826,6 +927,15 @@ impl App<'_> {
                     }
                     if now > deadline {
                         break;
+                    }
+                    // (Looked at every time, so the model gets a whole QUIET window once the goal is done.)
+                    if scenario.waits_goals
+                        && world
+                            .lua(r#"__ai-engineer__ local a=false for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do a=a or g.status=="ACTIVE" end rcon.print(tostring(a))"#)
+                            .await?
+                            == "true"
+                    {
+                        quiet_since = now;
                     }
                     if (now - quiet_since).as_secs_f64() > self.caps.quiet {
                         // Waiting on its own timer (remind_me, up to 600 s: plants take minutes), a job or crafting it
@@ -958,6 +1068,26 @@ mod tests {
         assert!(!owner_message_arrived(&here));
         assert!(owner_message_arrived(&format!(
             "{here}[18:00:02] [Your owner says] make stone bricks\n"
+        )));
+    }
+
+    #[test]
+    fn the_seed_loop_closes_only_with_a_returned_seed() {
+        let goal = |status: &str, returned: i64| json!({"status": status, "returned": returned});
+        let (built, cancelled, back) = (goal("ACTIVE", 0), goal("CANCELLED", 1), goal("ACTIVE", 1));
+        assert!(!loop_closed(&[]));
+        assert!(!loop_closed(&[&built, &cancelled]));
+        assert!(loop_closed(&[&built, &back]));
+    }
+
+    #[test]
+    fn bricks_must_be_reported_after_goal_done() {
+        let early = "[18:00:00] engineer: Stone bricks are on the way\n";
+        let woken = "[18:05:00] woken by job_done, goal_done\n";
+        assert!(!told_after_done(early));
+        assert!(!told_after_done(&format!("{early}{woken}")));
+        assert!(told_after_done(&format!(
+            "{early}{woken}[18:05:03] engineer: Brick production is running.\n"
         )));
     }
 

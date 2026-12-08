@@ -247,13 +247,27 @@ local function check_safe(rec, position)
   end
 end
 
+-- How close walk_to has to get: 1.5, or beside whatever solid thing covers the target. (No spot within a tile of a
+-- 3x3 building's center is free, so the pathfinder said "no path" to every such building.)
+local function walk_radius(surface, target)
+  local radius = 1.5
+  for _, other in ipairs(surface.find_entities_filtered{position = target}) do
+    if other.type ~= "character" and other.type ~= "cliff" and other.prototype.collision_mask.layers.player then
+      local box = other.bounding_box
+      radius = math.max(radius, 1.5 + math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y) / 2)
+    end
+  end
+  return radius
+end
+
 kinds.walk = {
   start = function(rec, args)
-    check_safe(rec, {x = args.x, y = args.y})
-    return {target = {x = args.x, y = args.y}, describe = "walking to " .. serpent.line({args.x, args.y})}
+    local target = {x = args.x, y = args.y}
+    check_safe(rec, target)
+    return {target = target, radius = walk_radius(rec.entity.surface, target), describe = "walking to " .. serpent.line({args.x, args.y})}
   end,
   tick = function(rec, job)
-    if approach(rec, job, job.target, 1.5, true) then return {position = util.pos(rec.entity.position)} end
+    if approach(rec, job, job.target, job.radius or 1.5, true) then return {position = util.pos(rec.entity.position)} end
   end,
 }
 
