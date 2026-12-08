@@ -4,30 +4,12 @@
     "last_run": "2026-11-28T20:35:32.652Z",
     "root": "/mnt/hdd/Library/Projects/Factorio AI engineer/upstream",
     "include_patterns": [
-      "app/**/*.ts",
-      "mod/**/*.lua",
-      "scripts/**/*.ts",
-      "package.json"
+      "mod/**/*.lua"
     ],
     "exclude_patterns": [],
     "exceptions": []
   },
   "file_hashes": {
-    "app/src/agent.ts": "a4deafecb09bf2a6bf193c4907502917",
-    "app/src/config.ts": "5082b26e5e5bff77f03af3e655495ccd",
-    "app/src/game.ts": "b3fa4a8369ce9935c7a334042c404eaf",
-    "app/src/instance.ts": "7d98d027ff54d9bf7cad0ba4dd62f713",
-    "app/src/main.ts": "dcfa6023f2db70a1b16e91aae9f000ec",
-    "app/src/rcon.ts": "6e08a23ed7a7afceed34620de4a95b83",
-    "app/src/runner.ts": "9a5c4210b41387cdf78f88b8913024b3",
-    "app/src/setup.ts": "6c847e448966192993c9537aa2e80416",
-    "app/src/text.d.ts": "95f8dd51df97ecc4b21b84ec536084a2",
-    "app/src/tools.ts": "786ce03c259e7ae9bc99c0d9548105be",
-    "app/test/agent.test.ts": "c2916234561dcc5b51b67a09f065b1ca",
-    "app/test/fakes.ts": "df47f51aef40831119309753ca8fd2de",
-    "app/test/instance.test.ts": "251a4a61d6108497f3fe9adb1d9a606e",
-    "app/test/runner.test.ts": "6e64f443da3f91be14e19346512f2629",
-    "app/test/setup.test.ts": "ed265325f23913205482a3b383d9e48b",
     "mod/control.lua": "63e01132707d823fba63a22e3ba3fd51",
     "mod/scripts/autopilot.lua": "a94c86f6e137674e7d83c8930d62a289",
     "mod/scripts/bridge.lua": "b6df9acc0d9ad42a9280f81260ecce36",
@@ -46,36 +28,11 @@
     "mod/scripts/tools.lua": "e4d8a77dd7a332239a6ae435b7dbfa8b",
     "mod/scripts/triggers.lua": "fb20da4edeb3e6c3dbc82b2ac2256d05",
     "mod/scripts/util.lua": "24b2cba20f4c16388fcbae965be20303",
-    "mod/settings.lua": "dcfac27ef012836e5b20b8a4f679ba7b",
-    "package.json": "f5531c664ffeb044101e005419b904a7",
-    "scripts/diag-base.ts": "4a55643df38f538271933214c12072f6",
-    "scripts/diag-lines.ts": "39455131683b68e0929461ab4e85b17f",
-    "scripts/diag-red.ts": "2a4d26307c7bf494cfe87dc4946c9692",
-    "scripts/diag-spot.ts": "e29845edfbf4362ec0c1147bacecfe86",
-    "scripts/factorio.ts": "e137d44b3087a654cf985b66bdf5cd44",
-    "scripts/install-mod.ts": "3a4b5b89b5ad105d5d8eb0a127ef7e11",
-    "scripts/package-app.ts": "d8328f573737869faa88195c13941944",
-    "scripts/package-mod.ts": "26cbfa93de1326270481b3033a370630",
-    "scripts/test-autopilot.ts": "8e36bde02600158654e12bdc052d717e",
-    "scripts/test-bus-turned.ts": "31ef123fe87f6c5a1585a96d26c53242",
-    "scripts/test-bus.ts": "b38cf5234ef2f257968071a32560d51f",
-    "scripts/test-game.ts": "b6e44c0569d930cccb9171fa68759c72",
-    "scripts/test-goals.ts": "4deb5be3808867d5b9c6298094e03c23",
-    "scripts/test-grow.ts": "0b10992c0e89eb875f2c2d861fb6d214",
-    "scripts/test-layout-dir.ts": "090a084ffebe8797a5188863232e37d3",
-    "scripts/test-order.ts": "5f2067e30500eeee9751e5ee1298bceb",
-    "scripts/test-pollution.ts": "6156b5fe95fe4455e9101a550d190e47",
-    "scripts/test-route.ts": "de9138e4ccaa924415a64470da1bfe51",
-    "scripts/test-smelter.ts": "0fbbe2e920488a983a9e3905ded487e8",
-    "scripts/test-stash.ts": "0052faaac40133722a468dee4387e3ed"
+    "mod/settings.lua": "dcfac27ef012836e5b20b8a4f679ba7b"
   },
   "folder_hashes": {
     ".": "b40266f8dae47bf5caaf97cd20f135dc",
-    "app": "9b22d3b00f07d3047bc1d3403b66e36f",
-    "app/src": "34e638a406f14344250b43672afaab00",
-    "app/test": "742ff15c7d09f6a1af269e69771e6e9e",
     "mod": "cc1e315ab4469085bb09939e183ddc31",
-    "mod/scripts": "0683696b70e0c03345dbf2274b01a2ad",
-    "scripts": "2d8228c3b26fc2c66751c4e875497fea"
+    "mod/scripts": "0683696b70e0c03345dbf2274b01a2ad"
   }
 }
