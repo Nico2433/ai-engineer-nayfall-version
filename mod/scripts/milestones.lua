@@ -8,6 +8,8 @@
 --   growing plants are near home: the tick the first is grown).
 -- - automate: make `pack` by machines for the lab technology `tech`.
 -- - research: `tech` in a lab, every pack already automated.
+-- - recycle: `tech` waits for what only a recycler gives (`recycle`: reach.recycle_for's step); nothing
+--   builds one yet, so it's asked of the owner (M.recycle_step).
 -- - import: `tech` waits for `needs` from elsewhere.
 -- - idle: nothing left here.
 local world = require("scripts.world")
@@ -28,11 +30,27 @@ function M.text(intent, tick)
   return intent.text .. wait
 end
 
+-- What to do for a recycle intent's step, as said after "waiting for you to".
+function M.recycle_step(s)
+  local what = "recycle " .. s.from .. " for " .. s.item
+  if s.blocker then return "unblock a recycler (" .. what .. "): " .. s.blocker end
+  local out = "build a " .. s.machine .. " (" .. s.cost .. ")"
+  if s.power then
+    out = out .. " powered by " .. s.power .. (s.accumulator and (" and " .. s.accumulator) or "") .. (s.pole and (" on " .. s.pole) or "")
+  end
+  return out .. " and " .. what
+end
+
+local function recycle(tech, step, tier)
+  return {kind = "recycle", key = "recycle:" .. tech, tech = tech, recycle = step, tier = tier or 0,
+    text = "recycle " .. step.from .. " for " .. step.item .. " -> " .. tech}
+end
+
 -- The candidates of a snapshot, in order: local triggers, then lab technologies (fewest packs not yet
--- automated, cheapest, then name), then imports; hidden, travel, unsupported and skipped ones left out.
+-- automated, cheapest, then name), then recycler steps (triggers' before labs'), then imports; hidden, travel, unsupported and skipped ones left out.
 local function candidates(snap)
   local automated = snap.automated or {}
-  local local_triggers, labs, imports = {}, {}, {}
+  local local_triggers, labs, recycles, lab_recycles, imports = {}, {}, {}, {}, {}
   for _, t in ipairs(snap.triggers or {}) do
     local verb = VERBS[t.type]
     if verb and not t.hidden and not t.travel then
@@ -40,6 +58,8 @@ local function candidates(snap)
         local_triggers[#local_triggers + 1] = {kind = "trigger", key = "trigger:" .. t.tech, tech = t.tech, action = verb,
           target = t.target, ready_at = t.ready_at, tier = t.tier or 0,
           text = verb .. " " .. tostring(t.target) .. " -> " .. t.tech}
+      elseif t.recycle then
+        recycles[#recycles + 1] = recycle(t.tech, t.recycle, t.tier)
       elseif t.needs then
         imports[#imports + 1] = {kind = "import", key = "import:" .. t.tech, tech = t.tech, needs = t.needs,
           text = "import " .. table.concat(t.needs, ", ") .. " -> " .. t.tech}
@@ -48,7 +68,9 @@ local function candidates(snap)
   end
   for _, l in ipairs(snap.labs or {}) do
     if not l.hidden and not l.travel then
-      if l.needs then
+      if l.recycle then
+        lab_recycles[#lab_recycles + 1] = recycle(l.tech, l.recycle, l.tier)
+      elseif l.needs then
         imports[#imports + 1] = {kind = "import", key = "import:" .. l.tech, tech = l.tech, needs = l.needs,
           text = "import " .. table.concat(l.needs, ", ") .. " -> " .. l.tech}
       else
@@ -72,10 +94,13 @@ local function candidates(snap)
   -- By progress tier (world's progress_tiers: 2 opens something new here, 1 leads to such a technology, 0
   -- the rest), then for labs the fewest packs not yet automated, then the cost still to go to the nearest
   -- tier-2 technology (its own cost when it leads to none), then name.
-  table.sort(local_triggers, function(a, b)
+  local function by_tier(a, b)
     if a.tier ~= b.tier then return a.tier > b.tier end
     return a.tech < b.tech
-  end)
+  end
+  table.sort(local_triggers, by_tier)
+  table.sort(recycles, by_tier)
+  table.sort(lab_recycles, by_tier)
   table.sort(labs, function(a, b)
     if a.tier ~= b.tier then return a.tier > b.tier end
     if a.missing ~= b.missing then return a.missing < b.missing end
@@ -84,7 +109,7 @@ local function candidates(snap)
   end)
   table.sort(imports, by_name)
   local out = {}
-  for _, list in ipairs({local_triggers, labs, imports}) do
+  for _, list in ipairs({local_triggers, labs, recycles, lab_recycles, imports}) do
     for _, c in ipairs(list) do
       c.missing, c.cost, c.tier = nil, nil, nil
       -- (Two technologies wanting the same pack automated: one candidate, the first.)
@@ -99,7 +124,7 @@ local function candidates(snap)
 end
 
 -- The intent from `list` (candidates in order): the current one (`current`, a key) while still there when
--- it's a trigger, automate or research, or an import with nothing doable here before it; else the first.
+-- it's a trigger, automate or research, or a recycle or import with nothing better before it; else the first.
 -- What `skip` names is left out.
 local function pick(list, current, skip)
   local left = {}
@@ -108,7 +133,7 @@ local function pick(list, current, skip)
   end
   if current then
     for _, c in ipairs(left) do
-      if c.key == current and (KEEP[c.kind] or left[1].kind == "import") then return c end
+      if c.key == current and (KEEP[c.kind] or left[1].kind == c.kind) then return c end
     end
   end
   return left[1] or {kind = "idle", key = "idle", text = "nothing left to do here"}

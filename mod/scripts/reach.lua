@@ -37,6 +37,14 @@ end
 -- only stages minable without a fluid).
 -- recycled[item] = visible recycling recipes making it (plan's index leaves recycling out; Fulgora's scrap
 -- recycling is a real way to get things). fluid_tiles[fluid] = tiles that give it to a pump.
+-- salvaged[item] = the hidden recycling recipes (the generated "X-recycling") giving it from another item,
+-- most per craft first; power, accumulators, poles: {item, entity}. Both only for M.recycle_for.
+local function expected(p)
+  local n = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
+  return (n + (p.extra_count_fraction or 0)) * (p.probability or p.independent_probability or 1)
+end
+local POWER = {["lightning-attractor"] = 1, ["solar-panel"] = 2, ["burner-generator"] = 3, generator = 4}
+
 local function build()
   T = {drills = {}, machines = {}, pumps = {}, towers = {}, seeds = {}, earlier = {}, recycled = {}, fluid_tiles = {}}
   for _, name in ipairs(sorted_keys(prototypes.item)) do
@@ -95,6 +103,32 @@ local function build()
       end
     end
   end
+  T.salvaged = {}
+  for _, name in ipairs(sorted_keys(prototypes.recipe)) do
+    local r = prototypes.recipe[name]
+    local i = r.hidden and util.crafted_by(r, RECYCLING) and #r.ingredients == 1 and r.ingredients[1]
+    if i and i.type == "item" then
+      for _, p in ipairs(r.products) do
+        if p.type == "item" and p.name ~= i.name then add(T.salvaged, p.name, {recipe = r, from = i.name, yield = expected(p) / i.amount}) end
+      end
+    end
+  end
+  for _, list in pairs(T.salvaged) do
+    table.sort(list, function(a, b) if a.yield ~= b.yield then return a.yield > b.yield end return a.recipe.name < b.recipe.name end)
+  end
+  T.power, T.accumulators, T.poles = {}, {}, {}
+  for _, name in ipairs(sorted_keys(prototypes.item)) do
+    local e = prototypes.item[name].place_result
+    if e then
+      local entry = {item = name, entity = e.name, type = e.type}
+      -- (A natural attractor has no buffer: it converts nothing.)
+      local source = POWER[e.type] and e.electric_energy_source_prototype
+      if POWER[e.type] and (e.type ~= "lightning-attractor" or (source and (source.buffer_capacity or 0) > 0)) then T.power[#T.power + 1] = entry
+      elseif e.type == "accumulator" then T.accumulators[#T.accumulators + 1] = entry
+      elseif e.type == "electric-pole" then T.poles[#T.poles + 1] = entry end
+    end
+  end
+  table.sort(T.power, function(a, b) if POWER[a.type] ~= POWER[b.type] then return POWER[a.type] < POWER[b.type] end return a.item < b.item end)
   for _, name in ipairs(sorted_keys(prototypes.tile)) do
     local f = prototypes.tile[name].fluid
     if f then add(T.fluid_tiles, f.name, name) end
@@ -352,6 +386,87 @@ end
 fluid_makeable = function(ctx, fluid, depth) return ask(ctx, "fluid:" .. fluid, fluid, depth, answer_fluid) end
 
 function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
+
+---------------------------------------------------------------------------
+-- Salvage: what only comes out of a recycler's hidden recipes (Fulgora's green circuits off processing
+-- units). Kept apart from M.makeable on purpose: nothing builds a recycler yet, so goals, orders and jobs
+-- must not count on it; keep-busy's selector says it as the next step (world.frontier_facts).
+
+-- The first of `list` ({item, entity}) makeable and working here, or nil.
+local function first_made(ctx, list, want)
+  for _, m in ipairs(list) do
+    if obtainable(ctx, m.item) and works(ctx, "e:", prototypes.entity[m.entity]) and (not want or want(m)) and M.makeable(ctx, m.item) then return m end
+  end
+end
+
+-- The machine and power for a salvage recipe: {machine, cost (its recipe's ingredients), power, accumulator,
+-- pole, blocker (why it can't be done here, or nil)}.
+local function salvage_setup(ctx, recipe)
+  local machines = {}
+  for _, c in ipairs(util.categories(recipe)) do
+    for _, m in ipairs(T.machines[c] or NONE) do machines[#machines + 1] = m end
+  end
+  local made = first_made(ctx, machines)
+  local m = made or machines[1]
+  if not m then return {blocker = "no machine does " .. recipe.name} end
+  local out = {machine = m.item, blocker = not made and (m.item .. " can't be made here yet") or nil}
+  local r = ctx.force.recipes[m.item]
+  local cost = {}
+  for _, i in ipairs(r and r.ingredients or NONE) do cost[#cost + 1] = i.amount .. " " .. i.name end
+  out.cost = table.concat(cost, ", ")
+  if prototypes.entity[m.entity].electric_energy_source_prototype then
+    -- (A steam or fluid generator also needs water.)
+    local power = first_made(ctx, T.power, function(p) return p.type ~= "generator" or (ctx.fluids and M.fluid_makeable(ctx, "water")) end)
+    if not power then out.blocker = out.blocker or ("no power for a " .. m.item .. " can be made here yet")
+    else
+      out.power = power.item
+      local acc = (power.type == "lightning-attractor" or power.type == "solar-panel") and first_made(ctx, T.accumulators)
+      out.accumulator = acc and acc.item or nil
+      local pole = first_made(ctx, T.poles)
+      out.pole = pole and pole.item or nil
+    end
+  end
+  return out
+end
+
+local function salvage(ctx, item, depth, seen)
+  if seen[item] or depth > M.MAX_DEPTH or M.makeable(ctx, item) then return nil end
+  seen[item] = true
+  local found
+  for _, s in ipairs(T.salvaged[item] or NONE) do
+    local r = ctx.force.recipes[s.recipe.name]
+    if r and r.enabled and works(ctx, "r:", s.recipe) and M.makeable(ctx, s.from) then
+      found = salvage_setup(ctx, s.recipe)
+      found.item, found.from = item, s.from
+      break
+    end
+  end
+  -- Else through an enabled recipe of its own whose missing ingredients all come out of salvage (a lab's).
+  for _, recipe in ipairs(not found and ctx.plan.index[item] or NONE) do
+    local r = ctx.force.recipes[recipe.name]
+    if r and r.enabled and works(ctx, "r:", recipe) then
+      local first, all = nil, true
+      for _, i in ipairs(recipe.ingredients) do
+        if i.type ~= "item" then all = all and ctx.fluids and M.fluid_makeable(ctx, i.name) or false
+        elseif not M.makeable(ctx, i.name) then
+          local s = salvage(ctx, i.name, depth + 1, seen)
+          if not s then all = false else first = first or s end
+        end
+        if not all then break end
+      end
+      if all and first then found = first; break end
+    end
+  end
+  seen[item] = nil
+  return found
+end
+
+-- The first recycler step `item` waits for when M.makeable says no: {item (what comes out), from (what goes
+-- in, makeable here), machine, cost, power, accumulator, pole, blocker}, or nil.
+function M.recycle_for(ctx, item)
+  tables()
+  return salvage(ctx, item, 0, {})
+end
 function M.fluid_makeable(ctx, fluid) return (fluid_makeable(ctx, fluid, 0)) end
 
 -- Whether `item` comes out of a patch near home that the character also mines by hand and that drill item

@@ -5405,6 +5405,13 @@ function M.carry_out(rec, w, intent)
     local action, why, stuck = cells.in_lab(rec, w, tech, H, "(keep-busy)")
     if action then return action end
     return nil, why, stuck and why or nil
+  elseif intent.kind == "recycle" then
+    -- (Once someone recycled what it needs, the trigger is crafted; else nil: M.general asks.)
+    if tech and not tech.researched and tech.prototype.research_trigger then
+      local action, waiting, code = M.unlock.advance(rec, w, tech, H)
+      if not code then return action, waiting end
+    end
+    return nil
   elseif intent.kind == "import" then
     -- (Item names kept as they are for the delivery check; fluids apart, only said.)
     local items, fluids, said = {}, {}, {}
@@ -5538,6 +5545,16 @@ function M.general(rec, w)
     -- (A new target the engineer works on or waits for: needing the owner later is news again.)
     if (act or not give_up) and r.target_key ~= intent.key then r.target_key, r.woken = intent.key, nil end
     if act then return M.settle(rec, r, "working", nil, act) end
+    -- (No builder for a recycler yet: the step is said to the owner once and waited for.)
+    if intent.kind == "recycle" and not give_up and not why then
+      local step = M.milestones.recycle_step(intent.recycle)
+      if r.told[intent.key] ~= step then
+        r.told[intent.key] = step
+        tell(rec, "I can't do the next step by myself yet: " .. step .. " (for " .. intent.tech .. ").")
+        r.woken = nil
+      end
+      return M.settle(rec, r, "needs_owner", step)
+    end
     if not give_up then
       local say = M.milestones.text(intent, game.tick) .. ((why or goal_why) and (": " .. (why or goal_why)) or "")
       -- (The base is at work when a goal of keep-busy's is being built, crafting is queued, the lab runs or

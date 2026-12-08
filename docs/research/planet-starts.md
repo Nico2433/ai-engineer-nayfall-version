@@ -33,13 +33,17 @@ Static inspection of Factorio 2.1.25, Any Planet Start (APS) 1.2.7, Lignumis 2.1
 - Research: player creation grants discovery. Mine a rock plant -> `obsidiax-welcome`; craft an Obsidiax offshore pump -> seed recipes; mine iron/copper plants -> basic bacteria processing; craft a foundry -> lab and heat pipe; 500 cubes -> steam power or foundation. No opening imports.
 - Evidence: Obsidiax `control.lua:300–417,526–599`, `prototypes/*`, `technology.lua:327–535`; `cr-commons/common.lua`.
 
-### Fulgora: mine a vault, hand-recycle scrap, lightning power
-- Ground: mine `fulgoran-ruin-vault` -> `recycling` (recycler + hand recycling of scrap). Scrap is the only patch (hand-minable). Ruins: scrap, steel, gears, sticks, cable, stone. Big rocks stone; `fulgurite` 8–12 stone + 4–8 holmium ore. Ruined attractors give scrap/cable/steel/bricks (keep protection). No trees, crops, fish, enemies.
-- Fuel/machines: scrap -> gear 20%, solid fuel 7% (12 MJ), concrete 6%, ice 5%, steel/battery/stone 4%, red circuit/cable 3%, blue circuit 2%, LDS/holmium 1%, else nothing. Recycler costs 6 blue circuits, 20 steel, 40 gears, 20 concrete. Sort outputs and handle overflow.
-- Power: lightning rods and medium poles at start (rod: 12 cable, 8 steel, 4 bricks). Natural attractors have zero conversion. Accumulators. 3 min day, 20% solar, islands.
-- Research: produce 5 batteries/steel/concrete/red/blue circuits/LDS for their triggers; battery tech unlocks accumulators; 5 green circuits -> electronics; lab -> red science; 10 red -> automation.
-- Fluids: offshore pumps extract heavy oil. 1 ice -> 20 water in a chemical plant (on `automation-2` under APS); building the offshore pump triggers oil processing. Steam power late (50 red + 50 green). No coal, crude or uranium.
-- Evidence: APS `planets/fulgora.lua:1–71`; `space-age/base-data-updates.lua:911–932`, `recipe.lua:1158–1168,2118–2176`, `planet/planet.lua:287–325`, `tile/tiles-fulgora.lua:573,613,656,693`; `recycler/data.lua:56–85`.
+### Fulgora: mine a vault, hand-recycle scrap, then a recycler for green circuits
+Verified at runtime on 2.1.25 + APS 1.2.7 (`test planets`, playerless world, 2026-12-08), except where it says data.
+- Ground: scrap is the only patch (hand-minable); `fulgoran-ruin-vault` near spawn; heavy-oil ocean, no water, trees or fish. Ruins, big rocks and fulgurite give parts, stone, holmium ore (data).
+- Start: nothing researched. Enabled recipes include burner drill and inserter, stone furnace, belt, gear, iron stick, plates, brick, chests, `lightning-rod` and `medium-electric-pole`. The engineer gets no kit; a player gets APS's crash site items (data, `control.lua:78,174`).
+- `recycling` = mine the vault: unlocks the recycler, `scrap-recycling` (categories recycling + hand-crafting) and the hidden `X-recycling` recipes (recycling only: a recycler, never by hand).
+- Scrap (0.2 s) gives at most one: gear 20%, solid fuel 7%, concrete 6%, ice 5%, steel/battery/stone 4%, red circuit/cable 3%, blue circuit 2%, LDS/holmium ore 1%, else nothing.
+- Recycler: 20 steel, 40 gears, 6 blue circuits, 20 concrete; 2x4, 180 kW.
+- Power: `lightning-rod` (8 steel, 12 cable, 4 brick; efficiency 0.2, 500 MJ buffer, data) from the start; `accumulator` (5 batteries, 2 iron plates) comes with `battery`, but its iron plates need a recycler. Natural attractors have no buffer. Day 10800 ticks, solar 20%.
+- Research: after the vault, 5 each of steel, concrete, battery, red circuit, blue circuit, LDS (all by hand recycling; keep-busy does them). Then `electronics` = 5 green circuits, which only a recycler gives (1 blue circuit -> 5 green; verified it credits the trigger) -> `automation-science-pack` = craft a lab (10 green, 10 gears, 4 belts; iron plates from recycled gears) -> `automation` = 10 red packs (copper plates from recycled LDS: 5 each).
+- Fluids (data): offshore pumps draw heavy oil; ice -> water in a chemical plant (`automation-2` under APS). Steam power is late (50 red + 50 green). No coal, crude or uranium.
+- Evidence: APS `planets/fulgora.lua`; `space-age/prototypes/recipe.lua:2116-2153`, `base-data-updates.lua:911-932`; `recycler/{data,recycling}.lua`.
 
 ## 2. Tips and Tricks
 Title key `tips-and-tricks-item-name.<id>`, body `tips-and-tricks-item-description.<id>`.

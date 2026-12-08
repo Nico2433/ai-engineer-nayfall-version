@@ -761,8 +761,23 @@ function M.frontier_facts(force, surface, center)
   end
   local tier, to_goal = progress_tiers(force, rctx)
   for _, l in ipairs(labs) do l.tier, l.to_goal = tier[l.tech] or 0, to_goal[l.tech] end
+  -- What only a recycler gives (no builder for one yet): said as that step, not as an import or nothing.
+  for _, l in ipairs(labs) do
+    local first, all = nil, true
+    for _, pack in ipairs(l.packs) do
+      if not reach.makeable(rctx, pack) then
+        local s = reach.recycle_for(rctx, pack)
+        if s then first = first or s else all = false end
+      end
+    end
+    if all and first then l.recycle, l.needs = first, nil end
+  end
   local facts = trigger_facts(rctx, checks, decided, here, fluid_near)
   for _, f in ipairs(facts) do
+    if not f.ok and f.type == "craft-item" and f.item then
+      f.recycle = reach.recycle_for(rctx, f.item)
+      if f.recycle then f.needs = nil end
+    end
     local proto = force.technologies[f.tech].prototype
     f.hidden, f.travel, f.trigger = proto.hidden or nil, travel(proto) or nil, nil
     f.tier, f.to_goal = tier[f.tech] or 0, to_goal[f.tech]

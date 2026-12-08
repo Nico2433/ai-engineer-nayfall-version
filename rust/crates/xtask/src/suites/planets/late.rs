@@ -228,6 +228,13 @@ shared.automated = {}
 check("keeps the pack", C(shared).key, "automate:red")
 check("cheapest", C({labs = {l("b", {"red"}, {units = 5}), l("a", {"red"}, {units = 50})}}).text, "automate red -> b")
 check("idle", C({}).kind, "idle")
+local step = {from = "unit", item = "chip", machine = "recycler", cost = "6 unit", power = "rod", accumulator = "acc", pole = "pole"}
+local rs = {triggers = {t("a", {ok = false, needs = {"x"}}), t("z", {ok = false, recycle = step})}}
+check("recycle before import", C(rs).text, "recycle unit for chip -> z")
+rs.labs = {l("lab", {"red"})}
+check("local lab before recycle", C(rs).key, "automate:red")
+check("recycle step", MS.recycle_step(step), "build a recycler (6 unit) powered by rod and acc on pole and recycle unit for chip")
+check("recycle blocker", MS.recycle_step({from = "unit", item = "chip", blocker = "no power"}), "unblock a recycler (recycle unit for chip): no power")
 local imp = {current = "import:a-tech", triggers = {t("a-tech", {ok = false, needs = {"coal"}})}}
 check("import kept while nothing local", C(imp).key, "import:a-tech")
 imp.triggers[2] = t("z-tech")
@@ -696,4 +703,67 @@ pub(super) async fn check_delivery(w: &World<'_>) -> R<String> {
     ))
     .await?;
     body
+}
+
+// Fulgora past what hand-crafting reaches (every technology it does by hand marked done): green circuits, then iron and copper
+// plates, only come out of a recycler's hidden recipes. The selector names that step instead of "nothing left to do here", and
+// keep-busy asks for it. Run last: it researches.
+pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
+    let case = "planets/recycle-step";
+    let pre = r##"__ai-engineer__ local MS, W for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then MS = v end if k:find("scripts.world") then W = v end end local rec = storage.engineers[0] local e = rec.entity "##;
+    // (Earlier checks researched things.)
+    w.lua("game.forces.player.reset() rcon.print(1)").await?;
+    let mut seen = Vec::new();
+    for (research, want) in [
+        (
+            r#""recycling","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe""#,
+            r"^recycle processing-unit for electronic-circuit -> electronics$",
+        ),
+        (
+            r#""electronics""#,
+            r"^recycle \S+ for \S+ -> automation-science-pack$",
+        ),
+        (
+            r#""automation-science-pack","plastics""#,
+            r"^recycle \S+ for (copper|iron)-plate -> automation$",
+        ),
+    ] {
+        let raw = w
+            .lua(&format!(
+                r##"{pre}for _, n in ipairs({{{research}}}) do e.force.technologies[n].researched = true end local f = W.frontier_facts(e.force, e.surface, e.position) local i = MS.choose({{tick = game.tick, triggers = f.triggers, labs = f.labs}}) rcon.print(helpers.table_to_json({{text = i.text, step = i.recycle and MS.recycle_step(i.recycle) or ""}}))"##
+            ))
+            .await?;
+        let got = parse(&raw)?;
+        let (text, step) = (
+            got["text"].as_str().unwrap_or(""),
+            got["step"].as_str().unwrap_or(""),
+        );
+        check_match!(case, text, want, "after {research} ({raw})");
+        check!(
+            case,
+            re(r"^build a recycler \(.*processing-unit.*\) powered by lightning-rod( and accumulator)? on \S+ and recycle ")?
+                .is_match(step),
+            "the step names the recycler and its power ({step})"
+        );
+        seen.push(text.to_string());
+    }
+    w.game.test_keep_busy(true).await?;
+    let mut doing = String::new();
+    for _ in 0..40 {
+        doing = w
+            .lua(r##"__ai-engineer__ local s = storage.engineers[0].auto or {} rcon.print(s.status or "")"##)
+            .await?;
+        if doing.contains("recycler") {
+            break;
+        }
+        sleep(Duration::from_millis(500)).await;
+    }
+    w.game.test_keep_busy(false).await?;
+    check_match!(
+        case,
+        doing.as_str(),
+        r"^keep-busy here: waiting for you to build a recycler ",
+        "keep-busy asks for the recycler"
+    );
+    Ok(format!("recycle steps: {}; {doing}", seen.join("; ")))
 }

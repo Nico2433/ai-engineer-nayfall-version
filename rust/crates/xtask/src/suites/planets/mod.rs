@@ -990,6 +990,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     }
     if name == "fulgora" {
         println!("  {}", late::check_delivery(&w).await?);
+        println!("  {}", late::check_recycle_step(&w).await?);
     }
     let copy = if name == "obsidiax" {
         " (fixture copy)"
