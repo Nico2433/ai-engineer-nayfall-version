@@ -94,7 +94,7 @@ function M.find_player(text)
     if p.name:lower() == tostring(text):lower() or p.index == number then return p end
   end
   local p = game.get_player(tostring(text))
-  if not p and number then p = game.get_player(number) end
+  if not p and number and number >= 1 then p = game.get_player(number) end
   return p
 end
 

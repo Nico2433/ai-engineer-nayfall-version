@@ -2050,7 +2050,7 @@ end
 local function receiver(rec, name)
   local player
   if name then
-    player = game.get_player(name)
+    player = util.find_player(name)
     if not player then util.fail("No player called " .. tostring(name)) end
     if not util.may_use(rec, player) then
       util.fail("You can only give items to your owner and players allowed to talk to you")

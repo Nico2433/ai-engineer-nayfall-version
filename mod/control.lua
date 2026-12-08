@@ -442,7 +442,7 @@ script.on_nth_tick(120, function()
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     if not (rec.entity and rec.entity.valid) then
-      local player = game.get_player(rec.owner)
+      local player = rec.owner > 0 and game.get_player(rec.owner) or nil
       if player and player.connected and (player.character or player.controller_type == defines.controllers.remote) then
         engineer.respawn(player, rec)
         util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position)})
