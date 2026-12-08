@@ -111,11 +111,11 @@ pub fn other_factorio_running() -> bool {
 /// 0.8 of the limit always; the 95th percentile (which another process's load moves by itself) and the longest tick against their
 /// limits only while no other Factorio process runs here, else just reported.
 pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64, f64)>) -> R<()> {
-    crate::check!(
-        "game/timing",
+    let check = |ok, said| crate::timing::check("game/timing", what, ok, said);
+    check(
         median < 0.8 * limit,
-        "{what}: median {median:.3} ms is over 0.8 of the {limit} ms limit"
-    );
+        format!("{what}: median {median:.3} ms is over 0.8 of the {limit} ms limit"),
+    )?;
     if other_factorio_running() {
         let extra = longest
             .map(|(l, ll)| format!(", longest {l:.3} against {ll}"))
@@ -125,13 +125,12 @@ pub fn timed(what: &str, p95: f64, median: f64, limit: f64, longest: Option<(f64
         );
         return Ok(());
     }
-    crate::check!(
-        "game/timing",
+    check(
         p95 < limit,
-        "{what}: 95th percentile under {limit} ms ({p95})"
-    );
+        format!("{what}: 95th percentile under {limit} ms ({p95})"),
+    )?;
     if let Some((l, ll)) = longest {
-        crate::check!("game/timing", l < ll, "{what}: none over {ll} ms ({l})");
+        check(l < ll, format!("{what}: none over {ll} ms ({l})"))?;
     }
     Ok(())
 }

@@ -17,3 +17,7 @@ The relay's language does not affect the game. Lua in the mod does: every line r
 - `/measured-command <lua>` times a single command.
 - Compare UPS on the same save before and after a change; record the numbers in the pull request.
 - **Changing the catalog or a prompt changes the cache once.** 0.2.35 moved the tool schemas' and descriptions' rates to items a second (`per_second` first in `plan`, `goal`, `mine_patch`): the provider's prompt cache misses on the first request after the update, then hits again.
+
+## Timing checks in the harness
+
+LuaProfiler measures wall time, so on a loaded host a preempted call reads slow. A `cargo xtask` timing check over its limit is measured again, up to three runs in all, and the same limit is held against each call's minimum over those runs (`xtask/src/timing.rs`): the mod's own cost shows every time, host noise doesn't. A repeatable measurement (the `game` suite's) is repeated in place; a planner's calls change its search state, so the whole case runs again on a fresh server, cold caches included. Functional failures are never run again. A new timing assertion uses `timing::best` and `timing::check`, and its limit is not raised to hide noise.

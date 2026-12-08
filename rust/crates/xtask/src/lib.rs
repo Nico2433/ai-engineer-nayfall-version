@@ -15,6 +15,7 @@ pub mod planets;
 pub mod server;
 pub mod smoke;
 pub mod suites;
+pub mod timing;
 pub mod zipread;
 
 /// Every harness function fails with a message (a case label first, when an assertion made it).

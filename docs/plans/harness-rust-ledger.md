@@ -342,3 +342,8 @@ Differences: assertion messages carry the case id; a failed case also gets the h
 | `inserter-rate` | nauvis | whole-tick formula against the game |
 | `row-many` | nauvis | chunk index, rebuild in steps, event cap, row among 30 goals |
 | `row-reload` | nauvis | check restarted/reloaded mid-validation |
+
+## 9. Timing checks under host load
+
+The flakes of sections 7 and 8 (`outposts/diagonal`, `scrap`; `fluid-lines/advanced-oil-row`, `row-many`; `game/timing`) are handled by `xtask/src/timing.rs`, rule in [performance.md](../performance.md): a failed timing check is run again (three runs) and judged on each call's minimum; limits unchanged. Covered: outposts `time_planner` and the `budget` decision passes; fluid-lines `plan`, `combined` and both `row-many` index timings; the `game` suite's four `base.rs` profiles. A run with another call count than the one before is judged by itself. `row-many` now reports its timing limits apart from its functional checks. `PLAN_REPORT` and `BATCH_LIMIT` runs are not merged. Not covered (wide margins, no flake seen): the ghost job and belt site search 15 ms limits. The `scrap` lightning flake of section 7 is not a timing one and stays open. Unit-tested only; no Factorio suite run yet.
+

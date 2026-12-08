@@ -1,6 +1,7 @@
 //! The stepper, ports, pairs, save/load determinism and the whole-tick cases.
 use super::*;
 use crate::check_match;
+use crate::timing;
 
 /// What the game loaded from the kept save is compared with.
 pub(super) enum Reload {
@@ -829,7 +830,8 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
             .collect::<Vec<_>>()
             .join("; ")
     );
-    let ordered = sorted(&times);
+    let key = format!("{} whole tick", cx.id);
+    let ordered = sorted(&timing::best(&key, &times));
     check!(
         &cx.id,
         ordered.len() >= 2,
@@ -856,12 +858,15 @@ pub(super) async fn combined(cx: &Cx<'_>) -> R<String> {
         num(&res["planned"]) >= 2.0 && num(&res["sweeps"]) > 0.0,
         "the lines were planned and the others diagnosed: {res}"
     );
-    check!(
+    timing::check(
         &cx.id,
+        &key,
         second <= WORST_MS && worst <= 2.0 * WORST_MS,
-        "the whole tick: worst {worst:.2} and second {second:.2} ms (limits {} and {WORST_MS})",
-        2.0 * WORST_MS
-    );
+        format!(
+            "the whole tick: worst {worst:.2} and second {second:.2} ms (limits {} and {WORST_MS})",
+            2.0 * WORST_MS
+        ),
+    )?;
     Ok(format!(
         "{} ticks of three planning lines, two diagnosed lines and an outpost together: worst {worst:.2} ms, second {second:.2}, p95 {p95:.2} (outpost {}, {} lines planned)",
         times.len(),

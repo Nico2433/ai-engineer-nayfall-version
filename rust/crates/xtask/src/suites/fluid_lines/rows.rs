@@ -1,6 +1,7 @@
 //! Items beside the fluid, repairs, Fulgora end to end, rows of machines and the layout index.
 use super::*;
 use crate::check_match;
+use crate::timing;
 
 const IDLE: &str = "idle";
 
@@ -844,7 +845,11 @@ pub(super) async fn row_many(cx: &Cx<'_>) -> R<String> {
     // isn't walked; each change and the questions after it (claims, boxes, lanes near a place) are timed, and what they say is
     // checked.
     let maint = cx.lua(l::ROW_MANY_3).await?;
-    let times = numbers(r"MAINT \d+ Duration: ([\d.]+)ms", &maint);
+    let maint_key = format!("{} index kept", cx.id);
+    let times = timing::best(
+        &maint_key,
+        &numbers(r"MAINT \d+ Duration: ([\d.]+)ms", &maint),
+    );
     let verdict = parse(last_line(&maint))?;
     println!(
         "  index kept in place: {} changes, worst {:.2} ms; {verdict}",
@@ -853,17 +858,26 @@ pub(super) async fn row_many(cx: &Cx<'_>) -> R<String> {
     );
     check!(
         &cx.id,
-        times.len() == 24
-            && max(&times) <= WORST_MS
-            && truthy(&verdict["ok"])
-            && verdict["rev"] == 24,
-        "a revision change updates the index of one goal within the limit ({verdict}, worst {} ms)",
-        max(&times)
+        times.len() == 24 && truthy(&verdict["ok"]) && verdict["rev"] == 24,
+        "a revision change updates the index of one goal ({verdict})"
     );
+    timing::check(
+        &cx.id,
+        &maint_key,
+        max(&times) <= WORST_MS,
+        format!(
+            "a revision change updates the index of one goal within the limit (worst {} ms)",
+            max(&times)
+        ),
+    )?;
     // The index of a save from before it (0.2.24's shape, no version, no boxes or by_goal) is dropped and made again, a few
     // goals a call; each call is timed and what the finished index says is what a walk of the goals says.
     let rebuilt = cx.lua(l::ROW_MANY_4).await?;
-    let build_times = numbers(r"BUILD Duration: ([\d.]+)ms", &rebuilt);
+    let build_key = format!("{} index made again", cx.id);
+    let build_times = timing::best(
+        &build_key,
+        &numbers(r"BUILD Duration: ([\d.]+)ms", &rebuilt),
+    );
     let built = parse(last_line(&rebuilt))?;
     println!(
         "  index made again: {} calls, worst {:.2} ms; {built}",
@@ -878,10 +892,18 @@ pub(super) async fn row_many(cx: &Cx<'_>) -> R<String> {
             && num(&built["calls"]) > 1.0
             && built["claims"] == built["full"]
             && built["boxes"] == built["scan"]
-            && max(&build_times) <= 1.5
             && num(&built["calls"]) >= 5.0,
         "an index of an old shape is made again in steps with the same answers ({built})"
     );
+    timing::check(
+        &cx.id,
+        &build_key,
+        max(&build_times) <= 1.5,
+        format!(
+            "no call making the index again takes over 1.5 ms (worst {} ms)",
+            max(&build_times)
+        ),
+    )?;
     // A burst of events during a rebuild: all callers together read at most six goals a tick (the rest of the events only move
     // the surface's epoch), so a robot build burst can't make the ledger in one tick.
     let cap = cx.json(l::ROW_MANY_5).await?;
