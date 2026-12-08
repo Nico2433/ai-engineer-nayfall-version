@@ -111,8 +111,8 @@ pub fn list() {
         println!("{:<16} {:<22} {}{}", s.name, status, s.bun, needs);
     }
     println!(
-        "{:<16} {:<10} bun run eval:planets; ported-pending-parity: cargo xtask eval planets (the Rust app and a running local model; PLANET, SCENARIO, MINUTES, TURNS, QUIET, AIE_APP_BIN)",
-        "eval", "ported*"
+        "{:<16} {:<10} bun run eval:planets; cargo xtask eval planets (the Rust app and a running local model; PLANET, SCENARIO, MINUTES, TURNS, QUIET, AIE_APP_BIN)",
+        "eval", "ported"
     );
     println!(
         "\nother: check, check-version, list, test <suite>, diag <base|lines|red|spot> <save> …, smoke-app, eval planets, mod package"
