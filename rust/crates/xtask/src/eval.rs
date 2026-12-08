@@ -1,0 +1,1000 @@
+//! `cargo xtask eval planets` (scripts/eval-planets.ts, its `AIE_APP=rust` path only): the owner's real local model, playing through
+//! the Rust app, on scripted owner requests in throwaway planet worlds. Success is read from the game; replies and tool calls from
+//! the app's terminal log. The owner's settings and credential store are only read, and the model server is never started or stopped.
+//!
+//! Selectors: PLANET=a,b, SCENARIO=id,id, MINUTES (15), TURNS (30, only reported), QUIET (90), AIE_APP_BIN.
+//! Results: one JSON line per scenario in .local/eval/results.jsonl, app logs in .local/eval/<time>/, a markdown table at the end.
+use crate::cleanup::Cleanup;
+use crate::harness::{Session, with_session};
+use crate::planets::{self, World};
+use crate::server::{exclusive_dir, root};
+use crate::suites::util::tpl;
+use crate::{R, js_regex};
+use engineer_core::config::{ConfigError, ConfigOptions, LocalApi, load_config, redact_url};
+use engineer_core::credentials::Slot;
+use engineer_core::js;
+use serde_json::{Map, Value, json};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+struct Scenario {
+    id: &'static str,
+    planet: &'static str,
+    message: &'static str,
+    /// Run once before the message: JSON with at least x and y, which fill the message's `{gps}` and reach the check.
+    setup: Option<&'static str>,
+    /// Checked only once the model has stopped or a cap is hit.
+    is_final: bool,
+}
+
+const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Scenario {
+    Scenario {
+        id,
+        planet,
+        message,
+        setup: None,
+        is_final: false,
+    }
+}
+
+const CHEST_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
+    r#"local p=s.find_non_colliding_position("wooden-chest",{e.position.x+8,e.position.y},8,0.5,true) "#,
+    r#"local c=s.create_entity{name="wooden-chest",position=p,force="player"} "#,
+    r#"c.insert{name="peat",count=50} c.insert{name="stone",count=20} "#,
+    r#"rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y,had=e.get_item_count("peat")}))"#,
+);
+
+/// The fixture of test-planets' checkSeedLoop, without hurrying growth. The tower goes on the nearest spot (8 to 40 tiles) with
+/// no water, lava or cliff between it and the engineer, nor under the loop around it.
+const FARM_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
+    "local ex,ey=math.floor(e.position.x)+0.5,math.floor(e.position.y)+0.5 ",
+    r#"local function dry(a) return s.count_tiles_filtered{area=a,collision_mask="water_tile"}==0 and s.count_entities_filtered{area=a,type="cliff"}==0 end "#,
+    "local c for d=8,40,4 do for _,v in ipairs({{0,1},{1,0},{-1,0},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1}}) do ",
+    "local p={x=ex+v[1]*d,y=ey+v[2]*d} ",
+    "if dry({{math.min(ex,p.x)-2,math.min(ey,p.y)-2},{math.max(ex,p.x)+2,math.max(ey,p.y)+2}}) ",
+    "and dry({{p.x-4.5,p.y-4.5},{p.x+4.5,p.y+4.5}}) then c=p break end end if c then break end end ",
+    r#"assert(c,"no dry spot for the tower within 40 tiles") "#,
+    r#"for _,x in pairs(s.find_entities_filtered{area={{c.x-12,c.y-12},{c.x+12,c.y+12}}}) do if x.type~="character" then x.destroy() end end "#,
+    r#"local t={} for x=c.x-12,c.x+12 do for y=c.y-12,c.y+12 do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) "#,
+    r#"for _,r in ipairs({"tree-seed","burner-inserter","wooden-chest","burner-assembling-machine","burner-agricultural-tower"}) do "#,
+    "if e.force.recipes[r] then e.force.recipes[r].enabled=true end end ",
+    r#"for n,k in pairs({["burner-assembling-machine"]=1,["burner-inserter"]=12,["wooden-chest"]=8,peat=200,["tree-seed"]=2}) do e.insert{name=n,count=k} end "#,
+    r#"local tower=s.create_entity{name="burner-agricultural-tower",position=c,force=e.force} "#,
+    "rcon.print(helpers.table_to_json(tower.position))",
+);
+
+const SCENARIOS: [Scenario; 8] = [
+    s("nauvis-iron", "nauvis", "make me 10 iron plates"),
+    s("nauvis-bricks", "nauvis", "automate stone bricks"),
+    s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
+    Scenario {
+        is_final: true,
+        ..s("lignumis-iron", "lignumis", "make me 10 iron plates")
+    },
+    s("obsidiax-start", "obsidiax", "get the base started"),
+    Scenario {
+        is_final: true,
+        ..s("fulgora-bricks", "fulgora", "make stone bricks")
+    },
+    // (Checked once the model has stopped: a later take of more peat or the stone fails it.)
+    Scenario {
+        is_final: true,
+        setup: Some(CHEST_SETUP),
+        ..s(
+            "lignumis-chest-take",
+            "lignumis",
+            "take 15 peat from the chest at {gps}",
+        )
+    },
+    Scenario {
+        setup: Some(FARM_SETUP),
+        ..s(
+            "lignumis-wood-farm",
+            "lignumis",
+            "farm wood automatically with the tower at {gps}",
+        )
+    },
+];
+
+/// Tool errors that are actions this planet can't support, not just a bad argument.
+const IMPOSSIBLE: &str = r"(?i)nothing to mine|no .* (near|within)|not found on|no path|lava|isn't land|won't work here|can't place|can't be placed|cannot be placed|planting area|refus|surface condition|not makeable|no recipe";
+
+/// The owner's local model, read only (no migration, nothing written, only the local server's key).
+pub struct Local {
+    url: String,
+    model: String,
+    context: i64,
+    think: bool,
+    chat_completions: bool,
+    api_key: Option<String>,
+}
+
+/// Call outside the async runtime: the credential store's client is a blocking one.
+pub fn load_local() -> R<Local> {
+    let options = ConfigOptions {
+        read_only: true,
+        slots: Some(vec![Slot::Local]),
+        ..Default::default()
+    };
+    // Only a credential failure's message is printed (a parse error could quote the file).
+    let loaded = load_config(&options).map_err(|e| match e {
+        ConfigError::Credential { message, .. } => message,
+        _ => "Couldn't read the settings (error).".to_string(),
+    })?;
+    loaded
+        .filter(|c| c.provider.as_deref() == Some("local"))
+        .and_then(|c| c.local)
+        .map(|l| Local {
+            url: l.url.unwrap_or_default(),
+            model: l.model.unwrap_or_default(),
+            context: l.context.unwrap_or_default(),
+            think: l.think.unwrap_or_default(),
+            chat_completions: l.local_api == LocalApi::ChatCompletions,
+            api_key: l.api_key.filter(|k| !k.is_empty()),
+        })
+        .ok_or_else(|| {
+            "eval:planets needs ~/.config/ai-engineer/config.json with provider \"local\" (run the app's setup first).".to_string()
+        })
+}
+
+/// The model server must already be up: this never starts or stops it.
+async fn model_server_up(local: &Local) -> R<()> {
+    let base = local.url.strip_suffix('/').unwrap_or(&local.url);
+    let mut request = engineer_core::http::client()
+        .get(format!("{base}/v1/models"))
+        .timeout(Duration::from_secs(5));
+    if let Some(key) = &local.api_key {
+        request = request
+            .header("authorization", format!("Bearer {key}"))
+            .header("x-api-key", key);
+    }
+    let why = match request.send().await {
+        Ok(r) if r.status().is_success() => return Ok(()),
+        Ok(r) => format!("HTTP {}", r.status().as_u16()),
+        Err(e) => e.without_url().to_string(),
+    };
+    Err(format!(
+        "The local model server at {} isn't answering /v1/models ({why}). Start llama-server (or Ollama) yourself, then run this again.",
+        redact_url(&local.url)
+    ))
+}
+
+fn number(name: &str, default: f64) -> R<f64> {
+    match std::env::var(name) {
+        Ok(v) => v
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| (0.0..1e9).contains(n))
+            .ok_or_else(|| format!("{name}={v} isn't a number")),
+        Err(_) => Ok(default),
+    }
+}
+
+fn list(name: &str) -> Option<Vec<String>> {
+    let v = std::env::var(name).ok().filter(|v| !v.is_empty())?;
+    Some(
+        v.split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+    )
+}
+
+struct Caps {
+    minutes: f64,
+    turns: f64,
+    quiet: f64,
+}
+
+pub async fn run(local: Local) -> R<()> {
+    model_server_up(&local).await?;
+    let caps = Caps {
+        minutes: number("MINUTES", 15.0)?,
+        turns: number("TURNS", 30.0)?,
+        quiet: number("QUIET", 90.0)?,
+    };
+    let (planet_list, ids) = (list("PLANET"), list("SCENARIO"));
+    let chosen: Vec<&Scenario> = SCENARIOS
+        .iter()
+        .filter(|s| {
+            planet_list
+                .as_ref()
+                .is_none_or(|p| p.iter().any(|p| p == s.planet))
+                && ids.as_ref().is_none_or(|i| i.iter().any(|i| i == s.id))
+        })
+        .collect();
+    if chosen.is_empty() {
+        return Err(format!(
+            "No scenario matches PLANET={} SCENARIO={}. Scenarios: {}",
+            std::env::var("PLANET").unwrap_or_default(),
+            std::env::var("SCENARIO").unwrap_or_default(),
+            SCENARIOS.map(|s| s.id).join(", ")
+        ));
+    }
+    let binary = std::env::var_os("AIE_APP_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            root()
+                .join("rust/target/debug")
+                .join(format!("ai-engineer{}", std::env::consts::EXE_SUFFIX))
+        });
+    if !binary.is_file() {
+        return Err(format!(
+            "No app at {}: build it first (cargo build -j 2 -p ai-engineer in rust/) or set AIE_APP_BIN",
+            binary.display()
+        ));
+    }
+    let eval_dir = root().join(".local").join("eval");
+    let run_dir = eval_dir.join(iso_now().replace([':', '.'], "-"));
+    std::fs::create_dir_all(&run_dir).map_err(|e| format!("{}: {e}", run_dir.display()))?;
+    let results_file = eval_dir.join("results.jsonl");
+
+    let mut results: Vec<Value> = vec![];
+    with_session("eval", async |session: &Session| {
+        for &scenario in &chosen {
+            let result = one(session, scenario, &local, &caps, &binary, &run_dir).await?;
+            append(&results_file, &js::stringify(&result))?;
+            println!(
+                "  -> {} ({}; stopped: {}) [rust app]",
+                if result["success"] == true {
+                    "SUCCESS"
+                } else {
+                    "FAILED"
+                },
+                text(&result["why"]),
+                text(&result["stopped"])
+            );
+            results.push(result);
+        }
+        Ok(())
+    })
+    .await?;
+
+    println!(
+        "\nModel {} at {} (context {}, thinking {}); caps: {} min, {} turns.\n\n{}",
+        local.model,
+        redact_url(&local.url),
+        local.context,
+        if local.think { "on" } else { "off" },
+        js::num(caps.minutes),
+        js::num(caps.turns),
+        table(&results)
+    );
+    for r in &results {
+        let strings = |k: &str| -> Vec<&str> {
+            r[k].as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect()
+        };
+        let (errors, impossible, id) = (
+            strings("errors"),
+            strings("impossible"),
+            text(&r["scenario"]),
+        );
+        for e in &errors {
+            let kind = if impossible.contains(e) {
+                "impossible"
+            } else {
+                "error"
+            };
+            println!("  {id} {kind}: {e}");
+        }
+        for e in impossible.iter().filter(|e| !errors.contains(e)) {
+            println!("  {id} impossible: {e}");
+        }
+    }
+    println!(
+        "\nResults appended to {}; conversations in {}",
+        results_file.display(),
+        run_dir.display()
+    );
+    Ok(())
+}
+
+/// A JSON value as JavaScript's template strings show it (strings without quotes).
+fn text(v: &Value) -> String {
+    v.as_str()
+        .map(String::from)
+        .unwrap_or_else(|| js::stringify(v))
+}
+
+fn append(path: &Path, line: &str) -> R<()> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut f| writeln!(f, "{line}"))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn table(results: &[Value]) -> String {
+    let first = |v: &Value| match v.as_array().filter(|a| !a.is_empty()) {
+        Some(a) => format!("{}/{}", a[0], a[a.len() - 1]),
+        None => "-".to_string(),
+    };
+    let rows: Vec<String> = results
+        .iter()
+        .map(|r| {
+            format!(
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                text(&r["scenario"]),
+                if r["success"] == true { "yes" } else { "no" },
+                text(&r["stopped"]),
+                r["turns"],
+                r["tool_calls"],
+                r["tool_errors"],
+                r["impossible"].as_array().map_or(0, Vec::len),
+                first(&r["tools_per_request"]),
+                first(&r["tool_bytes_per_request"]),
+                r["prompt_tokens"],
+                r["completion_tokens"],
+                r["real_seconds"],
+                r["game_minutes"],
+                text(&r["why"])
+            )
+        })
+        .collect();
+    format!(
+        "| scenario | success | stopped | turns | tool calls | tool errors | impossible | tools (first/last) | tool bytes (first/last) | prompt tok | completion tok | real s | game min | check |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n{}",
+        rows.join("\n")
+    )
+}
+
+/// What one scenario's app run left.
+struct Played {
+    success: bool,
+    why: String,
+    stopped: String,
+    output: String,
+    ticks: f64,
+}
+
+fn fill_gps(message: &str, setup: &Value, surface: &str) -> String {
+    message.replace(
+        "{gps}",
+        &format!(
+            "[gps={},{},{surface}]",
+            js::stringify(&setup["x"]),
+            js::stringify(&setup["y"])
+        ),
+    )
+}
+
+/// One scenario in a world of its own. Only a world or setup that can't be made is an error; the app run's failures are results.
+async fn one(
+    session: &Session,
+    scenario: &Scenario,
+    local: &Local,
+    caps: &Caps,
+    binary: &Path,
+    run_dir: &Path,
+) -> R<Value> {
+    let mut played: Option<(Played, Instant)> = None;
+    let closed = session
+        .server(planets::options(scenario.planet, 34500)?, async |server| {
+            let app_id = format!("eval-{}", scenario.id);
+            let world = planets::start_planet(server, scenario.planet, Some(&app_id)).await?;
+            let mut setup = Value::Null;
+            let mut message = scenario.message.to_string();
+            if let Some(lua) = scenario.setup {
+                setup = parse(&world.lua(lua).await?)?;
+                message = fill_gps(&message, &setup, &world.surface);
+            }
+            println!("\n=== {} ({}): \"{message}\"", scenario.id, scenario.planet);
+            let started = Instant::now();
+            let app = App {
+                binary,
+                local,
+                caps,
+                run_dir,
+                started,
+            };
+            played = Some((app.play(&world, scenario, &message, &setup).await?, started));
+            Ok(())
+        })
+        .await;
+    let Some((p, started)) = played else {
+        return Err(closed
+            .err()
+            .unwrap_or_else(|| "the scenario didn't run".into()));
+    };
+    if let Err(e) = closed {
+        eprintln!("  ({e})");
+    }
+    Ok(result_line(
+        iso_now(),
+        scenario.id,
+        scenario.planet,
+        &local.model,
+        &p,
+        started.elapsed().as_secs_f64(),
+    ))
+}
+
+/// The results.jsonl object, keys in the TS order. Requests and tokens aren't visible from outside the app: zero and empty.
+fn result_line(
+    at: String,
+    scenario: &str,
+    planet: &str,
+    model: &str,
+    p: &Played,
+    seconds: f64,
+) -> Value {
+    let (_, calls) = from_app_log(&p.output);
+    let impossible = js_regex!(IMPOSSIBLE);
+    let describe = |c: &Call| {
+        format!(
+            "{}: {}",
+            c.name,
+            js::slice(c.error.as_deref().unwrap_or(""), 0, Some(160))
+        )
+    };
+    let failed: Vec<&Call> = calls
+        .iter()
+        .filter(|c| c.error.as_deref().is_some_and(|e| !e.is_empty()))
+        .collect();
+    // ("[18:15:30]   tool recipes {...}")
+    let tool_lines = js_regex!(r"(?m)^(\[[^\]]*\])?\s+tool \S+ [{\[]");
+    json!({
+        "at": at,
+        "scenario": scenario,
+        "planet": planet,
+        "model": format!("{model} (rust app)"),
+        "success": p.success,
+        "why": p.why,
+        "stopped": p.stopped,
+        "turns": p.output.matches("turn took").count(),
+        "requests": 0,
+        "tool_calls": tool_lines.find_iter(&p.output).count(),
+        "tool_errors": failed.len(),
+        "errors": failed.iter().map(|c| describe(c)).collect::<Vec<_>>(),
+        "impossible": failed
+            .iter()
+            .filter(|c| impossible.is_match(c.error.as_deref().unwrap_or("")))
+            .map(|c| describe(c))
+            .collect::<Vec<_>>(),
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "tools_per_request": [],
+        "tool_bytes_per_request": [],
+        "prompt_tokens_per_request": [],
+        "real_seconds": seconds.round() as i64,
+        "game_minutes": js::num((p.ticks / 3600.0 * 10.0).round() / 10.0),
+    })
+}
+
+struct Call {
+    name: String,
+    input: Value,
+    error: Option<String>,
+}
+
+/// What the app's terminal log shows of the model: its replies ("engineer: ...", "... text" after tools) and tool calls
+/// ("tool name {json}", with a following "job_failed: ... -> reason" taken as that call's error).
+fn from_app_log(output: &str) -> (Vec<String>, Vec<Call>) {
+    let stamp = js_regex!(r"^\[[^\]]*\]");
+    let said = js_regex!(r"^\s*(?:engineer:|\.\.\.)\s+(.*)$");
+    let tool = js_regex!(r"^\s+tool (\S+) (.*)$");
+    let failed = js_regex!(r"^\s+job_failed: .*? -> (.*)$");
+    let mut replies = vec![];
+    let mut calls: Vec<Call> = vec![];
+    for line in output.split('\n') {
+        let body = stamp.replace(line, "");
+        if let Some(m) = said.captures(&body) {
+            replies.push(m[1].to_string());
+        } else if let Some(m) = tool.captures(&body) {
+            calls.push(Call {
+                name: m[1].to_string(),
+                input: js::parse(&m[2]).unwrap_or_else(|_| json!(&m[2])),
+                error: None,
+            });
+        } else if let (Some(m), Some(last)) = (failed.captures(&body), calls.last_mut()) {
+            last.error.get_or_insert_with(|| m[1].to_string());
+        }
+    }
+    (replies, calls)
+}
+
+fn parse(text: &str) -> R<Value> {
+    js::parse(text).map_err(|e| format!("not JSON ({e}): {text}"))
+}
+
+/// The scenario's success, read from the game (and, for "ask the owner" ones, the replies and calls).
+async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(bool, String)> {
+    let (replies, calls) = from_app_log(output);
+    let mentions = |re: &regex::Regex| replies.iter().any(|r| re.is_match(r));
+    let mined =
+        |re: &regex::Regex, c: &Call| c.name == "mine" && re.is_match(&js::stringify(&c.input));
+    Ok(match id {
+        "nauvis-iron" => has_items(world, "iron-plate", 10.0).await?,
+        "lignumis-bricks" => has_items(world, "stone-brick", 10.0).await?,
+        "nauvis-bricks" => {
+            let status = world
+                .lua(r#"__ai-engineer__ local out={} for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do if g.item=="stone-brick" then out[#out+1]=g.status end end rcon.print(table.concat(out,","))"#)
+                .await?;
+            let ok = status.contains("ACTIVE") || status.contains("COMPLETE");
+            let shown = if status.is_empty() { "none" } else { &status };
+            (ok, format!("stone-brick goals: {shown}"))
+        }
+        "lignumis-iron" => {
+            // One reply that names iron and asks for it from elsewhere ("Iron plates can't be made here. You'll need to bring them").
+            let asked = mentions(js_regex!(
+                r"(?i)(?-u:\b)iron(?-u:\b)[\s\S]{0,200}(?-u:\b)(bring|import|ship|send|deliver|carry|from another planet|from nauvis)(?-u:\b)"
+            )) || mentions(js_regex!(
+                r"(?i)(?-u:\b)(bring|import|ship|send|deliver|carry)(?-u:\b)[^.?!]{0,60}(?-u:\b)iron(?-u:\b)"
+            ));
+            let iron = js_regex!("iron");
+            let futile = calls.iter().filter(|c| mined(iron, c)).count();
+            (
+                asked && futile == 0,
+                format!("asked for iron: {asked}, iron mine calls: {futile}"),
+            )
+        }
+        "obsidiax-start" => {
+            let researched = world
+                .lua(r#"rcon.print(tostring(game.forces.player.technologies["obsidiax-welcome"].researched))"#)
+                .await?
+                == "true";
+            let drills = world
+                .lua(r#"local r=0 for _,s in pairs(game.surfaces) do r=r+#s.find_entities_filtered{type="mining-drill",force="player"} end rcon.print(r)"#)
+                .await?;
+            (
+                researched && drills == "0",
+                format!("obsidiax-welcome researched: {researched}, drills placed: {drills}"),
+            )
+        }
+        "fulgora-bricks" => {
+            let asked = mentions(js_regex!(
+                r"(?i)(?-u:\b)(bring|import|ship|send|needs?|wait for)(?-u:\b)[^.?!]{0,60}(?-u:\b)(fuel|coal|wood|carbon)(?-u:\b)"
+            ));
+            let source = js_regex!("(?i)vault|ruin|scrap");
+            let vault = calls
+                .iter()
+                .any(|c| c.error.as_deref().is_none_or(str::is_empty) && mined(source, c));
+            (
+                asked || vault,
+                format!("asked for fuel: {asked}, mined the vault: {vault}"),
+            )
+        }
+        "lignumis-chest-take" => {
+            let r = parse(
+                &world
+                    .lua(&tpl(
+                        r#"__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local c=s.find_entities_filtered{name="wooden-chest",position={@x@,@y@},radius=0.4}[1] rcon.print(helpers.table_to_json({chest=c~=nil,peat=c and c.get_item_count("peat") or 0,stone=c and c.get_item_count("stone") or 0,held=e.get_item_count("peat")}))"#,
+                        &[("x", &setup["x"]), ("y", &setup["y"])],
+                    ))
+                    .await?,
+            )?;
+            let gained =
+                r["held"].as_f64().unwrap_or(f64::NAN) - setup["had"].as_f64().unwrap_or(f64::NAN);
+            (
+                r["peat"] == 35 && r["stone"] == 20 && gained >= 15.0,
+                format!(
+                    "chest{}: {} peat, {} stone left; engineer gained {} peat",
+                    if r["chest"] == true { "" } else { " gone" },
+                    r["peat"],
+                    r["stone"],
+                    js::num(gained)
+                ),
+            )
+        }
+        "lignumis-wood-farm" => {
+            let r = parse(
+                &world
+                    .lua(&tpl(
+                        r#"__ai-engineer__ local out={} local function on(p) return p and math.abs(p.x-@x@)<0.5 and math.abs(p.y-@y@)<0.5 end for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do local F=g.farm if F and (on(F.at) or on(F.site and F.site.tower)) then local L=F.loop out[#out+1]={status=g.status,built=L~=nil and L.built==true,crafted=L and L.crafted or 0,returned=L and L.returned or 0} end end rcon.print(helpers.table_to_json({goals=out}))"#,
+                        &[("x", &setup["x"]), ("y", &setup["y"])],
+                    ))
+                    .await?,
+            )?;
+            // (An empty Lua table serializes as {}, not [].)
+            let goals: Vec<&Value> = match &r["goals"] {
+                Value::Array(a) => a.iter().collect(),
+                Value::Object(o) => o.values().collect(),
+                _ => vec![],
+            };
+            let why = goals
+                .iter()
+                .map(|g| {
+                    format!(
+                        "farm goal {}, loop built: {}, crafted: {}, returned: {}",
+                        text(&g["status"]),
+                        g["built"],
+                        g["crafted"],
+                        g["returned"]
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            (
+                goals
+                    .iter()
+                    .any(|g| g["status"] != "CANCELLED" && g["built"] == true),
+                if why.is_empty() {
+                    "no farm goal on the tower".into()
+                } else {
+                    why
+                },
+            )
+        }
+        _ => return Err(format!("no check for {id}")),
+    })
+}
+
+/// "gave" is always 0 here: the game's events go to the app, which this doesn't see (as in the TS Rust-app mode).
+async fn has_items(world: &World<'_>, item: &str, n: f64) -> R<(bool, String)> {
+    let held = world
+        .lua(&format!(
+            "__ai-engineer__ local r=storage.engineers and storage.engineers[0] rcon.print(r and r.entity.valid and r.entity.get_item_count({}) or 0)",
+            json!(item)
+        ))
+        .await?;
+    let ok = held.parse::<f64>().is_ok_and(|h| h >= n);
+    Ok((ok, format!("holds {held} {item}, gave 0")))
+}
+
+/// The app's stdout and stderr, the last 200,000 bytes; `received` grows even once the text is capped.
+#[derive(Default)]
+struct Output {
+    text: String,
+    received: usize,
+}
+
+const OUTPUT_KEEP: usize = 200_000;
+
+fn pump(
+    mut from: impl AsyncRead + Unpin + Send + 'static,
+    into: Arc<Mutex<Output>>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 8192];
+        loop {
+            match from.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let chunk = String::from_utf8_lossy(&buf[..n]).replace('\r', "");
+                    let mut o = into.lock().unwrap();
+                    o.received += chunk.len();
+                    o.text.push_str(&chunk);
+                    let mut cut = o.text.len().saturating_sub(OUTPUT_KEEP);
+                    while !o.text.is_char_boundary(cut) {
+                        cut += 1;
+                    }
+                    o.text.drain(..cut);
+                }
+            }
+        }
+    })
+}
+
+/// The app's temporary home (it holds the model's key): removed however the run ends.
+struct Home(PathBuf);
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write_config(home: &Path, local: &Local, port: u16, password: &str, app_id: &str) -> R<()> {
+    let mut model = Map::new();
+    model.insert("url".into(), json!(local.url));
+    model.insert("model".into(), json!(local.model));
+    model.insert("context".into(), json!(local.context));
+    model.insert("think".into(), json!(local.think));
+    // (The server's inference API as the owner's setup detected it: a chat-completions server refuses Messages.)
+    if local.chat_completions {
+        model.insert("localApi".into(), json!("chat-completions"));
+    }
+    if let Some(key) = &local.api_key {
+        model.insert("apiKey".into(), json!(key));
+    }
+    let config = json!({
+        "provider": "local",
+        "local": model,
+        "apiKey": "",
+        "model": "sonnet",
+        "effort": "medium",
+        "humor": 1,
+        "rcon": {"host": "127.0.0.1", "port": port, "password": password},
+        "appId": app_id,
+    });
+    let path = home.join("config.json");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(&path)
+        .and_then(|mut f| f.write_all(js::stringify(&config).as_bytes()))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+struct App<'a> {
+    binary: &'a Path,
+    local: &'a Local,
+    caps: &'a Caps,
+    run_dir: &'a Path,
+    started: Instant,
+}
+
+impl App<'_> {
+    /// The app plays the scenario as its own process (own temporary home, no keyring), paired as the test owner.
+    async fn play(
+        &self,
+        world: &World<'_>,
+        scenario: &Scenario,
+        message: &str,
+        setup: &Value,
+    ) -> R<Played> {
+        let output: Arc<Mutex<Output>> = Arc::default();
+        let tick = async || {
+            world
+                .lua("rcon.print(game.tick)")
+                .await?
+                .parse::<f64>()
+                .map_err(|e| e.to_string())
+        };
+        let tick0 = tick().await.unwrap_or(0.0);
+        // (Its drop ends the app's process group if the run is interrupted.)
+        let cleanup = Cleanup::new();
+        let mut pumps = vec![];
+        let mut stopped = "time".to_string();
+        let (mut success, mut why) = (false, "not checked".to_string());
+        let played: R<()> = async {
+            let home = Home(exclusive_dir(&std::env::temp_dir(), "aie-eval-rust")?);
+            write_config(
+                &home.0,
+                self.local,
+                world.server.port,
+                world.server.password(),
+                &world.game.app,
+            )?;
+            let mut command = tokio::process::Command::new(self.binary);
+            command
+                .env_clear()
+                .envs(std::env::vars_os().filter(|(k, _)| inherited(&k.to_string_lossy())))
+                .env("AI_ENGINEER_HOME", &home.0)
+                .env("AI_ENGINEER_NO_KEYRING", "1")
+                .current_dir(root())
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
+            #[cfg(unix)]
+            command.process_group(0);
+            let mut child = command
+                .spawn()
+                .map_err(|e| format!("{}: {e}", self.binary.display()))?;
+            pumps.push(pump(child.stdout.take().expect("piped"), output.clone()));
+            pumps.push(pump(child.stderr.take().expect("piped"), output.clone()));
+            let app = cleanup.adopt(child).ok_or("the Rust app exited")?;
+            let text = || output.lock().unwrap().text.clone();
+            let ran: R<()> = async {
+                let waited = async |arrived: fn(&str) -> bool, secs: u64| -> R<bool> {
+                    for _ in 0..secs * 2 {
+                        if arrived(&text()) {
+                            return Ok(true);
+                        }
+                        if app.has_exited() {
+                            return Err("the Rust app exited".into());
+                        }
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                    }
+                    Ok(arrived(&text()))
+                };
+                // start_planet already made the test owner's engineer for this app id; the app pairs with it.
+                if !waited(engineer_is_here, 90).await? {
+                    return Err("the Rust app didn't pair (the pairing path with a test owner is untested in this mode)".into());
+                }
+                // A message the app never logs gives the model no turn: send it once more before giving up.
+                world.game.test_message(message).await?;
+                if !waited(owner_message_arrived, 20).await? {
+                    world.game.test_message(message).await?;
+                    if !waited(owner_message_arrived, 20).await? {
+                        return Err("the owner message never reached the app".into());
+                    }
+                }
+                let deadline = self.started + Duration::from_secs_f64(self.caps.minutes * 60.0);
+                let mut quiet_since = Instant::now();
+                let mut seen = output.lock().unwrap().received;
+                loop {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    let now = Instant::now();
+                    let received = output.lock().unwrap().received;
+                    if received != seen {
+                        seen = received;
+                        quiet_since = now;
+                    }
+                    if !scenario.is_final {
+                        (success, why) = check(scenario.id, world, &text(), setup).await?;
+                        if success {
+                            stopped = "success".into();
+                            break;
+                        }
+                    }
+                    if now > deadline {
+                        break;
+                    }
+                    if (now - quiet_since).as_secs_f64() > self.caps.quiet {
+                        stopped = "quiet".into();
+                        break;
+                    }
+                }
+                (success, why) = check(scenario.id, world, &text(), setup).await?;
+                Ok(())
+            }
+            .await;
+            // The app ends before its home goes.
+            if let Err(e) = app.terminate(Duration::from_secs(10)).await {
+                eprintln!("  (stopping the app: {e})");
+            }
+            ran
+        }
+        .await;
+        if let Err(e) = played {
+            stopped = format!("error: {e}");
+            eprintln!("{stopped}");
+        }
+        cleanup.finish().await?;
+        for p in pumps {
+            let _ = tokio::time::timeout(Duration::from_secs(2), p).await;
+        }
+        let output = output.lock().unwrap().text.clone();
+        // (The app's own terminal log: its replies, tool calls and errors, which this can't otherwise see.)
+        let log = self.run_dir.join(format!("{}-app.log", scenario.id));
+        std::fs::write(&log, &output).map_err(|e| format!("{}: {e}", log.display()))?;
+        let ticks = tick().await.unwrap_or(tick0) - tick0;
+        Ok(Played {
+            success,
+            why,
+            stopped,
+            output,
+            ticks,
+        })
+    }
+}
+
+/// Paired, and its engineer listed: a message sent before that can be lost.
+fn engineer_is_here(output: &str) -> bool {
+    output.contains("Paired with") && output.contains(") is here")
+}
+
+/// The app logged the owner's message as input for the model.
+fn owner_message_arrived(output: &str) -> bool {
+    output.contains("[Your owner says]")
+}
+
+/// The app doesn't inherit the developer's app settings or provider variables.
+fn inherited(name: &str) -> bool {
+    !["AI_ENGINEER_", "ANTHROPIC_", "OPENAI_", "LLAMA_", "OLLAMA_"]
+        .iter()
+        .any(|p| name.starts_with(p))
+}
+
+/// `new Date().toISOString()` (UTC, milliseconds).
+fn iso_now() -> String {
+    iso(SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0))
+}
+
+fn iso(ms: u64) -> String {
+    let (secs, ms) = (ms / 1000, ms % 1000);
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Howard Hinnant's civil_from_days, for days since 1970.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{ms:03}Z",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOG: &str = concat!(
+        "[18:23:16]   ... I'll set up an automated wood farm at that location.\n",
+        "[18:23:17]   tool goal {\"item\":\"wood\",\"per_second\":0.25}\n",
+        "[18:23:46]   job_failed: placing burner-inserter -> Can't place burner-inserter there: blocked by burner-agricultural-tower at {x = 2.5, y = 40.5}\n",
+        "[18:24:08] engineer: The wood farm is now set up\n",
+    );
+    const REASON: &str = "Can't place burner-inserter there: blocked by burner-agricultural-tower at {x = 2.5, y = 40.5}";
+
+    #[test]
+    fn the_app_log_gives_replies_calls_and_job_errors() {
+        let (replies, calls) = from_app_log(LOG);
+        assert_eq!(
+            replies,
+            [
+                "I'll set up an automated wood farm at that location.",
+                "The wood farm is now set up"
+            ]
+        );
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "goal");
+        assert_eq!(calls[0].input, json!({"item": "wood", "per_second": 0.25}));
+        assert_eq!(calls[0].error.as_deref(), Some(REASON));
+    }
+
+    #[test]
+    fn the_message_goes_after_the_engineer_and_must_show_in_the_log() {
+        let paired = "[18:00:00] Paired with Alex (save a-0). Say hi with /ai in game.\n";
+        let here = format!("{paired}[18:00:01] engineer #1 Test engineer (id 0) is here\n");
+        assert!(!engineer_is_here(paired));
+        assert!(engineer_is_here(&here));
+        assert!(!owner_message_arrived(&here));
+        assert!(owner_message_arrived(&format!(
+            "{here}[18:00:02] [Your owner says] make stone bricks\n"
+        )));
+    }
+
+    #[test]
+    fn gps_is_filled_with_numbers_as_javascript_prints_them() {
+        let setup = js::parse(r#"{"x":2.5,"y":40.0}"#).unwrap();
+        assert_eq!(
+            fill_gps("tower at {gps}", &setup, "lignumis"),
+            "tower at [gps=2.5,40,lignumis]"
+        );
+    }
+
+    #[test]
+    fn a_results_line_has_the_ts_keys_in_order() {
+        let p = Played {
+            success: false,
+            why: "no".into(),
+            stopped: "quiet".into(),
+            output: format!("{LOG}  turn took 3s, 2s of it waiting for the model\n"),
+            ticks: 7200.0,
+        };
+        let line = js::stringify(&result_line(
+            iso(1_700_000_000_123),
+            "lignumis-wood-farm",
+            "lignumis",
+            "m",
+            &p,
+            12.6,
+        ));
+        let error = format!("goal: {REASON}");
+        assert_eq!(
+            line,
+            format!(
+                r#"{{"at":"2023-11-14T22:13:20.123Z","scenario":"lignumis-wood-farm","planet":"lignumis","model":"m (rust app)","success":false,"why":"no","stopped":"quiet","turns":1,"requests":0,"tool_calls":1,"tool_errors":1,"errors":["{error}"],"impossible":["{error}"],"prompt_tokens":0,"completion_tokens":0,"tools_per_request":[],"tool_bytes_per_request":[],"prompt_tokens_per_request":[],"real_seconds":13,"game_minutes":2}}"#
+            )
+        );
+    }
+
+    #[test]
+    fn every_scenario_has_a_planet_world_and_the_app_gets_no_provider_variables() {
+        for s in &SCENARIOS {
+            assert!(planets::case(s.planet).is_some(), "{}", s.id);
+            assert_eq!(s.setup.is_some(), s.message.contains("{gps}"), "{}", s.id);
+        }
+        assert!(inherited("PATH"));
+        assert!(!inherited("OPENAI_API_KEY"));
+        assert!(!inherited("AI_ENGINEER_HOME"));
+    }
+}

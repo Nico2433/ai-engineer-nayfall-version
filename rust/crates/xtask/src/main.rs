@@ -27,7 +27,7 @@ fn main() -> ExitCode {
             run_diag(which, rest)
         }
         ["smoke-app"] => Err(commands::not_ported("bun run smoke:rust")),
-        ["eval", "planets"] => Err(commands::not_ported("bun run eval:planets")),
+        ["eval", "planets"] => run_eval(),
         ["mod", "package"] => modzip::package().map(|_| ()),
         _ => Err(USAGE.into()),
     };
@@ -53,6 +53,17 @@ fn run_suite(name: &str) -> R<()> {
         .build()
         .map_err(|e| e.to_string())?;
     runtime.block_on(run())
+}
+
+fn run_eval() -> R<()> {
+    xtask::case::check_break_setting()?;
+    limits::reexec_limited()?;
+    let local = xtask::eval::load_local()?; // (before the runtime: the credential store blocks)
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(xtask::eval::run(local))
 }
 
 fn run_diag(which: &str, rest: &[&str]) -> R<()> {

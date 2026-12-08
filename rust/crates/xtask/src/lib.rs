@@ -5,6 +5,7 @@ pub mod check;
 pub mod cleanup;
 pub mod commands;
 pub mod diag;
+pub mod eval;
 pub mod fake;
 pub mod game;
 pub mod harness;
@@ -17,3 +18,13 @@ pub mod zipread;
 
 /// Every harness function fails with a message (a case label first, when an assertion made it).
 pub type R<T = ()> = Result<T, String>;
+
+/// A regex literal, compiled once.
+macro_rules! js_regex {
+    ($pattern:expr) => {{
+        static RE: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| regex::Regex::new($pattern).expect("a valid pattern"));
+        &*RE
+    }};
+}
+pub(crate) use js_regex;

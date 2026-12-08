@@ -943,6 +943,11 @@ impl Server {
         Ok(r)
     }
 
+    /// The RCON password, for an app the harness starts on this server (never printed).
+    pub(crate) fn password(&self) -> &str {
+        &self.password
+    }
+
     /// The game process's id (its group's, too).
     pub fn pid(&self) -> u32 {
         self.owned.pid()

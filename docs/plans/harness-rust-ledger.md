@@ -14,7 +14,7 @@ Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScrip
 | `bun run test:<suite>` (26 aliases) + `scripts/test-soak.ts` (no alias) | `cargo xtask test <suite>` / `cargo xtask list` | table of 27 registered (commit 1); `startup`, `route`, `stash` ported (commit 2); `planets` ported-pending-parity (compiled, never run live); the rest answer `not ported yet — use bun run test:<suite>` and exit 1 (never a pass) |
 | `bun scripts/diag-base.ts` / `diag-lines.ts` / `diag-red.ts` / `diag-spot.ts <save> …` (no alias) | `cargo xtask diag <base\|lines\|red\|spot> <save> …` | **ported** (commit 4): `base`, `lines`, `red`, `spot`, each on a copy of the save |
 | `bun run smoke:rust` (`scripts/smoke-app.ts`) | `cargo xtask smoke-app` | registered; not ported (commit 6) |
-| `bun run eval:planets` (`scripts/eval-planets.ts`) | `cargo xtask eval planets` | registered; not ported (commit 6) |
+| `bun run eval:planets` (`scripts/eval-planets.ts`) | `cargo xtask eval planets` | **ported-pending-parity** (Rust-app mode only; no paired run yet; section 3, `eval planets`) |
 | `bun run mod:package` (`scripts/package-mod.ts`) | `cargo xtask mod package` | **ported**: writes `dist/ai-engineer_<version>.zip` from `engineer-core`'s embedded zip (no second packager) after verifying its members and bytes against `mod/` + `LICENSE` and its `info.json` version. The TS packager's check against `package.json` goes with that file |
 | `bun run mod:install` (`scripts/install-mod.ts`) | `ai-engineer mod install` (exists, `engineer-core/src/modinstall.rs`) | already in Rust; no xtask command and no harness use (a test world gets the zip staged in a scratch mods folder) |
 
@@ -214,6 +214,12 @@ Same rules as commit 3 (Lua verbatim, kinds of RCON kept apart, `und`/`undefined
 | `autopilot` | `autopilot/base` | exit 1: `[autopilot/base] the base grew to the build order's targets (broken on purpose)` |
 | `game` | `game/fluid-line` | exit 1 after 9 s: `[game/fluid-line] the route detours round the wall ({"n":15,"through":false,"boxed":true}) (broken on purpose)` |
 | `soak` | `soak/samples` | exit 1: `[soak/samples] a sample a minute (4) (broken on purpose)` |
+
+### `eval planets` (scripts/eval-planets.ts with `AIE_APP=rust`) → `cargo xtask eval planets`: ported-pending-parity
+
+- **State:** unit tests only (`eval::tests`: the app log parser on real lines, `{gps}`, the results line's keys and order, the scenario table). Never run against Factorio or a model; the paired comparison is pending.
+- **Kept:** the 8 scenarios (messages, setup Lua, checks, `final`), `PLANET`, `SCENARIO`, `MINUTES` (15), `TURNS` (30, only reported in this mode, as in TS), `QUIET` (90), `AIE_APP_BIN`; owner settings read only with `slots = [local]`; the `/v1/models` check (5 s); a world per scenario (port 34500); the app's temporary home (`config.json` 0600, `AI_ENGINEER_NO_KEYRING=1`, provider variables removed); "Paired with" (180 × 500 ms), `test_message`, a check every 2 s; `<scenario>-app.log`, `.local/eval/results.jsonl`, the markdown table.
+- **Differences:** the in-process TypeScript agent (`AIE_APP` unset) is not ported and `AIE_APP` is not read; the app binary is checked before the first world; `MINUTES`/`TURNS`/`QUIET` that aren't numbers are an error; the `/v1/models` check follows no redirect; quiet counts bytes received, so it still works once the kept log is full (200,000 bytes, TS: characters); `localApi` comes from the shared settings loader (`messages`, the default, is left out); one lock for the whole run, and a world whose start or setup fails is also kept under `.local/failed-saves/`.
 
 ## 4. Lifecycle and helpers (scripts/factorio.ts → `xtask/src/{server,cleanup,harness,limits,game,fake}.rs`)
 
