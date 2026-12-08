@@ -2775,6 +2775,19 @@ function M.add(rec, item, rate, origin, recipe, tag)
       return goal, true
     end
   end
+  -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
+  -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
+  for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
+    if goal.kind == "automate" and goal.item == item and goal.surface == e.surface.name and (not recipe or goal.recipe == recipe)
+        and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
+      if goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id)
+      else
+        if goal.status == "PAUSED" then goal.status, goal.reason = "ACTIVE", nil end
+        goal.origin = "PLAYER"
+        return goal, true
+      end
+    end
+  end
   g = g or M.game_graph(e.force, e.surface, home, at_hand)
   if recipe then
     local ok = false

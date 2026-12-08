@@ -596,6 +596,116 @@ fn automate_item(input: &str) -> Option<String> {
     })
 }
 
+/// What the owner asked to automate: an item they named, or some science pack ("the first science pack this planet
+/// needs").
+enum Target {
+    Item(String),
+    Pack,
+}
+
+impl Target {
+    fn covers(&self, item: &str) -> bool {
+        match self {
+            // A name containing it counts: "iron" -> iron-plate.
+            Target::Item(wanted) => format!("-{item}-").contains(&format!("-{wanted}-")),
+            Target::Pack => item.ends_with("-science-pack"),
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            Target::Item(wanted) => wanted,
+            Target::Pack => "a science pack",
+        }
+    }
+
+    /// The argument of the goal call that would do it.
+    fn goal_with(&self) -> String {
+        match self {
+            Target::Item(wanted) => format!("item {wanted}"),
+            Target::Pack => "a science pack's item name".into(),
+        }
+    }
+}
+
+fn automate_target(input: &str) -> Option<Target> {
+    let item = automate_item(input);
+    let describes = |item: &str| {
+        let generic = |w: &str| {
+            matches!(
+                w,
+                "first"
+                    | "next"
+                    | "new"
+                    | "basic"
+                    | "starter"
+                    | "any"
+                    | "whatever"
+                    | "this"
+                    | "planet"
+                    | "red"
+                    | "green"
+                    | "blue"
+                    | "black"
+                    | "purple"
+                    | "yellow"
+                    | "white"
+            )
+        };
+        match item.strip_suffix("-science-pack") {
+            Some(kind) => kind.split('-').any(generic),
+            None => item
+                .split('-')
+                .any(|w| generic(w) || matches!(w, "science" | "research")),
+        }
+    };
+    let science = || {
+        spoken_lines(input).iter().any(|line| {
+            line.starts_with("[Your owner says]")
+                && rx!(
+                    r"\b(automate|keep (making|producing|crafting))\b[^.?!]*\b(science|research)\b",
+                    i
+                )
+                .is_match(&strip_label(line))
+        })
+    };
+    match item {
+        Some(item) if !describes(&item) => Some(Target::Item(item)),
+        _ if science() => Some(Target::Pack),
+        item => item.map(Target::Item),
+    }
+}
+
+/// The owner's request to automate something, open until a goal for it is done.
+struct Automate {
+    target: Target,
+    /// Ids of the goals for it that are being worked on.
+    goals: Vec<String>,
+    /// Another item a goal was added for while it had none, until nudged.
+    other: Option<String>,
+    /// Another item whose goal finished while it had none, until nudged.
+    done_other: Option<String>,
+    /// Hand work was already refused once, or a goal for it was tried.
+    hand_refused: bool,
+    cancel_refusals: usize,
+}
+
+impl Automate {
+    fn new(target: Target) -> Self {
+        Automate {
+            target,
+            goals: vec![],
+            other: None,
+            done_other: None,
+            hand_refused: false,
+            cancel_refusals: 0,
+        }
+    }
+}
+
+/// How often cancelling the goal the owner asked for is refused before it's let through.
+const MAX_CANCEL_REFUSALS: usize = 3;
+
 /// A turn starts with an input (owner message or events), never with tool results or a nudge.
 fn starts_turn(m: &Value) -> bool {
     is_user(m)
@@ -1048,10 +1158,7 @@ struct State {
     /// The owner's open one-time count (count, item): a goal for that item is refused once. Kept across turns, since
     /// the mining or crafting before it ends the turn.
     one_time: Option<(String, String)>,
-    /// The item the owner asked to automate that has no goal yet, with the other item a goal was added for instead.
-    automate: Option<(String, Option<String>)>,
-    /// Hand work was already refused once for that request.
-    hand_refused: bool,
+    automate: Option<Automate>,
     /// The owner's request for action that nothing has closed yet (true: it asks to put something somewhere), so a
     /// silent reply to a later wake is nudged too.
     open_request: Option<bool>,
@@ -1249,7 +1356,6 @@ impl Agent {
                 hand_over: false,
                 one_time: None,
                 automate: None,
-                hand_refused: false,
                 open_request: None,
                 jobs: JobMemory::default(),
                 fresh_goals: HashMap::new(),
@@ -1795,12 +1901,24 @@ impl Agent {
                 s.owner_cancels = cancels;
             }
             for line in input.lines() {
-                if let Some(event) = line
-                    .strip_prefix("goal_blocked: ")
-                    .or_else(|| line.strip_prefix("goal_done: "))
-                {
-                    s.fresh_goals
-                        .remove(event.split_whitespace().next().unwrap_or(""));
+                let done = line.strip_prefix("goal_done: ");
+                if let Some(event) = done.or_else(|| line.strip_prefix("goal_blocked: ")) {
+                    let goal_id = event.split_whitespace().next().unwrap_or("");
+                    s.fresh_goals.remove(goal_id);
+                    let Some(a) = &mut s.automate else { continue };
+                    let ours = a.goals.iter().any(|g| g == goal_id);
+                    a.goals.retain(|g| g != goal_id);
+                    if done.is_some()
+                        && let Some((item, _)) = event
+                            .split_once('(')
+                            .and_then(|(_, rest)| rest.split_once(')'))
+                    {
+                        if ours || a.target.covers(item) {
+                            s.automate = None;
+                        } else if a.goals.is_empty() {
+                            a.done_other = Some(item.to_string());
+                        }
+                    }
                 }
             }
             // A finished give closes the request; an insert only one that asked for it (smelting inserts on the way).
@@ -1821,11 +1939,9 @@ impl Agent {
             if count.is_some() || asks_for_action(input) {
                 self.st.borrow_mut().one_time = count;
             }
-            let automate = automate_item(input);
+            let automate = automate_target(input);
             if automate.is_some() || asks_for_action(input) {
-                let mut s = self.st.borrow_mut();
-                s.automate = automate.map(|item| (item, None));
-                s.hand_refused = false;
+                self.st.borrow_mut().automate = automate.map(Automate::new);
             }
             if asks_for_action(input) {
                 let puts = spoken.iter().any(|l| {
@@ -1936,10 +2052,26 @@ impl Agent {
                 let hand_over = self.st.borrow().hand_over;
                 // Qwen3.5-9B automated an ingredient (lumber) and left the item asked for without a goal.
                 let missing_goal = match &self.st.borrow().automate {
-                    Some((wanted, Some(other))) if !said.contains('?') && !asks_owner(&said) => {
-                        Some(format!(
-                            "[App] Your owner asked to automate {wanted}, but your goal is for {other}. Call goal with item {wanted} (it researches and builds what {wanted} needs itself). If {other} is what they meant, just tell them."
-                        ))
+                    Some(a) if a.goals.is_empty() && !said.contains('?') && !asks_owner(&said) => {
+                        let wanted = a.target.name();
+                        if let Some(done) = &a.done_other {
+                            let wanted = match a.target {
+                                Target::Item(_) => wanted.to_string(),
+                                Target::Pack => {
+                                    format!("{wanted} (goal with the pack's item name)")
+                                }
+                            };
+                            Some(format!(
+                                "[App] {done} is automated, but your owner asked to automate {wanted}: add a goal for {wanted} now."
+                            ))
+                        } else {
+                            a.other.as_ref().map(|other| {
+                                format!(
+                                    "[App] Your owner asked to automate {wanted}, but your goal is for {other}. Call goal with {} (it researches and builds what {wanted} needs itself). If {other} is what they meant, just tell them.",
+                                    a.target.goal_with()
+                                )
+                            })
+                        }
                     }
                     _ => None,
                 };
@@ -1985,8 +2117,10 @@ impl Agent {
                 {
                     nudged = true;
                     nudges += 1;
-                    if asks_goal {
-                        self.st.borrow_mut().automate = None;
+                    if asks_goal && let Some(a) = &mut self.st.borrow_mut().automate {
+                        // Said once; the request itself stays open.
+                        a.done_other = None;
+                        a.other = None;
                     }
                     self.append(
                         json!({"role": "user", "content": [{"type": "text", "text": nudge}]}),
@@ -2017,25 +2151,19 @@ impl Agent {
                 // Qwen3.5-9B made things by hand for 36 calls instead of adding the goal, never replying so as to be
                 // nudged. Refused once, like the goal below.
                 if is_local && matches!(name, "craft" | "mine") {
-                    let wanted = {
-                        let mut s = self.st.borrow_mut();
-                        match &s.automate {
-                            Some((wanted, _)) if !s.hand_refused => {
-                                let wanted = wanted.clone();
-                                s.hand_refused = true;
-                                Some(wanted)
-                            }
-                            _ => None,
+                    let refusal = match &mut self.st.borrow_mut().automate {
+                        Some(a) if !a.hand_refused => {
+                            a.hand_refused = true;
+                            let wanted = a.target.name();
+                            Some(format!(
+                                "Your owner asked to automate {wanted}: call goal with {} first (it researches, builds and feeds what {wanted} needs itself); don't make it by hand.",
+                                a.target.goal_with()
+                            ))
                         }
+                        _ => None,
                     };
-                    if let Some(wanted) = wanted {
-                        Self::push_tool_error(
-                            &mut results,
-                            id,
-                            format!(
-                                "Your owner asked to automate {wanted}: call goal with item {wanted} first (it researches, builds and feeds what {wanted} needs itself); don't make it by hand."
-                            ),
-                        );
+                    if let Some(refusal) = refusal {
+                        Self::push_tool_error(&mut results, id, refusal);
                         continue;
                     }
                 }
@@ -2046,18 +2174,6 @@ impl Agent {
                     && matches!(tool_input["action"].as_str(), None | Some("add"))
                     && let Some(item) = tool_input["item"].as_str()
                 {
-                    {
-                        // A goal for the item asked for (or a name containing it: "iron" -> iron-plate) settles it.
-                        let mut s = self.st.borrow_mut();
-                        let goal = item_name(item);
-                        if let Some((wanted, other)) = &mut s.automate {
-                            if format!("-{goal}-").contains(&format!("-{wanted}-")) {
-                                s.automate = None;
-                            } else {
-                                *other = Some(goal);
-                            }
-                        }
-                    }
                     let refused = self
                         .st
                         .borrow_mut()
@@ -2074,15 +2190,29 @@ impl Agent {
                         continue;
                     }
                 }
-                // Qwen3.5-9B cancelled its goal 30 seconds after adding it, and added it again. Refused once.
+                // Qwen3.5-9B cancelled its goal 30 seconds after adding it, and added it again. Refused once per goal; the
+                // goal the owner asked for, a few times.
                 if is_local && name == "goal" && tool_input["action"] == "cancel" {
-                    let mut s = self.st.borrow_mut();
-                    let fresh = tool_input["id"]
-                        .as_str()
-                        .and_then(|g| s.fresh_goals.remove(g))
-                        .is_some_and(|added| added.elapsed() < FRESH_GOAL);
-                    if fresh && !s.owner_cancels {
-                        Self::push_tool_error(&mut results, id, "That goal was added moments ago and is still being planned and built; goals take minutes. Check it with goal status instead of cancelling; cancel only if your owner asks or it's BLOCKED.".into());
+                    let refusal = {
+                        let s = &mut *self.st.borrow_mut();
+                        let goal_id = tool_input["id"].as_str().unwrap_or("");
+                        let fresh = s
+                            .fresh_goals
+                            .remove(goal_id)
+                            .is_some_and(|added| added.elapsed() < FRESH_GOAL);
+                        match &mut s.automate {
+                            _ if s.owner_cancels => None,
+                            Some(a) if a.goals.iter().any(|g| g == goal_id) => {
+                                (a.cancel_refusals < MAX_CANCEL_REFUSALS).then(|| {
+                                    a.cancel_refusals += 1;
+                                    format!("That goal is what your owner asked for ({}); goals take minutes. Check it with goal status instead of cancelling; cancel only if your owner asks or it's BLOCKED.", a.target.name())
+                                })
+                            }
+                            _ => fresh.then(|| "That goal was added moments ago and is still being planned and built; goals take minutes. Check it with goal status instead of cancelling; cancel only if your owner asks or it's BLOCKED.".to_string()),
+                        }
+                    };
+                    if let Some(refusal) = refusal {
+                        Self::push_tool_error(&mut results, id, refusal);
                         continue;
                     }
                 }
@@ -2198,6 +2328,39 @@ impl Agent {
                     {
                         s.jobs.changed();
                     }
+                }
+                if name == "goal"
+                    && matches!(tool_input["action"].as_str(), None | Some("add"))
+                    && let Some(item) = tool_input["item"].as_str()
+                {
+                    let goal: Value = result["content"]
+                        .as_str()
+                        .and_then(|t| serde_json::from_str(t).ok())
+                        .unwrap_or_default();
+                    let item = item_name(item);
+                    let s = &mut *self.st.borrow_mut();
+                    if let Some(a) = &mut s.automate {
+                        let pack = matches!(a.target, Target::Pack) && goal["lab_input"] == true;
+                        if pack || a.target.covers(&item) {
+                            a.hand_refused = true;
+                            if !is_error && goal["status"] == "COMPLETE" {
+                                s.automate = None;
+                            } else if !is_error && goal["status"] != "BLOCKED" {
+                                a.other = None;
+                                a.done_other = None;
+                                a.goals.extend(goal["id"].as_str().map(str::to_string));
+                            }
+                        } else if !is_error {
+                            a.other = Some(item);
+                        }
+                    }
+                }
+                if name == "goal"
+                    && !is_error
+                    && tool_input["action"] == "cancel"
+                    && let Some(a) = &mut self.st.borrow_mut().automate
+                {
+                    a.goals.retain(|g| tool_input["id"] != g.as_str());
                 }
                 if name == "goal"
                     && !is_error

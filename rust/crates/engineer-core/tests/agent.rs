@@ -1698,3 +1698,124 @@ async fn cancelling_a_goal_just_added_is_refused_once_unless_asked_or_reported()
         );
     }
 }
+
+/// The game's answer to goal calls: the id follows the item, so each item is its own goal.
+fn goals_by_item(_: &str, input: &Value) -> ToolOutcome {
+    let id = match input["item"].as_str() {
+        Some("copper-plate") => "g2",
+        Some(_) => "g1",
+        None => input["id"].as_str().unwrap_or("g1"),
+    };
+    let status = if input["action"] == "cancel" {
+        "CANCELLED"
+    } else {
+        "ACTIVE"
+    };
+    Ok(ToolResult::Ok(json!({"id": id, "status": status})))
+}
+
+const PACK_ASK: &str =
+    "[Your owner says] get research going: automate the first science pack this planet needs";
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_goal_done_for_another_item_leaves_the_automate_request_open() {
+    let done = "[Game events]\ngoal_done: g2 (copper-plate): output verified. Tell your owner in a sentence.";
+    let running = || reply("end_turn", vec![text("Verified and running.")]);
+    // (request, the nudge expected)
+    for (ask, nudge) in [
+        (
+            "[Your owner says] automate automation science packs",
+            "[App] copper-plate is automated, but your owner asked to automate automation-science-pack: add a goal for automation-science-pack now.",
+        ),
+        (
+            PACK_ASK,
+            "[App] copper-plate is automated, but your owner asked to automate a science pack (goal with the pack's item name): add a goal for a science pack (goal with the pack's item name) now.",
+        ),
+    ] {
+        // The pack's goal is added, cancelled by insisting, and an ingredient automated instead.
+        let cancel = |id: &str| goal_call(id, json!({"action": "cancel", "id": "g1"}));
+        let t = local(
+            vec![
+                goal_call("a", json!({"item": "automation-science-pack"})),
+                cancel("b"),
+                cancel("c"),
+                cancel("d"),
+                cancel("e"),
+                goal_call("f", json!({"item": "copper-plate"})),
+                reply("end_turn", vec![text("Should I wait?")]),
+                running(),
+                running(),
+                running(),
+            ],
+            "qwen",
+        );
+        *t.hooks.handler.borrow_mut() = Box::new(goals_by_item);
+        t.run(ask).await;
+        t.run(done).await;
+        t.run("reminder: check").await;
+        let history = serde_json::to_string(&t.agent.history()).unwrap();
+        assert_eq!(history.matches(nudge).count(), 1, "{ask}: {history}");
+    }
+    // With the asked goal still running, or once it's done, nothing is said.
+    for (first, then) in [
+        ("automation-science-pack", done),
+        (
+            "automation-science-pack",
+            "[Game events]\ngoal_done: g1 (automation-science-pack): output verified.\ngoal_done: g2 (copper-plate): output verified.",
+        ),
+    ] {
+        let t = local(
+            vec![goal_call("a", json!({"item": first})), running(), running()],
+            "qwen",
+        );
+        *t.hooks.handler.borrow_mut() = Box::new(goals_by_item);
+        t.run(PACK_ASK).await;
+        t.run(then).await;
+        let history = serde_json::to_string(&t.agent.history()).unwrap();
+        assert!(!history.contains("is automated, but"), "{history}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cancelling_the_goal_the_owner_asked_for_is_refused_three_times() {
+    let cancel = json!({"action": "cancel", "id": "g1"});
+    for (wake, ran) in [("reminder: check", 1), ("[Your owner says] cancel it", 4)] {
+        let mut replies = vec![
+            goal_call("a", json!({"item": "automation-science-pack"})),
+            reply("end_turn", vec![text("Should I do more?")]),
+        ];
+        replies.extend((0..4).map(|i| goal_call(&format!("c{i}"), cancel.clone())));
+        replies.push(reply("end_turn", vec![text("Should I do more?")]));
+        let t = local(replies, "qwen");
+        *t.hooks.handler.borrow_mut() = Box::new(goals_by_item);
+        t.run(PACK_ASK).await;
+        t.run(wake).await;
+        let cancels = t
+            .hooks
+            .tools
+            .borrow()
+            .iter()
+            .filter(|c| c.1 == cancel)
+            .count();
+        // (The app's repeat guard stops identical successful calls after two.)
+        assert_eq!(cancels, ran.min(2), "{wake}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn each_goal_just_added_is_refused_its_own_first_cancel() {
+    let cancel = |id: &str, goal: &str| goal_call(id, json!({"action": "cancel", "id": goal}));
+    let t = local(
+        vec![
+            goal_call("a", json!({"item": "iron-plate"})),
+            goal_call("b", json!({"item": "copper-plate"})),
+            cancel("c", "g1"),
+            cancel("d", "g2"),
+            reply("end_turn", vec![text("Should I do more?")]),
+        ],
+        "qwen",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(goals_by_item);
+    t.run("[Your owner says] get plates going").await;
+    assert_eq!(t.hooks.tool_names(), vec!["goal", "goal"]);
+}

@@ -334,6 +334,20 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
         again["id"] == circuits["id"] && !falsy(&again["already_planned"]),
         "asking again doesn't duplicate the goal"
     );
+    let faster = c
+        .tool(
+            "goal",
+            json!({"item": "electronic-circuit", "per_minute": 30}),
+        )
+        .await?;
+    check!(
+        goal,
+        faster["id"] == circuits["id"]
+            && !falsy(&faster["already_planned"])
+            && str_of(&faster["note"]).contains("Already a goal for electronic-circuit")
+            && str_of(&faster["note"]).contains("rate stays"),
+        "another rate returns the same goal: {faster}"
+    );
     check_eq!(
         goal,
         c.tool("goal", json!({"action": "cancel", "id": circuits["id"]}))

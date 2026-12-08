@@ -1075,9 +1075,16 @@ tools.goal = function(rec, args)
     for _, t in ipairs(goal.tasks or {}) do if t.kind == "RESEARCH" and t.status ~= "COMPLETE" then research = research + 1 end end
     d.research_needed = research > 0 and research or nil
     d.already_planned = existing or nil
+    -- (The app keeps an owner's "automate a science pack" open until such a goal; a mod's pack may not be named one.)
+    for _, lab in pairs(prototypes.get_entity_filtered{{filter = "type", type = "lab"}}) do
+      for _, pack in pairs(lab.lab_inputs) do
+        if pack == goal.item then d.lab_input = true end
+      end
+    end
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
     d.note = goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
-      or existing and ("Goal " .. goal.id .. " already exists (" .. goal.status:lower() .. "): nothing new was started; the engineer keeps working on it between your jobs.")
+      or existing and ("Already a goal for " .. args.item .. ": " .. goal.id .. " (" .. goal.status .. "); nothing new was started. It's being worked on: check it with goal status." ..
+        (rate and goal.rate and rate > goal.rate and " Its rate stays as it was; a goal's rate can't be changed." or ""))
       or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."
     if goal.farm then d.farm_note = "A farm ends at its harvest chest: the engineer plants, fuels and seeds the tower and its inserter fills the chest. Nothing carries the harvest on to furnaces or machines; that is up to you or another goal." end
     if goal.farm and goal.farm.at and goal.status ~= "BLOCKED" then
@@ -1248,7 +1255,7 @@ local function lab_advisory(rec, args)
   for _, goal in ipairs(goals.list(rec.id)) do
     if goal.item == args.item and goal.surface == e.surface.name and (goal.status == "ACTIVE" or goal.status == "COMPLETE") then
       return "Goal " .. goal.id .. " makes " .. args.item .. ": a science goal keeps labs supplied with packs, so there's no need to insert them by hand in bulk " ..
-        "(ask goal to change its rate if research is too slow). This insert goes ahead because it was asked for"
+        "(if research is too slow, cancel it and add it again at a higher rate). This insert goes ahead because it was asked for"
     end
   end
 end
