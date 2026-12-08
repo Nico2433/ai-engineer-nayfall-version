@@ -1009,6 +1009,37 @@ tools.plan = function(rec, args)
   return plan.run(rec, args, here)
 end
 
+-- goal's refusal for a technology named as the item (a small model sent "obsidiax-welcome"): how it unlocks, and
+-- the items to ask for instead.
+local function technology_not_item(tech)
+  local unlocks, seen = {}, {}
+  for _, effect in ipairs(tech.prototype.effects or {}) do
+    local recipe = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
+    for _, product in ipairs(recipe and recipe.products or {}) do
+      if product.type == "item" and not seen[product.name] and #unlocks < 4 then
+        seen[product.name] = true
+        unlocks[#unlocks + 1] = product.name
+      end
+    end
+  end
+  local text = tech.name .. " is a technology, not an item: "
+  local trigger = tech.prototype.research_trigger
+  if tech.researched then
+    text = text .. "it's already researched"
+  elseif trigger then
+    text = text .. "it unlocks when you " .. trigger_text(trigger) .. " (the research tool lists triggers)"
+  else
+    local packs = {}
+    for _, i in ipairs(tech.research_unit_ingredients) do packs[#packs + 1] = i.name end
+    text = text .. "labs research it with " .. table.concat(packs, " and ") ..
+      " (to automate a science pack, call goal with that item; research with technology " .. tech.name .. " starts it)"
+  end
+  if #unlocks > 0 then
+    text = text .. "; to automate what it unlocks (" .. table.concat(unlocks, ", ") .. "), call goal with that item"
+  end
+  return text
+end
+
 -- Goals the engineer works on by itself (goals.lua plans them, cells.lua builds and runs them).
 local GOAL_ACTIONS = {add = true, status = true, pause = true, resume = true, cancel = true}
 tools.goal = function(rec, args)
@@ -1017,6 +1048,8 @@ tools.goal = function(rec, args)
   if action == "add" then
     if type(args.item) ~= "string" then util.fail("Say which item to automate (item)") end
     if args.item ~= "mall" and not (prototypes.item[args.item] or prototypes.fluid[args.item]) then
+      local tech = rec.entity.force.technologies[args.item]
+      if tech then util.fail(technology_not_item(tech)) end
       util.fail("No item called " .. args.item .. "." .. util.did_you_mean(args.item))
     end
     if args.per_second and args.per_minute then util.fail("Give per_second or per_minute, not both") end

@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 /// Compiles a regex written with JavaScript's ASCII `\b`, `\w`, `\d`.
 fn jsre(pattern: &str, ignore_case: bool) -> Regex {
@@ -466,6 +467,23 @@ fn starts_goal(input: &Value) -> bool {
         ),
     };
     matches!(resolved.as_deref(), Some("add") | Some("resume"))
+}
+
+/// How long a goal the model added counts as just added: cancelling it then is refused once.
+const FRESH_GOAL: Duration = Duration::from_secs(120);
+
+/// Whether the owner's latest words in `input` ask to cancel or stop (None: the owner said nothing).
+fn owner_cancels(input: &str) -> Option<bool> {
+    let owner: Vec<&str> = spoken_lines(input)
+        .into_iter()
+        .filter(|l| l.starts_with("[Your owner says]"))
+        .collect();
+    (!owner.is_empty()).then(|| {
+        owner.iter().any(|l| {
+            rx!(r"\b(cancel\w*|stop\w*|abort|remove|delete|drop|scrap)\b", i)
+                .is_match(&strip_label(l))
+        })
+    })
 }
 
 fn claims_inserted(text: &str) -> bool {
@@ -1038,6 +1056,10 @@ struct State {
     /// silent reply to a later wake is nudged too.
     open_request: Option<bool>,
     jobs: JobMemory,
+    /// Goals the model added that nothing has reported on since, by id, with when.
+    fresh_goals: HashMap<String, Instant>,
+    /// The owner's latest message asks to cancel or stop.
+    owner_cancels: bool,
     cli_sessions: IndexMap<String, String>,
     world: String,
     facts: Option<WorldFacts>,
@@ -1230,6 +1252,8 @@ impl Agent {
                 hand_refused: false,
                 open_request: None,
                 jobs: JobMemory::default(),
+                fresh_goals: HashMap::new(),
+                owner_cancels: false,
                 cli_sessions: IndexMap::new(),
                 world: String::new(),
                 facts: world.clone(),
@@ -1473,6 +1497,8 @@ impl Agent {
             s.automate = None;
             s.open_request = None;
             s.jobs = JobMemory::default();
+            s.fresh_goals.clear();
+            s.owner_cancels = false;
             // The CLIs' own sessions, with their private homes, go with the conversation.
             match &s.cli {
                 Some(cli) => cli.forget(&self.key),
@@ -1765,6 +1791,18 @@ impl Agent {
         {
             let mut s = self.st.borrow_mut();
             s.jobs.woken(input);
+            if let Some(cancels) = owner_cancels(input) {
+                s.owner_cancels = cancels;
+            }
+            for line in input.lines() {
+                if let Some(event) = line
+                    .strip_prefix("goal_blocked: ")
+                    .or_else(|| line.strip_prefix("goal_done: "))
+                {
+                    s.fresh_goals
+                        .remove(event.split_whitespace().next().unwrap_or(""));
+                }
+            }
             // A finished give closes the request; an insert only one that asked for it (smelting inserts on the way).
             if gave || (inserted && s.open_request == Some(true)) {
                 s.open_request = None;
@@ -2036,6 +2074,18 @@ impl Agent {
                         continue;
                     }
                 }
+                // Qwen3.5-9B cancelled its goal 30 seconds after adding it, and added it again. Refused once.
+                if is_local && name == "goal" && tool_input["action"] == "cancel" {
+                    let mut s = self.st.borrow_mut();
+                    let fresh = tool_input["id"]
+                        .as_str()
+                        .and_then(|g| s.fresh_goals.remove(g))
+                        .is_some_and(|added| added.elapsed() < FRESH_GOAL);
+                    if fresh && !s.owner_cancels {
+                        Self::push_tool_error(&mut results, id, "That goal was added moments ago and is still being planned and built; goals take minutes. Check it with goal status instead of cancelling; cancel only if your owner asks or it's BLOCKED.".into());
+                        continue;
+                    }
+                }
                 // A call that failed fails the same way again within a turn.
                 let key = format!("{name} {}", stringify_input(&tool_input));
                 if !self.catalog.job_names.contains(name)
@@ -2149,6 +2199,23 @@ impl Agent {
                         s.jobs.changed();
                     }
                 }
+                if name == "goal"
+                    && !is_error
+                    && let Some(goal) = result["content"]
+                        .as_str()
+                        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+                    && let Some(goal_id) = goal["id"].as_str()
+                {
+                    let mut s = self.st.borrow_mut();
+                    if goal["status"] != "ACTIVE" {
+                        s.fresh_goals.remove(goal_id);
+                    } else if matches!(tool_input["action"].as_str(), None | Some("add"))
+                        && tool_input["item"].is_string()
+                        && goal["already_planned"] != true
+                    {
+                        s.fresh_goals.insert(goal_id.to_string(), Instant::now());
+                    }
+                }
                 if is_error && result["content"].is_string() {
                     let text = result["content"].as_str().unwrap().to_string();
                     failed.insert(key.clone(), text.clone());
@@ -2203,6 +2270,9 @@ impl Agent {
                 let at = self.history_len();
                 let mut s = self.st.borrow_mut();
                 for text in &news {
+                    if let Some(cancels) = owner_cancels(text) {
+                        s.owner_cancels = cancels;
+                    }
                     s.spoken.push(Spoken {
                         at,
                         text: text.clone(),

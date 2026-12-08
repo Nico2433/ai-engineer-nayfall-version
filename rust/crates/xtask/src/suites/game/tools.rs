@@ -749,6 +749,14 @@ async fn orders(c: &Ctx<'_>) -> R<()> {
         "needs|unlocks when",
     )
     .await?;
+    refused(
+        c,
+        "game/research",
+        "goal",
+        json!({"item":"automation"}),
+        "technology, not an item: labs research it with automation-science-pack.*call goal",
+    )
+    .await?;
     c.lua(r###"local f=game.forces.player f.technologies["steam-power"].researched=true f.technologies["electronics"].researched=true for _,e in pairs(game.surfaces[1].find_entities_filtered{type="character"}) do e.insert{name="iron-plate",count=100} e.insert{name="copper-plate",count=100} end"###).await?;
     refused(
         c,

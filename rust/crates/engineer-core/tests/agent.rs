@@ -1653,3 +1653,48 @@ async fn hand_work_before_the_goal_the_owner_asked_for_is_refused_once() {
         assert_eq!(t.hooks.tool_names(), ran, "{ask}");
     }
 }
+
+fn goal_added(_: &str, input: &Value) -> ToolOutcome {
+    Ok(ToolResult::Ok(
+        json!({"id": "g1", "status": if input["action"] == "cancel" { "CANCELLED" } else { "ACTIVE" }}),
+    ))
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cancelling_a_goal_just_added_is_refused_once_unless_asked_or_reported() {
+    let add = json!({"item": "automation-science-pack", "per_second": 1});
+    let cancel = json!({"action": "cancel", "id": "g1"});
+    // (what follows the add, how many cancels the model sends, how many reach the game)
+    for (wake, sent, ran) in [
+        ("reminder: check", 1, 0),
+        ("reminder: check", 2, 1),
+        ("[Your owner says] cancel that", 1, 1),
+        ("[Your owner says] stop making science", 1, 1),
+        ("goal_blocked: g1 (automation-science-pack): NO_ROOM", 1, 1),
+    ] {
+        let mut replies = vec![
+            goal_call("a", add.clone()),
+            reply("end_turn", vec![text("Should I do more?")]),
+        ];
+        replies.extend((0..sent).map(|i| goal_call(&format!("c{i}"), cancel.clone())));
+        replies.push(reply("end_turn", vec![text("Should I do more?")]));
+        let t = local(replies, "qwen");
+        *t.hooks.handler.borrow_mut() = Box::new(goal_added);
+        t.run("[Your owner says] get research going").await;
+        t.run(wake).await;
+        let cancels = t
+            .hooks
+            .tools
+            .borrow()
+            .iter()
+            .filter(|c| c.1 == cancel)
+            .count();
+        assert_eq!(cancels, ran, "{wake} x{sent}");
+        assert_eq!(
+            engineer_core::js::stringify(&Value::Array(t.agent.history()))
+                .contains("That goal was added moments ago"),
+            ran < sent,
+            "{wake} x{sent}"
+        );
+    }
+}
