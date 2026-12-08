@@ -2,7 +2,13 @@
 //! the Rust app, on scripted owner requests in throwaway planet worlds. Success is read from the game; replies and tool calls from
 //! the app's terminal log. The owner's settings and credential store are only read, and the model server is never started or stopped.
 //!
-//! Selectors: PLANET=a,b, SCENARIO=id,id, MINUTES (15), TURNS (30, only reported), QUIET (90), AIE_APP_BIN.
+//! Selectors: TIER (quick, the default; milestone; all), PLANET=a,b, SCENARIO=id,id, MINUTES (15), TURNS (30, only reported),
+//! QUIET (90), SPEED (4, milestone tier only), AIE_APP_BIN.
+//!
+//! The milestone tier is the first rung of the milestone ladder (docs/roadmap.md): the planet's first lab input automated, from
+//! one open-ended message. Its game runs at SPEED: every wait the engineer has (walking, crafting, growth, remind_me, goal
+//! verification) is counted in ticks, so only the model's thinking is real time; at 4 the world moves four times as far while
+//! it thinks. The quick tier is never sped up.
 //! Results: one JSON line per scenario in .local/eval/results.jsonl, app logs in .local/eval/<time>/, a markdown table at the end.
 use crate::cleanup::Cleanup;
 use crate::harness::{Session, with_session};
@@ -33,6 +39,8 @@ struct Scenario {
     waits_goals: bool,
     /// This scenario's own time cap in real minutes, when longer than MINUTES.
     minutes: f64,
+    /// The milestone tier: MILESTONE_SETUP, MILESTONE_CHECK and a faster game.
+    milestone: bool,
 }
 
 const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Scenario {
@@ -44,8 +52,54 @@ const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Sce
         is_final: false,
         waits_goals: false,
         minutes: 0.0,
+        milestone: false,
     }
 }
+
+const fn milestone(id: &'static str, planet: &'static str) -> Scenario {
+    Scenario {
+        setup: Some(MILESTONE_SETUP),
+        waits_goals: true,
+        minutes: 40.0,
+        milestone: true,
+        ..s(
+            id,
+            planet,
+            "get research going: automate the first science pack this planet needs",
+        )
+    }
+}
+
+/// The planet's first lab input, read by the mod's own keep-busy selector: the research by doing it would do here is marked done
+/// one at a time until it picks a pack to automate (only technologies whose packs some lab that works on this surface takes).
+/// All of it is undone in the same command (technologies, recipes, the research events), so the model starts on a fresh world.
+/// JSON {pack, tech, walked}, or {skip} when no pack can be made here.
+const MILESTONE_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R ",
+    r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v end end "#,
+    r#"local labs={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="lab"}}) do if R.surface_ok(p,s) then local takes={} for _,i in pairs(p.lab_inputs) do takes[i]=true end labs[#labs+1]=takes end end "#,
+    "local function fits(packs) for _,takes in pairs(labs) do local all=true for _,p in pairs(packs) do all=all and takes[p]==true end if all then return true end end return false end ",
+    "local was={} for n,r in pairs(f.recipes) do was[n]=r.enabled end local walked,out={},{} ",
+    "for _=1,60 do local x=W.frontier_facts(f,s,e.position) local usable={} for _,l in ipairs(x.labs) do if fits(l.packs) then usable[#usable+1]=l end end ",
+    "local i=MS.choose({tick=game.tick,triggers=x.triggers,labs=usable}) ",
+    r#"if i.kind=="trigger" then walked[#walked+1]=i.tech f.technologies[i.tech].researched=true "#,
+    r#"elseif i.kind=="automate" then out.pack,out.tech=i.pack,i.tech break else out.skip=i.text break end end "#,
+    "for n=#walked,1,-1 do f.technologies[walked[n]].researched=false end ",
+    "for n,r in pairs(f.recipes) do if r.enabled~=was[n] then r.enabled=was[n] end end ",
+    r#"for n=#(storage.events or {}),1,-1 do if storage.events[n].kind=="research_finished" then table.remove(storage.events,n) end end "#,
+    r#"if not out.pack then out.skip=out.skip or "no pack after 60 steps" end out.walked=table.concat(walked,", ") rcon.print(helpers.table_to_json(out))"#,
+);
+
+/// Crafts finished by the force's machines whose recipe gives `@item@` (hand crafting never counts).
+const MACHINE_CRAFTS: &str = concat!(
+    "local n=0 for _,s in pairs(game.surfaces) do ",
+    r#"for _,m in pairs(s.find_entities_filtered{type={"assembling-machine","furnace","rocket-silo"},force="player"}) do "#,
+    r#"local r=m.get_recipe() if not r and m.type=="furnace" and m.previous_recipe then r=m.previous_recipe.name r=prototypes.recipe[r.name or r] end "#,
+    "if r then for _,p in pairs(r.products) do if p.name==@item@ then n=n+m.products_finished break end end end end end rcon.print(n)",
+);
+
+/// Machine crafts of the pack that pass a milestone without a COMPLETE goal (a line the model built by hand).
+const MILESTONE_CRAFTS: f64 = 10.0;
 
 const CHEST_SETUP: &str = concat!(
     "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
@@ -141,6 +195,24 @@ const SCENARIOS: [Scenario; 11] = [
     ),
 ];
 
+/// The milestone tier: one per planet with a fixture. One whose first pack can't be made there is reported as skipped by
+/// MILESTONE_SETUP (Fulgora: keep-busy finds nothing left after recycling).
+const MILESTONES: [Scenario; 4] = [
+    milestone("nauvis-milestone", "nauvis"),
+    milestone("lignumis-milestone", "lignumis"),
+    milestone("obsidiax-milestone", "obsidiax"),
+    milestone("fulgora-milestone", "fulgora"),
+];
+
+fn tier(name: &str) -> R<Vec<&'static Scenario>> {
+    Ok(match name {
+        "" | "quick" => SCENARIOS.iter().collect(),
+        "milestone" => MILESTONES.iter().collect(),
+        "all" => SCENARIOS.iter().chain(&MILESTONES).collect(),
+        _ => return Err(format!("TIER={name}: quick, milestone or all")),
+    })
+}
+
 /// Tool errors that are actions this planet can't support, not just a bad argument.
 const IMPOSSIBLE: &str = r"(?i)nothing to mine|no .* (near|within)|not found on|no path|lava|isn't land|won't work here|can't place|can't be placed|cannot be placed|planting area|refus|surface condition|not makeable|no recipe";
 
@@ -230,6 +302,8 @@ struct Caps {
     minutes: f64,
     turns: f64,
     quiet: f64,
+    /// game.speed of the milestone tier.
+    speed: f64,
 }
 
 pub async fn run(local: Local) -> R<()> {
@@ -238,10 +312,13 @@ pub async fn run(local: Local) -> R<()> {
         minutes: number("MINUTES", 15.0)?,
         turns: number("TURNS", 30.0)?,
         quiet: number("QUIET", 90.0)?,
+        speed: number("SPEED", 4.0)?,
     };
     let (planet_list, ids) = (list("PLANET"), list("SCENARIO"));
-    let chosen: Vec<&Scenario> = SCENARIOS
+    let of_tier = tier(&std::env::var("TIER").unwrap_or_default())?;
+    let chosen: Vec<&Scenario> = of_tier
         .iter()
+        .copied()
         .filter(|s| {
             planet_list
                 .as_ref()
@@ -254,7 +331,7 @@ pub async fn run(local: Local) -> R<()> {
             "No scenario matches PLANET={} SCENARIO={}. Scenarios: {}",
             std::env::var("PLANET").unwrap_or_default(),
             std::env::var("SCENARIO").unwrap_or_default(),
-            SCENARIOS.map(|s| s.id).join(", ")
+            of_tier.iter().map(|s| s.id).collect::<Vec<_>>().join(", ")
         ));
     }
     let binary = std::env::var_os("AIE_APP_BIN")
@@ -284,6 +361,8 @@ pub async fn run(local: Local) -> R<()> {
                 "  -> {} ({}; stopped: {}) [rust app]",
                 if result["success"] == true {
                     "SUCCESS"
+                } else if result["stopped"] == "skipped" {
+                    "SKIPPED"
                 } else {
                     "FAILED"
                 },
@@ -397,6 +476,32 @@ struct Played {
     ticks: f64,
 }
 
+fn skipped(why: &str) -> Played {
+    Played {
+        success: false,
+        why: format!("no first lab input can be made here: {why}"),
+        stopped: "skipped".into(),
+        output: String::new(),
+        ticks: 0.0,
+    }
+}
+
+/// What MILESTONE_SETUP found, as `why` shows it.
+fn first_input(setup: &Value) -> String {
+    let walked = setup["walked"].as_str().filter(|w| !w.is_empty());
+    format!(
+        "first lab input {} (for {}, after: {})",
+        text(&setup["pack"]),
+        text(&setup["tech"]),
+        walked.unwrap_or("nothing")
+    )
+}
+
+/// A COMPLETE goal for the pack (its rate measured by the mod), or enough of it made by machines.
+fn milestone_met(statuses: &str, crafts: f64) -> bool {
+    statuses.split(',').any(|s| s == "COMPLETE") || crafts >= MILESTONE_CRAFTS
+}
+
 fn fill_gps(message: &str, setup: &Value, surface: &str) -> String {
     message.replace(
         "{gps}",
@@ -430,6 +535,13 @@ async fn one(
             }
             println!("\n=== {} ({}): \"{message}\"", scenario.id, scenario.planet);
             let started = Instant::now();
+            if let Some(why) = setup["skip"].as_str() {
+                played = Some((skipped(why), started));
+                return Ok(());
+            }
+            if scenario.milestone {
+                println!("  {}", first_input(&setup));
+            }
             let app = App {
                 binary,
                 local,
@@ -558,6 +670,25 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
         "lignumis-bricks" => has_items(world, "stone-brick", 10.0).await?,
         "nauvis-bricks" => goal_running(world, "stone-brick").await?,
         "lignumis-wood-science" => goal_running(world, "wood-science-pack").await?,
+        _ if id.ends_with("-milestone") => {
+            let pack = setup["pack"].as_str().ok_or("the setup named no pack")?;
+            let status = goal_statuses(world, pack).await?;
+            let crafts = world
+                .lua(&tpl(MACHINE_CRAFTS, &[("item", &json!(pack).to_string())]))
+                .await?;
+            let crafts = crafts
+                .parse::<f64>()
+                .map_err(|e| format!("machine crafts {crafts}: {e}"))?;
+            (
+                milestone_met(&status, crafts),
+                format!(
+                    "{}; goals: {}, machine crafts: {}",
+                    first_input(setup),
+                    if status.is_empty() { "none" } else { &status },
+                    js::num(crafts)
+                ),
+            )
+        }
         "nauvis-bricks-done" => {
             let status = goal_statuses(world, "stone-brick").await?;
             let told = told_after_done(output);
@@ -906,6 +1037,11 @@ impl App<'_> {
                         return Err("the owner message never reached the app".into());
                     }
                 }
+                if scenario.milestone {
+                    world
+                        .lua(&format!("game.speed={}", js::num(self.caps.speed)))
+                        .await?;
+                }
                 let minutes = self.caps.minutes.max(scenario.minutes);
                 let deadline = self.started + Duration::from_secs_f64(minutes * 60.0);
                 let mut quiet_since = Instant::now();
@@ -1092,6 +1228,35 @@ mod tests {
     }
 
     #[test]
+    fn the_default_tier_is_the_quick_one_and_milestones_are_opt_in() {
+        let ids = |t: &str| tier(t).unwrap().iter().map(|s| s.id).collect::<Vec<_>>();
+        assert_eq!(ids(""), ids("quick"));
+        assert_eq!(ids("quick").len(), 11);
+        assert!(tier("quick").unwrap().iter().all(|s| !s.milestone));
+        assert!(
+            tier("milestone")
+                .unwrap()
+                .iter()
+                .all(|s| s.milestone && s.id.ends_with("-milestone") && s.minutes == 40.0)
+        );
+        assert_eq!(ids("all"), [ids("quick"), ids("milestone")].concat());
+        assert!(tier("long").is_err());
+    }
+
+    #[test]
+    fn a_milestone_needs_a_complete_goal_or_machine_made_packs() {
+        assert!(!milestone_met("", 0.0));
+        assert!(!milestone_met("ACTIVE,CANCELLED", 9.0));
+        assert!(milestone_met("CANCELLED,COMPLETE", 0.0));
+        assert!(milestone_met("", 10.0));
+        let setup = json!({"pack": "p", "tech": "t", "walked": ""});
+        assert_eq!(
+            first_input(&setup),
+            "first lab input p (for t, after: nothing)"
+        );
+    }
+
+    #[test]
     fn gps_is_filled_with_numbers_as_javascript_prints_them() {
         let setup = js::parse(r#"{"x":2.5,"y":40.0}"#).unwrap();
         assert_eq!(
@@ -1128,9 +1293,11 @@ mod tests {
 
     #[test]
     fn every_scenario_has_a_planet_world_and_the_app_gets_no_provider_variables() {
-        for s in &SCENARIOS {
+        for s in tier("all").unwrap() {
             assert!(planets::case(s.planet).is_some(), "{}", s.id);
-            assert_eq!(s.setup.is_some(), s.message.contains("{gps}"), "{}", s.id);
+            if !s.milestone {
+                assert_eq!(s.setup.is_some(), s.message.contains("{gps}"), "{}", s.id);
+            }
         }
         assert!(inherited("PATH"));
         assert!(!inherited("OPENAI_API_KEY"));
