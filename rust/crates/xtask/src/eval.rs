@@ -828,9 +828,10 @@ impl App<'_> {
                         break;
                     }
                     if (now - quiet_since).as_secs_f64() > self.caps.quiet {
-                        // Waiting on its own timer (remind_me, up to 600 s: plants take minutes) isn't giving up.
+                        // Waiting on its own timer (remind_me, up to 600 s: plants take minutes), a job or crafting it
+                        // started (the app prints nothing while a long mine runs) isn't giving up.
                         let waiting = world
-                            .lua(r#"__ai-engineer__ local r=storage.engineers[0] rcon.print(tostring(r~=nil and r.remind~=nil))"#)
+                            .lua(r#"__ai-engineer__ local r=storage.engineers[0] rcon.print(tostring(r~=nil and (r.remind~=nil or (r.job~=nil and not r.job.auto) or r.crafting==true)))"#)
                             .await?;
                         if waiting == "true" {
                             quiet_since = now;
