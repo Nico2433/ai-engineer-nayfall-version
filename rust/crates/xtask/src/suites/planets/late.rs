@@ -747,6 +747,9 @@ pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
         );
         seen.push(text.to_string());
     }
+    // (What it can't do by hand, a lab technology past salvage.HAND_UNITS, is asked of the owner.)
+    w.lua(r##"__ai-engineer__ local rec = storage.engineers[0] rec.entity.force.technologies.automation.researched = true rec.auto = nil storage.milestones = nil rcon.print(1)"##)
+        .await?;
     w.game.test_keep_busy(true).await?;
     let mut doing = String::new();
     for _ in 0..40 {
@@ -766,4 +769,69 @@ pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
         "keep-busy asks for the recycler"
     );
     Ok(format!("recycle steps: {}; {doing}", seen.join("; ")))
+}
+
+// Keep-busy builds and runs the recycler (salvage.lua), on a fresh Fulgora server: the technologies hand-recycling reaches are
+// marked done and the parts granted, then the engineer sets up recycler, lightning rod and pole, recycles blue circuits into
+// green ones (electronics), makes the lab out of them (automation-science-pack) and feeds it red packs (automation).
+pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
+    let case = "planets/recycler-build";
+    w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 1, ["lightning-rod"] = 1, ["medium-electric-pole"] = 1, ["processing-unit"] = 5, ["low-density-structure"] = 8, ["iron-gear-wheel"] = 80, ["transport-belt"] = 0, ["solid-fuel"] = 10, battery = 5}) do if c > 0 then e.insert{name = n, count = c} end end rcon.print(1)"##)
+        .await?;
+    w.game.test_keep_busy(true).await?;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
+    let read = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local o = {researched = {}, built = {}, doing = rec.auto and rec.auto.status or "", job = rec.job and rec.job.describe or "", tick = game.tick} for _, n in ipairs({"electronics","automation-science-pack","automation"}) do o.researched[n] = e.force.technologies[n].researched end for _, x in pairs(rec.built or {}) do if x.valid then o.built[x.name] = (o.built[x.name] or 0) + 1 if x.name == "recycler" then o.crafts = x.products_finished o.powered = x.is_connected_to_electric_network() end end end rcon.print(helpers.table_to_json(o))"##;
+    let (mut last, mut said, mut got) = (String::new(), Vec::new(), Value::Null);
+    let mut electronics = Value::Null;
+    for _ in 0..600 {
+        sleep(Duration::from_millis(500)).await;
+        got = parse(&w.lua(read).await?)?;
+        let now = format!(
+            "{} | {}",
+            got["doing"].as_str().unwrap_or(""),
+            got["job"].as_str().unwrap_or("")
+        );
+        if now != last {
+            said.push(format!("{}: {now}", got["tick"]));
+            last = now;
+        }
+        if electronics.is_null() && got["researched"]["electronics"] == json!(true) {
+            electronics = got.clone();
+        }
+        if got["researched"]["automation"] == json!(true) {
+            break;
+        }
+    }
+    w.game.test_keep_busy(false).await?;
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    if got["researched"]["automation"] != json!(true) {
+        eprintln!(
+            "recycler build: {}\n{}",
+            got,
+            said[said.len().saturating_sub(60)..].join("\n")
+        );
+    }
+    check!(
+        case,
+        !electronics.is_null()
+            && electronics["built"]["recycler"] == json!(1)
+            && electronics["built"]["lightning-rod"] == json!(1)
+            && electronics["built"]["medium-electric-pole"] == json!(1)
+            && electronics["powered"] == json!(true)
+            && num(&electronics["crafts"]) >= 1.0,
+        "electronics from a powered recycler of its own ({electronics})"
+    );
+    check!(
+        case,
+        got["researched"]["automation-science-pack"] == json!(true)
+            && got["researched"]["automation"] == json!(true)
+            && got["built"]["lab"] == json!(1)
+            && got["built"]["accumulator"] == json!(1)
+            && got["built"]["recycler"] == json!(1),
+        "then the lab and automation ({got})"
+    );
+    Ok(format!(
+        "recycler build: electronics at tick {}, automation at tick {}, {} recycler crafts; built {}",
+        electronics["tick"], got["tick"], got["crafts"], got["built"]
+    ))
 }

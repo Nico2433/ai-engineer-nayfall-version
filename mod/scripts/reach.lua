@@ -389,8 +389,8 @@ function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
 
 ---------------------------------------------------------------------------
 -- Salvage: what only comes out of a recycler's hidden recipes (Fulgora's green circuits off processing
--- units). Kept apart from M.makeable on purpose: nothing builds a recycler yet, so goals, orders and jobs
--- must not count on it; keep-busy's selector says it as the next step (world.frontier_facts).
+-- units). Kept apart from M.makeable on purpose: only keep-busy's own recycle step (salvage.lua) runs a
+-- recycler, so goals, orders and jobs must not count on it; the selector says it (world.frontier_facts).
 
 -- The first of `list` ({item, entity}) makeable and working here, or nil.
 local function first_made(ctx, list, want)
@@ -437,7 +437,7 @@ local function salvage(ctx, item, depth, seen)
     local r = ctx.force.recipes[s.recipe.name]
     if r and r.enabled and works(ctx, "r:", s.recipe) and M.makeable(ctx, s.from) then
       found = salvage_setup(ctx, s.recipe)
-      found.item, found.from = item, s.from
+      found.item, found.from, found.yield = item, s.from, s.yield
       break
     end
   end
@@ -462,7 +462,7 @@ local function salvage(ctx, item, depth, seen)
 end
 
 -- The first recycler step `item` waits for when M.makeable says no: {item (what comes out), from (what goes
--- in, makeable here), machine, cost, power, accumulator, pole, blocker}, or nil.
+-- in, makeable here), yield (of `item` per `from`), machine, cost, power, accumulator, pole, blocker}, or nil.
 function M.recycle_for(ctx, item)
   tables()
   return salvage(ctx, item, 0, {})

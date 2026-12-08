@@ -26,6 +26,7 @@ M.reach = require("scripts.reach")
 M.site = require("scripts.site")
 M.milestones = require("scripts.milestones")
 M.unlock = require("scripts.unlock")
+M.salvage = require("scripts.salvage")
 M.base = require("scripts.base_supply")
 
 -- (DRILL is what an order's starter places: jobs.from_patch checks exactly that drill.)
@@ -249,6 +250,8 @@ local function survey(rec)
     elseif entity.type == "furnace" and goals.cell_recipe(rec, entity) then
       -- A goal's furnace (steel, bricks): fueled here, fed and emptied by its goal, never given a drill.
       if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
+    elseif entity.type == "furnace" and entity.prototype.crafting_categories.recycling then
+      -- (A recycler, salvage.lua's: no fuel, no ore, never given a drill.)
     elseif entity.type == "furnace" then
       w.burners[#w.burners + 1] = entity
       w.furnaces[#w.furnaces + 1] = entity
@@ -4997,6 +5000,10 @@ function M.burner_lab(rec, w, name)
   return {kind = "steps", describe = "building a " .. name .. " near home", args = {steps = steps}}
 end
 H.burner_lab = M.burner_lab
+-- (salvage.lua's.)
+H.mine_near, H.minable_near = M.mine_near, M.minable_near
+H.fuel_item = function(e) return goals.fuel_item(e.surface, e.force) end
+H.keep_out = function(rec) return cells.keep_out(rec, state(rec), H) end
 H.search_center = M.search_center
 H.smelt_recipe = M.smelt_recipe
 H.hand_spot = M.hand_spot
@@ -5406,12 +5413,8 @@ function M.carry_out(rec, w, intent)
     if action then return action end
     return nil, why, stuck and why or nil
   elseif intent.kind == "recycle" then
-    -- (Once someone recycled what it needs, the trigger is crafted; else nil: M.general asks.)
-    if tech and not tech.researched and tech.prototype.research_trigger then
-      local action, waiting, code = M.unlock.advance(rec, w, tech, H)
-      if not code then return action, waiting end
-    end
-    return nil
+    -- (Nil, nil: the engineer can't do it here, and M.general asks.)
+    return M.salvage.advance(rec, w, intent, H, M.unlock.advance)
   elseif intent.kind == "import" then
     -- (Item names kept as they are for the delivery check; fluids apart, only said.)
     local items, fluids, said = {}, {}, {}
@@ -5545,9 +5548,9 @@ function M.general(rec, w)
     -- (A new target the engineer works on or waits for: needing the owner later is news again.)
     if (act or not give_up) and r.target_key ~= intent.key then r.target_key, r.woken = intent.key, nil end
     if act then return M.settle(rec, r, "working", nil, act) end
-    -- (No builder for a recycler yet: the step is said to the owner once and waited for.)
+    -- (A recycler step it can't do here: said to the owner once and waited for.)
     if intent.kind == "recycle" and not give_up and not why then
-      local step = M.milestones.recycle_step(intent.recycle)
+      local step = M.milestones.recycle_step(intent.recycle, M.salvage.standing(rec, intent.recycle.machine))
       if r.told[intent.key] ~= step then
         r.told[intent.key] = step
         tell(rec, "I can't do the next step by myself yet: " .. step .. " (for " .. intent.tech .. ").")

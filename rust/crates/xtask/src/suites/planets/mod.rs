@@ -1070,6 +1070,20 @@ pub async fn run() -> R<()> {
                 eprintln!("{again} again: FAILED {e}");
             }
         }
+        if names.iter().any(|n| n == "fulgora") {
+            let o = options("fulgora", 34500)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "fulgora", None).await?;
+                    println!("  {}", late::check_recycler_build(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("fulgora recycler: FAILED {e}");
+            }
+        }
         if failed > 0 {
             println!("{failed} planet checks failed.");
             return Err(format!("{failed} planet checks failed"));

@@ -41,6 +41,9 @@ Verified at runtime on 2.1.25 + APS 1.2.7 (`test planets`, playerless world, 202
 - Scrap (0.2 s) gives at most one: gear 20%, solid fuel 7%, concrete 6%, ice 5%, steel/battery/stone 4%, red circuit/cable 3%, blue circuit 2%, LDS/holmium ore 1%, else nothing.
 - Recycler: 20 steel, 40 gears, 6 blue circuits, 20 concrete; 2x4, 180 kW.
 - Power: `lightning-rod` (8 steel, 12 cable, 4 brick; efficiency 0.2, 500 MJ buffer, data) from the start; `accumulator` (5 batteries, 2 iron plates) comes with `battery`, but its iron plates need a recycler. Natural attractors have no buffer. Day 10800 ticks, solar 20%.
+- Lightning, measured (a 180 kW recycler kept fed, 8 days): it strikes only at night. Share of the whole day running: 1 rod 6% (about 9 blue circuits a day), 2 rods 7%, 1 rod + 1 accumulator 22%, + 2 accumulators 34%.
+- Recycler output: the first product drops on the ground in front, the rest stays in the machine.
+- Keep-busy does the path by itself (`salvage.lua`; one run from a fresh start, nothing granted): `electronics` at tick 15,700, `automation` at 82,400.
 - Research: after the vault, 5 each of steel, concrete, battery, red circuit, blue circuit, LDS (all by hand recycling; keep-busy does them). Then `electronics` = 5 green circuits, which only a recycler gives (1 blue circuit -> 5 green; verified it credits the trigger) -> `automation-science-pack` = craft a lab (10 green, 10 gears, 4 belts; iron plates from recycled gears) -> `automation` = 10 red packs (copper plates from recycled LDS: 5 each).
 - Fluids (data): offshore pumps draw heavy oil; ice -> water in a chemical plant (`automation-2` under APS). Steam power is late (50 red + 50 green). No coal, crude or uranium.
 - Evidence: APS `planets/fulgora.lua`; `space-age/prototypes/recipe.lua:2116-2153`, `base-data-updates.lua:911-932`; `recycler/{data,recycling}.lua`.

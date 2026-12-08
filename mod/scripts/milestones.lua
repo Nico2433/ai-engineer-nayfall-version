@@ -8,8 +8,8 @@
 --   growing plants are near home: the tick the first is grown).
 -- - automate: make `pack` by machines for the lab technology `tech`.
 -- - research: `tech` in a lab, every pack already automated.
--- - recycle: `tech` waits for what only a recycler gives (`recycle`: reach.recycle_for's step); nothing
---   builds one yet, so it's asked of the owner (M.recycle_step).
+-- - recycle: `tech` waits for what only a recycler gives (`recycle`: reach.recycle_for's step), carried out
+--   by salvage.lua; what it can't do is asked of the owner (M.recycle_step).
 -- - import: `tech` waits for `needs` from elsewhere.
 -- - idle: nothing left here.
 local world = require("scripts.world")
@@ -31,8 +31,9 @@ function M.text(intent, tick)
 end
 
 -- What to do for a recycle intent's step, as said after "waiting for you to".
-function M.recycle_step(s)
+function M.recycle_step(s, standing)
   local what = "recycle " .. s.from .. " for " .. s.item
+  if standing then return what .. " in my " .. s.machine .. ": more than I do by hand" end
   if s.blocker then return "unblock a recycler (" .. what .. "): " .. s.blocker end
   local out = "build a " .. s.machine .. " (" .. s.cost .. ")"
   if s.power then
