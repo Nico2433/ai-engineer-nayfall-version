@@ -698,7 +698,9 @@ local function supply(rec, w, goal, h, tower)
   return nil, F.out_of_seeds or nil
 end
 
--- A built seed loop: filters kept, the seed cap applied, the fuel chests stocked. A steps job, or nil.
+-- A built seed loop: filters kept, the seed cap applied, the fuel chests stocked from the engineer's own fuel
+-- drill's chest (one is built when there's none: autopilot's fuel_drill), else from what's held, starter chests or
+-- gathering. L.source: that drill's position, for describe. A job, or nil and what it waits for.
 local function keep_loop(rec, w, goal, h, tower)
   local F, e = goal.farm, rec.entity
   local L = F.loop
@@ -715,18 +717,31 @@ local function keep_loop(rec, w, goal, h, tower)
     end
   end
   cap(e.surface, F, tower)
-  if need == 0 then return nil end
-  local held = e.get_item_count(L.fuel)
-  local steps, got = starter_takes(F, e, held < need and {{L.fuel, need - held}} or {})
-  local left = held + (got[L.fuel] or 0)
-  for _, c in ipairs(low) do
-    local n = math.min(c.want, left)
-    if n > 0 then
-      steps[#steps + 1] = {action = "insert", item = L.fuel, count = n, x = c.position.x, y = c.position.y}
-      left = left - n
+  local source = h.fuel_source(rec, L.fuel)
+  L.source = source and util.pos(source.drill.position) or nil
+  if need > 0 then
+    local stocked = source and math.min(source.chest.get_item_count(L.fuel), need) or 0
+    local held = e.get_item_count(L.fuel)
+    local steps, got = starter_takes(F, e, stocked + held < need and {{L.fuel, need - stocked - held}} or {})
+    if stocked > 0 then
+      local p = source.chest.position
+      table.insert(steps, 1, {action = "take", item = L.fuel, count = stocked, x = p.x, y = p.y})
     end
+    local left = stocked + held + (got[L.fuel] or 0)
+    for _, c in ipairs(low) do
+      local n = math.min(c.want, left)
+      if n > 0 then
+        steps[#steps + 1] = {action = "insert", item = L.fuel, count = n, x = c.position.x, y = c.position.y}
+        left = left - n
+      end
+    end
+    if #steps > 0 then return job(goal, steps, "stocking the " .. L.fuel .. " chests of the " .. goal.item .. " farm") end
   end
-  if #steps > 0 then return job(goal, steps, "stocking the " .. L.fuel .. " chests of the " .. goal.item .. " farm") end
+  if not source then
+    local action = h.fuel_drill(rec, w, true)
+    if action then return action end
+  end
+  if need == 0 then return nil end
   local action, waiting, busy = h.get_items(rec, w, {{L.fuel, need}}, goal.item .. " farm")
   if busy then return action, waiting end
 end

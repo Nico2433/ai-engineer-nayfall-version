@@ -4749,11 +4749,12 @@ end
 -- with fuel (10 of it, enough for its first run), kept running by the ordinary refueling (it is one of the burners, refueled before
 -- anything is mined), and emptied by maintenance's fuel step (from_chests) before it mines fuel by hand. Only on the general route, where
 -- there is no coal loop; one drill; retried at most every 30 s. Nil when it isn't due or can't be built.
+-- `wanted`: asked for by what burns it (a farm's seed loop, farm.lua), whatever the route and the burner count.
 M.FUEL_DRILL_BURNERS = 3
 M.FUEL_DRILL_TRIES = 3
-function M.fuel_drill(rec, w)
+function M.fuel_drill(rec, w, wanted)
   local s, e = state(rec), rec.entity
-  if M.route(rec) ~= "general" or #w.burners < M.FUEL_DRILL_BURNERS then return nil end
+  if not wanted and (M.route(rec) ~= "general" or #w.burners < M.FUEL_DRILL_BURNERS) then return nil end
   if game.tick < (s.fuel_drill_at or 0) then return nil end
   -- (`fuel_drill_note`: the last time it was really asked, what came of it; not overwritten while the cooldown runs.)
   s.fuel_drill_note = "asked at " .. game.tick .. " with " .. #w.burners .. " burners"
@@ -4761,12 +4762,7 @@ function M.fuel_drill(rec, w)
   s.fuel_drill_note = "fuel " .. tostring(fuel_item)
   if not fuel_item or fuel_item == "coal" then return nil end
   if not jobs.from_patch(fuel_item, rec) then s.fuel_drill_note = "fuel " .. fuel_item .. " is not from_patch"; return nil end
-  -- (The resource that gives it: the entity the drill is placed on.)
-  local names = {}
-  for _, src in ipairs(M.sources.of(fuel_item)) do
-    if src.resource then names[#names + 1] = src.name end
-  end
-  local res = (M.sources.by_yield(fuel_item, names) or names)[1]
+  local res = M.fuel_resource(fuel_item)
   s.fuel_drill_note = "resource " .. tostring(res)
   if not res then return nil end
   -- (Done only when an outlet of its own stands: a drill feeding someone else's chest isn't one.)
@@ -4799,6 +4795,28 @@ function M.fuel_drill(rec, w)
   end
 end
 
+-- The resource that gives `fuel`: the entity a fuel drill is placed on.
+function M.fuel_resource(fuel)
+  local names = {}
+  for _, src in ipairs(M.sources.of(fuel)) do
+    if src.resource then names[#names + 1] = src.name end
+  end
+  return (M.sources.by_yield(fuel, names) or names)[1]
+end
+
+-- The engineer's own drill and chest giving `fuel`: the best stocked (then the oldest), or nil. Not for coal, which
+-- get_coal already collects.
+function M.fuel_source(rec, fuel)
+  local res = fuel ~= "coal" and M.fuel_resource(fuel)
+  local best, most
+  for _, o in ipairs(res and M.outlets(rec, res) or {}) do
+    local n = o.chest.get_item_count(fuel)
+    if not best or n > most or (n == most and o.drill.unit_number < best.drill.unit_number) then best, most = o, n end
+  end
+  return best
+end
+H.fuel_drill, H.fuel_source = M.fuel_drill, M.fuel_source
+
 -- Raw item `item` hand-mined again and again (three finished hand-mine jobs, counted by jobs.lua from each job's result): one drill into a chest
 -- of its own on its patch, built once, so the next asks are collected from the chest or waited for. Not planned while its own materials are being
 -- acquired (building it asks for stone, which must not plan it again): `s.outlet_planning`. Nil when it isn't recurring yet, an outlet is up, or none
@@ -4829,7 +4847,10 @@ end
 function M.from_chests(rec, w, item, count)
   local todo, got = {}, 0
   for _, chest in ipairs(w.chests or {}) do
+    -- (Never a line's, outpost's or seed loop's fuel chest: that is for its own arms.)
+    -- (Counted first: fuel_chest walks every goal, so only chests holding the item ask it.)
     local n = chest.valid and chest.get_item_count(item) or 0
+    if n > 0 and goals.fuel_chest(chest) then n = 0 end
     if n > 0 and got < count then
       n = math.min(n, count - got)
       todo[#todo + 1] = take(chest, item, n)

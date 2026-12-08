@@ -250,7 +250,8 @@ pub(super) async fn check_supply_chest(w: &World<'_>) -> R<String> {
 
 // The seed loop on a standing burner tower: a farm goal of tree-seed builds the assembler, the filtered arms and the peat feeders,
 // and is COMPLETE only once a seed made from the tower's own wood has gone back into it. Growth is hurried by script; nothing else is
-// put into the machines by the test. `late`: the farm is sited while the seed recipe is disabled (a plain farm), then the recipe is
+// put into the machines by the test, except for the restock check: the engineer's peat taken away, the fuel drill stopped with 100
+// peat in its chest and the loop's chests emptied, which must then fill from that chest. `late`: the farm is sited while the seed recipe is disabled (a plain farm), then the recipe is
 // enabled and the loop is added around the standing harvest arm and chest; ends once it's built.
 pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
     let case = if late {
@@ -263,6 +264,7 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
     let given = [
         ("burner-assembling-machine", 1),
         ("burner-inserter", 12),
+        ("burner-mining-drill", 1),
         ("wooden-chest", 8),
         ("peat", 200),
         ("tree-seed", 2),
@@ -274,7 +276,7 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         .join(", ");
     let start = parse(
         &w.lua(&format!(
-            r##"{ai}local c = {{x = math.floor(e.position.x) + 0.5, y = math.floor(e.position.y) + 40.5}} for _, x in pairs(s.find_entities_filtered{{area = {{{{c.x - 12, c.y - 12}}, {{c.x + 12, c.y + 12}}}}}}) do if x.type ~= "character" then x.destroy() end end local t = {{}} for x = c.x - 12, c.x + 12 do for y = c.y - 12, c.y + 12 do t[#t + 1] = {{name = "grass-1", position = {{x, y}}}} end end s.set_tiles(t) for _, r in ipairs({{"tree-seed", "burner-inserter", "wooden-chest", "burner-assembling-machine"}}) do e.force.recipes[r].enabled = true end local had = {{}} for n, k in pairs({{{give}}}) do had[n] = e.get_item_count(n) e.insert{{name = n, count = k}} end e.force.recipes["tree-seed"].enabled = {enabled} local tower = s.create_entity{{name = "{t}", position = c, force = e.force}} rcon.print(helpers.table_to_json({{tower = tower.position, had = had}}))"##,
+            r##"{ai}local c = {{x = math.floor(e.position.x) + 0.5, y = math.floor(e.position.y) + 40.5}} for _, x in pairs(s.find_entities_filtered{{area = {{{{c.x - 12, c.y - 12}}, {{c.x + 12, c.y + 12}}}}}}) do if x.type ~= "character" then x.destroy() end end local t = {{}} for x = c.x - 12, c.x + 12 do for y = c.y - 12, c.y + 12 do t[#t + 1] = {{name = "grass-1", position = {{x, y}}}} end end s.set_tiles(t) for _, r in ipairs({{"tree-seed", "burner-inserter", "wooden-chest", "burner-assembling-machine"}}) do e.force.recipes[r].enabled = true end local had = {{}} for n, k in pairs({{{give}}}) do had[n] = e.get_item_count(n) e.insert{{name = n, count = k}} end e.force.recipes["tree-seed"].enabled = {enabled} local drill = e.force.recipes["burner-mining-drill"] local drill_was = drill.enabled drill.enabled = true local tower = s.create_entity{{name = "{t}", position = c, force = e.force}} rcon.print(helpers.table_to_json({{tower = tower.position, unit = tower.unit_number, drill_was = drill_was, had = had}}))"##,
             enabled = !late
         ))
         .await?,
@@ -370,6 +372,55 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
     );
     if !late {
         st = wait(
+            "the loop's fuel comes from a drill's chest",
+            &|s| {
+                s["seed_loop"]["fuel"]
+                    .as_str()
+                    .is_some_and(|f| f.starts_with("drill:"))
+            },
+            false,
+        )
+        .await?;
+        let at = st["seed_loop"]["fuel"]
+            .as_str()
+            .and_then(|f| f.strip_prefix("drill:"))
+            .unwrap_or("")
+            .to_string();
+        // (The drill stopped, so its chest only goes down; nothing else of the engineer's holds peat for the loop.)
+        let source = format!(
+            r##"local d = s.find_entities_filtered{{type = "mining-drill", position = {{{at}}}, radius = 0.5}}[1] local box = s.find_entities_filtered{{type = "container", position = d.drop_position, radius = 0.3}}[1] "##
+        );
+        let taken = w
+            .lua(&format!(
+                r##"{ai}{g}{source}d.disabled_by_script = true local n = e.get_item_count("peat") if n > 0 then e.remove_item{{name = "peat", count = n}} end box.get_inventory(defines.inventory.chest).clear() box.insert{{name = "peat", count = 100}} for _, p in ipairs(F.loop.parts) do if p.fuel then s.find_entities_filtered{{name = "wooden-chest", position = p.position, radius = 0.5}}[1].get_inventory(defines.inventory.chest).clear() end end rcon.print(n)"##
+            ))
+            .await?;
+        let mut now = Value::Null;
+        let mut filled = false;
+        for _ in 0..240 {
+            sleep(Duration::from_millis(250)).await;
+            now = parse(
+                &w.lua(&format!(
+                    r##"{ai}{g}{source}local n, low, sum = 0, 0, 0 for _, p in ipairs(F.loop.parts) do if p.fuel then local k = s.find_entities_filtered{{name = "wooden-chest", position = p.position, radius = 0.5}}[1].get_item_count("peat") n = n + 1 sum = sum + k if k < 5 then low = low + 1 end end end rcon.print(helpers.table_to_json({{n = n, low = low, sum = sum, left = box.get_item_count("peat")}}))"##
+                ))
+                .await?,
+            )?;
+            filled = now["n"] == json!(5) && now["low"] == json!(0);
+            if filled {
+                break;
+            }
+        }
+        check!(
+            case,
+            filled
+                && 100 - now["left"].as_i64().unwrap_or(100) >= now["sum"].as_i64().unwrap_or(101),
+            "the loop's chests are stocked from the drill's chest ({now})"
+        );
+        w.lua(&format!(
+            r##"{ai}{source}d.disabled_by_script = false e.insert{{name = "peat", count = {taken}}} rcon.print(1)"##
+        ))
+        .await?;
+        st = wait(
             "a crafted seed returns to the tower and wood is exported",
             &|s| s["status"] == "COMPLETE",
             true,
@@ -393,14 +444,16 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         .collect::<Vec<_>>()
         .join(", ");
     w.lua(&format!(
-        r##"{ai}game.speed = 1 for _, x in pairs(s.find_entities_filtered{{position = {{{tx}, {ty}}}, radius = 12}}) do if x.type ~= "character" then x.destroy() end end for n, k in pairs({{{had}}}) do local extra = e.get_item_count(n) - k if extra > 0 then e.remove_item{{name = n, count = extra}} end end rcon.print(1)"##
+        r##"{ai}game.speed = 1 for _, x in pairs(s.find_entities_filtered{{position = {{{tx}, {ty}}}, radius = 12}}) do if x.type ~= "character" then x.destroy() end end for _, x in pairs(rec.built or {{}}) do if x.valid and x.unit_number > {unit} and (x.type == "mining-drill" or x.type == "container") then x.destroy() end end e.force.recipes["burner-mining-drill"].enabled = {drill_was} for n, k in pairs({{{had}}}) do local extra = e.get_item_count(n) - k if extra > 0 then e.remove_item{{name = n, count = extra}} end end rcon.print(1)"##,
+        unit = start["unit"],
+        drill_was = start["drill_was"]
     ))
     .await?;
     if late {
         return Ok("seed loop added to a plain farm once its recipe was enabled".into());
     }
     Ok(format!(
-        "seed loop: {} crafted seed(s) back in the tower, {} wood exported",
+        "seed loop: fuel chests stocked from a peat drill's chest, {} crafted seed(s) back in the tower, {} wood exported",
         st["seed_loop"]["seed_returned"], st["seed_loop"]["wood_exported"]
     ))
 }

@@ -3408,7 +3408,8 @@ function M.describe(goal, full)
     if L then
       d.fed = d.fed:gsub("; seeds: .*$", "; seeds: made from its own " .. L.input .. (L.returned > 0 and "" or " (not proven yet)"))
       d.seed_loop = {planned = true, built = L.built == true, harvested = F.harvested, seed_crafted = L.crafted,
-        seed_returned = L.returned, wood_exported = math.max(F.chest_max or 0, 0)}
+        seed_returned = L.returned, wood_exported = math.max(F.chest_max or 0, 0),
+        fuel = L.source and ("drill:" .. L.source.x .. "," .. L.source.y) or "hand"}
     elseif F.no_loop then
       d.seed_loop = {planned = false, why = F.no_loop}
     end
