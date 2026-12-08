@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.57
+Date: 08. 12. 2026
+  Changes:
+    - When the owner asks to automate an item, a local model that crafts or mines by hand first, or only sets a goal for an ingredient, is pointed once to a goal for that item.
+    - research names the goal to call when its technology unlocks an item of the same name.
+    - Fuel inserted without a count into a tower, drill or burner inserter fills it to 10, leaving the rest for upkeep.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.56
 Date: 08. 12. 2026
   Changes:
