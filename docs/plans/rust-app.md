@@ -1,5 +1,7 @@
 # Plan: Rust helper app with a native desktop UI (2026-12-02)
 
+> Historical: Bun and TypeScript were removed on 2026-12-07; `bun` commands and `*.ts` files named here no longer exist. Current commands: `cargo xtask` (see CLAUDE.md).
+
 Owner decision (docs/decisions.md, 2026-12-02). Port the headless helper first; the desktop app is a second front end on the same Rust core. Bun stays the shipped app until Rust passes compatibility, real-game and native Windows/Linux tests. No protocol, Lua or prompt changes mixed into the port. Supersedes the "no auto-updates" README promise; keep the last Bun downloads (incl. macOS) available.
 
 Size: about 6,700 lines of TypeScript (agent 1,448; config + credentials 1,289; CLI backends 1,131; runner 845).

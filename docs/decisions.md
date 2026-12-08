@@ -114,3 +114,6 @@ Project docs go in `docs/` and the codemaps, in English. No external vault.
 
 **Decision (owner, option 1).** The frozen Bun/TypeScript app is removed from the repository: `app/src/{main,setup,detect,profiles,openai,instance}.ts`, its tests, `bun run start/build/build:all/app:service/smoke:app`, `test:cli`/`smoke:cli`, the Rust↔TS interop tests and the TS generators of the Rust parity fixtures (`rust/tools/gen-*.ts`, `gen-test-inventory.py`). What the real-game tests and the eval need moved to `scripts/lib/` (frozen, see its codemap); the planet prompt packs moved to `rust/crates/engineer-core/src/prompts/` (Rust is the source of truth). The Rust parity fixtures (`prompt-parity.json`, `tools.json`, `traces/`) stay as frozen data. Later (option 2) the harness moves to Rust and `scripts/lib/` goes.
 
+## 2026-12-07: Bun and TypeScript are removed
+
+**Decision (owner).** The harness is `cargo xtask` (`rust/crates/xtask`): every suite, the diagnostics, app smoke, planet eval, checks and mod packaging. The root `scripts/`, `package.json`, `bun.lock` and `tsconfig.json` are gone (history is in git); `mod/info.json` is the only version source and the Rust parity fixtures stay as frozen data. Earlier entries that name Bun commands or `scripts/*.ts` are history. [Plan](plans/harness-rust.md), [ledger](plans/harness-rust-ledger.md).

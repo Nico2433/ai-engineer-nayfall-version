@@ -1,5 +1,7 @@
 # Parity ledger: the Factorio harness, eval and repo tools in Rust
 
+> History: the migration is complete and Bun/TypeScript were removed on 2026-12-07. The `bun` commands, `scripts/*.ts` files and "pending" notes below describe the state when each entry was written; current commands are `cargo xtask` (see `cargo xtask list`).
+
 Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScript tooling does; a row is closed only when the Rust command ran the same scenario under the same lock and the result was compared (see "Per-suite parity" in the plan). Nothing is "passed" here unless it ran.
 
 - **Pinned revision for baselines:** `f0cf384` (main, mod and app 0.2.44; `scripts/` unchanged since). Bun 1.4.5 comparison run (package.json pins @types/bun 1.3.6), Factorio 2.1.25 (Steam flatpak, `FACTORIO_BINARY` discovered), the planet mods of the owner's mods folder (read only: their zips are symlinked into the scratch folder, nothing is installed into it).
@@ -215,7 +217,7 @@ Same rules as commit 3 (Lua verbatim, kinds of RCON kept apart, `und`/`undefined
 | `game` | `game/fluid-line` | exit 1 after 9 s: `[game/fluid-line] the route detours round the wall ({"n":15,"through":false,"boxed":true}) (broken on purpose)` |
 | `soak` | `soak/samples` | exit 1: `[soak/samples] a sample a minute (4) (broken on purpose)` |
 
-### `eval planets` (scripts/eval-planets.ts with `AIE_APP=rust`) → `cargo xtask eval planets`: ported-pending-parity
+### `eval planets` (scripts/eval-planets.ts with `AIE_APP=rust`) → `cargo xtask eval planets`: ported (paired run in the table above; the notes below predate it)
 
 - **State:** unit tests only (`eval::tests`: the app log parser on real lines, `{gps}`, the results line's keys and order, the scenario table). Never run against Factorio or a model; the paired comparison is pending.
 - **Kept:** the 8 scenarios (messages, setup Lua, checks, `final`), `PLANET`, `SCENARIO`, `MINUTES` (15), `TURNS` (30, only reported in this mode, as in TS), `QUIET` (90), `AIE_APP_BIN`; owner settings read only with `slots = [local]`; the `/v1/models` check (5 s); a world per scenario (port 34500); the app's temporary home (`config.json` 0600, `AI_ENGINEER_NO_KEYRING=1`, provider variables removed); "Paired with" (180 × 500 ms), `test_message`, a check every 2 s; `<scenario>-app.log`, `.local/eval/results.jsonl`, the markdown table.
