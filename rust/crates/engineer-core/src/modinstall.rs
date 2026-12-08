@@ -628,6 +628,7 @@ pub fn install_text(i: &Installed) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
 
     fn temp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("aie-modinstall-{}-{tag}", std::process::id()));
@@ -767,7 +768,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// (name, stored bytes) of every entry, read from the central directory.
+    /// (name, inflated bytes) of every entry, read from the central directory.
     fn entries(zip: &[u8]) -> Vec<(String, Vec<u8>)> {
         let u16at = |o: usize| u16::from_le_bytes([zip[o], zip[o + 1]]) as usize;
         let u32at = |o: usize| u32::from_le_bytes(zip[o..o + 4].try_into().unwrap()) as usize;
@@ -777,17 +778,29 @@ mod tests {
         let mut out = Vec::new();
         for _ in 0..count {
             assert_eq!(u32at(at), 0x0201_4b50);
-            assert_eq!(u16at(at + 10), 0, "stored");
-            let size = u32at(at + 24);
+            assert_eq!(u16at(at + 10), 8, "deflated");
+            let (packed, size) = (u32at(at + 20), u32at(at + 24));
             let (n, x, c) = (u16at(at + 28), u16at(at + 30), u16at(at + 32));
             let local = u32at(at + 42);
             let name = String::from_utf8(zip[at + 46..at + 46 + n].to_vec()).unwrap();
             assert_eq!(u32at(local), 0x0403_4b50);
             let start = local + 30 + u16at(local + 26) + u16at(local + 28);
-            out.push((name, zip[start..start + size].to_vec()));
+            let mut data = Vec::new();
+            flate2::read::DeflateDecoder::new(&zip[start..start + packed])
+                .read_to_end(&mut data)
+                .unwrap();
+            assert_eq!(data.len(), size, "{name}");
+            out.push((name, data));
             at += 46 + n + x + c;
         }
         out
+    }
+
+    /// As build.rs compresses, so the whole archive can be rebuilt byte for byte.
+    fn deflate(data: &[u8]) -> Vec<u8> {
+        let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+        enc.write_all(data).unwrap();
+        enc.finish().unwrap()
     }
 
     fn tree(dir: &Path, root: &Path, out: &mut Vec<String>) {
@@ -833,7 +846,11 @@ mod tests {
         let info = got.iter().find(|(n, _)| n.ends_with("/info.json")).unwrap();
         let v: Value = serde_json::from_slice(&info.1).unwrap();
         assert_eq!(v["version"], crate::VERSION);
-        assert_eq!(MOD_ZIP, crate::zipwrite::zip_stored(&got), "deterministic");
+        assert_eq!(
+            MOD_ZIP,
+            crate::zipwrite::zip_deflated(&got, deflate),
+            "deterministic"
+        );
     }
 
     fn names(d: &Path) -> Vec<String> {

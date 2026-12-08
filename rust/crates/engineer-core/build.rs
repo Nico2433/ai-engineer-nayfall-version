@@ -1,9 +1,18 @@
 //! Zips ../../../mod (plus LICENSE) into OUT_DIR/ai-engineer.zip, laid out as the former scripts/package-mod.ts does
-//! (`ai-engineer_<version>/...`), deterministically: sorted entries, fixed timestamps. The app embeds it to install the mod.
+//! (`ai-engineer_<version>/...`), deflated and
+//! deterministically: sorted entries, fixed timestamps. The app embeds it to install the mod.
 #[path = "src/zipwrite.rs"]
+#[allow(dead_code)] // `zip_stored` is for the tests
 mod zipwrite;
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
+
+fn deflate(data: &[u8]) -> Vec<u8> {
+    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    enc.write_all(data).unwrap();
+    enc.finish().unwrap()
+}
 
 fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf)>) {
     println!("cargo:rerun-if-changed={}", dir.display());
@@ -70,7 +79,7 @@ fn main() {
         std::fs::read(repo.join("LICENSE")).unwrap(),
     ));
     files.sort_by(|a, b| a.0.cmp(&b.0));
-    let zip = zipwrite::zip_stored(&files);
+    let zip = zipwrite::zip_deflated(&files, deflate);
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("ai-engineer.zip");
     std::fs::write(out, zip).unwrap();
 }

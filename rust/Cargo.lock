@@ -1142,6 +1142,7 @@ version = "0.2.55"
 dependencies = [
  "async-trait",
  "auto-launch",
+ "flate2",
  "futures-util",
  "indexmap",
  "libc",
