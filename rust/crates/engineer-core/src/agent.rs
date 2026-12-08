@@ -1059,6 +1059,14 @@ struct JobMemory {
 impl JobMemory {
     fn fail(&mut self, key: String, reason: &str) {
         self.failed.retain(|(k, _)| *k != key);
+        // Something still in progress (a furnace making its first plate, a plant growing): the same call later can
+        // succeed, so it isn't a loop. (Live Qwen: "I'm stuck" on a brick the furnace was still smelting.)
+        if reason.contains(" yet")
+            || reason.contains("still making")
+            || reason.contains("still growing")
+        {
+            return;
+        }
         if self.failed.len() >= FAILED_JOBS {
             self.failed.remove(0);
         }

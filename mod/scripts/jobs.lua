@@ -2605,7 +2605,8 @@ kinds.take = {
       util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name ..
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
           "(take with that item's name), then it goes on")
-        or (job.item and making(job.target, job.item) and " yet: it's still making the first one")
+        or (job.item and making(job.target, job.item) and (" yet: it's still making the first one; take with a count (item " ..
+          job.item .. ", count N) waits for N"))
         or (job.item and short_input(job.target, job.item) and ": " .. short_input(job.target, job.item) .. ", nothing is being made")
         or ". take moves items out of a building; to put items in, use insert"))
     end

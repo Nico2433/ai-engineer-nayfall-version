@@ -1480,6 +1480,25 @@ async fn a_local_model_resending_a_failed_job_in_a_later_turn_is_refused_and_the
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_job_that_failed_only_because_it_is_not_ready_yet_may_be_sent_again() {
+    // Live Qwen3.5-9B: "I'm stuck" on a brick the furnace was still smelting.
+    let take = json!({"item": "stone-brick", "x": 2, "y": 0});
+    let t = local(
+        vec![
+            reply("tool_use", vec![call("a", "take", take.clone())]),
+            reply("tool_use", vec![call("b", "take", take.clone())]),
+        ],
+        "qwen",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] make me 10 stone bricks").await;
+    t.run("[Game events]\njob_failed: taking from stone-furnace -> Nothing to take (stone-brick) from the stone-furnace yet: it's still making the first one")
+        .await;
+    assert_eq!(t.hooks.tool_names(), vec!["take", "take"]);
+    assert!(t.hooks.said_texts().iter().all(|s| !s.contains("stuck")));
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_failed_job_may_be_sent_again_after_something_changed_or_by_claude() {
     let steps = json!({"steps": [{"action": "take", "item": "wooden-chest", "x": 4, "y": 10}]});
     let again = |id: &str| reply("tool_use", vec![call(id, "steps", steps.clone())]);
