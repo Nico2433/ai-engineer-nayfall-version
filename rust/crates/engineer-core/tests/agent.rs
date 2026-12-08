@@ -1444,3 +1444,130 @@ async fn a_goal_for_a_rate_automation_or_another_item_isnt_refused() {
         );
     }
 }
+
+const STEPS_FAILED: &str =
+    "[Game events]\njob_failed: steps -> Step 1 of 1 failed (take): take from a chest needs count";
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_local_model_resending_a_failed_job_in_a_later_turn_is_refused_and_then_stops() {
+    // Live Qwen3.5-9B: the same steps call 28 times, each job_failed waking a new turn.
+    let steps = json!({"steps": [{"action": "take", "item": "wooden-chest", "x": 4, "y": 10}]});
+    let reordered = json!({"steps": [{"y": 10, "x": 4, "item": "wooden-chest", "action": "take"}]});
+    let t = local(
+        vec![
+            reply("tool_use", vec![call("a", "steps", steps.clone())]),
+            reply("tool_use", vec![call("b", "steps", reordered)]),
+            reply("tool_use", vec![call("c", "observe", json!({}))]),
+            reply("tool_use", vec![call("d", "steps", steps.clone())]),
+            reply("end_turn", vec![text("never asked for")]),
+        ],
+        "qwen",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] take the chest").await;
+    t.run(STEPS_FAILED).await;
+    assert_eq!(t.hooks.tool_names(), vec!["steps", "observe"]);
+    assert_eq!(t.api.request_count(), 4);
+    assert!(engineer_core::js::stringify(&Value::Array(t.agent.history())).contains(
+        "You already sent exactly this call and it failed: Step 1 of 1 failed (take): take from a chest needs count. Change the arguments"
+    ));
+    assert_eq!(
+        t.hooks.said_texts(),
+        vec![
+            "I'm stuck, so I stopped trying: Step 1 of 1 failed (take): take from a chest needs count"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_job_may_be_sent_again_after_something_changed_or_by_claude() {
+    let steps = json!({"steps": [{"action": "take", "item": "wooden-chest", "x": 4, "y": 10}]});
+    let again = |id: &str| reply("tool_use", vec![call(id, "steps", steps.clone())]);
+    for between in [
+        "[Your owner says] try again",
+        "[Game events]\njob_done: walk -> {}",
+    ] {
+        let t = local(vec![again("a"), assistant_reply(), again("b")], "qwen");
+        *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+        t.run("[Your owner says] take the chest").await;
+        t.run(&format!("{STEPS_FAILED}\n")).await;
+        t.run(between).await;
+        assert_eq!(t.hooks.tool_names(), vec!["steps", "steps"], "{between}");
+    }
+    let t = claude(vec![again("a"), again("b")]);
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] take the chest").await;
+    t.run(STEPS_FAILED).await;
+    assert_eq!(t.hooks.tool_names(), vec!["steps", "steps"]);
+}
+
+fn assistant_reply() -> Value {
+    reply("end_turn", vec![text("Should I try something else?")])
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_silent_wake_is_nudged_only_while_the_owners_request_is_open() {
+    // Live Qwen3.5-9B on Lignumis: mine stone, job_done, a reply of only reasoning, and nothing more happened.
+    let silent = || reply("end_turn", vec![]);
+    let mine = |id: &str| {
+        reply(
+            "tool_use",
+            vec![call(id, "mine", json!({"name": "stone", "count": 20}))],
+        )
+    };
+    let wake = "[Game events]\njob_done: mine -> {}";
+    let nudged = |t: &T| {
+        engineer_core::js::stringify(&Value::Array(t.agent.history())).contains("reply was empty")
+    };
+
+    let t = local(vec![mine("a"), silent(), mine("b")], "qwen");
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] make me 10 stone bricks").await;
+    // (An insert on the way to the bricks doesn't close the request.)
+    t.run("[Game events]\njob_done: insert -> {\"inserted\":20}")
+        .await;
+    assert!(nudged(&t));
+    assert_eq!(t.hooks.tool_names(), vec!["mine", "mine"]);
+
+    // No request, one already answered, handed over, or stopped.
+    let t = local(vec![silent()], "qwen");
+    t.run(wake).await;
+    assert!(!nudged(&t));
+
+    let t = local(
+        vec![
+            mine("a"),
+            reply("end_turn", vec![text("Should I make more?")]),
+            silent(),
+        ],
+        "qwen",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] make me 10 stone bricks").await;
+    t.run(wake).await;
+    t.run(wake).await;
+    assert!(!nudged(&t));
+
+    for (request, next, stop) in [
+        (
+            "make me 10 stone bricks",
+            "[Game events]\njob_done: give -> {\"given\":10}",
+            false,
+        ),
+        (
+            "put 20 stone in the chest",
+            "[Game events]\njob_done: insert -> {\"inserted\":20}",
+            false,
+        ),
+        ("make me 10 stone bricks", wake, true),
+    ] {
+        let t = local(vec![mine("a"), silent()], "qwen");
+        *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+        t.run(&format!("[Your owner says] {request}")).await;
+        if stop {
+            t.agent.stopped();
+        }
+        t.run(next).await;
+        assert!(!nudged(&t), "{request}");
+    }
+}

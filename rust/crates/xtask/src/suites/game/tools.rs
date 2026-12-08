@@ -467,7 +467,7 @@ async fn chest_take(c: &Ctx<'_>) -> R<()> {
         case,
         "take",
         json!({"x":5,"y":12,"item":"wood"}),
-        "count",
+        r#"needs count.*take\{item="wood", count=1, x=5, y=12\}"#,
     )
     .await?;
     refused(

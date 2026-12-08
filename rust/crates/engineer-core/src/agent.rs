@@ -196,6 +196,22 @@ pub const COMPACT_AT: i64 = 80_000;
 const MAX_SAME_CALLS: usize = 2;
 pub const MAX_SAME_FAILURES: usize = 3;
 const MAX_NUDGES: usize = 3;
+/// Failed job calls remembered across turns, and refused resends in a row before the turn ends.
+const FAILED_JOBS: usize = 4;
+const MAX_REFUSED_JOBS: usize = 2;
+const REASON_CHARS: isize = 400;
+/// Tools that change nothing: a failed job fails the same way after them.
+const LOOKUPS: [&str; 9] = [
+    "observe",
+    "find",
+    "marks",
+    "recipes",
+    "items",
+    "inventory",
+    "research",
+    "plan",
+    "remind_me",
+];
 pub const REPLY_EXCERPT: usize = 600;
 const ENTRY_CHARS: usize = 200;
 const HANDOFF_ENTRIES: usize = 60;
@@ -993,11 +1009,81 @@ struct State {
     /// The owner's open one-time count (count, item): a goal for that item is refused once. Kept across turns, since
     /// the mining or crafting before it ends the turn.
     one_time: Option<(String, String)>,
+    /// The owner's request for action that nothing has closed yet (true: it asks to put something somewhere), so a
+    /// silent reply to a later wake is nudged too.
+    open_request: Option<bool>,
+    jobs: JobMemory,
     cli_sessions: IndexMap<String, String>,
     world: String,
     facts: Option<WorldFacts>,
     /// The poll's tools with nothing to do now, applied between turns (runner).
     unavailable_now: Vec<String>,
+}
+
+/// Failed jobs across turns: a job fails in a later turn than the one that started it, so the per-turn memory of
+/// failed calls never sees it.
+#[derive(Default)]
+struct JobMemory {
+    /// The job started and not yet reported.
+    running: Option<String>,
+    /// (call, why it failed), oldest first.
+    failed: Vec<(String, String)>,
+    refused: usize,
+}
+
+impl JobMemory {
+    fn fail(&mut self, key: String, reason: &str) {
+        self.failed.retain(|(k, _)| *k != key);
+        if self.failed.len() >= FAILED_JOBS {
+            self.failed.remove(0);
+        }
+        self.failed
+            .push((key, js::slice(reason, 0, Some(REASON_CHARS))));
+    }
+
+    fn changed(&mut self) {
+        self.failed.clear();
+        self.refused = 0;
+    }
+
+    /// A turn's input: only a job_failed wake keeps what failed; anything else may have changed the game.
+    fn woken(&mut self, input: &str) {
+        let failure = input.lines().find_map(|l| l.strip_prefix("job_failed: "));
+        match failure {
+            Some(line) if spoken_lines(input).is_empty() => {
+                if let Some(key) = self.running.take() {
+                    let reason = line.split_once(" -> ").map_or(line, |(_, r)| r);
+                    self.fail(key, reason);
+                }
+            }
+            _ => {
+                self.changed();
+                if failure.is_some() || input.lines().any(|l| l.starts_with("job_done: ")) {
+                    self.running = None;
+                }
+            }
+        }
+    }
+}
+
+/// A call as text with its object keys sorted, so the same arguments in another order are the same call.
+fn call_key(name: &str, input: &Value) -> String {
+    fn sorted(v: &Value) -> Value {
+        match v {
+            Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
+            Value::Object(o) => {
+                let mut keys: Vec<&String> = o.keys().collect();
+                keys.sort();
+                Value::Object(
+                    keys.iter()
+                        .map(|k| ((*k).clone(), sorted(&o[*k])))
+                        .collect(),
+                )
+            }
+            other => other.clone(),
+        }
+    }
+    format!("{name} {}", stringify_input(&sorted(input)))
 }
 
 pub struct Agent {
@@ -1107,6 +1193,8 @@ impl Agent {
                 spoken_from: 0,
                 hand_over: false,
                 one_time: None,
+                open_request: None,
+                jobs: JobMemory::default(),
                 cli_sessions: IndexMap::new(),
                 world: String::new(),
                 facts: world.clone(),
@@ -1347,6 +1435,8 @@ impl Agent {
             s.spoken_from = 0;
             s.hand_over = false;
             s.one_time = None;
+            s.open_request = None;
+            s.jobs = JobMemory::default();
             // The CLIs' own sessions, with their private homes, go with the conversation.
             match &s.cli {
                 Some(cli) => cli.forget(&self.key),
@@ -1360,6 +1450,13 @@ impl Agent {
             s.format = Some(format_of(s.config.provider.as_deref()));
         }
         self.save()
+    }
+
+    /// The owner pressed stop: nothing is left open.
+    pub fn stopped(&self) {
+        let mut s = self.st.borrow_mut();
+        s.open_request = None;
+        s.jobs = JobMemory::default();
     }
 
     /// Continues the conversation on another backend (only between turns): the history as it is when the new backend
@@ -1628,6 +1725,14 @@ impl Agent {
         // Only thanks or a greeting: "I gave you 9 plates" is about earlier, not a claim to check.
         let spoken = spoken_lines(input);
         let greeting = !spoken.is_empty() && spoken.iter().all(|l| is_greeting(l));
+        {
+            let mut s = self.st.borrow_mut();
+            s.jobs.woken(input);
+            // A finished give closes the request; an insert only one that asked for it (smelting inserts on the way).
+            if gave || (inserted && s.open_request == Some(true)) {
+                s.open_request = None;
+            }
+        }
         // The latest give that finished, from this turn's events or tool results.
         let mut given = last_give(input);
         // An owner's "give me ..." stays open across turns until a give job runs.
@@ -1640,6 +1745,16 @@ impl Agent {
             let count = one_time_count(input);
             if count.is_some() || asks_for_action(input) {
                 self.st.borrow_mut().one_time = count;
+            }
+            if asks_for_action(input) {
+                let puts = spoken.iter().any(|l| {
+                    rx!(
+                        r"\b(put|insert|fill|feed|fuel|store|load)(s|ing|ting|ed)?\b",
+                        i
+                    )
+                    .is_match(&strip_label(l))
+                });
+                self.st.borrow_mut().open_request = Some(puts);
             }
         }
         loop {
@@ -1750,7 +1865,7 @@ impl Agent {
                 } else if claims_inserted(&said) && !inserted {
                     Some(INSERT_NUDGE.into())
                 } else if said.trim().is_empty()
-                    && !spoken.is_empty()
+                    && (!spoken.is_empty() || self.st.borrow().open_request.is_some())
                     && !waking
                     && !self.job_running.get()
                 {
@@ -1782,12 +1897,18 @@ impl Agent {
                     .map_err(other)?;
                     continue;
                 }
+                // Told the owner something with nothing left to wake it: the request is closed.
+                if !said.trim().is_empty() && !waking && !self.job_running.get() {
+                    self.st.borrow_mut().open_request = None;
+                }
                 return Ok(());
             }
             unanswered = false;
             nudged = false;
             let mut results: Vec<Value> = vec![];
             let mut job_started = false;
+            // Why the job it keeps resending failed, once refusing it hasn't helped.
+            let mut stuck: Option<String> = None;
             for block in tool_uses {
                 let name = block["name"].as_str().unwrap_or("");
                 let id = &block["id"];
@@ -1845,6 +1966,29 @@ impl Agent {
                     repeats += 1;
                     continue;
                 }
+                // Small local models resend a failed job unchanged every time its job_failed wakes them. Capable models
+                // don't, and may know the game changed, so they're left alone.
+                let is_job = self.catalog.job_names.contains(name);
+                let job_key = call_key(name, &tool_input);
+                if is_local && is_job {
+                    let mut s = self.st.borrow_mut();
+                    let before = s.jobs.failed.iter().find(|(k, _)| *k == job_key);
+                    if let Some(reason) = before.map(|(_, r)| r.clone()) {
+                        s.jobs.refused += 1;
+                        Self::push_tool_error(
+                            &mut results,
+                            id,
+                            format!(
+                                "You already sent exactly this call and it failed: {}. Change the arguments (see the error) or do something else.",
+                                reason.trim_end_matches('.')
+                            ),
+                        );
+                        if s.jobs.refused >= MAX_REFUSED_JOBS {
+                            stuck = Some(reason);
+                        }
+                        continue;
+                    }
+                }
                 let mut result = self.run_tool(block, &message, hooks, signal).await;
                 // "Bring me 20 iron ore": small models mine it, get told to call give over 10, and go off adding goals
                 // instead. With the owner waiting for items, the give runs in its place.
@@ -1890,6 +2034,24 @@ impl Agent {
                 // A stop changes what can work (a refusal for being busy): earlier failures are asked again.
                 if name == "stop" && !is_error {
                     failed.clear();
+                    self.st.borrow_mut().jobs = JobMemory::default();
+                }
+                {
+                    let mut s = self.st.borrow_mut();
+                    let text = result["content"].as_str().unwrap_or("");
+                    if is_job && is_error {
+                        if !signal.aborted() && !text.starts_with("The game didn't respond") {
+                            s.jobs.fail(job_key.clone(), text);
+                        }
+                    } else if is_job {
+                        s.jobs.running = Some(job_key);
+                        s.jobs.refused = 0;
+                    } else if !is_error
+                        && !LOOKUPS.contains(&name)
+                        && (name != "goal" || starts_goal(&tool_input))
+                    {
+                        s.jobs.changed();
+                    }
                 }
                 if is_error && result["content"].is_string() {
                     let text = result["content"].as_str().unwrap().to_string();
@@ -1965,6 +2127,17 @@ impl Agent {
                 .map_err(other)?;
             // A started job ends the turn: the job's event wakes the AI.
             if job_started && news.is_empty() {
+                return Ok(());
+            }
+            if let Some(reason) = stuck
+                && !job_started
+                && news.is_empty()
+            {
+                self.st.borrow_mut().open_request = None;
+                let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+                hooks
+                    .say(&format!("I'm stuck, so I stopped trying: {reason}"), false)
+                    .await;
                 return Ok(());
             }
             // Still repeating after being told twice: end the turn rather than loop on.

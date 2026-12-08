@@ -2535,7 +2535,10 @@ kinds.take = {
     end
     -- (A call from outside, tools.lua: a chest is only emptied of an item when asked with all=true.)
     if args.external and args.item and not args.count and CHESTS[target.type] then
-      util.fail("take from a chest needs count: how many " .. args.item .. " (observe shows what it holds)")
+      -- (With the corrected call: small models resent theirs unchanged.)
+      local example = args.action and '{"action":"take","item":"%s","count":1,"x":%s,"y":%s}' or 'take{item="%s", count=1, x=%s, y=%s}'
+      util.fail("take from a chest needs count: how many " .. args.item .. " (observe shows what it holds), e.g. " ..
+        string.format(example, args.item, tostring(args.x), tostring(args.y)))
     end
     return {target = target, item = args.item, count = args.count, only = belt and args.belt_only or nil, describe = "taking from " .. target.name}
   end,

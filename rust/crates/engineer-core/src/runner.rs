@@ -1535,6 +1535,7 @@ impl Runner {
             i.resume_pending = false;
             i.auto_turns = 0;
         }
+        self.agent.stopped();
         let _ = self.save_state();
         let game = self.game.clone();
         fire(async move { game.say("Stopped.", false).await });
