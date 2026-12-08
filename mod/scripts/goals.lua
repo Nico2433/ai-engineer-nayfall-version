@@ -16,6 +16,8 @@ local reach = require("scripts.reach")
 local imports = require("scripts.imports")
 local frame = require("scripts.frame")
 local site = require("scripts.site")
+local salvage = require("scripts.salvage")
+local milestones = require("scripts.milestones")
 local M = {}
 
 local DEFAULT_RATE = 15 -- per minute
@@ -2715,6 +2717,29 @@ end
 
 -- A new goal to automate `item` at `rate` per minute, or the same one if it's already there.
 -- origin: "PLAYER" (the owner asked) or "AUTONOMOUS" (keep-busy chose it).
+-- What a blocked plan waits for that only a recycler gives (reach.recycle_for: Fulgora's green circuits and
+-- plates), the most downstream first: the goal's item, its recipes' products, then raws. Only said: no goal
+-- runs a recycler (salvage.lua does, for keep-busy's research steps), and one is fed by hand.
+local function recycler_blocker(rec, p, item, home)
+  local e = rec.entity
+  local rctx = reach.context(e.force, e.surface, home, {fluids = true})
+  local wanted = {item}
+  for i = #p.recipes, 1, -1 do wanted[#wanted + 1] = p.recipes[i].item end
+  for _, r in ipairs(p.raw) do
+    if not (r.supplied or r.fluid) then wanted[#wanted + 1] = r.item end
+  end
+  for _, name in ipairs(wanted) do
+    local s = prototypes.item[name] and reach.recycle_for(rctx, name)
+    if s then
+      local standing = salvage.standing(rec, s.machine)
+      local todo = standing and ("recycle " .. s.from .. " for " .. s.item .. " in my " .. s.machine) or milestones.recycle_step(s)
+      return {code = "NEEDS_RECYCLER", what = s.item, text = s.item .. " only comes out of a recycler here, fed by hand (not an automated line), " ..
+        "and goals don't run one yet: " .. todo ..
+        ((standing or not s.blocker) and ". Do it with place, insert and take; keep-busy does it by itself only for research that needs it" or "")}
+    end
+  end
+end
+
 function M.add(rec, item, rate, origin, recipe, tag)
   local e = rec.entity
   rate = rate or DEFAULT_RATE
@@ -2903,6 +2928,9 @@ function M.add(rec, item, rate, origin, recipe, tag)
   end
   goal.ask_owner = ask_owner
   if #blockers > 0 then
+    -- Said first (observe cuts a long reason): what here only a recycler gives.
+    local step = recycler_blocker(rec, p, item, home)
+    if step then table.insert(blockers, 1, step) end
     goal.status = "BLOCKED"
     local texts = {}
     for _, b in ipairs(blockers) do texts[#texts + 1] = b.code .. ": " .. b.text end

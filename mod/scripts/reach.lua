@@ -390,7 +390,8 @@ function M.makeable(ctx, item) return (makeable(ctx, item, 0)) end
 ---------------------------------------------------------------------------
 -- Salvage: what only comes out of a recycler's hidden recipes (Fulgora's green circuits off processing
 -- units). Kept apart from M.makeable on purpose: only keep-busy's own recycle step (salvage.lua) runs a
--- recycler, so goals, orders and jobs must not count on it; the selector says it (world.frontier_facts).
+-- recycler, so goals, orders and jobs must not count on it; the selector says it (world.frontier_facts) and a
+-- blocked goal names it (goals' NEEDS_RECYCLER).
 
 -- The first of `list` ({item, entity}) makeable and working here, or nil.
 local function first_made(ctx, list, want)

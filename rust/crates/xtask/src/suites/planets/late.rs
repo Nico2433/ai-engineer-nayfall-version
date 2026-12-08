@@ -778,6 +778,25 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
     let case = "planets/recycler-build";
     w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 1, ["lightning-rod"] = 1, ["medium-electric-pole"] = 1, ["processing-unit"] = 5, ["low-density-structure"] = 8, ["iron-gear-wheel"] = 80, ["transport-belt"] = 0, ["solid-fuel"] = 10, battery = 5}) do if c > 0 then e.insert{name = n, count = c} end end rcon.print(1)"##)
         .await?;
+    // An owner goal here is blocked with the recycler step (goals don't run one), never active or complete.
+    for (item, gets) in [
+        ("electronic-circuit", "electronic-circuit"),
+        ("automation-science-pack", "(copper|iron)-plate"),
+    ] {
+        let r = tool(w, "goal", json!({"item": item, "per_minute": 10})).await?;
+        let goal = &r["result"];
+        let reason = goal["reason"].as_str().unwrap_or("");
+        check!(
+            case,
+            goal["status"] == "BLOCKED"
+                && re(&format!(
+                    r"^NEEDS_RECYCLER: {gets} only comes out of a recycler here, fed by hand \(not an automated line\).*build a recycler \(.*powered by lightning-rod.* and recycle \S+ for {gets}\. "
+                ))?
+                .is_match(reason),
+            "a {item} goal names the recycler step ({r})"
+        );
+        tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
+    }
     w.game.test_keep_busy(true).await?;
     w.lua("game.speed = 30 rcon.print(1)").await?;
     let read = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local o = {researched = {}, built = {}, doing = rec.auto and rec.auto.status or "", job = rec.job and rec.job.describe or "", tick = game.tick} for _, n in ipairs({"electronics","automation-science-pack","automation"}) do o.researched[n] = e.force.technologies[n].researched end for _, x in pairs(rec.built or {}) do if x.valid then o.built[x.name] = (o.built[x.name] or 0) + 1 if x.name == "recycler" then o.crafts = x.products_finished o.powered = x.is_connected_to_electric_network() end end end rcon.print(helpers.table_to_json(o))"##;
