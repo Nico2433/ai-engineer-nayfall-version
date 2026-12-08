@@ -19,12 +19,14 @@ minisign -G -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # 
   same: ship a release signed with the old key that carries the new public key.
 - Tests use a throwaway key pair generated in memory; no private key is ever in the repository.
 
-## 2. Build the bundles
+## 2. Build the mod zip and the bundles
 
 ```sh
+cd rust && cargo xtask check && cargo xtask mod package && cd ..   # checks, then dist/ai-engineer_<version>.zip
 rust/tools/package.sh                       # both targets, into rust/dist (memory-capped, -j 2, lowest priority)
 rust/tools/package.sh x86_64-unknown-linux-gnu
 MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/package.sh    # also signs the manifests
+MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/appimage.sh   # the Linux AppImage (see below)
 ```
 
 Each run starts from a fresh `rust/dist/release/` (set `KEEP_RELEASE=1` to add one target to an earlier run), and `bundle.json` records the SHA-256 of every file (the updater checks the install against it). Per target it writes in `rust/dist/release/`: `manifest-<target>.json` (+ `.minisig` when signed), every file as
@@ -123,9 +125,9 @@ user can't write.
 
 ## One version
 
-`mod/info.json` is the source of truth; `package.json`, while it exists, must agree. After bumping them run `rust/tools/sync-version.sh` (sets
+`mod/info.json` is the only source. After bumping it run `rust/tools/sync-version.sh` (sets
 `rust/Cargo.toml` `[workspace.package]` and the three crates in `Cargo.lock`; `--check` only verifies). That one number is what
-`ai-engineer cli version`, the desktop About, the bundle / AppImage file names (`package.sh`, `appimage.sh` read `Cargo.toml` and refuse to run if `sync-version.sh --check` fails; `bun run check` runs it too)
+`ai-engineer cli version`, the desktop About, the bundle / AppImage file names (`package.sh`, `appimage.sh` read `Cargo.toml` and refuse to run if `sync-version.sh --check` fails; `cargo xtask check` runs it too)
 and the Windows exe's Details tab (generated in `ai-engineer-desktop/build.rs`) show. `engineer-core/tests/version_sync.rs` fails if
 they drift, so run `sync-version.sh --check` (or `cargo test`) before tagging.
 

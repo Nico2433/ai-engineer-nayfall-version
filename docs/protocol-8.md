@@ -2,8 +2,8 @@
 
 Over RCON, `/aie <json>` (players can't use it). `hello` reports `protocol`; each side refuses the other's version with the
 mismatch message naming the side to update (the mod answers `hello` for any app; an app that sends anything but `hello`/`pair`
-under another protocol gets `Protocol mismatch: ...`). The frozen Bun app (6) and an app of protocol 7 are refused with that message; Rust and the test harness
-(`app/src/game.ts`, `HARNESS_PROTOCOL`) speak 8. Protocol 8 differs from 7 by one thing: models belong to engineers.
+under another protocol gets `Protocol mismatch: ...`). The former Bun app (6) and an app of protocol 7 are refused with that message; Rust and the test harness
+(`rust/crates/xtask/src/game.rs`, `HARNESS_PROTOCOL`) speak 8. Protocol 8 differs from 7 by one thing: models belong to engineers.
 
 Two scopes. Every call except `hello`, `pair` and the `test_*` ops carries `protocol`; after `hello`, `pairing` (the generation
 `hello` reported: new on every pairing, so a call made under an earlier one is refused: `Stale pairing: ...`).

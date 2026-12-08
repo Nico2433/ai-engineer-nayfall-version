@@ -97,14 +97,14 @@ the load splits between Claude and GPT (the owner's ChatGPT plan, `openai/gpt-6.
 | openai-researcher (map an area, large reads) | `explorer`, model `openai/gpt-6.2-astra` |
 | product-planner | `oracle` (default model) |
 | openai-devils-advocate (critique a plan) | `oracle`, model `openai/gpt-6.2-astra` |
-| Builders (production code: mod Lua, app TypeScript) | `fixer` (default model) |
+| Builders (production code: mod Lua, app Rust) | `fixer` (default model) |
 | openai-tester (unit and game tests) | `fixer`, model `openai/gpt-6.2-astra` |
 | openai-reviewer (review every change) | `oracle`, model `openai/gpt-6.2-astra` (or `claude-review` when GPT is unavailable) |
 | openai-debugger (hard bugs) | `oracle`, model `openai/gpt-6.2-astra` |
 | UI look (the in-game chat window) | `designer` |
 
-Test commands: `bun run check` always; the game tests that cover the change (`test:game`, `test:goals`,
-`test:lines`, `test:planets`, `test:planet-goals`, `test:autopilot`, `test:bus`...; see CLAUDE.md). Game tests need the port they
+Test commands (from `rust/`): `cargo xtask check` always; the game suites that cover the change (`cargo xtask test game`, `goals`,
+`lines`, `planets`, `planet-goals`, `autopilot`, `bus`...; see CLAUDE.md). Game tests need the port they
 pick free: run them one after another. The decision log goes in `docs/log/YYYY-MM-DD.md`.
 
 When a GPT run reports it's out of quota or fails, give the same brief to the Claude agent for that role
