@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.58
+Date: 08. 12. 2026
+  Changes:
+    - A goal does the research unlocked by an action (making plates, a vault) before waiting for locked steam power; trigger items that are smelted are smelted. A fresh Nauvis map now automates red science by itself.
+    - Fulgora: keep-busy names the recycler step instead of "nothing left to do", then builds a lightning-powered recycler, feeds it by hand and reaches electronics, the lab and automation.
+    - A job that failed only because it isn't ready yet can be sent again; a take that isn't ready says a count waits.
+    - Timing checks in the test harness measure again before failing (same limits).
+  Bugfixes:
+    - The respawn of a test owner's dead engineer no longer crashes the game.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.57
 Date: 08. 12. 2026
   Changes:
