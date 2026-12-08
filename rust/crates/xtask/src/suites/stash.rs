@@ -1,4 +1,4 @@
-//! Real-game test of keep-busy's storage (scripts/test-stash.ts): with the engineer's inventory nearly full of ore, it builds an
+//! Real-game test of keep-busy's storage (former scripts/test-stash.ts): with the engineer's inventory nearly full of ore, it builds an
 //! iron chest near home and puts the ore in it.
 use crate::R;
 use crate::case::ensure;

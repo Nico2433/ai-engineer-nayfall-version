@@ -1,4 +1,4 @@
-//! The smelting columns' layout (autopilot's smelter_layout) on its own (scripts/test-smelter.ts): every part placed on flat grass in
+//! The smelting columns' layout (autopilot's smelter_layout) on its own (former scripts/test-smelter.ts): every part placed on flat grass in
 //! each frame (four directions, mirrored or not), nothing colliding, every underground belt paired, every inserter and furnace
 //! powered once a pole connects to an energy interface. Then ore and coal fed into the trunk: plates come out on both of the bus's
 //! plate rows, and coal on its middle row. `SMELTER_FRAMES=all` for all eight frames; default east and one turned.

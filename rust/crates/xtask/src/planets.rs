@@ -1,4 +1,4 @@
-//! Test worlds for each kind of start (scripts/planets.ts): the mods and startup settings that make it, and `start_planet`, which
+//! Test worlds for each kind of start (former scripts/planets.ts): the mods and startup settings that make it, and `start_planet`, which
 //! gets the planet's land generated on a started server and puts the test engineer on it. A headless --create has no player, so
 //! whatever a mod does on the first player's arrival is done here instead (only what the tests check), and said so.
 use crate::R;

@@ -1,4 +1,4 @@
-//! The main bus (scripts/test-bus.ts): with a smelting area's plate belts in place (as the ore lines leave them, each ending in an
+//! The main bus (former scripts/test-bus.ts): with a smelting area's plate belts in place (as the ore lines leave them, each ending in an
 //! inserter and chest, fed here from infinity chests by loaders), the owner's goal is built as a sub-factory beside the bus: the old
 //! belt ends cleared, the belts turned in and carried on as the bus, splitters and an underground belt bringing both plates onto one
 //! feeder belt, and inserters from it into the assemblers. Done once the goal's output is measured, with plates having come by belt.

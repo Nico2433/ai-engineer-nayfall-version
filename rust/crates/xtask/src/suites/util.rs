@@ -168,8 +168,8 @@ pub fn space_age() -> bool {
     std::env::var("TEST_SPACE_AGE").is_ok_and(|v| !v.is_empty())
 }
 
-/// The tool catalog the mod must answer: the frozen TS parity catalog (`tests/fixtures/tools.json`) with the live revisions
-/// the TS `TOOL_DEFS` has gained since.
+/// The tool catalog the mod must answer: the frozen parity catalog (`tests/fixtures/tools.json`) with the revisions made
+/// since.
 pub fn parity_catalog() -> R<Value> {
     let fixture_path = root()
         .join("rust")

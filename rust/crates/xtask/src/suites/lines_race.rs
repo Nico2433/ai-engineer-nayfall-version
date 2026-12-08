@@ -1,4 +1,4 @@
-//! The ore lines' planning racing a goal's column (scripts/test-lines-race.ts; an intermittent test:autopilot failure): the planner
+//! The ore lines' planning racing a goal's column (former scripts/test-lines-race.ts; an intermittent test:autopilot failure): the planner
 //! snapshots the goals' areas when its stepped work starts, and nothing keeps out of the plan until it's published, so a column
 //! reserved meanwhile went up where its belts go; building them then failed for good after the copper pairs had been moved out of
 //! their way. On flat grass with iron, coal and copper fields and an energy interface: a goal's area is added over a planned belt

@@ -1,4 +1,4 @@
-//! The engineer's corpse on flat ground (scripts/test-corpse.ts): after respawning it walks back for it by itself when the way is safe;
+//! The engineer's corpse on flat ground (former scripts/test-corpse.ts): after respawning it walks back for it by itself when the way is safe;
 //! beside a worm it doesn't go, says why once, and the recover_corpse tool refuses unless forced.
 use super::util::{Feed, flat, und, undefined};
 use crate::harness::with_server;

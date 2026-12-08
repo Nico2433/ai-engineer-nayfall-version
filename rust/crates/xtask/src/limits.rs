@@ -1,4 +1,4 @@
-//! Resources: the one lock every Factorio-running thing takes (Bun baseline runs, Rust suites, smoke, diag, eval, across
+//! Resources: the one lock every Factorio-running thing takes (Rust suites, smoke, diag, eval, across
 //! worktrees), and the limits cargo and Factorio run under. Limits live outside Cargo: `systemd-run --user --scope` with a memory
 //! cap and no swap, at low priority. Not being able to enforce them is an error; only `XTASK_NO_LIMITS=1` runs without them.
 use crate::R;
@@ -11,7 +11,7 @@ pub const NO_LIMITS: &str = "XTASK_NO_LIMITS";
 /// Set when this process was started by the re-exec below, so a scope that can't be verified is an error and not a loop.
 const REEXEC: &str = "XTASK_REEXEC";
 
-/// `FACTORIO_TESTS_LOCK`, else `/tmp/claude-<uid>/factorio-tests.lock` (the path every worktree and the Bun runs share).
+/// `FACTORIO_TESTS_LOCK`, else `/tmp/claude-<uid>/factorio-tests.lock` (the path every worktree shares).
 pub fn lock_path() -> PathBuf {
     if let Some(p) = std::env::var_os("FACTORIO_TESTS_LOCK").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);

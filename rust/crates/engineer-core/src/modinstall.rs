@@ -1,10 +1,10 @@
-//! Installing the Factorio mod this app version ships with (port of scripts/install-mod.ts + package-mod.ts). The zip is built
+//! Installing the Factorio mod this app version ships with (port of the former scripts/install-mod.ts + package-mod.ts). The zip is built
 //! by build.rs and embedded; installing removes older copies of the mod only, writes the zip atomically and enables it in
 //! mod-list.json. Other mods are never touched.
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// The mod zip for this app's version: top folder `ai-engineer_<version>/`, same contents as scripts/package-mod.ts.
+/// The mod zip for this app's version: top folder `ai-engineer_<version>/`, same contents as the former scripts/package-mod.ts.
 pub const MOD_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ai-engineer.zip"));
 
 /// The zip's file name, `ai-engineer_<version>.zip`.

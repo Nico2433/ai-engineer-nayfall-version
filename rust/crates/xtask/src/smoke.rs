@@ -1,4 +1,4 @@
-//! `cargo xtask smoke-app` (scripts/smoke-app.ts): end-to-end smoke test of the real app binary against a disposable test server.
+//! `cargo xtask smoke-app` (former scripts/smoke-app.ts): end-to-end smoke test of the real app binary against a disposable test server.
 //! `AIE_APP_BIN` or `RUST_APP_BIN`, default `rust/target/debug/ai-engineer` (build it first: `cargo build -p ai-engineer`). It needs
 //! port 47613 free (one copy of the app per computer): if another copy is running the test is skipped.
 //!

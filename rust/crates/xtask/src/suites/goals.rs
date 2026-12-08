@@ -1,4 +1,4 @@
-//! Goals (scripts/test-goals.ts): with keep-busy off, the owner's goal to automate electronic circuits is planned, built (assemblers on
+//! Goals (former scripts/test-goals.ts): with keep-busy off, the owner's goal to automate electronic circuits is planned, built (assemblers on
 //! power, fed by the engineer) and only counted done once the circuits really come out. Power is an electric energy interface, so
 //! this tests goals rather than the steam build order. Then military science (smelting beyond plates), stone not wasted, and research
 //! by goal. `SPEED` (default 10); `TEST_SPACE_AGE` adds the DLC.

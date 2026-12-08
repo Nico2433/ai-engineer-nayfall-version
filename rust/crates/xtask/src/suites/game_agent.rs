@@ -1,4 +1,4 @@
-//! The end-to-end flow at the end of scripts/test-game.ts, on the production Rust code: an owner message runs a (scripted) Claude turn
+//! The end-to-end flow at the end of the former scripts/test-game.ts, on the production Rust code: an owner message runs a (scripted) Claude turn
 //! through the real agent and runner, the job runs in the game over real RCON, and its job_done event wakes the AI again. Only the
 //! model is fake (a scripted `MessagesApi`); the agent, the runner, the protocol client (`RconGame`/`ScopedGame`) and the tool
 //! catalog (read from the running mod, not a copy) are `engineer-core`'s. A part of the old `game` suite: the rest of that suite

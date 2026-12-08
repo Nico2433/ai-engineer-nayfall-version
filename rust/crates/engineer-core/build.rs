@@ -1,4 +1,4 @@
-//! Zips ../../../mod (plus LICENSE) into OUT_DIR/ai-engineer.zip, laid out as scripts/package-mod.ts does
+//! Zips ../../../mod (plus LICENSE) into OUT_DIR/ai-engineer.zip, laid out as the former scripts/package-mod.ts does
 //! (`ai-engineer_<version>/...`), deterministically: sorted entries, fixed timestamps. The app embeds it to install the mod.
 #[path = "src/zipwrite.rs"]
 mod zipwrite;

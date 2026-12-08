@@ -1,4 +1,4 @@
-//! Characterization of a 0.2.40 save, and the migration that keeps it working (scripts/test-migration.ts; docs/plans/multi-engineer.md,
+//! Characterization of a 0.2.40 save, and the migration that keeps it working (former scripts/test-migration.ts; docs/plans/multi-engineer.md,
 //! steps 1 and 2).
 //!
 //! 1. A save is built by the 0.2.40 mod itself (`OLD_REF`'s mod/ folder, taken from git): two owners (the test owner 0 and owner 7),

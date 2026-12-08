@@ -86,7 +86,7 @@ commands.add_command("aie", {"command-help.aie"}, function(cmd)
   rcon.print(helpers.table_to_json(response))
   if localised then
     -- A bad LocalisedString (too deep, too many parameters) errors here, after the JSON line: say so in a
-    -- marker line the app turns into an error (scripts/lib/tips.ts PRINT_FAILED).
+    -- marker line the app turns into an error (PRINT_FAILED in rust/crates/engineer-core/src/tips.rs).
     local printed, err = pcall(rcon.print, localised)
     if not printed then rcon.print("\x15print failed: " .. tostring(err):gsub("[\r\n]", " ")) end
   end

@@ -1,4 +1,4 @@
-//! A disposable headless Factorio server with this mod, for the integration suites (port of scripts/factorio.ts): binary
+//! A disposable headless Factorio server with this mod, for the integration suites (port of the former scripts/factorio.ts): binary
 //! discovery, an exclusive private scratch folder, a copied save or seed 424242, DLC and required mods (copied, never linked),
 //! startup settings written before the map is made and read back from the running game, loopback-only game and RCON ports (a taken
 //! pair is retried), a random RCON password kept out of every log, a readiness deadline, a deadline on map creation, a bounded log

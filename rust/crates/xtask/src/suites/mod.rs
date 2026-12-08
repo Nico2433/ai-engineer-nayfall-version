@@ -1,4 +1,4 @@
-//! The ported suites: plain async functions, one file each, named like the old `scripts/test-<name>.ts`.
+//! The suites: plain async functions, one file each, named like the former `scripts/test-<name>.ts`.
 use crate::R;
 use std::future::Future;
 use std::pin::Pin;

@@ -1,6 +1,6 @@
 //! Factorio's mod-settings.dat: a version header and a property tree (wiki: Mod settings file format, Property tree).
 //! No command-line flag sets a startup setting, so a test writes this into its mods folder before `--create`
-//! (port of scripts/mod-settings.ts).
+//! (port of the former scripts/mod-settings.ts).
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq)]

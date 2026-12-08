@@ -1,4 +1,4 @@
-//! The smelting area growing with demand (scripts/test-grow.ts; stage 4 of the layout plan): on flat grass with big iron, coal and
+//! The smelting area growing with demand (former scripts/test-grow.ts; stage 4 of the layout plan): on flat grass with big iron, coal and
 //! copper fields, the ore lines are planned and built at once (by script, not by the engineer), and everything reaching the end of
 //! the bus's plate rows is taken away (loaders into infinity chests that delete it). The furnaces then run flat out, so grow_smelting
 //! adds two furnaces to a column and makes its field longer to match; a copper drill whose ore is used up is picked up and replaced

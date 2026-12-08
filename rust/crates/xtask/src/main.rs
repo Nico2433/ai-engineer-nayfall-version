@@ -2,7 +2,7 @@
 use std::process::ExitCode;
 use xtask::{R, check, commands, fake, limits, modzip, suites};
 
-const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list\n  test <suite>\n  diag <base|lines|red|spot> <save> …\n  smoke-app | eval planets\n  mod package\n(`cargo xtask list` shows the suites and what is ported)";
+const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list\n  test <suite>\n  diag <base|lines|red|spot> <save> …\n  smoke-app | eval planets\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -41,9 +41,8 @@ fn main() -> ExitCode {
 }
 
 fn run_suite(name: &str) -> R<()> {
-    let bun = commands::suite_bun(name)?;
     let Some(run) = suites::ported(name) else {
-        return Err(commands::not_ported(bun));
+        return commands::unknown(name);
     };
     xtask::case::check_break_setting()?;
     // The harness itself runs bounded, not only the game it starts.

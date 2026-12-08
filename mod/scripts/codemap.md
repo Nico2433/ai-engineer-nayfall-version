@@ -256,7 +256,7 @@ Important integration events: `paired`, owner messages, `job_done`, `job_failed`
 
 ## Change guide
 
-* New tool: add its schema to `catalog.lua` and its handler to `tools.lua` (the mod won't load with one missing), then copy the entry into `app/test/tool-catalog.ts`. If physical and long-running, implement a type in `jobs.lua`, rather than blocking inside the handler.
+* New tool: add its schema to `catalog.lua` and its handler to `tools.lua` (the mod won't load with one missing), and record the change in `parity_catalog()` (`rust/crates/xtask/src/suites/util.rs`), which the `game` suite compares with the mod's catalog. If physical and long-running, implement a type in `jobs.lua`, rather than blocking inside the handler.
 * New automation capability: distinguish recipe resolution (`goals`/`plan`) from physical execution (`cells`/`autopilot`). Adding recognition alone to the planner does not enable construction.
 * Layout change: preserve frames, reserved areas, and compatibility with saved layouts; review `frame`, `bus`, `cells`, `power`, and the geometry sections of `autopilot` together.
 * Crafting queue modification: call `triggers.update` before and after; when canceling, reset the snapshot.

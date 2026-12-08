@@ -1,4 +1,4 @@
-//! Startup mod settings in a test world (scripts/test-startup.ts): Any Planet Start + Fulgora Extended with aps-planet=fulgora,
+//! Startup mod settings in a test world (former scripts/test-startup.ts): Any Planet Start + Fulgora Extended with aps-planet=fulgora,
 //! written to mod-settings.dat before --create (the server start reads it back and fails on a mismatch). Also checks the linked
 //! mod zips load. Needs both mods downloaded in game (read from the mods folder, never changed).
 use crate::case::ensure_eq;

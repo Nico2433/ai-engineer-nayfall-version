@@ -1,4 +1,4 @@
-//! Mining outposts (scripts/test-outposts.ts, docs/plans/outposts.md commits 2-4): the `mine_patch` tool on scripted patches, each
+//! Mining outposts (former scripts/test-outposts.ts, docs/plans/outposts.md commits 2-4): the `mine_patch` tool on scripted patches, each
 //! case on its own fresh server (`PLANET=nauvis,fulgora`, `CASE=a,b` picks). Per case: the fixture (iron within 230 of home
 //! removed, a patch made by script), the tool call, the engineer running at `SPEED` until the goal completes or blocks, then checks
 //! on what was built and what the chest received over a game minute. Also times the planner call by call (stepped, the longest

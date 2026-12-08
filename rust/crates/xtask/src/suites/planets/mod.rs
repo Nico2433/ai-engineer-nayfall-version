@@ -1,4 +1,4 @@
-//! Each kind of start (scripts/test-planets.ts), checked against the game itself, not world.lua: the tiles' fluids, what nearby things
+//! Each kind of start (former scripts/test-planets.ts), checked against the game itself, not world.lua: the tiles' fluids, what nearby things
 //! give when mined, a few spoil results, recipes and trigger technologies, from docs/research/planet-starts.md. Each case also checks
 //! the mod answers and keeps its tool catalog among the case's mods. `PLANET=a,b` picks cases (default all, one after another, a new
 //! server each, then Gleba again for the brief).

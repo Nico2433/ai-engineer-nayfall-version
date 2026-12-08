@@ -1,4 +1,4 @@
-//! Keep-busy's pollution watch (scripts/test-pollution.ts): a row of iron drills and a (switched-off) biter nest six chunks east.
+//! Keep-busy's pollution watch (former scripts/test-pollution.ts): a row of iron drills and a (switched-off) biter nest six chunks east.
 //! Pollution is set by hand, chunk by chunk, to stand in for the cloud spreading toward the nest: first gun turret research and
 //! turrets on that side, then drills paused (kept built), restarted once the cloud pulls back, and all restarted when keep-busy is
 //! turned off. `SPEED` (default 10).

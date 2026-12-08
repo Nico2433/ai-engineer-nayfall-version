@@ -1,4 +1,4 @@
-//! A self-running line on Nauvis (scripts/test-lines.ts): an iron-plate goal with keep-busy off is built as burner drills on iron ore
+//! A self-running line on Nauvis (former scripts/test-lines.ts): an iron-plate goal with keep-busy off is built as burner drills on iron ore
 //! dropping straight into furnaces, inserters taking the plates into chests, and nobody carries ore. `SPEED` (default 20).
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
