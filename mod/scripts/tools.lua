@@ -870,16 +870,35 @@ local function lab_note(rec)
 end
 M.lab_note = lab_note -- (for test-planets)
 
+-- A technology named for an item it unlocks: automating that item is a goal, which does the research itself.
+local function automate_hint(tech)
+  for _, effect in ipairs(tech.prototype.effects or {}) do
+    local recipe = effect.type == "unlock-recipe" and prototypes.recipe[effect.recipe]
+    for _, product in ipairs(recipe and recipe.products or {}) do
+      if product.type == "item" and product.name == tech.name then
+        return "To automate " .. product.name .. ", call goal with item " .. product.name .. "; it does this research itself."
+      end
+    end
+  end
+end
+
 tools.research = function(rec, args)
+  local hint
   local force = rec.entity.force
   if args.technology then
     local tech = force.technologies[args.technology]
     if not tech then util.fail(not_a_technology(force, args.technology)) end
     if tech.researched then util.fail(args.technology .. " is already researched") end
+    hint = automate_hint(tech)
     local missing = missing_prerequisites(tech)
-    if #missing > 0 then util.fail(args.technology .. " needs " .. table.concat(missing, ", ") .. " first") end
+    if #missing > 0 then
+      util.fail(args.technology .. " needs " .. table.concat(missing, ", ") .. " first" .. (hint and (". " .. hint) or ""))
+    end
     local trigger = tech.prototype.research_trigger
-    if trigger then util.fail(args.technology .. " isn't researched in labs; it unlocks when you " .. trigger_text(trigger)) end
+    if trigger then
+      util.fail(args.technology .. " isn't researched in labs; it unlocks when you " .. trigger_text(trigger) ..
+        (hint and (". " .. hint) or ""))
+    end
     if not force.add_research(tech) then util.fail("Can't start researching " .. args.technology) end
   end
   local current = force.current_research
@@ -899,7 +918,7 @@ tools.research = function(rec, args)
   local own = e.surface.count_entities_filtered{type = "lab", force = force}
   return {current = current and current.name or nil, progress = current and math.floor(force.research_progress * 100) or nil,
     available_in_labs = #available > 0 and available or nil, unlock_by_doing = #by_doing > 0 and by_doing or nil,
-    lab_types_here = #types > 0 and types or nil, labs_built = own,
+    lab_types_here = #types > 0 and types or nil, labs_built = own, automate = hint,
     note = current and lab_note(rec) or nil}
 end
 

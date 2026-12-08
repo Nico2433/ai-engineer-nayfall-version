@@ -219,6 +219,16 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
         )
         .await?;
     }
+    c.lua(r###"game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="coal",count=30}"###).await?;
+    let before = inventory_count(c, "coal").await?;
+    c.tool("insert", json!({"x":x,"y":y,"item":"coal"})).await?;
+    let fill = done(c, drill, 60_000).await?;
+    let put = num(&fill["data"]["result"]["inserted"]);
+    check!(
+        drill,
+        put > 0. && put <= 10. && inventory_count(c, "coal").await? >= before - 10,
+        "fuel without a count only fills the drill: {fill}"
+    );
     for (px, py) in [(fx, fy), (x, y)] {
         c.tool("pick_up", json!({"x":px,"y":py})).await?;
         done(c, drill, 60_000).await?;
@@ -740,6 +750,14 @@ async fn orders(c: &Ctx<'_>) -> R<()> {
     )
     .await?;
     c.lua(r###"local f=game.forces.player f.technologies["steam-power"].researched=true f.technologies["electronics"].researched=true for _,e in pairs(game.surfaces[1].find_entities_filtered{type="character"}) do e.insert{name="iron-plate",count=100} e.insert{name="copper-plate",count=100} end"###).await?;
+    refused(
+        c,
+        "game/research",
+        "research",
+        json!({"technology":"automation-science-pack"}),
+        "unlocks when.*call goal with item automation-science-pack",
+    )
+    .await?;
     check_eq!(
         "game/research",
         c.tool("craft", json!({"recipe":"lab"})).await?["crafting"],

@@ -557,6 +557,27 @@ fn one_time_count(input: &str) -> Option<(String, String)> {
     })
 }
 
+/// The item an owner asked to keep producing: "automate X", "keep making X", "N X per minute".
+fn automate_item(input: &str) -> Option<String> {
+    spoken_lines(input).iter().rev().find_map(|line| {
+        if !line.starts_with("[Your owner says]") {
+            return None;
+        }
+        let text = strip_label(line).to_lowercase();
+        let m = rx!(r"\b(?:automate|keep (?:making|producing|crafting))\s+([a-z][a-z0-9 -]*)")
+            .captures(&text)
+            .or_else(|| rx!(r"\b\d+(?:\.\d+)?\s+([a-z][a-z0-9 -]*?)\s*(?:(?:per|a|an|every|each) (?:second|sec|minute|min)\b|/\s*(?:s|sec|m|min)\b)").captures(&text))?;
+        let words: Vec<&str> = m[1]
+            .split_whitespace()
+            .skip_while(|w| matches!(*w, "the" | "a" | "an" | "some" | "more" | "production" | "of" | "making" | "producing" | "crafting"))
+            .take_while(|w| {
+                !matches!(*w, "and" | "then" | "for" | "please" | "pls" | "in" | "into" | "to" | "from" | "now" | "so" | "with" | "on" | "by" | "before" | "thanks" | "at" | "using" | "near" | "here" | "automatically" | "per" | "every" | "each" | "a" | "an")
+            })
+            .collect();
+        (!words.is_empty()).then(|| item_name(&words.join(" ")))
+    })
+}
+
 /// A turn starts with an input (owner message or events), never with tool results or a nudge.
 fn starts_turn(m: &Value) -> bool {
     is_user(m)
@@ -1009,6 +1030,8 @@ struct State {
     /// The owner's open one-time count (count, item): a goal for that item is refused once. Kept across turns, since
     /// the mining or crafting before it ends the turn.
     one_time: Option<(String, String)>,
+    /// The item the owner asked to automate that has no goal yet, with the other item a goal was added for instead.
+    automate: Option<(String, Option<String>)>,
     /// The owner's request for action that nothing has closed yet (true: it asks to put something somewhere), so a
     /// silent reply to a later wake is nudged too.
     open_request: Option<bool>,
@@ -1193,6 +1216,7 @@ impl Agent {
                 spoken_from: 0,
                 hand_over: false,
                 one_time: None,
+                automate: None,
                 open_request: None,
                 jobs: JobMemory::default(),
                 cli_sessions: IndexMap::new(),
@@ -1435,6 +1459,7 @@ impl Agent {
             s.spoken_from = 0;
             s.hand_over = false;
             s.one_time = None;
+            s.automate = None;
             s.open_request = None;
             s.jobs = JobMemory::default();
             // The CLIs' own sessions, with their private homes, go with the conversation.
@@ -1456,6 +1481,7 @@ impl Agent {
     pub fn stopped(&self) {
         let mut s = self.st.borrow_mut();
         s.open_request = None;
+        s.automate = None;
         s.jobs = JobMemory::default();
     }
 
@@ -1746,6 +1772,10 @@ impl Agent {
             if count.is_some() || asks_for_action(input) {
                 self.st.borrow_mut().one_time = count;
             }
+            let automate = automate_item(input);
+            if automate.is_some() || asks_for_action(input) {
+                self.st.borrow_mut().automate = automate.map(|item| (item, None));
+            }
             if asks_for_action(input) {
                 let puts = spoken.iter().any(|l| {
                     rx!(
@@ -1853,6 +1883,16 @@ impl Agent {
                 // A job is running and the reply says it will be left to finish: neither nudge applies.
                 let lets_finish = self.job_running.get() && lets_job_finish(&said);
                 let hand_over = self.st.borrow().hand_over;
+                // Qwen3.5-9B automated an ingredient (lumber) and left the item asked for without a goal.
+                let missing_goal = match &self.st.borrow().automate {
+                    Some((wanted, Some(other))) if !said.contains('?') && !asks_owner(&said) => {
+                        Some(format!(
+                            "[App] Your owner asked to automate {wanted}, but your goal is for {other}. Call goal with item {wanted} (it researches and builds what {wanted} needs itself). If {other} is what they meant, just tell them."
+                        ))
+                    }
+                    _ => None,
+                };
+                let mut asks_goal = false;
                 let nudge: Option<String> = if greeting {
                     None
                 } else if overclaimed {
@@ -1864,6 +1904,9 @@ impl Agent {
                     Some(HAND_OVER_NUDGE.into())
                 } else if claims_inserted(&said) && !inserted {
                     Some(INSERT_NUDGE.into())
+                } else if missing_goal.is_some() {
+                    asks_goal = true;
+                    missing_goal
                 } else if said.trim().is_empty()
                     && (!spoken.is_empty() || self.st.borrow().open_request.is_some())
                     && !waking
@@ -1891,6 +1934,9 @@ impl Agent {
                 {
                     nudged = true;
                     nudges += 1;
+                    if asks_goal {
+                        self.st.borrow_mut().automate = None;
+                    }
                     self.append(
                         json!({"role": "user", "content": [{"type": "text", "text": nudge}]}),
                     )
@@ -1924,6 +1970,18 @@ impl Agent {
                     && matches!(tool_input["action"].as_str(), None | Some("add"))
                     && let Some(item) = tool_input["item"].as_str()
                 {
+                    {
+                        // A goal for the item asked for (or a name containing it: "iron" -> iron-plate) settles it.
+                        let mut s = self.st.borrow_mut();
+                        let goal = item_name(item);
+                        if let Some((wanted, other)) = &mut s.automate {
+                            if format!("-{goal}-").contains(&format!("-{wanted}-")) {
+                                s.automate = None;
+                            } else {
+                                *other = Some(goal);
+                            }
+                        }
+                    }
                     let refused = self
                         .st
                         .borrow_mut()

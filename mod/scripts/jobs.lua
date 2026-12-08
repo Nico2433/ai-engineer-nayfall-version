@@ -1869,6 +1869,11 @@ kinds.order_supply = {
   end,
 }
 
+-- Fuel put without a count into these burners fills their slot to this much, not everything held (a tower
+-- took all the peat, and nothing was left for upkeep).
+local FUEL_DEFAULT = 10
+local SMALL_BURNERS = {["agricultural-tower"] = true, ["mining-drill"] = true, inserter = true}
+
 kinds.insert = {
   start = function(rec, args)
     if not prototypes.item[args.item] then util.fail("No item called " .. tostring(args.item) .. "." .. util.did_you_mean(args.item)) end
@@ -1982,6 +1987,15 @@ function M.insert_tick(rec, job)
     local done = job.done or 0
     local have = e.get_item_count(job.item)
     local count = math.min(job.count and (job.count - done) or have, have)
+    local slot = not job.count and SMALL_BURNERS[job.target.type] and job.target.get_fuel_inventory()
+    local filled = false
+    if slot and count > 0 and slot.can_insert({name = job.item, count = 1}) then
+      local room = math.max(FUEL_DEFAULT - slot.get_item_count(job.item), 0)
+      if room == 0 then
+        util.fail(job.target.name .. " already holds " .. slot.get_item_count(job.item) .. " " .. job.item .. "; give count to put more")
+      end
+      filled, count = count > room, math.min(count, room)
+    end
     -- An inserter takes fuel only into its fuel slot: LuaEntity.insert put it in the inserter's hand, which dropped
     -- it into the chest it serves (wood in a farm's chest).
     local into = job.target.type == "inserter" and job.target.get_fuel_inventory() or job.target
@@ -2013,6 +2027,7 @@ function M.insert_tick(rec, job)
     end
     local note = short_note(job.done, job.count, job.item,
       full and "it's full" or job.exhausted and "none left nearby to mine" or "that's all you had")
+    if filled then note = "That fills its fuel; you kept the rest (give count to put more)" end
     -- A burner machine given ore but no fuel just sits there.
     local fuel = job.target.get_fuel_inventory()
     if fuel and fuel.is_empty() then

@@ -1571,3 +1571,27 @@ async fn a_silent_wake_is_nudged_only_while_the_owners_request_is_open() {
         assert!(!nudged(&t), "{request}");
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn automating_only_an_ingredient_of_what_the_owner_asked_for_is_nudged_once() {
+    let lumber = goal_call("g1", json!({"item":"lumber","per_second":0.167}));
+    for (ask, goal, nudged) in [
+        ("automate wood science packs", &lumber, true),
+        ("keep making wood science packs", &lumber, true),
+        ("I want 10 wood science packs per minute", &lumber, true),
+        ("automate lumber", &lumber, false),
+        ("build me a lumber mill", &lumber, false),
+    ] {
+        let monitor = || reply("end_turn", vec![text("I'll monitor the goal.")]);
+        let t = local(vec![goal.clone(), monitor(), monitor()], "qwen");
+        *t.hooks.handler.borrow_mut() =
+            Box::new(|_, _| Ok(ToolResult::Ok(json!({"status":"ACTIVE"}))));
+        t.run(&format!("[Your owner says] {ask}")).await;
+        let history = serde_json::to_string(&t.agent.history()).unwrap();
+        assert_eq!(
+            history.matches("Your owner asked to automate").count(),
+            usize::from(nudged),
+            "{ask}: {history}"
+        );
+    }
+}
