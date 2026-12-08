@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "ai-engineer"
-version = "0.2.54"
+version = "0.2.55"
 dependencies = [
  "async-trait",
  "chrono",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "ai-engineer-desktop"
-version = "0.2.54"
+version = "0.2.55"
 dependencies = [
  "ai-engineer",
  "eframe",
@@ -1138,7 +1138,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engineer-core"
-version = "0.2.54"
+version = "0.2.55"
 dependencies = [
  "async-trait",
  "auto-launch",
@@ -5323,7 +5323,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.2.54"
+version = "0.2.55"
 dependencies = [
  "async-trait",
  "engineer-core",

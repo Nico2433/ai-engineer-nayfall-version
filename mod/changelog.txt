@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.55
+Date: 07. 12. 2026
+  Changes:
+    - Item names in tools are read more naturally: articles ("the tree"), plurals ("Iron Plates", "wooden boxes") and tree/log for wood are resolved to the real name, and the result says how it was read.
+    - The test harness is Rust only (cargo xtask); Bun and the TypeScript scripts are gone.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.54
 Date: 07. 12. 2026
   Changes:
