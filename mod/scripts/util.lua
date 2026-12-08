@@ -446,18 +446,32 @@ local function known(name, kinds)
   return false
 end
 
--- A natural name that is no prototype ("Stone bricks", "iron_plate") read as the one it means: lowercase,
--- spaces/underscores to hyphens, then a trailing plural "s" dropped. `kinds` (default all) are the prototype
--- kinds the argument takes ({"recipe"} for craft's recipe), so it's read only as one of those. Nil when it
--- names one of any kind already, or none of `kinds`.
+-- Game words that name no prototype, read as the thing they stand for (only when that exists as a kind asked).
+local NAME_ALIASES = {tree = "wood", trees = "wood", log = "wood", logs = "wood"}
+
+-- A natural name that is no prototype ("the Stone bricks", "iron_plate", "tree") read as the one it means:
+-- lowercase, no leading article, spaces/underscores to hyphens, then a plural ("s", "es", "ies") made
+-- singular, or an alias. `kinds` (default all) are the prototype kinds the argument takes ({"recipe"} for
+-- craft's recipe), so it's read only as one of those. Nil when it names one of any kind already, or none of
+-- `kinds`, or when the plural could be two different names.
 function M.natural_name(name, kinds)
   if type(name) ~= "string" or name == "" or known(name, ALL_KINDS) then return nil end
   kinds = kinds or ALL_KINDS
-  local n = name:lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("[%s_]+", "-")
+  local n = name:lower():gsub("^%s+", ""):gsub("%s+$", "")
+  n = n:gsub("^an?%s+", ""):gsub("^the%s+", ""):gsub("^some%s+", ""):gsub("[%s_]+", "-")
   if known(n, kinds) then return n end
-  local single = n:match("^(.+)s$")
-  if single and known(single, kinds) then return single end
-  return nil
+  local found
+  local single, es, ies = n:match("^(.+)s$"), n:match("^(.+)es$"), n:match("^(.+)ies$")
+  if es and not (es:match("[sxzo]$") or es:match("[cs]h$")) then es = nil end
+  for _, candidate in pairs({single, es, ies and (ies .. "y")}) do
+    if known(candidate, kinds) then
+      if found and found ~= candidate then return nil end
+      found = candidate
+    end
+  end
+  local alias = NAME_ALIASES[n]
+  if not found and alias and known(alias, kinds) then found = alias end
+  return found
 end
 
 -- " Did you mean wooden-chest?" or "".

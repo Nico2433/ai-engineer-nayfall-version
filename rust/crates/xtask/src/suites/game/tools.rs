@@ -395,6 +395,27 @@ async fn mining_and_crafting(c: &Ctx<'_>) -> R<()> {
         "read 'stone bricks' as stone-brick",
         "read_as"
     );
+    // (Wood has no recipe: a failure carries the note too.)
+    for (said, meant) in [("Iron Plates", "iron-plate"), ("the tree", "wood")] {
+        let r = c.game.tool("recipes", json!({"item":said})).await?;
+        let answer = format!("{} {}", r.error, r.result);
+        check_match!(
+            "game/names",
+            answer,
+            &format!("read '{said}' as {meant}"),
+            "{said}"
+        );
+    }
+    for unknown in ["wooden boxes", "unobtainium"] {
+        refused(
+            c,
+            "game/names",
+            "recipes",
+            json!({"item":unknown}),
+            "No recipe makes",
+        )
+        .await?;
+    }
     c.lua(r###"game.surfaces[1].find_entities_filtered{type="character"}[1].insert{name="wood",count=2}"###).await?;
     c.tool("place", json!({"item":"wooden-chest","x":3,"y":12}))
         .await?;

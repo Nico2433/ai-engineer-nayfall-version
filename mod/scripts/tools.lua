@@ -1362,7 +1362,7 @@ local ITEM, RECIPE, SOURCE = {"item"}, {"recipe"}, {"item", "entity", "fluid", "
 local NAME_ARGS = {find = {name = SOURCE}, recipes = {item = {"item", "fluid"}}, craft = {recipe = RECIPE},
   goal = {item = {"item", "fluid"}, recipe = RECIPE}, mine = {name = {"item", "entity"}}, place = {item = ITEM, recipe = RECIPE},
   insert = {item = ITEM}, take = {item = ITEM}, give = {item = ITEM}, build_ghosts = {name = {"entity", "item", "tile"}},
-  cheat_items = {item = ITEM}}
+  cheat_items = {item = ITEM}, mine_patch = {resource = {"item", "entity"}}, plan = {goal = {"item", "fluid", "technology"}}}
 
 function M.run(id, name, args)
   local handler = tools[name]
