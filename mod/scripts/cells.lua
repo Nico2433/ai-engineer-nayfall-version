@@ -18,6 +18,7 @@ local reach = require("scripts.reach")
 local site = require("scripts.site")
 local compat = require("scripts.compat.loader")
 local farm = require("scripts.farm")
+local salvage = require("scripts.salvage")
 local outpost = require("scripts.outpost")
 local fluid_line = require("scripts.fluid_line")
 local unlock = require("scripts.unlock")
@@ -2241,6 +2242,14 @@ local function decide_goal(rec, w, goal, h)
   if goal.farm then return farm.decide(rec, w, goal, h, M) end
   -- (A mining outpost: outpost.lua.)
   if goal.outpost then return outpost.decide(rec, w, goal, h, M) end
+  -- (A recycle goal: salvage.lua's hand-fed recycler and the goal's chest.)
+  if goal.recycle then
+    goals.evaluate(rec, goal)
+    if goal.status ~= "ACTIVE" then return nil end
+    local action, why = salvage.goal_step(rec, w, goal, h, goals)
+    if action then action.info = {goal_id = goal.id, origin = goal.origin, label = "recycling"} end
+    return action, why
+  end
   goals.evaluate(rec, goal)
   if goal.status ~= "ACTIVE" and goal.status ~= "COMPLETE" then return nil end
   local building_why

@@ -778,11 +778,9 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
     let case = "planets/recycler-build";
     w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 1, ["lightning-rod"] = 1, ["medium-electric-pole"] = 1, ["processing-unit"] = 5, ["low-density-structure"] = 8, ["iron-gear-wheel"] = 80, ["transport-belt"] = 0, ["solid-fuel"] = 10, battery = 5}) do if c > 0 then e.insert{name = n, count = c} end end rcon.print(1)"##)
         .await?;
-    // An owner goal here is blocked with the recycler step (goals don't run one), never active or complete.
-    for (item, gets) in [
-        ("electronic-circuit", "electronic-circuit"),
-        ("automation-science-pack", "(copper|iron)-plate"),
-    ] {
+    // A goal for what only a recycler gives and that another machine must still make (red science) stays blocked with the
+    // recycler step: that kind of goal runs no assemblers.
+    for (item, gets) in [("automation-science-pack", "(copper|iron)-plate")] {
         let r = tool(w, "goal", json!({"item": item, "per_minute": 10})).await?;
         let goal = &r["result"];
         let reason = goal["reason"].as_str().unwrap_or("");
@@ -797,6 +795,51 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
         );
         tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
     }
+    // Electronic circuits only a recycler gives: a recycle goal (one a minute asks for 5 in its chest), done when the
+    // recycler it builds and feeds by hand has put them there, in words that say so and with no rate measured.
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "electronic-circuit", "per_minute": 1}),
+    )
+    .await?;
+    let (goal, id) = (&r["result"], r["result"]["id"].clone());
+    check!(
+        case,
+        goal["status"] == "ACTIVE"
+            && goal["target_count"] == json!(5)
+            && re(r"hand-fed recycling")?.is_match(goal["fed"].as_str().unwrap_or("")),
+        "an electronic-circuit goal is a hand-fed recycle goal ({r})"
+    );
+    w.lua("game.speed = 30 rcon.print(1)").await?;
+    let mut got = goal.clone();
+    for _ in 0..300 {
+        if got["status"] != "ACTIVE" {
+            break;
+        }
+        sleep(Duration::from_millis(1000)).await;
+        w.game.poll(0).await?;
+        got = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].clone();
+    }
+    let chest = w
+        .lua(r##"__ai-engineer__ local n = 0 local e = storage.engineers[0].entity for _, c in ipairs(e.surface.find_entities_filtered{type = "container"}) do n = n + c.get_item_count("electronic-circuit") end rcon.print(n)"##)
+        .await?;
+    let reason = got["reason"].as_str().unwrap_or("");
+    check!(
+        case,
+        got["status"] == "COMPLETE"
+            && num(&got["collected"]) >= 5.0
+            && chest.trim().parse::<f64>().unwrap_or(0.0) >= 5.0
+            && re(r"collected by hand-fed recycling")?.is_match(reason)
+            && re(r"not an automated line")?.is_match(reason)
+            && !reason.contains("is automated")
+            && got["measured_per_second"].is_null()
+            && got["verified"].is_null(),
+        "the circuits reach the goal's chest and it says hand-fed recycling ({got}; {chest} in chests)"
+    );
+    // (More parts for keep-busy's own run below: the goal used some.)
+    w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for n, c in pairs({["processing-unit"] = 5, ["iron-gear-wheel"] = 80, ["solid-fuel"] = 10}) do e.insert{name = n, count = c} end rcon.print(1)"##)
+        .await?;
     w.game.test_keep_busy(true).await?;
     w.lua("game.speed = 30 rcon.print(1)").await?;
     let read = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local o = {researched = {}, built = {}, doing = rec.auto and rec.auto.status or "", job = rec.job and rec.job.describe or "", tick = game.tick} for _, n in ipairs({"electronics","automation-science-pack","automation"}) do o.researched[n] = e.force.technologies[n].researched end for _, x in pairs(rec.built or {}) do if x.valid then o.built[x.name] = (o.built[x.name] or 0) + 1 if x.name == "recycler" then o.crafts = x.products_finished o.powered = x.is_connected_to_electric_network() end end end rcon.print(helpers.table_to_json(o))"##;

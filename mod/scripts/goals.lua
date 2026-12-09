@@ -2795,6 +2795,38 @@ function M.add_farm_at(rec, item, at, rate, origin)
   return add_farm(rec, book, "farm:" .. product .. ":" .. surface.name .. ":" .. tp.x .. "," .. tp.y, rate or DEFAULT_RATE, origin, farm)
 end
 
+-- A recycle goal (Fulgora: what only a recycler gives, reach.recycle_for): the engineer feeds a recycler of its own by
+-- hand (salvage.lua) and carries the products into a chest. It ends at a count, never at a measured rate, and says
+-- "hand-fed recycling", never "automated". The count: the goal's rate times RECYCLE_MINUTES (a goal has only a rate;
+-- one item a minute asks for 5), at least 1 and at most RECYCLE_MAX.
+local RECYCLE_MINUTES = 5
+local RECYCLE_MAX = 100
+
+local function add_recycle(rec, book, key, rate, origin, route, kit)
+  local e = rec.entity
+  local count = math.min(RECYCLE_MAX, math.max(1, math.ceil(rate * RECYCLE_MINUTES - 1e-9)))
+  local goal = {id = "g" .. book.next, key = key, kind = "recycle", item = route.item, rate = rate, origin = origin,
+    root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, made = 0, units = {},
+    samples = {}, recycle = {from = route.from, machine = route.machine, count = count, collected = 0, chest = kit.chest},
+    trace = {"recycle: " .. route.item .. " only comes out of a " .. route.machine .. " here; the engineer feeds it " .. route.from ..
+      " by hand in batches (" .. tostring(route.power or "no power source") .. " powers it) and carries the " .. route.item ..
+      " to a " .. kit.chest,
+      "ends when " .. count .. " " .. route.item .. " are in the chest (" .. RECYCLE_MINUTES .. " minutes of the asked rate, " .. RECYCLE_MAX ..
+      " at most): collected by hand-fed recycling, not an automated line"}}
+  book.next = book.next + 1
+  goal.tasks = {
+    {kind = "BUILD", target = route.machine, item = route.item, rate = rate, count = 1, machine = route.machine, executor = "recycle"},
+    {kind = "VERIFY", target = route.item, rate = rate, recycle = true},
+  }
+  for _, t in ipairs(goal.tasks) do
+    t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
+    t.parent, t.status = goal.id, "AVAILABLE"
+  end
+  book.list[#book.list + 1] = goal
+  M.touch(goal, rec.id)
+  return goal, false
+end
+
 -- A new goal to automate `item` at `rate` per minute, or the same one if it's already there.
 -- origin: "PLAYER" (the owner asked) or "AUTONOMOUS" (keep-busy chose it).
 -- What a blocked plan waits for that only a recycler gives (reach.recycle_for: Fulgora's green circuits and
@@ -2858,7 +2890,7 @@ function M.add(rec, item, rate, origin, recipe, tag)
   -- Asked for again at another rate (or naming the recipe it already uses) while it's still being worked on: that goal,
   -- never a second one. A blocked one is planned again; keep-busy's own adds are left alone.
   for _, goal in ipairs(origin == "PLAYER" and book.list or {}) do
-    if goal.kind == "automate" and goal.item == item and goal.surface == e.surface.name and (not recipe or goal.recipe == recipe)
+    if (goal.kind == "automate" or goal.kind == "recycle") and goal.item == item and goal.surface == e.surface.name and (not recipe or goal.recipe == recipe)
         and goal.status ~= "CANCELLED" and goal.status ~= "COMPLETE" then
       if goal.status == "BLOCKED" then goal.status = "CANCELLED" M.touch(goal, rec.id)
       else
@@ -2949,6 +2981,18 @@ function M.add(rec, item, rate, origin, recipe, tag)
         end
       end
       p.trace[#p.trace + 1] = "can't farm it yet: " .. no_farm
+    end
+  end
+  -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).
+  if not recipe and prototypes.item[item] then
+    local route = reach.recycle_for(reach.context(e.force, e.surface, home, {fluids = true}), item)
+    if route and route.item == item and not route.blocker then
+      for _, goal in ipairs(book.list) do
+        if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
+          goal.status = "CANCELLED" M.touch(goal, rec.id)
+        end
+      end
+      return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx))
     end
   end
   -- (The line was planned on the first resolve's recipe: kept only while the parts didn't change it.)
@@ -3220,6 +3264,22 @@ function M.evaluate(rec, goal)
     if M.evaluate_outpost then M.evaluate_outpost(rec, goal) end
     return
   end
+  if goal.recycle then
+    -- What its chest holds (never less than it held before: someone taking from it doesn't undo the collecting).
+    local R = goal.recycle
+    local surface = game.surfaces[goal.surface]
+    local chest = R.at and surface and surface.valid and surface.find_entities_filtered{name = prototypes.item[R.chest].place_result.name, position = R.at, radius = 0.3}[1]
+    if chest then R.collected = math.max(R.collected, chest.get_item_count(goal.item)) end
+    local build, verify = goal.tasks[1], goal.tasks[2]
+    build.status = R.at and "COMPLETE" or "AVAILABLE"
+    verify.measured = R.collected
+    verify.status = R.collected >= R.count and "COMPLETE" or (R.at and "VERIFYING" or "BLOCKED")
+    if goal.status == "ACTIVE" and verify.status == "COMPLETE" then
+      finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. " collected by hand-fed recycling into a " .. R.chest ..
+        " (the engineer fed " .. R.from .. " into its " .. R.machine .. " and carried the products; not an automated line, no rate measured)")
+    end
+    return
+  end
   if goal.evaluated and game.tick - goal.evaluated < EVAL_TICKS then return end
   goal.evaluated = game.tick
   local e = rec.entity
@@ -3484,6 +3544,10 @@ local function task_line(t)
     what = "build the " .. t.target .. " outpost: drills, a belt and a chest" .. (t.built and t.built > 0 and (", " .. t.built .. " drills built") or "")
   elseif t.kind == "VERIFY" and t.outpost then
     what = "measure " .. t.target .. " delivered into the outpost's chest over a game minute" .. (t.measured and (", now " .. t.measured .. "/s") or "")
+  elseif t.kind == "BUILD" and t.executor == "recycle" then
+    what = "set up a " .. tostring(t.machine) .. " with its power and a chest, fed by hand" .. (t.status == "COMPLETE" and ", done" or "")
+  elseif t.kind == "VERIFY" and t.recycle then
+    what = "collect " .. t.target .. " into the chest by hand-fed recycling" .. (t.measured and (", " .. t.measured .. " so far") or "")
   elseif t.kind == "BUILD" and t.executor == "farm" then
     what = "place a " .. tostring(t.machine) .. " planting " .. t.item .. ", an inserter and a chest for the harvest" ..
       (t.built and t.built > 0 and ", placed" or "")
@@ -3556,7 +3620,15 @@ function M.describe(goal, full)
   -- with how it is fed: `verified`). Outposts have their own measure (above); farms and the mall measure something else.
   d.target_per_second = d.per_second or per_s(goal.rate)
   local last = goal.tasks[#goal.tasks]
-  if last and last.kind == "VERIFY" and last.measured and not (goal.outpost or goal.farm or goal.products) then
+  if goal.recycle then
+    -- Collected by hand, counted: never a measured rate.
+    local R = goal.recycle
+    d.fed = "by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
+      " to a " .. R.chest .. "); not an automated line"
+    d.collected, d.target_count = R.collected, R.count
+    d.why_by_hand = nil
+  end
+  if last and last.kind == "VERIFY" and last.measured and not (goal.outpost or goal.farm or goal.products or goal.recycle) then
     d.measured_per_second = per_s(last.measured)
     if goal.status == "COMPLETE" then d.verified = verified_text(goal, last.measured, d.fed) end
   end

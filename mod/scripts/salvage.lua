@@ -18,7 +18,8 @@ M.HAND_UNITS = 10 -- lab technologies of at most this many units are fed by hand
 
 -- Offsets from the site's tile (the pole's), each the building's center: the recycler (2x4, its output
 -- north at (1.65, -2.3)) east of the pole, the power source west of it, accumulator south, lab north-west.
-local AT = {pole = {0.5, 0.5}, machine = {2, 0}, power = {-0.5, 0.5}, accumulator = {-1, 2}, lab = {-0.5, -2.5}}
+-- A recycle goal's chest goes under the pole.
+local AT = {pole = {0.5, 0.5}, machine = {2, 0}, power = {-0.5, 0.5}, accumulator = {-1, 2}, lab = {-0.5, -2.5}, chest = {0.5, 1.5}}
 
 -- item -> the recipes that give it by hand-recycling something (Fulgora's scrap-recycling), by name.
 local SCRAP
@@ -151,7 +152,7 @@ local function find_site(c, parts)
           and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then return false end
     end
     if e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
-    for _, key in ipairs({"pole", "machine", "power", "accumulator", "lab"}) do
+    for _, key in ipairs({"pole", "machine", "power", "accumulator", "lab", "chest"}) do
       local p = parts[key]
       if p then
         local q = at(t, key)
@@ -192,14 +193,14 @@ local function build(c, step, lab)
   local rec, h = c.rec, c.h
   local e = rec.entity
   local parts = {pole = part(step.pole), machine = part(step.machine), power = part(step.power),
-    accumulator = part(step.accumulator), lab = part(lab or "lab")}
+    accumulator = part(step.accumulator), lab = part(lab or "lab"), chest = part(step.chest)}
   if not (parts.pole and parts.machine and parts.power) then return nil end
   local tile = find_site(c, parts)
   if not tile then return nil end
   local function standing(key) return e.surface.count_entities_filtered{name = parts[key].entity, position = at(tile, key), radius = 0.3} > 0 end
   local places, todo = {}, new_todo(c)
-  for _, key in ipairs({"pole", "power", "machine", "lab"}) do
-    if (key ~= "lab" or lab) and not standing(key) then
+  for _, key in ipairs({"pole", "power", "machine", "chest", "lab"}) do
+    if parts[key] and (key ~= "lab" or lab) and not standing(key) then
       walk(c, parts[key].item, 1, 0)
       places[#places + 1] = {parts[key].item, {position = at(tile, key)}}
     end
@@ -238,7 +239,17 @@ local function recycle(c, leaf)
   if not r or (rec.built or {})[r.unit_number] ~= r then return nil end
   local out, input = r.get_output_inventory(), r.get_inventory(defines.inventory.crafter_input)
   local busy = not input.is_empty() or r.is_crafting()
+  if leaf.goal then
+    -- (A goal's: where its chest stands, for it to count what's collected.)
+    leaf.goal.at, leaf.goal.site = at(tile, "chest"), tile
+  end
   if not out.is_empty() and (not busy or out.get_item_count(leaf.item) >= leaf.n) then
+    -- (A goal's products go on into its chest, in that order: route() would sort the visits by distance.)
+    local chest = leaf.goal and e.surface.find_entities_filtered{name = prototypes.item[step.chest].place_result.name, position = at(tile, "chest"), radius = 0.3}[1]
+    local n = out.get_item_count(leaf.item)
+    if chest and n > 0 then
+      return {kind = "steps", args = {steps = {h.take(r).step, h.insert(chest, leaf.item, n).step}}, describe = "collecting " .. leaf.item .. " into the goal's chest"}
+    end
     return h.route(rec, {h.take(r)}, "emptying the recycler")
   end
   if busy then
@@ -248,7 +259,7 @@ local function recycle(c, leaf)
   local count = math.min(math.ceil(leaf.n / math.max(step.yield, 0.001)), M.FEED)
   new_todo(c)
   walk(c, step.from, count, 0)
-  if c.todo.leaf then return nil end
+  if c.todo.leaf then return nil, "waiting: " .. step.from .. " itself only comes out of a recycler" end
   action, why = get(c)
   if action ~= false then return answer(action, why) end
   return h.route(rec, {h.insert(r, step.from, math.min(count, e.get_item_count(step.from)))}, "feeding " .. step.from .. " to the recycler")
@@ -262,6 +273,23 @@ local function hold(c, list)
   if action ~= false then return action, why end
   if c.todo.leaf then return recycle(c, c.todo.leaf) end
   return nil, nil, true
+end
+
+-- A recycle goal's next job (cells' decide_goal): the recycler site with the goal's chest built, the recycler
+-- fed by hand, its products carried into the chest. The goal's chest count is what goals.evaluate reads.
+-- `goals` is passed in (goals.lua requires this file). Returns an action, or nil and what it waits for.
+function M.goal_step(rec, w, goal, h, goals)
+  local R, e = goal.recycle, rec.entity
+  local c = {rec = rec, w = w, h = h, ctx = reach.context(e.force, e.surface, h.search_center(rec), {fluids = true})}
+  local route = reach.recycle_for(c.ctx, goal.item)
+  if not (route and route.item == goal.item) or route.blocker then
+    goals.block(rec, goal, "NEEDS_RECYCLER", goal.item .. " no longer comes out of a recycler I can run here" .. (route and route.blocker and (": " .. route.blocker) or ""))
+    return nil
+  end
+  local step = {}
+  for k, v in pairs(route) do step[k] = v end
+  step.chest = R.chest
+  return recycle(c, {item = goal.item, n = math.max(R.count - R.collected, 1), route = step, goal = R})
 end
 
 -- The next job toward `intent` (a recycle intent), or nil and what it waits for; nil, nil when the engineer
