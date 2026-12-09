@@ -926,6 +926,9 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
     println!("  {line}");
     // (Planting at the start, before the other checks research anything; checked with the tower flip later.)
     let planting_before = w.game.world(json!({})).await?;
+    if name == "obsidiax" {
+        println!("  {}", site::check_fuel_hint(&w).await?);
+    }
     println!("  {}", print_notes(name, &w).await?);
     if name == "obsidiax" || name == "fulgora" {
         println!("  {}", peat::check_native(name, &w).await?);

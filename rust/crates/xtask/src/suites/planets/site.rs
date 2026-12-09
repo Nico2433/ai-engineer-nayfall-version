@@ -854,6 +854,23 @@ fn goal_has_path(g: &Value) -> bool {
     g["result"].to_string().contains("plant_path")
 }
 
+// Obsidiax at the start, nothing granted or researched: a red-science goal is blocked on the ice foundry's cubes and says which
+// recipe gives them, the research to it and the first thing to do (the live milestone runs got only "none obtainable here yet").
+// The ledger is emptied after.
+pub(super) async fn check_fuel_hint(w: &World<'_>) -> R<String> {
+    let case = "planets/fuel-hint";
+    let r = tool(w, "goal", json!({"item": "automation-science-pack"})).await?;
+    let reason = r["result"]["reason"].as_str().unwrap_or("").to_string();
+    w.lua("__ai-engineer__ storage.goals[0] = nil rcon.print(1)")
+        .await?;
+    check!(
+        case,
+        reason.contains("the recipe copper-bacteria-basic gives obsidiax-obsidian-cube: research obsidiax-welcome, rocks-iron-copper, copper-bacteria-basic; first: mine wood-rock-tree"),
+        "NO_FUEL names the way to the fuel ({r})"
+    );
+    Ok("fuel hint: a fresh red-science goal names the cube recipe and its first step".into())
+}
+
 // Obsidiax has no water for steam: with the assembling machines researched too, a red-science goal takes the burner ice foundry
 // (it crafts and burns obsidian cubes), plans no power, and builds its column where the lava keeps it warm, until it makes packs.
 // Run last: it researches.

@@ -270,7 +270,7 @@ local function choose(ctx, item, stack, depth, kind)
       local fuel = g.fuel_import and g.fuel_import(nf)
       o.blockers[#o.blockers + 1] = fuel and {code = "NEEDS_IMPORT", what = fuel.item, item = fuel.item, planets = fuel.planets,
         fuel = nf.name, per_machine = fuel.per_machine, why = why, hint = fuel.hint, text = "needs " .. fuel.item}
-        or {code = "NO_FUEL", what = nf.name, text = why}
+        or {code = "NO_FUEL", what = nf.name, text = why .. (g.fuel_hint and g.fuel_hint(nf) or "")}
     elseif not machine.unlocked and machine.item then
       merge(o, unlock_item(ctx, machine.item))
     end
@@ -961,6 +961,24 @@ function M.game_graph(force, surface, center, at_hand)
         end
       end
     end
+  end
+  -- For burner `nf` nothing here fuels yet: the recipe giving a fuel it burns that is the least research away
+  -- (Obsidiax: the foundry's bacteria recipes give obsidian cubes), as text after the NO_FUEL blocker, or "".
+  g.fuel_hint = function(nf)
+    local burner, best = reach.burner(prototypes.entity[nf.name]), nil
+    for _, f in ipairs(reach.fuels()) do
+      for _, name in ipairs(reach.burns(burner, f.name) and g.producers(f.name) or {}) do
+        local u = not g.enabled(name) and g.surface_ok(name) and unlock_research(g, name)
+        if u and not u.blockers[1] and u.research[1] and (not best or #u.research < #best.research
+            or (#u.research == #best.research and name < best.recipe)) then
+          best = {recipe = name, fuel = f.name, research = u.research}
+        end
+      end
+    end
+    if not best then return "" end
+    local first = g.tech(best.research[1])
+    return " (the recipe " .. best.recipe .. " gives " .. best.fuel .. ": research " .. table.concat(best.research, ", ") ..
+      (first.trigger and ("; first: " .. first.trigger) or "") .. ", then ask for this again)"
   end
   -- A fuel to ask the owner for when nothing here fuels burner `nf` (g.machine's no_fuel): one it burns that
   -- can't be made here now (whatever this planet gives later: Fulgora's coal synthesis) but another planet
