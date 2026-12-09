@@ -361,9 +361,9 @@ end
 
 -- For an item this surface can't give but another planet does: "X can't be made on P; ask your owner to bring
 -- it (found on ...)", else nil (imports.away_text around home). Only on failure paths: the checker isn't cheap.
-local function off_world(rec, item, chk)
+local function off_world(rec, item, chk, count)
   local e = rec.entity
-  return imports.away_text(e.force, e.surface, (rec.auto and rec.auto.home) or e.position, item, chk)
+  return imports.away_text(e.force, e.surface, (rec.auto and rec.auto.home) or e.position, item, chk, count)
 end
 
 local plant_note -- (below, with unlocked_by)
@@ -442,8 +442,8 @@ end
 tools.recipes = function(rec, args)
   local e = rec.entity
   -- An item this planet can't give but another does is an import, not local work.
-  local import = type(args.item) == "string" and off_world(rec, args.item)
-  if import then return {item = args.item, import = import} end
+  local import = type(args.item) == "string" and off_world(rec, args.item, nil, tonumber(args.count))
+  if import then return {item = args.item, import = import, say = "Tell your owner: " .. import} end
   local handcraft = e.prototype.crafting_categories or {}
   local ctx, chk = {}, nil
   -- One recipe's entry (`product` the one asked for; nil when the recipe itself was named) and its rank:
@@ -565,7 +565,7 @@ local ITEMS_LIMIT = 150
 
 -- Items listed by group or search: the ones this planet can't give but another does go apart, as imports
 -- ({name, found_on}), so they aren't taken for local work. `chk` is one imports.checker for the call.
-local ELSEWHERE_NOTE = "can't be made on this planet: ask your owner to bring them"
+local ELSEWHERE_NOTE = "can't be made on this planet: ask your owner to bring them (found_on says where)"
 local function sort_out(rec, names)
   local here, elsewhere, chk = {}, {}, nil
   local e = rec.entity
@@ -756,7 +756,7 @@ tools.craft = function(rec, args)
     for _, i in ipairs(recipe.ingredients) do
       if i.type == "item" and e.get_item_count(i.name) < i.amount then
         local product = recipe.prototype.main_product
-        return product and product.type == "item" and off_world(rec, product.name) or nil
+        return product and product.type == "item" and off_world(rec, product.name, nil, (args.count or 1) * (product.amount or 1)) or nil
       end
     end
     return nil
@@ -1221,7 +1221,7 @@ tools.mine = function(rec, args)
   -- (Nothing drops it by hand: an import says who can bring it. The job says so too when none is in reach.)
   local started, result = pcall(jobs.start, rec, "mine", args)
   if not started then
-    local away = off_world(rec, args.name)
+    local away = off_world(rec, args.name, nil, tonumber(args.count))
     if away then util.fail(away) end
     error(result, 0)
   end

@@ -269,8 +269,9 @@ pub(super) async fn check_advice(name: &str, w: &World<'_>) -> R<String> {
             Ok(txt(&r))
         };
         tool(w, "stop", json!({})).await?;
-        let asks =
-            re(r"can't be made on lignumis; ask your owner to bring it \(found on [^)]*nauvis")?;
+        let asks = re(
+            r"can't be made on lignumis; ask your owner to bring (?:it|\d+) \(found on [^)]*nauvis",
+        )?;
         for (n, a) in [
             ("find", json!({"name": "iron-ore"})),
             ("mine", json!({"name": "iron-ore"})),

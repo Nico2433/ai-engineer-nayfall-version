@@ -1688,6 +1688,52 @@ async fn hand_work_before_the_goal_the_owner_asked_for_is_refused_once() {
     }
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn hand_placing_before_the_goal_is_refused_a_few_times() {
+    let place = |id: &str| {
+        reply(
+            "tool_use",
+            vec![call(
+                id,
+                "place",
+                json!({"item":"obsidiax-foundry","x":1,"y":2}),
+            )],
+        )
+    };
+    let steps = |id: &str| {
+        reply(
+            "tool_use",
+            vec![call(
+                id,
+                "steps",
+                json!({"steps":[{"action":"craft","recipe":"boiler"}]}),
+            )],
+        )
+    };
+    let goal = || goal_call("g1", json!({"item":"wood-science-pack"}));
+    let done = || reply("end_turn", vec![text("Should I do anything else?")]);
+    for (ask, calls, ran) in [
+        (
+            "automate the first science pack this planet needs",
+            vec![place("a"), steps("b"), goal(), place("c")],
+            vec!["goal", "place"],
+        ),
+        (
+            "automate wood science packs",
+            vec![place("a"), place("b"), place("c"), place("d")],
+            vec!["place"],
+        ),
+        ("make me a foundry", vec![place("a")], vec!["place"]),
+    ] {
+        let mut responses = calls;
+        responses.push(done());
+        let t = local(responses, "qwen");
+        *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+        t.run(&format!("[Your owner says] {ask}")).await;
+        assert_eq!(t.hooks.tool_names(), ran, "{ask}");
+    }
+}
+
 fn goal_added(_: &str, input: &Value) -> ToolOutcome {
     Ok(ToolResult::Ok(
         json!({"id": "g1", "status": if input["action"] == "cancel" { "CANCELLED" } else { "ACTIVE" }}),

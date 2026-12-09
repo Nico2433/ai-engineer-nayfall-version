@@ -688,6 +688,10 @@ struct Automate {
     done_other: Option<String>,
     /// Hand work was already refused once, or a goal for it was tried.
     hand_refused: bool,
+    /// A goal for it was tried.
+    goal_tried: bool,
+    /// Hand placing or steps refused so far.
+    place_refusals: usize,
     cancel_refusals: usize,
 }
 
@@ -699,6 +703,8 @@ impl Automate {
             other: None,
             done_other: None,
             hand_refused: false,
+            goal_tried: false,
+            place_refusals: 0,
             cancel_refusals: 0,
         }
     }
@@ -706,6 +712,18 @@ impl Automate {
 
 /// How often cancelling the goal the owner asked for is refused before it's let through.
 const MAX_CANCEL_REFUSALS: usize = 3;
+
+/// How often hand placing (a machine away from where it works) or hand steps are refused before the goal exists.
+const MAX_PLACE_REFUSALS: usize = 3;
+
+/// A `steps` call that crafts, mines or places by hand.
+fn steps_by_hand(input: &Value) -> bool {
+    input["steps"].as_array().is_some_and(|steps| {
+        steps
+            .iter()
+            .any(|s| matches!(s["action"].as_str(), Some("craft" | "mine" | "place")))
+    })
+}
 
 /// A turn starts with an input (owner message or events), never with tool results or a nudge.
 fn starts_turn(m: &Value) -> bool {
@@ -2176,6 +2194,26 @@ impl Agent {
                         continue;
                     }
                 }
+                // Qwen3.5-9B hand-placed a foundry away from the lava, then crafted boilers, never adding the goal.
+                // Refused a few times while no goal for the request exists.
+                if is_local && (name == "place" || (name == "steps" && steps_by_hand(&tool_input)))
+                {
+                    let refusal = match &mut self.st.borrow_mut().automate {
+                        Some(a) if !a.goal_tried && a.place_refusals < MAX_PLACE_REFUSALS => {
+                            a.place_refusals += 1;
+                            let wanted = a.target.name();
+                            Some(format!(
+                                "Your owner asked to automate {wanted}: call goal with {} first (it researches, builds, places and feeds what {wanted} needs itself); don't build it by hand.",
+                                a.target.goal_with()
+                            ))
+                        }
+                        _ => None,
+                    };
+                    if let Some(refusal) = refusal {
+                        Self::push_tool_error(&mut results, id, refusal);
+                        continue;
+                    }
+                }
                 // Small local models automate "make me 10 bricks" instead of making them. Refused once, and kept out of
                 // `failed` so that insisting goes through.
                 if is_local
@@ -2352,6 +2390,7 @@ impl Agent {
                         let pack = matches!(a.target, Target::Pack) && goal["lab_input"] == true;
                         if pack || a.target.covers(&item) {
                             a.hand_refused = true;
+                            a.goal_tried = true;
                             if !is_error && goal["status"] == "COMPLETE" {
                                 s.automate = None;
                             } else if !is_error && goal["status"] != "BLOCKED" {
