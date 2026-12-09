@@ -43,6 +43,7 @@ M.MAX_FAILS = MAX_FAILS -- (for test:lines-race)
 -- Refuel when a machine is below LOW coal, then top up every machine below REFUEL to FILL (big top-ups
 -- mean fewer trips around the base).
 local LOW, REFUEL, FILL = 3, 10, 20
+M.OTHER_FILL = 6 -- (a fuel of another kind: topped up to this)
 -- Furnace outputs are collected from this many plates (a stone furnace stops at 100).
 local COLLECT_AT = 40
 -- Plates collected only while holding fewer than this many of them (10 stacks).
@@ -243,6 +244,9 @@ local function survey(rec)
       if recipe and recipe.name == PACK then w.packs[#w.packs + 1] = entity end
       -- (A burner assembler, Lignumis's: refueled like the furnaces.)
       if entity.get_fuel_inventory() then w.burners[#w.burners + 1] = entity end
+      -- A machine smelting by hand (hand_smelt: Obsidiax's foundry): collected from like a furnace.
+      local at = recipe and state(rec).hand_spots and state(rec).hand_spots[recipe.name]
+      if at and key_of(at) == key_of(entity.position) then w.furnaces[#w.furnaces + 1] = entity end
     elseif entity.type == "inserter" then
       w.inserters[#w.inserters + 1] = entity
       -- A burner inserter (a burner goal's cells) is refueled like the furnaces it feeds.
@@ -604,9 +608,24 @@ local function maintenance(rec, w, refuel_only)
       -- a farm's from the fruit, and the insert failed again every minute, stopping everything else.)
       local fi = f and l.entity.get_fuel_inventory()
       if fi and not fi.can_insert({name = f, count = 1}) then f = nil end
-      local n = f and math.min(l.fill - l.fuel, spare[f]) or 0
+      -- (A fuel of another kind, Obsidiax's cubes of 50 MJ, is only topped up to a few.)
+      local fill = f and f ~= fuel_item and math.min(l.fill, M.OTHER_FILL) or l.fill
+      local n = f and math.min(fill - l.fuel, spare[f]) or 0
       if n > 0 then todo[#todo + 1] = insert(l.entity, f, n); spare[f] = spare[f] - n end
       if f == fuel_item then need = need + l.fill - l.fuel end
+      l.other = f and f ~= fuel_item and spare[f] <= 0 and fill - l.fuel > 0 and f or nil
+    end
+    -- A machine low on a fuel the engineer holds none of and the world doesn't give (Obsidiax's cubes, which a foundry smelting
+    -- the bacteria makes beside the plates): got like any item, smelted by hand when that's the way (hand_smelt).
+    if #todo == 0 then
+      for _, l in ipairs(low) do
+        if l.other then
+          local action = M.nested(rec, function()
+            return M.get_items(rec, w, {{l.other, M.OTHER_FILL - l.fuel}}, "fuel for the " .. l.entity.name)
+          end)
+          if action then return action end
+        end
+      end
     end
     -- (Only the world's fuel is gathered here, as before; when every machine short of fuel burns something
     -- else, that fuel is inserted when held.)
@@ -1019,6 +1038,8 @@ local function get_items(rec, w, list, label, opts)
   end
   return nil, nil, false
 end
+
+M.get_items = get_items -- (maintenance, above, asks for fuel with it)
 
 -- get_items' turn at the force's production (base_supply.lua, its map setting on): what's short of `list`
 -- itself, then the hand-crafted intermediates it's made of, then its raw materials (`raw`, by name), the
@@ -4881,21 +4902,65 @@ function M.obtainable(rec, item, depth, more)
   return false
 end
 
--- An enabled recipe a stone furnace smelts `item` with, from one ingredient the engineer can come by
--- (recipes by name). With `any`, failing that the first enabled one: its output may be waiting in a furnace.
+-- The machine the engineer smelts `recipe` in by hand (hand_smelt): the stone furnace where it takes it, else a burner
+-- machine making its category that works here, can be had (its recipe enabled) and has a fuel here (Obsidiax's
+-- foundry for the bacteria that give plates and cubes). Nil when there's none.
+function M.hand_machine(rec, recipe)
+  local e = rec.entity
+  local furnace = prototypes.entity[FURNACE]
+  if furnace and util.crafted_by(recipe, furnace.crafting_categories) then return FURNACE end
+  -- (Kept for the tick, as belt_makeable: asked for each recipe of an item many times in a decision.)
+  if M.machine_tick ~= game.tick then M.machine_tick, M.machine_cache = game.tick, {} end
+  local key = e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
+  if M.machine_cache[key] ~= nil then return M.machine_cache[key] or nil end
+  if not M.machine_names then
+    M.machine_names = {}
+    for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = {"assembling-machine", "furnace"}}})) do
+      M.machine_names[#M.machine_names + 1] = name
+    end
+    table.sort(M.machine_names)
+  end
+  local found = false
+  -- (Items in and out only: a fluid recipe isn't something to feed by hand.)
+  local plain = true
+  for _, x in ipairs(recipe.products) do plain = plain and x.type == "item" end
+  for _, x in ipairs(recipe.ingredients) do plain = plain and x.type == "item" end
+  for _, name in ipairs(plain and M.machine_names or {}) do
+    local p = prototypes.entity[name]
+    local item = p.items_to_place_this and p.items_to_place_this[1]
+    local r = item and e.force.recipes[item.name]
+    if not found and not p.hidden and M.reach.burner(p) and util.crafted_by(recipe, p.crafting_categories)
+        and M.reach.surface_ok(p, e.surface) and r and r.enabled and M.reach.fuel_for(p, e.surface, e.force, M.search_center(rec)) then
+      found = name
+    end
+  end
+  M.machine_cache[key] = found
+  return found or nil
+end
+
+-- An enabled recipe `item` is smelted with by hand, from one ingredient the engineer can come by (recipes by name): the
+-- stone furnace's, or one a burner machine takes (hand_machine) that gives more of `item` for the ingredient (Obsidiax's
+-- bacteria: 1-3 plates in a furnace, 1-10 and cubes in the foundry). With `any`, failing that the first enabled one: its
+-- output may be waiting in a furnace.
 function M.smelt_recipe(rec, item, depth, any)
   local force = rec.entity.force
-  local furnace = prototypes.entity[FURNACE]
-  local categories = furnace and furnace.crafting_categories or {}
-  local first
+  local first, best, best_yield, best_standing
   for _, name in ipairs(M.sources.smelted_by(item)) do
     local r = force.recipes[name]
-    if r and r.enabled and util.crafted_by(r, categories) then
-      if M.obtainable(rec, r.ingredients[1].name, (depth or 0) + 1) then return r end
+    local machine = r and r.enabled and not r.hidden and M.hand_machine(rec, r.prototype)
+    if machine then
+      if M.obtainable(rec, r.ingredients[1].name, (depth or 0) + 1) then
+        local yield = M.makes(r, item) / r.ingredients[1].amount
+        -- (The same yield: the recipe a machine of ours is set to already, so it isn't switched back and forth.)
+        local standing = machine ~= FURNACE and (state(rec).hand_spots or {})[name] ~= nil
+        if not best or yield > best_yield + 1e-9 or (standing and yield > best_yield - 1e-9 and not best_standing) then
+          best, best_yield, best_standing = r, yield, standing
+        end
+      end
       first = first or r
     end
   end
-  return any and first or nil
+  return best or (any and first) or nil
 end
 
 -- How many `item` one craft of `recipe` makes.
@@ -4930,8 +4995,11 @@ function M.free_for(furnace, recipe, plate)
   for _, it in ipairs(input and input.get_contents() or {}) do
     if it.name ~= recipe.ingredients[1].name then return false end
   end
+  -- (Its outputs: the plates, and what else the recipe makes beside them, Obsidiax's cubes.)
+  local products = {[plate] = true}
+  for _, p in ipairs(recipe.products) do products[p.name] = true end
   for _, it in ipairs(furnace.get_output_inventory().get_contents()) do
-    if it.name ~= plate then return false end
+    if not products[it.name] then return false end
   end
   return true
 end
@@ -4949,25 +5017,40 @@ function M.hand_spot(rec, name)
   local proto = prototypes.entity[name]
   local odd = proto and proto.tile_width % 2 == 1 and 0.5 or 0
   local half = proto and math.ceil(proto.tile_width / 2) + 1 or 2
-  local hx, hy = math.floor(home.x + 0.5), math.floor(home.y + 0.5)
-  -- (Where machines freeze, the first spot a heat source reaches; else the first spot. Heat is only looked for
-  -- with a heat source within reach of the spots.)
-  local cold = proto and M.site.needs_heat(e.surface, proto) and M.site.nearest_heat(e.surface, {x = hx, y = hy}, 24) ~= nil
+  -- (Where machines freeze (Obsidiax), the first spot that stays warm: round home, the nearest liquid of each kind (lava shores, which
+  -- its compat pack heats) and heat source, as a column's (cells.find_column). Heat is only looked for with a heat source within reach
+  -- of the spots, as before, else the first spot.)
+  local cold = proto and M.site.needs_heat(e.surface, proto)
+  local anchors = {home}
+  if cold then
+    local near = power.nearest_fluids(e.surface, home, 256)
+    local labels = {}
+    for label in pairs(near) do labels[#labels + 1] = label end
+    table.sort(labels)
+    for _, label in ipairs(labels) do anchors[#anchors + 1] = near[label].position end
+    local heat = M.site.nearest_heat(e.surface, home, 64)
+    if heat then anchors[#anchors + 1] = heat.position end
+  end
   local first
-  for _, o in ipairs(offsets()) do
-    local p = {x = hx + o[1] + odd, y = hy + o[2] + odd}
-    local area = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
-    local clear = not s.skip[p.x .. "," .. p.y]
-    for _, a in ipairs(avoid) do
-      if clear and a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
-          and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then clear = false end
-    end
-    if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
-        and can_place(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
-      if not cold or M.site.warm(e.surface, name, p, 0) then return p end
-      first = first or p
+  for _, anchor in ipairs(anchors) do
+    local hx, hy = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
+    for _, o in ipairs(offsets()) do
+      local p = {x = hx + o[1] + odd, y = hy + o[2] + odd}
+      local area = {left_top = {x = p.x - half, y = p.y - half}, right_bottom = {x = p.x + half, y = p.y + half}}
+      local clear = not s.skip[p.x .. "," .. p.y]
+      for _, a in ipairs(avoid) do
+        if clear and a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
+            and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then clear = false end
+      end
+      if clear and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} == 0
+          and can_place(e.surface, e.force, name, p, NORTH) and owner_clear(e.surface, e.force, p) then
+        if not cold or cells.stays_warm(e.surface, name, p, 0) then return p end
+        first = first or p
+      end
     end
   end
+  -- (A cold machine with no warm spot at all isn't put where it would freeze, unless a heat source is near enough to build on.)
+  if cold and not M.site.nearest_heat(e.surface, home, 24) then return nil end
   return first
 end
 
@@ -5019,32 +5102,106 @@ function M.nested(rec, fn)
   return action, waiting, busy
 end
 
--- `short` more `plate` smelted by `recipe` in a furnace fed by hand near home: the one used before while
--- it's free, else a new one. Its ingredient, fuel and the furnace are gathered first (get_items).
+-- Take steps from the starter chests near home (neutral containers) for `wants` ({item, count}): {steps, got = {item = n}}.
+function M.starter_takes(rec, wants)
+  local e = rec.entity
+  local steps, got = {}, {}
+  local chests = e.surface.find_entities_filtered{position = M.search_center(rec), radius = goals.STARTER_RADIUS,
+    type = {"container", "logistic-container"}, force = "neutral"}
+  table.sort(chests, function(a, b)
+    if a.position.x ~= b.position.x then return a.position.x < b.position.x end
+    return a.position.y < b.position.y
+  end)
+  for _, want in ipairs(wants) do
+    local item, n = want[1], want[2]
+    for _, c in ipairs(chests) do
+      local have = n > 0 and c.get_item_count(item) or 0
+      if have > 0 then
+        local k = math.min(have, n)
+        steps[#steps + 1] = {action = "take", item = item, count = k, x = c.position.x, y = c.position.y}
+        got[item] = (got[item] or 0) + k
+        n = n - k
+      end
+    end
+  end
+  return steps, got
+end
+
+-- `short` more `plate` smelted by `recipe` in a machine fed by hand near home (hand_machine: the stone furnace, or Obsidiax's
+-- foundry set to the bacteria recipe, where it stays warm): the one used before while it's free, else a new one. Its ingredient,
+-- fuel and the machine are gathered first (get_items), what a starter chest holds of the machine and a fuel nothing here makes
+-- yet (the first cubes) taken from there.
 function M.hand_smelt(rec, w, plate, short, recipe)
   local s, e = state(rec), rec.entity
   local ore, per = recipe.ingredients[1].name, recipe.ingredients[1].amount
   local count = math.min(math.ceil(short / M.makes(recipe, plate)) * per, 50)
-  local fuel_item = goals.fuel_item(e.surface, e.force)
-  -- (Only the engineer's own furnace at that spot: someone else may have built there since.)
-  local furnace = s.hand_furnace and e.surface.find_entities_filtered{name = FURNACE, force = e.force,
-    position = s.hand_furnace, radius = 0.5}[1]
-  if furnace and not ((rec.built or {})[furnace.unit_number] == furnace and M.free_for(furnace, recipe, plate)) then furnace = nil end
-  local spot = furnace and furnace.position or M.hand_furnace_spot(rec)
-  if not spot then return nil, "there's no room near home for a furnace to smelt " .. plate end
-  local add_fuel = math.max(0, 5 - (furnace and fuel(furnace) or 0))
+  local machine = M.hand_machine(rec, recipe.prototype) or FURNACE
+  local proto = prototypes.entity[machine]
+  local by_recipe = machine ~= FURNACE
+  local item = proto.items_to_place_this[1].name
+  local fuel_item = not by_recipe and goals.fuel_item(e.surface, e.force)
+    or goals.burner_fuel(proto, e.surface, e.force, M.search_center(rec))
+  if not fuel_item then return nil, "nothing here fuels the " .. machine .. " to smelt " .. plate end
+  -- (Only the engineer's own machine at that spot: someone else may have built there since.)
+  local function standing(at)
+    local m = at and e.surface.find_entities_filtered{name = machine, force = e.force, position = at, radius = 0.5}[1]
+    return m and (rec.built or {})[m.unit_number] == m and m or nil
+  end
+  local at = by_recipe and (s.hand_spots or {})[recipe.name] or s.hand_furnace
+  local furnace = standing(at)
+  if furnace and not M.free_for(furnace, recipe, plate) then furnace = nil end
+  -- A machine of ours standing empty and set to another recipe is switched to this one instead of a second made (the first one
+  -- needed the plates this one is for); what it still holds is taken out first.
+  local switch
+  if by_recipe and not furnace then
+    local others = {}
+    for name in pairs(s.hand_spots or {}) do
+      if name ~= recipe.name then others[#others + 1] = name end
+    end
+    table.sort(others)
+    for _, name in ipairs(others) do
+      local m = not switch and standing(s.hand_spots[name])
+      if m and not m.is_crafting() and m.get_inventory(defines.inventory.crafter_input).is_empty() then
+        if not m.get_output_inventory().is_empty() then
+          return route(rec, {take(m)}, "emptying the " .. machine .. " for " .. plate)
+        end
+        furnace, switch = m, name
+      end
+    end
+  end
+  local spot = furnace and furnace.position or M.hand_spot(rec, machine)
+  if not spot then return nil, "there's no " .. (by_recipe and "warm " or "") .. "room near home for a " .. machine .. " to smelt " .. plate end
+  local add_fuel = math.max(0, (by_recipe and 2 or 5) - (furnace and fuel(furnace) or 0))
   local list = {{ore, count}}
   if add_fuel > 0 then list[#list + 1] = {fuel_item, add_fuel} end
-  if not furnace then list[#list + 1] = {FURNACE, 1} end
-  local action, waiting, busy = M.nested(rec, function() return get_items(rec, w, list, "smelting " .. plate) end)
-  if busy then return action, waiting end
-  s.hand_furnace = {x = spot.x, y = spot.y}
+  if not furnace then list[#list + 1] = {item, 1} end
   local steps = {}
-  if not furnace then steps[#steps + 1] = {action = "place", item = FURNACE, x = spot.x, y = spot.y} end
+  -- (What a starter chest has of those is taken there: nothing else makes a machine's first fuel.)
+  local from_chest = {}
+  for _, l in ipairs(by_recipe and list or {}) do
+    if l[1] ~= ore then from_chest[#from_chest + 1] = {l[1], math.max(0, l[2] - e.get_item_count(l[1]))} end
+  end
+  local takes, got = M.starter_takes(rec, from_chest)
+  for _, st in ipairs(takes) do steps[#steps + 1] = st end
+  local rest = {}
+  for _, l in ipairs(list) do
+    local n = l[2] - (got[l[1]] or 0)
+    if n > 0 then rest[#rest + 1] = {l[1], n} end
+  end
+  local action, waiting, busy = M.nested(rec, function() return get_items(rec, w, rest, "smelting " .. plate) end)
+  if busy then return action, waiting end
+  if by_recipe then
+    s.hand_spots = s.hand_spots or {}
+    if switch then s.hand_spots[switch] = nil end
+    s.hand_spots[recipe.name] = {x = spot.x, y = spot.y}
+  else
+    s.hand_furnace = {x = spot.x, y = spot.y}
+  end
+  if not furnace then steps[#steps + 1] = {action = "place", item = item, x = spot.x, y = spot.y, recipe = by_recipe and recipe.name or nil} end
   if add_fuel > 0 then steps[#steps + 1] = {action = "insert", item = fuel_item, count = add_fuel, x = spot.x, y = spot.y} end
-  steps[#steps + 1] = {action = "insert", item = ore, count = count, x = spot.x, y = spot.y}
-  return {kind = "steps", describe = "smelting " .. plate .. " from " .. ore .. " by hand", spot = not furnace and spot or nil,
-    args = {steps = steps}}
+  steps[#steps + 1] = {action = "insert", item = ore, count = count, x = spot.x, y = spot.y, recipe = switch and recipe.name or nil}
+  return {kind = "steps", describe = "smelting " .. plate .. " from " .. ore .. " by hand" .. (by_recipe and (" in the " .. machine) or ""),
+    spot = not furnace and spot or nil, args = {steps = steps}}
 end
 
 -- `count` of `item` mined by hand nearby, or let spoil from something the engineer holds or can get: only

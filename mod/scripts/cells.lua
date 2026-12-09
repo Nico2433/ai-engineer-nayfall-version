@@ -657,6 +657,7 @@ local function stays_warm(surface, name, p, dir)
   return not site.needs_heat(surface, prototypes.entity[name]) or site.warm(surface, name, p, dir or 0)
     or compat.heats(surface, name, p)
 end
+M.stays_warm = stays_warm -- (autopilot's hand-fed machines)
 
 -- Where a goal's column goes: on the main bus when there is one, else as near home as possible with its
 -- first pole in wire reach of a powered pole, else further out with a line of poles to it.
@@ -2235,7 +2236,7 @@ local function stray_takes(rec, goal, h)
 end
 
 -- The next job for a goal, or nil and what it's waiting for.
-function M.decide(rec, w, goal, h)
+local function decide_goal(rec, w, goal, h)
   -- (A farm: farm.lua.)
   if goal.farm then return farm.decide(rec, w, goal, h, M) end
   -- (A mining outpost: outpost.lua.)
@@ -2327,6 +2328,13 @@ function M.decide(rec, w, goal, h)
     return action
   end
   return nil, building_why or why or (goal.status == "ACTIVE" and ("checking the " .. goal.item .. " output") or nil)
+end
+
+-- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
+function M.decide(rec, w, goal, h)
+  local action, why = decide_goal(rec, w, goal, h)
+  goals.note_waiting(rec, goal, action, why)
+  return action, why
 end
 
 return M

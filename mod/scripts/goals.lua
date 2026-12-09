@@ -270,7 +270,8 @@ local function choose(ctx, item, stack, depth, kind)
       local fuel = g.fuel_import and g.fuel_import(nf)
       o.blockers[#o.blockers + 1] = fuel and {code = "NEEDS_IMPORT", what = fuel.item, item = fuel.item, planets = fuel.planets,
         fuel = nf.name, per_machine = fuel.per_machine, why = why, hint = fuel.hint, text = "needs " .. fuel.item}
-        or {code = "NO_FUEL", what = nf.name, text = why .. (g.fuel_hint and g.fuel_hint(nf) or "")}
+        or {code = "NO_FUEL", what = nf.name, text = why .. (g.fuel_hint and g.fuel_hint(nf) or ""),
+          plan = g.fuel_plan and g.fuel_plan(nf) or nil}
     elseif not machine.unlocked and machine.item then
       merge(o, unlock_item(ctx, machine.item))
     end
@@ -714,8 +715,40 @@ function M.resolve(g, item, rate, opts)
       ask_owner = ask_owner or {item = b.what, count = count, planets = b.planets}
     end
   end
+  -- A burner nothing here fuels yet, with a recipe giving what it burns (Obsidiax's cubes): not a blocker. The goal researches the way
+  -- to that recipe when it is by action, or when the goal already does lab research (`fuel` says which); it is made where its machine is
+  -- and the burners are fed from it (autopilot's hand smelting and maintenance).
+  local has_lab = false
+  for _, t in ipairs(research) do
+    local tech = g.tech and g.tech(t)
+    if tech and not tech.trigger then has_lab = true end
+  end
+  local fuel_made
+  -- (Its research goes first: the plates its recipes give more of are what the rest of the research is smelted from.)
+  local lead, lead_seen = {}, {}
+  for i = #blockers, 1, -1 do
+    local b = blockers[i]
+    local plan = b.code == "NO_FUEL" and b.plan
+    if plan and (plan.by_action or has_lab) then
+      table.remove(blockers, i)
+      append_unique(lead, lead_seen, plan.by_action and plan.plan or plan.research)
+      fuel_made = fuel_made or {}
+      fuel_made[#fuel_made + 1] = {machine = b.what, fuel = plan.fuel, recipe = plan.recipe}
+      trace[#trace + 1] = b.what .. " burns " .. plan.fuel .. ": made by " .. plan.recipe .. " (research " .. table.concat(plan.research, ", ") .. ")"
+      for _, t in ipairs(plan.plan or plan.research) do trace[#trace + 1] = "research " .. t end
+    end
+  end
+  if #lead > 0 then
+    local rest = {}
+    for _, t in ipairs(research) do
+      if not lead_seen[t] then rest[#rest + 1] = t end
+    end
+    for k in ipairs(research) do research[k] = nil end
+    for _, t in ipairs(lead) do research[#research + 1] = t; seen[t] = true end
+    for _, t in ipairs(rest) do research[#research + 1] = t end
+  end
   for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
-  return {item = item, rate = rate, recipe = top.recipe, alternatives = top.alternatives, recipes = recipes, raw = raw,
+  return {item = item, rate = rate, recipe = top.recipe, fuel_made = fuel_made, alternatives = top.alternatives, recipes = recipes, raw = raw,
     research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows}
 end
 
@@ -962,23 +995,52 @@ function M.game_graph(force, surface, center, at_hand)
       end
     end
   end
-  -- For burner `nf` nothing here fuels yet: the recipe giving a fuel it burns that is the least research away
-  -- (Obsidiax: the foundry's bacteria recipes give obsidian cubes), as text after the NO_FUEL blocker, or "".
-  g.fuel_hint = function(nf)
-    local burner, best = reach.burner(prototypes.entity[nf.name]), nil
+  -- For burner `nf` nothing here fuels yet: the way to a fuel it burns that is the least research away (Obsidiax: the
+  -- foundry's bacteria recipes give obsidian cubes). {recipe, fuel, research (its technologies, prerequisites first),
+  -- first (what the first of them asks, or nil), by_action (every one of them a research trigger: no lab, no packs),
+  -- plan (the technologies of every recipe giving that fuel that costs no more and is by action too, to be researched)}, or nil.
+  local fuel_plans = {}
+  g.fuel_plan = function(nf)
+    if fuel_plans[nf.name] ~= nil then return fuel_plans[nf.name] or nil end
+    local burner, best, found = reach.burner(prototypes.entity[nf.name]), nil, {}
+    local function by_action(list)
+      for _, t in ipairs(list) do
+        local tech = g.tech(t)
+        if not (tech and tech.trigger) then return false end
+      end
+      return true
+    end
     for _, f in ipairs(reach.fuels()) do
       for _, name in ipairs(reach.burns(burner, f.name) and g.producers(f.name) or {}) do
         local u = not g.enabled(name) and g.surface_ok(name) and unlock_research(g, name)
-        if u and not u.blockers[1] and u.research[1] and (not best or #u.research < #best.research
-            or (#u.research == #best.research and name < best.recipe)) then
-          best = {recipe = name, fuel = f.name, research = u.research}
+        if u and not u.blockers[1] and u.research[1] then
+          local c = {recipe = name, fuel = f.name, research = u.research}
+          found[#found + 1] = c
+          if not best or #c.research < #best.research or (#c.research == #best.research and name < best.recipe) then best = c end
         end
       end
     end
+    if not best then fuel_plans[nf.name] = false; return nil end
+    best.first = g.tech(best.research[1]).trigger
+    best.by_action = by_action(best.research)
+    -- (Every recipe of that fuel as near, by action: Obsidiax's iron and copper bacteria both give cubes and plates.)
+    best.plan = {}
+    local seen = {}
+    append_unique(best.plan, seen, best.research)
+    for _, c in ipairs(found) do
+      if best.by_action and c.fuel == best.fuel and #c.research <= #best.research and by_action(c.research) then
+        append_unique(best.plan, seen, c.research)
+      end
+    end
+    fuel_plans[nf.name] = best
+    return best
+  end
+  -- The same as text after the NO_FUEL blocker, or "".
+  g.fuel_hint = function(nf)
+    local best = g.fuel_plan(nf)
     if not best then return "" end
-    local first = g.tech(best.research[1])
     return " (the recipe " .. best.recipe .. " gives " .. best.fuel .. ": research " .. table.concat(best.research, ", ") ..
-      (first.trigger and ("; first: " .. first.trigger) or "") .. ", then ask for this again)"
+      (best.first and ("; first: " .. best.first) or "") .. ", then ask for this again)"
   end
   -- A fuel to ask the owner for when nothing here fuels burner `nf` (g.machine's no_fuel): one it burns that
   -- can't be made here now (whatever this planet gives later: Fulgora's coal synthesis) but another planet
@@ -3263,6 +3325,33 @@ function M.evaluate(rec, goal)
 end
 
 -- A goal stopped by the executor (e.g. nowhere to build), with a reason code.
+-- What an ACTIVE goal's decision waits for when it has no job (`why`, as the cells' decision words it): kept on the goal, with the tick it
+-- began, so its status says "waiting: <what>" and not nothing at all. Cleared when it has a job (or is no longer active), and for the
+-- one-minute measure of its output. A wait that can't end by itself (a material nothing here can make or reach any more) for
+-- WAIT_BLOCK_TICKS turns the goal BLOCKED (NO_MATERIAL) with that text.
+M.WAIT_BLOCK_TICKS = 36000
+local PERMANENT = {"there's none within", "can't be mined, smelted or hand%-crafted"}
+function M.note_waiting(rec, goal, action, why)
+  if action or goal.status ~= "ACTIVE" or type(why) ~= "string" or why:find("^checking the ") then
+    goal.waiting = nil
+    return
+  end
+  local text = why:gsub("^waiting for ", "")
+  -- (The same wait whatever the counts in it: "12 more iron-plate", then "11 more".)
+  local kind = text:gsub("%d+", "#")
+  if goal.waiting and goal.waiting.kind == kind then goal.waiting.text = text
+  else goal.waiting = {text = text, kind = kind, since = game.tick} end
+  if game.tick - goal.waiting.since >= M.WAIT_BLOCK_TICKS then
+    for _, pattern in ipairs(PERMANENT) do
+      if why:find(pattern) then
+        goal.waiting = nil
+        M.block(rec, goal, "NO_MATERIAL", "it has waited ten minutes and nothing here gives it: " .. why)
+        return
+      end
+    end
+  end
+end
+
 function M.block(rec, goal, code, text)
   goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
   finish(rec, goal, "BLOCKED", code .. ": " .. text)
@@ -3418,6 +3507,9 @@ function M.describe(goal, full)
     if t.status ~= "COMPLETE" and t.kind ~= "SUPPLY" then nxt = nxt or task_line(t) end
   end
   d.next = goal.status == "ACTIVE" and nxt or nil
+  -- (No job right now: what it waits for, and for how long.)
+  d.waiting = goal.status == "ACTIVE" and goal.waiting and ("waiting: " .. goal.waiting.text ..
+    (game.tick - goal.waiting.since >= 600 and (" (for " .. math.floor((game.tick - goal.waiting.since) / 3600 * 10 + 0.5) / 10 .. " min)") or "")) or nil
   -- How its machines get their inputs: a line's drills, the main bus's belts, or the engineer carrying them.
   local b = goal.block
   local L = goal.line
@@ -3516,7 +3608,7 @@ function M.summary(owner)
       if reason and #reason > 150 then reason = reason:sub(1, 150) .. "..." end
       local problem = d.problem and #d.problem > 150 and (d.problem:sub(1, 150) .. "...") or d.problem
       out[#out + 1] = goal.id .. " " .. goal.item .. " " .. (d.per_second or per_s(goal.rate)) .. "/s: " .. goal.status:lower() ..
-        (d.next and (", next " .. d.next) or "") .. (reason and (" (" .. reason .. ")") or "") ..
+        (d.next and (", next " .. d.next) or "") .. (d.waiting and (", " .. d.waiting) or "") .. (reason and (" (" .. reason .. ")") or "") ..
         (d.verified and (" (" .. d.verified .. ")") or "") ..
         (problem and (" [" .. problem .. "]") or "")
     end

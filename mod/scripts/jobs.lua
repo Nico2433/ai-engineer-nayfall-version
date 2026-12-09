@@ -1897,6 +1897,15 @@ kinds.insert = {
         " (a drill holding it can't store what it mines, and wood is for power poles). Mine a few " .. accepted ..
         " by hand if you have none")
     end
+    -- An assembling machine standing empty is set to another recipe first when asked (`recipe`: a hand-fed foundry changing from one
+    -- bacteria to the next).
+    if args.recipe and target.type == "assembling-machine" then
+      local current = target.get_recipe()
+      if (not current or current.name ~= args.recipe) and target.get_output_inventory().is_empty()
+          and target.get_inventory(defines.inventory.crafter_input).is_empty() and not target.is_crafting() then
+        pcall(target.set_recipe, args.recipe)
+      end
+    end
     local job = {target = target, item = args.item, count = args.count, describe = "putting " .. args.item .. " into " .. target.name}
     local have = rec.entity.get_item_count(args.item)
     -- With base_supply's setting on: the engineer's own buildings, then the force's production (never the

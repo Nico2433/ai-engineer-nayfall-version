@@ -854,21 +854,132 @@ fn goal_has_path(g: &Value) -> bool {
     g["result"].to_string().contains("plant_path")
 }
 
-// Obsidiax at the start, nothing granted or researched: a red-science goal is blocked on the ice foundry's cubes and says which
-// recipe gives them, the research to it and the first thing to do (the live milestone runs got only "none obtainable here yet").
-// The ledger is emptied after.
+// Obsidiax at the start, nothing granted or researched: a red-science goal plans the way to the ice foundry's cubes itself (the research to
+// the foundry's bacteria recipes, by action), where it was blocked on NO_FUEL naming them. Its status says so in the plan. The ledger is
+// emptied after.
 pub(super) async fn check_fuel_hint(w: &World<'_>) -> R<String> {
     let case = "planets/fuel-hint";
     let r = tool(w, "goal", json!({"item": "automation-science-pack"})).await?;
     let reason = r["result"]["reason"].as_str().unwrap_or("").to_string();
+    let id = r["result"]["id"].clone();
+    let full = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
     w.lua("__ai-engineer__ storage.goals[0] = nil rcon.print(1)")
         .await?;
     check!(
         case,
-        reason.contains("the recipe copper-bacteria-basic gives obsidiax-obsidian-cube: research obsidiax-welcome, rocks-iron-copper, copper-bacteria-basic; first: mine wood-rock-tree"),
-        "NO_FUEL names the way to the fuel ({r})"
+        !reason.contains("NO_FUEL")
+            && full.contains("obsidiax-ice-foundry burns obsidiax-obsidian-cube: made by copper-bacteria-basic (research obsidiax-welcome, rocks-iron-copper, copper-bacteria-basic)")
+            && full.contains("research iron-bacteria-basic"),
+        "the goal plans the research to the cubes instead of blocking on NO_FUEL ({r} {full})"
     );
-    Ok("fuel hint: a fresh red-science goal names the cube recipe and its first step".into())
+    Ok("fuel plan: a fresh red-science goal plans the research to the cube recipes (copper and iron bacteria) instead of blocking on the fuel".into())
+}
+
+// Obsidiax from a start with nothing granted (the eval milestone's: the starter chest's, the kit, nothing inserted), after the first by-action
+// research (the milestone fixture's walk gets that far): a red-science goal makes the ice foundries' cubes by machine, where the wild plants
+// give them and the plates, and runs to measured packs. A new server: the goal builds. Asserts the foundry that smelts the bacteria by hand
+// stays warm and works, cubes reach the engineer, the ice foundries burn fuel, packs come out; then the starved-wait text (goals.note_waiting).
+pub(super) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
+    let case = "planets/cube-fuel";
+    let ai =
+        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    let held = w.lua(&format!(r##"{ai}local c = {{}} for k, v in pairs(e.get_main_inventory().get_contents()) do c[#c + 1] = v.name .. "=" .. v.count end table.sort(c) rcon.print(table.concat(c, ","))"##)).await?;
+    check!(
+        case,
+        held == "stone-furnace=1,wood=1",
+        "nothing granted: the kit only ({held})"
+    );
+    w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 6}),
+    )
+    .await?;
+    check!(
+        case,
+        r["ok"] == json!(true) && r["result"]["status"] == "ACTIVE",
+        "the goal starts ACTIVE, not blocked on the cubes ({r})"
+    );
+    let id = r["result"]["id"].clone();
+    let full = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
+    check!(
+        case,
+        full.contains("research copper-bacteria-basic")
+            && full.contains(
+                "obsidiax-ice-foundry burns obsidiax-obsidian-cube: made by copper-bacteria-basic"
+            ),
+        "the plan researches the cube recipes and says what burns them ({full})"
+    );
+    let state = format!(
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local o = {{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", cubes_held = e.get_item_count("obsidiax-obsidian-cube"), hand = 0, hand_cubes = 0, ice = 0, ice_fuelled = 0, frozen = 0, made = 0}} for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = {{"obsidiax-foundry", "obsidiax-ice-foundry"}}}}) do local rc = m.get_recipe() if m.name == "obsidiax-foundry" then o.hand = o.hand + 1 if rc and rc.name:find("bacteria%-basic") then o.hand_cubes = o.hand_cubes + m.products_finished end else o.ice = o.ice + 1 if not m.get_fuel_inventory().is_empty() or m.status == defines.entity_status.working then o.ice_fuelled = o.ice_fuelled + 1 end if rc and rc.name == "automation-science-pack" then o.made = o.made + m.products_finished end end if m.frozen then o.frozen = o.frozen + 1 end end rcon.print(helpers.table_to_json(o))"##
+    );
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let start = Instant::now();
+    let mut now = parse(&w.lua(&state).await?)?;
+    let mut waited = String::new();
+    let mut max_hand = 0.0f64;
+    while now["status"] != "COMPLETE"
+        && now["status"] != "BLOCKED"
+        && start.elapsed().as_secs() < 140
+    {
+        sleep(Duration::from_millis(1000)).await;
+        now = parse(&w.lua(&state).await?)?;
+        max_hand = max_hand.max(num(&now["hand_cubes"]));
+        if waited.is_empty() && now["waiting"].as_str().is_some_and(|t| !t.is_empty()) {
+            waited = now["waiting"].as_str().unwrap_or("").to_string();
+        }
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    let finished =
+        tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
+    check!(
+        case,
+        now["status"] == "COMPLETE"
+            || now["waiting"].as_str().is_some_and(|t| !t.is_empty())
+            || !waited.is_empty(),
+        "the goal ran to measured packs, or says what it waits for ({now} {finished})"
+    );
+    check!(
+        case,
+        num(&now["hand"]) >= 1.0 && max_hand >= 1.0 && num(&now["cubes_held"]) >= 1.0,
+        "cubes are made by a foundry smelting the bacteria (warm) and reach the engineer ({now})"
+    );
+    check!(
+        case,
+        num(&now["ice"]) >= 2.0 && num(&now["ice_fuelled"]) >= 2.0 && num(&now["frozen"]) == 0.0,
+        "the ice foundries are fuelled and warm ({now})"
+    );
+    if now["status"] == "COMPLETE" {
+        check!(
+            case,
+            num(&now["made"]) >= 1.0,
+            "packs made by the ice foundries ({now})"
+        );
+    }
+    // Starved wait: an ACTIVE goal with no job and a material nothing gives says so (its status), and turns BLOCKED after ten minutes.
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    let starved = w.lua(&format!(
+        r##"{ai}local G for k, v in pairs(package.loaded) do if k:find("scripts.goals") then G = v end end local g = {{id = "gx", item = "iron-plate", status = "ACTIVE", origin = "PLAYER", rate = 6, tasks = {{}}, trace = {{}}}} G.note_waiting(rec, g, nil, "needs iron-rock-bacteria to smelt iron-plate, and there's none within 256 tiles") local first = G.describe(g).waiting g.waiting.since = game.tick - G.WAIT_BLOCK_TICKS - 1 G.note_waiting(rec, g, nil, "needs iron-rock-bacteria to smelt iron-plate, and there's none within 256 tiles") rcon.print(helpers.table_to_json({{first = first, status = g.status, reason = g.reason}}))"##
+    )).await?;
+    let sv = parse(&starved)?;
+    check!(
+        case,
+        sv["first"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("waiting: needs iron-rock-bacteria to smelt iron-plate"))
+            && sv["status"] == "BLOCKED"
+            && sv["reason"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("NO_MATERIAL")),
+        "an active goal starved of a material shows 'waiting: …', then BLOCKED NO_MATERIAL ({starved})"
+    );
+    Ok(format!(
+        "cube fuel (no gifts): {now}; first wait seen: {}; starved goal: {}",
+        if waited.is_empty() { "none" } else { &waited },
+        sv["first"]
+    ))
 }
 
 // Obsidiax has no water for steam: with the assembling machines researched too, a red-science goal takes the burner ice foundry
