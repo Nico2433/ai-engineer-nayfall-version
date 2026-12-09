@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.60
+Date: 08. 12. 2026
+  Changes:
+    - Adding a goal for an item that already has one in progress returns that goal instead of a second one.
+    - A local model asked to automate an item (or "a science pack") is reminded once when it only automated an ingredient; cancelling the asked goal is refused up to three times unless the owner asks.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.59
 Date: 08. 12. 2026
   Changes:
