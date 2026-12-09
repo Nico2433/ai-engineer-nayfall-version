@@ -425,3 +425,54 @@ async fn a_panic_in_the_body_is_an_error_and_cleans_up_and_a_good_run_returns_ok
     assert_eq!(r, Ok(()));
     nothing_left(&[36326]).await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn sigterm_ends_the_run_and_an_app_started_in_its_own_group_does_not_outlive_it() {
+    use xtask::harness::{shutdown_signal, with_session_until};
+    let _t = TURNS.lock().await;
+    let marker = format!("xtask-sigterm-{}", std::process::id());
+    let group = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
+    let g = group.clone();
+    let m = marker.clone();
+    let r = with_session_until(
+        "lifecycle",
+        Some(temp("lock-term").join("lock")),
+        None,
+        async {
+            // (The handlers exist once `shutdown_signal` has been polled; the sender comes second.)
+            tokio::select! {
+                _ = shutdown_signal() => {},
+                _ = async {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    unsafe { libc::kill(libc::getpid(), libc::SIGTERM) };
+                    std::future::pending::<()>().await
+                } => {},
+            }
+        },
+        async |_: &xtask::harness::Session| {
+            // As eval does: the app is adopted by a Cleanup the body holds, in a group of its own, with a helper under it.
+            let cleanup = Cleanup::new();
+            let mut c = tokio::process::Command::new("/bin/sh");
+            c.args(["-c", &format!("sleep 600 & exec sleep 601 # {m}")])
+                .process_group(0)
+                .kill_on_drop(true);
+            let owned = cleanup.adopt(c.spawn().unwrap()).unwrap();
+            g.store(owned.pid() as i32, std::sync::atomic::Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_secs(600)).await;
+            Ok(())
+        },
+    )
+    .await;
+    assert_eq!(r, Err("interrupted".to_string()));
+    let pgid = group.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(pgid > 0);
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && unsafe { libc::kill(-pgid, 0) } == 0 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_ne!(
+        unsafe { libc::kill(-pgid, 0) },
+        0,
+        "the app's group {pgid} survived"
+    );
+}

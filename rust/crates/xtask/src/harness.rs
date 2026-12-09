@@ -46,18 +46,32 @@ impl Session {
     }
 }
 
+/// Resolves when the run is told to stop: SIGINT (Ctrl-C), SIGTERM (`timeout`, a supervisor) or SIGHUP (the terminal closed). With
+/// only Ctrl-C handled, any other signal killed xtask on the spot and left the game server and the app running.
+pub async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let (Ok(mut int), Ok(mut term), Ok(mut hup)) = (
+            signal(SignalKind::interrupt()),
+            signal(SignalKind::terminate()),
+            signal(SignalKind::hangup()),
+        ) else {
+            return std::future::pending().await;
+        };
+        tokio::select! { _ = int.recv() => {}, _ = term.recv() => {}, _ = hup.recv() => {} }
+    }
+    #[cfg(not(unix))]
+    {
+        tokio::signal::ctrl_c().await.ok();
+    }
+}
+
 pub async fn with_session<F>(suite: &str, body: F) -> R<()>
 where
     F: AsyncFnOnce(&Session) -> R<()>,
 {
-    with_session_until(
-        suite,
-        None,
-        None,
-        async { tokio::signal::ctrl_c().await.ok() },
-        body,
-    )
-    .await
+    with_session_until(suite, None, None, shutdown_signal(), body).await
 }
 
 pub async fn with_session_until<F, I>(
@@ -108,13 +122,7 @@ pub async fn with_server<F>(suite: &str, options: StartOptions, body: F) -> R<()
 where
     F: AsyncFnOnce(&Server) -> R<()>,
 {
-    with_server_until(
-        suite,
-        options,
-        async { tokio::signal::ctrl_c().await.ok() },
-        body,
-    )
-    .await
+    with_server_until(suite, options, shutdown_signal(), body).await
 }
 
 /// One server for one suite, with the interruption given (Ctrl-C for real; the tests send their own).

@@ -306,6 +306,28 @@ struct Caps {
     speed: f64,
 }
 
+/// The app takes one port per computer: when it is taken every scenario would fail with "already running in another window", so
+/// the run stops here saying who holds it. Nothing is killed: it may be the owner's own app.
+async fn app_port_free() -> R<()> {
+    let port = engineer_core::instance::PORT;
+    if tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
+    let who = std::process::Command::new("ss")
+        .args(["-ltnpH", &format!("sport = :{port}")])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| "(holder unknown: `ss -ltnp` shows it)".into());
+    Err(format!(
+        "127.0.0.1:{port} is taken, so the app can't start: {who}. Close that copy of AI Engineer (or kill the leftover app of an interrupted run) and run again."
+    ))
+}
+
 pub async fn run(local: Local) -> R<()> {
     model_server_up(&local).await?;
     let caps = Caps {
@@ -354,6 +376,8 @@ pub async fn run(local: Local) -> R<()> {
 
     let mut results: Vec<Value> = vec![];
     with_session("eval", async |session: &Session| {
+        // (After the lock: whoever held the port before may be the run that just ended.)
+        app_port_free().await?;
         for &scenario in &chosen {
             let result = one(session, scenario, &local, &caps, &binary, &run_dir).await?;
             append(&results_file, &js::stringify(&result))?;
