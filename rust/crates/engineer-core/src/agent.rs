@@ -223,6 +223,7 @@ const MIN_HANDOFF_CHARS: i64 = 600;
 const CURRENT: &str = "[Current request: act on this]\n";
 
 pub const NUDGE: &str = "[App] You said what you'll do but called no tool, so nothing happened in the game. Call the tool for the first step now (one job), with at most one short sentence.";
+pub const CUT_NUDGE: &str = "[App] Your reasoning ran too long and was cut off. Decide in a few sentences and call one tool now.";
 pub const GIVE_NUDGE: &str = "[App] You said you gave your owner something, but you never called give, so it's still in your inventory. Call give now, with at most one short sentence.";
 pub const REQUEST_NUDGE: &str = "[App] That was a request, but you only replied, so nothing happened in the game. Start it now: call the tool for the first step, with at most one short sentence.";
 pub const SILENT_NUDGE: &str = "[App] Your reply was empty and nothing is running, so your owner's request stopped. Call the tool for the next step now, or tell your owner in one sentence why you can't.";
@@ -1877,6 +1878,7 @@ impl Agent {
         }
         let mut json_retries = 0;
         let mut nudged = false;
+        let mut cut_retried = false;
         let mut nudges = 0;
         // This turn's failed calls (tool and input) with their errors, and how often one was repeated anyway.
         let mut failed: HashMap<String, String> = HashMap::new();
@@ -2032,6 +2034,13 @@ impl Agent {
                     .iter()
                     .any(|b| text_of(b).is_some_and(|t| !t.trim().is_empty()));
                 if !spoke && message["stop_reason"] == "max_tokens" {
+                    // Qwen3.5-9B once spent all its output on reasoning: try once more, shorter.
+                    if is_local && !cut_retried && !signal.aborted() {
+                        cut_retried = true;
+                        self.append(json!({"role": "user", "content": [{"type": "text", "text": CUT_NUDGE}]}))
+                            .map_err(other)?;
+                        continue;
+                    }
                     hooks.say("I ran out of room while thinking and didn't get to act. Try a simpler request.", false).await;
                 }
                 // Small local models often describe their plan and stop there, every turn. Remind them once to act.

@@ -394,6 +394,7 @@ script.on_event(defines.events.on_research_finished, function(event)
   world.stale(research.force)
   autopilot.milestones.research_changed(research.force) -- (keep-busy's requests and skips look again)
   farm.research_changed(research.force) -- (farms without a seed loop ask again)
+  goals.research_changed(research.force) -- (blocked goals are planned again)
   storage.fuel_for = {}
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]

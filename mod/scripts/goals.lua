@@ -3002,7 +3002,8 @@ function M.add(rec, item, rate, origin, recipe, tag)
   if line then p.recipes[1].count = line.units end
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
     root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, trace = p.trace,
-    alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line}
+    alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line,
+    add_recipe = recipe, add_tag = tag}
   -- The plants its raw inputs come from (or the goal's item itself, NOT_MADE): harvested, never planted.
   -- (Supplied raws too: on Obsidiax the stone the base supplies comes off rock plants.)
   local harvests, seen = {}, {}
@@ -3522,6 +3523,87 @@ function M.next_autonomous(rec, on_bus, wait_for_bus)
       end
       if not tried then return pack end
     end
+  end
+end
+
+-- A blocked goal whose reason research or the world can change (NO_FUEL, NO_SOURCE, NEEDS_IMPORT, NOT_MADE) is planned again: when
+-- the force finishes research (M.research_changed) and every REPLAN_TICKS. Paused and cancelled goals are left alone. A goal that
+-- plans now keeps its id and goes ACTIVE (`M.on_unblocked`); one still blocked just takes the new reason.
+local REPLAN_TICKS = 5 * 60 * 60
+local REPLAN_PER_CALL = 2
+local REPLAN_CODES = {"NO_FUEL", "NO_SOURCE", "NEEDS_IMPORT", "NOT_MADE"}
+
+local function replannable(goal)
+  if goal.status ~= "BLOCKED" or (goal.kind ~= "automate" and goal.kind ~= "recycle") or goal.outpost then return false end
+  local reason = tostring(goal.reason or "")
+  if reason:find("NEEDS_SPACE_TRAVEL", 1, true) then return false end
+  for _, code in ipairs(REPLAN_CODES) do
+    if reason:find(code, 1, true) then return true end
+  end
+  return false
+end
+
+local function replan(rec, book, old)
+  old.status = "CANCELLED"
+  M.touch(old, rec.id)
+  local ok, new, dup = pcall(M.add, rec, old.item, old.rate, old.origin, old.add_recipe, old.add_tag)
+  local function drop(goal)
+    for i = #book.list, 1, -1 do
+      if book.list[i] == goal then table.remove(book.list, i) end
+    end
+  end
+  if ok and new and not dup and new ~= old and new.status ~= "CANCELLED" then
+    drop(new)
+    if new.status == "BLOCKED" then
+      new.status = "CANCELLED"
+      M.touch(new, rec.id)
+      old.status, old.reason, old.ask_owner = "BLOCKED", new.reason, new.ask_owner
+      M.touch(old, rec.id)
+      return
+    end
+    new.status = "CANCELLED"
+    M.touch(new, rec.id) -- (unindexed under its own id)
+    new.status = "ACTIVE"
+    local id, created = old.id, old.created
+    for k in pairs(old) do old[k] = nil end
+    for k, v in pairs(new) do old[k] = v end
+    old.id, old.created = id, created
+    old.trace[#old.trace + 1] = "planned again: nothing blocks it now"
+    M.touch(old, rec.id)
+    if M.on_unblocked then M.on_unblocked(rec, old) end
+    return
+  end
+  if ok and new and new ~= old and dup == false then drop(new) end
+  old.status = "BLOCKED"
+  M.touch(old, rec.id)
+end
+
+-- control.lua's on_research_finished: every blocked goal of this force is looked at again, a few a call (M.replan_tick).
+function M.research_changed(force)
+  for _, book in pairs(storage.goals or {}) do book.replan_at = 0 end
+end
+
+-- Called every 30 ticks for each engineer: a pass over the ledger is due (`replan_at` reached), a few goals a call.
+function M.replan_tick(rec)
+  local book = (storage.goals or {})[rec.id]
+  if not book or not (rec.entity and rec.entity.valid) then return end
+  if not book.replan_cursor then
+    if game.tick < (book.replan_at or REPLAN_TICKS) then return end
+    book.replan_cursor = 1
+  end
+  local done = 0
+  while book.replan_cursor <= #book.list and done < REPLAN_PER_CALL do
+    local goal = book.list[book.replan_cursor]
+    book.replan_cursor = book.replan_cursor + 1
+    if replannable(goal) and (not goal.force or goal.force == rec.entity.force.name) then
+      replan(rec, book, goal)
+      done = done + 1
+      -- (The list may have shrunk by one: the new goal added at its end is dropped, the old one kept in place.)
+    end
+  end
+  if book.replan_cursor > #book.list then
+    book.replan_cursor = nil
+    book.replan_at = game.tick + REPLAN_TICKS
   end
 end
 

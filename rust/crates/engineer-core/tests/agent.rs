@@ -1177,6 +1177,40 @@ async fn a_reply_cut_off_before_any_text_or_tool_call_is_reported_instead_of_end
     );
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn a_local_reply_cut_off_while_thinking_is_retried_once_with_a_nudge() {
+    let t = local(
+        vec![
+            reply(
+                "max_tokens",
+                vec![json!({"type": "thinking", "thinking": "hmm", "signature": "s"})],
+            ),
+            reply(
+                "tool_use",
+                vec![call("t1", "mine", json!({"name": "coal"}))],
+            ),
+        ],
+        "qwen3.5:9b",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] get coal").await;
+    assert!(
+        t.hooks
+            .said
+            .borrow()
+            .iter()
+            .all(|(s, _)| !s.contains("ran out of room"))
+    );
+    let second = t.api.request(1).to_string();
+    assert!(second.contains("Your reasoning ran too long"));
+    assert!(
+        t.agent
+            .history()
+            .iter()
+            .any(|m| m["content"].to_string().contains("t1"))
+    );
+}
+
 #[test]
 fn recent_turns_keeps_the_newest_whole_turns_that_fit_and_always_the_current_one() {
     let input = |s: &str| user(s);

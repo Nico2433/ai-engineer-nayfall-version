@@ -5937,12 +5937,17 @@ goals.on_change = function(rec, goal, text)
   end
 end
 
+goals.on_unblocked = function(rec, goal)
+  tell(rec, "The " .. goal.item .. " goal (" .. goal.id .. ") isn't blocked any more: it can be planned now, and goes ahead.")
+end
+
 function M.tick()
   -- (In the order of the decision turns, so the engineer served last is looked at last: util.decision_turn.)
   for _, eid in ipairs(util.decision_order()) do
     local rec = storage.engineers[eid]
     local keep_busy = (storage.keep_busy or {})[eid] == true
     local order = rec.job and M.ORDER_KINDS[rec.job.kind] and not rec.job.auto
+    if rec.entity and rec.entity.valid then goals.replan_tick(rec) end
     if (keep_busy or rec.starter or order or rec.held_order or goals.any_player_goal(rec)) and rec.entity and rec.entity.valid then
       local ok, err = pcall(run, eid, rec, keep_busy)
       if not ok then

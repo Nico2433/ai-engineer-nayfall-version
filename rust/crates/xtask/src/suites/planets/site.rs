@@ -985,6 +985,62 @@ pub(super) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
 // Obsidiax has no water for steam: with the assembling machines researched too, a red-science goal takes the burner ice foundry
 // (it crafts and burns obsidian cubes), plans no power, and builds its column where the lava keeps it warm, until it makes packs.
 // Run last: it researches.
+/// Qwen3.5-9B added a goal before obsidiax-welcome was researched; it stayed BLOCKED for the whole run. A blocked goal is planned
+/// again when research finishes: the same goal goes ACTIVE (keeping its id) within a few seconds.
+pub(super) async fn check_replan(w: &World<'_>) -> R<String> {
+    let case = "planets/replan";
+    let ai =
+        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do g.status = "CANCELLED" end f.technologies["obsidiax-welcome"].researched = false storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 6}),
+    )
+    .await?;
+    check!(case, r["ok"] == json!(true), "the goal is added ({r})");
+    let id = r["result"]["id"].clone();
+    let state = format!(
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or ""}}))"##
+    );
+    let before = parse(&w.lua(&state).await?)?;
+    check_eq!(
+        case,
+        before["status"],
+        json!("BLOCKED"),
+        "blocked before obsidiax-welcome ({before})"
+    );
+    w.lua(&format!(
+        r##"{ai}f.technologies["obsidiax-welcome"].researched = true rcon.print(1)"##
+    ))
+    .await?;
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let start = Instant::now();
+    let mut now = parse(&w.lua(&state).await?)?;
+    while now["status"] == "BLOCKED" && start.elapsed().as_secs() < 30 {
+        sleep(Duration::from_millis(500)).await;
+        now = parse(&w.lua(&state).await?)?;
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    check!(
+        case,
+        now["status"] == "ACTIVE",
+        "planned again once obsidiax-welcome is researched ({now}; it was {before})"
+    );
+    Ok(format!(
+        "replan: BLOCKED before welcome ({}), ACTIVE {} s after it",
+        before["reason"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(60)
+            .collect::<String>(),
+        start.elapsed().as_secs()
+    ))
+}
+
 pub(super) async fn check_burner_science(w: &World<'_>) -> R<String> {
     let case = "planets/burner-science";
     let ai =
