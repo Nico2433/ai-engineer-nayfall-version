@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.61
+Date: 09. 12. 2026
+  Changes:
+    - Obsidiax: a goal plans the fuel it can't get yet (obsidian cubes smelted from rock bacteria in a warm foundry) instead of blocking on NO_FUEL; NO_FUEL names the recipe, research and first step.
+    - An active goal with nothing to do says what it waits for; one waiting on a material that is gone turns BLOCKED NO_MATERIAL after 10 minutes.
+    - A blocked goal is planned again after each research and every 5 game minutes, and goes ACTIVE when it can.
+    - Fulgora: a goal for an item only a recycler gives is collected by hand-fed recycling into a chest and completes at five minutes' worth (never called automated).
+    - A local model whose reasoning runs out of room is asked once to decide briefly instead of the request stopping.
+    - Test harness: SIGTERM and SIGHUP clean up the test server and app like Ctrl+C; eval fails early when the app's port is taken.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.60
 Date: 08. 12. 2026
   Changes:
