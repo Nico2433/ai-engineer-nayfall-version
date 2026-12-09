@@ -3391,7 +3391,7 @@ end
 -- one-minute measure of its output. A wait that can't end by itself (a material nothing here can make or reach any more) for
 -- WAIT_BLOCK_TICKS turns the goal BLOCKED (NO_MATERIAL) with that text.
 M.WAIT_BLOCK_TICKS = 36000
-local PERMANENT = {"there's none within", "can't be mined, smelted or hand%-crafted"}
+local PERMANENT = {"there's none within", "can't be mined, smelted or hand%-crafted", "%(cycle%)"}
 function M.note_waiting(rec, goal, action, why)
   if action or goal.status ~= "ACTIVE" or type(why) ~= "string" or why:find("^checking the ") then
     goal.waiting = nil
@@ -3414,6 +3414,11 @@ function M.note_waiting(rec, goal, action, why)
 end
 
 function M.block(rec, goal, code, text)
+  -- (Short of materials while the fuel that would give more of them depends on itself (autopilot.machine_fuel): that is the reason too.)
+  local c = rec.fuel_cycle
+  if c and game.tick - c.tick < 3600 and (code == "NO_INGREDIENT" or code == "NO_MATERIAL" or code == "NO_SOURCE") and not text:find("(cycle)", 1, true) then
+    text = text .. "; " .. c.text
+  end
   goal.trace[#goal.trace + 1] = "blocked: " .. code .. ": " .. text
   finish(rec, goal, "BLOCKED", code .. ": " .. text)
 end

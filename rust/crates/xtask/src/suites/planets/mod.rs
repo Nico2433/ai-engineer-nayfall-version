@@ -1103,6 +1103,32 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax cube fuel: FAILED {e}");
             }
         }
+        if names.iter().any(|n| n == "obsidiax") {
+            let o = options("obsidiax", 34500)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "obsidiax", None).await?;
+                    println!("  {}", site::check_cube_cycle(&w, 0).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("obsidiax cube cycle: FAILED {e}");
+            }
+            let o = options("obsidiax", 34500)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "obsidiax", None).await?;
+                    println!("  {}", site::check_cube_cycle(&w, 2).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("obsidiax cube bootstrap: FAILED {e}");
+            }
+        }
         if failed > 0 {
             println!("{failed} planet checks failed.");
             return Err(format!("{failed} planet checks failed"));

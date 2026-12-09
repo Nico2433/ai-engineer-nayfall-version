@@ -2342,6 +2342,9 @@ end
 -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
 function M.decide(rec, w, goal, h)
   local action, why = decide_goal(rec, w, goal, h)
+  -- (Nothing to do, and a machine of the engineer's short of a fuel nothing gives it now: that is what the goal waits for.)
+  local fw = rec.fuel_wait
+  if not action and goal.status == "ACTIVE" and fw and game.tick - fw.tick < 1200 then why = fw.text end
   goals.note_waiting(rec, goal, action, why)
   return action, why
 end

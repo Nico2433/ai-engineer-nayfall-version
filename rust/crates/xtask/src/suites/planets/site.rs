@@ -982,6 +982,104 @@ pub(super) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
     ))
 }
 
+// The same start with the starter chest's cubes taken out (what a model that spent them leaves): the foundry burns only cubes and cubes come
+// out of smelting in it, a cycle no fuel breaks. The goal must not nest to "can't work out how to get it" and sit silent: its plates come
+// from the stone furnace's recipe meanwhile, and its status says the cycle and the one thing that starts it (cubes, once, from the
+// chest or the owner), turning BLOCKED when nothing changes. Prints the fuels the foundry takes (from the prototypes).
+pub(super) async fn check_cube_cycle(w: &World<'_>, keep: u32) -> R<String> {
+    let case = "planets/cube-cycle";
+    let ai =
+        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    let fuels = w.lua(&format!(r##"{ai}local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end local o = {{}} local b = R.burner(prototypes.entity["obsidiax-foundry"]) for _, x in ipairs(R.fuels()) do if R.burns(b, x.name) then o[#o + 1] = x.name end end table.sort(o) rcon.print(table.concat(o, ","))"##)).await?;
+    check!(
+        case,
+        fuels == "obsidiax-obsidian-cube",
+        "the foundry takes only cubes ({fuels})"
+    );
+    let taken = w.lua(&format!(r##"{ai}local n = 0 for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do n = n + c.remove_item{{name = "obsidiax-obsidian-cube", count = 1000}} end rcon.print(n .. " " .. e.get_item_count("obsidiax-obsidian-cube"))"##)).await?;
+    check!(
+        case,
+        taken.ends_with(" 0") && !taken.starts_with("0 "),
+        "the chest's cubes taken out, none held ({taken})"
+    );
+    // (With `keep`, that few put back: enough to start the foundry once, the bootstrap that needs no other fuel.)
+    if keep > 0 {
+        w.lua(&format!(r##"{ai}for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do if c.get_inventory(defines.inventory.chest).can_insert{{name = "obsidiax-obsidian-cube", count = {keep}}} and c.get_item_count("lucky-coin") > 0 then c.insert{{name = "obsidiax-obsidian-cube", count = {keep}}} break end end rcon.print(1)"##)).await?;
+    }
+    w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 6}),
+    )
+    .await?;
+    check!(
+        case,
+        r["result"]["status"] == "ACTIVE",
+        "the goal starts ACTIVE ({r})"
+    );
+    let id = r["result"]["id"].clone();
+    let state = format!(
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", cubes = e.get_item_count("obsidiax-obsidian-cube"), plates = e.get_item_count("iron-plate"), job = rec.job and rec.job.description or ""}}))"##
+    );
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let start = Instant::now();
+    let mut now = parse(&w.lua(&state).await?)?;
+    let mut seen: Vec<String> = vec![];
+    while now["status"] != "BLOCKED"
+        && now["status"] != "COMPLETE"
+        && start.elapsed().as_secs() < 170
+    {
+        sleep(Duration::from_millis(1000)).await;
+        now = parse(&w.lua(&state).await?)?;
+        for k in ["waiting", "job"] {
+            if let Some(t) = now[k].as_str().filter(|t| !t.is_empty()) {
+                if !seen.iter().any(|x| x == t) {
+                    seen.push(t.to_string());
+                }
+            }
+        }
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    if keep > 0 {
+        let made = w.lua(&format!(r##"{ai}local n = 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-foundry"}}) do n = n + m.products_finished end rcon.print(n .. " " .. e.get_item_count("obsidiax-obsidian-cube"))"##)).await?;
+        tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+        check!(
+            case,
+            now["status"] == "COMPLETE" && !made.starts_with("0 "),
+            "{keep} chest cubes are enough to start the foundry: the goal completes ({now}, foundry crafts and cubes held: {made})"
+        );
+        return Ok(format!(
+            "cube bootstrap from {keep} chest cubes: {now}; foundry crafts and cubes held {made}"
+        ));
+    }
+    let all = seen.join(" | ");
+    let reason = now["reason"].as_str().unwrap_or("").to_string();
+    check!(
+        case,
+        !all.contains("can't work out how to get it")
+            && !reason.contains("can't work out how to get it"),
+        "no silent nesting ({all} {reason})"
+    );
+    let said = format!("{all} {reason}");
+    check!(
+        case,
+        said.contains("(cycle)") && said.contains("starter chest or your owner"),
+        "the cycle is named with the one-time thing needed ({said})"
+    );
+    check!(
+        case,
+        now["status"] == "BLOCKED" || now["status"] == "ACTIVE",
+        "ends BLOCKED or still saying so ({now})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    Ok(format!(
+        "cube cycle (foundry fuels: {fuels}): {now}; said: {}",
+        seen.last().cloned().unwrap_or_default()
+    ))
+}
+
 // Obsidiax has no water for steam: with the assembling machines researched too, a red-science goal takes the burner ice foundry
 // (it crafts and burns obsidian cubes), plans no power, and builds its column where the lava keeps it warm, until it makes packs.
 // Run last: it researches.

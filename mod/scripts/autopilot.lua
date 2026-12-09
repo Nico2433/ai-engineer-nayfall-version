@@ -573,6 +573,7 @@ local function maintenance(rec, w, refuel_only)
       urgent = true
     end
   end
+  if not urgent then rec.fuel_wait = nil end
   if urgent then
     -- Each machine burns what fits its burner: the world's fuel where it does, else reach.fuel_for (a
     -- biolab: nutrients; Obsidiax's foundry: obsidian cubes), from what the engineer holds of it.
@@ -610,7 +611,13 @@ local function maintenance(rec, w, refuel_only)
       if fi and not fi.can_insert({name = f, count = 1}) then f = nil end
       -- (A fuel of another kind, Obsidiax's cubes of 50 MJ, is only topped up to a few.)
       local fill = f and f ~= fuel_item and math.min(l.fill, M.OTHER_FILL) or l.fill
-      local n = f and math.min(fill - l.fuel, spare[f]) or 0
+      -- (A fuel only a hand machine of ours makes (Obsidiax's cubes): FUEL_RESERVE of it stays for that machine, which makes more;
+      -- another burner is given the rest, and one empty burner one even from the reserve.)
+      local available = f and spare[f] or 0
+      if f and f ~= fuel_item and not M.is_hand_machine(rec, l.entity) and M.hand_made(rec, f) then
+        available = math.max(spare[f] - M.FUEL_RESERVE, l.fuel < 1 and math.min(spare[f], 1) or 0)
+      end
+      local n = f and math.min(fill - l.fuel, available) or 0
       if n > 0 then todo[#todo + 1] = insert(l.entity, f, n); spare[f] = spare[f] - n end
       if f == fuel_item then need = need + l.fill - l.fuel end
       l.other = f and f ~= fuel_item and spare[f] <= 0 and fill - l.fuel > 0 and f or nil
@@ -620,10 +627,12 @@ local function maintenance(rec, w, refuel_only)
     if #todo == 0 then
       for _, l in ipairs(low) do
         if l.other then
-          local action = M.nested(rec, function()
+          local action, why = M.nested(rec, function()
             return M.get_items(rec, w, {{l.other, M.OTHER_FILL - l.fuel}}, "fuel for the " .. l.entity.name)
-          end)
+          end, "fuel:" .. l.other)
           if action then return action end
+          -- (Nothing to be had: said on the goals whose machines wait for it, goals.note_waiting.)
+          rec.fuel_wait = {text = "no " .. l.other .. " for the " .. l.entity.name .. (why and (": " .. why) or ""), tick = game.tick}
         end
       end
     end
@@ -982,6 +991,9 @@ local function acquire(rec, w, raw)
     end
   end
   local other = rest[1] or next(raw)
+  -- (A fuel that only a machine burning it makes: that cycle, with the one thing that starts it.)
+  local c = rec.fuel_cycle
+  if c and game.tick - c.tick < 600 and raw[c.item] then return nil, c.text end
   if other then return nil, "needs " .. other .. ", which can't be made yet" end
 end
 
@@ -4938,6 +4950,87 @@ function M.hand_machine(rec, recipe)
   return found or nil
 end
 
+-- Whether `entity` is a machine of ours smelting by hand (hand_smelt).
+function M.is_hand_machine(rec, entity)
+  for _, at in pairs(state(rec).hand_spots or {}) do
+    if math.abs(at.x - entity.position.x) < 0.6 and math.abs(at.y - entity.position.y) < 0.6 then return true end
+  end
+  return false
+end
+
+-- Whether `item` (a fuel) is only made by a hand machine that burns it (Obsidiax's cubes from the foundry's bacteria recipes).
+function M.hand_made(rec, item)
+  for _, name in ipairs(M.sources.smelted_by(item)) do
+    local r = rec.entity.force.recipes[name]
+    local machine = r and r.enabled and M.hand_machine(rec, r.prototype)
+    local proto = machine and machine ~= FURNACE and prototypes.entity[machine]
+    if proto and M.reach.burns(M.reach.burner(proto), item) then return true end
+  end
+  return false
+end
+
+-- The fuel `proto` (a hand-fed machine) is started with to smelt `recipe`, that doesn't wait on the machine itself: one its burner takes
+-- that is held or in a starter chest, else one got another way (mined, or smelted in a machine other than this one: Obsidiax's cubes
+-- come out of the foundry that burns them, so they never are). Nil and the text of the cycle when there's none (kept in `rec.fuel_cycle`).
+-- Kept for the tick.
+function M.machine_fuel(rec, proto, recipe)
+  local e = rec.entity
+  if M.fuel_tick ~= game.tick then M.fuel_tick, M.fuel_cache, M.fuel_busy = game.tick, {}, {} end
+  local key = e.force.index .. "|" .. proto.name
+  local hit = M.fuel_cache[key]
+  if hit ~= nil then return hit[1], hit[2] end
+  -- (Asked again inside itself, through the smelting of a fuel: that is the cycle.)
+  if M.fuel_busy[key] then return nil, "cycle" end
+  M.fuel_busy[key] = true
+  local burner = M.reach.burner(proto)
+  local sup = goals.farm_supplies(e, M.search_center(rec))
+  local found
+  for _, f in ipairs(M.reach.fuels()) do
+    if not found and M.reach.burns(burner, f.name) and ((sup.held[f.name] or 0) > 0 or (sup.chest[f.name] or 0) > 0) then found = f.name end
+  end
+  local cyclic
+  for _, f in ipairs(found and {} or M.reach.fuels()) do
+    if not found and M.reach.burns(burner, f.name) then
+      if M.minable_near(rec, f.name) then
+        found = f.name
+      else
+        -- (Asked while this machine is being looked at, its own recipes are passed over: what is left is another way, or none.)
+        if M.smelt_recipe(rec, f.name, 1) then
+          found = f.name
+        else
+          for _, name in ipairs(M.sources.smelted_by(f.name)) do
+            local r = e.force.recipes[name]
+            if r and r.enabled and M.hand_machine(rec, r.prototype) == proto.name then cyclic = cyclic or f.name end
+          end
+        end
+      end
+    end
+  end
+  M.fuel_busy[key] = nil
+  local why
+  if not found and cyclic then
+    why = "the " .. proto.name .. " burns only " .. cyclic .. " (nothing else it takes can be had here), and " .. cyclic ..
+      " comes out of smelting in the same " .. proto.name .. ": it needs " .. M.FUEL_START .. " " .. cyclic ..
+      " once, from your starter chest or your owner (cycle)"
+    rec.fuel_cycle = {item = cyclic, text = why, tick = game.tick}
+  end
+  M.fuel_cache[key] = {found, why}
+  return found, why
+end
+M.FUEL_START = 2 -- (what a first batch of a hand machine takes)
+M.FUEL_RESERVE = 5 -- (held of a fuel only a hand machine makes, kept for it)
+
+-- Whether a hand machine `name` of ours stands with fuel in it (hand_spots): it needs no first fuel.
+function M.running_machine(rec, name)
+  local e = rec.entity
+  for _, at in pairs(state(rec).hand_spots or {}) do
+    local m = e.surface.find_entities_filtered{name = name, force = e.force, position = at, radius = 0.5}[1]
+    local fi = m and m.get_fuel_inventory()
+    if fi and not fi.is_empty() then return true end
+  end
+  return false
+end
+
 -- An enabled recipe `item` is smelted with by hand, from one ingredient the engineer can come by (recipes by name): the
 -- stone furnace's, or one a burner machine takes (hand_machine) that gives more of `item` for the ingredient (Obsidiax's
 -- bacteria: 1-3 plates in a furnace, 1-10 and cubes in the foundry). With `any`, failing that the first enabled one: its
@@ -4948,6 +5041,11 @@ function M.smelt_recipe(rec, item, depth, any)
   for _, name in ipairs(M.sources.smelted_by(item)) do
     local r = force.recipes[name]
     local machine = r and r.enabled and not r.hidden and M.hand_machine(rec, r.prototype)
+    -- (A machine that burns what its own recipes give needs another fuel for the first batch, or one standing already with fuel in it;
+    -- else the stone furnace's recipe, if there is one, is what is smelted.)
+    if machine and machine ~= FURNACE and not M.running_machine(rec, machine) and not M.machine_fuel(rec, prototypes.entity[machine], r) then
+      machine = nil
+    end
     if machine then
       if M.obtainable(rec, r.ingredients[1].name, (depth or 0) + 1) then
         local yield = M.makes(r, item) / r.ingredients[1].amount
@@ -5092,12 +5190,19 @@ H.smelt_recipe = M.smelt_recipe
 H.hand_spot = M.hand_spot
 
 -- (get_items calls acquire, which may come back here for an ingredient: at most a few deep in a tick.)
-function M.nested(rec, fn)
+function M.nested(rec, fn, key)
   local s = state(rec)
-  if s.nest_tick ~= game.tick then s.nest_tick, s.nest = game.tick, 0 end
+  if s.nest_tick ~= game.tick then s.nest_tick, s.nest, s.nest_stack = game.tick, 0, {} end
+  -- (`key`: what this level gets; the same one asked again inside itself is a cycle, said as that and not nested further.)
+  if key and s.nest_stack[key] then
+    local c = rec.fuel_cycle
+    return nil, (c and c.text) or ("getting " .. key .. " needs " .. key .. " itself (cycle)"), true
+  end
   if s.nest >= 4 then return nil, "can't work out how to get it", true end
   s.nest = s.nest + 1
+  if key then s.nest_stack[key] = true end
   local action, waiting, busy = fn()
+  if key then s.nest_stack[key] = nil end
   s.nest = s.nest - 1
   return action, waiting, busy
 end
@@ -5139,9 +5244,17 @@ function M.hand_smelt(rec, w, plate, short, recipe)
   local proto = prototypes.entity[machine]
   local by_recipe = machine ~= FURNACE
   local item = proto.items_to_place_this[1].name
-  local fuel_item = not by_recipe and goals.fuel_item(e.surface, e.force)
-    or goals.burner_fuel(proto, e.surface, e.force, M.search_center(rec))
-  if not fuel_item then return nil, "nothing here fuels the " .. machine .. " to smelt " .. plate end
+  local fuel_item, cycle
+  if by_recipe then
+    fuel_item, cycle = M.machine_fuel(rec, proto, recipe)
+    -- (One of ours standing with fuel in it is refuelled from what comes out of it: the cubes held.)
+    if not fuel_item and M.running_machine(rec, machine) then
+      fuel_item = goals.burner_fuel(proto, e.surface, e.force, M.search_center(rec))
+    end
+  else
+    fuel_item = goals.fuel_item(e.surface, e.force)
+  end
+  if not fuel_item then return nil, cycle or ("nothing here fuels the " .. machine .. " to smelt " .. plate) end
   -- (Only the engineer's own machine at that spot: someone else may have built there since.)
   local function standing(at)
     local m = at and e.surface.find_entities_filtered{name = machine, force = e.force, position = at, radius = 0.5}[1]
@@ -5188,7 +5301,7 @@ function M.hand_smelt(rec, w, plate, short, recipe)
     local n = l[2] - (got[l[1]] or 0)
     if n > 0 then rest[#rest + 1] = {l[1], n} end
   end
-  local action, waiting, busy = M.nested(rec, function() return get_items(rec, w, rest, "smelting " .. plate) end)
+  local action, waiting, busy = M.nested(rec, function() return get_items(rec, w, rest, "smelting " .. plate) end, "smelt:" .. plate)
   if busy then return action, waiting end
   if by_recipe then
     s.hand_spots = s.hand_spots or {}
