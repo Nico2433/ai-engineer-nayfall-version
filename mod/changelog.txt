@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.62
+Date: 09. 12. 2026
+  Changes:
+    - Obsidiax: a goal starts the obsidian-cube fuel cycle from as little as 2 cubes; with none it says once that it needs 2 from the starter chest or the owner, instead of staying silently active. Nested smelting stops at a cycle, and the engineer keeps 5 cubes for the foundry when refuelling.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.61
 Date: 09. 12. 2026
   Changes:
