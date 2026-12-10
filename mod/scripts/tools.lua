@@ -15,6 +15,7 @@ local imports = require("scripts.imports")
 local pollution = require("scripts.pollution")
 local sources = require("scripts.sources")
 local reach = require("scripts.reach")
+local salvage = require("scripts.salvage")
 local site = require("scripts.site")
 local marks = require("scripts.marks")
 local base_supply = require("scripts.base_supply")
@@ -882,6 +883,46 @@ local function automate_hint(tech)
   end
 end
 
+-- The first science pack a lab here takes (the first lab type that fits the surface, vanilla's first), or nil.
+local function first_pack(rec)
+  local surface = rec.entity.surface
+  local names = {}
+  for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
+  table.sort(names, function(a, b) if (a == "lab") ~= (b == "lab") then return a == "lab" end return a < b end)
+  for _, name in ipairs(names) do
+    local proto = prototypes.entity[name]
+    local fits = true
+    for _, c in ipairs(proto.surface_conditions or {}) do
+      local ok, value = pcall(surface.get_property, c.property)
+      if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then fits = false end
+    end
+    if fits and proto.lab_inputs and proto.lab_inputs[1] then return proto.lab_inputs[1] end
+  end
+end
+
+-- What to do to automate `item` when it is a science pack no goal of this engineer makes here: call goal with it (said where
+-- models look first: research, plan, goal's refusal of a technology). On a planet whose copper only a recycler gives it
+-- says the goal runs the recycler prerequisites itself.
+local function pack_goal_note(rec, item)
+  local proto = prototypes.item[item or ""]
+  local is_pack = false
+  for _, lab in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do
+    for _, pack in pairs(lab.lab_inputs or {}) do if pack == item then is_pack = true end end
+  end
+  if not (proto and is_pack) then return nil end
+  for _, goal in ipairs(goals.list(rec.id)) do
+    if goal.item == item and goal.status ~= "CANCELLED" and goal.surface == rec.entity.surface.name then return nil end
+  end
+  local e = rec.entity
+  local text = "To automate " .. item .. ", call goal with item " .. item .. ": it researches and builds what it needs itself"
+  local rctx = reach.context(e.force, e.surface, (rec.auto and rec.auto.home) or e.position, {fluids = true})
+  if salvage.sort_route(reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true), true) then
+    text = text .. ", the recycler prerequisites too (mining the vault, a lightning-powered recycler, electronics, the lab, automation), " ..
+      "then a sorting cell and an assembler"
+  end
+  return text .. "; don't mine, craft or research by hand first."
+end
+
 tools.research = function(rec, args)
   local hint
   local force = rec.entity.force
@@ -918,7 +959,7 @@ tools.research = function(rec, args)
   local own = e.surface.count_entities_filtered{type = "lab", force = force}
   return {current = current and current.name or nil, progress = current and math.floor(force.research_progress * 100) or nil,
     available_in_labs = #available > 0 and available or nil, unlock_by_doing = #by_doing > 0 and by_doing or nil,
-    lab_types_here = #types > 0 and types or nil, labs_built = own, automate = hint,
+    lab_types_here = #types > 0 and types or nil, labs_built = own, automate = hint, first_pack_goal = pack_goal_note(rec, first_pack(rec)),
     note = current and lab_note(rec) or nil}
 end
 
@@ -1006,7 +1047,9 @@ tools.plan = function(rec, args)
     end
     return chk.native(item) and "none near home yet" or ("not found on " .. chk.planet)
   end
-  return plan.run(rec, args, here)
+  local out = plan.run(rec, args, here)
+  if type(out) == "table" and type(args.goal) == "string" then out.automate_with = pack_goal_note(rec, args.goal) end
+  return out
 end
 
 -- goal's refusal for a technology named as the item (a small model sent "obsidiax-welcome"): how it unlocks, and
@@ -1054,7 +1097,10 @@ tools.goal = function(rec, args)
     if type(args.item) ~= "string" then util.fail("Say which item to automate (item)") end
     if args.item ~= "mall" and not (prototypes.item[args.item] or prototypes.fluid[args.item]) then
       local tech = rec.entity.force.technologies[args.item]
-      if tech then util.fail(technology_not_item(tech)) end
+      if tech then
+        local note = pack_goal_note(rec, first_pack(rec))
+        util.fail(technology_not_item(tech) .. (note and (". " .. note) or ""))
+      end
       util.fail("No item called " .. args.item .. "." .. util.did_you_mean(args.item))
     end
     if args.per_second and args.per_minute then util.fail("Give per_second or per_minute, not both") end

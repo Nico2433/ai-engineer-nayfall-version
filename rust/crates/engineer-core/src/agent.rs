@@ -624,7 +624,9 @@ impl Target {
     fn goal_with(&self) -> String {
         match self {
             Target::Item(wanted) => format!("item {wanted}"),
-            Target::Pack => "a science pack's item name".into(),
+            Target::Pack => {
+                "the first science pack's item name (the research and plan results name it)".into()
+            }
         }
     }
 }
@@ -686,8 +688,8 @@ struct Automate {
     other: Option<String>,
     /// Another item whose goal finished while it had none, until nudged.
     done_other: Option<String>,
-    /// Hand work was already refused once, or a goal for it was tried.
-    hand_refused: bool,
+    /// Hand crafting or mining refused so far (all of it once a goal for it was tried).
+    hand_refusals: usize,
     /// A goal for it was tried.
     goal_tried: bool,
     /// Hand placing or steps refused so far.
@@ -702,7 +704,7 @@ impl Automate {
             goals: vec![],
             other: None,
             done_other: None,
-            hand_refused: false,
+            hand_refusals: 0,
             goal_tried: false,
             place_refusals: 0,
             cancel_refusals: 0,
@@ -712,6 +714,9 @@ impl Automate {
 
 /// How often cancelling the goal the owner asked for is refused before it's let through.
 const MAX_CANCEL_REFUSALS: usize = 3;
+
+/// How often hand crafting or mining is refused before the goal exists (a few: a model that was refused once crafted for 36 calls).
+const MAX_HAND_REFUSALS: usize = 3;
 
 /// How often hand placing (a machine away from where it works) or hand steps are refused before the goal exists.
 const MAX_PLACE_REFUSALS: usize = 3;
@@ -2198,8 +2203,8 @@ impl Agent {
                 // nudged. Refused once, like the goal below.
                 if is_local && matches!(name, "craft" | "mine") {
                     let refusal = match &mut self.st.borrow_mut().automate {
-                        Some(a) if !a.hand_refused => {
-                            a.hand_refused = true;
+                        Some(a) if a.hand_refusals < MAX_HAND_REFUSALS => {
+                            a.hand_refusals += 1;
                             let wanted = a.target.name();
                             Some(format!(
                                 "Your owner asked to automate {wanted}: call goal with {} first (it researches, builds and feeds what {wanted} needs itself); don't make it by hand.",
@@ -2408,7 +2413,7 @@ impl Agent {
                     if let Some(a) = &mut s.automate {
                         let pack = matches!(a.target, Target::Pack) && goal["lab_input"] == true;
                         if pack || a.target.covers(&item) {
-                            a.hand_refused = true;
+                            a.hand_refusals = MAX_HAND_REFUSALS;
                             a.goal_tried = true;
                             if !is_error && goal["status"] == "COMPLETE" {
                                 s.automate = None;

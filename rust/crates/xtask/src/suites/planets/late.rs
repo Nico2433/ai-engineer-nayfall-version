@@ -1065,6 +1065,32 @@ rcon.print(helpers.table_to_json(o))"##
 // `automation`), then builds the sorting cell with its assembler. Real lightning, no forced strikes.
 pub(super) async fn check_sorting_fresh(w: &World<'_>) -> R<String> {
     let case = "planets/sorting-fresh";
+    // Before the goal exists, where a model looks first says to add it (a live run never did): research, plan, and goal's refusal of a
+    // technology named as the item.
+    let want = r"call goal with item automation-science-pack: it researches and builds what it needs itself, the recycler prerequisites too \(mining the vault, a lightning-powered recycler, electronics, the lab, automation\), then a sorting cell and an assembler; don't mine, craft or research by hand first\.";
+    let r = tool(w, "research", json!({})).await?;
+    check!(
+        case,
+        re(&format!("^To automate automation-science-pack, {want}$"))?
+            .is_match(r["result"]["first_pack_goal"].as_str().unwrap_or("")),
+        "research names the first pack's goal ({r})"
+    );
+    let r = tool(w, "plan", json!({"goal": "automation-science-pack"})).await?;
+    check!(
+        case,
+        re(&format!("^To automate automation-science-pack, {want}$"))?
+            .is_match(r["result"]["automate_with"].as_str().unwrap_or("")),
+        "plan ends with the goal to call ({r})"
+    );
+    let r = tool(w, "goal", json!({"item": "planet-discovery-fulgora"})).await?;
+    check!(
+        case,
+        re(&format!(
+            "is a technology, not an item: .*\\. To automate automation-science-pack, {want}"
+        ))?
+        .is_match(&r.to_string().replace("\\\"", "\"")),
+        "goal's refusal of a technology says the same ({r})"
+    );
     let r = tool(
         w,
         "goal",

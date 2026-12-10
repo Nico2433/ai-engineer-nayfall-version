@@ -1716,7 +1716,7 @@ async fn automating_only_an_ingredient_of_what_the_owner_asked_for_is_nudged_onc
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn hand_work_before_the_goal_the_owner_asked_for_is_refused_once() {
+async fn hand_work_before_the_goal_the_owner_asked_for_is_refused_a_few_times() {
     let craft = |id: &str| {
         reply(
             "tool_use",
@@ -1734,7 +1734,7 @@ async fn hand_work_before_the_goal_the_owner_asked_for_is_refused_once() {
         // Insisting goes through.
         (
             "automate wood science packs",
-            vec![craft("a"), craft("b")],
+            vec![craft("a"), craft("b"), craft("c"), craft("d")],
             vec!["craft"],
         ),
         (
