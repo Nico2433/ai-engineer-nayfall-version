@@ -4998,6 +4998,33 @@ function M.hand_made(rec, item)
   return false
 end
 
+-- The engineer's own burner (rec.built) holding the most of fuel `item` in its fuel slots, other than the hand machines: where the cubes a
+-- model put into a tower or a foundry by hand are taken back from. entity, count; nil when none holds any.
+function M.reclaimable(rec, item)
+  local best, most
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and entity.surface == rec.entity.surface and not M.is_hand_machine(rec, entity) then
+      local fi = entity.get_fuel_inventory()
+      local n = fi and fi.get_item_count(item) or 0
+      if n > 0 and (not best or n > most or (n == most and entity.unit_number < best.unit_number)) then best, most = entity, n end
+    end
+  end
+  return best, most
+end
+
+-- Where `item` sits in fuel slots of the force's machines that aren't the engineer's own (a player's, left alone): " (it sits in ...)" or "".
+function M.fuel_sitting(rec, item)
+  local e, out = rec.entity, {}
+  for _, entity in ipairs(e.surface.find_entities_filtered{position = M.search_center(rec), radius = 200, force = e.force}) do
+    local fi = entity.type ~= "character" and entity.get_fuel_inventory()
+    if fi and fi.get_item_count(item) > 0 and (rec.built or {})[entity.unit_number] ~= entity then
+      out[#out + 1] = fi.get_item_count(item) .. " in the " .. entity.name .. " at " .. math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)
+    end
+    if #out >= 3 then break end
+  end
+  return #out > 0 and (" (" .. item .. " sits in machines that aren't the engineer's own, left alone: " .. table.concat(out, ", ") .. ")") or ""
+end
+
 -- The fuel `proto` (a hand-fed machine) is started with to smelt `recipe`, that doesn't wait on the machine itself: one its burner takes
 -- that is held or in a starter chest, else one got another way (mined, or smelted in a machine other than this one: Obsidiax's cubes
 -- come out of the foundry that burns them, so they never are). Nil and the text of the cycle when there's none (kept in `rec.fuel_cycle`).
@@ -5016,6 +5043,10 @@ function M.machine_fuel(rec, proto, recipe)
   local found
   for _, f in ipairs(M.reach.fuels()) do
     if not found and M.reach.burns(burner, f.name) and ((sup.held[f.name] or 0) > 0 or (sup.chest[f.name] or 0) > 0) then found = f.name end
+  end
+  -- (Cubes a model put into a machine of ours by hand are taken back from it: hand_smelt does it.)
+  for _, f in ipairs(found and {} or M.reach.fuels()) do
+    if not found and M.reach.burns(burner, f.name) and M.reclaimable(rec, f.name) then found = f.name end
   end
   local cyclic
   for _, f in ipairs(found and {} or M.reach.fuels()) do
@@ -5040,7 +5071,7 @@ function M.machine_fuel(rec, proto, recipe)
   if not found and cyclic then
     why = "the " .. proto.name .. " burns only " .. cyclic .. " (nothing else it takes can be had here), and " .. cyclic ..
       " comes out of smelting in the same " .. proto.name .. ": it needs " .. M.FUEL_START .. " " .. cyclic ..
-      " once, from your starter chest or your owner (cycle)"
+      " once, from your starter chest or your owner" .. M.fuel_sitting(rec, cyclic) .. " (cycle)"
     rec.fuel_cycle = {item = cyclic, text = why, tick = game.tick}
   end
   M.fuel_cache[key] = {found, why}
@@ -5334,6 +5365,18 @@ function M.hand_smelt(rec, w, plate, short, recipe)
   end
   local takes, got = M.starter_takes(rec, from_chest)
   for _, st in ipairs(takes) do steps[#steps + 1] = st end
+  -- Still short of the fuel to start with, and a machine of ours holds some (put there by hand): taken back from the fullest, said.
+  local short_fuel = by_recipe and add_fuel > 0 and add_fuel - e.get_item_count(fuel_item) - (got[fuel_item] or 0) or 0
+  if short_fuel > 0 then
+    local holder, n = M.reclaimable(rec, fuel_item)
+    if holder then
+      n = math.min(n, short_fuel)
+      steps[#steps + 1] = {action = "take", item = fuel_item, count = n, x = holder.position.x, y = holder.position.y}
+      got[fuel_item] = (got[fuel_item] or 0) + n
+      tell(rec, "Taking " .. n .. " " .. fuel_item .. " back out of the " .. holder.name .. " at " .. math.floor(holder.position.x) .. "," ..
+        math.floor(holder.position.y) .. " to start the " .. machine .. ": nothing else makes the first ones.")
+    end
+  end
   local rest = {}
   for _, l in ipairs(list) do
     local n = l[2] - (got[l[1]] or 0)

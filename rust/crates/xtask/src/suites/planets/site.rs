@@ -986,7 +986,7 @@ pub(super) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
 // out of smelting in it, a cycle no fuel breaks. The goal must not nest to "can't work out how to get it" and sit silent: its plates come
 // from the stone furnace's recipe meanwhile, and its status says the cycle and the one thing that starts it (cubes, once, from the
 // chest or the owner), turning BLOCKED when nothing changes. Prints the fuels the foundry takes (from the prototypes).
-pub(super) async fn check_cube_cycle(w: &World<'_>, keep: u32) -> R<String> {
+pub(super) async fn check_cube_cycle(w: &World<'_>, keep: u32, in_tower: bool) -> R<String> {
     let case = "planets/cube-cycle";
     let ai =
         "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
@@ -1003,6 +1003,15 @@ pub(super) async fn check_cube_cycle(w: &World<'_>, keep: u32) -> R<String> {
         taken.ends_with(" 0") && !taken.starts_with("0 "),
         "the chest's cubes taken out, none held ({taken})"
     );
+    // (`in_tower`: what a model does with them, the engineer's own agricultural tower fuelled by hand with all ten: the goal takes 2 back out of it.)
+    if in_tower {
+        let put = w.lua(&format!(r##"{ai}local t = e.surface.create_entity{{name = "obsidiax-agricultural-tower", position = e.surface.find_non_colliding_position("obsidiax-agricultural-tower", e.position, 30, 1), force = f}} t.insert{{name = "obsidiax-obsidian-cube", count = 10}} rec.built = rec.built or {{}} rec.built[t.unit_number] = t rcon.print(t.get_fuel_inventory().get_item_count("obsidiax-obsidian-cube") .. " " .. e.get_item_count("obsidiax-obsidian-cube"))"##)).await?;
+        check!(
+            case,
+            put == "10 0",
+            "ten cubes in the tower's fuel slot, none held or in a chest ({put})"
+        );
+    }
     // (With `keep`, that few put back: enough to start the foundry once, the bootstrap that needs no other fuel.)
     if keep > 0 {
         w.lua(&format!(r##"{ai}for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do if c.get_inventory(defines.inventory.chest).can_insert{{name = "obsidiax-obsidian-cube", count = {keep}}} and c.get_item_count("lucky-coin") > 0 then c.insert{{name = "obsidiax-obsidian-cube", count = {keep}}} break end end rcon.print(1)"##)).await?;
@@ -1042,7 +1051,7 @@ pub(super) async fn check_cube_cycle(w: &World<'_>, keep: u32) -> R<String> {
         }
     }
     w.lua("game.speed = 1 rcon.print(1)").await?;
-    if keep > 0 {
+    if keep > 0 || in_tower {
         let made = w.lua(&format!(r##"{ai}local n = 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-foundry"}}) do n = n + m.products_finished end rcon.print(n .. " " .. e.get_item_count("obsidiax-obsidian-cube"))"##)).await?;
         tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
         check!(

@@ -1108,7 +1108,7 @@ pub async fn run() -> R<()> {
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
-                    println!("  {}", site::check_cube_cycle(&w, 0).await?);
+                    println!("  {}", site::check_cube_cycle(&w, 0, false).await?);
                     Ok(())
                 })
                 .await;
@@ -1120,7 +1120,19 @@ pub async fn run() -> R<()> {
             let r = session
                 .server(o, async |server: &Server| {
                     let w = start_planet(server, "obsidiax", None).await?;
-                    println!("  {}", site::check_cube_cycle(&w, 2).await?);
+                    println!("  {}", site::check_cube_cycle(&w, 0, true).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("obsidiax cubes in the tower: FAILED {e}");
+            }
+            let o = options("obsidiax", 34500)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "obsidiax", None).await?;
+                    println!("  {}", site::check_cube_cycle(&w, 2, false).await?);
                     Ok(())
                 })
                 .await;
