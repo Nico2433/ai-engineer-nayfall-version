@@ -83,7 +83,12 @@ const MILESTONE_SETUP: &str = concat!(
     "for _=1,60 do local x=W.frontier_facts(f,s,e.position) local usable={} for _,l in ipairs(x.labs) do if fits(l.packs) then usable[#usable+1]=l end end ",
     "local i=MS.choose({tick=game.tick,triggers=x.triggers,labs=usable}) ",
     r#"if i.kind=="trigger" then walked[#walked+1]=i.tech f.technologies[i.tech].researched=true "#,
-    r#"elseif i.kind=="automate" then out.pack,out.tech=i.pack,i.tech break else out.skip=i.text break end end "#,
+    r#"elseif i.kind=="automate" then out.pack,out.tech=i.pack,i.tech break "#,
+    // A step the engineer does with a recycler (Fulgora): a trigger is walked like one done by hand; a lab technology's pack is
+    // the target.
+    r#"elseif i.kind=="recycle" then local u=f.technologies[i.tech].prototype.research_unit_ingredients "#,
+    r#"if #u==0 then walked[#walked+1]=i.tech f.technologies[i.tech].researched=true else out.pack,out.tech=u[1].name,i.tech break end "#,
+    r#"else out.skip=i.text break end end "#,
     "for n=#walked,1,-1 do f.technologies[walked[n]].researched=false end ",
     "for n,r in pairs(f.recipes) do if r.enabled~=was[n] then r.enabled=was[n] end end ",
     r#"for n=#(storage.events or {}),1,-1 do if storage.events[n].kind=="research_finished" then table.remove(storage.events,n) end end "#,
