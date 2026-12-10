@@ -2806,10 +2806,12 @@ end
 local RECYCLE_MINUTES = 5
 local RECYCLE_MAX = 100
 
-local function add_recycle(rec, book, key, rate, origin, route, kit)
+local function add_recycle(rec, book, key, rate, origin, route, kit, sort, sci)
   local e = rec.entity
   local count = math.min(RECYCLE_MAX, math.max(1, math.ceil(rate * RECYCLE_MINUTES - 1e-9)))
-  local goal = {id = "g" .. book.next, key = key, kind = "recycle", item = route.item, rate = rate, origin = origin,
+  -- (A red science goal's item is the pack, made by an assembler of the sorting cell from the copper plates it sorts.)
+  local item = sci and sci.recipe or route.item
+  local goal = {id = "g" .. book.next, key = key, kind = "recycle", item = item, rate = rate, origin = origin,
     root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, made = 0, units = {},
     samples = {}, recycle = {from = route.from, machine = route.machine, count = count, collected = 0, chest = kit.chest},
     trace = {"recycle: " .. route.item .. " only comes out of a " .. route.machine .. " here; the engineer feeds it " .. route.from ..
@@ -2817,10 +2819,21 @@ local function add_recycle(rec, book, key, rate, origin, route, kit)
       " to a " .. kit.chest,
       "ends when " .. count .. " " .. route.item .. " are in the chest (" .. RECYCLE_MINUTES .. " minutes of the asked rate, " .. RECYCLE_MAX ..
       " at most): collected by hand-fed recycling, not an automated line"}}
+  if sort then
+    -- A sorting cell: two recyclers and filtered inserters sort scrap into gears and copper plates, the scrap still brought by hand.
+    goal.recycle.sort = {inserter = VANILLA_KIT.inserter}
+    goal.recycle.sci = sci
+    goal.trace = {"sorting cell: " .. route.item .. " only comes out of recycling " .. route.from .. ", which scrap gives; the engineer brings scrap " ..
+      "by hand into a chest (not an automated feed), a " .. route.machine .. " recycles it and filtered inserters sort the products: gears " ..
+      (sci and ("straight into an " .. sci.machine .. " making " .. item .. ", ") or "into one chest, ") .. route.from .. " into a second " ..
+      route.machine .. " whose " .. route.item .. " goes " .. (sci and "to the assembler" or "into another chest") .. ", the rest into overflow chests",
+      "ends when " .. count .. " " .. item .. " are in its chest (" .. RECYCLE_MINUTES .. " minutes of the asked rate, " .. RECYCLE_MAX ..
+      " at most), with the rate measured over the game time it took"}
+  end
   book.next = book.next + 1
   goal.tasks = {
-    {kind = "BUILD", target = route.machine, item = route.item, rate = rate, count = 1, machine = route.machine, executor = "recycle"},
-    {kind = "VERIFY", target = route.item, rate = rate, recycle = true},
+    {kind = "BUILD", target = route.machine, item = item, rate = rate, count = 1, machine = route.machine, executor = sort and "sort" or "recycle", sci = sci ~= nil},
+    {kind = "VERIFY", target = item, rate = rate, recycle = true},
   }
   for _, t in ipairs(goal.tasks) do
     t.id = goal.id .. "/" .. t.kind:lower() .. ":" .. t.target
@@ -2829,6 +2842,22 @@ local function add_recycle(rec, book, key, rate, origin, route, kit)
   book.list[#book.list + 1] = goal
   M.touch(goal, rec.id)
   return goal, false
+end
+
+-- A sorting-cell goal (salvage.lua) for `item` (copper plates, or red science packs with `sci`): blocked RATE_LIMIT before anything is
+-- built when the lightning power the cell can have gives less than asked.
+function M.add_sorting(rec, book, key, rate, origin, route, kit, item, sci)
+  local e = rec.entity
+  local goal, again = add_recycle(rec, book, key, rate, origin, route, kit, true, sci)
+  local most, acc = salvage.sort_limit(e, route, salvage.accumulators(e))
+  if most and rate > most then
+    M.block(rec, goal, "RATE_LIMIT", item .. " off a sorting cell is limited by lightning power: one lightning-rod keeps a recycler running " ..
+      math.floor(salvage.UPTIME[0] * 100 + 0.5) .. "% of the day, " .. math.floor(salvage.UPTIME[1] * 100 + 0.5) .. "% with an accumulator and " ..
+      math.floor(salvage.UPTIME[2] * 100 + 0.5) .. "% with two (measured), so with " .. acc .. " accumulator" .. (acc == 1 and "" or "s") ..
+      " I can get about " .. util.rate_text_down(most) .. " of " .. (sci and "copper plates, one a pack, " or "") .. item .. " at best; ask for at most " ..
+      util.rate_text_down(most) .. (acc < salvage.MAX_ACC and (", or bring accumulators (up to " .. salvage.MAX_ACC .. ")") or ""))
+  end
+  return goal, again
 end
 
 -- A new goal to automate `item` at `rate` per minute, or the same one if it's already there.
@@ -2851,7 +2880,9 @@ local function recycler_blocker(rec, p, item, home)
       local todo = standing and ("recycle " .. s.from .. " for " .. s.item .. " in my " .. s.machine) or milestones.recycle_step(s)
       return {code = "NEEDS_RECYCLER", what = s.item, text = s.item .. " only comes out of a recycler here, fed by hand (not an automated line), " ..
         "and goals don't run one yet: " .. todo ..
-        ((standing or not s.blocker) and ". Do it with place, insert and take; keep-busy does it by itself only for research that needs it" or "")}
+        ((standing or not s.blocker) and ". Do it with place, insert and take; keep-busy does it by itself only for research that needs it" or "") ..
+        (salvage.sort_route(s) and ". Once electronics is researched a goal for copper-plate builds a sorting cell (two recyclers, filtered inserters, scrap brought by hand) " ..
+          "and, once automation is, one for automation-science-pack adds an assembler to it, so ask for those instead (limited by the lightning power)" or "")}
     end
   end
 end
@@ -3098,6 +3129,21 @@ function M.add(rec, item, rate, origin, recipe, tag)
       p.trace[#p.trace + 1] = "can't farm it yet: " .. no_farm
     end
   end
+  -- Red science where its copper plates only come out of a recycler (Fulgora): the sorting cell with an assembler making the packs.
+  if not recipe and item == "automation-science-pack" then
+    local route = reach.recycle_for(reach.context(e.force, e.surface, home, {fluids = true}), "copper-plate")
+    local machine = "assembling-machine-1"
+    local r = e.force.recipes
+    local function on(name) return r[name] and r[name].enabled end
+    if salvage.sort_route(route) and on(item) and on(machine) and on(VANILLA_KIT.inserter) then
+      for _, goal in ipairs(book.list) do
+        if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
+          goal.status = "CANCELLED" M.touch(goal, rec.id)
+        end
+      end
+      return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item, {machine = machine, recipe = item})
+    end
+  end
   -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).
   if not recipe and prototypes.item[item] then
     local route = reach.recycle_for(reach.context(e.force, e.surface, home, {fluids = true}), item)
@@ -3107,6 +3153,8 @@ function M.add(rec, item, rate, origin, recipe, tag)
           goal.status = "CANCELLED" M.touch(goal, rec.id)
         end
       end
+      local sort = salvage.sort_route(route) and e.force.recipes[VANILLA_KIT.inserter] and e.force.recipes[VANILLA_KIT.inserter].enabled
+      if sort then return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item) end
       return add_recycle(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx))
     end
   end
@@ -3390,7 +3438,13 @@ function M.evaluate(rec, goal)
     build.status = R.at and "COMPLETE" or "AVAILABLE"
     verify.measured = R.collected
     verify.status = R.collected >= R.count and "COMPLETE" or (R.at and "VERIFYING" or "BLOCKED")
-    if goal.status == "ACTIVE" and verify.status == "COMPLETE" then
+    if goal.status == "ACTIVE" and verify.status == "COMPLETE" and R.sort then
+      local minutes = math.max((game.tick - (R.t0 or goal.created)) / 3600, 1 / 60)
+      finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. (R.sci and " made from scrap-sorted copper plates and gears into a " or " sorted out of scrap into a ") ..
+        R.chest .. " in " .. string.format("%.1f", minutes) .. " game minutes (" .. string.format("%.2f", R.collected / minutes) .. "/min while it ran, " ..
+        (R.gears or 0) .. " gears " .. (R.sci and "in the buffer" or "sorted into their chest too") .. "); the engineer brought the scrap by hand, the cell's " ..
+        (R.sci and "recyclers, assembler " or "recyclers ") .. "and filtered inserters did the rest, powered by lightning, which runs a recycler only part of the day")
+    elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
       finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. " collected by hand-fed recycling into a " .. R.chest ..
         " (the engineer fed " .. R.from .. " into its " .. R.machine .. " and carried the products; not an automated line, no rate measured)")
     end
@@ -3749,6 +3803,9 @@ local function task_line(t)
     what = "measure " .. t.target .. " delivered into the outpost's chest over a game minute" .. (t.measured and (", now " .. t.measured .. "/s") or "")
   elseif t.kind == "BUILD" and t.executor == "recycle" then
     what = "set up a " .. tostring(t.machine) .. " with its power and a chest, fed by hand" .. (t.status == "COMPLETE" and ", done" or "")
+  elseif t.kind == "BUILD" and t.executor == "sort" then
+    what = "set up a sorting cell (two " .. tostring(t.machine) .. "s, filtered inserters, chests, lightning power" ..
+      (t.sci and ", an assembler" or "") .. ")" .. (t.status == "COMPLETE" and ", done" or "")
   elseif t.kind == "VERIFY" and t.recycle then
     what = "collect " .. t.target .. " into the chest by hand-fed recycling" .. (t.measured and (", " .. t.measured .. " so far") or "")
   elseif t.kind == "BUILD" and t.executor == "farm" then
@@ -3831,8 +3888,11 @@ function M.describe(goal, full)
   if goal.recycle then
     -- Collected by hand, counted: never a measured rate.
     local R = goal.recycle
-    d.fed = "by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
-      " to a " .. R.chest .. "); not an automated line"
+    d.fed = R.sort and ("by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and " ..
+        (R.sci and ("copper plates that an assembler makes " .. goal.item .. " from") or (goal.item .. " chests")) .. "; the scrap is not an automated feed")
+      or ("by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
+      " to a " .. R.chest .. "); not an automated line")
+    d.gears = R.sort and (R.gears or 0) or nil
     d.collected, d.target_count = R.collected, R.count
     d.why_by_hand = nil
   end

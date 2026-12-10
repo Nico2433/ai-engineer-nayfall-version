@@ -124,8 +124,13 @@ local function at(tile, key) return {x = tile.x + AT[key][1], y = tile.y + AT[ke
 -- The engineer's own building of `name` on this surface (the lowest unit number: the same on every peer).
 local function own(rec, name)
   local best, id
+  -- (Not the sorting cell's own recyclers: this is the hand-fed site's, found again from its recycler.)
+  local cell = rec.auto and rec.auto.sort and rec.auto.sort[rec.entity.surface.name]
   for unit, entity in pairs(rec.built or {}) do
-    if entity.valid and entity.name == name and entity.surface == rec.entity.surface and (not id or unit < id) then best, id = entity, unit end
+    if entity.valid and entity.name == name and entity.surface == rec.entity.surface and (not id or unit < id)
+        and not (cell and math.abs(entity.position.x - cell.x) < 8 and math.abs(entity.position.y - cell.y) < 8) then
+      best, id = entity, unit
+    end
   end
   return best
 end
@@ -275,20 +280,276 @@ local function hold(c, list)
   return nil, nil, true
 end
 
+---------------------------------------------------------------------------
+-- The sorting cell: a recycle goal for copper plates (`R.sort`) builds this instead of the single hand-fed
+-- recycler. Scrap is put into a chest by hand (mined by hand: no outpost chest is wired in yet); an inserter
+-- feeds recycler 1, whose products land in a buffer chest (a recycler drops what it makes into the entity in
+-- front of it). Filtered inserters (the plain `inserter` has filter slots) sort the buffer: gears into their chest,
+-- low-density structure straight into recycler 2, everything else into an overflow chest, so nothing waits in
+-- the buffer for good. Recycler 2 drops into its own buffer: copper plates (the wanted product) go into a chest,
+-- the rest (steel, plastic) into a second overflow chest. Two poles, a lightning rod and, once they can be had,
+-- up to two accumulators power it. No filtered chest: chests have no slot filters in this game.
+--
+-- Offsets from the cell's origin (recycler 1's center, on whole tiles): {dx, dy[, toward x, toward y]} (an
+-- inserter drops toward its vector).
+local CELL = {
+  r1 = {0, 0}, r2 = {-3, -1},
+  pole1 = {-1.5, 0.5}, pole2 = {-2.5, -4.5}, power = {-1.5, 1.5}, acc1 = {-3, 3}, acc2 = {-5, 3},
+  s = {-0.5, 3.5}, b = {-0.5, -2.5}, g = {-0.5, -4.5}, o = {1.5, -2.5}, b2 = {-3.5, -3.5}, c2 = {-3.5, -5.5}, o2 = {-5.5, -3.5},
+  i_s = {-0.5, 2.5, 0, -1}, i_g = {-0.5, -3.5, 0, -1}, i_o = {0.5, -2.5, 1, 0}, i_l = {-1.5, -2.5, -1, 0},
+  i_c = {-3.5, -4.5, 0, -1}, i_o2 = {-4.5, -3.5, -1, 0},
+  -- (A red science goal: an assembler where the gear chest was, the gears dropped into it straight from the buffer, the
+  -- copper plates fed from their chest, the packs into a chest of their own.)
+  a = {-0.5, -5.5}, p = {-0.5, -8.5}, i_a = {-2.5, -5.5, 1, 0}, i_p = {-0.5, -7.5, 0, -1},
+}
+local CELL_CHESTS = {"s", "b", "g", "o", "b2", "c2", "o2"}
+local CELL_INSERTERS = {"i_s", "i_g", "i_o", "i_l", "i_c", "i_o2"}
+local GEAR = "iron-gear-wheel"
+-- The chance one scrap gives each item (scrap-recycling's shared probabilities, 2.1.25 data: space-age/prototypes/recipe.lua;
+-- scripts can't read them off the recipe).
+local SCRAP_CHANCE = {["low-density-structure"] = 0.01}
+M.UPTIME = {[0] = 0.06, [1] = 0.22, [2] = 0.34} -- share of the day a recycler runs off one rod and 0, 1, 2 accumulators (measured)
+M.MAX_ACC = 2
+M.SCRAP_LOW = 30  -- scrap left in the input chest below which more is brought
+M.SCRAP_BATCH = 100
+
+local function cell_pos(o, key) return {x = o.x + CELL[key][1], y = o.y + CELL[key][2]} end
+
+-- The direction (0-3) whose inserter drops toward (vx, vy), as cells.lua's.
+local function toward(inserter, vx, vy)
+  local drop = prototypes.entity[inserter].inserter_drop_position
+  local x, y = drop.x or drop[1], drop.y or drop[2]
+  for d = 0, 3 do
+    if x * vx + y * vy > 0.5 then return d end
+    x, y = -y, x
+  end
+  return 0
+end
+
+-- Whether `route` (a recycle_for step) is one the sorting cell serves: copper plates off low-density structure.
+function M.sort_route(route)
+  return route ~= nil and route.item == "copper-plate" and route.from == "low-density-structure" and not route.blocker
+end
+
+-- How many accumulators the cell can have: those held, craftable or standing near it, at most MAX_ACC.
+local function accumulators(e)
+  local acc = e.force.recipes.accumulator
+  local n = e.get_item_count("accumulator")
+  if acc and acc.enabled then n = n + e.get_craftable_count("accumulator") end
+  return math.min(M.MAX_ACC, n)
+end
+M.accumulators = accumulators
+
+-- The most copper plates a minute the cell can give off one lightning rod with `acc` accumulators: the recycler's
+-- scrap a minute at full power, times the share of the day it runs (UPTIME, measured), the chance a scrap is
+-- low-density structure, and the plates a structure gives. nil when that can't be worked out.
+function M.sort_limit(e, route, acc)
+  local recipe = scrap_recipe(e, route.from)
+  local proto = prototypes.entity[route.machine]
+  if not (recipe and proto) then return nil end
+  local chance = SCRAP_CHANCE[route.from]
+  if not chance then return nil end
+  local per_minute = 60 * proto.get_crafting_speed() / recipe.energy
+  acc = math.min(acc, M.MAX_ACC)
+  return per_minute * M.UPTIME[acc] * chance * route.yield, acc
+end
+
+local function find_cell(c, parts)
+  local rec, h = c.rec, c.h
+  local e, s = rec.entity, h.state(rec)
+  s.sort = s.sort or {}
+  local function standing(o, key, entity) return e.surface.count_entities_filtered{name = entity, position = cell_pos(o, key), radius = 0.3} > 0 end
+  local avoid = h.keep_out(rec)
+  local function fits(o)
+    if s.skip[o.x .. "," .. o.y] then return false end
+    local area = {left_top = {x = o.x - 7, y = o.y - 7}, right_bottom = {x = o.x + 3, y = o.y + 5}}
+    for _, a in ipairs(avoid) do
+      if a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
+          and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then return false end
+    end
+    if e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
+    for _, p in ipairs(parts) do
+      local q = cell_pos(o, p.key)
+      if not (util.can_build(e.surface, e.force, p.entity, q, 0)
+          and (not site.needs_heat(e.surface, prototypes.entity[p.entity]) or site.warm(e.surface, p.entity, q, 0))) then return false end
+    end
+    return true
+  end
+  local old = s.sort[e.surface.name]
+  if old and (standing(old, "r1", parts[4].entity) or standing(old, "pole1", parts[1].entity) or fits(old)) then return old end
+  if game.tick < (s.sort_none or 0) then return nil end
+  local home = h.search_center(rec)
+  for _, off in ipairs(h.offsets()) do
+    local o = {x = math.floor(home.x) + off[1], y = math.floor(home.y) + off[2]}
+    if fits(o) then s.sort[e.surface.name] = o; return o end
+  end
+  s.sort_none = game.tick + 3600
+end
+
+-- The cell's parts in the order they're placed ({key, item, entity, dir}); the accumulators are apart.
+local function cell_parts(R, step)
+  local out = {}
+  local function add(key, item, dir)
+    out[#out + 1] = {key = key, item = item, entity = prototypes.item[item].place_result.name, dir = dir or 0}
+  end
+  add("pole1", step.pole) add("pole2", step.pole) add("power", step.power)
+  add("r1", step.machine) add("r2", step.machine)
+  for _, k in ipairs(CELL_CHESTS) do
+    if not (R.sci and k == "g") then add(k, R.chest) end
+  end
+  for _, k in ipairs(CELL_INSERTERS) do add(k, R.sort.inserter, toward(R.sort.inserter, CELL[k][3], CELL[k][4])) end
+  if R.sci then
+    out[#out + 1] = {key = "a", item = R.sci.machine, entity = prototypes.item[R.sci.machine].place_result.name, dir = 0, recipe = R.sci.recipe}
+    add("p", R.chest)
+    for _, k in ipairs({"i_a", "i_p"}) do add(k, R.sort.inserter, toward(R.sort.inserter, CELL[k][3], CELL[k][4])) end
+  end
+  return out
+end
+
+local function entity_at(e, o, key, entity, radius)
+  return e.surface.find_entities_filtered{name = entity, position = cell_pos(o, key), radius = radius or 0.3}[1]
+end
+
+-- Builds what's missing of the cell, getting the parts first. Returns its origin once it all stands (the
+-- accumulators as they come); else nil, the action, why; nil, nil, why when it can't be built here.
+local function cell_build(c, R, step)
+  local rec, h = c.rec, c.h
+  local e = rec.entity
+  local parts = cell_parts(R, step)
+  local o = find_cell(c, parts)
+  if not o then return nil, nil, "no room near home for the sorting cell" end
+  local places, counts, order = {}, {}, {}
+  local function need(key, item, entity, dir, recipe)
+    if not entity_at(e, o, key, entity) then
+      if not counts[item] then counts[item] = 0; order[#order + 1] = item end
+      counts[item] = counts[item] + 1
+      places[#places + 1] = {item, {position = cell_pos(o, key), direction = dir, recipe = recipe}}
+    end
+  end
+  for _, p in ipairs(parts) do need(p.key, p.item, p.entity, p.dir, p.recipe) end
+  -- (Accumulators only once nothing else is missing and they take nothing more to get.)
+  local acc = step.accumulator
+  if acc and #places == 0 then
+    local entity = prototypes.item[acc].place_result.name
+    local free = e.get_item_count(acc) + e.get_craftable_count(acc)
+    for _, key in ipairs({"acc1", "acc2"}) do
+      if free > 0 and not entity_at(e, o, key, entity) then
+        free = free - 1
+        need(key, acc, entity, 0)
+      end
+    end
+  end
+  local s = h.state(rec)
+  if #places == 0 then s.sort_tries = nil return o end
+  local todo = new_todo(c)
+  for _, item in ipairs(order) do walk(c, item, counts[item], 0) end
+  if todo.leaf then return nil, recycle(c, todo.leaf) end
+  if (s.sort_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries" end
+  local action, why = get(c)
+  if action ~= false then return nil, action, why end
+  local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
+  if not steps then return nil, a, waiting end
+  s.sort_tries = (s.sort_tries or 0) + 1
+  return nil, {kind = "steps", describe = "setting up the sorting cell near home", args = {steps = steps}, spot = o}
+end
+
+-- The inserters' filters (whitelist: the one product; blacklist: what has a place of its own), set when they differ.
+local function cell_filters(e, o, R, item, step)
+  local inserter = prototypes.item[R.sort.inserter].place_result.name
+  local want = {i_g = {"whitelist", GEAR}, i_l = {"whitelist", step.from}, i_o = {"blacklist", GEAR, step.from},
+    i_c = {"whitelist", item}, i_o2 = {"blacklist", item}}
+  for key, w in pairs(want) do
+    local ins = entity_at(e, o, key, inserter)
+    if ins then
+      local ok = ins.use_filters and ins.inserter_filter_mode == w[1]
+      for i = 2, #w do ok = ok and ins.get_filter(i - 1) == w[i] end
+      if not ok then
+        ins.use_filters = true
+        ins.inserter_filter_mode = w[1]
+        for i = 2, #w do ins.set_filter(i - 1, w[i]) end
+      end
+    end
+  end
+end
+
+-- What the cell holds now: scrap waiting, gears and copper plates in their chests.
+local function cell_counts(e, o, R, item, chest)
+  local function count(key, name)
+    local x = entity_at(e, o, key, chest)
+    return x and x.get_item_count(name) or 0
+  end
+  if R.sci then return count("s", "scrap"), count("b", GEAR), count("p", item) end
+  return count("s", "scrap"), count("g", GEAR), count("c2", item)
+end
+
+-- Overflow chests nearly full are emptied into the engineer's inventory (a full one would stop the recycler).
+local function cell_tend(c, o, chest, R)
+  local rec, h = c.rec, c.h
+  local e = rec.entity
+  local takes
+  -- (With an assembler the buffer holds the gears it doesn't use.)
+  for _, key in ipairs(R.sci and {"o", "o2", "b"} or {"o", "o2"}) do
+    local x = entity_at(e, o, key, chest)
+    local inv = x and x.get_inventory(defines.inventory.chest)
+    if inv and inv.count_empty_stacks() <= 2 then
+      takes = takes or {}
+      for _, it in ipairs(inv.get_contents()) do
+        local room = e.get_main_inventory().get_insertable_count(it.name)
+        if room > 0 then takes[#takes + 1] = h.take(x, it.name, math.min(it.count, room)) end
+      end
+      if #takes == 0 then return nil, "the sorting cell's overflow chest is full and I can't carry more" end
+    end
+  end
+  if takes then return h.route(rec, takes, "emptying the sorting cell's overflow chest") end
+end
+
+local function sort_step(c, goal, step)
+  local R, rec, h = goal.recycle, c.rec, c.h
+  local e = rec.entity
+  local o, action, why = cell_build(c, R, step)
+  if not o then return action, why end
+  local chest = prototypes.item[R.chest].place_result.name
+  -- (The filters' product is the copper plate, the goal's item or, for packs, what the packs are made of.)
+  cell_filters(e, o, R, step.item, step)
+  R.at, R.site = cell_pos(o, R.sci and "p" or "c2"), o
+  local scrap, gears, plates = cell_counts(e, o, R, goal.item, chest)
+  R.gears = math.max(R.gears or 0, gears)
+  action, why = cell_tend(c, o, chest, R)
+  if action or why then return action, why end
+  if scrap < M.SCRAP_LOW then
+    local carried = e.get_item_count("scrap")
+    local from = entity_at(e, o, "s", chest)
+    if carried >= M.SCRAP_LOW then
+      R.t0 = R.t0 or game.tick
+      return h.route(rec, {h.insert(from, "scrap", carried)}, "feeding scrap to the sorting cell")
+    end
+    if not h.minable_near(rec, "scrap") then return nil, "waiting: no scrap within reach to feed the sorting cell" end
+    return h.mine_near(rec, "scrap", M.SCRAP_BATCH - carried)
+  end
+  return nil, "sorting: " .. scrap .. " scrap waiting, " .. gears .. " gears and " .. plates .. " " .. goal.item .. (R.sci and " made so far" or " so far")
+end
+
 -- A recycle goal's next job (cells' decide_goal): the recycler site with the goal's chest built, the recycler
 -- fed by hand, its products carried into the chest. The goal's chest count is what goals.evaluate reads.
 -- `goals` is passed in (goals.lua requires this file). Returns an action, or nil and what it waits for.
 function M.goal_step(rec, w, goal, h, goals)
   local R, e = goal.recycle, rec.entity
   local c = {rec = rec, w = w, h = h, ctx = reach.context(e.force, e.surface, h.search_center(rec), {fluids = true})}
-  local route = reach.recycle_for(c.ctx, goal.item)
-  if not (route and route.item == goal.item) or route.blocker then
-    goals.block(rec, goal, "NEEDS_RECYCLER", goal.item .. " no longer comes out of a recycler I can run here" .. (route and route.blocker and (": " .. route.blocker) or ""))
+  -- (A red science goal's recycler item is the copper plate its packs are made of.)
+  local want = R.sci and "copper-plate" or goal.item
+  local route = reach.recycle_for(c.ctx, want)
+  if not (route and route.item == want) or route.blocker then
+    goals.block(rec, goal, "NEEDS_RECYCLER", want .. " no longer comes out of a recycler I can run here" .. (route and route.blocker and (": " .. route.blocker) or ""))
     return nil
   end
   local step = {}
   for k, v in pairs(route) do step[k] = v end
   step.chest = R.chest
+  if R.sort then
+    local acc = e.force.recipes.accumulator
+    if acc and acc.enabled then step.accumulator = "accumulator" end
+    return sort_step(c, goal, step)
+  end
   return recycle(c, {item = goal.item, n = math.max(R.count - R.collected, 1), route = step, goal = R})
 end
 

@@ -897,3 +897,136 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
         electronics["tick"], got["tick"], got["crafts"], got["built"]
     ))
 }
+
+// The sorting cell (salvage.lua): a copper-plate goal builds two recyclers with filtered inserters and chests, the engineer
+// brings scrap by hand, and gears and copper plates end up in their own chests while the rest goes to overflow chests and
+// nothing is left waiting in the buffers. With `science` the goal is red science: an assembler takes the gears and copper
+// plates from the cell and the packs reach a chest of their own. The parts are granted (as in `check_recycler_build`); the
+// night's lightning is replaced by a strike on the rod every second of wall time, since its uptime (measured: 1 rod 6%,
+// with 1 accumulator 22%, 2 accumulators 34% of the day) is what limits the rate and the test is about the sorting.
+pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool) -> R<String> {
+    let case = if science {
+        "planets/sorting-science"
+    } else {
+        "planets/sorting-cell"
+    };
+    let item = if science {
+        "automation-science-pack"
+    } else {
+        "copper-plate"
+    };
+    w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","electronics","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 2, ["lightning-rod"] = 1, ["medium-electric-pole"] = 2, inserter = 9, ["iron-chest"] = 9, ["steel-chest"] = 9, ["wooden-chest"] = 9, accumulator = 2, ["assembling-machine-1"] = 1}) do e.insert{name = n, count = c} end rcon.print(1)"##)
+        .await?;
+    if science {
+        w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"automation-science-pack", "automation"}) do e.force.technologies[n].researched = true end rcon.print(1)"##)
+            .await?;
+    }
+    // More than the lightning can give: said before anything is built.
+    let r = tool(w, "goal", json!({"item": item, "per_minute": 10})).await?;
+    let goal = &r["result"];
+    let reason = goal["reason"].as_str().unwrap_or("");
+    check!(
+        case,
+        goal["status"] == "BLOCKED"
+            && re(&format!(r"^RATE_LIMIT: {item} off a sorting cell is limited by lightning power: .*6% of the day, 22% with an accumulator and 34% with two \(measured\), so with 2 accumulators I can get about \d\.\d+e?-?\d*/s of .*{item} at best; ask for at most"))?
+                .is_match(reason),
+        "ten a minute is more than the lightning gives ({r})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
+    let r = tool(w, "goal", json!({"item": item, "per_minute": 1})).await?;
+    let (goal, id) = (&r["result"], r["result"]["id"].clone());
+    check!(
+        case,
+        goal["status"] == "ACTIVE"
+            && goal["target_count"] == json!(5)
+            && re(r"sorting cell")?.is_match(goal["fed"].as_str().unwrap_or("")),
+        "a {item} goal is a sorting-cell goal ({r})"
+    );
+    let strike = r##"__ai-engineer__ local e = storage.engineers[0].entity for _, rod in ipairs(e.surface.find_entities_filtered{name = "lightning-rod", force = e.force}) do e.surface.create_entity{name = "lightning", position = rod.position} end rcon.print(1)"##;
+    let read = format!(
+        r##"__ai-engineer__ local e = storage.engineers[0].entity local science = {science} local o = {{rec = 0, gears = 0, copper = 0, scrap = 0, buffer = 0, overflow = 0, inserters = 0, filtered = 0, acc = 0, asm = 0, packs = 0, tick = game.tick}}
+for _, x in ipairs(e.surface.find_entities_filtered{{force = e.force}}) do if x.name == "recycler" then o.rec = o.rec + 1 elseif x.name == "accumulator" then o.acc = o.acc + 1 elseif x.name == "assembling-machine-1" then o.asm = o.asm + 1 o.recipe = x.get_recipe() and x.get_recipe().name elseif x.name == "inserter" then o.inserters = o.inserters + 1 if x.use_filters then o.filtered = o.filtered + 1 end end end
+local g for _, goal in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do if goal.recycle and goal.recycle.sort and goal.status ~= "CANCELLED" then g = goal.recycle end end
+if g and g.site then
+  local function chest(dx, dy) return e.surface.find_entities_filtered{{type = "container", position = {{g.site.x + dx, g.site.y + dy}}, radius = 0.3}}[1] end
+  local s, b, gr, o1, b2, c2, o2, p = chest(-0.5, 3.5), chest(-0.5, -2.5), chest(-0.5, -4.5), chest(1.5, -2.5), chest(-3.5, -3.5), chest(-3.5, -5.5), chest(-5.5, -3.5), chest(-0.5, -8.5)
+  local function n(c, name) return c and (name and c.get_item_count(name) or #c.get_inventory(defines.inventory.chest).get_contents()) or 0 end
+  local function all(c) return c and c.get_inventory(defines.inventory.chest).get_item_count() or 0 end
+  o.scrap, o.gears, o.copper, o.packs = n(s, "scrap"), n(science and b or gr, "iron-gear-wheel"), n(c2, "copper-plate"), n(p, "automation-science-pack")
+  o.buffer = (science and 0 or all(b)) + all(b2)
+  o.overflow = all(o1) + all(o2)
+  o.wrong = n(o1, "iron-gear-wheel") + n(o2, "iron-gear-wheel") + n(o1, "low-density-structure") + n(o1, "copper-plate") + n(o2, "copper-plate") + n(gr, "copper-plate") + n(c2, "iron-gear-wheel")
+end
+rcon.print(helpers.table_to_json(o))"##
+    );
+    w.lua("game.speed = 30 rcon.print(1)").await?;
+    let mut got = goal.clone();
+    let mut said = Vec::new();
+    for i in 0..600 {
+        if got["status"] != "ACTIVE" {
+            break;
+        }
+        sleep(Duration::from_millis(1000)).await;
+        w.lua(strike).await?;
+        w.game.poll(0).await?;
+        got = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].clone();
+        if i % 20 == 0 {
+            said.push(format!(
+                "{} | {}",
+                parse(&w.lua(&read).await?)?,
+                got["next"]
+            ));
+        }
+    }
+    // (Let what is on its way into the buffers and chests settle, still struck.)
+    for _ in 0..15 {
+        sleep(Duration::from_millis(1000)).await;
+        w.lua(strike).await?;
+    }
+    let state = parse(&w.lua(&read).await?)?;
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    let reason = got["reason"].as_str().unwrap_or("");
+    if got["status"] != "COMPLETE" {
+        eprintln!("sorting cell: {got}\n{}", said.join("\n"));
+    }
+    check!(
+        case,
+        got["status"] == "COMPLETE"
+            && num(&got["collected"]) >= 5.0
+            && re(r"in [\d.]+ game minutes \([\d.]+/min while it ran, \d+ gears")?.is_match(reason)
+            && re(r"brought the scrap by hand")?.is_match(reason)
+            && !reason.contains("is automated"),
+        "the goal's chest gets its {item}s and it says the scrap is by hand ({got})"
+    );
+    check!(
+        case,
+        state["rec"] == json!(2)
+            && state["acc"] == json!(2)
+            && state["inserters"] == json!(if science { 8 } else { 6 })
+            && state["filtered"] == json!(5)
+            && state["asm"] == json!(if science { 1 } else { 0 })
+            && (!science || state["recipe"] == json!("automation-science-pack")),
+        "two recyclers, two accumulators and the inserters (filters set) stand ({state})"
+    );
+    check!(
+        case,
+        num(&state["gears"]) >= 3.0
+            && num(&state["wrong"]) == 0.0
+            && (science && num(&state["packs"]) >= 5.0 || !science && num(&state["copper"]) >= 5.0),
+        "gears and copper plates sit where they belong and nowhere else ({state})"
+    );
+    check!(
+        case,
+        num(&state["buffer"]) <= 6.0 && num(&state["overflow"]) > 0.0,
+        "the rest goes to the overflow chests and the buffers are left empty, no jam ({state})"
+    );
+    Ok(format!(
+        "{case}: {reason}; {} gears, {} copper plates, {} packs, {} scrap left, {} in overflow, buffers {}",
+        state["gears"],
+        state["copper"],
+        state["packs"],
+        state["scrap"],
+        state["overflow"],
+        state["buffer"]
+    ))
+}
