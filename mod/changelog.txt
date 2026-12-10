@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.65
+Date: 10. 12. 2026
+  Changes:
+    - research, plan and a goal for a technology's name say which goal automates the first science pack (on Fulgora with its recycler prerequisites); a local model's hand crafting or mining before that goal is refused up to three times.
+    - The goal tool tells the model to leave the rate out unless the owner names one: a high rate builds a much slower belt line.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.64
 Date: 10. 12. 2026
   Changes:
