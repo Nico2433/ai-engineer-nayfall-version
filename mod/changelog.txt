@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.64
+Date: 10. 12. 2026
+  Changes:
+    - Obsidiax: the first cubes are taken back from the engineer's own burners to start the foundry; a farm is added before wild rock plants run out (also on research and smelting paths); rock seeds are made from lava by a seed goal so farms keep going; a busy foundry is waited for, not duplicated; placing clears grown rock plants.
+    - Fulgora: a sorting cell (recyclers, filtered inserters, overflow chests) feeds copper-plate and red science goals; a red-science goal from a fresh start does the recycler prerequisites itself; a rate above the lightning cap is accepted at the cap.
+    - Changing a goal's rate says to cancel and add it again. goal_blocked reasons appear in the app log.
+    - A local model cut off twice while thinking gets one more try without thinking.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.63
 Date: 09. 12. 2026
   Changes:
