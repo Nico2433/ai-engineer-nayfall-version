@@ -701,6 +701,8 @@ fn keep_busy(planet: &'static str, why: &str, extra: &str, expect: Expect, after
 pub fn runs() -> Vec<Run> {
     let mut runs = vec![
         run("nauvis", "iron-plate", 30, "COMPLETE", complete),
+        run("nauvis", "stone-brick", 10, "COMPLETE", complete),
+        run("nauvis", "stone-brick", 30, "COMPLETE", complete),
         belt_run("nauvis", "iron-plate", 60, BeltOpts::default()),
         // A belt line fitted to an irregular patch (docs/plans/outposts.md commit 1): every iron tile within 230 of home removed
         // and a crescent made by script (tiles 9 to 11 from (30, 10), its upper half), two tiles thick and curved, so no compact
@@ -1054,7 +1056,7 @@ mod tests {
     #[test]
     fn the_runs_of_the_ts_file() {
         let runs = runs();
-        assert_eq!(runs.len(), 30);
+        assert_eq!(runs.len(), 32);
         assert_eq!(runs.iter().filter(|r| r.keep_busy).count(), 6);
         assert!(
             runs.iter()
