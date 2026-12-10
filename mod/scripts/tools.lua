@@ -1045,6 +1045,11 @@ local GOAL_ACTIONS = {add = true, status = true, pause = true, resume = true, ca
 tools.goal = function(rec, args)
   local action = args.action or (args.item and "add" or "status")
   if not GOAL_ACTIONS[action] then util.fail("action must be add, status, pause, resume or cancel") end
+  -- (A rate given with only an id: a goal's rate can't be changed, and answering with its status would look like it was.)
+  if args.id and not args.item and (args.per_second or args.per_minute) then
+    util.fail("A goal's rate can't be changed. Cancel " .. tostring(args.id) .. " (goal with action cancel and id " .. tostring(args.id) ..
+      ") and add the goal again with the rate you want (item and per_second or per_minute)")
+  end
   if action == "add" then
     if type(args.item) ~= "string" then util.fail("Say which item to automate (item)") end
     if args.item ~= "mall" and not (prototypes.item[args.item] or prototypes.fluid[args.item]) then
@@ -1066,7 +1071,7 @@ tools.goal = function(rec, args)
       -- An agricultural tower standing at x,y farms it (goals.add_farm_at checks it's usable).
       goal, existing = goals.add_farm_at(rec, args.item, {x = number_arg(args, "x"), y = number_arg(args, "y")}, rate, "PLAYER")
     else goal, existing = goals.add(rec, args.item, rate, "PLAYER", args.recipe) end
-    if asked and not existing then goal.asked_per_second = asked end
+    if asked and not existing and not goal.capped then goal.asked_per_second = asked end
     goals.evaluate(rec, goal)
     -- The next step and why it's blocked, not the whole plan (goal status has that): a small local model's
     -- context filled up with the plan and its repeat as tasks.
@@ -1082,7 +1087,8 @@ tools.goal = function(rec, args)
       end
     end
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
-    d.note = goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
+    d.note = goal.capped and ("Started, " .. goal.capped .. ". The engineer works on it by itself between your jobs; a goal_done event comes once it is done. Don't build it yourself.")
+      or goal.status == "BLOCKED" and "It can't be done yet: tell your owner why, in a sentence."
       or existing and ("Already a goal for " .. args.item .. ": " .. goal.id .. " (" .. goal.status .. "); nothing new was started. It's being worked on: check it with goal status." ..
         (rate and goal.rate and rate > goal.rate and " Its rate stays as it was; a goal's rate can't be changed." or ""))
       or "Started: the engineer works on it by itself between your jobs (also with keep-busy off), and a goal_done event comes once its output is measured. Don't build it yourself."

@@ -1211,6 +1211,72 @@ async fn a_local_reply_cut_off_while_thinking_is_retried_once_with_a_nudge() {
     );
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn a_local_reply_cut_off_twice_on_an_open_request_gets_one_more_try_with_thinking_off() {
+    let cut = || {
+        reply(
+            "max_tokens",
+            vec![json!({"type": "thinking", "thinking": "hmm", "signature": "s"})],
+        )
+    };
+    let t = setup(
+        vec![
+            cut(),
+            cut(),
+            reply(
+                "tool_use",
+                vec![call("t1", "mine", json!({"name": "coal"}))],
+            ),
+        ],
+        local_config("qwen3.5:9b", 16384, true),
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] get coal").await;
+    assert_eq!(t.api.request(1)["thinking"]["type"], "enabled");
+    assert_eq!(t.api.request(2)["thinking"], json!({"type": "disabled"}));
+    assert!(
+        t.api
+            .request(2)
+            .to_string()
+            .contains("Your reasoning ran too long")
+    );
+    assert!(
+        t.hooks
+            .said
+            .borrow()
+            .iter()
+            .all(|(s, _)| !s.contains("ran out of room"))
+    );
+    assert!(
+        t.agent
+            .history()
+            .iter()
+            .any(|m| m["content"].to_string().contains("t1"))
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_local_reply_cut_off_three_times_still_says_so() {
+    let cut = || {
+        reply(
+            "max_tokens",
+            vec![json!({"type": "thinking", "thinking": "hmm", "signature": "s"})],
+        )
+    };
+    let t = setup(
+        vec![cut(), cut(), cut(), reply("end_turn", vec![text("Okay.")])],
+        local_config("qwen3.5:9b", 16384, true),
+    );
+    t.run("[Your owner says] get coal").await;
+    assert!(
+        t.hooks
+            .said
+            .borrow()
+            .iter()
+            .any(|(s, _)| s.contains("ran out of room"))
+    );
+}
+
 #[test]
 fn recent_turns_keeps_the_newest_whole_turns_that_fit_and_always_the_current_one() {
     let input = |s: &str| user(s);

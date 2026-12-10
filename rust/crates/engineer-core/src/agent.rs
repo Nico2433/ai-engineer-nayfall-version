@@ -1276,6 +1276,8 @@ pub struct Agent {
     pub interrupted: bool,
     /// Whether the engineer had a job running at the last poll (set by the runner).
     pub job_running: Cell<bool>,
+    /// Set for the one request sent after a local model's reasoning was cut off twice on an open owner request: thinking off.
+    no_think: Cell<bool>,
     map_cheats: Cell<bool>,
 }
 
@@ -1389,6 +1391,7 @@ impl Agent {
             catalog,
             interrupted: false,
             job_running: Cell::new(false),
+            no_think: Cell::new(false),
             map_cheats: Cell::new(false),
         };
         let notes = agent.fit_notes(world.as_ref());
@@ -1897,6 +1900,7 @@ impl Agent {
         let mut json_retries = 0;
         let mut nudged = false;
         let mut cut_retried = false;
+        self.no_think.set(false);
         let mut nudges = 0;
         // This turn's failed calls (tool and input) with their errors, and how often one was repeated anyway.
         let mut failed: HashMap<String, String> = HashMap::new();
@@ -2003,6 +2007,9 @@ impl Agent {
                 }
             };
             json_retries = 0;
+            if message["stop_reason"] != "max_tokens" {
+                self.no_think.set(false);
+            }
             let usage_tokens = message["usage"]["output_tokens"].as_u64().unwrap_or(0);
             hooks.timing(started.elapsed().as_secs_f64(), usage_tokens);
             let is_local = self.local().is_some();
@@ -2059,6 +2066,18 @@ impl Agent {
                             .map_err(other)?;
                         continue;
                     }
+                    // Cut again with the owner's request still open: one more try with thinking off for this request.
+                    if is_local
+                        && !self.no_think.get()
+                        && !signal.aborted()
+                        && (unanswered || self.st.borrow().open_request.is_some())
+                    {
+                        self.no_think.set(true);
+                        self.append(json!({"role": "user", "content": [{"type": "text", "text": CUT_NUDGE}]}))
+                            .map_err(other)?;
+                        continue;
+                    }
+                    self.no_think.set(false);
                     hooks.say("I ran out of room while thinking and didn't get to act. Try a simpler request.", false).await;
                 }
                 // Small local models often describe their plan and stop there, every turn. Remind them once to act.
@@ -2815,6 +2834,9 @@ impl Agent {
         let budget = (self.local_budget(local) - tokens(&self.handoff_summary())).max(MIN_ROOM / 2);
         let history = self.with_handoff(local_history(&self.history(), budget));
         request["messages"] = Value::Array(history);
+        if self.no_think.get() {
+            request["thinking"] = json!({"type": "disabled"});
+        }
         request
     }
 

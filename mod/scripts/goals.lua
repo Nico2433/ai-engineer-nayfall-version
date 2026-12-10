@@ -2850,14 +2850,24 @@ end
 -- built when the lightning power the cell can have gives less than asked.
 function M.add_sorting(rec, book, key, rate, origin, route, kit, item, sci, assume)
   local e = rec.entity
-  local goal, again = add_recycle(rec, book, key, rate, origin, route, kit, true, sci)
   local most, acc = salvage.sort_limit(e, route, assume or salvage.accumulators(e))
-  if most and rate > most then
-    M.block(rec, goal, "RATE_LIMIT", item .. " off a sorting cell is limited by lightning power: one lightning-rod keeps a recycler running " ..
-      math.floor(salvage.UPTIME[0] * 100 + 0.5) .. "% of the day, " .. math.floor(salvage.UPTIME[1] * 100 + 0.5) .. "% with an accumulator and " ..
-      math.floor(salvage.UPTIME[2] * 100 + 0.5) .. "% with two (measured), so with " .. acc .. " accumulator" .. (acc == 1 and "" or "s") ..
-      " I can get about " .. util.rate_text_down(most) .. " of " .. (sci and "copper plates, one a pack, " or "") .. item .. " at best; ask for at most " ..
-      util.rate_text_down(most) .. (acc < salvage.MAX_ACC and (", or bring accumulators (up to " .. salvage.MAX_ACC .. ")") or ""))
+  local how = function(n) return n .. " accumulator" .. (n == 1 and "" or "s") end
+  -- Nothing the lightning could power: said before anything is built.
+  if most and most <= 0.01 then
+    local goal, again = add_recycle(rec, book, key, rate, origin, route, kit, true, sci)
+    M.block(rec, goal, "RATE_LIMIT", item .. " off a sorting cell needs lightning power and with " .. how(acc) .. " it gives next to nothing")
+    return goal, again
+  end
+  -- Asked for more than the lightning gives: built for what it gives (the goal's target, which its end measures against), and said.
+  local capped = most and rate > most
+  local goal, again = add_recycle(rec, book, key, capped and most or rate, origin, route, kit, true, sci)
+  if capped then
+    local planet = e.surface.name:sub(1, 1):upper() .. e.surface.name:sub(2)
+    goal.capped = "asked " .. util.rate_text(rate) .. "; lightning power on " .. planet .. " caps this at about " .. util.rate_text_down(most) ..
+      ", so I'm building for that (one lightning-rod keeps a recycler running " .. math.floor(salvage.UPTIME[0] * 100 + 0.5) .. "% of the day, " ..
+      math.floor(salvage.UPTIME[1] * 100 + 0.5) .. "% with an accumulator, " .. math.floor(salvage.UPTIME[2] * 100 + 0.5) ..
+      "% with two, measured; with " .. how(acc) .. (acc < salvage.MAX_ACC and ", more only with more accumulators" or "") .. ")"
+    goal.trace[#goal.trace + 1] = goal.capped
   end
   return goal, again
 end
@@ -4007,6 +4017,7 @@ function M.describe(goal, full)
       or ("by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
       " to a " .. R.chest .. "); not an automated line")
     d.gears = R.sort and (R.gears or 0) or nil
+    d.rate_capped = goal.capped
     d.collected, d.target_count = R.collected, R.count
     d.why_by_hand = nil
   end

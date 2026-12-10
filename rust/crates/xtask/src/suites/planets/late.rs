@@ -779,20 +779,31 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
     w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 1, ["lightning-rod"] = 1, ["medium-electric-pole"] = 1, ["processing-unit"] = 5, ["low-density-structure"] = 8, ["iron-gear-wheel"] = 80, ["transport-belt"] = 0, ["solid-fuel"] = 10, battery = 5}) do if c > 0 then e.insert{name = n, count = c} end end rcon.print(1)"##)
         .await?;
     // Red science before electronics and automation: the goal takes the research steps itself (the recycle steps) and then builds the
-    // sorting cell; asked for more than the lightning can give (best case, two accumulators), it is blocked before any of that.
+    // sorting cell. Asked for more than the lightning can give (best case, two accumulators) it is accepted at that cap, and says so.
     let r = tool(
         w,
         "goal",
-        json!({"item": "automation-science-pack", "per_minute": 10}),
+        json!({"item": "automation-science-pack", "per_second": 0.167}),
     )
     .await?;
     let goal = &r["result"];
     check!(
         case,
-        goal["status"] == "BLOCKED"
-            && re(r"^RATE_LIMIT: automation-science-pack off a sorting cell is limited by lightning power: .*with 2 accumulators I can get about 0\.0425/s")?
-                .is_match(goal["reason"].as_str().unwrap_or("")),
-        "a red science goal above what the lightning gives says so ({r})"
+        goal["status"] == "ACTIVE"
+            && (num(&goal["target_per_second"]) - 0.0425).abs() < 0.0005
+            && re(r"^asked 0\.167/s; lightning power on Fulgora caps this at about 0\.0425/s, so I'm building for that")?
+                .is_match(goal["rate_capped"].as_str().unwrap_or(""))
+            && re(r"^Started, asked 0\.167/s; lightning power on Fulgora caps")?.is_match(goal["note"].as_str().unwrap_or("")),
+        "a red science goal above what the lightning gives is accepted at the cap and says so ({r})"
+    );
+    // (Changing a rate isn't supported: said, not answered with the status.)
+    let changed = tool(w, "goal", json!({"id": goal["id"], "per_second": 0.0425})).await?;
+    check!(
+        case,
+        changed
+            .to_string()
+            .contains("A goal's rate can't be changed. Cancel"),
+        "a rate given with only an id says how to change it ({changed})"
     );
     tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
     let r = tool(
@@ -939,16 +950,16 @@ pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool) -> R<String
         w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"automation-science-pack", "automation"}) do e.force.technologies[n].researched = true end rcon.print(1)"##)
             .await?;
     }
-    // More than the lightning can give: said before anything is built.
+    // More than the lightning can give: accepted at the cap, and said.
     let r = tool(w, "goal", json!({"item": item, "per_minute": 10})).await?;
     let goal = &r["result"];
-    let reason = goal["reason"].as_str().unwrap_or("");
     check!(
         case,
-        goal["status"] == "BLOCKED"
-            && re(&format!(r"^RATE_LIMIT: {item} off a sorting cell is limited by lightning power: .*6% of the day, 22% with an accumulator and 34% with two \(measured\), so with 2 accumulators I can get about \d\.\d+e?-?\d*/s of .*{item} at best; ask for at most"))?
-                .is_match(reason),
-        "ten a minute is more than the lightning gives ({r})"
+        goal["status"] == "ACTIVE"
+            && (num(&goal["target_per_second"]) - 0.0425).abs() < 0.0005
+            && re(r"^asked 0\.167/s; lightning power on Fulgora caps this at about 0\.0425/s, so I'm building for that")?
+                .is_match(goal["rate_capped"].as_str().unwrap_or("")),
+        "ten a minute is more than the lightning gives: built for the cap ({r})"
     );
     tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
     let r = tool(w, "goal", json!({"item": item, "per_minute": 1})).await?;
