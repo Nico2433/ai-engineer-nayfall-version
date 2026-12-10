@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.63
+Date: 09. 12. 2026
+  Changes:
+    - Obsidiax (and any plant-fed goal): a goal takes its raw input from its farms' harvest chests and adds a farm when wild plants run short; the engineer carries the harvest one batch at a time (the farm is automated, the carry isn't).
+    - Goals blocked on a missing material or ingredient are planned again; the warm site search starts from several lava tiles and says how far the nearest lava is.
+    - A local model asked to automate something has its first hand placements refused a few times until it adds the goal; import advice says how many to bring.
+    - cargo xtask prunes old build artifacts from rust/target on every run; dev builds keep line tables only.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.62
 Date: 09. 12. 2026
   Changes:
