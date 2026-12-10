@@ -1267,6 +1267,71 @@ pub(super) async fn check_plant_clear(w: &World<'_>) -> R<String> {
     Ok(format!("plant cleared for a chest at ({x},{y}): {state}"))
 }
 
+// The wild iron-rock-trees run out in the middle of a red-science goal (all but six removed once the foundry has made its first batch, as the
+// eval's ran out): the goal adds a farm for iron-rock-bacteria (a tower from the starter chest), says it waits for that farm, and is never blocked
+// NO_MATERIAL while the farm can be had; it goes on and the farm harvests.
+pub(super) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
+    let case = "planets/midrun-exhaust";
+    let ai =
+        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 6}),
+    )
+    .await?;
+    check!(
+        case,
+        r["result"]["status"] == "ACTIVE",
+        "the goal starts ACTIVE ({r})"
+    );
+    let id = r["result"]["id"].clone();
+    let state = format!(
+        r##"{ai}local g local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end if x.farm and x.farm.product == "iron-rock-bacteria" and x.status ~= "CANCELLED" then farm = x end end local made = 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-foundry"}}) do made = made + m.products_finished end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", made = made, trees = #e.surface.find_entities_filtered{{name = "iron-rock-tree"}}, farm = farm and farm.id or "", harvested = farm and farm.farm.harvested or 0, carried = farm and farm.farm.carried or 0}}))"##
+    );
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let start = Instant::now();
+    let mut now = parse(&w.lua(&state).await?)?;
+    while num(&now["made"]) < 1.0 && start.elapsed().as_secs() < 150 {
+        sleep(Duration::from_millis(1000)).await;
+        now = parse(&w.lua(&state).await?)?;
+    }
+    check!(
+        case,
+        num(&now["made"]) >= 1.0,
+        "the foundry made its first batch ({now})"
+    );
+    let gone = w.lua(&format!(r##"{ai}local c = f.get_spawn_position(e.surface) local trees = e.surface.find_entities_filtered{{name = "iron-rock-tree"}} table.sort(trees, function(a, b) local da = (a.position.x - c.x) ^ 2 + (a.position.y - c.y) ^ 2 local db = (b.position.x - c.x) ^ 2 + (b.position.y - c.y) ^ 2 if da ~= db then return da < db end return a.position.x < b.position.x end) local n = 0 for i = 7, #trees do trees[i].destroy() n = n + 1 end rcon.print(n)"##)).await?;
+    let mut waited = String::new();
+    while now["status"] != "COMPLETE"
+        && now["status"] != "BLOCKED"
+        && start.elapsed().as_secs() < 420
+    {
+        sleep(Duration::from_millis(1000)).await;
+        now = parse(&w.lua(&state).await?)?;
+        if waited.is_empty() && now["waiting"].as_str().is_some_and(|t| t.contains("farm")) {
+            waited = now["waiting"].as_str().unwrap_or("").to_string();
+        }
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    check!(
+        case,
+        now["status"] != "BLOCKED" && now["farm"] != json!(""),
+        "{gone} iron trees removed: a farm for iron-rock-bacteria was added and the goal isn't blocked ({now})"
+    );
+    check!(
+        case,
+        num(&now["carried"]) >= 1.0 || now["status"] == "COMPLETE",
+        "the goal went on with the farm's bacteria ({now}; waiting said: {waited})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    Ok(format!(
+        "trees gone mid-run ({gone}): {now}; wait said: {waited}"
+    ))
+}
+
 // Obsidiax's rock seeds aren't given back by the plant (6 iron seeds in the chest = one harvest of about 33 bacteria): a farm for
 // iron-rock-bacteria adds a goal making the seed from lava (a fluid line in the ice foundry, 1000 lava a seed) and the engineer carries the
 // seeds to the tower. Asserts the farm harvests well past its starting seeds, that seeds were made and the farm says where they come from.

@@ -2363,14 +2363,22 @@ function M.decide(rec, w, goal, h)
   local action, why = decide_goal(rec, w, goal, h)
   -- (Nothing to do, and a machine of the engineer's short of a fuel nothing gives it now: that is what the goal waits for.)
   -- (Short of a plant's product the wild plants no longer give: a farm goal for it, once; the goal waits for its harvest.)
+  if goal.status == "ACTIVE" and goal.watch then goals.watch_wild(rec, goal) end
   local st = rec.starved
   if not action and goal.status == "ACTIVE" and goal.kind == "automate" and st and game.tick - st.tick < 600 then
-    local fg = goals.ensure_farm(rec, st.item, st.rate, goal.origin)
+    local fg, no_farm = goals.ensure_farm(rec, st.item, st.rate, goal.origin)
     if fg then
       goal.farm_fed = goal.farm_fed or {}
       goal.farm_fed[st.item] = fg.id
-      why = "waiting for " .. st.item .. " from the farm goal " .. fg.id .. " (its tower plants and harvests; the engineer carries the harvest)"
+      why = "the farm " .. fg.id .. " is growing " .. st.item .. " (its tower plants and harvests; the engineer carries the harvest)"
+    elseif no_farm and why then
+      why = why .. " (no farm can be added yet: " .. tostring(no_farm):sub(1, 200) .. ")"
     end
+  end
+  -- (Waiting while the cubes that start the foundry (and fuel the farm's tower) can't come from anywhere: said with the cycle, which blocks it in time.)
+  local fc = rec.fuel_cycle
+  if not action and goal.status == "ACTIVE" and why and fc and game.tick - fc.tick < 3600 and not why:find("(cycle)", 1, true) then
+    why = why .. "; " .. fc.text
   end
   local fw = rec.fuel_wait
   if not action and goal.status == "ACTIVE" and fw and game.tick - fw.tick < 1200 then why = fw.text end

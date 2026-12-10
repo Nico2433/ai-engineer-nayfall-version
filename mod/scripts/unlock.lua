@@ -10,6 +10,7 @@
 -- surface can't give now).
 local util = require("scripts.util")
 local plan = require("scripts.plan")
+local goals = require("scripts.goals")
 local sources = require("scripts.sources")
 local triggers = require("scripts.triggers")
 local jobs = require("scripts.jobs")
@@ -93,6 +94,22 @@ local function craft(rec, w, tech, trigger, h)
     local action, why = h.get_items(rec, w, {{item, e.get_item_count(item) + (trigger.count or 1)}}, "unlocking " .. tech.name)
     return action, why
   end
+  -- Smelted from a plant's product the wild plants no longer give (Obsidiax's iron-rock-trees cut out): a farm for it, waited for, not NO_RECIPE.
+  if not recipe and item then
+    local r = h.smelt_recipe(rec, item, 0, true)
+    local ing = r and r.ingredients[1].name
+    local plant = false
+    for _, src in ipairs(ing and sources.of(ing) or {}) do
+      local proto = prototypes.entity[src.name]
+      if proto and proto.type == "plant" then plant = true end
+    end
+    if ing and plant then
+      local origin = goals.any_player_goal(rec) and "PLAYER" or "AUTONOMOUS"
+      local fg, why = goals.ensure_farm(rec, ing, 30, origin)
+      if fg then return nil, "the farm " .. fg.id .. " is growing " .. ing .. " for the " .. item .. " that " .. tech.name .. " asks for" end
+      if why then return nil, "no recipe the engineer can hand-craft makes " .. item .. " yet (" .. tech.name .. "): " .. ing .. " has no source left and no farm can be added: " .. tostring(why):sub(1, 200), "NO_RECIPE" end
+    end
+  end
   if not recipe then return nil, "no recipe the engineer can hand-craft makes " .. tostring(item) .. " yet (" .. tech.name .. ")", "NO_RECIPE" end
   local queued = 0
   if e.crafting_queue_size > 0 then
@@ -112,6 +129,7 @@ local function craft(rec, w, tech, trigger, h)
     -- (An ingredient this surface can't give now, and too few held: given up on, not waited for.)
     if e.get_item_count(i.name) < i.amount * times then
       ctx = ctx or reach.context(e.force, e.surface, h.search_center(rec))
+      ctx.farmed = goals.farmed_items(rec)
       if not reach.makeable(ctx, i.name) then
         return nil, recipe.name .. " needs " .. i.name .. ", which can't be had here now (" .. tech.name .. ")", "NO_INGREDIENT"
       end

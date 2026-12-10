@@ -35,6 +35,7 @@ local IMPORT_MINUTES = 10
 -- How long, in game seconds, wild plants must cover a goal's rate before harvesting them counts as a source.
 local PLANT_HORIZON = 1800
 local FARM_RETRY = 216000 -- a farm or seed goal for an item is tried once an hour
+local FARM_RETRY_FAILED = 18000 -- a farm that couldn't be added is tried again after five minutes
 -- Supplied raws smelted by hand from wild plants: a farm is added when they won't cover this much (game seconds), well short of the 30 minutes
 -- a goal that plans them itself asks (the farm costs a tower, fuel and plates).
 local FARM_HORIZON = 300
@@ -2987,23 +2988,69 @@ function M.ensure_seed_goal(rec, F, origin)
   return nil
 end
 
+-- A goal smelting a plant's product by hand from wild plants (goal.watch, set when planned): once few of those plants are left near home, a
+-- farm for it is added at once, while the engineer still holds plates for the tower's inserter (waiting until none are left leaves it nothing to
+-- build one from). Looked at every 10 s of game time; the farm once per hour at most (ensure_farm).
+M.WILD_LOW = 10
+function M.watch_wild(rec, goal)
+  if not goal.watch or game.tick - (goal.watch_at or 0) < 600 then return end
+  goal.watch_at = game.tick
+  local e = rec.entity
+  local home = (rec.auto and rec.auto.home) or e.position
+  for _, w in ipairs(goal.watch) do
+    if not M.farmed_items(rec)[w.item] then
+      local have = sources.count_near(e.surface, "plants:" .. w.entity, {w.entity}, home, M.WILD_LOW + 1)
+      if have <= M.WILD_LOW then
+        local fg = M.ensure_farm(rec, w.item, w.rate, goal.origin)
+        if fg then
+          goal.farm_fed = goal.farm_fed or {}
+          goal.farm_fed[w.item] = fg.id
+        end
+      end
+    end
+  end
+end
+
 -- A farm goal for `item` (a plant's product) when the wild plants won't last: the engineer's own one if there is (never a second), else added
 -- where a tower can be used now (farm_plan). Nil, why when none can be. Tried once an hour per item.
 function M.ensure_farm(rec, item, rate, origin)
   local have = M.farms_of(rec, item)
   if have[1] then return have[1] end
   rec.farm_tried = rec.farm_tried or {}
+  rec.farm_why = rec.farm_why or {}
   local tried = rec.farm_tried[item]
-  if tried and game.tick - tried < FARM_RETRY then return nil end
+  -- (A try that found no way is made again in five minutes: what was missing (a tower, a part, research) may be there by then.)
+  if tried and game.tick - tried < FARM_RETRY_FAILED then return nil, rec.farm_why[item] end
   rec.farm_tried[item] = game.tick
   local e = rec.entity
   local home = (rec.auto and rec.auto.home) or e.position
+  -- A tower of the engineer's standing already, farmed by no goal (placed by hand: a model puts one down and plants by hand): that one first.
+  local towers = e.surface.find_entities_filtered{type = "agricultural-tower", force = e.force}
+  table.sort(towers, function(a, b)
+    local da, db = util.distance(a.position, home), util.distance(b.position, home)
+    if da ~= db then return da < db end
+    return a.unit_number < b.unit_number
+  end)
+  for _, tower in ipairs(towers) do
+    local ok, goal = pcall(M.add_farm_at, rec, item, tower.position, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
+    if ok and goal and goal.farm and goal.status ~= "BLOCKED" then
+      rec.farm_why[item] = nil
+      return goal
+    end
+  end
   local g = M.game_graph(e.force, e.surface, home, M.fuel_at_hand(e, home))
-  local farm = M.farm_plan(rec, g, item)
-  if not farm then return nil end
+  local farm, why = M.farm_plan(rec, g, item)
+  if not farm then
+    rec.farm_why[item] = why or "no agricultural tower can be used here"
+    return nil, rec.farm_why[item]
+  end
   local ok, goal = pcall(M.add, rec, item, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
-  if ok and goal and goal.farm and goal.status ~= "BLOCKED" then return goal end
-  return nil
+  if ok and goal and goal.farm and goal.status ~= "BLOCKED" then
+    rec.farm_why[item] = nil
+    return goal
+  end
+  rec.farm_why[item] = ok and goal and goal.reason or tostring(goal)
+  return nil, rec.farm_why[item]
 end
 
 -- What the base supplies by smelting a plant's product by hand (Obsidiax's plates from rock bacteria) whose wild plants near home wouldn't
@@ -3030,7 +3077,7 @@ local function wild_short(g, p)
         local rate = r.rate / best_y
         local needed = math.max(1, math.ceil(rate / 60 * FARM_HORIZON / per_plant))
         local have = sources.count_near(g.rctx.surface, "plants:" .. src.entity, {src.entity}, g.rctx.center, needed)
-        if have < needed then out[#out + 1] = {item = ing, rate = rate} end
+        out[#out + 1] = {item = ing, rate = rate, entity = src.entity, short = have < needed}
       end
     end
   end
@@ -3100,12 +3147,13 @@ function M.add(rec, item, rate, origin, recipe, tag)
   -- Wild plants that won't cover the goal's raw input (the horizon check): a farm goal for it, planned first so its tower goes up first, then
   -- the plan again with that farm counted. Only where a tower can be used now (farm_plan); else the blocker stays.
   local made_farm, fed_by = false, {}
-  for _, short in ipairs(wild_short(g, p)) do
-    if not farmed[short.item] then
+  local watch = wild_short(g, p)
+  for _, short in ipairs(watch) do
+    if short.short and not farmed[short.item] then
       local fg = M.ensure_farm(rec, short.item, short.rate, origin)
       if fg then farmed[short.item], fed_by[short.item] = true, fg.id end
     end
-    if farmed[short.item] and not fed_by[short.item] then fed_by[short.item] = M.farms_of(rec, short.item)[1].id end
+    if short.short and farmed[short.item] and not fed_by[short.item] then fed_by[short.item] = M.farms_of(rec, short.item)[1].id end
   end
   for _, b in ipairs(p.blockers) do
     if b.plant_short and not farmed[b.what] then
@@ -3228,7 +3276,8 @@ function M.add(rec, item, rate, origin, recipe, tag)
   local goal = {id = "g" .. book.next, key = key, kind = "automate", item = item, rate = rate, recipe = p.recipe, origin = origin,
     root_origin = origin, status = "ACTIVE", created = game.tick, surface = e.surface.name, force = e.force.name, trace = p.trace,
     alternatives = p.alternatives, made = 0, units = {}, samples = {}, kit = kit, line = line, no_line = no_line,
-    add_recipe = recipe, add_tag = tag, farm_fed = next(fed_by) and fed_by or nil}
+    add_recipe = recipe, add_tag = tag, farm_fed = next(fed_by) and fed_by or nil,
+    watch = #watch > 0 and watch or nil}
   -- The plants its raw inputs come from (or the goal's item itself, NOT_MADE): harvested, never planted.
   -- (Supplied raws too: on Obsidiax the stone the base supplies comes off rock plants.)
   local harvests, seen = {}, {}

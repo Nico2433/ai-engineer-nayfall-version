@@ -314,6 +314,8 @@ end
 -- enabled and still out of reach: a deep-mining patch needs a deep miner.)
 local function answer_item(ctx, item, depth)
   if sources.hand_near(ctx.surface, item, ctx.center) then return true end
+  -- (`ctx.farmed`: items a farm goal of the engineer's gives, set by the caller that knows its goals: a harvest chest is a source.)
+  if ctx.farmed and ctx.farmed[item] then return true end
   local taint
   for _, s in ipairs(sources.of(item)) do
     local ok, t = false, nil
