@@ -94,3 +94,6 @@ else
   echo "appimagetool isn't installed, so only the AppDir was made (nothing was downloaded)."
   echo "Install appimagetool (and squashfs-tools), then run:  ARCH=x86_64 appimagetool \"$A\" \"$IMG\""
 fi
+
+# Old release build units (crates/xtask/src/prune.rs); a failure here never fails the package.
+(cd "$RUST" && cargo xtask prune) || true

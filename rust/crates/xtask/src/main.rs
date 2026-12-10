@@ -1,8 +1,8 @@
 //! `cargo xtask`: see the library for what it is.
 use std::process::ExitCode;
-use xtask::{R, check, commands, fake, limits, modzip, suites};
+use xtask::{R, check, commands, fake, limits, modzip, prune, suites};
 
-const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list\n  test <suite>\n  diag <base|lines|red|spot> <save> …\n  smoke-app | eval planets\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
+const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list | prune\n  test <suite>\n  diag <base|lines|red|spot> <save> …\n  smoke-app | eval planets\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -11,9 +11,17 @@ fn main() -> ExitCode {
         return ExitCode::from(fake::run(args[1..].to_vec()) as u8);
     }
     let rest: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Cargo has just built xtask: drop the build artifacts that older sources left behind (prune.rs). Once, not again in
+    // the re-executed, memory-limited copy.
+    if std::env::var_os("XTASK_PRUNED").is_none() {
+        prune::run();
+        // SAFETY: still single-threaded here.
+        unsafe { std::env::set_var("XTASK_PRUNED", "1") };
+    }
     let outcome: R<()> = match rest.as_slice() {
         ["check"] => check::all(),
         ["check-version"] => check::version(),
+        ["prune"] => Ok(()),
         ["list"] => {
             commands::list();
             Ok(())

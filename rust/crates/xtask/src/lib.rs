@@ -12,6 +12,7 @@ pub mod harness;
 pub mod limits;
 pub mod modzip;
 pub mod planets;
+pub mod prune;
 pub mod server;
 pub mod smoke;
 pub mod suites;

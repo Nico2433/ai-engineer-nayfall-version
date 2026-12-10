@@ -127,3 +127,6 @@ done
 echo
 echo "Done. Release files in $OUT/release (nothing was published):"
 ls -1 "$OUT/release"
+
+# Old release build units (crates/xtask/src/prune.rs); a failure here never fails the package.
+(cd "$RUST" && cargo xtask prune) || true

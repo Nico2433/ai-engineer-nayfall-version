@@ -8,6 +8,14 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+# Line tables only (backtraces keep file:line) and no debug info for dependencies: the debug binaries were 180-340 MB
+# each and rust/target grew by gigabytes a day. Old build units are pruned by `cargo xtask` (crates/xtask/src/prune.rs).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 strip = true
