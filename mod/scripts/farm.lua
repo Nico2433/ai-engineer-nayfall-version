@@ -675,8 +675,24 @@ local function supply(rec, w, goal, h, tower)
       takes[#takes + 1] = {action = "take", item = F.seed, count = back, x = chest.position.x, y = chest.position.y}
       n = n + back
     end
+    -- (Seeds a goal of ours makes (Obsidiax's, from lava): taken from its chest; the goal is added when the tower's run short.)
+    if n < batch and not F.self_seeding and not F.loop then
+      local sg = goals.ensure_seed_goal(rec, F, goal.origin)
+      if sg then F.seed_goal = sg.id end
+      local _, chests = goals.seed_stock(rec, F.seed)
+      for _, c in ipairs(chests) do
+        local k = math.min(c.get_item_count(F.seed), batch - n)
+        if k > 0 then
+          takes[#takes + 1] = {action = "take", item = F.seed, count = k, x = c.position.x, y = c.position.y}
+          n = n + k
+        end
+      end
+    end
     if n > 0 then
       inserts[#inserts + 1] = {action = "insert", item = F.seed, count = n, x = tp.x, y = tp.y}
+      F.out_of_seeds = nil
+    elseif F.seed_goal and goals.seed_goal(rec, F.seed) then
+      -- (A goal making the seed: waited for, not out of seeds.)
       F.out_of_seeds = nil
     elseif seed_makeable(rec, F) then
       gather[#gather + 1] = {F.seed, F.loop and LOOP_PRIME or SEED_MAKE}

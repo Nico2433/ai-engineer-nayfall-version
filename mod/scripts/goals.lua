@@ -34,6 +34,7 @@ local IMPORT_MINUTES = 10
 -- replants a farm yet, so no goal claims a self-running planting line.
 -- How long, in game seconds, wild plants must cover a goal's rate before harvesting them counts as a source.
 local PLANT_HORIZON = 1800
+local FARM_RETRY = 216000 -- a farm or seed goal for an item is tried once an hour
 -- Supplied raws smelted by hand from wild plants: a farm is added when they won't cover this much (game seconds), well short of the 30 minutes
 -- a goal that plans them itself asks (the farm costs a tower, fuel and plates).
 local FARM_HORIZON = 300
@@ -2887,6 +2888,15 @@ local function recycler_blocker(rec, p, item, home)
   end
 end
 
+-- Whether `p` is in the planting area of a tower of the engineer's farm goals (the crops there are the farm's, never cleared for a building).
+function M.in_farm_area(rec, p)
+  for _, goal in ipairs(ledger(rec.id).list) do
+    local a = goal.farm and goal.status ~= "CANCELLED" and goal.farm.area
+    if a and p.x >= a.left_top.x and p.x <= a.right_bottom.x and p.y >= a.left_top.y and p.y <= a.right_bottom.y then return true end
+  end
+  return false
+end
+
 -- The engineer's farm goals (not cancelled, on its surface) whose plant gives `item`.
 function M.farms_of(rec, item)
   local out = {}
@@ -2929,9 +2939,56 @@ function M.farm_stock(rec, item)
   return n, chests
 end
 
+-- The engineer's goal making `seed` (a fluid line: Obsidiax's seeds from lava in the ice foundry), not cancelled, on its surface.
+function M.seed_goal(rec, seed)
+  for _, goal in ipairs(ledger(rec.id).list) do
+    if goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" and goal.surface == rec.entity.surface.name then return goal end
+  end
+end
+
+-- What the output chests of the goals making `seed` hold, and those chests.
+function M.seed_stock(rec, seed)
+  local n, chests = 0, {}
+  for _, goal in ipairs(ledger(rec.id).list) do
+    local at = goal.kind == "automate" and goal.item == seed and goal.status ~= "CANCELLED" and goal.block and goal.block.fluid and goal.block.fluid.chest
+    local chest = at and rec.entity.surface.find_entities_filtered{type = "container", force = rec.entity.force, position = at, radius = 0.5}[1]
+    if chest then
+      n = n + chest.get_item_count(seed)
+      chests[#chests + 1] = chest
+    end
+  end
+  return n, chests
+end
+
+-- A farm's finite seeds run out: a goal making the seed where a recipe gives it from what is here (Obsidiax: 1000 lava in the ice foundry,
+-- a fluid line), added once an hour at most; the engineer carries its chest's seeds to the tower. The goal (or nil, why) and whether new.
+function M.ensure_seed_goal(rec, F, origin)
+  local have = M.seed_goal(rec, F.seed)
+  if have then return have end
+  rec.seed_tried = rec.seed_tried or {}
+  local tried = rec.seed_tried[F.seed]
+  if tried and game.tick - tried < FARM_RETRY then return nil end
+  rec.seed_tried[F.seed] = game.tick
+  local makes
+  local names = {}
+  for name in pairs(prototypes.recipe) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local r = prototypes.recipe[name]
+    for _, pr in ipairs(r.products) do
+      if pr.name == F.seed and not r.hidden and not name:find("recycling", 1, true) then makes = makes or name end
+    end
+  end
+  if not makes then return nil end
+  -- (The recipe pinned: asked for a seed no recipe enabled makes yet, the goal would be a farm of what it grows.)
+  local ok, goal = pcall(M.add, rec, F.seed, 6, origin, makes)
+  if not ok then F.seed_err = tostring(goal) end
+  if ok and goal and goal.kind == "automate" then goal.for_farm = true return goal, true end
+  return nil
+end
+
 -- A farm goal for `item` (a plant's product) when the wild plants won't last: the engineer's own one if there is (never a second), else added
 -- where a tower can be used now (farm_plan). Nil, why when none can be. Tried once an hour per item.
-local FARM_RETRY = 216000
 function M.ensure_farm(rec, item, rate, origin)
   local have = M.farms_of(rec, item)
   if have[1] then return have[1] end
@@ -3600,10 +3657,13 @@ end
 function M.runnable(rec, keep_busy)
   local out = {}
   for _, origin in ipairs({"PLAYER", "AUTONOMOUS"}) do
-    for _, goal in ipairs(ledger(rec.id).list) do
-      if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE")
-        and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
-        out[#out + 1] = goal
+    -- (The goals making what a farm's finite seeds need go first: the plates the rest use up are what they are built from.)
+    for _, first in ipairs({true, false}) do
+      for _, goal in ipairs(ledger(rec.id).list) do
+        if goal.origin == origin and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and (goal.for_farm == true) == first
+          and (origin == "PLAYER" or keep_busy) and goal.surface == rec.entity.surface.name then
+          out[#out + 1] = goal
+        end
       end
     end
   end
@@ -3905,7 +3965,7 @@ function M.describe(goal, full)
   if F then
     local at = F.site and F.site.tower
     d.fed = "planted by a tower (" .. F.tower .. (at and (" at " .. serpent.line(util.pos(at))) or ", not placed yet") .. "); seeds: " ..
-      (F.self_seeding and "self-seeding" or ("finite (" .. (F.seeds_left or 0) .. " " .. F.seed .. " left)"))
+      (F.self_seeding and "self-seeding" or (F.seed_goal and ("made by goal " .. F.seed_goal .. ", carried to the tower by hand") or ("finite (" .. (F.seeds_left or 0) .. " " .. F.seed .. " left, about as many harvests)")))
     d.harvested = F.harvested > 0 and F.harvested or nil
     -- (What the engineer carried from its chest to machines of other goals, by hand.)
     d.carried = F.carried and F.carried > 0 and F.carried or nil

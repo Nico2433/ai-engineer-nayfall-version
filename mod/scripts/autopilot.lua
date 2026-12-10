@@ -5256,7 +5256,8 @@ function M.nested(rec, fn, key)
   -- (`key`: what this level gets; the same one asked again inside itself is a cycle, said as that and not nested further.)
   if key and s.nest_stack[key] then
     local c = rec.fuel_cycle
-    return nil, (c and c.text) or ("getting " .. key .. " needs " .. key .. " itself (cycle)"), true
+    -- (Said as a cycle only when it is the fuel's: the text of a real cycle carries "(cycle)" and may block the goal; this one only stops the nesting.)
+    return nil, (c and c.tick == game.tick and c.text) or ("getting " .. key .. " needs " .. key .. " itself; waiting"), true
   end
   if s.nest >= 4 then return nil, "can't work out how to get it", true end
   s.nest = s.nest + 1
@@ -5348,6 +5349,15 @@ function M.hand_smelt(rec, w, plate, short, recipe)
           return route(rec, {take(m)}, "emptying the " .. machine .. " for " .. plate)
         end
         furnace, switch = m, name
+      end
+    end
+  end
+  -- One of ours standing for another recipe but busy (crafting, or holding what it is to make): that batch is waited for, not a second
+  -- machine made, which would ask for the very plates this smelting is for.
+  if by_recipe and not furnace then
+    for name in pairs(s.hand_spots or {}) do
+      if standing(s.hand_spots[name]) then
+        return nil, "waiting for the " .. machine .. " to finish the " .. name .. " it is smelting before it does " .. plate
       end
     end
   end

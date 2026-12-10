@@ -509,15 +509,18 @@ end
 
 -- Mines the trees and rocks where a building is about to go, and picks up items lying there (into the
 -- inventory); returns how many.
-local function clear_nature(e, job)
+local function clear_nature(e, job, rec)
   local box = prototypes.entity[job.entity].collision_box
   local w, h = box.right_bottom.x, box.right_bottom.y
   if job.direction == defines.direction.east or job.direction == defines.direction.west then w, h = h, w end
   local p = job.position
   local n = 0
   for _, thing in ipairs(e.surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}},
-      type = {"tree", "simple-entity", "item-entity", job.own_tower and "plant" or nil}}) do
-    if thing.valid and thing.type == "item-entity" then
+      type = {"tree", "simple-entity", "item-entity", "plant"}}) do
+    -- (A grown rock plant (Obsidiax's) in the way is harvested like a tree, but never a crop of one of the engineer's own farms' towers.)
+    if thing.valid and thing.type == "plant" and not job.own_tower and rec and goals.in_farm_area(rec, thing.position) then
+      -- (left standing)
+    elseif thing.valid and thing.type == "item-entity" then
       -- (What fits, with its state; the rest stays on the ground.)
       local moved = util.move_stack(thing.stack, e.get_main_inventory())
       if thing.valid and not thing.stack.valid_for_read then thing.destroy() end
@@ -1547,7 +1550,7 @@ kinds.place = {
     if not e.surface.can_place_entity(spec) and not job.cleared then
       -- Trees and rocks in the way are chopped first (taking about as long as by hand), like a player would.
       job.cleared = true
-      local n = clear_nature(e, job)
+      local n = clear_nature(e, job, rec)
       if n > 0 then
         job.clear_until = game.tick + 30 * n
         return nil
@@ -3044,7 +3047,7 @@ kinds.ghosts = {
       end
       if not job.cleared then
         job.cleared = true
-        local n = clear_nature(e, place)
+        local n = clear_nature(e, place, rec)
         if n > 0 then
           job.clear_until = game.tick + 30 * n
           return nil

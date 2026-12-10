@@ -1730,9 +1730,9 @@ impl Runner {
                     .join(", ")
             ));
         }
-        // Why a job failed, so a log the owner sends shows it.
+        // Why a job failed or a goal blocked, so a log the owner sends shows it.
         for e in &events {
-            if e.text.starts_with("job_failed") {
+            if e.text.starts_with("job_failed") || e.text.starts_with("goal_blocked") {
                 self.note(&format!("  {}", js::slice(&e.text, 0, Some(300))));
             }
         }
