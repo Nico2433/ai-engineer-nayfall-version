@@ -5248,6 +5248,8 @@ H.keep_out = function(rec) return cells.keep_out(rec, state(rec), H) end
 H.search_center = M.search_center
 H.smelt_recipe = M.smelt_recipe
 H.hand_spot = M.hand_spot
+-- (A goal's prerequisite steps, salvage.lua's: the same executor keep-busy's trigger steps use.)
+H.unlock_advance = function(rec, w, tech, h) return M.unlock.advance(rec, w, tech, h) end
 
 -- (get_items calls acquire, which may come back here for an ingredient: at most a few deep in a tick.)
 function M.nested(rec, fn, key)

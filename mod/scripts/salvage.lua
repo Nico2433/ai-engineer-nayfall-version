@@ -132,6 +132,16 @@ local function own(rec, name)
       best, id = entity, unit
     end
   end
+  -- (Else one the owner or the engineer's own hand placed near home that isn't in its records: used as it stands, never built over.)
+  if not best then
+    local home = rec.auto and rec.auto.home or rec.entity.position
+    for _, entity in ipairs(rec.entity.surface.find_entities_filtered{name = name, force = rec.entity.force, position = home, radius = 64}) do
+      if not (cell and math.abs(entity.position.x - cell.x) < 8 and math.abs(entity.position.y - cell.y) < 8)
+          and (not id or entity.unit_number < id) then
+        best, id = entity, entity.unit_number
+      end
+    end
+  end
   return best
 end
 
@@ -202,7 +212,17 @@ local function build(c, step, lab)
   if not (parts.pole and parts.machine and parts.power) then return nil end
   local tile = find_site(c, parts)
   if not tile then return nil end
-  local function standing(key) return e.surface.count_entities_filtered{name = parts[key].entity, position = at(tile, key), radius = 0.3} > 0 end
+  -- (Pole, power source and accumulator: any near the recycler stands for them, a hand-placed one is used, not built over.)
+  local near = {pole = "electric-pole", power = false, accumulator = "accumulator"}
+  local function standing(key)
+    if e.surface.count_entities_filtered{name = parts[key].entity, position = at(tile, key), radius = 0.3} > 0 then return true end
+    if near[key] ~= nil then
+      local filter = {position = at(tile, "machine"), radius = 5, force = e.force, limit = 1}
+      if near[key] then filter.type = near[key] else filter.name = parts[key].entity end
+      return e.surface.count_entities_filtered(filter) > 0
+    end
+    return false
+  end
   local places, todo = {}, new_todo(c)
   for _, key in ipairs({"pole", "power", "machine", "chest", "lab"}) do
     if parts[key] and (key ~= "lab" or lab) and not standing(key) then
@@ -241,7 +261,7 @@ local function recycle(c, leaf)
   local tile, action, why = build(c, step)
   if not tile then return answer(action, why) end
   local r = e.surface.find_entities_filtered{name = prototypes.item[step.machine].place_result.name, position = at(tile, "machine"), radius = 0.3}[1]
-  if not r or (rec.built or {})[r.unit_number] ~= r then return nil end
+  if not r or r.force ~= e.force then return nil end
   local out, input = r.get_output_inventory(), r.get_inventory(defines.inventory.crafter_input)
   local busy = not input.is_empty() or r.is_crafting()
   if leaf.goal then
@@ -327,8 +347,8 @@ local function toward(inserter, vx, vy)
 end
 
 -- Whether `route` (a recycle_for step) is one the sorting cell serves: copper plates off low-density structure.
-function M.sort_route(route)
-  return route ~= nil and route.item == "copper-plate" and route.from == "low-density-structure" and not route.blocker
+function M.sort_route(route, loose)
+  return route ~= nil and route.item == "copper-plate" and route.from == "low-density-structure" and (loose or not route.blocker)
 end
 
 -- How many accumulators the cell can have: those held, craftable or standing near it, at most MAX_ACC.
@@ -344,7 +364,9 @@ M.accumulators = accumulators
 -- scrap a minute at full power, times the share of the day it runs (UPTIME, measured), the chance a scrap is
 -- low-density structure, and the plates a structure gives. nil when that can't be worked out.
 function M.sort_limit(e, route, acc)
-  local recipe = scrap_recipe(e, route.from)
+  scrap_recipe(e, route.from) -- (builds SCRAP; the recipe needn't be enabled yet to read its time)
+  local name = SCRAP and SCRAP[route.from] and SCRAP[route.from][1]
+  local recipe = name and prototypes.recipe[name]
   local proto = prototypes.entity[route.machine]
   if not (recipe and proto) then return nil end
   local chance = SCRAP_CHANCE[route.from]
@@ -446,6 +468,7 @@ local function cell_build(c, R, step)
   if todo.leaf then return nil, recycle(c, todo.leaf) end
   if (s.sort_tries or 0) >= M.TRIES then return nil, nil, "the sorting cell couldn't be placed after " .. M.TRIES .. " tries" end
   local action, why = get(c)
+  if action == nil and why == nil and todo.stuck then why = "waiting: can't get " .. todo.stuck .. " for the sorting cell" end
   if action ~= false then return nil, action, why end
   local a, waiting, steps = h.place_all(rec, c.w, places, {}, "recycler")
   if not steps then return nil, a, waiting end
@@ -529,12 +552,91 @@ local function sort_step(c, goal, step)
   return nil, "sorting: " .. scrap .. " scrap waiting, " .. gears .. " gears and " .. plates .. " " .. goal.item .. (R.sci and " made so far" or " so far")
 end
 
+-- The technology unlocking `recipe` (the first by name that isn't researched yet), or nil.
+local function unlocking_tech(force, recipe)
+  local names = {}
+  for name in pairs(force.technologies) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local tech = force.technologies[name]
+    if not tech.researched then
+      for _, effect in ipairs(tech.prototype.effects or {}) do
+        if effect.type == "unlock-recipe" and effect.recipe == recipe then return tech end
+      end
+    end
+  end
+end
+
+-- `tech`, or the first unresearched technology below it that can be done now (its prerequisites researched).
+local function ready_tech(tech, depth)
+  if depth > 8 then return tech end
+  local names = {}
+  for name in pairs(tech.prerequisites) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local pre = tech.prerequisites[name]
+    if not pre.researched then return ready_tech(pre, depth + 1) end
+  end
+  return tech
+end
+
+-- A red science goal's prerequisites: while the recipes its cell needs (the recycler, the plain inserter, the pack, the
+-- assembler) aren't unlocked, the goal runs keep-busy's own recycle steps for the technologies that unlock them
+-- (mine the vault for `recycling`, recycle processing units into the circuits that trigger `electronics`, the lab, the
+-- hand-fed lab for `automation`): the same hand-fed recycler site. Returns the next action, or nil and what it waits for;
+-- false when nothing is missing (the cell is next).
+local function prerequisite(c, goal, goals)
+  local R, rec, h = goal.recycle, c.rec, c.h
+  local e = rec.entity
+  local list = {}
+  for _, name in ipairs({"recycler", R.sort.inserter, R.sci.recipe, R.sci.machine}) do
+    local r = e.force.recipes[name]
+    local tech = r and not r.enabled and unlocking_tech(e.force, name)
+    if tech then list[#list + 1] = tech end
+  end
+  if #list == 0 then return false end
+  local tech = ready_tech(list[1], 0)
+  local label = "(" .. goal.id .. ", needs " .. tech.name .. ") "
+  local trigger = tech.prototype.research_trigger
+  local a, why
+  local item = trigger and trigger.type == "craft-item" and (type(trigger.item) == "table" and trigger.item.name or trigger.item)
+  local route = item and reach.recycle_for(c.ctx, item)
+  local function by_executor()
+    -- (A trigger the executor does: mine the vault, craft what hand-recycled scrap, mining and crafting give.)
+    local code
+    a, why, code = h.unlock_advance(rec, c.w, tech, h)
+    if code and not a then goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here: " .. tostring(why)) end
+  end
+  if trigger and trigger.type ~= "craft-item" then
+    by_executor()
+  else
+    -- (What only a recycler gives, a craft whose ingredients do, or a lab technology: the hand-fed recycler site's steps.)
+    local unit = tech.research_unit_ingredients[1]
+    local want = item or (unit and unit.name)
+    local step = route or (want and reach.recycle_for(c.ctx, want))
+    a, why = M.advance(rec, c.w, {tech = tech.name, recycle = step or {}}, h, h.unlock_advance)
+    if not a and not why then
+      if trigger then by_executor() else
+        goals.block(rec, goal, "NEEDS_RECYCLER", "I can't do " .. tech.name .. " by myself here (" .. tostring(want) .. " needs a recycler step I can't run)")
+      end
+    end
+    if not a and not why and goal.status ~= "ACTIVE" then return nil end
+  end
+  if not a and goal.status ~= "ACTIVE" then return nil end
+  if a then a.describe = label .. tostring(a.describe or "working") return a end
+  return nil, label .. tostring(why or "waiting")
+end
+
 -- A recycle goal's next job (cells' decide_goal): the recycler site with the goal's chest built, the recycler
 -- fed by hand, its products carried into the chest. The goal's chest count is what goals.evaluate reads.
 -- `goals` is passed in (goals.lua requires this file). Returns an action, or nil and what it waits for.
 function M.goal_step(rec, w, goal, h, goals)
   local R, e = goal.recycle, rec.entity
   local c = {rec = rec, w = w, h = h, ctx = reach.context(e.force, e.surface, h.search_center(rec), {fluids = true})}
+  if R.sci then
+    local a, why = prerequisite(c, goal, goals)
+    if a ~= false then return a, why end
+  end
   -- (A red science goal's recycler item is the copper plate its packs are made of.)
   local want = R.sci and "copper-plate" or goal.item
   local route = reach.recycle_for(c.ctx, want)
@@ -548,6 +650,9 @@ function M.goal_step(rec, w, goal, h, goals)
   if R.sort then
     local acc = e.force.recipes.accumulator
     if acc and acc.enabled then step.accumulator = "accumulator" end
+    -- (The chest was chosen when the goal was added, maybe before what it takes was researched: chosen again until the cell stands.)
+    if not R.at then R.chest = goals.cell_kit(e.force, false, c.ctx).chest end
+    step.chest = R.chest
     return sort_step(c, goal, step)
   end
   return recycle(c, {item = goal.item, n = math.max(R.count - R.collected, 1), route = step, goal = R})

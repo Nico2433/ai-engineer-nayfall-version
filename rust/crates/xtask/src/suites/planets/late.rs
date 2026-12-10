@@ -778,23 +778,41 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
     let case = "planets/recycler-build";
     w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 1, ["lightning-rod"] = 1, ["medium-electric-pole"] = 1, ["processing-unit"] = 5, ["low-density-structure"] = 8, ["iron-gear-wheel"] = 80, ["transport-belt"] = 0, ["solid-fuel"] = 10, battery = 5}) do if c > 0 then e.insert{name = n, count = c} end end rcon.print(1)"##)
         .await?;
-    // A goal for what only a recycler gives and that another machine must still make (red science) stays blocked with the
-    // recycler step: that kind of goal runs no assemblers.
-    for (item, gets) in [("automation-science-pack", "(copper|iron)-plate")] {
-        let r = tool(w, "goal", json!({"item": item, "per_minute": 10})).await?;
-        let goal = &r["result"];
-        let reason = goal["reason"].as_str().unwrap_or("");
-        check!(
-            case,
-            goal["status"] == "BLOCKED"
-                && re(&format!(
-                    r"^NEEDS_RECYCLER: {gets} only comes out of a recycler here, fed by hand \(not an automated line\).*build a recycler \(.*powered by lightning-rod.* and recycle \S+ for {gets}\. "
-                ))?
-                .is_match(reason),
-            "a {item} goal names the recycler step ({r})"
-        );
-        tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
-    }
+    // Red science before electronics and automation: the goal takes the research steps itself (the recycle steps) and then builds the
+    // sorting cell; asked for more than the lightning can give (best case, two accumulators), it is blocked before any of that.
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 10}),
+    )
+    .await?;
+    let goal = &r["result"];
+    check!(
+        case,
+        goal["status"] == "BLOCKED"
+            && re(r"^RATE_LIMIT: automation-science-pack off a sorting cell is limited by lightning power: .*with 2 accumulators I can get about 0\.0425/s")?
+                .is_match(goal["reason"].as_str().unwrap_or("")),
+        "a red science goal above what the lightning gives says so ({r})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 1}),
+    )
+    .await?;
+    check!(
+        case,
+        r["result"]["status"] == "ACTIVE"
+            && re(r"sorting cell")?.is_match(r["result"]["fed"].as_str().unwrap_or("")),
+        "within it, a red science goal is active and runs the research steps first ({r})"
+    );
+    tool(
+        w,
+        "goal",
+        json!({"action": "cancel", "id": r["result"]["id"]}),
+    )
+    .await?;
     // Electronic circuits only a recycler gives: a recycle goal (one a minute asks for 5 in its chest), done when the
     // recycler it builds and feeds by hand has put them there, in words that say so and with no rate measured.
     let r = tool(
@@ -1028,5 +1046,98 @@ rcon.print(helpers.table_to_json(o))"##
         state["scrap"],
         state["overflow"],
         state["buffer"]
+    ))
+}
+
+// A red science goal added on a fresh Fulgora start (nothing granted, no research): it runs keep-busy's own recycle steps
+// itself as its prerequisites (the vault for `recycling`, recycled circuits for `electronics`, the lab, the hand-fed lab for
+// `automation`), then builds the sorting cell with its assembler. Real lightning, no forced strikes.
+pub(super) async fn check_sorting_fresh(w: &World<'_>) -> R<String> {
+    let case = "planets/sorting-fresh";
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 1}),
+    )
+    .await?;
+    let (goal, id) = (&r["result"], r["result"]["id"].clone());
+    check!(
+        case,
+        goal["status"] == "ACTIVE"
+            && re(r"sorting cell")?.is_match(goal["fed"].as_str().unwrap_or("")),
+        "a fresh start's red science goal is a sorting-cell goal, not blocked ({r})"
+    );
+    let read = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local o = {tick = game.tick, job = rec.job and rec.job.describe or "", status = rec.auto and rec.auto.status or "", rec = 0, ins = 0, asm = 0, acc = 0, packs = 0, researched = {}} for _, n in ipairs({"recycling", "electronics", "automation-science-pack", "automation"}) do o.researched[n] = e.force.technologies[n].researched end
+for _, x in ipairs(e.surface.find_entities_filtered{force = e.force}) do if x.name == "recycler" then o.rec = o.rec + 1 elseif x.name == "inserter" then o.ins = o.ins + 1 elseif x.name == "assembling-machine-1" then o.asm = o.asm + 1 elseif x.name == "accumulator" then o.acc = o.acc + 1 end end
+o.cell = rec.auto and rec.auto.sort and rec.auto.sort[e.surface.name]
+if o.cell then local p = e.surface.find_entities_filtered{type = "container", position = {o.cell.x - 0.5, o.cell.y - 8.5}, radius = 0.3}[1] o.packs = p and p.get_item_count("automation-science-pack") or 0 end
+rcon.print(helpers.table_to_json(o))"##;
+    w.lua("game.speed = 30 rcon.print(1)").await?;
+    let (mut got, mut state, mut last, mut said) =
+        (goal.clone(), Value::Null, String::new(), Vec::new());
+    let mut cell_at = Value::Null;
+    let mut idle = 0;
+    for _ in 0..2400 {
+        if got["status"] != "ACTIVE" {
+            break;
+        }
+        sleep(Duration::from_millis(1000)).await;
+        w.game.poll(0).await?;
+        got = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].clone();
+        state = parse(&w.lua(read).await?)?;
+        let now = format!(
+            "{} | {} | {}",
+            got["next"].as_str().unwrap_or(""),
+            state["job"].as_str().unwrap_or(""),
+            state["status"].as_str().unwrap_or("")
+        );
+        if now != last {
+            said.push(format!("{}: {now}", state["tick"]));
+            last = now;
+            idle = 0;
+        } else {
+            idle += 1;
+        }
+        if idle > 400 {
+            break;
+        }
+        if cell_at.is_null() && !state["cell"].is_null() && num(&state["rec"]) >= 3.0 {
+            cell_at = state.clone();
+        }
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    if got["status"] != "COMPLETE" {
+        eprintln!(
+            "sorting fresh: {got}\n{state}\n{}",
+            said[said.len().saturating_sub(60)..].join("\n")
+        );
+    }
+    check!(
+        case,
+        state["researched"]["recycling"] == json!(true)
+            && state["researched"]["electronics"] == json!(true)
+            && state["researched"]["automation"] == json!(true),
+        "the goal itself did the research its cell needs ({state})"
+    );
+    check!(
+        case,
+        !cell_at.is_null() && num(&cell_at["ins"]) >= 8.0 && cell_at["asm"] == json!(1),
+        "then the sorting cell stands with its inserters and assembler ({cell_at})"
+    );
+    check!(
+        case,
+        got["status"] == "COMPLETE" && num(&state["packs"]) >= 5.0,
+        "and it makes packs ({got}; {state})"
+    );
+    Ok(format!(
+        "sorting fresh: complete at tick {}, cell built at tick {}, {} packs; steps: {}",
+        state["tick"],
+        cell_at["tick"],
+        state["packs"],
+        said.iter()
+            .step_by(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ;; ")
     ))
 }

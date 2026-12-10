@@ -2847,10 +2847,10 @@ end
 
 -- A sorting-cell goal (salvage.lua) for `item` (copper plates, or red science packs with `sci`): blocked RATE_LIMIT before anything is
 -- built when the lightning power the cell can have gives less than asked.
-function M.add_sorting(rec, book, key, rate, origin, route, kit, item, sci)
+function M.add_sorting(rec, book, key, rate, origin, route, kit, item, sci, assume)
   local e = rec.entity
   local goal, again = add_recycle(rec, book, key, rate, origin, route, kit, true, sci)
-  local most, acc = salvage.sort_limit(e, route, salvage.accumulators(e))
+  local most, acc = salvage.sort_limit(e, route, assume or salvage.accumulators(e))
   if most and rate > most then
     M.block(rec, goal, "RATE_LIMIT", item .. " off a sorting cell is limited by lightning power: one lightning-rod keeps a recycler running " ..
       math.floor(salvage.UPTIME[0] * 100 + 0.5) .. "% of the day, " .. math.floor(salvage.UPTIME[1] * 100 + 0.5) .. "% with an accumulator and " ..
@@ -3188,17 +3188,22 @@ function M.add(rec, item, rate, origin, recipe, tag)
   end
   -- Red science where its copper plates only come out of a recycler (Fulgora): the sorting cell with an assembler making the packs.
   if not recipe and item == "automation-science-pack" then
-    local route = reach.recycle_for(reach.context(e.force, e.surface, home, {fluids = true}), "copper-plate")
+    local rctx = reach.context(e.force, e.surface, home, {fluids = true})
+    local route = reach.recycle_for(rctx, "copper-plate") or reach.recycle_for(rctx, "copper-plate", true)
     local machine = "assembling-machine-1"
     local r = e.force.recipes
     local function on(name) return r[name] and r[name].enabled end
-    if salvage.sort_route(route) and on(item) and on(machine) and on(VANILLA_KIT.inserter) then
+    -- (Not unlocked yet: the goal first runs keep-busy's recycle steps for the research that unlocks them, salvage.prerequisite.)
+    local ready = on(item) and on(machine) and on(VANILLA_KIT.inserter) and on("recycler")
+    -- (Only where the cell can work: scrap to mine and lightning to power it.)
+    local lightning = prototypes.entity[route and route.power or "lightning-rod"]
+    if salvage.sort_route(route, true) and reach.makeable(rctx, "scrap") and lightning and reach.surface_ok(lightning, e.surface) then
       for _, goal in ipairs(book.list) do
         if goal.recycle and goal.status == "BLOCKED" and goal.surface == e.surface.name and goal.item == item then
           goal.status = "CANCELLED" M.touch(goal, rec.id)
         end
       end
-      return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item, {machine = machine, recipe = item})
+      return M.add_sorting(rec, book, "recycle:" .. item .. ":" .. e.surface.name, rate, origin, route, M.cell_kit(e.force, false, g.rctx), item, {machine = machine, recipe = item}, not ready and salvage.MAX_ACC or nil)
     end
   end
   -- What only a recycler gives (and one can be run here now): a recycle goal; else the plan as it is (its blocker names the step).

@@ -430,13 +430,13 @@ local function salvage_setup(ctx, recipe)
   return out
 end
 
-local function salvage(ctx, item, depth, seen)
+local function salvage(ctx, item, depth, seen, plan)
   if seen[item] or depth > M.MAX_DEPTH or M.makeable(ctx, item) then return nil end
   seen[item] = true
   local found
   for _, s in ipairs(T.salvaged[item] or NONE) do
     local r = ctx.force.recipes[s.recipe.name]
-    if r and r.enabled and works(ctx, "r:", s.recipe) and M.makeable(ctx, s.from) then
+    if r and (plan or r.enabled) and works(ctx, "r:", s.recipe) and (plan and T.recycled[s.from] ~= nil or not plan and M.makeable(ctx, s.from)) then
       found = salvage_setup(ctx, s.recipe)
       found.item, found.from, found.yield = item, s.from, s.yield
       break
@@ -462,11 +462,12 @@ local function salvage(ctx, item, depth, seen)
   return found
 end
 
+-- (`plan`: as if the research unlocking the recycling recipes were done: what a goal runs prerequisites for.)
 -- The first recycler step `item` waits for when M.makeable says no: {item (what comes out), from (what goes
 -- in, makeable here), yield (of `item` per `from`), machine, cost, power, accumulator, pole, blocker}, or nil.
-function M.recycle_for(ctx, item)
+function M.recycle_for(ctx, item, plan)
   tables()
-  return salvage(ctx, item, 0, {})
+  return salvage(ctx, item, 0, {}, plan)
 end
 function M.fluid_makeable(ctx, fluid) return (fluid_makeable(ctx, fluid, 0)) end
 

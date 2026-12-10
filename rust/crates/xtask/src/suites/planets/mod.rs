@@ -1090,6 +1090,20 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "fulgora") {
+            let o = options("fulgora", 34500)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "fulgora", None).await?;
+                    println!("  {}", late::check_sorting_fresh(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("fulgora sorting fresh: FAILED {e}");
+            }
+        }
+        if names.iter().any(|n| n == "fulgora") {
             for science in [false, true] {
                 let o = options("fulgora", 34500)?;
                 let r = session
