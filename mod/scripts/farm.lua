@@ -645,6 +645,10 @@ local function supply(rec, w, goal, h, tower)
     if inv and have < FUEL_LOW then
       local want = FUEL_FILL - have
       local held = e.get_item_count(F.fuel)
+      -- (A fuel only a hand machine of ours makes, Obsidiax's cubes: the first ones are kept for that machine, which makes the rest.)
+      local reserve = h.hand_made_static and h.hand_made_static(F.fuel) and 2 or 0
+      local in_chests = goals.farm_supplies(e, F.home or e.position).chest[F.fuel] or 0
+      want = math.max(0, math.min(want, held + in_chests - reserve))
       local steps, got = starter_takes(F, e, held < want and {{F.fuel, want - held}} or {})
       for _, s in ipairs(steps) do takes[#takes + 1] = s end
       local n = math.min(want, held + (got[F.fuel] or 0))
@@ -796,8 +800,10 @@ function M.decide(rec, w, goal, h, C)
   local t = F.site.tower
   -- Fuel and seeds held go into the tower (steps after placing it).
   local function primed(steps)
-    if F.fuel and e.get_item_count(F.fuel) > 0 then
-      steps[#steps + 1] = {action = "insert", item = F.fuel, count = math.min(FUEL_FILL, e.get_item_count(F.fuel)), x = t.x, y = t.y}
+    -- (A fuel only a hand machine of ours makes, Obsidiax's cubes: two stay with the engineer for that machine, which makes the rest.)
+    local give = F.fuel and math.min(FUEL_FILL, e.get_item_count(F.fuel) - (h.hand_made_static and h.hand_made_static(F.fuel) and 2 or 0)) or 0
+    if give > 0 then
+      steps[#steps + 1] = {action = "insert", item = F.fuel, count = give, x = t.x, y = t.y}
     end
     local standing = F.loop and tower_of(surface, F, t, rec)
     if e.get_item_count(F.seed) > 0 and (not standing or loop_starved(surface, F, standing)) then

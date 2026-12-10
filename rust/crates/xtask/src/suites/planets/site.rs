@@ -1080,6 +1080,128 @@ pub(super) async fn check_cube_cycle(w: &World<'_>, keep: u32) -> R<String> {
     ))
 }
 
+// Obsidiax with the wild iron-rock-trees nearly gone (all but the twenty-four nearest the spawn, removed after obsidiax-welcome) and 4 cubes in the
+// starter chest (the foundry's bootstrap): the red-science goal's iron runs out, a farm goal for iron-rock-bacteria is added for it (a tower
+// on the ground near home, from the starter chest), the engineer carries one batch of its harvest at a time to the foundry (it says so:
+// the farm is automated, the carrying is by hand), and the goal completes. Asserts the farm goal exists and bacteria were taken from its chest.
+pub(super) async fn check_farm_supply(w: &World<'_>) -> R<String> {
+    let case = "planets/farm-supply";
+    let ai =
+        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    w.lua(&format!(r##"{ai}local n = 0 for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do n = n + c.remove_item{{name = "obsidiax-obsidian-cube", count = 1000}} end for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do if c.get_item_count("lucky-coin") > 0 then c.insert{{name = "obsidiax-obsidian-cube", count = 4}} break end end f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(n)"##)).await?;
+    let left = w.lua(&format!(r##"{ai}local c = f.get_spawn_position(e.surface) local trees = e.surface.find_entities_filtered{{name = "iron-rock-tree"}} table.sort(trees, function(a, b) local da = (a.position.x - c.x) ^ 2 + (a.position.y - c.y) ^ 2 local db = (b.position.x - c.x) ^ 2 + (b.position.y - c.y) ^ 2 if da ~= db then return da < db end if a.position.x ~= b.position.x then return a.position.x < b.position.x end return a.position.y < b.position.y end) for i = 25, #trees do trees[i].destroy() end rcon.print(#e.surface.find_entities_filtered{{name = "iron-rock-tree"}} .. " " .. e.get_item_count("obsidiax-obsidian-cube"))"##)).await?;
+    check!(
+        case,
+        left == "24 0",
+        "twenty-four wild iron trees left, nothing held ({left})"
+    );
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 6}),
+    )
+    .await?;
+    check!(
+        case,
+        r["result"]["status"] == "ACTIVE",
+        "the goal starts ACTIVE ({r})"
+    );
+    let id = r["result"]["id"].clone();
+    let state = format!(
+        r##"{ai}local g local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end if x.farm and x.farm.product == "iron-rock-bacteria" and x.status ~= "CANCELLED" then farm = x end end local o = {{status = g.status, waiting = g.waiting and g.waiting.text or "", farm = farm and farm.id or "", trees = #e.surface.find_entities_filtered{{name = "iron-rock-tree"}}, bact = e.get_item_count("iron-rock-bacteria"), stone = e.get_item_count("stone"), plates = e.get_item_count("iron-plate"), cubes = e.get_item_count("obsidiax-obsidian-cube"), farm_status = farm and farm.status or "", farm_reason = farm and (farm.reason or "") or "", farm_built = farm and farm.farm.site ~= nil or false, harvested = farm and farm.farm.harvested or 0, carried = farm and farm.farm.carried or 0, fed = g.farm_fed and next(g.farm_fed) or ""}} rcon.print(helpers.table_to_json(o))"##
+    );
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let start = Instant::now();
+    let mut now = parse(&w.lua(&state).await?)?;
+    while now["status"] != "COMPLETE"
+        && now["status"] != "BLOCKED"
+        && start.elapsed().as_secs() < 240
+    {
+        sleep(Duration::from_millis(1000)).await;
+        now = parse(&w.lua(&state).await?)?;
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    let full = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
+    check!(
+        case,
+        now["status"] == "COMPLETE" && now["farm"] != json!("") && num(&now["carried"]) >= 1.0,
+        "the goal completes with a farm goal whose bacteria were carried to the machines ({now} {full})"
+    );
+    check!(
+        case,
+        full.contains("is farmed by goal") && full.contains("carries its harvest"),
+        "its status says the farm is automated and the carrying is by hand ({full})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    Ok(format!("farm supply: {now}"))
+}
+
+// Obsidiax with home moved far from the lava (the generated land point farthest from the lava, 40 tiles or more): the burner column of a red-science goal
+// is still placed where every part stays warm (the shore is searched at sampled lava tiles round home, not only the nearest one), or, if it
+// can't be, the goal says how far the nearest lava is. Run until the column is placed or the goal blocks.
+pub(super) async fn check_far_lava(w: &World<'_>) -> R<String> {
+    let case = "planets/far-lava";
+    let ai =
+        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    let moved = w.lua(&format!(r##"{ai}local s = e.surface local R for k, v in pairs(package.loaded) do if k:find("scripts.power") then R = v end end local c = f.get_spawn_position(s) local best, bd = nil, 0 for r = 30, 150, 20 do for a = 0, 340, 20 do local p = {{x = math.floor(c.x + r * math.cos(math.rad(a))) + 0.5, y = math.floor(c.y + r * math.sin(math.rad(a))) + 0.5}} if s.is_chunk_generated({{math.floor(p.x / 32), math.floor(p.y / 32)}}) and not s.get_tile(p.x, p.y).collides_with("water_tile") and s.can_place_entity{{name = "obsidiax-foundry", position = p}} then local _, d = R.nearest_water(s, p, 256, "lava") if d and d > bd then best, bd = p, d end end end end if not best then rcon.print("none") return end e.teleport(best) rec.auto = rec.auto or {{fails = {{}}, skip = {{}}, skipped = {{}}}} rec.auto.home = best rcon.print(math.floor(best.x) .. "," .. math.floor(best.y) .. " lava " .. math.floor(bd))"##)).await?;
+    check!(
+        case,
+        moved != "none",
+        "a spot 55+ tiles from the lava ({moved})"
+    );
+    w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 6}),
+    )
+    .await?;
+    check!(
+        case,
+        r["result"]["status"] == "ACTIVE",
+        "the goal starts ACTIVE ({r})"
+    );
+    let id = r["result"]["id"].clone();
+    let state = format!(
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local o = {{status = g.status, reason = g.reason or "", placed = g.block ~= nil, frozen = 0, ice = 0}} for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-ice-foundry"}}) do o.ice = o.ice + 1 if m.frozen then o.frozen = o.frozen + 1 end end rcon.print(helpers.table_to_json(o))"##
+    );
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let start = Instant::now();
+    let mut now = parse(&w.lua(&state).await?)?;
+    while now["status"] != "BLOCKED"
+        && now["placed"] != json!(true)
+        && start.elapsed().as_secs() < 200
+    {
+        sleep(Duration::from_millis(1000)).await;
+        now = parse(&w.lua(&state).await?)?;
+    }
+    // (A little longer once placed: the machines go up warm.)
+    for _ in 0..15 {
+        if now["status"] == "BLOCKED" || num(&now["ice"]) >= 2.0 {
+            break;
+        }
+        sleep(Duration::from_millis(1000)).await;
+        now = parse(&w.lua(&state).await?)?;
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    let reason = now["reason"].as_str().unwrap_or("").to_string();
+    check!(
+        case,
+        now["placed"] == json!(true)
+            || (reason.contains("NO_PLACEMENT") && reason.contains("the nearest lava is")),
+        "the column is placed warm, or the block names the nearest lava ({moved}: {now})"
+    );
+    check!(
+        case,
+        num(&now["frozen"]) == 0.0,
+        "nothing built froze ({now})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    Ok(format!("far lava ({moved}): {now}"))
+}
+
 // Obsidiax has no water for steam: with the assembling machines researched too, a red-science goal takes the burner ice foundry
 // (it crafts and burns obsidian cubes), plans no power, and builds its column where the lava keeps it warm, until it makes packs.
 // Run last: it researches.

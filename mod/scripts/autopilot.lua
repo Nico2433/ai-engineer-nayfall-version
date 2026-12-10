@@ -980,6 +980,8 @@ local function acquire(rec, w, raw)
           if M.obtainable(rec, ingredient, 1) then return bootstrap(rec, w, plate, short, recipe) end
           local action, why = M.obtain(rec, w, plate, wanted)
           if action or why then return action, why end
+          -- (A plant's product the wild plants no longer give: the goal adds a farm for it, goals' wrapper in cells.decide.)
+          rec.starved = {item = ingredient, tick = game.tick, rate = wanted}
           return nil, "needs " .. ingredient .. " to smelt " .. plate .. ", and there's none within " .. M.sources.REACH .. " tiles"
         end
       elseif not s.base_done then
@@ -1003,7 +1005,7 @@ end
 -- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
 local function get_items(rec, w, list, label, opts)
   local e = rec.entity
-  local todo, taking = {}, {}
+  local todo, taking, farm_of = {}, {}, {}
   local sources = stash.chests(rec, state(rec))
   for _, goal in ipairs(goals.list(rec.id)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
@@ -1013,7 +1015,7 @@ local function get_items(rec, w, list, label, opts)
     -- (A farm's harvest chest, farm.lua.)
     local f = not (opts and opts.no_harvest) and goal.farm and goal.farm.site
     local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
-    if chest then sources[#sources + 1] = chest end
+    if chest then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
   end
   for _, chest in ipairs(sources) do
     for _, item in ipairs(list) do
@@ -1021,6 +1023,9 @@ local function get_items(rec, w, list, label, opts)
       if n > 0 then
         todo[#todo + 1] = take(chest, item[1], n)
         taking[item[1]] = (taking[item[1]] or 0) + n
+        -- (What a farm's chest gave to the machines: counted on its goal.)
+        local fg = farm_of[chest.unit_number]
+        if fg then fg.farm.carried = (fg.farm.carried or 0) + n end
       end
     end
   end
@@ -4702,7 +4707,7 @@ local function scout(rec)
 end
 
 -- What cells.lua uses to work on goals.
-local H = {state = state, tell = tell, offsets = offsets, get_items = get_items, route = route, insert = insert, take = take,
+local H = {hand_made_static = function(item) return M.hand_made_static(item) end, state = state, tell = tell, offsets = offsets, get_items = get_items, route = route, insert = insert, take = take,
   place_all = place_all, craft = craft, steam = steam, powered_lab = powered_lab, feed_science = feed_science,
   planned_areas = planned_areas}
 M.H = H -- (tests)
@@ -4907,6 +4912,8 @@ function M.obtainable(rec, item, depth, more)
   depth = depth or 0
   if depth > 4 then return false end
   if (not more and rec.entity.get_item_count(item) > 0) or M.minable_near(rec, item) then return true end
+  -- (A farm goal of ours giving it: its harvest chest is a source, waited for while empty.)
+  if #goals.farms_of(rec, item) > 0 then return true end
   if M.smelt_recipe(rec, item, depth + 1) then return true end
   for _, from in ipairs(M.reach.spoils_into(item)) do
     if M.obtainable(rec, from, depth + 1) then return true end
@@ -4925,19 +4932,12 @@ function M.hand_machine(rec, recipe)
   if M.machine_tick ~= game.tick then M.machine_tick, M.machine_cache = game.tick, {} end
   local key = e.force.index .. "|" .. e.surface.index .. "|" .. recipe.name
   if M.machine_cache[key] ~= nil then return M.machine_cache[key] or nil end
-  if not M.machine_names then
-    M.machine_names = {}
-    for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = {"assembling-machine", "furnace"}}})) do
-      M.machine_names[#M.machine_names + 1] = name
-    end
-    table.sort(M.machine_names)
-  end
   local found = false
   -- (Items in and out only: a fluid recipe isn't something to feed by hand.)
   local plain = true
   for _, x in ipairs(recipe.products) do plain = plain and x.type == "item" end
   for _, x in ipairs(recipe.ingredients) do plain = plain and x.type == "item" end
-  for _, name in ipairs(plain and M.machine_names or {}) do
+  for _, name in ipairs(plain and M.machine_list() or {}) do
     local p = prototypes.entity[name]
     local item = p.items_to_place_this and p.items_to_place_this[1]
     local r = item and e.force.recipes[item.name]
@@ -4956,6 +4956,35 @@ function M.is_hand_machine(rec, entity)
     if math.abs(at.x - entity.position.x) < 0.6 and math.abs(at.y - entity.position.y) < 0.6 then return true end
   end
   return false
+end
+
+-- The machines (assembling machines and furnaces, by name) a hand machine may be.
+function M.machine_list()
+  if not M.machine_names then
+    M.machine_names = {}
+    for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = {"assembling-machine", "furnace"}}})) do
+      M.machine_names[#M.machine_names + 1] = name
+    end
+    table.sort(M.machine_names)
+  end
+  return M.machine_names
+end
+
+-- The same from the prototypes alone (any recipe, enabled or not): some recipe giving `item` is crafted by a burner machine that burns it.
+function M.hand_made_static(item)
+  M.static_made = M.static_made or {}
+  if M.static_made[item] ~= nil then return M.static_made[item] end
+  local found = false
+  for _, name in ipairs(M.sources.smelted_by(item)) do
+    local r = prototypes.recipe[name]
+    for _, mname in ipairs(r and not r.hidden and M.machine_list() or {}) do
+      local p = prototypes.entity[mname]
+      local b = M.reach.burner(p)
+      if b and not p.hidden and M.reach.burns(b, item) and util.crafted_by(r, p.crafting_categories) then found = true end
+    end
+  end
+  M.static_made[item] = found
+  return found
 end
 
 -- Whether `item` (a fuel) is only made by a hand machine that burns it (Obsidiax's cubes from the foundry's bacteria recipes).
@@ -5240,6 +5269,15 @@ function M.hand_smelt(rec, w, plate, short, recipe)
   local s, e = state(rec), rec.entity
   local ore, per = recipe.ingredients[1].name, recipe.ingredients[1].amount
   local count = math.min(math.ceil(short / M.makes(recipe, plate)) * per, 50)
+  -- Only a farm's chest gives the ore (no wild plant near): what is there now, one batch, smelted at once: the bacteria turn to stone in 5
+  -- minutes. Nothing there yet: waited for, said.
+  if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
+    local avail = e.get_item_count(ore) + goals.farm_stock(rec, ore)
+    if avail < per then
+      return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"
+    end
+    count = math.min(count, math.floor(avail / per) * per)
+  end
   local machine = M.hand_machine(rec, recipe.prototype) or FURNACE
   local proto = prototypes.entity[machine]
   local by_recipe = machine ~= FURNACE

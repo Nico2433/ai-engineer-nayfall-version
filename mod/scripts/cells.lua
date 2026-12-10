@@ -39,6 +39,7 @@ local FIRST_CRAFTS = 3
 local STARVED = 1800
 -- Free cell slots kept past a column's end, so it can grow there.
 local GROWTH_CELLS = 2
+local growth_now = GROWTH_CELLS -- (find_column's last try for a cold site reserves none)
 local LAB_LOW, PACK_BATCH = 5, 10
 local MAX_STEPS = 20
 -- Stacks of each item the mall's chests hold.
@@ -138,7 +139,7 @@ local function column(o, recipes, product, machines, m, left, top)
       outputs[#outputs + 1] = {inserter = frame.at(m, o, 2, y), chest = frame.at(m, o, 3, y), cell = i}
     end
   end
-  local area = frame.box(m, o, -(left or 2.5), -(top or 2.5), 4.5, CELL_STEP * (n - 1 + GROWTH_CELLS) + 3.5)
+  local area = frame.box(m, o, -(left or 2.5), -(top or 2.5), 4.5, CELL_STEP * (n - 1 + growth_now) + 3.5)
   return {cells = cells, poles = poles, outputs = outputs, recipes = recipes, machines = machines, area = area, growth = "south", m = m,
     o = o, top = top, n = n}
 end
@@ -287,7 +288,7 @@ settle = function(c, rise, can_long, west_ok, belt_ok)
   c.span = span
   c.settled = true
   if c.west_out and c.parts then
-    c.area = frame.box(c.m, c.o, -3.5, -(c.top or 2.5), 4.5, CELL_STEP * (c.n - 1 + GROWTH_CELLS) + 3.5)
+    c.area = frame.box(c.m, c.o, -3.5, -(c.top or 2.5), 4.5, CELL_STEP * (c.n - 1 + growth_now) + 3.5)
   elseif c.west_out then
     -- (The parts belt was dropped after all: outputs back on the east side.)
     for _, out in ipairs(c.outputs) do
@@ -688,35 +689,53 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
       end
     end
     local belt_ok = belt_makeable(e.force, e.surface, home, true)
-    for _, anchor in ipairs(anchors) do
-      local hx, hy = math.floor(anchor.x), math.floor(anchor.y)
-      for _, d in ipairs(h.offsets()) do
-        local o = d[1] % 2 == 0 and d[2] % 2 == 0 and {x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}
-        -- (The first machine stands on the origin whichever way the column turns: one check rules most out.)
-        if o and (not cold or stays_warm(e.surface, machines[1], o)) then
-          for _, m in ipairs(frames) do
-            local c = column(o, recipes, product, machines, m or nil)
-            settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
-            c.kit = cells_kit
-            if clear(e, c.area, avoid) then
-              local fits = true
-              for _, pl in ipairs(cold and block_places(c, {}) or {}) do
-                if not stays_warm(e.surface, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then
-                  fits = false
-                  break
+    -- (More anchors where it's cold: sampled tiles of each liquid kind round home, not only the nearest tile, whose shore may be too short
+    -- or too blocked for a 7-wide column.)
+    local near_lava
+    if cold then
+      for _, label in ipairs(power.labels()) do
+        local samples = power.shore_samples(e.surface, home, label, 96, 12)
+        for _, p in ipairs(samples) do anchors[#anchors + 1] = p end
+        if label == "lava" and samples[1] then near_lava = util.distance(home, samples[1]) end
+      end
+    end
+    -- The first try keeps the two growth cells clear; a cold site that has none for it takes the column without that room.
+    for pass = 1, cold and 2 or 1 do
+      growth_now = pass == 1 and GROWTH_CELLS or 0
+      for _, anchor in ipairs(anchors) do
+        local hx, hy = math.floor(anchor.x), math.floor(anchor.y)
+        for _, d in ipairs(h.offsets()) do
+          local o = d[1] % 2 == 0 and d[2] % 2 == 0 and {x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}
+          -- (The first machine stands on the origin whichever way the column turns: one check rules most out.)
+          if o and (not cold or stays_warm(e.surface, machines[1], o)) then
+            for _, m in ipairs(frames) do
+              local c = column(o, recipes, product, machines, m or nil)
+              settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
+              c.kit = cells_kit
+              if clear(e, c.area, avoid) then
+                local fits = true
+                for _, pl in ipairs(cold and block_places(c, {}) or {}) do
+                  if not stays_warm(e.surface, prototypes.item[pl[1]].place_result.name, pl[2].position, pl[2].direction) then
+                    fits = false
+                    break
+                  end
                 end
-              end
-              if fits then
-                c.line = {}
-                return c
+                if fits then
+                  growth_now = GROWTH_CELLS
+                  c.line = {}
+                  return c
+                end
               end
             end
           end
         end
       end
     end
+    growth_now = GROWTH_CELLS
     return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near home" ..
-      (cold and " that stays warm (machines freeze here away from heat)" or "")
+      (cold and (" that stays warm (machines freeze here away from heat; " ..
+        (near_lava and ("the nearest lava is " .. math.floor(near_lava) .. " tiles from home") or "no lava within 96 tiles of home") ..
+        ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns)") or "")
   end
   local c = on_bus(rec, s, recipes, product, machines, h)
   if c then return c end
@@ -2343,6 +2362,16 @@ end
 function M.decide(rec, w, goal, h)
   local action, why = decide_goal(rec, w, goal, h)
   -- (Nothing to do, and a machine of the engineer's short of a fuel nothing gives it now: that is what the goal waits for.)
+  -- (Short of a plant's product the wild plants no longer give: a farm goal for it, once; the goal waits for its harvest.)
+  local st = rec.starved
+  if not action and goal.status == "ACTIVE" and goal.kind == "automate" and st and game.tick - st.tick < 600 then
+    local fg = goals.ensure_farm(rec, st.item, st.rate, goal.origin)
+    if fg then
+      goal.farm_fed = goal.farm_fed or {}
+      goal.farm_fed[st.item] = fg.id
+      why = "waiting for " .. st.item .. " from the farm goal " .. fg.id .. " (its tower plants and harvests; the engineer carries the harvest)"
+    end
+  end
   local fw = rec.fuel_wait
   if not action and goal.status == "ACTIVE" and fw and game.tick - fw.tick < 1200 then why = fw.text end
   goals.note_waiting(rec, goal, action, why)

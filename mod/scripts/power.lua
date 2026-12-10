@@ -57,6 +57,31 @@ function M.nearest_water(surface, from, max_radius, fluid)
   end
 end
 
+-- The labels of the water-like kinds some tile holds ("water", "lava", ...), sorted.
+function M.labels() return liquids().labels end
+
+-- Up to `limit` tiles of `fluid` within `radius` of `from`, one per 10x10 block, the nearest blocks first (centers): where a shore may be
+-- searched for room beside the nearest tile. A bounded scan (`SHORE_SCAN` tiles at most); same answer on every peer.
+local SHORE_SCAN = 6000
+function M.shore_samples(surface, from, fluid, radius, limit)
+  local names = M.tiles_of(fluid)
+  if #names == 0 then return {} end
+  local best = {}
+  for _, tile in ipairs(surface.find_tiles_filtered{name = names, position = from, radius = radius, limit = SHORE_SCAN}) do
+    local p = {x = tile.position.x + 0.5, y = tile.position.y + 0.5}
+    local k = math.floor(p.x / 10) .. "," .. math.floor(p.y / 10)
+    local d = util.distance(from, p)
+    local b = best[k]
+    if not b or d < b.d or (d == b.d and (p.x < b.p.x or (p.x == b.p.x and p.y < b.p.y))) then best[k] = {p = p, d = d} end
+  end
+  local list = {}
+  for k, b in pairs(best) do list[#list + 1] = {k = k, p = b.p, d = b.d} end
+  table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.k < b.k end)
+  local out = {}
+  for i = 1, math.min(limit, #list) do out[i] = list[i].p end
+  return out
+end
+
 -- The nearest tile of each water-like kind within `radius` (observe's): {water = {position, d}, lava = {...}}.
 function M.nearest_fluids(surface, from, radius)
   local out = {}
