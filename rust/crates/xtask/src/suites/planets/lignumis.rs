@@ -552,3 +552,109 @@ pub(super) async fn check_gold_outlet(w: &World<'_>) -> R<String> {
     );
     Ok("gold outlet: the deep gold patch gets no by-hand drill and chest, and no error".into())
 }
+
+// Gold from a farm (docs: the stromatolite plant gives gold-bacteria, which spoil into gold-ore in a minute, and gives its seed back).
+// Wild stromatolites removed and gold soil put by script near home, the tower, kit and two seeds given: a goal for gold-plate adds a
+// farm goal for gold-bacteria (counted as the gold-ore source, said "farm automated, carried by hand"), the farm plants past the two
+// seeds it started with (the seeds the plant gives back are carried to the tower), and gold-plate comes out of the furnace.
+pub(super) async fn check_gold_farm(w: &World<'_>) -> R<String> {
+    let case = "planets/gold-farm";
+    let ai = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
+    let given = [
+        ("burner-agricultural-tower", 1),
+        ("burner-inserter", 8),
+        ("wooden-chest", 8),
+        ("burner-mining-drill", 1),
+        ("stone-furnace", 2),
+        ("peat", 200),
+        ("gold-stromatolite-seed", 2),
+    ];
+    let give = given
+        .iter()
+        .map(|(n, c)| format!(r#"["{n}"] = {c}"#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let start = parse(
+        &w.lua(&format!(
+            r##"{ai}local gone = 0 for _, x in pairs(s.find_entities_filtered{{name = {{"gold-stromatolite", "gold-stromatolite-plant"}}}}) do x.destroy() gone = gone + 1 end storage.sources_seen = nil storage.sources_counts = nil local c = {{x = math.floor(e.position.x) + 0.5, y = math.floor(e.position.y) + 18.5}} for _, x in pairs(s.find_entities_filtered{{area = {{{{c.x - 14, c.y - 14}}, {{c.x + 14, c.y + 14}}}}}}) do if x.type ~= "character" then x.destroy() end end local t = {{}} for x = c.x - 14, c.x + 14 do for y = c.y - 14, c.y + 14 do t[#t + 1] = {{name = (math.abs(x - c.x) <= 6 and math.abs(y - c.y) <= 6) and "natural-gold-soil" or "grass-1", position = {{x, y}}}} end end s.set_tiles(t) for _, r in ipairs({{"burner-agricultural-tower", "burner-inserter", "wooden-chest", "stone-furnace", "burner-mining-drill"}}) do if e.force.recipes[r] then e.force.recipes[r].enabled = true end end local had = {{}} for n, k in pairs({{{give}}}) do had[n] = e.get_item_count(n) e.insert{{name = n, count = k}} end rcon.print(helpers.table_to_json({{gone = gone, at = c, had = had}}))"##
+        ))
+        .await?,
+    )?;
+    let goal = tool(w, "goal", json!({"item": "gold-plate", "per_minute": 2})).await?;
+    let gid = goal["result"]["id"].as_str().unwrap_or("").to_string();
+    check!(
+        case,
+        !gid.is_empty(),
+        "the gold-plate goal was added ({goal})"
+    );
+    // The farm goal added with it, for what spoils into the ore.
+    let farms = parse(
+        &w.lua(&format!(
+            r##"{ai}local o = {{}} for _, x in ipairs(storage.goals[0].list) do if x.farm then o[#o + 1] = {{id = x.id, item = x.item, seed = x.farm.seed, product = x.farm.product, self_seeding = x.farm.self_seeding, status = x.status}} end end rcon.print(helpers.table_to_json(o))"##
+        ))
+        .await?,
+    )?;
+    let farm = list(&farms)
+        .into_iter()
+        .find(|f| f["product"] == "gold-bacteria" && f["status"] != "CANCELLED")
+        .unwrap_or(Value::Null);
+    check!(
+        case,
+        farm["product"] == "gold-bacteria" && farm["self_seeding"] == json!(true),
+        "a gold farm goal (gold-bacteria, self-seeding) came with the gold-plate goal ({farms}; {goal})"
+    );
+    let fid = farm["id"].as_str().unwrap_or("").to_string();
+    let first = tool(w, "goal", json!({"action": "status", "id": gid})).await?;
+    check!(
+        case,
+        re(r"gold-ore is farmed by goal g\d+ \(it grows gold-bacteria, which spoils into gold-ore in the harvest chest\) \(the farm is automated; the engineer carries")?
+            .is_match(first["result"]["fed"].as_str().unwrap_or("")),
+        "the goal says the farm is automated and the carrying is by hand ({first})"
+    );
+    w.lua("game.speed = 20 rcon.print(1)").await?;
+    let mut max_plants = 0.0;
+    let mut state = Value::Null;
+    let mut plates = 0.0;
+    for _ in 0..600 {
+        w.lua(&format!(
+            r##"{ai}for _, p in pairs(s.find_entities_filtered{{name = "gold-stromatolite-plant"}}) do if p.tick_grown > game.tick + 60 then p.tick_grown = game.tick + 60 end end rcon.print(1)"##
+        ))
+        .await?;
+        state = parse(
+            &w.lua(&format!(
+                r##"{ai}local plants = s.count_entities_filtered{{name = "gold-stromatolite-plant"}} local gid = "{gid}" local fid = "{fid}" local o = {{plants = plants, plates = 0, held = e.get_item_count("gold-plate")}} for _, x in ipairs(storage.goals[0].list) do if x.id == gid then o.status = x.status o.reason = x.reason local b = x.block for _, out in ipairs(b and b.outputs or {{}}) do if out.chest then local c = s.find_entities_filtered{{type = "container", force = "player", position = out.chest, radius = 0.5}}[1] if c then o.plates = o.plates + c.get_item_count("gold-plate") end end end elseif x.id == fid then o.farm = x.status o.harvested = x.farm.harvested local c = x.farm.site and s.find_entities_filtered{{type = "container", force = "player", position = x.farm.site.chest, radius = 0.5}}[1] if c then o.chest = {{ore = c.get_item_count("gold-ore"), bacteria = c.get_item_count("gold-bacteria"), seeds = c.get_item_count("gold-stromatolite-seed"), remnant = c.get_item_count("moist-stromatolite-remnant")}} end end end o.job = rec.job and rec.job.describe or "" o.auto = rec.auto and rec.auto.status or "" rcon.print(helpers.table_to_json(o))"##
+            ))
+            .await?,
+        )?;
+        let p = state["plants"].as_f64().unwrap_or(0.0);
+        if p > max_plants {
+            max_plants = p;
+        }
+        plates = state["plates"].as_f64().unwrap_or(0.0) + state["held"].as_f64().unwrap_or(0.0);
+        if max_plants > 2.0 && plates > 0.0 {
+            break;
+        }
+        sleep(Duration::from_millis(1000)).await;
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    if !(max_plants > 2.0 && plates > 0.0) {
+        eprintln!("gold farm: max plants {max_plants}, plates {plates}: {state}");
+    }
+    check!(
+        case,
+        max_plants > 2.0,
+        "the farm planted past its two starting seeds: seeds the plants gave back went to the tower (most plants at once {max_plants}; {state})"
+    );
+    check!(
+        case,
+        plates > 0.0,
+        "gold-plate was made from the farm's gold (plates {plates}; {state})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": gid})).await?;
+    tool(w, "goal", json!({"action": "cancel", "id": fid})).await?;
+    tool(w, "stop", json!({})).await?;
+    Ok(format!(
+        "gold farm: {} wild stromatolites removed, a goal for gold-plate added farm {fid} (gold-bacteria, self-seeding), up to {max_plants} plants from 2 seeds, {plates} gold-plate made (farm chest {})",
+        start["gone"], state["chest"]
+    ))
+}

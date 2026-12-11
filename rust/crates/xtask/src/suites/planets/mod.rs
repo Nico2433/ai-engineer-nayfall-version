@@ -981,6 +981,7 @@ async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &
         println!("  {}", site::check_tower_soil(&w).await?);
         println!("  {}", lignumis::check_seed_loop(&w, false).await?);
         println!("  {}", lignumis::check_seed_loop(&w, true).await?);
+        println!("  {}", lignumis::check_gold_farm(&w).await?);
     }
     if name == "gleba" || name == "nauvis" {
         println!("  {}", late::check_plant_hints(&w, name).await?);

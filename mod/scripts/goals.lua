@@ -2922,7 +2922,30 @@ function M.in_farm_area(rec, p)
   return false
 end
 
--- The engineer's farm goals (not cancelled, on its surface) whose plant gives `item`.
+-- Whether `from` is `item` or spoils into it, through up to three steps (Lignumis: gold-bacteria spoil into gold-ore in a minute).
+local function ends_as(from, item, depth)
+  if from == item then return true end
+  if (depth or 0) >= 3 then return false end
+  for _, pre in ipairs(sources.spoils_into(item)) do
+    if ends_as(from, pre, (depth or 0) + 1) then return true end
+  end
+  return false
+end
+
+-- What `item` turns into by spoiling, each step (up to three): a farm's product gold-bacteria is gold-ore in its chest a minute later.
+local function spoils_to(item)
+  local out, cur = {}, item
+  for _ = 1, 3 do
+    local it = prototypes.item[cur or ""]
+    local r = it and it.spoil_result
+    if not r then break end
+    out[#out + 1] = r.name
+    cur = r.name
+  end
+  return out
+end
+
+-- The engineer's farm goals (not cancelled, on its surface) whose plant gives `item`, or something that spoils into it (in the harvest chest).
 function M.farms_of(rec, item)
   local out = {}
   for _, goal in ipairs(ledger(rec.id).list) do
@@ -2930,6 +2953,8 @@ function M.farms_of(rec, item)
     if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" and goal.surface == rec.entity.surface.name then
       local gives = F.product == item
       for _, x in ipairs(F.products or {}) do gives = gives or x == item end
+      -- (Only the product a goal asked for: the seed and by-products it also gives aren't what the goal farms.)
+      gives = gives or (F.product ~= nil and F.product ~= F.seed and ends_as(F.product, item))
       if gives then out[#out + 1] = goal end
     end
   end
@@ -2943,7 +2968,10 @@ function M.farmed_items(rec)
     local F = goal.farm
     if F and goal.status ~= "CANCELLED" and goal.status ~= "BLOCKED" and goal.surface == rec.entity.surface.name then
       for _, x in ipairs(F.products or {}) do out[x] = true end
-      if F.product then out[F.product] = true end
+      if F.product then
+        out[F.product] = true
+        for _, x in ipairs(spoils_to(F.product)) do out[x] = true end
+      end
     end
   end
   return out
@@ -3047,9 +3075,33 @@ end
 
 -- A farm goal for `item` (a plant's product) when the wild plants won't last: the engineer's own one if there is (never a second), else added
 -- where a tower can be used now (farm_plan). Nil, why when none can be. Tried once an hour per item.
+-- What a farm grows for `item`: itself when a plant gives it (or it is a seed), else the first item spoiling into it that a plant gives
+-- (Lignumis's gold-ore: the gold-stromatolite-plant gives gold-bacteria, which spoil into it).
+local function farm_item(item, depth)
+  local it = prototypes.item[item]
+  if it and it.plant_result then return item end
+  for _, s in ipairs(sources.of(item)) do
+    local proto = prototypes.entity[s.name]
+    if proto and proto.type == "plant" then return item end
+  end
+  if (depth or 0) >= 3 then return nil end
+  for _, pre in ipairs(sources.spoils_into(item)) do
+    local got = farm_item(pre, (depth or 0) + 1)
+    if got then return got end
+  end
+  return nil
+end
+M.farm_item = function(item) return farm_item(item) end
+
 function M.ensure_farm(rec, item, rate, origin)
   local have = M.farms_of(rec, item)
   if have[1] then return have[1] end
+  local wanted = item
+  item = farm_item(item) or item
+  if item ~= wanted then
+    have = M.farms_of(rec, item)
+    if have[1] then return have[1] end
+  end
   rec.farm_tried = rec.farm_tried or {}
   rec.farm_why = rec.farm_why or {}
   local tried = rec.farm_tried[item]
@@ -3114,6 +3166,40 @@ local function wild_short(g, p)
         local needed = math.max(1, math.ceil(rate / 60 * FARM_HORIZON / per_plant))
         local have = sources.count_near(g.rctx.surface, "plants:" .. src.entity, {src.entity}, g.rctx.center, needed)
         out[#out + 1] = {item = ing, rate = rate, entity = src.entity, short = have < needed}
+      end
+    end
+  end
+  -- A raw item that is hand-fed from living things, not mined: its resource can't be mined by hand (Lignumis's deep gold patch), the
+  -- engineer takes it off wild plants or trees (the stromatolites give gold-ore and bacteria that spoil into it) and a farm of the plant
+  -- that gives it (or what spoils into it) is the other way. The wild ones near home count against the rate over FARM_HORIZON.
+  for _, r in ipairs(p.raw) do
+    local src = r.source
+    if not r.supplied and not r.fluid and src and src.kind == "mine" and prototypes.item[r.item] and M.farm_item(r.item) then
+      local by_hand = false
+      for _, s in ipairs(sources.of(r.item)) do
+        if s.name == src.entity and s.hand then by_hand = true end
+      end
+      -- (The living wild sources of it: the entity the engineer mines for it or for what spoils into it, one kind, by name.)
+      local living, per_plant = nil, 0
+      if not by_hand then
+        local pres = {r.item}
+        for _, pre in ipairs(sources.spoils_into(r.item)) do pres[#pres + 1] = pre end
+        for _, s in ipairs(sources.of(r.item)) do
+          local ty = s.hand and not s.resource and prototypes.entity[s.name].type
+          if ty == "tree" or ty == "plant" then living = living or s.name end
+        end
+        for _, pre in ipairs(sources.spoils_into(r.item)) do
+          for _, s in ipairs(sources.of(pre)) do
+            local ty = s.hand and not s.resource and prototypes.entity[s.name].type
+            if (ty == "tree" or ty == "plant") and not living then living = s.name end
+          end
+        end
+        for _, x in ipairs(pres) do per_plant = per_plant + (living and sources.yield(living, x) or 0) end
+      end
+      if living and per_plant > 0 then
+        local needed = math.max(1, math.ceil(r.rate / 60 * FARM_HORIZON / per_plant))
+        local have = sources.count_near(g.rctx.surface, "plants:" .. living, {living}, g.rctx.center, needed)
+        out[#out + 1] = {item = r.item, rate = r.rate, entity = living, short = have < needed}
       end
     end
   end
@@ -3999,7 +4085,9 @@ function M.describe(goal, full)
   d.why_by_hand = not goal.line and goal.no_line or nil
   -- Its raw input from a farm goal's chest: the farm is automated, the carrying to the machines is the engineer's (by hand).
   for item, id in pairs(goal.farm_fed or {}) do
-    local note = item .. " is farmed by goal " .. id .. " (the farm is automated; the engineer carries its harvest to the machines, one batch at a time, by hand)"
+    local product = M.farm_item(item)
+    local via = product and product ~= item and (" (it grows " .. product .. ", which spoils into " .. item .. " in the harvest chest)") or ""
+    local note = item .. " is farmed by goal " .. id .. via .. " (the farm is automated; the engineer carries its harvest to the machines, one batch at a time, by hand)"
     d.fed = (d.fed or "by hand") .. "; " .. note
   end
   -- (A fluid line's diagnosis: a part missing, disconnected, starved, out of fuel, frozen, output full.)
