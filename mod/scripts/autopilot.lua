@@ -4924,11 +4924,20 @@ end
 -- Whether a goal making a farm's seeds (goals.ensure_seed_goal: `for_farm`) is still building its line while the goal now being decided
 -- is another one: the farm's harvest is then kept for it. The seeds are what keeps the farm going, and the plates its parts are made of
 -- come out of that harvest; a science goal that carried it all off left the seed goal nothing (and the farm, no seeds).
+M.SEED_HOLD = 9000 -- (two and a half minutes of game time)
 function M.seed_pending(rec)
   local d = rec.deciding_goal
   if d and d.for_farm then return false end
   for _, goal in ipairs(goals.list(rec.id)) do
-    if goal.for_farm and goal.status == "ACTIVE" and goal ~= d and not (goal.block and goal.block.placed) then return true end
+    -- (Bounded: the harvest rots to stone in its chest in five minutes, so the reservation lasts SEED_HOLD ticks from the first harvest that
+    -- came while the seed goal was still unbuilt; after that the goal that can use it takes it, whatever the seed goal is doing.)
+    local harvested = 0
+    for _, g in ipairs(goals.list(rec.id)) do
+      if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
+    end
+    if harvested > 0 and not goal.reserve_since then goal.reserve_since = game.tick end
+    local idle = goal.reserve_since and game.tick - goal.reserve_since > M.SEED_HOLD
+    if goal.for_farm and goal.status == "ACTIVE" and goal ~= d and not (goal.block and goal.block.placed) and not idle then return true end
   end
   return false
 end
