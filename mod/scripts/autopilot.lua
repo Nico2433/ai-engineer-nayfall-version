@@ -1013,7 +1013,7 @@ local function get_items(rec, w, list, label, opts)
       if chest then sources[#sources + 1] = chest end
     end
     -- (A farm's harvest chest, farm.lua.)
-    local f = not (opts and opts.no_harvest) and goal.farm and goal.farm.site
+    local f = not (opts and opts.no_harvest) and goal.farm and goal.farm.site and not M.seed_pending(rec) and goal.farm.site
     local chest = f and e.surface.find_entities_filtered{type = "container", force = e.force, position = f.chest, radius = 0.5}[1]
     if chest then sources[#sources + 1] = chest; farm_of[chest.unit_number] = goal end
   end
@@ -4921,6 +4921,18 @@ function M.obtainable(rec, item, depth, more)
   return false
 end
 
+-- Whether a goal making a farm's seeds (goals.ensure_seed_goal: `for_farm`) is still building its line while the goal now being decided
+-- is another one: the farm's harvest is then kept for it. The seeds are what keeps the farm going, and the plates its parts are made of
+-- come out of that harvest; a science goal that carried it all off left the seed goal nothing (and the farm, no seeds).
+function M.seed_pending(rec)
+  local d = rec.deciding_goal
+  if d and d.for_farm then return false end
+  for _, goal in ipairs(goals.list(rec.id)) do
+    if goal.for_farm and goal.status == "ACTIVE" and goal ~= d and not (goal.block and goal.block.placed) then return true end
+  end
+  return false
+end
+
 -- The machine the engineer smelts `recipe` in by hand (hand_smelt): the stone furnace where it takes it, else a burner
 -- machine making its category that works here, can be had (its recipe enabled) and has a fuel here (Obsidiax's
 -- foundry for the bacteria that give plates and cubes). Nil when there's none.
@@ -5306,6 +5318,9 @@ function M.hand_smelt(rec, w, plate, short, recipe)
   -- Only a farm's chest gives the ore (no wild plant near): what is there now, one batch, smelted at once: the bacteria turn to stone in 5
   -- minutes. Nothing there yet: waited for, said.
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
+    if M.seed_pending(rec) then
+      return nil, "waiting for the goal making the " .. ore .. " farm's seeds to be built: the harvest is kept for it"
+    end
     local avail = e.get_item_count(ore) + goals.farm_stock(rec, ore)
     if avail < per then
       return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"

@@ -3027,6 +3027,16 @@ function M.watch_wild(rec, goal)
   end
 end
 
+-- A new farm whose seeds are finite and that a recipe here can make more of: the goal making them is added with it (not once the tower runs
+-- short), so the farm's harvest is kept for building that line from the start (autopilot.seed_pending).
+function M.seed_with_farm(rec, farm_goal, origin)
+  local F = farm_goal.farm
+  if F and not F.self_seeding and not F.loop then
+    local sg = M.ensure_seed_goal(rec, F, origin)
+    if sg then F.seed_goal = sg.id end
+  end
+end
+
 -- A farm goal for `item` (a plant's product) when the wild plants won't last: the engineer's own one if there is (never a second), else added
 -- where a tower can be used now (farm_plan). Nil, why when none can be. Tried once an hour per item.
 function M.ensure_farm(rec, item, rate, origin)
@@ -3051,6 +3061,7 @@ function M.ensure_farm(rec, item, rate, origin)
     local ok, goal = pcall(M.add_farm_at, rec, item, tower.position, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
     if ok and goal and goal.farm and goal.status ~= "BLOCKED" then
       rec.farm_why[item] = nil
+      M.seed_with_farm(rec, goal, origin)
       return goal
     end
   end
@@ -3063,6 +3074,7 @@ function M.ensure_farm(rec, item, rate, origin)
   local ok, goal = pcall(M.add, rec, item, math.max(1, math.floor(rate or DEFAULT_RATE)), origin)
   if ok and goal and goal.farm and goal.status ~= "BLOCKED" then
     rec.farm_why[item] = nil
+    M.seed_with_farm(rec, goal, origin)
     return goal
   end
   rec.farm_why[item] = ok and goal and goal.reason or tostring(goal)

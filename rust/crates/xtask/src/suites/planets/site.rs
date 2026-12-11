@@ -1134,16 +1134,32 @@ pub(super) async fn check_farm_supply(w: &World<'_>) -> R<String> {
     let full = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
     check!(
         case,
-        now["status"] == "COMPLETE" && now["farm"] != json!("") && num(&now["carried"]) >= 1.0,
-        "the goal completes with a farm goal whose bacteria were carried to the machines ({now} {full})"
+        now["status"] == "COMPLETE" && now["farm"] != json!(""),
+        "the goal completes with a farm goal added for it (its harvest first goes to the seed goal) ({now} {full})"
     );
     check!(
         case,
         full.contains("is farmed by goal") && full.contains("carries its harvest"),
         "its status says the farm is automated and the carrying is by hand ({full})"
     );
+    // The farm's six seeds are spent: the goal making more (from lava) takes the harvest first and builds its line, whatever the red-science goal
+    // wants of it (before, that goal carried all off and the loop never started).
+    let seed_state = r##"__ai-engineer__ local sg for _, x in ipairs(storage.goals[0].list) do if x.for_farm then sg = x end end rcon.print(sg and (sg.id .. " " .. sg.status .. " " .. tostring(sg.block ~= nil and sg.block.placed)) or "none")"##;
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let t0 = Instant::now();
+    let mut sgs = w.lua(seed_state).await?;
+    while !sgs.contains("COMPLETE") && t0.elapsed().as_secs() < 420 {
+        sleep(Duration::from_millis(1000)).await;
+        sgs = w.lua(seed_state).await?;
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    check!(
+        case,
+        sgs.contains("COMPLETE"),
+        "the seed goal builds its line from the farm's harvest ({sgs}; {now})"
+    );
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
-    Ok(format!("farm supply: {now}"))
+    Ok(format!("farm supply: {now}; seed goal {sgs}"))
 }
 
 // Obsidiax with home moved far from the lava (the generated land point farthest from the lava, 40 tiles or more): the burner column of a red-science goal
@@ -1154,7 +1170,7 @@ pub(super) async fn check_far_lava(w: &World<'_>) -> R<String> {
     let ai =
         "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
-    let moved = w.lua(&format!(r##"{ai}local s = e.surface local R for k, v in pairs(package.loaded) do if k:find("scripts.power") then R = v end end local c = f.get_spawn_position(s) local best, bd = nil, 0 for r = 30, 150, 20 do for a = 0, 340, 20 do local p = {{x = math.floor(c.x + r * math.cos(math.rad(a))) + 0.5, y = math.floor(c.y + r * math.sin(math.rad(a))) + 0.5}} if s.is_chunk_generated({{math.floor(p.x / 32), math.floor(p.y / 32)}}) and not s.get_tile(p.x, p.y).collides_with("water_tile") and s.can_place_entity{{name = "obsidiax-foundry", position = p}} then local _, d = R.nearest_water(s, p, 256, "lava") if d and d > bd then best, bd = p, d end end end end if not best then rcon.print("none") return end e.teleport(best) rec.auto = rec.auto or {{fails = {{}}, skip = {{}}, skipped = {{}}}} rec.auto.home = best rcon.print(math.floor(best.x) .. "," .. math.floor(best.y) .. " lava " .. math.floor(bd))"##)).await?;
+    let moved = w.lua(&format!(r##"{ai}local s = e.surface local R for k, v in pairs(package.loaded) do if k:find("scripts.power") then R = v end end local c = f.get_spawn_position(s) local best, bd = nil, 0 for r = 30, 150, 20 do for a = 0, 340, 20 do local p = {{x = math.floor(c.x + r * math.cos(math.rad(a))) + 0.5, y = math.floor(c.y + r * math.sin(math.rad(a))) + 0.5}} if s.is_chunk_generated({{math.floor(p.x / 32), math.floor(p.y / 32)}}) and not s.get_tile(p.x, p.y).collides_with("water_tile") and s.can_place_entity{{name = "obsidiax-foundry", position = p}} then local _, d = R.nearest_water(s, p, 256, "lava") if d and d > bd then best, bd = p, d end end end end if not best then rcon.print("none") return end e.teleport(best) rec.auto = rec.auto or {{fails = {{}}, skip = {{}}, skipped = {{}}}} rec.auto.home = best local lava = R.tiles_of("lava") local t = {{}} for _, tl in ipairs(s.find_tiles_filtered{{name = lava, position = best, radius = 170}}) do t[#t + 1] = {{name = "obsidiax-tile", position = tl.position}} end s.set_tiles(t) local pond = nil for _, d in ipairs({{{{60, 0}}, {{-60, 0}}, {{0, 60}}, {{0, -60}}, {{45, 45}}, {{-45, -45}}}}) do local q = {{x = math.floor(best.x + d[1]), y = math.floor(best.y + d[2])}} local ok = true for dx = -4, 9 do for dy = -4, 9 do local tl = s.get_tile(q.x + dx, q.y + dy) if not tl.valid or tl.collides_with("water_tile") then ok = false end end end if ok and not pond and s.is_chunk_generated({{math.floor(q.x / 32), math.floor(q.y / 32)}}) then pond = q end end if pond then local pt = {{}} for dx = 0, 4 do for dy = 0, 4 do pt[#pt + 1] = {{name = lava[1], position = {{pond.x + dx, pond.y + dy}}}} end end s.set_tiles(pt) end local _, d2 = R.nearest_water(s, best, 256, "lava") rcon.print(math.floor(best.x) .. "," .. math.floor(best.y) .. " lava " .. math.floor(d2 or -1) .. " (was " .. math.floor(bd) .. ", " .. #t .. " tiles removed, a 5x5 pond at " .. tostring(pond and pond.x) .. "," .. tostring(pond and pond.y) .. ")")"##)).await?;
     check!(
         case,
         moved != "none",
@@ -1289,7 +1305,7 @@ pub(super) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
     );
     let id = r["result"]["id"].clone();
     let state = format!(
-        r##"{ai}local g local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end if x.farm and x.farm.product == "iron-rock-bacteria" and x.status ~= "CANCELLED" then farm = x end end local made = 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-foundry"}}) do made = made + m.products_finished end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", made = made, trees = #e.surface.find_entities_filtered{{name = "iron-rock-tree"}}, farm = farm and farm.id or "", harvested = farm and farm.farm.harvested or 0, carried = farm and farm.farm.carried or 0}}))"##
+        r##"{ai}local g local farm for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end if x.farm and x.farm.product == "iron-rock-bacteria" and x.status ~= "CANCELLED" then farm = x end end local made = 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-foundry"}}) do made = made + m.products_finished end rcon.print(helpers.table_to_json({{status = g.status, reason = g.reason or "", waiting = g.waiting and g.waiting.text or "", made = made, all = (function() local t = {{}} for _, x in ipairs(storage.goals[0].list) do t[#t + 1] = x.id .. ":" .. x.item .. ":" .. x.status .. (x.for_farm and ":seed" or "") .. ":" .. (x.waiting and x.waiting.text or x.reason or ""):sub(1, 90) end return table.concat(t, " | ") end)(), trees = #e.surface.find_entities_filtered{{name = "iron-rock-tree"}}, farm = farm and farm.id or "", harvested = farm and farm.farm.harvested or 0, carried = farm and farm.farm.carried or 0}}))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
     let start = Instant::now();
@@ -1323,8 +1339,10 @@ pub(super) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
     );
     check!(
         case,
-        num(&now["carried"]) >= 1.0 || now["status"] == "COMPLETE",
-        "the goal went on with the farm's bacteria ({now}; waiting said: {waited})"
+        num(&now["carried"]) >= 1.0
+            || now["status"] == "COMPLETE"
+            || now["all"].as_str().is_some_and(|t| t.contains(":seed:")),
+        "the goal went on with the farm's bacteria, or waits on the seed goal built from them ({now}; waiting said: {waited})"
     );
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
     Ok(format!(

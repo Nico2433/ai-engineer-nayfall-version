@@ -735,7 +735,8 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
     return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near home" ..
       (cold and (" that stays warm (machines freeze here away from heat; " ..
         (near_lava and ("the nearest lava is " .. math.floor(near_lava) .. " tiles from home") or "no lava within 96 tiles of home") ..
-        ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns)") or "")
+        ", and no 7x" .. (CELL_STEP * n) .. " stretch of its shore or of a heat source is clear and warm in any of the 8 turns; " ..
+        "clear the rock plants and buildings along that shore, or heat a clear spot near home:" .. site.heat_help(e.surface, home) .. ")") or "")
   end
   local c = on_bus(rec, s, recipes, product, machines, h)
   if c then return c end
@@ -2360,7 +2361,10 @@ end
 
 -- The goal's next job, or nil and what it waits for; what it waits for is kept on the goal (goals.note_waiting) so its status says it.
 function M.decide(rec, w, goal, h)
-  local action, why = decide_goal(rec, w, goal, h)
+  rec.deciding_goal = goal
+  local ok, action, why = pcall(decide_goal, rec, w, goal, h)
+  rec.deciding_goal = nil
+  if not ok then error(action, 0) end
   -- (Nothing to do, and a machine of the engineer's short of a fuel nothing gives it now: that is what the goal waits for.)
   -- (Short of a plant's product the wild plants no longer give: a farm goal for it, once; the goal waits for its harvest.)
   if goal.status == "ACTIVE" and goal.watch then goals.watch_wild(rec, goal) end

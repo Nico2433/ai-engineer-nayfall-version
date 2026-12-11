@@ -509,6 +509,8 @@ end
 
 -- Mines the trees and rocks where a building is about to go, and picks up items lying there (into the
 -- inventory); returns how many.
+-- (A farm's own inserter, chest and poles stand among its crops: a plant on their spot is harvested like any other.)
+local FARM_PARTS = {container = true, inserter = true, ["electric-pole"] = true}
 local function clear_nature(e, job, rec)
   local box = prototypes.entity[job.entity].collision_box
   local w, h = box.right_bottom.x, box.right_bottom.y
@@ -518,7 +520,8 @@ local function clear_nature(e, job, rec)
   for _, thing in ipairs(e.surface.find_entities_filtered{area = {{p.x - w, p.y - h}, {p.x + w, p.y + h}},
       type = {"tree", "simple-entity", "item-entity", "plant"}}) do
     -- (A grown rock plant (Obsidiax's) in the way is harvested like a tree, but never a crop of one of the engineer's own farms' towers.)
-    if thing.valid and thing.type == "plant" and not job.own_tower and rec and goals.in_farm_area(rec, thing.position) then
+    if thing.valid and thing.type == "plant" and not job.own_tower and not FARM_PARTS[prototypes.entity[job.entity].type]
+        and rec and goals.in_farm_area(rec, thing.position) then
       -- (left standing)
     elseif thing.valid and thing.type == "item-entity" then
       -- (What fits, with its state; the rest stays on the ground.)
