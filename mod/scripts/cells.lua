@@ -2026,9 +2026,16 @@ function M.in_lab(rec, w, tech, h, label)
     return new_lab(rec, w, tech, h)
   end
   if not force.current_research then force.add_research(tech) end
-  -- (Another technology under way: its lab isn't filled for this one, which waits its turn.)
+  -- Another technology under way (the owner's, or an earlier goal's) is never reordered, so this one waits its turn: and the lab is
+  -- filled for the one under way, which nothing else feeds (the goals that wait on a tech are the only ones working a lab here).
   local current = force.current_research
-  if current and current.name ~= tech.name then return nil, "waiting: " .. current.name .. " is being researched" end
+  if current and current.name ~= tech.name then
+    local waiting = "waiting: " .. current.name .. " is being researched"
+    tech = current
+    lab, belted = hand_lab(rec, w, h, tech)
+    if not lab then return nil, waiting end
+    label = "(" .. current.name .. " first)"
+  end
   -- Labs one gap apart are chained by an inserter in the gap (head to tail): packs are put into the head only (the rest of the group, by hand
   -- below, are the labs no inserter feeds).
   local chain = {tails = {}}

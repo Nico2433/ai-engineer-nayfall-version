@@ -2029,6 +2029,13 @@ function M.insert_tick(rec, job)
       job.done = done + inserted
       return nil
     end
+    -- Fuel into a burner whose fuel slot is already full of it: nothing to add, the machine has what it needs (not a failure a build
+    -- order would then repeat for good).
+    local fuel_slot = done + inserted == 0 and count > 0 and job.target.get_fuel_inventory()
+    if fuel_slot and fuel_slot.get_item_count(job.item) > 0 and not fuel_slot.can_insert({name = job.item, count = 1}) then
+      return {inserted = 0, item = job.item, into = job.target.name, full = true, from_base = job.from_base,
+        note = job.target.name .. " already holds " .. fuel_slot.get_item_count(job.item) .. " " .. job.item .. ": its fuel is full"}
+    end
     if done + inserted == 0 then
       util.fail(count == 0 and ("No " .. job.item .. " in inventory") or (job.target.name .. " won't accept " .. job.item))
     end

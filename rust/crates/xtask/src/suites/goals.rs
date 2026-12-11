@@ -12,37 +12,119 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub async fn run() -> R<()> {
-    // Its own ports, so it can run alongside test:autopilot.
-    with_server(
-        "goals",
-        StartOptions {
-            space_age: space_age(),
-            port: Some(34420),
-            ..Default::default()
-        },
-        body,
+    // Its own ports, so it can run alongside test:autopilot. `ONLY=<name>` runs one of them (goals, goals-fresh, goals-steamed, goals-green).
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let want = |name: &str| only.is_empty() || only == name;
+    if want("goals") {
+        with_server(
+            "goals",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(34420),
+                ..Default::default()
+            },
+            body,
+        )
+        .await?;
+    }
+    if want("goals-fresh") {
+        with_server(
+            "goals-fresh",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(34420),
+                ..Default::default()
+            },
+            fresh,
+        )
+        .await?;
+    }
+    if want("goals-steamed") {
+        with_server(
+            "goals-steamed",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(34420),
+                ..Default::default()
+            },
+            steamed,
+        )
+        .await?;
+    }
+    if want("goals-green") {
+        with_server(
+            "goals-green",
+            StartOptions {
+                space_age: space_age(),
+                port: Some(34420),
+                ..Default::default()
+            },
+            green,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// The rung-2 fixture of the eval on Nauvis (red science researched with its goal COMPLETE, steam power researched, nothing built, no
+/// green): the owner's `goal logistic-science-pack` goes all the way to COMPLETE by itself, with no model. Dumps the goal's state
+/// and the engineer's job and log every game minute so a stall shows where.
+async fn green(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    server
+        .lua("game.surfaces[1].peaceful_mode=true for _,e in pairs(game.surfaces[1].find_entities_filtered{force=\"enemy\"}) do e.destroy() end")
+        .await?;
+    game.test_spawn(None, None, None).await?;
+    server
+        .lua(concat!(
+            "__ai-engineer__ local f=game.forces.player for _,n in pairs({\"electronics\",\"steam-power\",\"automation-science-pack\",\"automation\"}) do f.technologies[n].researched=true end ",
+            "local G for k,v in pairs(package.loaded) do if k:find(\"scripts.goals\") then G=v end end ",
+            "local ok,g=pcall(G.add,storage.engineers[0],\"automation-science-pack\",nil,\"PLAYER\") ",
+            "if ok and type(g)==\"table\" and g.status then g.line,g.block=nil,nil local m=g.rate*0.9 ",
+            "g.status,g.finished=\"COMPLETE\",game.tick g.reason=g.item..\" is automated: \"..G.verified_text(g,m,\"by hand (the engineer carries the inputs)\") ",
+            "for _,k in ipairs(g.tasks or {}) do k.status=\"COMPLETE\" if k.kind==\"VERIFY\" then k.measured=m end end end ",
+            // (A technology the owner started meanwhile, as the eval's model does: the goal's own research waits behind it.)
+            "f.add_research(\"electric-mining-drill\") ",
+            "rcon.print(tostring(ok)..\" \"..tostring(g.id or g))",
+        ))
+        .await
+        .map(|r| println!("rung 1 goal: {r}"))?;
+    let goal = tool(
+        &game,
+        "goal",
+        json!({"item": "logistic-science-pack", "per_second": 0.167}),
     )
     .await?;
-    with_server(
-        "goals-fresh",
-        StartOptions {
-            space_age: space_age(),
-            port: Some(34420),
-            ..Default::default()
-        },
-        fresh,
-    )
-    .await?;
-    with_server(
-        "goals-steamed",
-        StartOptions {
-            space_age: space_age(),
-            port: Some(34420),
-            ..Default::default()
-        },
-        steamed,
-    )
-    .await
+    let id = goal["id"].clone();
+    server.lua("game.speed=30").await?;
+    let mut next_dump = 1.0;
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let minutes = game_minutes(server).await?;
+        let status = tool(&game, "goal", json!({"action": "status", "id": id})).await?;
+        if status["status"] == "COMPLETE" {
+            println!("green science goal COMPLETE at {minutes:.1} game min");
+            return Ok(());
+        }
+        if minutes >= next_dump {
+            next_dump = minutes + 2.0;
+            let job = server
+                .lua("__ai-engineer__ local r=storage.engineers[0] local l=r.auto and r.auto.log or {} local o={} for i=math.max(1,#l-2),#l do o[#o+1]=tostring(type(l[i])==\"table\" and serpent.line(l[i]) or l[i]) end local f=game.forces.player local cr=f.current_research local lab=game.surfaces[1].find_entities_filtered{type=\"lab\"}[1] local ch=r.entity local inv=ch.get_main_inventory() rcon.print(serpent.line(r.job and (r.job.describe or r.job.kind) or \"no job\")..\" | research=\"..(cr and cr.name or \"-\")..\" \"..math.floor(f.research_progress*100)..\"% lab=\"..(lab and (lab.get_item_count(\"automation-science-pack\")..\" red, status \"..lab.status) or \"none\")..\" me: red \"..inv.get_item_count(\"automation-science-pack\")..\" fe \"..inv.get_item_count(\"iron-plate\")..\" cu \"..inv.get_item_count(\"copper-plate\")..\" | \"..table.concat(o,\" / \")..\" | auto:\"..(function() local x={} for k,v in pairs(r.auto or {}) do if type(v)~=\"table\" then x[#x+1]=k..\"=\"..tostring(v) end end table.sort(x) return table.concat(x,\",\") end)()..\" tick \"..game.tick..\" furnaces:\"..(function() local x={} for _,fu in pairs(game.surfaces[1].find_entities_filtered{type=\"furnace\"}) do x[#x+1]=\"(\"..fu.position.x..\",\"..fu.position.y..\" fuel \"..serpent.line(fu.get_fuel_inventory().get_contents(),{compact=true})..\" items \"..serpent.line(fu.get_inventory(defines.inventory.crafter_input).get_contents(),{compact=true})..\" out \"..serpent.line(fu.get_inventory(defines.inventory.crafter_output).get_contents(),{compact=true})..\")\" end return table.concat(x,\" \") end)())")
+                .await?;
+            println!(
+                "[{minutes:.1} min] {} next={} waiting={} blocked={} | {job}",
+                status["status"], status["next"], status["waiting"], status["reason"]
+            );
+        }
+        if status["status"] == "BLOCKED" || minutes > 180.0 {
+            return Err(format!(
+                "[goals/green] the green science goal didn't complete ({} at {minutes:.1} game min): {status}",
+                status["status"]
+            ));
+        }
+    }
 }
 
 /// Steam power and red science researched (as after a milestone's research), no power built: the red science goal builds the steam
