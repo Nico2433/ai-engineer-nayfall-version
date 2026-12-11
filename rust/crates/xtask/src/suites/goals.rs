@@ -32,7 +32,71 @@ pub async fn run() -> R<()> {
         },
         fresh,
     )
+    .await?;
+    with_server(
+        "goals-steamed",
+        StartOptions {
+            space_age: space_age(),
+            port: Some(34420),
+            ..Default::default()
+        },
+        steamed,
+    )
     .await
+}
+
+/// Steam power and red science researched (as after a milestone's research), no power built: the red science goal builds the steam
+/// plant first, then goes on to its machines on that power instead of blocking for want of a powered pole.
+async fn steamed(server: &Server) -> R<()> {
+    let game = server.game("test-app");
+    server.lua("rcon.print(\"ok\")").await?;
+    server.lua("rcon.print(\"ok\")").await?;
+    server
+        .lua(concat!(
+            "game.surfaces[1].peaceful_mode=true for _,e in pairs(game.surfaces[1].find_entities_filtered{force=\"enemy\"}) do e.destroy() end ",
+            "local f=game.forces.player for _,n in pairs({\"electronics\",\"steam-power\",\"automation-science-pack\",\"automation\"}) do f.technologies[n].researched=true end",
+        ))
+        .await?;
+    game.test_spawn(None, None, None).await?;
+    let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
+    tool(
+        &game,
+        "goal",
+        json!({"item": "automation-science-pack", "per_minute": 6}),
+    )
+    .await?;
+    server.lua("game.speed=30").await?;
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let poll = game.poll(after).await?;
+        for item in poll["items"].as_array().into_iter().flatten() {
+            after = after.max(item["id"].as_i64().unwrap_or(0));
+            if item["kind"] == "goal_blocked" {
+                return Err(format!(
+                    "[goals/steamed] the goal blocked at {:.1} game min: {}",
+                    game_minutes(server).await?,
+                    item["data"]
+                ));
+            }
+        }
+        let state = server
+            .lua("local s=game.surfaces[1] rcon.print(s.count_entities_filtered{name=\"steam-engine\"}..\" \"..s.count_entities_filtered{type=\"assembling-machine\"})")
+            .await?;
+        if state.trim().ends_with(" 0") || state.trim().starts_with("0 ") {
+            if game_minutes(server).await? > 40.0 {
+                let status = tool(&game, "goal", json!({"action": "status"})).await?;
+                return Err(format!(
+                    "[goals/steamed] no steam plant and assembler after 40 game minutes ({state}): {status}"
+                ));
+            }
+            continue;
+        }
+        println!(
+            "steamed map: steam plant and assembler built at {:.1} game min",
+            game_minutes(server).await?
+        );
+        return Ok(());
+    }
 }
 
 /// A new game, nothing researched or built, keep-busy off: an owner's powered goal does the research by doing that unlocks steam

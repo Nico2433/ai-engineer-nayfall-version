@@ -661,6 +661,44 @@ local function stays_warm(surface, name, p, dir)
 end
 M.stays_warm = stays_warm -- (autopilot's hand-fed machines)
 
+-- Where a first pole could go beside a generator no pole reaches yet: free tiles just outside its box (within a small pole's supply
+-- area of it, which then joins the generator to the network), outside the keep-out areas, as {position, new = true} in place of the
+-- poles of a network (the nearest to `near` first, a few per generator).
+local function generator_poles(e, near, avoid)
+  local out = {}
+  for _, g in ipairs(goals.power_sources(e.surface, e.force, near)) do
+    local b = g.bounding_box
+    local found = {}
+    for pass = 1, 2 do
+      for gap = 0.5, 1.5 do
+        local x0, y0, x1, y1 = b.left_top.x - gap, b.left_top.y - gap, b.right_bottom.x + gap, b.right_bottom.y + gap
+        for x = math.floor(x0) + 0.5, x1, 1 do
+          for y = math.floor(y0) + 0.5, y1, 1 do
+            local ring = x < b.left_top.x or x > b.right_bottom.x or y < b.left_top.y or y > b.right_bottom.y
+            if ring then
+              local p = {x = x, y = y}
+              local free = util.can_build(e.surface, e.force, POLE, p, 0)
+              for _, k in ipairs(pass == 1 and avoid or {}) do
+                if x - 0.5 < k.right_bottom.x and k.left_top.x < x + 0.5 and y - 0.5 < k.right_bottom.y and k.left_top.y < y + 0.5 then free = false end
+              end
+              if free then found[#found + 1] = {position = p, new = true} end
+            end
+          end
+        end
+      end
+      if #found > 0 then break end
+    end
+    table.sort(found, function(a, b2)
+      local da, db = util.distance(a.position, near), util.distance(b2.position, near)
+      if da ~= db then return da < db end
+      if a.position.x ~= b2.position.x then return a.position.x < b2.position.x end
+      return a.position.y < b2.position.y
+    end)
+    for i = 1, math.min(#found, 4) do out[#out + 1] = found[i] end
+  end
+  return out
+end
+
 -- Where a goal's column goes: on the main bus when there is one, else as near home as possible with its
 -- first pole in wire reach of a powered pole, else further out with a line of poles to it.
 local function find_column(rec, s, recipes, product, machines, h, cells_kit)
@@ -742,9 +780,12 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
   if c then return c end
   local home = s.home or e.position
   local poles = network_poles(e, home)
-  if #poles == 0 then return nil, "there's no powered pole to connect to" end
   local wire = wire_reach() - 0.5
   local avoid = keep_out(rec, s, h)
+  -- A generator with no pole yet (a plant just built by the goal's power task): the line starts with a pole of its own beside it.
+  local virtual = #poles == 0
+  if virtual then poles = generator_poles(e, home, avoid) end
+  if #poles == 0 then return nil, "there's no powered pole to connect to" end
   -- First right by a pole (any of the 25 nearest home), then up to 20 tiles from one of the 5 nearest,
   -- every third tile (each try searches an area, so this is kept to about a thousand).
   for pass, reach in ipairs({wire, 40}) do
@@ -762,6 +803,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
         if c and clear(e, c.area, avoid) then
           local line = pole_line(e, anchor, c.poles[1], wire, {c.area, table.unpack(avoid)})
           if line then
+            if virtual then table.insert(line, 1, anchor) end
             c.line = line
             return c
           end

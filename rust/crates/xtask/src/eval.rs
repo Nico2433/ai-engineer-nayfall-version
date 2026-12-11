@@ -109,8 +109,8 @@ const MILESTONE_SETUP: &str = concat!(
 /// (triggers, then lab technologies whose packs are all automated, researched one at a time) until it proposes another pack.
 /// What was walked after the first pack's technology is undone. JSON {first, first_tech, pack, tech, walked}, or {skip}.
 const MILESTONE2_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R ",
-    r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v end end "#,
+    "__ai-engineer__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R,G ",
+    r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v elseif k:find("scripts.goals") then G=v end end "#,
     r#"local labs={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="lab"}}) do if R.surface_ok(p,s) then local takes={} for _,i in pairs(p.lab_inputs) do takes[i]=true end labs[#labs+1]=takes end end "#,
     "local function fits(packs) for _,takes in pairs(labs) do local all=true for _,p in pairs(packs) do all=all and takes[p]==true end if all then return true end end return false end ",
     "local was={} for n,r in pairs(f.recipes) do was[n]=r.enabled end local walked,out,auto,keep={},{},{},nil ",
@@ -130,6 +130,15 @@ const MILESTONE2_SETUP: &str = concat!(
     "for n,r in pairs(f.recipes) do if r.enabled~=was[n] then r.enabled=was[n] end end ",
     r#"for n=#(storage.events or {}),1,-1 do if storage.events[n].kind=="research_finished" then table.remove(storage.events,n) end end "#,
     r#"if not out.pack then out.skip=(out.skip and (out.skip..(out.first and (" (after "..out.first..")") or ""))) or (out.first and ("no second pack after "..out.first) or "no pack after 120 steps") end "#,
+    // What a player would have after rung 1: a goal for its pack added through the goals API and marked COMPLETE the way a
+    // verified one is (nothing is built for it, so the cells have nothing to feed or rebuild), and some of its packs in a chest.
+    r#"local ok,g=false,"no pack" if out.pack then ok,g=pcall(G.add,storage.engineers[0],out.first,nil,"PLAYER") end "#,
+    r#"if ok and type(g)=="table" and g.status then g.line,g.block=nil,nil local m=g.rate*0.9 "#,
+    r#"g.status,g.finished="COMPLETE",game.tick g.reason=g.item.." is automated: "..G.verified_text(g,m,"by hand (the engineer carries the inputs)") "#,
+    r#"for _,k in ipairs(g.tasks or {}) do k.status="COMPLETE" if k.kind=="VERIFY" then k.measured=m end end out.rung1_goal=g.id "#,
+    r#"else out.rung1_goal_error=tostring(g) end "#,
+    r#"if out.pack and prototypes.entity["wooden-chest"] then local at=s.find_non_colliding_position("wooden-chest",{e.position.x+6,e.position.y},8,0.5,true) "#,
+    r#"if at then local c=s.create_entity{name="wooden-chest",position=at,force=f} c.insert{name=out.first,count=10} out.rung1_chest=1 end end "#,
     r#"local w={} for n=1,(keep or 0) do w[n]=walked[n] end out.walked=table.concat(w,", ") rcon.print(helpers.table_to_json(out))"#,
 );
 
@@ -580,6 +589,19 @@ fn first_input(setup: &Value) -> String {
                 text(&setup["first"]),
                 text(&setup["first_tech"])
             ),
+        )
+    };
+    let done = if setup["rung1_goal"].is_null() {
+        done
+    } else {
+        format!(
+            "{done}; rung 1 goal {} COMPLETE{}",
+            text(&setup["rung1_goal"]),
+            if setup["rung1_chest"].is_null() {
+                ""
+            } else {
+                ", 10 packs in a chest"
+            }
         )
     };
     format!(
