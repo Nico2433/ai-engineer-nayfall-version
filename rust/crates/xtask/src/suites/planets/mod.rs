@@ -1104,18 +1104,20 @@ pub async fn run() -> R<()> {
             }
         }
         if names.iter().any(|n| n == "fulgora") {
-            for science in [false, true] {
+            for (science, drill) in [(false, false), (true, false), (false, true)] {
                 let o = options("fulgora", 34500)?;
                 let r = session
                     .server(o, async |server: &Server| {
                         let w = start_planet(server, "fulgora", None).await?;
-                        println!("  {}", late::check_sorting_cell(&w, science).await?);
+                        println!("  {}", late::check_sorting_cell(&w, science, drill).await?);
                         Ok(())
                     })
                     .await;
                 if let Err(e) = r {
                     failed += 1;
-                    eprintln!("fulgora sorting cell (science {science}): FAILED {e}");
+                    eprintln!(
+                        "fulgora sorting cell (science {science}, drill {drill}): FAILED {e}"
+                    );
                 }
             }
         }

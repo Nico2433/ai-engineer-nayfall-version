@@ -2850,7 +2850,11 @@ end
 -- built when the lightning power the cell can have gives less than asked.
 function M.add_sorting(rec, book, key, rate, origin, route, kit, item, sci, assume)
   local e = rec.entity
-  local most, acc = salvage.sort_limit(e, route, assume or salvage.accumulators(e))
+  -- The scrap drill (when the force has one and a scrap patch is near): it runs on the same lightning as the recycler, so the
+  -- energy per scrap is both machines'; without it the engineer carries the scrap and the recycler alone uses the lightning.
+  local home = (rec.auto and rec.auto.home) or e.position
+  local drilled = salvage.drill_now(e) ~= nil and e.surface.count_entities_filtered{name = "scrap", position = home, radius = 150, limit = 1} > 0
+  local most, acc, by_hand = salvage.sort_limit(e, route, assume or salvage.accumulators(e), drilled)
   local how = function(n) return n .. " accumulator" .. (n == 1 and "" or "s") end
   -- Nothing the lightning could power: said before anything is built.
   if most and most <= 0.01 then
@@ -2861,9 +2865,11 @@ function M.add_sorting(rec, book, key, rate, origin, route, kit, item, sci, assu
   -- Asked for more than the lightning gives: built for what it gives (the goal's target, which its end measures against), and said.
   local capped = most and rate > most
   local goal, again = add_recycle(rec, book, key, capped and most or rate, origin, route, kit, true, sci)
+  goal.recycle.expect_drill = drilled or nil
   if capped then
     local planet = e.surface.name:sub(1, 1):upper() .. e.surface.name:sub(2)
     goal.capped = "asked " .. util.rate_text(rate) .. "; lightning power on " .. planet .. " caps this at about " .. util.rate_text_down(most) ..
+      (drilled and (" with a scrap drill on the same lightning (" .. util.rate_text_down(by_hand) .. " if I carried the scrap by hand)") or "") ..
       ", so I'm building for that (one lightning-rod keeps a recycler running " .. math.floor(salvage.UPTIME[0] * 100 + 0.5) .. "% of the day, " ..
       math.floor(salvage.UPTIME[1] * 100 + 0.5) .. "% with an accumulator, " .. math.floor(salvage.UPTIME[2] * 100 + 0.5) ..
       "% with two, measured; with " .. how(acc) .. (acc < salvage.MAX_ACC and ", more only with more accumulators" or "") .. ")"
@@ -3563,8 +3569,9 @@ function M.evaluate(rec, goal)
       local minutes = math.max((game.tick - (R.t0 or goal.created)) / 3600, 1 / 60)
       finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. (R.sci and " made from scrap-sorted copper plates and gears into a " or " sorted out of scrap into a ") ..
         R.chest .. " in " .. string.format("%.1f", minutes) .. " game minutes (" .. string.format("%.2f", R.collected / minutes) .. "/min while it ran, " ..
-        (R.gears or 0) .. " gears " .. (R.sci and "in the buffer" or "sorted into their chest too") .. "); the engineer brought the scrap by hand, the cell's " ..
-        (R.sci and "recyclers, assembler " or "recyclers ") .. "and filtered inserters did the rest, powered by lightning, which runs a recycler only part of the day")
+        (R.gears or 0) .. " gears " .. (R.sci and "in the buffer" or "sorted into their chest too") .. "); " .. (R.drilled and ("a scrap drill on the cell's own lightning filled its input chest (" .. (R.hand_fed or 0) .. " scrap carried by hand), and the cell's ")
+        or "the engineer brought the scrap by hand, the cell's ") ..
+        (R.sci and "recyclers, assembler " or "recyclers ") .. "and filtered inserters did the rest, powered by lightning, which runs the machines only part of the day")
     elseif goal.status == "ACTIVE" and verify.status == "COMPLETE" then
       finish(rec, goal, "COMPLETE", goal.item .. ": " .. R.collected .. " collected by hand-fed recycling into a " .. R.chest ..
         " (the engineer fed " .. R.from .. " into its " .. R.machine .. " and carried the products; not an automated line, no rate measured)")
@@ -4012,8 +4019,13 @@ function M.describe(goal, full)
   if goal.recycle then
     -- Collected by hand, counted: never a measured rate.
     local R = goal.recycle
-    d.fed = R.sort and ("by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and " ..
-        (R.sci and ("copper plates that an assembler makes " .. goal.item .. " from") or (goal.item .. " chests")) .. "; the scrap is not an automated feed")
+    local sorted = (R.sci and ("copper plates that an assembler makes " .. goal.item .. " from") or (goal.item .. " chests"))
+    d.fed = R.sort and (R.drilled
+        and ("by a sorting cell: a scrap drill drops into the input chest, recyclers and filtered inserters sort it into gears and " .. sorted ..
+          "; nothing is carried by hand (the engineer only empties the overflow chests), all of it on lightning power")
+        or ("by a sorting cell: the engineer brings scrap by hand into its chest, recyclers and filtered inserters sort it into gears and " .. sorted ..
+          "; the scrap is not an automated feed" .. (R.drill_wait and (" (" .. R.drill_wait .. ")") or
+            (R.expect_drill and "" or " (no scrap drill: electric-mining-drill isn't available here yet, or no scrap patch is near; a cell built after it is, on a patch's edge, gets one)"))))
       or ("by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
       " to a " .. R.chest .. "); not an automated line")
     d.gears = R.sort and (R.gears or 0) or nil

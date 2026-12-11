@@ -320,6 +320,8 @@ local CELL = {
   i_c = {-3.5, -4.5, 0, -1}, i_o2 = {-4.5, -3.5, -1, 0},
   -- (A red science goal: an assembler where the gear chest was, the gears dropped into it straight from the buffer, the
   -- copper plates fed from their chest, the packs into a chest of their own.)
+  -- (A scrap drill south of the input chest, dropping into it, on its own pole: the cell stands at a scrap patch's edge.)
+  drill = {-0.5, 5.5}, pole3 = {1.5, 4.5},
   a = {-0.5, -5.5}, p = {-0.5, -8.5}, i_a = {-2.5, -5.5, 1, 0}, i_p = {-0.5, -7.5, 0, -1},
 }
 local CELL_CHESTS = {"s", "b", "g", "o", "b2", "c2", "o2"}
@@ -360,10 +362,66 @@ local function accumulators(e)
 end
 M.accumulators = accumulators
 
--- The most copper plates a minute the cell can give off one lightning rod with `acc` accumulators: the recycler's
--- scrap a minute at full power, times the share of the day it runs (UPTIME, measured), the chance a scrap is
--- low-density structure, and the plates a structure gives. nil when that can't be worked out.
-function M.sort_limit(e, route, acc)
+-- The electric drill the input chest can have, from prototypes: {item, entity, dir (turned toward the chest), speed}, or nil
+-- (no electric 3x3 drill mining scrap whose drop point lands in the chest's tile when standing south of it).
+local DRILL
+local function scrap_drill()
+  if DRILL ~= nil then return DRILL or nil end
+  DRILL = false
+  local res = prototypes.entity["scrap"]
+  if not res then return nil end
+  for _, d in ipairs(reach.drills(res.resource_category)) do
+    local p = prototypes.entity[d.entity]
+    local v = p and p.vector_to_place_result
+    if p and v and p.tile_width == 3 and p.tile_height == 3 and p.electric_energy_source_prototype and not p.burner_prototype
+        and (p.mining_speed or 0) > 0 and (p.resource_categories or {})[res.resource_category] then
+      local vx, vy = v.x or v[1], v.y or v[2]
+      -- (Turned until the drop point is north of it, toward the chest.)
+      local dir
+      local x, y = vx, vy
+      for k = 0, 3 do
+        if x * 0 + y * -1 > 0.5 then dir = k break end
+        x, y = -y, x
+      end
+      local dropx, dropy = CELL.drill[1] + x, CELL.drill[2] + y
+      if dir and math.abs(dropx - CELL.s[1]) < 0.5 and math.floor(dropy) == math.floor(CELL.s[2]) then
+        DRILL = {item = d.item, entity = d.entity, dir = dir, speed = p.mining_speed}
+        break
+      end
+    end
+  end
+  return DRILL or nil
+end
+
+-- Whether the force has that drill now (held or its recipe enabled).
+local function drill_now(e)
+  local d = scrap_drill()
+  if not d then return nil end
+  local r = e.force.recipes[d.item]
+  return (e.get_item_count(d.item) > 0 or (r and r.enabled)) and d or nil
+end
+M.drill_now = drill_now
+
+-- Whether a scrap patch is near enough home for a cell on its edge (the drill's chest on it).
+local PATCH_REACH = 150
+
+-- Whether the drill south of origin `o` stands on scrap and nothing else: its mining area holds scrap tiles, all of them scrap.
+local function drill_site(surface, o)
+  local area = {{o.x - 0.5 - 2.49, o.y + 5.5 - 2.49}, {o.x - 0.5 + 2.49, o.y + 5.5 + 2.49}}
+  local n = 0
+  for _, r in ipairs(surface.find_entities_filtered{type = "resource", area = area}) do
+    if r.name ~= "scrap" then return false end
+    n = n + 1
+  end
+  return n >= 12
+end
+
+-- The most copper plates a minute the cell can give off one lightning rod with `acc` accumulators. The recycler alone
+-- (the scrap carried by hand): its scrap a minute at full power, times the share of the day it runs (UPTIME, measured), the
+-- chance a scrap is low-density structure, and the plates a structure gives. With `drilled` the scrap drill is on the same
+-- lightning: the energy that share of the day gives (UPTIME of the recycler's power) is spent per scrap on the recycler and
+-- on the drill, so it sets how many scrap there are. nil when that can't be worked out.
+function M.sort_limit(e, route, acc, drilled)
   scrap_recipe(e, route.from) -- (builds SCRAP; the recipe needn't be enabled yet to read its time)
   local name = SCRAP and SCRAP[route.from] and SCRAP[route.from][1]
   local recipe = name and prototypes.recipe[name]
@@ -373,7 +431,17 @@ function M.sort_limit(e, route, acc)
   if not chance then return nil end
   local per_minute = 60 * proto.get_crafting_speed() / recipe.energy
   acc = math.min(acc, M.MAX_ACC)
-  return per_minute * M.UPTIME[acc] * chance * route.yield, acc
+  local bare = per_minute * M.UPTIME[acc] * chance * route.yield
+  local d = drilled and scrap_drill()
+  if not d then return bare, acc end
+  -- (energy_usage is joules a tick: a recycler 180 kW, a drill 90 kW.)
+  local watts = proto.energy_usage * 60
+  local per_scrap_recycler = watts * recipe.energy / proto.get_crafting_speed()
+  local dp = prototypes.entity[d.entity]
+  local ore = prototypes.entity["scrap"].mineable_properties
+  local per_scrap_drill = dp.energy_usage * 60 / (d.speed / (ore.mining_time or 1))
+  local scrap_s = M.UPTIME[acc] * watts / (per_scrap_recycler + per_scrap_drill)
+  return scrap_s * 60 * chance * route.yield, acc, bare
 end
 
 local function find_cell(c, parts)
@@ -382,14 +450,15 @@ local function find_cell(c, parts)
   s.sort = s.sort or {}
   local function standing(o, key, entity) return e.surface.count_entities_filtered{name = entity, position = cell_pos(o, key), radius = 0.3} > 0 end
   local avoid = h.keep_out(rec)
-  local function fits(o)
+  local function fits(o, opts)
     if s.skip[o.x .. "," .. o.y] then return false end
     local area = {left_top = {x = o.x - 7, y = o.y - 7}, right_bottom = {x = o.x + 3, y = o.y + 5}}
     for _, a in ipairs(avoid) do
       if a.left_top.x < area.right_bottom.x and area.left_top.x < a.right_bottom.x
           and a.left_top.y < area.right_bottom.y and area.left_top.y < a.right_bottom.y then return false end
     end
-    if e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
+    -- (The caller of a patch site checked the resources itself: the drill's ground south of the chest has scrap.)
+    if not (opts and opts.patch) and e.surface.count_entities_filtered{area = area, type = "resource", limit = 1} > 0 then return false end
     for _, p in ipairs(parts) do
       local q = cell_pos(o, p.key)
       if not (util.can_build(e.surface, e.force, p.entity, q, 0)
@@ -398,9 +467,44 @@ local function find_cell(c, parts)
     return true
   end
   local old = s.sort[e.surface.name]
-  if old and (standing(old, "r1", parts[4].entity) or standing(old, "pole1", parts[1].entity) or fits(old)) then return old end
+  if old and (standing(old, "r1", parts[4].entity) or standing(old, "pole1", parts[1].entity) or fits(old, {patch = old.patch})) then return old end
   if game.tick < (s.sort_none or 0) then return nil end
   local home = h.search_center(rec)
+  -- On the nearest scrap patch (the first spot from its nearest tile with scrap under the drill south of the input chest, which
+  -- the drill then fills) when a drill can stand there: the input chest is then drill-fed.
+  local drill = scrap_drill()
+  if drill and not s.sort_no_patch then
+    local near = e.surface.find_entities_filtered{name = "scrap", position = home, radius = PATCH_REACH}
+    local best, bd
+    for _, r in ipairs(near) do
+      local d = (r.position.x - home.x) ^ 2 + (r.position.y - home.y) ^ 2
+      if not bd or d < bd or (d == bd and (r.position.x < best.x or (r.position.x == best.x and r.position.y < best.y))) then best, bd = r.position, d end
+    end
+    if best then
+      local extra = {{key = "drill", entity = drill.entity}, {key = "pole3", entity = parts[1].entity}}
+      local tried = 0
+      for dist = 0, 14 do
+        for dx = -dist, dist do
+          for dy = -dist, dist do
+            if math.max(math.abs(dx), math.abs(dy)) == dist then
+              local o = {x = math.floor(best.x) + dx, y = math.floor(best.y) + dy}
+              -- (Scrap under the drill first, cheap; the rest of the cell may stand on the ore, which buildings may cover.)
+              local dok = drill_site(e.surface, o)
+              if dok then
+                local ok = fits(o, {patch = true})
+                for _, p in ipairs(ok and extra or {}) do
+                  local q = cell_pos(o, p.key)
+                  ok = ok and util.can_build(e.surface, e.force, p.entity, q, p.key == "drill" and drill.dir * 4 or 0)
+                end
+                if ok then o.patch = true; s.sort[e.surface.name] = o; return o end
+              end
+            end
+          end
+        end
+      end
+    end
+    s.sort_no_patch = true
+  end
   for _, off in ipairs(h.offsets()) do
     local o = {x = math.floor(home.x) + off[1], y = math.floor(home.y) + off[2]}
     if fits(o) then s.sort[e.surface.name] = o; return o end
@@ -461,6 +565,23 @@ local function cell_build(c, R, step)
       end
     end
   end
+  -- (The scrap drill on its pole, once the cell stands and the drill takes nothing only a recycler gives: held, craftable or made
+  -- from what is mined, smelted or hand-crafted. The chest it fills is then fed by it, not by the engineer.)
+  local drill = o.patch and drill_now(e)
+  if drill and #places == 0 and not entity_at(e, o, "drill", drill.entity) then
+    local probe = new_todo(c)
+    walk(c, drill.item, 1, 0)
+    walk(c, step.pole, 1, 0)
+    if not (probe.leaf or probe.stuck) then
+      need("pole3", step.pole, prototypes.item[step.pole].place_result.name, 0)
+      need("drill", drill.item, drill.entity, drill.dir)
+    else
+      R.drill_wait = "the scrap drill needs " .. (probe.leaf and probe.leaf.item or probe.stuck) .. ", which only a recycler gives here (or nothing does): scrap stays hand-carried until the engineer holds the drill"
+    end
+  end
+  local standing_drill = scrap_drill()
+  R.drilled = (o.patch and standing_drill and entity_at(e, o, "drill", standing_drill.entity) ~= nil) or nil
+  if R.drilled then R.drill_wait = nil end
   local s = h.state(rec)
   if #places == 0 then s.sort_tries = nil return o end
   local todo = new_todo(c)
@@ -539,11 +660,18 @@ local function sort_step(c, goal, step)
   R.gears = math.max(R.gears or 0, gears)
   action, why = cell_tend(c, o, chest, R)
   if action or why then return action, why end
+  if R.drilled then
+    -- (The drill fills the chest by itself, on the same lightning: nothing is carried; it waits for power at night's end.)
+    R.t0 = R.t0 or game.tick
+    return nil, "sorting: " .. scrap .. " scrap in the chest (a drill mines it, no hand-carrying), " .. gears .. " gears and " .. plates .. " " .. goal.item ..
+      (R.sci and " made so far" or " so far")
+  end
   if scrap < M.SCRAP_LOW then
     local carried = e.get_item_count("scrap")
     local from = entity_at(e, o, "s", chest)
     if carried >= M.SCRAP_LOW then
       R.t0 = R.t0 or game.tick
+      R.hand_fed = (R.hand_fed or 0) + carried
       return h.route(rec, {h.insert(from, "scrap", carried)}, "feeding scrap to the sorting cell")
     end
     if not h.minable_near(rec, "scrap") then return nil, "waiting: no scrap within reach to feed the sorting cell" end

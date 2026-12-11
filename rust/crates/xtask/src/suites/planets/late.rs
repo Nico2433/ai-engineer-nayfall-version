@@ -933,8 +933,10 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
 // plates from the cell and the packs reach a chest of their own. The parts are granted (as in `check_recycler_build`); the
 // night's lightning is replaced by a strike on the rod every second of wall time, since its uptime (measured: 1 rod 6%,
 // with 1 accumulator 22%, 2 accumulators 34% of the day) is what limits the rate and the test is about the sorting.
-pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool) -> R<String> {
-    let case = if science {
+pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool, drill: bool) -> R<String> {
+    let case = if drill {
+        "planets/sorting-drill"
+    } else if science {
         "planets/sorting-science"
     } else {
         "planets/sorting-cell"
@@ -946,6 +948,11 @@ pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool) -> R<String
     };
     w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","electronics","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 2, ["lightning-rod"] = 1, ["medium-electric-pole"] = 2, inserter = 9, ["iron-chest"] = 9, ["steel-chest"] = 9, ["wooden-chest"] = 9, accumulator = 2, ["assembling-machine-1"] = 1}) do e.insert{name = n, count = c} end rcon.print(1)"##)
         .await?;
+    if drill {
+        // (The scrap drill researched, and one held: the cell stands on the edge of the scrap patch, its input chest fed by the drill.)
+        w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity e.force.recipes["electric-mining-drill"].enabled = true e.insert{name = "electric-mining-drill", count = 1} e.insert{name = "medium-electric-pole", count = 1} rcon.print(1)"##)
+            .await?;
+    }
     if science {
         w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"automation-science-pack", "automation"}) do e.force.technologies[n].researched = true end rcon.print(1)"##)
             .await?;
@@ -953,12 +960,22 @@ pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool) -> R<String
     // More than the lightning can give: accepted at the cap, and said.
     let r = tool(w, "goal", json!({"item": item, "per_minute": 10})).await?;
     let goal = &r["result"];
+    let (cap, said_cap) = if drill {
+        (
+            0.0189,
+            r"^asked 0\.167/s; lightning power on Fulgora caps this at about 0\.018\d*/s with a scrap drill on the same lightning \(0\.0425/s if I carried the scrap by hand\), so I'm building for that",
+        )
+    } else {
+        (
+            0.0425,
+            r"^asked 0\.167/s; lightning power on Fulgora caps this at about 0\.0425/s, so I'm building for that",
+        )
+    };
     check!(
         case,
         goal["status"] == "ACTIVE"
-            && (num(&goal["target_per_second"]) - 0.0425).abs() < 0.0005
-            && re(r"^asked 0\.167/s; lightning power on Fulgora caps this at about 0\.0425/s, so I'm building for that")?
-                .is_match(goal["rate_capped"].as_str().unwrap_or("")),
+            && (num(&goal["target_per_second"]) - cap).abs() < 0.0005
+            && re(said_cap)?.is_match(goal["rate_capped"].as_str().unwrap_or("")),
         "ten a minute is more than the lightning gives: built for the cap ({r})"
     );
     tool(w, "goal", json!({"action": "cancel", "id": goal["id"]})).await?;
@@ -973,9 +990,11 @@ pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool) -> R<String
     );
     let strike = r##"__ai-engineer__ local e = storage.engineers[0].entity for _, rod in ipairs(e.surface.find_entities_filtered{name = "lightning-rod", force = e.force}) do e.surface.create_entity{name = "lightning", position = rod.position} end rcon.print(1)"##;
     let read = format!(
-        r##"__ai-engineer__ local e = storage.engineers[0].entity local science = {science} local o = {{rec = 0, gears = 0, copper = 0, scrap = 0, buffer = 0, overflow = 0, inserters = 0, filtered = 0, acc = 0, asm = 0, packs = 0, tick = game.tick}}
-for _, x in ipairs(e.surface.find_entities_filtered{{force = e.force}}) do if x.name == "recycler" then o.rec = o.rec + 1 elseif x.name == "accumulator" then o.acc = o.acc + 1 elseif x.name == "assembling-machine-1" then o.asm = o.asm + 1 o.recipe = x.get_recipe() and x.get_recipe().name elseif x.name == "inserter" then o.inserters = o.inserters + 1 if x.use_filters then o.filtered = o.filtered + 1 end end end
+        r##"__ai-engineer__ local e = storage.engineers[0].entity local science = {science} local o = {{drilled = false, hand_fed = 0, held_scrap = e.get_item_count("scrap"), drills = 0, rec = 0, gears = 0, copper = 0, scrap = 0, buffer = 0, overflow = 0, inserters = 0, filtered = 0, acc = 0, asm = 0, packs = 0, tick = game.tick}}
+for _, x in ipairs(e.surface.find_entities_filtered{{force = e.force}}) do if x.name == "recycler" then o.rec = o.rec + 1 elseif x.name == "accumulator" then o.acc = o.acc + 1 elseif x.name == "electric-mining-drill" then o.drills = o.drills + 1 elseif x.name == "assembling-machine-1" then o.asm = o.asm + 1 o.recipe = x.get_recipe() and x.get_recipe().name elseif x.name == "inserter" then o.inserters = o.inserters + 1 if x.use_filters then o.filtered = o.filtered + 1 end end end
 local g for _, goal in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do if goal.recycle and goal.recycle.sort and goal.status ~= "CANCELLED" then g = goal.recycle end end
+if g then o.drilled = g.drilled == true o.hand_fed = g.hand_fed or 0 end
+for _, x in ipairs(e.surface.find_entities_filtered{{name = "recycler", force = e.force}}) do o.crafts = (o.crafts or 0) + x.products_finished end
 if g and g.site then
   local function chest(dx, dy) return e.surface.find_entities_filtered{{type = "container", position = {{g.site.x + dx, g.site.y + dy}}, radius = 0.3}}[1] end
   local s, b, gr, o1, b2, c2, o2, p = chest(-0.5, 3.5), chest(-0.5, -2.5), chest(-0.5, -4.5), chest(1.5, -2.5), chest(-3.5, -3.5), chest(-3.5, -5.5), chest(-5.5, -3.5), chest(-0.5, -8.5)
@@ -1023,10 +1042,46 @@ rcon.print(helpers.table_to_json(o))"##
         got["status"] == "COMPLETE"
             && num(&got["collected"]) >= 5.0
             && re(r"in [\d.]+ game minutes \([\d.]+/min while it ran, \d+ gears")?.is_match(reason)
-            && re(r"brought the scrap by hand")?.is_match(reason)
+            && re(if drill {
+                r"a scrap drill on the cell's own lightning filled its input chest \(0 scrap carried by hand\)"
+            } else {
+                r"brought the scrap by hand"
+            })?
+            .is_match(reason)
             && !reason.contains("is automated"),
-        "the goal's chest gets its {item}s and it says the scrap is by hand ({got})"
+        "the goal's chest gets its {item}s and it says how the scrap came ({got})"
     );
+    if !drill {
+        check!(
+            case,
+            got["fed"]
+                .as_str()
+                .unwrap_or("")
+                .contains("the scrap is not an automated feed (no scrap drill: electric-mining-drill isn't available here yet"),
+            "without the drill the description says the scrap is carried by hand and why ({})",
+            got["fed"]
+        );
+    }
+    if drill {
+        // (Automated feed: a drill stands, the engineer put no scrap into the chest, and the recycler still crafted plenty of it.)
+        check!(
+            case,
+            state["drills"] == json!(1)
+                && state["drilled"] == json!(true)
+                && num(&state["hand_fed"]) == 0.0
+                && num(&state["crafts"]) >= 20.0
+                && got["fed"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("a scrap drill drops into the input chest")
+                && got["fed"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("nothing is carried by hand"),
+            "the scrap came from the drill, not from the engineer ({state}; {})",
+            got["fed"]
+        );
+    }
     check!(
         case,
         state["rec"] == json!(2)
