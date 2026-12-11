@@ -262,6 +262,22 @@ local function works_on(p, surface)
   return true
 end
 
+-- Whether machine prototype `p` burns a fluid (steam) piped into it: no crafting machine of base or Space Age does, Lignumis's
+-- steam assembler does. (pcall: prototype objects raise on unknown keys.)
+function M.steam_piped(p)
+  local ok, fe = pcall(function() return p.fluid_energy_source_prototype end)
+  return ok and fe ~= nil
+end
+
+-- The first (by name) machine of `category` that runs on piped steam, or nil.
+function M.piped_for(category)
+  local best
+  for name, p in pairs(prototypes.get_entity_filtered({{filter = "crafting-category", crafting_category = category}})) do
+    if p.type ~= "character" and not p.hidden and M.steam_piped(p) and (not best or name < best) then best = name end
+  end
+  return best
+end
+
 -- The machine for `category`; with `recipe` (one with fluids), only machines with a fluid box for each of its
 -- fluids (boxes_fit). With the context's surface, only machines that work there.
 -- `ctx.unpowered()` (goals' graph: no power network, and no water for the steam the engineer builds): burners
@@ -272,7 +288,9 @@ local function machine_for(ctx, category, recipe)
   if ctx.machines[key] == nil then
     local all, burners = {}, {}
     for _, p in pairs(prototypes.entity) do
-      if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden
+      -- (A machine that runs on piped steam, Lignumis's steam assembler: nothing builds the boiler and pipes to it, so a plan
+      -- with it would stand idle with "no input fluid" for good.)
+      if p.crafting_categories and p.crafting_categories[category] and p.type ~= "character" and not p.hidden and not M.steam_piped(p)
           and not (fl and not boxes_fit(proto_boxes(p), fl)) and not (ctx.surface and not works_on(p, ctx.surface)) then
         all[#all + 1] = p
         if p.burner_prototype then burners[#burners + 1] = p end

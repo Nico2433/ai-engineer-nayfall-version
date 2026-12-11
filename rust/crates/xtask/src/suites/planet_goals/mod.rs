@@ -368,7 +368,11 @@ async fn run_case(
         game.test_keep_busy(true).await?;
         json!({"status": "ACTIVE", "reason": "keep-busy"})
     } else {
-        let mut args = json!({"item": item, "per_minute": run.per_minute});
+        // (A rate of 0 leaves it out: the goal's default.)
+        let mut args = json!({"item": item});
+        if run.per_minute > 0 {
+            args["per_minute"] = json!(run.per_minute);
+        }
         if let Some(recipe) = run.recipe {
             args["recipe"] = json!(recipe);
         }

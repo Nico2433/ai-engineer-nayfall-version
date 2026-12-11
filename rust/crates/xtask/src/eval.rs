@@ -108,7 +108,7 @@ const MILESTONE_SETUP: &str = concat!(
 /// as done: its technology stays researched (the world just after rung 1) and the pack counts as automated; the walk goes on
 /// (triggers, then lab technologies whose packs are all automated, researched one at a time) until it proposes another pack.
 /// What was walked after the first pack's technology is undone. JSON {first, first_tech, pack, tech, walked}, or {skip}.
-const MILESTONE2_SETUP: &str = concat!(
+pub(crate) const MILESTONE2_SETUP: &str = concat!(
     "__ai-engineer__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R,G ",
     r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v elseif k:find("scripts.goals") then G=v end end "#,
     r#"local labs={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="lab"}}) do if R.surface_ok(p,s) then local takes={} for _,i in pairs(p.lab_inputs) do takes[i]=true end labs[#labs+1]=takes end end "#,

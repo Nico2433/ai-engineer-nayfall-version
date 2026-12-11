@@ -883,12 +883,18 @@ local function automate_hint(tech)
   end
 end
 
--- The first science pack a lab here takes (the first lab type that fits the surface, vanilla's first), or nil.
+-- The science pack to name next: the first input of the first lab type that fits the surface (vanilla's first), skipping the
+-- inputs whose goal here is already COMPLETE (the owner asking for "the next pack" after the first is automated gets the
+-- second: Lignumis's steam-science-pack after wood-science-pack), or nil.
 local function first_pack(rec)
   local surface = rec.entity.surface
   local names = {}
   for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "lab"}})) do names[#names + 1] = name end
   table.sort(names, function(a, b) if (a == "lab") ~= (b == "lab") then return a == "lab" end return a < b end)
+  local done = {}
+  for _, goal in ipairs(goals.list(rec.id)) do
+    if goal.status == "COMPLETE" and goal.surface == surface.name then done[goal.item] = true end
+  end
   for _, name in ipairs(names) do
     local proto = prototypes.entity[name]
     local fits = true
@@ -896,7 +902,11 @@ local function first_pack(rec)
       local ok, value = pcall(surface.get_property, c.property)
       if ok and value and ((c.min and value < c.min) or (c.max and value > c.max)) then fits = false end
     end
-    if fits and proto.lab_inputs and proto.lab_inputs[1] then return proto.lab_inputs[1] end
+    if fits then
+      for _, pack in ipairs(proto.lab_inputs or {}) do
+        if not done[pack] then return pack end
+      end
+    end
   end
 end
 
@@ -1048,7 +1058,10 @@ tools.plan = function(rec, args)
     return chk.native(item) and "none near home yet" or ("not found on " .. chk.planet)
   end
   local out = plan.run(rec, args, here)
-  if type(out) == "table" and type(args.goal) == "string" then out.automate_with = pack_goal_note(rec, args.goal) end
+  -- (With no goal asked, the plan's own default: a pack whose goal is COMPLETE already has none to add.)
+  if type(out) == "table" and (type(args.goal) == "string" or type(out.goal) == "string") then
+    out.automate_with = pack_goal_note(rec, args.goal or out.goal)
+  end
   return out
 end
 
@@ -1112,6 +1125,11 @@ tools.goal = function(rec, args)
       rate = math.floor(asked * 60 * 1e9 + 0.5) / 1e9
     end
     local goal, existing
+    -- (A pack whose goal here is COMPLETE already: asking again is more of it, not the next pack.)
+    local done_before
+    for _, g in ipairs(goals.list(rec.id)) do
+      if g.item == args.item and g.status == "COMPLETE" and g.surface == rec.entity.surface.name then done_before = g.id end
+    end
     if args.item == "mall" then goal, existing = goals.add_mall(rec, "PLAYER")
     elseif args.x ~= nil or args.y ~= nil then
       -- An agricultural tower standing at x,y farms it (goals.add_farm_at checks it's usable).
@@ -1131,6 +1149,11 @@ tools.goal = function(rec, args)
       for _, pack in pairs(lab.lab_inputs) do
         if pack == goal.item then d.lab_input = true end
       end
+    end
+    if d.lab_input and done_before and goal.id ~= done_before then
+      local next_note = pack_goal_note(rec, first_pack(rec))
+      d.already_automated = args.item .. " is already automated (" .. done_before .. " COMPLETE); this is a second goal for more of it" ..
+        (next_note and (". For the next pack: " .. next_note) or "")
     end
     d.plant_path = (not goal.farm) and plant_note(rec, args.item) or nil
     d.note = goal.capped and ("Started, " .. goal.capped .. ". The engineer works on it by itself between your jobs; a goal_done event comes once it is done. Don't build it yourself.")

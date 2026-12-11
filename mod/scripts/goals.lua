@@ -260,6 +260,9 @@ local function choose(ctx, item, stack, depth, kind)
     elseif not machine and unfit and unfit.why == "fuel" then
       o.blockers[#o.blockers + 1] = {code = "NO_FUEL", what = unfit.name, text = "no machine for " .. r.category ..
         " recipes can run here: nothing obtainable here fuels the " .. unfit.name}
+    elseif not machine and unfit and unfit.why == "steam" then
+      o.blockers[#o.blockers + 1] = {code = "UNKNOWN_CAPABILITY", what = unfit.name, text = "no machine for " .. r.category ..
+        " recipes can be built into a goal yet: the " .. unfit.name .. " runs on steam piped to it (a boiler, water and pipes), which goals don't build"}
     elseif not machine and unfit then
       -- (Machines make the category, but none has a fluid box for each of the recipe's fluids.)
       o.blockers[#o.blockers + 1] = {code = "NO_FLUID_INPUT", what = name, text = "no machine for " .. r.category ..
@@ -956,6 +959,11 @@ function M.game_graph(force, surface, center, at_hand)
         elseif key ~= category then
           local any = plan.machine_for(plain, category)
           unfit[key] = any and {name = any.proto.name, why = "fluid"} or nil
+        end
+        -- (Only machines that run on piped steam make it: Lignumis's steam assembler.)
+        if not unfit[key] then
+          local piped = plan.piped_for(category)
+          unfit[key] = piped and {name = piped, why = "steam"} or nil
         end
       end
       local item = m and m.proto.items_to_place_this and m.proto.items_to_place_this[1]

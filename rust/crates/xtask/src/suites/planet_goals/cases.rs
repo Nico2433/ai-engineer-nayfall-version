@@ -88,6 +88,17 @@ fn complete(g: &Got) -> Option<String> {
     (g.status != "COMPLETE").then(|| format!("wanted COMPLETE, got {} {}", g.status, g.reason))
 }
 
+// Lignumis's steam pack needs machines that burn piped steam, which no goal builds: the goal says so at once (before, it built five
+// steam assemblers that stood idle with "no input fluid" for the whole run).
+fn steam_blocked(g: &Got) -> Option<String> {
+    (!(g.status == "BLOCKED" && g.reason.contains("UNKNOWN_CAPABILITY"))).then(|| {
+        format!(
+            "wanted BLOCKED UNKNOWN_CAPABILITY, got {} {}",
+            g.status, g.reason
+        )
+    })
+}
+
 fn produces(g: &Got) -> Option<String> {
     (!(g.chests > 0.0)).then(|| {
         format!(
@@ -861,6 +872,18 @@ pub fn runs() -> Vec<Run> {
             }),
             ..run("lignumis", "wood-science-pack", 6, "COMPLETE with two or more assemblers, each having delivered", complete)
         },
+        // Rung 2 of the milestone ladder (eval's MILESTONE2_SETUP: the first pack's goal COMPLETE, its packs in a chest): the
+        // second pack at the default rate, and the lab the model asked for after it. Neither may loop silently.
+        Run {
+            minutes: Some(60.0),
+            setup: setup(|_| crate::eval::MILESTONE2_SETUP.into()),
+            ..run("lignumis", "steam-science-pack", 0, "BLOCKED UNKNOWN_CAPABILITY from the rung-2 world (steam assemblers run on piped steam), nothing built to idle", steam_blocked)
+        },
+        Run {
+            minutes: Some(60.0),
+            setup: setup(|_| crate::eval::MILESTONE2_SETUP.into()),
+            ..run("lignumis", "wood-lab", 6, "wood labs in the goal's chests from the rung-2 world, gold from stromatolites by hand (no drill on the deep gold patch)", produces)
+        },
         // iron-plate when the profile finds it makeable, else stone-brick; its rock plants grow for 5 minutes first.
         run("obsidiax", "auto", 10, "bricks in chests, no rock plant lost while growing, fed says it harvests existing rock plants", obsidiax_auto),
         // Plant products (step E): harvested from existing plants, never a self-running planting line.
@@ -1056,7 +1079,7 @@ mod tests {
     #[test]
     fn the_runs_of_the_ts_file() {
         let runs = runs();
-        assert_eq!(runs.len(), 32);
+        assert_eq!(runs.len(), 34);
         assert_eq!(runs.iter().filter(|r| r.keep_busy).count(), 6);
         assert!(
             runs.iter()

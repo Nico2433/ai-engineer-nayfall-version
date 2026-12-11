@@ -457,3 +457,98 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
         st["seed_loop"]["seed_returned"], st["seed_loop"]["wood_exported"]
     ))
 }
+
+// "The next science pack" once the first is automated (a live Qwen run re-added wood-science-pack and never asked for the steam
+// pack): research's first_pack_goal names the first lab input with no COMPLETE goal here, and plan and goal's refusal of a technology
+// end the same way. While the first pack's goal still runs it has no note (the goal exists); the goal is cancelled again after.
+pub(super) async fn check_next_pack(w: &World<'_>) -> R<String> {
+    let case = "planets/next-pack";
+    let note = async |pack: &str| -> R<()> {
+        let r = tool(w, "research", json!({})).await?;
+        check_match!(
+            case,
+            r["result"]["first_pack_goal"].as_str().unwrap_or(""),
+            &format!("^To automate {pack}, call goal with item {pack}: "),
+            "research names the next pack"
+        );
+        Ok(())
+    };
+    note("wood-science-pack").await?;
+    let added = tool(
+        w,
+        "goal",
+        json!({"item": "wood-science-pack", "per_minute": 1}),
+    )
+    .await?;
+    let id = added["result"]["id"].clone();
+    check!(
+        case,
+        !falsy(&id),
+        "the first pack's goal was added ({added})"
+    );
+    let r = tool(w, "research", json!({})).await?;
+    check!(
+        case,
+        falsy(&r["result"]["first_pack_goal"]),
+        "no note while that goal runs ({r})"
+    );
+    let set = async |id: &Value, status: &str| -> R<()> {
+        let out = w
+            .lua(&tpl(
+                "__ai-engineer__ local n = 0 for _, g in pairs(storage.goals[0].list) do if g.id == @ID@ then g.status = @S@ n = n + 1 end end rcon.print(n)",
+                &[("ID", &id.to_string()), ("S", &json!(status).to_string())],
+            ))
+            .await?;
+        check!(case, out == "1", "the goal's status set ({out})");
+        Ok(())
+    };
+    set(&id, "COMPLETE").await?;
+    note("steam-science-pack").await?;
+    let r = tool(w, "plan", json!({"goal": "steam-science-pack"})).await?;
+    check!(
+        case,
+        re(r"^To automate steam-science-pack, call goal with item steam-science-pack: ")?
+            .is_match(r["result"]["automate_with"].as_str().unwrap_or("")),
+        "plan ends with the next pack's goal ({r})"
+    );
+    let r = tool(w, "goal", json!({"item": "wood-liquefaction"})).await?;
+    check!(
+        case,
+        r.to_string()
+            .contains("To automate steam-science-pack, call goal with item steam-science-pack"),
+        "goal's refusal of a technology names the next pack ({r})"
+    );
+    // (Asked for again, the COMPLETE pack is "more of it" and the answer names the next one.)
+    let again = tool(
+        w,
+        "goal",
+        json!({"item": "wood-science-pack", "per_minute": 2}),
+    )
+    .await?;
+    check!(
+        case,
+        re(r"is already automated \(g\d+ COMPLETE\).*For the next pack: To automate steam-science-pack, call goal with item steam-science-pack")?
+            .is_match(again["result"]["already_automated"].as_str().unwrap_or("")),
+        "asking again for the finished pack names the next one ({again})"
+    );
+    set(&again["result"]["id"], "CANCELLED").await?;
+    set(&id, "CANCELLED").await?;
+    Ok("next pack: wood-science-pack first, nothing while its goal runs, steam-science-pack once it is COMPLETE (research, plan, goal's refusal)".into())
+}
+
+// Lignumis's gold-ore is hand-mined three times (stromatolites) and the "recurring by hand" drill and chest then looked at the deep
+// gold patch and failed "Unknown entity name: gold-ore" every ten seconds, so feeding a goal never went on (a live wood-lab goal sat
+// 35 minutes). A patch the starter's drill can't mine gets no outlet planned and no error.
+pub(super) async fn check_gold_outlet(w: &World<'_>) -> R<String> {
+    let case = "planets/gold-outlet";
+    let out = w
+        .lua(r##"__ai-engineer__ local A for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v end end local rec = storage.engineers[0] rec.auto = rec.auto or {fails = {}, skip = {}, skipped = {}} local s = rec.auto s.hand_mined = s.hand_mined or {} local was = s.hand_mined["gold-ore"] s.hand_mined["gold-ore"] = 3 local ok, r = pcall(A.recurring_outlet, rec, {count = {}}, "gold-ore", 5) s.hand_mined["gold-ore"] = was rcon.print(helpers.table_to_json({ok = ok, r = tostring(r)}))"##)
+        .await?;
+    let got = parse(&out)?;
+    check!(
+        case,
+        got["ok"] == json!(true) && got["r"] == json!("nil"),
+        "no outlet and no error for gold-ore ({out})"
+    );
+    Ok("gold outlet: the deep gold patch gets no by-hand drill and chest, and no error".into())
+}

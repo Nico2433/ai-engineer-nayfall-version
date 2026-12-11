@@ -4867,7 +4867,9 @@ function M.recurring_outlet(rec, w, item, count)
   local s, e = state(rec), rec.entity
   local due = (s.hand_mined or {})[item] and s.hand_mined[item] >= M.RECURRING and (w.count["chest:" .. item] or 0) == 0
     and #M.outlets(rec, item) == 0 and (s.outlet_fails or {})[item] ~= (s.hand_mined[item] or 0) and not s.skipped["chest:" .. item]
-  if due and not s.outlet_planning and M.ore_patch_near(rec, item) and unlocked(e.force, {DRILL, CHEST}) then
+  -- (A patch the starter's drill mines: Lignumis's gold-patch is deep, minable only with a fluid, and `build` takes an ore's name for
+  -- its resource, which "gold-ore" isn't: it failed every ten seconds, feeding never went on.)
+  if due and not s.outlet_planning and M.ore_patch_near(rec, item) and jobs.from_patch(item, rec) and unlocked(e.force, {DRILL, CHEST}) then
     s.outlet_planning = true
     local ok, action = pcall(build, rec, w, {kind = "chest", ore = item, target = 1, label = item .. " drill and chest"})
     s.outlet_planning = nil
