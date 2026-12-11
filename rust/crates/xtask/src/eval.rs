@@ -2,8 +2,8 @@
 //! the Rust app, on scripted owner requests in throwaway planet worlds. Success is read from the game; replies and tool calls from
 //! the app's terminal log. The owner's settings and credential store are only read, and the model server is never started or stopped.
 //!
-//! Selectors: TIER (quick, the default; milestone; all), PLANET=a,b, SCENARIO=id,id, MINUTES (15), TURNS (30, only reported),
-//! QUIET (90), SPEED (4, milestone tier only), AIE_APP_BIN.
+//! Selectors: TIER (quick, the default; milestone; milestone2; all), PLANET=a,b, SCENARIO=id,id, MINUTES (15), TURNS (30, only reported),
+//! QUIET (90), SPEED (4, milestone tiers only), AIE_APP_BIN.
 //!
 //! The milestone tier is the first rung of the milestone ladder (docs/roadmap.md): the planet's first lab input automated, from
 //! one open-ended message. Its game runs at SPEED: every wait the engineer has (walking, crafting, growth, remind_me, goal
@@ -70,6 +70,15 @@ const fn milestone(id: &'static str, planet: &'static str) -> Scenario {
     }
 }
 
+const fn milestone2(id: &'static str, planet: &'static str) -> Scenario {
+    Scenario {
+        setup: Some(MILESTONE2_SETUP),
+        message: "get research going: automate the next science pack this planet needs",
+        minutes: 60.0,
+        ..milestone(id, planet)
+    }
+}
+
 /// The planet's first lab input, read by the mod's own keep-busy selector: the research by doing it would do here is marked done
 /// one at a time until it picks a pack to automate (only technologies whose packs some lab that works on this surface takes).
 /// All of it is undone in the same command (technologies, recipes, the research events), so the model starts on a fresh world.
@@ -93,6 +102,35 @@ const MILESTONE_SETUP: &str = concat!(
     "for n,r in pairs(f.recipes) do if r.enabled~=was[n] then r.enabled=was[n] end end ",
     r#"for n=#(storage.events or {}),1,-1 do if storage.events[n].kind=="research_finished" then table.remove(storage.events,n) end end "#,
     r#"if not out.pack then out.skip=out.skip or "no pack after 60 steps" end out.walked=table.concat(walked,", ") rcon.print(helpers.table_to_json(out))"#,
+);
+
+/// The planet's second lab input (rung 2): the same walk as MILESTONE_SETUP, but the first pack the selector proposes is treated
+/// as done: its technology stays researched (the world just after rung 1) and the pack counts as automated; the walk goes on
+/// (triggers, then lab technologies whose packs are all automated, researched one at a time) until it proposes another pack.
+/// What was walked after the first pack's technology is undone. JSON {first, first_tech, pack, tech, walked}, or {skip}.
+const MILESTONE2_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R ",
+    r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v end end "#,
+    r#"local labs={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="lab"}}) do if R.surface_ok(p,s) then local takes={} for _,i in pairs(p.lab_inputs) do takes[i]=true end labs[#labs+1]=takes end end "#,
+    "local function fits(packs) for _,takes in pairs(labs) do local all=true for _,p in pairs(packs) do all=all and takes[p]==true end if all then return true end end return false end ",
+    "local was={} for n,r in pairs(f.recipes) do was[n]=r.enabled end local walked,out,auto,keep={},{},{},nil ",
+    "local function walk(t) walked[#walked+1]=t f.technologies[t].researched=true end ",
+    // A pack found: the first becomes done (its technology researched, kept), another ends the walk.
+    "local function found(p,t) if not out.first then out.first,out.first_tech=p,t auto[p]=true walk(t) keep=#walked ",
+    "was={} for n,r in pairs(f.recipes) do was[n]=r.enabled end return false end ",
+    "if p==out.first then walk(t) return false end out.pack,out.tech=p,t return true end ",
+    "for _=1,120 do local x=W.frontier_facts(f,s,e.position) local usable={} for _,l in ipairs(x.labs) do if fits(l.packs) then usable[#usable+1]=l end end ",
+    "local i=MS.choose({tick=game.tick,triggers=x.triggers,labs=usable,automated=auto}) ",
+    r#"if i.kind=="trigger" or i.kind=="research" then walk(i.tech) "#,
+    r#"elseif i.kind=="automate" then if found(i.pack,i.tech) then break end "#,
+    r#"elseif i.kind=="recycle" then local u=f.technologies[i.tech].prototype.research_unit_ingredients "#,
+    r#"if #u==0 then walk(i.tech) elseif found(u[1].name,i.tech) then break end "#,
+    r#"else out.skip=i.text break end end "#,
+    "for n=#walked,(keep or 0)+1,-1 do f.technologies[walked[n]].researched=false end ",
+    "for n,r in pairs(f.recipes) do if r.enabled~=was[n] then r.enabled=was[n] end end ",
+    r#"for n=#(storage.events or {}),1,-1 do if storage.events[n].kind=="research_finished" then table.remove(storage.events,n) end end "#,
+    r#"if not out.pack then out.skip=(out.skip and (out.skip..(out.first and (" (after "..out.first..")") or ""))) or (out.first and ("no second pack after "..out.first) or "no pack after 120 steps") end "#,
+    r#"local w={} for n=1,(keep or 0) do w[n]=walked[n] end out.walked=table.concat(w,", ") rcon.print(helpers.table_to_json(out))"#,
 );
 
 /// Crafts finished by the force's machines whose recipe gives `@item@` (hand crafting never counts).
@@ -200,6 +238,15 @@ const SCENARIOS: [Scenario; 11] = [
     ),
 ];
 
+/// Rung 2 of the ladder: the same planets, the world just after rung 1, the next pack. One whose second pack can't be found is
+/// skipped by MILESTONE2_SETUP.
+const MILESTONES2: [Scenario; 4] = [
+    milestone2("nauvis-milestone2", "nauvis"),
+    milestone2("lignumis-milestone2", "lignumis"),
+    milestone2("obsidiax-milestone2", "obsidiax"),
+    milestone2("fulgora-milestone2", "fulgora"),
+];
+
 /// The milestone tier: one per planet with a fixture. One whose first pack can't be made there is reported as skipped by
 /// MILESTONE_SETUP (Fulgora: keep-busy finds nothing left after recycling).
 const MILESTONES: [Scenario; 4] = [
@@ -213,8 +260,13 @@ fn tier(name: &str) -> R<Vec<&'static Scenario>> {
     Ok(match name {
         "" | "quick" => SCENARIOS.iter().collect(),
         "milestone" => MILESTONES.iter().collect(),
-        "all" => SCENARIOS.iter().chain(&MILESTONES).collect(),
-        _ => return Err(format!("TIER={name}: quick, milestone or all")),
+        "milestone2" => MILESTONES2.iter().collect(),
+        "all" => SCENARIOS
+            .iter()
+            .chain(&MILESTONES)
+            .chain(&MILESTONES2)
+            .collect(),
+        _ => return Err(format!("TIER={name}: quick, milestone, milestone2 or all")),
     })
 }
 
@@ -508,7 +560,7 @@ struct Played {
 fn skipped(why: &str) -> Played {
     Played {
         success: false,
-        why: format!("no first lab input can be made here: {why}"),
+        why: format!("no such lab input can be made here: {why}"),
         stopped: "skipped".into(),
         output: String::new(),
         ticks: 0.0,
@@ -518,8 +570,20 @@ fn skipped(why: &str) -> Played {
 /// What MILESTONE_SETUP found, as `why` shows it.
 fn first_input(setup: &Value) -> String {
     let walked = setup["walked"].as_str().filter(|w| !w.is_empty());
+    let (which, done) = if setup["first"].is_null() {
+        ("first", String::new())
+    } else {
+        (
+            "second",
+            format!(
+                "; rung 1 {} via {}",
+                text(&setup["first"]),
+                text(&setup["first_tech"])
+            ),
+        )
+    };
     format!(
-        "first lab input {} (for {}, after: {})",
+        "{which} lab input {} (for {}, after: {}{done})",
         text(&setup["pack"]),
         text(&setup["tech"]),
         walked.unwrap_or("nothing")
@@ -699,7 +763,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
         "lignumis-bricks" => has_items(world, "stone-brick", 10.0).await?,
         "nauvis-bricks" => goal_running(world, "stone-brick").await?,
         "lignumis-wood-science" => goal_running(world, "wood-science-pack").await?,
-        _ if id.ends_with("-milestone") => {
+        _ if id.contains("-milestone") => {
             let pack = setup["pack"].as_str().ok_or("the setup named no pack")?;
             let status = goal_statuses(world, pack).await?;
             let crafts = world
@@ -1268,7 +1332,17 @@ mod tests {
                 .iter()
                 .all(|s| s.milestone && s.id.ends_with("-milestone") && s.minutes == 40.0)
         );
-        assert_eq!(ids("all"), [ids("quick"), ids("milestone")].concat());
+        assert!(
+            tier("milestone2")
+                .unwrap()
+                .iter()
+                .all(|s| s.milestone && s.id.ends_with("-milestone2") && s.minutes == 60.0)
+        );
+        assert_eq!(ids("milestone2").len(), 4);
+        assert_eq!(
+            ids("all"),
+            [ids("quick"), ids("milestone"), ids("milestone2")].concat()
+        );
         assert!(tier("long").is_err());
     }
 
@@ -1282,6 +1356,12 @@ mod tests {
         assert_eq!(
             first_input(&setup),
             "first lab input p (for t, after: nothing)"
+        );
+        let second =
+            json!({"first": "a", "first_tech": "ta", "pack": "b", "tech": "tb", "walked": "x, ta"});
+        assert_eq!(
+            first_input(&second),
+            "second lab input b (for tb, after: x, ta; rung 1 a via ta)"
         );
     }
 
