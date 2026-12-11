@@ -126,9 +126,17 @@ local function own(rec, name)
   local best, id
   -- (Not the sorting cell's own recyclers: this is the hand-fed site's, found again from its recycler.)
   local cell = rec.auto and rec.auto.sort and rec.auto.sort[rec.entity.surface.name]
+  -- (Exactly its two recyclers' spots, CELL.r1 and CELL.r2: a hand-fed site's one standing nearby is its own.)
+  local function in_cell(entity)
+    if not cell then return false end
+    for _, r in ipairs({{0, 0}, {-3, -1}}) do
+      if math.abs(entity.position.x - (cell.x + r[1])) < 0.6 and math.abs(entity.position.y - (cell.y + r[2])) < 0.6 then return true end
+    end
+    return false
+  end
   for unit, entity in pairs(rec.built or {}) do
     if entity.valid and entity.name == name and entity.surface == rec.entity.surface and (not id or unit < id)
-        and not (cell and math.abs(entity.position.x - cell.x) < 8 and math.abs(entity.position.y - cell.y) < 8) then
+        and not in_cell(entity) then
       best, id = entity, unit
     end
   end
@@ -136,8 +144,7 @@ local function own(rec, name)
   if not best then
     local home = rec.auto and rec.auto.home or rec.entity.position
     for _, entity in ipairs(rec.entity.surface.find_entities_filtered{name = name, force = rec.entity.force, position = home, radius = 64}) do
-      if not (cell and math.abs(entity.position.x - cell.x) < 8 and math.abs(entity.position.y - cell.y) < 8)
-          and (not id or entity.unit_number < id) then
+      if not in_cell(entity) and (not id or entity.unit_number < id) then
         best, id = entity, entity.unit_number
       end
     end
@@ -473,7 +480,8 @@ local function find_cell(c, parts)
   -- On the nearest scrap patch (the first spot from its nearest tile with scrap under the drill south of the input chest, which
   -- the drill then fills) when a drill can stand there: the input chest is then drill-fed.
   local drill = scrap_drill()
-  if drill and not s.sort_no_patch then
+  -- (Only once a drill can really be had: before that the cell stays near home, where a fresh start builds and feeds it fastest.)
+  if drill and drill_now(e) and not s.sort_no_patch then
     local near = e.surface.find_entities_filtered{name = "scrap", position = home, radius = PATCH_REACH}
     local best, bd
     for _, r in ipairs(near) do

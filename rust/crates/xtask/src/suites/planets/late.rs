@@ -1159,7 +1159,7 @@ pub(super) async fn check_sorting_fresh(w: &World<'_>) -> R<String> {
             && re(r"sorting cell")?.is_match(goal["fed"].as_str().unwrap_or("")),
         "a fresh start's red science goal is a sorting-cell goal, not blocked ({r})"
     );
-    let read = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local o = {tick = game.tick, job = rec.job and rec.job.describe or "", status = rec.auto and rec.auto.status or "", rec = 0, ins = 0, asm = 0, acc = 0, packs = 0, researched = {}} for _, n in ipairs({"recycling", "electronics", "automation-science-pack", "automation"}) do o.researched[n] = e.force.technologies[n].researched end
+    let read = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity if not e.valid then rcon.print("{}") return end local o = {tick = game.tick, job = rec.job and rec.job.describe or "", status = rec.auto and rec.auto.status or "", rec = 0, ins = 0, asm = 0, acc = 0, packs = 0, researched = {}} for _, n in ipairs({"recycling", "electronics", "automation-science-pack", "automation"}) do o.researched[n] = e.force.technologies[n].researched end
 for _, x in ipairs(e.surface.find_entities_filtered{force = e.force}) do if x.name == "recycler" then o.rec = o.rec + 1 elseif x.name == "inserter" then o.ins = o.ins + 1 elseif x.name == "assembling-machine-1" then o.asm = o.asm + 1 elseif x.name == "accumulator" then o.acc = o.acc + 1 end end
 o.cell = rec.auto and rec.auto.sort and rec.auto.sort[e.surface.name]
 if o.cell then local p = e.surface.find_entities_filtered{type = "container", position = {o.cell.x - 0.5, o.cell.y - 8.5}, radius = 0.3}[1] o.packs = p and p.get_item_count("automation-science-pack") or 0 end
