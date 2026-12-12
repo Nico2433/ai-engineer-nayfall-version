@@ -576,7 +576,7 @@ pub(super) async fn check_gold_farm(w: &World<'_>) -> R<String> {
         .join(", ");
     let start = parse(
         &w.lua(&format!(
-            r##"{ai}local gone = 0 for _, x in pairs(s.find_entities_filtered{{name = {{"gold-stromatolite", "gold-stromatolite-plant"}}}}) do x.destroy() gone = gone + 1 end storage.sources_seen = nil storage.sources_counts = nil local c = {{x = math.floor(e.position.x) + 0.5, y = math.floor(e.position.y) + 18.5}} for _, x in pairs(s.find_entities_filtered{{area = {{{{c.x - 14, c.y - 14}}, {{c.x + 14, c.y + 14}}}}}}) do if x.type ~= "character" then x.destroy() end end local t = {{}} for x = c.x - 14, c.x + 14 do for y = c.y - 14, c.y + 14 do t[#t + 1] = {{name = (math.abs(x - c.x) <= 6 and math.abs(y - c.y) <= 6) and "natural-gold-soil" or "grass-1", position = {{x, y}}}} end end s.set_tiles(t) for _, r in ipairs({{"burner-agricultural-tower", "burner-inserter", "wooden-chest", "stone-furnace", "burner-mining-drill"}}) do if e.force.recipes[r] then e.force.recipes[r].enabled = true end end local had = {{}} for n, k in pairs({{{give}}}) do had[n] = e.get_item_count(n) e.insert{{name = n, count = k}} end rcon.print(helpers.table_to_json({{gone = gone, at = c, had = had}}))"##
+            r##"{ai}local gone = 0 for _, x in pairs(s.find_entities_filtered{{name = {{"gold-stromatolite", "gold-stromatolite-plant"}}}}) do x.destroy() gone = gone + 1 end for _, x in pairs(s.find_entities_filtered{{type = "agricultural-tower"}}) do x.destroy() end storage.sources_seen = nil storage.sources_counts = nil local c = {{x = math.floor(e.position.x) + 0.5, y = math.floor(e.position.y) + 18.5}} for _, x in pairs(s.find_entities_filtered{{area = {{{{c.x - 14, c.y - 14}}, {{c.x + 14, c.y + 14}}}}}}) do if x.type ~= "character" then x.destroy() end end local t = {{}} for x = c.x - 14, c.x + 14 do for y = c.y - 14, c.y + 14 do t[#t + 1] = {{name = (math.abs(x - c.x) <= 6 and math.abs(y - c.y) <= 6) and "natural-gold-soil" or "grass-1", position = {{x, y}}}} end end s.set_tiles(t) for _, r in ipairs({{"burner-agricultural-tower", "burner-inserter", "wooden-chest", "stone-furnace", "burner-mining-drill"}}) do if e.force.recipes[r] then e.force.recipes[r].enabled = true end end local had = {{}} for n, k in pairs({{{give}}}) do had[n] = e.get_item_count(n) e.insert{{name = n, count = k}} end rcon.print(helpers.table_to_json({{gone = gone, at = c, had = had}}))"##
         ))
         .await?,
     )?;
@@ -612,6 +612,7 @@ pub(super) async fn check_gold_farm(w: &World<'_>) -> R<String> {
         "the goal says the farm is automated and the carrying is by hand ({first})"
     );
     w.lua("game.speed = 20 rcon.print(1)").await?;
+    let mut last_farm = Value::Null;
     let mut max_plants = 0.0;
     let mut state = Value::Null;
     let mut plates = 0.0;
@@ -622,22 +623,38 @@ pub(super) async fn check_gold_farm(w: &World<'_>) -> R<String> {
         .await?;
         state = parse(
             &w.lua(&format!(
-                r##"{ai}local plants = s.count_entities_filtered{{name = "gold-stromatolite-plant"}} local gid = "{gid}" local fid = "{fid}" local o = {{plants = plants, plates = 0, held = e.get_item_count("gold-plate")}} for _, x in ipairs(storage.goals[0].list) do if x.id == gid then o.status = x.status o.reason = x.reason local b = x.block for _, out in ipairs(b and b.outputs or {{}}) do if out.chest then local c = s.find_entities_filtered{{type = "container", force = "player", position = out.chest, radius = 0.5}}[1] if c then o.plates = o.plates + c.get_item_count("gold-plate") end end end elseif x.id == fid then o.farm = x.status o.harvested = x.farm.harvested local c = x.farm.site and s.find_entities_filtered{{type = "container", force = "player", position = x.farm.site.chest, radius = 0.5}}[1] if c then o.chest = {{ore = c.get_item_count("gold-ore"), bacteria = c.get_item_count("gold-bacteria"), seeds = c.get_item_count("gold-stromatolite-seed"), remnant = c.get_item_count("moist-stromatolite-remnant")}} end end end o.job = rec.job and rec.job.describe or "" o.auto = rec.auto and rec.auto.status or "" rcon.print(helpers.table_to_json(o))"##
+                r##"{ai}local plants = s.count_entities_filtered{{name = "gold-stromatolite-plant"}} local gid = "{gid}" local fid = "{fid}" local o = {{plants = plants, plates = 0, held = e.get_item_count("gold-plate")}} for _, x in ipairs(storage.goals[0].list) do if x.id == gid then o.status = x.status o.reason = x.reason local b = x.block for _, out in ipairs(b and b.outputs or {{}}) do if out.chest then local c = s.find_entities_filtered{{type = "container", force = "player", position = out.chest, radius = 0.5}}[1] if c then o.plates = o.plates + c.get_item_count("gold-plate") end end end elseif x.id == fid then o.farm = x.status o.harvested = x.farm.harvested o.discarded = x.farm.discarded local c = x.farm.site and s.find_entities_filtered{{type = "container", force = "player", position = x.farm.site.chest, radius = 0.5}}[1] if c then local ci = c.get_inventory(defines.inventory.chest) ci.set_bar(13) local more = c.get_item_count("gold-ore") - 60 if more > 0 then ci.remove{{name = "gold-ore", count = more}} storage.test_ore = (storage.test_ore or 0) + more end o.ore_taken = storage.test_ore o.chest = {{ore = c.get_item_count("gold-ore"), bacteria = c.get_item_count("gold-bacteria"), seeds = c.get_item_count("gold-stromatolite-seed"), remnant = c.get_item_count("moist-stromatolite-remnant")}} end end end o.farms = {{}} for _, x in ipairs(storage.goals[0].list) do if x.farm and x.status ~= "CANCELLED" then o.farms[#o.farms + 1] = x.id .. ":" .. tostring(x.farm.product) .. ":" .. x.status end end o.upkeep = storage.goals[0].upkeep_at o.tick = game.tick o.job = rec.job and rec.job.describe or "" o.auto = rec.auto and rec.auto.status or "" rcon.print(helpers.table_to_json(o))"##
             ))
             .await?,
         )?;
+        if state["farm"] != last_farm {
+            eprintln!(
+                "gold farm: farm goal {} -> {}; {state}",
+                last_farm, state["farm"]
+            );
+            last_farm = state["farm"].clone();
+        }
         let p = state["plants"].as_f64().unwrap_or(0.0);
         if p > max_plants {
             max_plants = p;
         }
         plates = state["plates"].as_f64().unwrap_or(0.0) + state["held"].as_f64().unwrap_or(0.0);
-        if max_plants > 2.0 && plates > 0.0 {
+        if max_plants > 2.0
+            && plates > 0.0
+            && state["discarded"]["moist-stromatolite-remnant"]
+                .as_f64()
+                .unwrap_or(0.0)
+                > 0.0
+        {
             break;
         }
         sleep(Duration::from_millis(1000)).await;
     }
     w.lua("game.speed = 1 rcon.print(1)").await?;
-    if !(max_plants > 2.0 && plates > 0.0) {
+    let thrown = state["discarded"]["moist-stromatolite-remnant"]
+        .as_f64()
+        .unwrap_or(0.0);
+    if !(max_plants > 2.0 && plates > 0.0 && thrown > 0.0) {
         eprintln!("gold farm: max plants {max_plants}, plates {plates}: {state}");
     }
     check!(
@@ -650,11 +667,25 @@ pub(super) async fn check_gold_farm(w: &World<'_>) -> R<String> {
         plates > 0.0,
         "gold-plate was made from the farm's gold (plates {plates}; {state})"
     );
+    // The chest had 12 slots (a bar): the remnants (25 a plant) were cut down to a stack when it neared full, the gold kept coming, and
+    // the goal says what was thrown away and what it is good for.
+    check!(
+        case,
+        thrown > 0.0,
+        "the harvest chest's surplus remnants were thrown away so the harvest kept going ({state})"
+    );
+    let farm_status = tool(w, "goal", json!({"action": "status", "id": fid})).await?;
+    check!(
+        case,
+        re(r"thrown away so the full harvest chest keeps room for gold-bacteria and gold-stromatolite-seed.*\d+ moist-stromatolite-remnant \(.*ingredient of")?
+            .is_match(farm_status["result"]["byproducts_discarded"].as_str().unwrap_or("")),
+        "the farm goal says what it threw away and what that is good for ({farm_status})"
+    );
     tool(w, "goal", json!({"action": "cancel", "id": gid})).await?;
     tool(w, "goal", json!({"action": "cancel", "id": fid})).await?;
     tool(w, "stop", json!({})).await?;
     Ok(format!(
-        "gold farm: {} wild stromatolites removed, a goal for gold-plate added farm {fid} (gold-bacteria, self-seeding), up to {max_plants} plants from 2 seeds, {plates} gold-plate made (farm chest {})",
+        "gold farm (12-slot chest, {thrown} remnants thrown away, gold kept coming): {} wild stromatolites removed, a goal for gold-plate added farm {fid} (gold-bacteria, self-seeding), up to {max_plants} plants from 2 seeds, {plates} gold-plate made (farm chest {})",
         start["gone"], state["chest"]
     ))
 }

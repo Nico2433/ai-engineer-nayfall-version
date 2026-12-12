@@ -944,6 +944,50 @@ function M.inserted(rec, target, item, n)
 end
 goals.farm_inserted = M.inserted
 
+-- The harvest chest stalls the tower's inserter once it is full, whatever fills it: a plant gives byproducts nobody asked for beside its
+-- product and seed (Lignumis's stromatolite gives 25 moist-stromatolite-remnant a plant; a farm of 20 plants fills a wooden chest in
+-- about 6 harvests). The farm's own upkeep: once the chest is nearly full (at most a quarter of its usable slots empty, two at least),
+-- every other item in it is cut down to one stack, the rest thrown away and counted in F.discarded (the goal's description says so,
+-- with what the item is good for). What is wanted is never touched: the goal's product, what spoils from it, the seed.
+-- (A chest can't filter by item (LuaInventory.supports_filters is false for it) and a burner inserter has no filter slots; the bar
+-- only limits the slots, not which item takes them.)
+local function drain_byproducts(rec, F, goal, chest)
+  local inv = chest.get_inventory(defines.inventory.chest)
+  if not inv then return end
+  local bar = inv.supports_bar() and inv.get_bar() or (#inv + 1)
+  local usable = math.min(#inv, bar - 1)
+  -- (Counted slot by slot up to the bar: count_empty_stacks counts the barred slots too unless told not to.)
+  local free = 0
+  for i = 1, usable do if not inv[i].valid_for_read then free = free + 1 end end
+  if free > math.max(2, math.floor(usable / 4)) then return end
+  local wanted = {[F.seed] = true, [goal.item] = true}
+  if F.product then wanted[F.product] = true end
+  for _, x in ipairs(goals.spoils_chain(goal.item)) do wanted[x] = true end
+  for _, x in ipairs(goals.spoils_chain(F.product or goal.item)) do wanted[x] = true end
+  for _, other in ipairs(goals.list(rec.id)) do
+    local G = other.farm
+    if G and other ~= goal and other.status ~= "CANCELLED" and G.product then wanted[G.product] = true end
+  end
+  local names = {}
+  -- (Nor what another farm of the engineer's grows, nor the world's fuel.)
+  local fuel = goals.fuel_item(rec.entity.surface, rec.entity.force)
+  for _, st in ipairs(inv.get_contents()) do
+    if not wanted[st.name] and st.name ~= fuel then names[#names + 1] = st.name end
+  end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local keep = prototypes.item[name].stack_size
+    local n = inv.get_item_count(name) - keep
+    if n > 0 then
+      local removed = inv.remove{name = name, count = n}
+      if removed > 0 then
+        F.discarded = F.discarded or {}
+        F.discarded[name] = (F.discarded[name] or 0) + removed
+      end
+    end
+  end
+end
+
 -- The farm's status from the world: built (tower, chest, inserter, power for an electric tower), what its
 -- tower harvested (M.tower_mined) and, apart, what reached the chest (delivered: the most it has held past
 -- what was there at the start), the seeds left (held, starter chests, the tower, the chest), plants growing
@@ -993,6 +1037,7 @@ function M.evaluate(rec, goal)
   F.seeds_left = (supplies.held[F.seed] or 0) + (supplies.chest[F.seed] or 0) + (input and input.get_item_count(F.seed) or 0) +
     (out and out.get_item_count(F.seed) or 0) + (chest and chest.get_item_count(F.seed) or 0)
   F.growing = F.area and surface.count_entities_filtered{name = F.plant, area = F.area} or 0
+  if chest then drain_byproducts(rec, F, goal, chest) end
   for _, t in ipairs(goal.tasks) do
     local before = t.status
     if t.kind == "BUILD" then
@@ -1013,6 +1058,19 @@ function M.evaluate(rec, goal)
         or F.self_seeding and "self-seeding" or ("finite (" .. F.seeds_left .. " left)")))
   end
 end
+
+-- Every farm goal that runs: its harvest chest kept clear of byproducts (goals.replan_tick calls this, so a busy engineer doesn't leave it).
+function M.upkeep(rec, book)
+  local surface = rec.entity.surface
+  for _, goal in ipairs(book.list) do
+    local F = goal.farm
+    if F and F.site and (goal.status == "ACTIVE" or goal.status == "COMPLETE") and goal.surface == surface.name then
+      local chest = find(surface, F.chest, F.site.chest)
+      if chest then drain_byproducts(rec, F, goal, chest) end
+    end
+  end
+end
+goals.farm_upkeep = M.upkeep
 
 goals.evaluate_farm = M.evaluate
 

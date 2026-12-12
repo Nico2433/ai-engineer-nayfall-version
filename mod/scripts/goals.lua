@@ -2945,6 +2945,9 @@ local function spoils_to(item)
   return out
 end
 
+-- What `item` turns into by spoiling, step by step (farm.lua keeps these in the harvest chest).
+function M.spoils_chain(item) return spoils_to(item) end
+
 -- The engineer's farm goals (not cancelled, on its surface) whose plant gives `item`, or something that spoils into it (in the harvest chest).
 function M.farms_of(rec, item)
   local out = {}
@@ -3999,6 +4002,11 @@ end
 function M.replan_tick(rec)
   local book = (storage.goals or {})[rec.id]
   if not book or not (rec.entity and rec.entity.valid) then return end
+  -- (The farms' harvest chests, whatever the engineer is busy with: farm.lua's upkeep, every ten seconds.)
+  if M.farm_upkeep and game.tick >= (book.upkeep_at or 0) then
+    book.upkeep_at = game.tick + 600
+    M.farm_upkeep(rec, book)
+  end
   if not book.replan_cursor then
     if game.tick < (book.replan_at or REPLAN_TICKS) then return end
     book.replan_cursor = 1
@@ -4152,6 +4160,26 @@ function M.describe(goal, full)
     d.fed = "planted by a tower (" .. F.tower .. (at and (" at " .. serpent.line(util.pos(at))) or ", not placed yet") .. "); seeds: " ..
       (F.self_seeding and "self-seeding" or (F.seed_goal and ("made by goal " .. F.seed_goal .. ", carried to the tower by hand") or ("finite (" .. (F.seeds_left or 0) .. " " .. F.seed .. " left, about as many harvests)")))
     d.harvested = F.harvested > 0 and F.harvested or nil
+    -- (Byproducts thrown out of the full harvest chest, farm.lua drain_byproducts: said with what each is good for, never silently.)
+    if F.discarded and next(F.discarded) then
+      local parts = {}
+      local names = {}
+      for name in pairs(F.discarded) do names[#names + 1] = name end
+      table.sort(names)
+      for _, name in ipairs(names) do
+        local uses = {}
+        local it = prototypes.item[name]
+        if it and it.fuel_value and it.fuel_value > 0 then uses[#uses + 1] = "burns as fuel" end
+        if it and it.spoil_result then uses[#uses + 1] = "spoils into " .. it.spoil_result.name end
+        local rs = {}
+        for rname in pairs(prototypes.get_recipe_filtered{{filter = "has-ingredient-item", elem_filters = {{filter = "name", name = name}}}}) do rs[#rs + 1] = rname end
+        table.sort(rs)
+        if #rs > 0 then uses[#uses + 1] = "an ingredient of " .. table.concat(rs, ", ", 1, math.min(#rs, 3)) end
+        parts[#parts + 1] = F.discarded[name] .. " " .. name .. (#uses > 0 and (" (" .. table.concat(uses, "; ") .. ")") or " (no use found)")
+      end
+      d.byproducts_discarded = "thrown away so the full harvest chest keeps room for " .. goal.item .. " and " .. F.seed .. " (one stack of each byproduct is kept; it is only cut once the chest is nearly full, so take what you want from it before): " ..
+        table.concat(parts, "; ") .. "."
+    end
     -- (What the engineer carried from its chest to machines of other goals, by hand.)
     d.carried = F.carried and F.carried > 0 and F.carried or nil
     d.growing = F.growing and F.growing > 0 and F.growing or nil
