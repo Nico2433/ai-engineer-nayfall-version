@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what was decided, why, and what would make us revisit it.
 
+## 2026-12-11: Defense is two tools and a drive tool, built on `steps`
+
+**Decision.** `defense` (status, arm, artillery: answers at once) and `fortify` (a job: turrets, walls, ammo; `urgent` is the reaction to an attack) are separate tools, and `drive` is its own job tool. Fortify is a *tolerant* `steps` job (a failed step is skipped and reported, its group's later steps with it) rather than a new job kind; the keep-loaded upkeep and the `base_attacked` event live in `defense.lua`, not in keep-busy, so they work with autopilot off and off Nauvis.
+
+**Why.** Putting fortify in `defense` as an action would flag the whole tool as a job (the app tells the model to end its turn after a job starts, wrong for `arm` and `artillery`); splitting keeps one rule per tool and still only three new tools for a 9B model. A strict `steps` job failed at the first blocked wall and lost the rest of a batch (the Lignumis playtest); tolerance with a reported `skipped` list is the fix, and it reuses the place/insert code. Turret spots are chosen within 1.5 tiles of the asked ring and never drift, so the requested center and radius hold (the playtest's radius-over-40 drift).
+
+**Honesty rule.** Turrets and walls are hand-placed and ammo is carried by hand: results say so, never "automated". Nothing feeds a turret by belt.
+
+**Revisit if** belt- or inserter-fed turret lines get an executor (then upkeep can be verified rather than assumed), or trains are wanted.
+
 ## 2026-11-28: Test operations survive a watcher joining
 
 **Decision.** Test-only operations (`test_spawn`, `test_message`, `test_keep_busy`, `test_plan`) work in a "test world": one whose first test operation came before any player joined. Before, any player having joined turned them off for good, so watching a test broke it.

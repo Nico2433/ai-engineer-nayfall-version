@@ -266,10 +266,13 @@ function M.defend(rec)
   if gun and gun.valid_for_read and ammo and ammo.valid_for_read then
     local range = gun.prototype.attack_parameters.range
     local best_d
-    for _, enemy in ipairs(e.surface.find_entities_filtered{position = e.position, radius = range, force = "enemy", type = "unit"}) do
+    -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
+    for _, enemy in ipairs(e.surface.find_entities_filtered{position = e.position, radius = range, type = {"unit", "spider-unit", "segmented-unit"}}) do
       local d = util.distance(e.position, enemy.position)
-      if not best_d or d < best_d then target, best_d = enemy, d end
+      if enemy.force ~= e.force and e.force.is_enemy(enemy.force) and (not best_d or d < best_d) then target, best_d = enemy, d end
     end
+    -- (Area weapons stay quiet with its own buildings in their blast: set by defense.lua.)
+    if target and M.shoot_guard and not M.shoot_guard(rec, ammo.name, target.position) then target = nil end
   end
   if target then
     e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
@@ -297,7 +300,8 @@ function M.care(rec)
         local player = rec.owner > 0 and game.get_player(rec.owner)
         if player and player.connected then gui.note(rec.id, "Put on light armor.") end
       end
-    elseif not rec.job and not rec.crafting and e.crafting_queue_size == 0 then
+    elseif not rec.job and not rec.crafting and e.crafting_queue_size == 0 and not (rec.defense and rec.defense.low) then
+      -- (Not while its turrets are short of ammo: defense.lua's upkeep needs the same plates for magazines, ammo first.)
       local recipe = e.force.recipes["light-armor"]
       if recipe and recipe.enabled and e.get_craftable_count("light-armor") > 0 then
         -- Queued quietly (not rec.crafting): its end doesn't wake the AI.
@@ -460,6 +464,22 @@ function M.halt(rec)
   if not (e and e.valid) then return end
   e.walking_state = {walking = false}
   e.mining_state = {mining = false}
+  -- A car it was driving brakes (vehicle.lua's drive job steers it every tick; a job ended or stopped leaves no pedal held).
+  local v = e.vehicle
+  if v and v.valid and v.type == "car" then
+    v.riding_state = {acceleration = defines.riding.acceleration.nothing, direction = defines.riding.direction.straight}
+  end
+end
+
+-- Gets the engineer out of the vehicle it is in, if any (a walking job starts on foot).
+function M.leave_vehicle(rec)
+  local e = rec.entity
+  local v = e and e.valid and e.vehicle
+  if v and v.valid then
+    if v.type == "car" then v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight} end
+    v.set_driver(nil)
+    return v
+  end
 end
 
 return M

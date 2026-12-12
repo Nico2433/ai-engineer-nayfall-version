@@ -7,6 +7,7 @@ pub mod autopilot;
 pub mod bus;
 pub mod bus_turned;
 pub mod corpse;
+pub mod defense;
 pub mod engineer_ids;
 pub mod fluid_lines;
 pub mod game;
@@ -43,6 +44,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "game" => || Box::pin(game::run()),
         "game-agent" => || Box::pin(game_agent::run()),
         "corpse" => || Box::pin(corpse::run()),
+        "defense" => || Box::pin(defense::run()),
         "lines" => || Box::pin(lines::run()),
         "order" => || Box::pin(order::run()),
         "planets" => || Box::pin(planets::run()),

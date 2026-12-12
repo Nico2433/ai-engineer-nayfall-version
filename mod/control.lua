@@ -26,6 +26,7 @@ local roster = require("scripts.roster")
 local base_supply = require("scripts.base_supply")
 local farm = require("scripts.farm")
 local outpost = require("scripts.outpost")
+local defense = require("scripts.defense")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -341,7 +342,7 @@ for _, t in ipairs(ATTACKED_TYPES) do died_filters[#died_filters + 1] = {filter 
 
 script.on_event(defines.events.on_entity_died, function(event)
   local entity = event.entity
-  if event.force and event.force.name == "enemy" then autopilot.attacked(entity) end
+  if event.force and entity.force and entity.force.is_enemy(event.force) then autopilot.attacked(entity); defense.note_attack(entity) end
   compat.removed(entity.unit_number) -- (a mod's helpers for it: Obsidiax's heater under our building)
   if entity.type ~= "character" then return end
   for _, id in ipairs(util.engineer_order()) do
@@ -356,6 +357,23 @@ script.on_event(defines.events.on_entity_died, function(event)
     end
   end
 end, died_filters)
+-- Biters hitting something of ours (the engineer, turrets, walls, buildings): defense.note_attack tells the app (at most every 30 s) and
+-- remembers where. Filtered by the damaged entity's type, so only fights over our things reach the handler.
+local damaged_filters = {{filter = "type", type = "wall"}, {filter = "damage-type", type = "impact"}}
+for _, t in ipairs(ATTACKED_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
+script.on_event(defines.events.on_entity_damaged, function(event)
+  local entity = event.entity
+  if not (entity and entity.valid) then return end
+  -- A vehicle the engineer drives hit one of its own things: remembered for repair (defense.lua).
+  if event.damage_type and event.damage_type.name == "impact" then defense.vehicle_hit(entity, event) end
+  -- Hostile: any force that is an enemy of the damaged thing's (the biters, a mod's natives), not just the one named `enemy`.
+  local attacker = event.force or (event.cause and event.cause.valid and event.cause.force) or nil
+  if attacker and entity.force and entity.force.is_enemy(attacker) then
+    if entity.type == "character" then defense.engineer_hit(entity, event) else defense.note_attack(entity) end
+  end
+end, damaged_filters)
+-- Turrets owned by the engineer stay loaded while it is idle (keep-busy on Nauvis does its own).
+script.on_nth_tick(defense.UPKEEP_TICKS, function() defense.tick() end)
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
 -- A part of a goal's fluid line mined by a player or robot is the owner's choice: not put back (goals.part_removed).

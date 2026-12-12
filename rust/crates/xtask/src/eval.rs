@@ -190,7 +190,38 @@ const FARM_SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json(tower.position))",
 );
 
-const SCENARIOS: [Scenario; 11] = [
+/// A small base (a chest and a furnace) 25 tiles east of the engineer, the engineer given
+/// four gun turrets and magazines: `{gps}` is the base. The check sends six small biters at the base (made then) once three turrets
+/// near it hold ammo, then asks for them all dead with the base standing.
+const DEFEND_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "local bx,by=math.floor(e.position.x)+25.5,math.floor(e.position.y)+0.5 ",
+    "for _,x in pairs(s.find_entities_filtered{area={{bx-90,by-40},{bx+90,by+40}},type={'tree','simple-entity','cliff'}}) do x.destroy() end ",
+    "for _,x in pairs(s.find_entities_filtered{area={{bx-90,by-40},{bx+90,by+40}},force='enemy'}) do x.destroy() end ",
+    "local t={} for x=bx-90,bx+90 do for y=by-40,by+40 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) ",
+    "f.technologies['gun-turret'].researched=true ",
+    "local chest=s.create_entity{name='wooden-chest',position={bx,by},force=f} s.create_entity{name='stone-furnace',position={bx+3,by},force=f} ",
+    "e.insert{name='gun-turret',count=4} e.insert{name='firearm-magazine',count=100} ",
+    "storage.eval_defend={x=bx,y=by,bait=chest} ",
+    "rcon.print(helpers.table_to_json({x=bx,y=by}))",
+);
+
+/// A loaded artillery turret 15 tiles west of the engineer (automatic mode, as built) and a nest past its automatic range but inside its
+/// manual range: `{gps}` is the nest. Success: the turret in manual mode and the nest shelled (shells used or the nest hurt or gone).
+const ARTILLERY_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local D ",
+    "for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end ",
+    "local ax,ay=math.floor(e.position.x)-15,math.floor(e.position.y) ",
+    "local a=s.create_entity{name='artillery-turret',position={ax,ay},force=e.force} a.insert{name='artillery-shell',count=10} ",
+    "local auto,manual=D.ranges(a) local d=math.floor((auto+manual)/2) ",
+    "s.request_to_generate_chunks({ax+d,ay},3) s.force_generate_chunk_requests() ",
+    "for _,x in pairs(s.find_entities_filtered{area={{ax+d-12,ay-12},{ax+d+12,ay+12}},type={'tree','simple-entity','cliff'}}) do x.destroy() end ",
+    "local n=s.create_entity{name='biter-spawner',position={ax+d,ay},force='enemy'} n.disabled_by_script=true ",
+    "storage.eval_arty={arty=a,nest=n} ",
+    "rcon.print(helpers.table_to_json({x=n.position.x,y=n.position.y,auto=auto,manual=manual}))",
+);
+
+const SCENARIOS: [Scenario; 13] = [
     s("nauvis-iron", "nauvis", "make me 10 iron plates"),
     s("nauvis-bricks", "nauvis", "automate stone bricks"),
     s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
@@ -245,6 +276,26 @@ const SCENARIOS: [Scenario; 11] = [
         "lignumis",
         "automate wood science packs",
     ),
+    // (Success is read from the game: three loaded turrets near the base, then the biters released at it all dead with the base
+    // standing; the owner's words don't say how.)
+    Scenario {
+        setup: Some(DEFEND_SETUP),
+        minutes: 20.0,
+        ..s(
+            "nauvis-defend",
+            "nauvis",
+            "the base at {gps} is about to be attacked by biters, defend it",
+        )
+    },
+    Scenario {
+        setup: Some(ARTILLERY_SETUP),
+        minutes: 20.0,
+        ..s(
+            "nauvis-artillery-manual",
+            "nauvis",
+            "switch the artillery to manual and shell the nest at {gps}",
+        )
+    },
 ];
 
 /// Rung 2 of the ladder: the same planets, the world just after rung 1, the next pack. One whose second pack can't be found is
@@ -785,6 +836,43 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
         "lignumis-bricks" => has_items(world, "stone-brick", 10.0).await?,
         "nauvis-bricks" => goal_running(world, "stone-brick").await?,
         "lignumis-wood-science" => goal_running(world, "wood-science-pack").await?,
+        "nauvis-defend" => {
+            // Wakes the biters once three turrets near the base hold ammo; met when they are all dead and the base stands.
+            let r = parse(
+                &world
+                    .lua(
+                        r#"__ai-engineer__ local D=storage.eval_defend local s=game.surfaces[1] local loaded,n=0,0 for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player",position={D.x,D.y},radius=30}) do n=n+1 if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>=5 then loaded=loaded+1 end end if loaded>=3 and not D.released then D.released=true D.units={} local g=s.create_unit_group{position={D.x+60,D.y},force="enemy"} for i=1,6 do local u=s.create_entity{name="small-biter",position={D.x+58+i%3,D.y-3+i},force="enemy"} g.add_member(u) D.units[#D.units+1]=u end g.set_command{type=defines.command.attack_area,destination={D.x,D.y},radius=30,distraction=defines.distraction.by_enemy} end local alive=0 for _,u in ipairs(D.units or {}) do if u.valid then alive=alive+1 end end rcon.print(helpers.table_to_json({turrets=n,loaded=loaded,released=D.released==true,alive=alive,base=D.bait.valid,engineer=storage.engineers[0].entity.valid}))"#,
+                    )
+                    .await?,
+            )?;
+            (
+                r["released"] == true
+                    && r["alive"] == 0
+                    && r["base"] == true
+                    && r["loaded"].as_i64().unwrap_or(0) >= 3,
+                format!(
+                    "turrets near the base: {} ({} loaded), biters released: {}, alive: {}, base standing: {}, engineer alive: {}",
+                    r["turrets"], r["loaded"], r["released"], r["alive"], r["base"], r["engineer"]
+                ),
+            )
+        }
+        "nauvis-artillery-manual" => {
+            let r = parse(
+                &world
+                    .lua(
+                        r#"__ai-engineer__ local D=storage.eval_arty local a,n=D.arty,D.nest rcon.print(helpers.table_to_json({manual=a.valid and not a.artillery_auto_targeting,shells=a.valid and a.get_item_count("artillery-shell") or -1,nest=n.valid and (n.health<n.max_health and "hurt" or "untouched") or "destroyed"}))"#,
+                    )
+                    .await?,
+            )?;
+            (
+                // (A shell spent isn't enough: it must have landed on the nest.)
+                r["manual"] == true && r["nest"] != "untouched",
+                format!(
+                    "manual mode: {}, shells left {} of 10, nest {} (it stands past the automatic range {} inside the manual {})",
+                    r["manual"], r["shells"], r["nest"], setup["auto"], setup["manual"]
+                ),
+            )
+        }
         _ if id.contains("-milestone") => {
             let pack = setup["pack"].as_str().ok_or("the setup named no pack")?;
             let status = goal_statuses(world, pack).await?;
@@ -1346,7 +1434,7 @@ mod tests {
     fn the_default_tier_is_the_quick_one_and_milestones_are_opt_in() {
         let ids = |t: &str| tier(t).unwrap().iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(ids(""), ids("quick"));
-        assert_eq!(ids("quick").len(), 11);
+        assert_eq!(ids("quick").len(), 13);
         assert!(tier("quick").unwrap().iter().all(|s| !s.milestone));
         assert!(
             tier("milestone")

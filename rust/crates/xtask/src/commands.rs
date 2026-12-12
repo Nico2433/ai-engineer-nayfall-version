@@ -33,6 +33,10 @@ pub const SUITES: &[Suite] = &[
     s("stash", ""),
     s("order", ""),
     s("corpse", ""),
+    s(
+        "defense",
+        "CASE=arm,fortify,biters,upkeep,artillery,vehicle (later ones need fortify)",
+    ),
     s("tasks", ""),
     s(
         "migration",
@@ -90,7 +94,7 @@ mod tests {
 
     #[test]
     fn every_listed_suite_runs_and_names_are_unique() {
-        assert_eq!(SUITES.len(), 28);
+        assert_eq!(SUITES.len(), 29);
         for s in SUITES {
             assert!(crate::suites::ported(s.name).is_some(), "{}", s.name);
         }

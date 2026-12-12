@@ -363,6 +363,41 @@ fn describe_event(item: &PollItem) -> String {
             d("item"),
             d("result")
         ),
+        "base_attacked" => format!(
+            "base_attacked at {}: {} attacker(s) near, {} was hit. You have {} turret(s) ({} loaded), {}. {}",
+            js::stringify_opt(data.get("position")),
+            d("attackers"),
+            d("what"),
+            d("turrets"),
+            d("turrets_loaded"),
+            if truthy("armed") {
+                "you are armed"
+            } else {
+                "you are unarmed"
+            },
+            match data.get("note") {
+                Some(v) if !v.is_null() => js::display(Some(v)),
+                _ => String::new(),
+            }
+        ),
+        "engineer_attacked" => format!(
+            "engineer_attacked: {} hit you at {} (health {}/{}, {} hostile near, you are {}). {}",
+            d("attacker"),
+            js::stringify_opt(data.get("position")),
+            d("health"),
+            d("max_health"),
+            d("attackers"),
+            if truthy("armed") { "armed" } else { "unarmed" },
+            match data.get("note") {
+                Some(v) if !v.is_null() => js::display(Some(v)),
+                _ => String::new(),
+            }
+        ),
+        "defense_ammo_short" => format!(
+            "defense_ammo_short: {} turret(s) are low on ammo and I can't get more: {}. Tell your owner in a sentence what to bring.",
+            d("turrets_low"),
+            d("reason")
+        ),
         "keep_busy_needs_owner" => {
             if truthy("told_owner") {
                 format!(

@@ -19,6 +19,8 @@ local salvage = require("scripts.salvage")
 local site = require("scripts.site")
 local marks = require("scripts.marks")
 local base_supply = require("scripts.base_supply")
+local defense = require("scripts.defense")
+local vehicle = require("scripts.vehicle")
 local M = {}
 local tools = {}
 
@@ -203,7 +205,8 @@ tools.observe = function(rec, args)
   local radius = math.min(math.max(args.radius or 24, 8), 64)
   local result = {
     engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
-      weapons = weapons(e),
+      weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec),
+      driving = e.vehicle and e.vehicle.valid and e.vehicle.name or nil,
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
       job = jobs.describe(rec),
       crafting_queue = e.crafting_queue_size > 0 and e.crafting_queue_size or nil,
@@ -1404,6 +1407,11 @@ jobs.saving_plates = function(rec)
   return saving ~= nil and game.tick < saving.till
 end
 
+-- Defense and vehicles (defense.lua, vehicle.lua).
+tools.defense = function(rec, args) return defense.run(rec, args) end
+tools.fortify = function(rec, args) return defense.fortify_tool(rec, args) end
+tools.drive = function(rec, args) return vehicle.drive(rec, args) end
+
 tools.recover_corpse = function(rec, args)
   if args.forget then
     local had = rec.corpse ~= nil
@@ -1487,7 +1495,7 @@ end
 -- Tools that move the engineer, use its hands or its inventory: refused while it builds the drills for
 -- an order (rec.starter). Small models went on placing drills and hand-smelting meanwhile, undoing it.
 local BUSY_WITH_ORDER = {craft = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
-  pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true}
+  pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true, fortify = true, drive = true}
 
 -- The arguments each tool (or steps action) documents as an item, entity or recipe name, with the prototype
 -- kinds each takes: only these are read as natural names (never goal ids, player names, notes or search text),

@@ -1,0 +1,1304 @@
+-- Defense (the `defense` tool): arming the engineer, fortifying a spot with turrets and walls, keeping owned turrets loaded,
+-- artillery modes and manual fire, and telling the app when the base is attacked.
+--
+-- What is automated and what isn't (said the same way in every result): turrets and walls are placed by the engineer's hands
+-- (a job), ammo is carried into turrets by it (from its inventory, its own chests, or magazines it crafts) while it is idle;
+-- nothing feeds a turret by belt or inserter, so a turret the engineer can't reach or has no ammo for runs dry.
+local util = require("scripts.util")
+local engineer = require("scripts.engineer")
+local jobs = require("scripts.jobs")
+local triggers = require("scripts.triggers")
+local autopilot = require("scripts.autopilot")
+local threat = require("scripts.threat")
+local M = {}
+
+-- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
+local AMMO_LOW, AMMO_FILL, AMMO_START = 10, 25, 10
+-- Artillery: shells are one to a stack, so a handful.
+local SHELL_LOW, SHELL_FILL = 1, 5
+local UPKEEP_TICKS = 150 -- (not 120: control.lua's respawn check holds that on_nth_tick)
+local ATTACK_TOLD = 30 * 60      -- at most one base_attacked event per engineer in this long
+local SHORT_TOLD = 5 * 60 * 60   -- and one ammo-short event
+local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 24, 40
+local RING_SLACK = 1.5           -- a turret stands within this many tiles of the asked radius, never further
+local WALL_GAP = 3               -- tiles from the turret ring out to the wall arc
+
+local GUN_RANK = {["pistol"] = 1, ["shotgun"] = 2, ["rocket-launcher"] = 2, ["flamethrower"] = 2, ["submachine-gun"] = 3, ["combat-shotgun"] = 3}
+local AMMO_RANK = {["firearm-magazine"] = 1, ["piercing-rounds-magazine"] = 2, ["uranium-rounds-magazine"] = 3, ["shotgun-shell"] = 1,
+  ["piercing-shotgun-shell"] = 2, ["rocket"] = 1, ["explosive-rocket"] = 2, ["flamethrower-ammo"] = 1}
+local TURRET_TYPES = {["ammo-turret"] = true}
+local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true}
+
+---------------------------------------------------------------------------
+-- Prototype knowledge (prototypes only, sorted: the same on every peer)
+
+local ammo_list
+local function ammo_names()
+  if not ammo_list then
+    ammo_list = {}
+    for name, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "ammo"}}) do
+      ammo_list[#ammo_list + 1] = {name = name, category = p.ammo_category and p.ammo_category.name}
+    end
+    table.sort(ammo_list, function(a, b) return a.name < b.name end)
+  end
+  return ammo_list
+end
+
+local function items_of_type(kind)
+  local out = {}
+  for name in pairs(prototypes.get_item_filtered{{filter = "type", type = kind}}) do out[#out + 1] = name end
+  table.sort(out)
+  return out
+end
+
+-- The set of ammo categories an attack takes (a gun item's or a turret's attack parameters).
+local function categories_of(ap)
+  local set = {}
+  if not ap then return set end
+  for _, c in ipairs(ap.ammo_categories or {}) do set[c] = true end
+  if ap.ammo_category then set[ap.ammo_category] = true end
+  return set
+end
+
+local function proto_categories(proto)
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  return categories_of(ok and ap or nil)
+end
+
+local function turret_categories(entity) return proto_categories(entity.prototype) end
+
+local function ammo_rank(name) return AMMO_RANK[name] or 0 end
+
+-- The best ammo (by rank, then name) of `cats` that `holder` (anything with get_item_count) holds, and how many.
+local function best_ammo(holder, cats)
+  local best, count
+  for _, a in ipairs(ammo_names()) do
+    if cats[a.category] then
+      local n = holder.get_item_count(a.name)
+      if n > 0 and (not best or ammo_rank(a.name) > ammo_rank(best)) then best, count = a.name, n end
+    end
+  end
+  return best, count
+end
+
+-- The best ammo of `cats` that the force can make at all (enabled recipe), whatever is held.
+local function makeable_ammo(force, cats)
+  local best
+  for _, a in ipairs(ammo_names()) do
+    local recipe = force.recipes[a.name]
+    if cats[a.category] and recipe and recipe.enabled and (not best or ammo_rank(a.name) > ammo_rank(best)) then best = a.name end
+  end
+  return best
+end
+
+-- The best ammo of `cats` the engineer can hand-craft from what it carries right now (else nil).
+local function craftable_ammo(e, cats)
+  local best
+  for _, a in ipairs(ammo_names()) do
+    local recipe = e.force.recipes[a.name]
+    if cats[a.category] and recipe and recipe.enabled and e.get_craftable_count(a.name) > 0
+      and (not best or ammo_rank(a.name) > ammo_rank(best)) then best = a.name end
+  end
+  return best
+end
+
+local function ammo_inventory(entity)
+  return entity.get_inventory(defines.inventory.turret_ammo) or entity.get_inventory(defines.inventory.artillery_turret_ammo)
+    or entity.get_inventory(defines.inventory.artillery_wagon_ammo)
+end
+
+local function ammo_count(entity)
+  local inv = ammo_inventory(entity)
+  return inv and inv.get_item_count() or 0
+end
+
+-- The engineer's own buildings of some types, by unit number.
+local function owned(rec, types)
+  local out = {}
+  for _, entity in pairs(rec.built or {}) do
+    if entity.valid and types[entity.type] and entity.surface == rec.entity.surface then out[#out + 1] = entity end
+  end
+  table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
+  return out
+end
+
+-- Why `name` can't be made now: not researched (and what unlocks it) or the ingredients short.
+local function why_not(e, name)
+  local recipe = e.force.recipes[name]
+  if not recipe then return name .. " doesn't exist in this game" end
+  if not recipe.enabled then
+    local techs = {}
+    for tname, tech in pairs(e.force.technologies) do
+      for _, effect in ipairs(tech.prototype.effects or {}) do
+        if effect.type == "unlock-recipe" and effect.recipe == name then techs[#techs + 1] = tname end
+      end
+    end
+    table.sort(techs)
+    return name .. " isn't researched" .. (techs[1] and (": research " .. techs[1]) or "")
+  end
+  local short = {}
+  for _, i in ipairs(recipe.ingredients) do
+    local have = e.get_item_count(i.name)
+    if have < i.amount then short[#short + 1] = i.amount .. " " .. i.name .. " (have " .. have .. ")" end
+  end
+  return name .. " needs " .. (#short > 0 and table.concat(short, ", ") or "ingredients made first")
+end
+
+local function can_craft(e, name)
+  local recipe = e.force.recipes[name]
+  return recipe and recipe.enabled and util.crafted_by(recipe, e.prototype.crafting_categories) and e.get_craftable_count(name) > 0
+end
+
+-- Queues hand-crafting like the craft tool does. `quiet`: its end doesn't wake the AI.
+local function craft(rec, name, count, quiet)
+  local e = rec.entity
+  local n = math.min(count, e.get_craftable_count(name))
+  if n <= 0 then return 0 end
+  triggers.update(rec)
+  local started = e.begin_crafting{recipe = name, count = n, silent = true}
+  triggers.update(rec)
+  if started > 0 then rec.crafting, rec.crafting_quiet = true, quiet or nil end
+  return started
+end
+
+---------------------------------------------------------------------------
+-- Equipment grids (armor and vehicles)
+
+-- Which class of equipment a prototype type is, in the order they are fitted: what makes power, what stores it, what shields,
+-- what shoots, what moves, the rest. Each class first gets a share of the grid's cells, so solar panels never take all of it.
+local CLASSES = {
+  {name = "power", share = 0.25, types = {["solar-panel-equipment"] = true, ["generator-equipment"] = true}},
+  {name = "battery", share = 0.08, types = {["battery-equipment"] = true}},
+  {name = "shield", share = 0.16, types = {["energy-shield-equipment"] = true}},
+  {name = "weapon", share = 0.16, types = {["active-defense-equipment"] = true}},
+  {name = "movement", share = 0.30, types = {["movement-bonus-equipment"] = true}},
+  {name = "other", share = 0, types = {["roboport-equipment"] = true, ["night-vision-equipment"] = true,
+    ["belt-immunity-equipment"] = true, ["inventory-bonus-equipment"] = true}},
+}
+
+local function class_of(eq)
+  for i, c in ipairs(CLASSES) do
+    if c.types[eq.type] then return i end
+  end
+end
+
+local function cells_of(eq)
+  local shape = eq.shape
+  return shape and (shape.width * shape.height) or 1
+end
+
+-- What a grid really holds: counts by name, cells left, shield, battery and solar power (read from the grid, never assumed).
+local function grid_report(grid)
+  if not (grid and grid.valid) then return nil end
+  local by, used = {}, 0
+  for _, eq in ipairs(grid.equipment) do
+    by[eq.name] = (by[eq.name] or 0) + 1
+    used = used + cells_of(eq.prototype)
+  end
+  local list = {}
+  for name, n in pairs(by) do list[#list + 1] = name .. " x" .. n end
+  table.sort(list)
+  local solar = grid.max_solar_energy * 60 / 1000
+  return {size = grid.width .. "x" .. grid.height, equipment = #list > 0 and list or nil, free_cells = grid.width * grid.height - used,
+    shield = grid.max_shield > 0 and (math.floor(grid.shield) .. "/" .. math.floor(grid.max_shield)) or nil,
+    battery_kj = grid.battery_capacity > 0 and (math.floor(grid.available_in_batteries / 1000) .. "/" .. math.floor(grid.battery_capacity / 1000)) or nil,
+    solar_kw = solar > 0 and (math.floor(solar * 10 + 0.5) / 10) or nil}
+end
+
+-- Puts the equipment items `inv` holds into `grid`, class by class within each class's share first, then the rest by class order.
+-- Returns the names fitted, the ones that didn't fit and a note on power. Items leave the inventory only when they went in.
+local function grid_fill(grid, inv)
+  local candidates = {}
+  for _, s in ipairs(inv.get_contents()) do
+    local item = prototypes.item[s.name]
+    local eq = item and item.place_as_equipment_result
+    local class = eq and class_of(eq)
+    if class then candidates[#candidates + 1] = {item = s.name, quality = s.quality, count = s.count, eq = eq.name, class = class, cells = cells_of(eq)} end
+  end
+  table.sort(candidates, function(a, b)
+    if a.class ~= b.class then return a.class < b.class end
+    if a.item ~= b.item then return a.item < b.item end
+    return a.quality < b.quality
+  end)
+  local total = grid.width * grid.height
+  local used_by = {}
+  for _, eq in ipairs(grid.equipment) do
+    local c = class_of(eq.prototype)
+    if c then used_by[c] = (used_by[c] or 0) + cells_of(eq.prototype) end
+  end
+  local fitted, nofit = {}, {}
+  local function put(c, limit)
+    for _ = 1, c.count do
+      -- (A class always gets its first piece, whatever its share: an exoskeleton alone is a third of a small grid.)
+      if limit and (used_by[c.class] or 0) > 0 and (used_by[c.class] or 0) + c.cells > limit then return end
+      local placed = grid.put{name = c.eq, quality = c.quality}
+      if not placed then nofit[c.item] = true; return end
+      inv.remove{name = c.item, count = 1, quality = c.quality}
+      c.count = c.count - 1
+      used_by[c.class] = (used_by[c.class] or 0) + c.cells
+      fitted[c.item] = (fitted[c.item] or 0) + 1
+    end
+  end
+  -- (First pass biggest piece first, so an exoskeleton still finds a free 2x4 before small pieces break the grid up.)
+  local by_size = {table.unpack(candidates)}
+  table.sort(by_size, function(a, b)
+    if a.cells ~= b.cells then return a.cells > b.cells end
+    if a.class ~= b.class then return a.class < b.class end
+    if a.item ~= b.item then return a.item < b.item end
+    return a.quality < b.quality
+  end)
+  for _, c in ipairs(by_size) do put(c, math.floor(total * CLASSES[c.class].share)) end
+  for _, c in ipairs(candidates) do if c.count > 0 and not nofit[c.item] then put(c, nil) end end
+  local out, left = {}, {}
+  for name, n in pairs(fitted) do out[#out + 1] = name .. " x" .. n end
+  table.sort(out)
+  for name in pairs(nofit) do left[#left + 1] = name end
+  table.sort(left)
+  return out, left
+end
+
+-- The power note for a grid: whether what draws power has anything to draw on, said as the grid really is.
+local function power_note(grid)
+  if not (grid and grid.valid) then return nil end
+  local consumers, producers, battery = 0, 0, grid.battery_capacity > 0
+  for _, eq in ipairs(grid.equipment) do
+    local c = class_of(eq.prototype)
+    if c == 1 then producers = producers + 1 elseif c == 4 or c == 5 then consumers = consumers + 1 end
+  end
+  if consumers > 0 and producers == 0 and not battery then
+    return "lasers/exoskeleton fitted but nothing in the grid makes or stores power: they won't run"
+  end
+  if consumers > 0 and producers == 0 then
+    return "weapons and movement equipment run on the batteries only; nothing in the grid recharges them"
+  end
+  if consumers > 0 and grid.max_solar_energy * 60 < 1 then
+    return "solar panels give no power at night; shields and lasers draw on the batteries then"
+  end
+end
+
+-- Vehicles of the force that have an equipment grid, near `position`: where the engineer drives or stands beside.
+local function vehicles_with_grid(e)
+  local out = {}
+  for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 12, force = e.force,
+    type = {"car", "spider-vehicle"}}) do
+    if v.grid then out[#out + 1] = v end
+  end
+  table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
+  return out
+end
+
+-- What the engineer wears and what is in its grid (observe and arm report it from here).
+function M.equipment(rec)
+  local e = rec.entity
+  if not (e and e.valid) then return nil end
+  local armor = e.get_inventory(defines.inventory.character_armor)
+  local worn = armor and armor[1]
+  if not (worn and worn.valid_for_read) then return nil end
+  return {armor = worn.name, grid = grid_report(worn.grid)}
+end
+
+---------------------------------------------------------------------------
+-- arm
+
+-- How far past a blast's edge own things must be before it is let off.
+local BLAST_MARGIN = 2
+
+-- The nearest thing of the force's (anything with health but the engineer and ghosts) within `radius` of `position`: it and how far.
+local function own_near(e, position, radius)
+  local best, best_d
+  for _, ent in ipairs(e.surface.find_entities_filtered{position = position, radius = radius, force = e.force}) do
+    if ent ~= e and ent.valid and ent.is_entity_with_health and ent.type ~= "entity-ghost" then
+      local d = util.distance(position, ent.position)
+      if not best_d or d < best_d or (d == best_d and ent.unit_number and best.unit_number and ent.unit_number < best.unit_number) then best, best_d = ent, d end
+    end
+  end
+  return best, best_d
+end
+
+-- Damage per hit of an ammo item against the enemies (a plain sum of its damage with none known).
+local function ammo_value(name, enemies)
+  local info = threat.ammo(name)
+  if #enemies > 0 then return threat.effective(info, enemies) end
+  local sum = 0
+  for _, amount in pairs(info.damage) do sum = sum + amount end
+  return sum
+end
+
+-- The ammo of `cats` held by `holder` that does the most damage to `enemies`, never an area one while own things stand within its
+-- blast (+margin) of `at`; the ammo, its value, and the area ammo that was kept off (name, what it would hit).
+local function choose_ammo(e, holder, cats, enemies, at)
+  local best, best_v, off
+  for _, a in ipairs(ammo_names()) do
+    if cats[a.category] and holder.get_item_count(a.name) > 0 then
+      local radius = threat.blast(a.name)
+      local hit = radius > 0 and own_near(e, at, radius + BLAST_MARGIN) or nil
+      if hit then
+        off = off or {ammo = a.name, hits = hit.name}
+      else
+        local v = ammo_value(a.name, enemies)
+        if not best or v > best_v or (v == best_v and ammo_rank(a.name) > ammo_rank(best)) then best, best_v = a.name, v end
+      end
+    end
+  end
+  return best, best_v, off
+end
+
+local function armor_value(name, incoming)
+  if next(incoming) == nil then
+    local score = 0
+    for _, r in pairs(prototypes.item[name].resistances or {}) do score = score + (r.decrease or 0) + (r.percent or 0) * 100 end
+    return score + (prototypes.item[name].equipment_grid and 1 or 0)
+  end
+  return threat.armor_saves(name, incoming) + (prototypes.item[name].equipment_grid and 0.001 or 0)
+end
+
+local function weapons_text(e)
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local out = {}
+  for i = 1, #guns do
+    if guns[i].valid_for_read then
+      out[#out + 1] = guns[i].name .. (ammo[i].valid_for_read and (" with " .. ammo[i].count .. " " .. ammo[i].name) or " (no ammo)")
+    end
+  end
+  return #out > 0 and out or nil
+end
+
+-- One short line on why this gun, ammo and armor: the strongest enemy's resistance to what the ammo deals, and the choice.
+local function reasoning(enemies, ammo, ammo_eff, alt, alt_eff, armor, off)
+  local parts = {}
+  local top
+  for _, en in ipairs(enemies) do if not top or en.weight > top.weight then top = en end end
+  if top then
+    local kinds = {}
+    for kind in pairs(ammo and threat.ammo(ammo).damage or {}) do kinds[#kinds + 1] = kind end
+    table.sort(kinds)
+    local seen = {}
+    for _, kind in ipairs(kinds) do
+      local r = top.resist[kind]
+      if r and (r.decrease > 0 or r.percent > 0) then seen[#seen + 1] = kind .. " " .. math.floor(r.percent * 100 + 0.5) .. "%/" .. r.decrease end
+    end
+    parts[#parts + 1] = top.name .. (#seen > 0 and (" resists " .. table.concat(seen, ", ")) or " resists nothing the ammo deals")
+  else
+    parts[#parts + 1] = "no enemies seen near the target"
+  end
+  if ammo then
+    parts[#parts + 1] = ammo .. " best (" .. math.floor(ammo_eff * 10 + 0.5) / 10 .. " per hit" ..
+      (alt and (", " .. alt .. " " .. math.floor(alt_eff * 10 + 0.5) / 10) or "") .. ")"
+  end
+  if armor then parts[#parts + 1] = armor .. " takes the most off what they deal" end
+  if off then parts[#parts + 1] = off.ammo .. " kept off: its blast would hit your " .. off.hits end
+  return table.concat(parts, "; ")
+end
+
+-- Equips the best gun, ammo and armor the engineer holds against the enemies near `args.x, args.y` (else where it stands): ammo and
+-- guns by the damage they really do against what those enemies resist, armor by what it takes off what they deal, read from the
+-- prototypes; never area ammo with own buildings in its blast. Fills the armor's grid, queues the crafting of what's better and
+-- makeable, and says what is on it afterwards and what is missing. Everything reported is read back from the inventories.
+function M.arm(rec, args)
+  args = args or {}
+  local e = rec.entity
+  local main = e.get_main_inventory()
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local armor = e.get_inventory(defines.inventory.character_armor)
+  local missing, crafting, grids = {}, {}, {}
+  local at = (type(args.x) == "number" and type(args.y) == "number") and {x = args.x, y = args.y} or e.position
+  local enemies = threat.enemies(e.surface, e.force, at, 150)
+  local incoming = threat.incoming(enemies)
+
+  -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded).
+  local held_gun, best_value
+  local current = guns[1].valid_for_read and guns[1].name or nil
+  for _, g in ipairs(items_of_type("gun")) do
+    if g == current or main.get_item_count(g) > 0 then
+      local ap = prototypes.item[g].attack_parameters
+      local name, v = choose_ammo(e, e, categories_of(ap), enemies, e.position)
+      local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
+      value = value + (GUN_RANK[g] or 0) * 1e-6
+      if not best_value or value > best_value then held_gun, best_value = g, value end
+    end
+  end
+  if held_gun and held_gun ~= current then
+    local stack = main.find_item_stack(held_gun)
+    if stack then
+      if guns[1].valid_for_read then guns[1].swap_stack(stack) else guns[1].transfer_stack(stack) end
+    end
+  end
+  e.selected_gun_index = 1
+  -- A better gun that can be crafted now.
+  local better
+  for _, g in ipairs(items_of_type("gun")) do
+    if (GUN_RANK[g] or 0) > (GUN_RANK[held_gun or ""] or 0) and (not better or (GUN_RANK[g] or 0) > (GUN_RANK[better] or 0)) and can_craft(e, g) then better = g end
+  end
+  if better and craft(rec, better, 1) > 0 then crafting[#crafting + 1] = better end
+  if not held_gun and not better then
+    local want = items_of_type("gun")
+    local try = prototypes.item["submachine-gun"] and "submachine-gun" or want[1]
+    if try then missing[#missing + 1] = "gun: " .. why_not(e, try) end
+  end
+
+  -- Ammo for the gun in slot 1.
+  local gun = guns[1].valid_for_read and guns[1].name or nil
+  local chosen, chosen_v, alt, alt_v, kept_off
+  if gun then
+    local cats = categories_of(prototypes.item[gun].attack_parameters)
+    local name, v, off = choose_ammo(e, main, cats, enemies, e.position)
+    chosen, chosen_v, kept_off = name, v, off
+    -- (The runner-up, for the one-line reason.)
+    for _, a in ipairs(ammo_names()) do
+      if cats[a.category] and a.name ~= name and main.get_item_count(a.name) > 0 then
+        local av = ammo_value(a.name, enemies)
+        if not alt_v or av > alt_v then alt, alt_v = a.name, av end
+      end
+    end
+    local slot = ammo[1]
+    -- Area ammo already loaded comes out when its blast would reach own buildings around it (inserting rockets into a character
+    -- loads them straight into the gun's slot).
+    if slot.valid_for_read and slot.name ~= name then
+      local radius = threat.blast(slot.name)
+      local hit = radius > 0 and own_near(e, e.position, radius + BLAST_MARGIN) or nil
+      if hit then
+        kept_off = kept_off or {ammo = slot.name, hits = hit.name}
+        util.move_stack(slot, main)
+      end
+    end
+    if name and (not slot.valid_for_read or slot.name ~= name) then
+      local stack = main.find_item_stack(name)
+      if stack then
+        if slot.valid_for_read then slot.swap_stack(stack) else slot.transfer_stack(stack) end
+      end
+    end
+    if slot.valid_for_read and slot.name == name then
+      local top = 40 - slot.count
+      if top > 0 then util.move_items(main, ammo, slot.name, nil, top) end
+    end
+    local have = (slot.valid_for_read and slot.count or 0)
+    if have < 20 then
+      local make = craftable_ammo(e, cats)
+      if make then
+        if craft(rec, make, 10) > 0 then crafting[#crafting + 1] = make .. " x10" end
+      elseif have == 0 then
+        local named = makeable_ammo(e.force, cats)
+        missing[#missing + 1] = "ammo: " .. (named and why_not(e, named) or "nothing this gun fires can be made")
+      end
+    end
+    if kept_off and not name then missing[#missing + 1] = "ammo: only " .. kept_off.ammo .. " held, and its blast would hit your " .. kept_off.hits end
+  end
+
+  -- Armor: the one taking the most off what the enemies deal (their damage types and amounts), a better one crafted when makeable.
+  local worn = armor[1]
+  local best_armor, best = nil, worn.valid_for_read and armor_value(worn.name, incoming) or -1
+  for _, a in ipairs(items_of_type("armor")) do
+    local s = armor_value(a, incoming)
+    if s > best and main.get_item_count(a) > 0 then best_armor, best = a, s end
+  end
+  if best_armor then
+    local stack = main.find_item_stack(best_armor)
+    if stack then
+      if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
+    end
+  end
+  local better_armor
+  for _, a in ipairs(items_of_type("armor")) do
+    if armor_value(a, incoming) > best and (not better_armor or armor_value(a, incoming) > armor_value(better_armor, incoming)) and can_craft(e, a) then better_armor = a end
+  end
+  if better_armor and craft(rec, better_armor, 1) > 0 then crafting[#crafting + 1] = better_armor end
+  if not worn.valid_for_read and not better_armor then missing[#missing + 1] = "armor: " .. why_not(e, "light-armor") end
+
+  -- Grids: the worn armor's, and the grid of a vehicle standing close.
+  local notes = {}
+  if worn.valid_for_read and worn.grid then
+    local fitted, nofit = grid_fill(worn.grid, main)
+    grids[#grids + 1] = {of = worn.name, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(worn.grid)}
+    notes[#notes + 1] = power_note(worn.grid)
+  end
+  for _, v in ipairs(vehicles_with_grid(e)) do
+    local fitted, nofit = grid_fill(v.grid, main)
+    grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
+      did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(v.grid)}
+    notes[#notes + 1] = power_note(v.grid)
+  end
+
+  local now = M.equipment(rec)
+  return {
+    equipped = {weapons = weapons_text(e), armor = now and now.armor or nil},
+    reasoning = reasoning(enemies, chosen, chosen_v or 0, alt, alt_v or 0, now and now.armor, kept_off),
+    grids = #grids > 0 and grids or nil,
+    crafting = #crafting > 0 and crafting or nil,
+    missing = #missing > 0 and missing or nil,
+    note = (#crafting > 0 and "Crafting started; call arm again when crafting_done arrives to equip it. " or "") ..
+      table.concat(notes, "; "),
+  }
+end
+
+---------------------------------------------------------------------------
+-- Threats, attacks and the base_attacked event
+
+local function nearest_enemy(e, position, distance)
+  return e.surface.find_nearest_enemy{position = position, max_distance = distance or 400, force = e.force}
+end
+
+-- Biters hit something of the force's: remembered (where the engineer defends next) and told to the app, at most every 30 s.
+function M.note_attack(entity)
+  if not (entity and entity.valid and entity.force) then return end
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    if e and e.valid and e.force == entity.force and e.surface == entity.surface
+      and util.distance(entity.position, (rec.auto and rec.auto.home) or e.position) < 250 then
+      local d = rec.defense or {}
+      rec.defense = d
+      d.last = {position = util.pos(entity.position), tick = game.tick, what = entity.name}
+      if game.tick - (d.told or -ATTACK_TOLD) >= ATTACK_TOLD then
+        d.told = game.tick
+        local turrets = owned(rec, TURRET_TYPES)
+        local loaded = 0
+        for _, t in ipairs(turrets) do if ammo_count(t) > 0 then loaded = loaded + 1 end end
+        local guns = e.get_inventory(defines.inventory.character_guns)
+        util.emit(rec.id, "base_attacked", {position = util.pos(entity.position), what = entity.name,
+          attackers = #entity.surface.find_enemy_units(entity.position, 40, entity.force),
+          turrets = #turrets, turrets_loaded = loaded, armed = guns and not guns.is_empty() or false,
+          note = "Call fortify (urgent true, x, y) to arm and put loaded turrets there, or without urgent for a bigger ring."})
+      end
+    end
+  end
+end
+
+---------------------------------------------------------------------------
+-- The engineer itself under attack: told to the app, the job set aside, fight or retreat, then the job goes on
+
+local HIT_TOLD = 600       -- ticks between engineer_attacked events
+local REACT_QUIET = 180    -- no hostile within range this long: it is over
+local REACT_LIMIT = 3600   -- and never longer than a minute
+local HOSTILE_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
+
+-- Hostile things within `radius` of the engineer: any force that is an enemy of its own (the `enemy` force, a mod's natives, a
+-- player's), by type, never by name.
+local function hostile_near(e, radius)
+  local out = {}
+  for _, en in ipairs(e.surface.find_entities_filtered{position = e.position, radius = radius, type = HOSTILE_TYPES}) do
+    if en.force ~= e.force and e.force.is_enemy(en.force) then out[#out + 1] = en end
+  end
+  return out
+end
+M.hostile_near = hostile_near
+
+local function armed(e)
+  local i = e.selected_gun_index or 1
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  return guns[i] and guns[i].valid_for_read and ammo[i] and ammo[i].valid_for_read or false
+end
+
+-- Where it falls back to: its nearest loaded turret within 60 tiles, else home.
+local function refuge(rec)
+  local e = rec.entity
+  local best, best_d
+  for _, t in ipairs(owned(rec, TURRET_TYPES)) do
+    if ammo_count(t) > 0 then
+      local d = util.distance(e.position, t.position)
+      if d < 60 and (not best_d or d < best_d) then best, best_d = t.position, d end
+    end
+  end
+  if best then return best, "its loaded turrets" end
+  return (rec.auto and rec.auto.home) or e.force.get_spawn_position(e.surface), "home"
+end
+
+-- Fight when armed, healthy (40%) and outnumbered by no more than four; otherwise retreat.
+local function stance(e, hostile)
+  return (armed(e) and e.health >= e.max_health * 0.4 and #hostile <= 4) and "fighting" or "retreating"
+end
+
+jobs.kinds.evade = {
+  start = function(_, args) return args end,
+  tick = function(rec, job)
+    if game.tick % 15 ~= 0 then return nil end
+    local e = rec.entity
+    local hostile = hostile_near(e, 32)
+    if #hostile > 0 then job.last_seen = game.tick end
+    if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
+      return {survived = true, health = math.floor(e.health)}
+    end
+    job.stance = stance(e, hostile)
+    if job.stance == "retreating" then
+      local at, where = refuge(rec)
+      job.to = where
+      if util.distance(e.position, at) > 6 then
+        e.walking_state = {walking = true, direction = util.direction_to(e.position, at)}
+      else
+        e.walking_state = {walking = false}
+      end
+    else
+      e.walking_state = {walking = false}
+    end
+    return nil
+  end,
+}
+
+-- The engineer's own gun holds fire when its ammo's blast would reach something of ours around the target.
+engineer.shoot_guard = function(rec, ammo_name, position)
+  local radius = threat.blast(ammo_name)
+  if radius <= 0 then return true end
+  return own_near(rec.entity, position, radius + BLAST_MARGIN) == nil
+end
+
+-- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the enemy test `is_enemy`).
+function M.engineer_hit(character, event)
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    if e and e.valid and e == character then
+      local d = rec.defense or {}
+      rec.defense = d
+      local source = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
+      d.hit = {tick = game.tick, attacker = source and source.name or (event.force and event.force.name) or "something",
+        position = source and util.pos(source.position) or nil}
+      local hostile = hostile_near(e, 32)
+      local now = stance(e, hostile)
+      -- (Driving, it keeps driving: the vehicle is its way out.)
+      if not (rec.job and rec.job.kind == "evade") and not e.vehicle then
+        local aside = rec.job
+        rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now,
+          describe = "under attack by " .. d.hit.attacker .. ": " .. now}
+        engineer.halt(rec)
+      end
+      if game.tick - (d.hit_told or -HIT_TOLD) >= HIT_TOLD then
+        d.hit_told = game.tick
+        util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = d.hit.position, health = math.floor(e.health),
+          max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e),
+          note = (now == "fighting" and "Fighting back: the current job waits and goes on afterwards." or
+            "Too weak or outnumbered: falling back toward " .. select(2, refuge(rec)) .. "; the current job waits and goes on afterwards.") ..
+            " Call defense arm if unarmed."})
+      end
+    end
+  end
+end
+
+-- What observe says while it lasts.
+function M.attack_state(rec)
+  local job = rec.job
+  if job and job.kind == "evade" then return job.stance .. (job.to and (" toward " .. job.to) or "") end
+end
+
+---------------------------------------------------------------------------
+-- Collisions of its vehicle with its own buildings, and the repairs afterwards
+
+local REPAIR_RANGE = 2.5
+
+-- An impact hurt something of ours: when a vehicle the engineer drives did it, the building is remembered for repair.
+function M.vehicle_hit(entity, event)
+  local cause = (event.cause and event.cause.valid and event.cause) or (event.source and event.source.valid and event.source) or nil
+  if not (cause and (cause.type == "car" or cause.type == "spider-vehicle")) or cause == entity then return end
+  local driver = cause.get_driver()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.entity and rec.entity.valid and driver == rec.entity and entity.force == rec.entity.force and entity.unit_number then
+      local d = rec.defense or {}
+      rec.defense = d
+      d.repairs = d.repairs or {}
+      d.repairs[entity.unit_number] = entity
+      d.hit_by_vehicle = (d.hit_by_vehicle or 0) + 1
+    end
+  end
+end
+
+local function repair_pack(e)
+  for _, name in ipairs(items_of_type("repair-tool")) do
+    local stack = e.get_main_inventory().find_item_stack(name)
+    if stack then return stack, name end
+  end
+end
+
+-- Walks to each damaged building, one at a time, and restores its health from a repair pack's durability. The game's own
+-- repair (a player's mouse with the pack in hand) isn't driven by a script character, so this is done by script: health up and
+-- the pack's durability drained for it, one for one; packs are crafted when none is held and the recipe allows.
+jobs.kinds.repair = {
+  start = function(rec, args)
+    local d = rec.defense or {}
+    local queue = {}
+    for unit, ent in pairs(d.repairs or {}) do
+      if ent.valid and ent.health < ent.max_health then queue[#queue + 1] = ent end
+    end
+    table.sort(queue, function(a, b) return a.unit_number < b.unit_number end)
+    d.repairs = nil
+    if #queue == 0 then util.fail("Nothing of yours is damaged that I know of") end
+    return {queue = queue, restored = 0, used = 0, packs = 0, defense = "repair", describe = "repairing " .. #queue .. " damaged building(s)"}
+  end,
+  tick = function(rec, job)
+    local e = rec.entity
+    local target = job.queue[1]
+    if not target then
+      return {repaired = job.fixed or 0, health_restored = math.floor(job.restored), durability_used = math.floor(job.used * 10) / 10,
+        by = "script: health restored and pack durability drained one for one"}
+    end
+    if not target.valid or target.health >= target.max_health then
+      table.remove(job.queue, 1)
+      job.current, job.fixed = nil, (job.fixed or 0) + (target.valid and 1 or 0)
+      return nil
+    end
+    local pack, name = repair_pack(e)
+    if not pack then
+      local make
+      for _, n in ipairs(items_of_type("repair-tool")) do if can_craft(e, n) then make = n break end end
+      if make and not job.crafting then
+        job.crafting = craft(rec, make, 2, true) > 0
+        return nil
+      end
+      if e.crafting_queue_size > 0 then return nil end
+      util.fail("No repair pack to repair with and none can be crafted (" .. why_not(e, items_of_type("repair-tool")[1] or "repair-pack") .. ")")
+    end
+    job.crafting = nil
+    if util.distance(e.position, target.position) > REPAIR_RANGE + 2 then
+      job.current = job.current or jobs.kinds.walk.start(rec, {x = target.position.x, y = target.position.y})
+      if not jobs.kinds.walk.tick(rec, job.current) then return nil end
+      job.current = nil
+    end
+    local speed = prototypes.item[name].speed or 0.3
+    local amount = math.min(target.max_health - target.health, math.max(speed * 3, 0.5))
+    target.health = target.health + amount
+    pack.drain_durability(amount)
+    job.restored, job.used = job.restored + amount, job.used + amount
+    return nil
+  end,
+}
+
+-- Idle with damaged buildings of ours remembered: repairs them (ammo first: the upkeep goes before).
+local function repairs(rec, e)
+  local d = rec.defense
+  if not (d and d.repairs and next(d.repairs)) then return end
+  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then return end
+  if d.low or game.tick < (d.next_repair or 0) then return end
+  local ok = pcall(jobs.start, rec, "repair", {})
+  if not ok then d.next_repair = game.tick + 1800 end
+end
+
+---------------------------------------------------------------------------
+-- fortify
+
+-- Candidate offsets around an ideal point, nearest first (so the spot chosen drifts as little as the ground allows).
+local OFFSETS = {}
+for dx = -3, 3 do
+  for dy = -3, 3 do OFFSETS[#OFFSETS + 1] = {dx, dy} end
+end
+table.sort(OFFSETS, function(a, b)
+  local da, db = a[1] ^ 2 + a[2] ^ 2, b[1] ^ 2 + b[2] ^ 2
+  if da ~= db then return da < db end
+  if a[1] ~= b[1] then return a[1] < b[1] end
+  return a[2] < b[2]
+end)
+
+local function snap(proto, p)
+  local w, h = proto.tile_width or 1, proto.tile_height or 1
+  return {x = (w % 2 == 1) and (math.floor(p.x) + 0.5) or math.floor(p.x + 0.5),
+    y = (h % 2 == 1) and (math.floor(p.y) + 0.5) or math.floor(p.y + 0.5)}
+end
+
+local function overlaps(p, proto, planned)
+  local w, h = proto.tile_width or 1, proto.tile_height or 1
+  for _, q in ipairs(planned) do
+    if math.abs(p.x - q.x) < (w + q.w) / 2 and math.abs(p.y - q.y) < (h + q.h) / 2 then return true end
+  end
+  return false
+end
+
+-- A spot for `name` near `ideal`, within RING_SLACK of `radius` from `center`, clear of what is already planned; nil when none.
+local function find_spot(e, name, ideal, center, radius, planned, slack)
+  local proto = prototypes.entity[name]
+  for _, o in ipairs(OFFSETS) do
+    local p = snap(proto, {x = ideal.x + o[1], y = ideal.y + o[2]})
+    if math.abs(util.distance(p, center) - radius) <= slack and not overlaps(p, proto, planned)
+      and util.can_build(e.surface, e.force, name, p, 0) then
+      return p
+    end
+  end
+end
+
+local function item_for(force, entity_type, held_of)
+  -- The item placing an entity of this type: one held first, else by enabled recipe, by name.
+  local names = {}
+  for name, item in pairs(prototypes.item) do
+    local placed = item.place_result
+    if placed and placed.type == entity_type and not item.hidden then names[#names + 1] = name end
+  end
+  table.sort(names)
+  local pick
+  for _, n in ipairs(names) do
+    if held_of(n) > 0 then return n end
+    local recipe = force.recipes[n]
+    if recipe and recipe.enabled and not pick then pick = n end
+  end
+  return pick
+end
+
+-- The center of the threat for facing the defences: the nearest enemy structure or unit, else where the last attack was.
+local function bearing_to(rec, center)
+  local e = rec.entity
+  local enemy = nearest_enemy(e, center, 300)
+  local at = enemy and enemy.position or (rec.defense and rec.defense.last and game.tick - rec.defense.last.tick < 10 * 3600
+    and rec.defense.last.position) or nil
+  if not at then return nil, nil end
+  return math.atan2(at.y - center.y, at.x - center.x), enemy and enemy.name or "the last attack"
+end
+
+-- Plans and starts the job: N gun turrets on a ring of `radius` round (x, y), walls in an arc a little further out, ammo in every
+-- turret. Never moves the center or the radius (a spot further than RING_SLACK from the ring is skipped, not taken).
+function M.fortify(rec, args)
+  local e = rec.entity
+  local center = {x = args.x, y = args.y}
+  local radius = math.floor(math.min(math.max(args.radius or args.default_radius or 8, 3), RADIUS_MAX))
+  local want = math.floor(math.min(math.max(args.turrets or 4, 1), TURRET_MAX))
+  local main = e.get_main_inventory()
+  local held = function(n) return main.get_item_count(n) end
+
+  local turret = item_for(e.force, "ammo-turret", held)
+  if not turret then
+    util.fail("There is no turret I can build here (none held and no turret recipe is researched" ..
+      (e.force.recipes["gun-turret"] and ": research gun-turret" or "") .. ")")
+  end
+  local turret_entity = prototypes.item[turret].place_result.name
+  local existing = {}
+  for _, t in ipairs(e.surface.find_entities_filtered{type = "ammo-turret", force = e.force, position = center, radius = radius + RING_SLACK + 1}) do
+    existing[#existing + 1] = t
+  end
+  table.sort(existing, function(a, b) return a.unit_number < b.unit_number end)
+  local to_place = math.max(want - #existing, 0)
+  local can = held(turret) + (e.force.recipes[turret] and e.force.recipes[turret].enabled and e.get_craftable_count(turret) or 0)
+  local notes = {}
+  if to_place > can then
+    notes[#notes + 1] = "only " .. can .. " of " .. to_place .. " new turret(s) can be afforded now (" .. why_not(e, turret) .. ")"
+    to_place = can
+  end
+
+  local planned, steps, skipped_plan = {}, {}, {}
+  for _, t in ipairs(existing) do planned[#planned + 1] = {x = t.position.x, y = t.position.y, w = 2, h = 2} end
+  local cats = proto_categories(prototypes.entity[turret_entity])
+  local ammo = best_ammo(e, cats) or makeable_ammo(e.force, cats)
+  if not ammo then notes[#notes + 1] = "no ammo for the turrets can be made yet: they will stand empty" end
+
+  local theta, threat = bearing_to(rec, center)
+  local first = theta or (-math.pi / 2)
+  local spots = {}
+  for i = 1, to_place do
+    local a = first + (i - 1) * 2 * math.pi / math.max(want, 1)
+    local ideal = {x = center.x + radius * math.cos(a), y = center.y + radius * math.sin(a)}
+    local p = find_spot(e, turret_entity, ideal, center, radius, planned, RING_SLACK)
+    if p then
+      planned[#planned + 1] = {x = p.x, y = p.y, w = 2, h = 2}
+      spots[#spots + 1] = p
+    else
+      skipped_plan[#skipped_plan + 1] = {tag = "turret", near = util.pos(ideal), why = "no free spot within " .. RING_SLACK .. " tiles of the ring"}
+    end
+  end
+  for _, p in ipairs(spots) do
+    steps[#steps + 1] = {action = "place", item = turret, x = p.x, y = p.y, tag = "turret", group = #steps + 1}
+    if ammo then
+      steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y, tag = "ammo", group = #steps}
+    end
+  end
+  -- Turrets already standing are topped up.
+  if ammo then
+    for _, t in ipairs(existing) do
+      local n = ammo_count(t)
+      if n < AMMO_START then
+        steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START - n, x = t.position.x, y = t.position.y, tag = "ammo", group = #steps + 1}
+      end
+    end
+  end
+
+  -- Walls: an arc facing the threat a few tiles outside the turrets, only as many as can be had now.
+  local wall_item = args.walls ~= false and item_for(e.force, "wall", held) or nil
+  local wall_count, gates = 0, 0
+  if wall_item then
+    local wall_entity = prototypes.item[wall_item].place_result.name
+    local afford = held(wall_item) + ((e.force.recipes[wall_item] and e.force.recipes[wall_item].enabled) and e.get_craftable_count(wall_item) or 0)
+    local rw = radius + WALL_GAP
+    local n = math.min(afford, WALL_MAX)
+    if n > 0 then
+      -- A run of wall one tile apart along the circle, centered on the threat (north when none is known), with a two-tile gate
+      -- after every ten (so the engineer, the owner and vehicles can get through).
+      local mid = theta or (-math.pi / 2)
+      local total = n + 2 * math.floor(n / 10)
+      local half = math.min(total / (2 * rw), math.pi)
+      local proto = prototypes.entity[wall_entity]
+      local seen = {}
+      for t = 0, total - 1 do
+        local a = mid - half + (t + 0.5) / rw
+        local ideal = {x = center.x + rw * math.cos(a), y = center.y + rw * math.sin(a)}
+        local p = snap(proto, ideal)
+        local key = p.x .. "," .. p.y
+        if t % 12 >= 10 then
+          gates = gates + 1
+        elseif wall_count < n and not seen[key] and math.abs(util.distance(p, center) - rw) <= 1.5 and not overlaps(p, proto, planned)
+          and util.can_build(e.surface, e.force, wall_entity, p, 0) then
+          seen[key] = true
+          steps[#steps + 1] = {action = "place", item = wall_item, x = p.x, y = p.y, tag = "wall", group = #steps + 1}
+          wall_count = wall_count + 1
+        end
+      end
+      if not theta then notes[#notes + 1] = "no enemy nearby to face: the wall arc is on the north side" end
+    elseif afford == 0 then
+      notes[#notes + 1] = "no walls: none held and " .. why_not(e, wall_item)
+    end
+  end
+
+  if #steps == 0 then
+    util.fail("Nothing to build at " .. serpent.line(util.pos(center)) .. ": " ..
+      (#existing >= want and (#existing .. " turret(s) are already within " .. radius .. " tiles and loaded") or
+        (#skipped_plan > 0 and "no free spot on the ring" or "no turret can be afforded")) ..
+      (#notes > 0 and ("; " .. table.concat(notes, "; ")) or ""))
+  end
+  local describe = "fortifying " .. serpent.line(util.pos(center)) .. " radius " .. radius .. ": " .. #spots .. " " .. turret ..
+    (wall_count > 0 and (", " .. wall_count .. " " .. wall_item) or "")
+  local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "fortify", describe = describe})
+  rec.defense = rec.defense or {}
+  rec.defense.fortify = {x = center.x, y = center.y, radius = radius, tick = game.tick, turrets = want}
+  started.center, started.radius = util.pos(center), radius
+  started.turrets = {item = turret, spots = (function() local o = {} for i, p in ipairs(spots) do o[i] = util.pos(p) end return o end)(),
+    already = #existing > 0 and #existing or nil, ammo = ammo, ammo_each = ammo and AMMO_START or nil}
+  started.walls = wall_item and {item = wall_item, count = wall_count, gates = gates > 0 and gates or nil} or nil
+  started.facing = theta and threat or nil
+  started.skipped = #skipped_plan > 0 and skipped_plan or nil
+  started.note = #notes > 0 and table.concat(notes, "; ") or nil
+  started.automation = "Placed and loaded by hand by me; I top the turrets up from my inventory, chests or crafted magazines while idle. Nothing feeds them by belt."
+  return started
+end
+
+local function short(text)
+  text = tostring(text)
+  return #text > 160 and (text:sub(1, 157) .. "...") or text
+end
+
+-- The result of a finished tolerant job: what stands and what was skipped (set as jobs.defense_result).
+jobs.defense_result = function(rec, job)
+  local placed, loaded, magazines = {}, 0, 0
+  for _, d in ipairs(job.done_steps or {}) do
+    local step = job.steps[d.step]
+    if step and step.action == "place" then placed[step.tag or "building"] = (placed[step.tag or "building"] or 0) + 1 end
+    if step and step.action == "insert" then loaded = loaded + 1; magazines = magazines + (d.result.inserted or 0) end
+  end
+  local skipped = {}
+  for i, s in ipairs(job.skipped or {}) do
+    if i <= 6 then skipped[#skipped + 1] = {what = s.tag or s.action, at = s.x and {x = s.x, y = s.y} or nil, why = short(s.why)} end
+  end
+  local out = {placed = placed, turrets_loaded = loaded, ammo_put_in = magazines,
+    skipped = #skipped > 0 and skipped or nil, skipped_total = #(job.skipped or {}) > 0 and #job.skipped or nil}
+  -- Read back: the turrets of this force near the fortified spot and their ammo.
+  local f = rec.defense and rec.defense.fortify
+  if f and job.defense == "fortify" then
+    local list = {}
+    for _, t in ipairs(rec.entity.surface.find_entities_filtered{type = "ammo-turret", force = rec.entity.force,
+      position = {x = f.x, y = f.y}, radius = f.radius + RING_SLACK + 1}) do
+      list[#list + 1] = {at = util.pos(t.position), ammo = ammo_count(t)}
+    end
+    table.sort(list, function(a, b) if a.at.x ~= b.at.x then return a.at.x < b.at.x end return a.at.y < b.at.y end)
+    out.turrets_standing = list
+  end
+  return out
+end
+
+jobs.on_defense_finished = function(rec, job, ok, result)
+  local d = rec.defense or {}
+  rec.defense = d
+  if job.defense == "upkeep" then
+    if job.skipped and #job.skipped > 0 then d.next_upkeep = game.tick + 600 end
+    return true
+  end
+  -- Fended off (or given up on): what it was doing goes on from where it was.
+  if job.defense == "evade" then
+    if job.aside and rec.job == nil then jobs.resume(rec, job.aside) end
+    return true
+  end
+  -- Repairs are quiet; what was done is in the status.
+  if job.defense == "repair" then
+    d.last_repair = {tick = game.tick, ok = ok, result = ok and result or nil, why = (not ok) and tostring(result) or nil}
+    if not ok then d.next_repair = game.tick + 1800 end
+    return true
+  end
+  return false
+end
+
+---------------------------------------------------------------------------
+-- Ammo upkeep: owned turrets and artillery are kept loaded when the engineer is idle
+
+local function upkeep(rec, e)
+  local turrets = owned(rec, TURRET_TYPES)
+  local arty = owned(rec, ARTILLERY_TYPES)
+  local d = rec.defense or {}
+  rec.defense = d
+  if #turrets == 0 and #arty == 0 then d.short, d.low = nil, nil; return end
+  local low = {}
+  for _, t in ipairs(turrets) do
+    local n = ammo_count(t)
+    if n < AMMO_LOW then low[#low + 1] = {t = t, n = n, fill = AMMO_FILL} end
+  end
+  for _, t in ipairs(arty) do
+    local n = ammo_count(t)
+    if n < SHELL_LOW then low[#low + 1] = {t = t, n = n, fill = SHELL_FILL} end
+  end
+  d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
+  if #low == 0 then d.short = nil; return end
+  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 then return end
+  if game.tick < (d.next_upkeep or 0) then return end
+  -- Held ammo, then ammo in the engineer's own chests, then crafting.
+  local steps, loaded_by, need_craft = {}, {}, {}
+  local chests = {}
+  for _, c in ipairs(owned(rec, {container = true})) do chests[#chests + 1] = c end
+  local reserved = {}
+  local function reserve(name, n) reserved[name] = (reserved[name] or 0) + n end
+  local missing_kind
+  for _, l in ipairs(low) do
+    local cats = turret_categories(l.t)
+    local name, have = best_ammo(e, cats)
+    have = name and (have - (reserved[name] or 0)) or 0
+    local give = math.min(l.fill - l.n, have)
+    if give > 0 then
+      reserve(name, give)
+      steps[#steps + 1] = {action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps + 1}
+    else
+      -- A chest of ours with some.
+      local found
+      for _, a in ipairs(ammo_names()) do
+        if cats[a.category] then
+          for _, c in ipairs(chests) do
+            local n = c.get_item_count(a.name)
+            if n > 0 and (not found or ammo_rank(a.name) > ammo_rank(found.name)) then found = {name = a.name, chest = c, n = n} end
+          end
+        end
+      end
+      if found then
+        local take = math.min(l.fill - l.n, found.n)
+        steps[#steps + 1] = {action = "take", item = found.name, count = take, x = found.chest.position.x, y = found.chest.position.y, tag = "ammo", group = #steps + 1}
+        steps[#steps + 1] = {action = "insert", item = found.name, count = take, x = l.t.position.x, y = l.t.position.y, tag = "ammo", group = #steps}
+      else
+        local make = craftable_ammo(e, cats)
+        if make then need_craft[make] = (need_craft[make] or 0) + (l.fill - l.n)
+        else
+          local named = makeable_ammo(e.force, cats)
+          missing_kind = missing_kind or (named and why_not(e, named) or ("nothing makes ammo for " .. l.t.name))
+        end
+      end
+    end
+  end
+  if #steps > 0 then
+    -- (Past 20 steps the rest waits for the next round.)
+    while #steps > 20 do table.remove(steps) end
+    jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "upkeep", describe = "loading ammo into " .. #low .. " turret(s)"})
+    d.short = nil
+    return
+  end
+  for make, n in pairs(need_craft) do
+    if craft(rec, make, math.min(n, 20), true) > 0 then d.short = nil; return end
+  end
+  -- Nothing to load and nothing to make.
+  d.short = {turrets_low = #low, why = missing_kind or "ammo for them can't be crafted from what I carry", since = (d.short and d.short.since) or game.tick}
+  if game.tick - (d.short_told or -SHORT_TOLD) >= SHORT_TOLD then
+    d.short_told = game.tick
+    util.emit(rec.id, "defense_ammo_short", {turrets_low = #low, reason = d.short.why,
+      note = "Bring or make ammo (firearm-magazine) and I load the turrets again by myself."})
+  end
+end
+
+function M.tick()
+  local keep = storage.keep_busy or {}
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    -- (Keep-busy on Nauvis already keeps its turrets loaded: autopilot's defend.)
+    if e and e.valid and not (keep[id] and autopilot.route(rec) == "vanilla") then upkeep(rec, e) end
+    if e and e.valid then repairs(rec, e) end
+  end
+end
+M.UPKEEP_TICKS = UPKEEP_TICKS
+
+---------------------------------------------------------------------------
+-- Artillery
+
+local function artillery_of(e)
+  local out = e.surface.find_entities_filtered{force = e.force, type = {"artillery-turret", "artillery-wagon"}}
+  table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
+  return out
+end
+
+local function ranges(entity)
+  local proto = entity.prototype
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local base = ok and ap and ap.range or proto.turret_range or 0
+  local modifier = entity.force.artillery_range_modifier or 0
+  local auto = base * (1 + modifier)
+  return auto, auto * (proto.manual_range_modifier or 1)
+end
+
+M.ranges = ranges -- (the eval's setup places a nest between the two)
+
+local function flare_name()
+  local names = {}
+  for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "artillery-flare"}}) do names[#names + 1] = name end
+  table.sort(names)
+  return names[1]
+end
+
+function M.artillery(rec, args)
+  local e = rec.entity
+  local list = artillery_of(e)
+  local mode = args.mode
+  if mode ~= "auto" and mode ~= "manual" and mode ~= "fire" and mode ~= nil then util.fail("mode is auto, manual or fire") end
+  local out = {artillery = #list}
+  if #list == 0 then
+    util.fail("There is no artillery on this surface (artillery turrets or wagons of your force). Place an artillery turret and load artillery shells (insert) first")
+  end
+  local shells, empty = 0, 0
+  for _, a in ipairs(list) do
+    local n = ammo_count(a)
+    shells = shells + n
+    if n == 0 then empty = empty + 1 end
+  end
+  out.shells = shells
+  out.empty = empty > 0 and empty or nil
+  local auto_range, manual_range = ranges(list[1])
+  out.range = {auto = math.floor(auto_range), manual = math.floor(manual_range)}
+
+  -- (manual with a target is both: switch, then fire there.)
+  local fire_after = mode == "manual" and type(args.x) == "number" and type(args.y) == "number"
+  if mode == "auto" or mode == "manual" then
+    local changed = 0
+    for _, a in ipairs(list) do
+      local want = mode == "auto"
+      if a.artillery_auto_targeting ~= want then a.artillery_auto_targeting = want; changed = changed + 1 end
+    end
+    out.mode = mode
+    out.changed = changed
+    out.note = mode == "auto" and "Artillery picks its own targets within the automatic range."
+      or "Artillery only fires at targets I set (fire), within the longer manual range."
+    if not fire_after then return out end
+    mode = "fire"
+  end
+
+  if mode == "fire" then
+    local x, y = args.x, args.y
+    if type(x) ~= "number" or type(y) ~= "number" then util.fail("fire needs x and y: where the shells should land") end
+    local target = {x = x, y = y}
+    local flare = flare_name()
+    if not flare then util.fail("This game has no artillery flare (the artillery targeting remote's target), so artillery can't be aimed by script") end
+    -- Friendly fire: what the loaded guns would throw spreads as far as its prototype says (an unreadable one counts as 6 tiles) and
+    -- a margin more; nothing of ours may stand inside, the engineer included.
+    local widest = 0
+    for _, a in ipairs(list) do
+      local inv = ammo_inventory(a)
+      for _, stack in ipairs(inv and inv.get_contents() or {}) do
+        local info = threat.ammo(stack.name)
+        widest = math.max(widest, next(info.damage) == nil and 6 or info.radius)
+      end
+    end
+    local reach = widest + BLAST_MARGIN
+    local own, own_d = own_near(e, target, reach)
+    if util.distance(e.position, target) < reach and (not own_d or util.distance(e.position, target) < own_d) then
+      own, own_d = nil, util.distance(e.position, target)
+      util.fail("Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(own_d) .. " tiles from the engineer itself and the shells' blast reaches " ..
+        math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN .. " margin)")
+    end
+    if own then
+      util.fail("Not fired: " .. serpent.line(util.pos(target)) .. " is " .. math.floor(own_d) .. " tiles from your " .. own.name .. " at " ..
+        serpent.line(util.pos(own.position)) .. " and the shells' blast reaches " .. math.floor(widest) .. " tiles (plus " .. BLAST_MARGIN ..
+        " margin). Aim further from your own buildings")
+    end
+    local reaching, loaded_far = 0, nil
+    for _, a in ipairs(list) do
+      local _, manual = ranges(a)
+      local d = util.distance(a.position, target)
+      if d <= manual and ammo_count(a) > 0 then reaching = reaching + 1
+      elseif ammo_count(a) > 0 then loaded_far = math.min(loaded_far or d, d) end
+    end
+    if reaching == 0 then
+      util.fail("No loaded artillery reaches " .. serpent.line(util.pos(target)) .. " (manual range " .. math.floor(manual_range) .. " tiles" ..
+        (loaded_far and (", the nearest loaded one is " .. math.floor(loaded_far) .. " away") or ", none has shells: insert artillery-shell into them") .. ")")
+    end
+    local count = math.floor(math.min(math.max(args.count or 1, 1), 10))
+    local made = 0
+    for _ = 1, count do
+      local f = e.surface.create_entity{name = flare, position = target, force = e.force, movement = {0, 0}, height = 0,
+        vertical_speed = 0, frame_speed = 1}
+      if f then made = made + 1 end
+    end
+    local auto_guns = 0
+    for _, a in ipairs(list) do if a.artillery_auto_targeting then auto_guns = auto_guns + 1 end end
+    out.auto_targeting_guns = auto_guns
+    out.mode_now = auto_guns == 0 and "manual" or (auto_guns == #list and "auto" or "mixed")
+    out.fired_at = util.pos(target)
+    out.flares = made
+    out.in_range = reaching
+    out.note = made > 0 and ("Targeting flare placed like the artillery remote does; the guns turn and fire if in range." ..
+      (auto_guns > 0 and " The guns are still in automatic mode: call mode manual if you were asked to switch them." or ""))
+      or "The game refused the flare."
+    return out
+  end
+
+  -- No mode: the state.
+  local auto, manual = 0, 0
+  for _, a in ipairs(list) do if a.artillery_auto_targeting then auto = auto + 1 else manual = manual + 1 end end
+  out.auto_targeting = auto
+  out.manual_only = manual
+  return out
+end
+
+---------------------------------------------------------------------------
+-- The tool
+
+function M.status(rec)
+  local e = rec.entity
+  local turrets = owned(rec, TURRET_TYPES)
+  local loaded, low, total = 0, 0, 0
+  for _, t in ipairs(turrets) do
+    local n = ammo_count(t)
+    total = total + n
+    if n > 0 then loaded = loaded + 1 end
+    if n < AMMO_LOW then low = low + 1 end
+  end
+  local d = rec.defense or {}
+  local arty = artillery_of(e)
+  local arty_auto = 0
+  for _, a in ipairs(arty) do if a.artillery_auto_targeting then arty_auto = arty_auto + 1 end end
+  return {
+    weapons = weapons_text(e), worn = M.equipment(rec),
+    turrets = {mine = #turrets, loaded = loaded, low = low, ammo_in_turrets = total},
+    artillery = #arty > 0 and {count = #arty, auto_targeting = arty_auto, shells = (function() local n = 0 for _, a in ipairs(arty) do n = n + ammo_count(a) end return n end)()} or nil,
+    last_attack = d.last and {position = d.last.position, seconds_ago = math.floor((game.tick - d.last.tick) / 60), what = d.last.what} or nil,
+    under_attack = M.attack_state(rec),
+    repairs = (d.repairs and next(d.repairs)) and "buildings of yours are damaged and waiting for repair" or (d.last_repair and d.last_repair.ok and d.last_repair.result) or nil,
+    ammo_shortage = d.short and {turrets_low = d.short.turrets_low, why = d.short.why} or nil,
+    automation = "Turret ammo is carried by hand by me while idle; walls and turrets are hand-placed.",
+  }
+end
+
+-- The `defense` tool: status, arm and artillery (answers at once). `fortify` below is the job.
+function M.run(rec, args)
+  local action = args.action or "status"
+  if action == "status" then return M.status(rec) end
+  if action == "arm" then return M.arm(rec, args) end
+  if action == "artillery" then return M.artillery(rec, args) end
+  util.fail("action is status, arm or artillery (fortify is its own tool)")
+end
+
+-- The `fortify` tool (a job): a ring of turrets and walls round x, y; `urgent` arms first and keeps it small and quick (the
+-- reaction to an attack). With no x, y: where the base was last attacked, else where the engineer stands.
+function M.fortify_tool(rec, args)
+  local x, y = args.x, args.y
+  if x == nil and y == nil then
+    local d = rec.defense
+    local at = (d and d.last and d.last.position) or rec.entity.position
+    x, y = at.x, at.y
+  end
+  if type(x) ~= "number" or type(y) ~= "number" then util.fail("x and y must be numbers: the center to protect") end
+  local copy = {}
+  for k, v in pairs(args) do copy[k] = v end
+  copy.x, copy.y = x, y
+  if args.urgent then
+    copy.default_radius, copy.walls = 6, args.walls == true
+    local armed = M.arm(rec)
+    local result = M.fortify(rec, copy)
+    result.armed = armed.equipped
+    result.arm_missing = armed.missing
+    result.arm_note = armed.note ~= "" and armed.note or nil
+    return result
+  end
+  return M.fortify(rec, copy)
+end
+
+return M

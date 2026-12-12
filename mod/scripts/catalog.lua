@@ -222,6 +222,42 @@ M.list = {
     description = "Build the ghosts (planned buildings and tiles: a pasted blueprint, a planner mod) around a point, nearest first: gets the item that places each one (held, crafted, from your own chests, or gathered), walks there and builds it with the ghost's direction and settings (recipe). x, y: the center (default: where the engineer stands). radius: default 32. name: only ghosts of that entity, tile or item. Ghosts it can't build (no item to be had here, a reserved area, freezing with no heat, placed by a player who can't use you) are skipped; job_done lists what was built and what was skipped and why.",
     input_schema = object({x = coordinate(), y = coordinate(), radius = int(1, 64, "Default 32"), name = item_name()}),
   },
+  {
+    name = "defense",
+    short_description = "Your defence. No action (status): weapons, turrets, ammo, artillery, last attack. action arm: equip the best gun, ammo and armor you have, fill the armor's equipment grid, craft better ones; says what is missing. action artillery: mode auto or manual (manual fires only at what you aim), mode manual with x, y: switch to manual and shell that spot; mode fire with x, y: shells on that spot, mode unchanged. To put turrets round a place use fortify.",
+    description = "Your defence against biters. action status (default): your guns with ammo, the armor you wear and its equipment grid, your turrets and how much ammo they hold, artillery, the last attack and any ammo shortage. action arm: equip the best gun, ammo and armor you hold (and the armor's equipment grid with the equipment you carry: power first, then shields, lasers, movement; a vehicle standing close has its grid filled too), craft a better gun, armor or magazines when you can, and report what is equipped, the grid as it really is and what is missing. action artillery: mode auto (artillery picks its own targets) or manual (it only fires at targets you set, at its longer manual range), mode manual with x and y does both: switches to manual and fires there; mode fire with x and y (and count of flares, default 1) fires without changing the mode: sets the same targeting flare the artillery remote does so loaded artillery in range shells that spot; it reports the range, the shells loaded and how many guns reach it. Loading shells is done with insert. To put turrets and walls round a place use fortify.",
+    input_schema = object({
+      action = {type = "string", enum = {"status", "arm", "artillery"}},
+      mode = {type = "string", enum = {"auto", "manual", "fire"}},
+      x = coordinate(),
+      y = coordinate(),
+      count = int(1, 10, "Flares, default 1"),
+    }),
+  },
+  job {
+    name = "fortify",
+    short_description = "Put a ring of loaded gun turrets (and a wall arc) at exactly radius (default 8, at most 40) round x, y: turrets (default 4, at most 8), walls false to skip them. urgent true: arm first and a small quick ring, for a base under attack. No x, y: the last attack. job_done lists what stands and what was skipped. You keep the turrets you built loaded while idle.",
+    description = "Fortify a place: a ring of gun turrets at exactly radius tiles (default 8, at most 40) round x, y, each loaded with magazines, and walls in an arc a few tiles outside them (walls false to skip; only as many as can be had now). turrets: how many in all round that point (default 4, at most 8; ones already standing count). urgent true: arm first, then a small quick ring of radius 6 without walls: for a base under attack. Without x and y it uses where the base was last attacked. You place the turrets and walls and load the ammo by hand, and while idle you keep the turrets you built loaded from your inventory, your chests or magazines you craft; nothing feeds them by belt. The job_done result lists what was built, what is loaded and what was skipped and why.",
+    input_schema = object({
+      x = coordinate(),
+      y = coordinate(),
+      radius = int(3, 40, "Default 8"),
+      turrets = int(1, 8, "Default 4"),
+      walls = {type = "boolean"},
+      urgent = {type = "boolean"},
+    }),
+  },
+  job {
+    name = "drive",
+    short_description = "Drive a car, tank or spidertron of yours (within 80 tiles) to x, y: you walk to it, get in, fuel it and drive; you get out on arrival (leave false to stay in). leave true alone: get out now. vehicle: its name.",
+    description = "Drive a vehicle of yours (a car, a tank or a spidertron within 80 tiles that nobody is driving) to x, y: you walk to it, get in, put fuel and ammo you carry into it, drive and get out on arrival (leave false to stay in it). vehicle: pick one by its name. leave true with no x and y: get out of the vehicle now. A car or tank follows a path made for its own size and fails when there is none; a spidertron walks straight over anything. Trains are not driven.",
+    input_schema = object({
+      x = coordinate(),
+      y = coordinate(),
+      vehicle = item_name(),
+      leave = {type = "boolean"},
+    }),
+  },
   -- Cheats: offered only to a local model whose owner allowed them. The relay refuses them unless the latest
   -- request came from the owner; tools.lua refuses them unless the app turned cheats on.
   {
