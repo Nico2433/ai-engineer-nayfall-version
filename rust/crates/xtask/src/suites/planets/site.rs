@@ -1400,6 +1400,107 @@ pub(super) async fn check_seed_loop(w: &World<'_>) -> R<String> {
     Ok(format!("seed loop: {now}"))
 }
 
+// The eval's milestone without the model: a red-science goal at 0.167/s from the kit only (welcome researched), 70 game minutes, the goal's
+// state, the job and the build-order log noted whenever they change (the first run of this showed the coal stall of check_no_coal). Asserts the
+// ice foundries make packs.
+pub(super) async fn check_soak(w: &World<'_>) -> R<String> {
+    let case = "planets/soak";
+    let ai =
+        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(1)"##)).await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_second": 0.167}),
+    )
+    .await?;
+    check!(
+        case,
+        r["result"]["status"] == "ACTIVE",
+        "the goal starts ACTIVE ({r})"
+    );
+    let id = r["result"]["id"].clone();
+    let state = format!(
+        r##"{ai}local o = {{}} for _, x in ipairs(storage.goals[0].list) do o[#o + 1] = x.id .. ":" .. x.item .. ":" .. x.status .. ":" .. (x.waiting and x.waiting.text or x.reason or ""):sub(1, 110) end local made = 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-ice-foundry"}}) do local r = m.get_recipe() if r and r.name == "automation-science-pack" then made = made + m.products_finished end end local log = rec.auto and rec.auto.log or {{}} rcon.print(helpers.table_to_json({{min = math.floor(game.tick / 3600), made = made, goals = table.concat(o, " | "), job = rec.job and rec.job.description or "-", news = log[#log] and log[#log].text or "", coal = e.get_item_count("coal"), wood_trees = #e.surface.find_entities_filtered{{name = "wood-rock-tree"}}, burners = (function() local t = {{}} for _, m in pairs(rec.built or {{}}) do if m.valid then local fi = m.get_fuel_inventory() if fi then t[#t + 1] = m.name .. "=" .. fi.get_item_count() end end end return table.concat(t, ",") end)(), streak = rec.auto and rec.auto.streak or 0, pause = rec.auto and rec.auto.pause_until or 0, tick = game.tick, held = (function() local c = {{}} for k, v in pairs(e.get_main_inventory().get_contents()) do c[#c + 1] = v.name .. "=" .. v.count end table.sort(c) return table.concat(c, ",") end)(), cubes = e.get_item_count("obsidiax-obsidian-cube"), crafting = e.crafting_queue_size}}))"##
+    );
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let start = Instant::now();
+    let mut last = String::new();
+    let mut now = parse(&w.lua(&state).await?)?;
+    while num(&now["min"]) < 25.0 && num(&now["made"]) < 20.0 && start.elapsed().as_secs() < 1500 {
+        sleep(Duration::from_millis(1500)).await;
+        now = parse(&w.lua(&state).await?)?;
+        let key = format!(
+            "{} {} {} {}",
+            now["goals"], now["job"], now["news"], now["made"]
+        );
+        if key != last {
+            println!("  SOAK {now}");
+            last = key;
+        }
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    check!(
+        case,
+        num(&now["made"]) >= 1.0,
+        "the ice foundries made packs in {} game minutes ({now})",
+        now["min"]
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    Ok(format!("soak: {now}"))
+}
+
+// The last of the coal (it comes off wood-rock-trees, which don't grow back) is gone while a burner of the engineer's runs low: refuelling
+// doesn't send it mining coal that isn't there. Before, that mine job failed at once, was tried again after each pause and went first every
+// time, so the goals' machines were never fed again (a 40-minute silence in the eval). Said once instead, and the goal goes on.
+pub(super) async fn check_no_coal(w: &World<'_>) -> R<String> {
+    let case = "planets/no-coal";
+    let ai =
+        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    tool(w, "stop", json!({})).await?;
+    w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} for _, t in pairs(e.surface.find_entities_filtered{{name = "wood-rock-tree"}}) do t.destroy() end e.remove_item{{name = "coal", count = 1000}} local p = e.surface.find_non_colliding_position("burner-inserter", {{e.position.x + 3, e.position.y + 3}}, 10, 1) local b = e.surface.create_entity{{name = "burner-inserter", position = p, force = f}} rec.built = rec.built or {{}} rec.built[b.unit_number] = b b.get_fuel_inventory().clear() rcon.print(1)"##)).await?;
+    let r = tool(
+        w,
+        "goal",
+        json!({"item": "automation-science-pack", "per_second": 0.167}),
+    )
+    .await?;
+    check!(
+        case,
+        r["result"]["status"] == "ACTIVE",
+        "the goal starts ACTIVE ({r})"
+    );
+    let id = r["result"]["id"].clone();
+    let log = format!(
+        r##"{ai}local t = {{}} for _, l in ipairs(rec.auto and rec.auto.log or {{}}) do t[#t + 1] = l.text end rcon.print(table.concat(t, "\n"))"##
+    );
+    w.lua("game.speed = 10 rcon.print(1)").await?;
+    let start = Instant::now();
+    let mut text = String::new();
+    while start.elapsed().as_secs() < 150 {
+        sleep(Duration::from_millis(1500)).await;
+        text = w.lua(&log).await?;
+        if text.contains("No coal is left") {
+            break;
+        }
+    }
+    w.lua("game.speed = 1 rcon.print(1)").await?;
+    check!(
+        case,
+        text.contains("No coal is left within reach"),
+        "the missing coal is said once ({text})"
+    );
+    let n = text.matches("mining coal").count();
+    check!(
+        case,
+        n <= 1,
+        "no repeated mine job for coal that is not there (the goal's own furnace may ask once) ({n} in {text})"
+    );
+    tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
+    Ok("no coal: said once, no mining of it".into())
+}
+
 // Obsidiax has no water for steam: with the assembling machines researched too, a red-science goal takes the burner ice foundry
 // (it crafts and burns obsidian cubes), plans no power, and builds its column where the lava keeps it warm, until it makes packs.
 // Run last: it researches.

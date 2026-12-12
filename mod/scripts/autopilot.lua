@@ -641,11 +641,19 @@ local function maintenance(rec, w, refuel_only)
     local only_other = #low + #dead > 0 and need == 0 and not world_dead
     if #todo == 0 and not only_other then
       -- (Not coal: a belt line's fuel feeder before mining by hand, as get_coal's last branch does.)
-      local action = fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE))
+      -- Mined only where something gives it: where the last of it is gone (Obsidiax's coal comes off wood-rock-trees, which don't grow
+      -- back), the mine job failed at once, again after each pause, and the refuelling went first every time: the goals starved for good.
+      local reachable = M.minable_near(rec, fuel_item) or w.count.coal_belt or #(w.mine_chests or {}) > 0 or #w.loop_drills > 0
+        or M.outlet_productive(rec, fuel_item)
+      local action = reachable and (fuel_item == "coal" and get_coal(rec, w, math.max(need, COAL_RESERVE)) or nil)
         or M.feeder_fuel(rec, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
         or M.from_chests(rec, w, fuel_item, math.min(math.max(need, COAL_RESERVE), 50))
-        or mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel")
+        or (reachable and mine(fuel_item, math.min(math.max(need, COAL_RESERVE), 50), "gathering " .. fuel_item .. " for fuel") or nil)
       if action then return action end
+      if not reachable and not state(rec).no_fuel_said then
+        state(rec).no_fuel_said = true
+        tell(rec, "No " .. fuel_item .. " is left within reach to refuel the burners with: they stay as they are while the goals go on.")
+      end
     end
   end
   -- Plates the engineer already holds plenty of stay in the furnaces (taken when something needs them):
@@ -4926,6 +4934,7 @@ end
 -- Whether a goal making a farm's seeds (goals.ensure_seed_goal: `for_farm`) is still building its line while the goal now being decided
 -- is another one: the farm's harvest is then kept for it. The seeds are what keeps the farm going, and the plates its parts are made of
 -- come out of that harvest; a science goal that carried it all off left the seed goal nothing (and the farm, no seeds).
+M.SEED_LIMIT = 36000 -- (ten minutes from the seed goal's start: whatever it is doing, the other goals go on)
 M.SEED_HOLD = 9000 -- (two and a half minutes of game time)
 function M.seed_pending(rec)
   local d = rec.deciding_goal
@@ -4938,7 +4947,7 @@ function M.seed_pending(rec)
       if g.farm and g.status ~= "CANCELLED" then harvested = harvested + (g.farm.harvested or 0) end
     end
     if harvested > 0 and not goal.reserve_since then goal.reserve_since = game.tick end
-    local idle = goal.reserve_since and game.tick - goal.reserve_since > M.SEED_HOLD
+    local idle = (goal.reserve_since and game.tick - goal.reserve_since > M.SEED_HOLD) or game.tick - (goal.created or game.tick) > M.SEED_LIMIT
     if goal.for_farm and goal.status == "ACTIVE" and goal ~= d and not (goal.block and goal.block.placed) and not idle then return true end
   end
   return false
@@ -5328,10 +5337,11 @@ function M.hand_smelt(rec, w, plate, short, recipe)
   local count = math.min(math.ceil(short / M.makes(recipe, plate)) * per, 50)
   -- Only a farm's chest gives the ore (no wild plant near): what is there now, one batch, smelted at once: the bacteria turn to stone in 5
   -- minutes. Nothing there yet: waited for, said.
+  -- (Also the wild plants: the red-science goal smelted them all before the seed goal's line was up, and then nothing gave plates for it.)
+  if #goals.farms_of(rec, ore) > 0 and M.seed_pending(rec) then
+    return nil, "waiting for the goal making the " .. ore .. " farm's seeds to be built: the " .. ore .. " is kept for it"
+  end
   if not M.minable_near(rec, ore) and #goals.farms_of(rec, ore) > 0 then
-    if M.seed_pending(rec) then
-      return nil, "waiting for the goal making the " .. ore .. " farm's seeds to be built: the harvest is kept for it"
-    end
     local avail = e.get_item_count(ore) + goals.farm_stock(rec, ore)
     if avail < per then
       return nil, "waiting for " .. ore .. " in the harvest chest of its farm goal (the farm is automated; the engineer carries one batch at a time to smelt it at once)"
