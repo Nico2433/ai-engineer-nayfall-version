@@ -699,9 +699,13 @@ local function generator_poles(e, near, avoid)
   return out
 end
 
+-- A cold site's search for a column (find_column) looks at thousands of spots, turned every way: COLUMN_WORK units of it a decision (a spot 1,
+-- its warmth and room 4, each way it can be turned 10), resumed at the next from goal.column_search. All in one tick hung the game.
+local COLUMN_WORK = 1500
+
 -- Where a goal's column goes: on the main bus when there is one, else as near home as possible with its
 -- first pole in wire reach of a powered pole, else further out with a line of poles to it.
-local function find_column(rec, s, recipes, product, machines, h, cells_kit)
+local function find_column(rec, s, recipes, product, machines, h, cells_kit, goal)
   local e = rec.entity
   local n = #recipes
   -- Burner cells (no poles) need no network: as near home as a clear area allows.
@@ -738,15 +742,36 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
       end
     end
     -- The first try keeps the two growth cells clear; a cold site that has none for it takes the column without that room.
-    for pass = 1, cold and 2 or 1 do
+    local want = table.concat(recipes, ",")
+    local S = goal.column_search
+    if not (S and S.recipes == want) then S = {recipes = want, pass = 1, a = 1, d = 1, seen = {}} end
+    local work, offs = COLUMN_WORK, h.offsets()
+    local first = prototypes.entity[machines[1]]
+    for pass = S.pass, cold and 2 or 1 do
       growth_now = pass == 1 and GROWTH_CELLS or 0
-      for _, anchor in ipairs(anchors) do
-        local hx, hy = math.floor(anchor.x), math.floor(anchor.y)
-        for _, d in ipairs(h.offsets()) do
+      for ai = S.a, #anchors do
+        local hx, hy = math.floor(anchors[ai].x), math.floor(anchors[ai].y)
+        for di = S.d, #offs do
+          if work <= 0 then
+            growth_now = GROWTH_CELLS
+            S.pass, S.a, S.d = pass, ai, di
+            goal.column_search = S
+            return nil, "looking for a clear spot for the " .. goal.item .. " machines" .. (cold and " that stays warm" or ""), true
+          end
+          local d = offs[di]
           local o = d[1] % 2 == 0 and d[2] % 2 == 0 and {x = hx + d[1] + 0.5, y = hy + d[2] + 0.5}
-          -- (The first machine stands on the origin whichever way the column turns: one check rules most out.)
-          if o and (not cold or stays_warm(e.surface, machines[1], o)) then
-            for _, m in ipairs(frames) do
+          local k = o and (o.x .. "," .. o.y)
+          if o and not S.seen[k] then
+            S.seen[k] = true
+            work = work - 1
+            -- (The first machine stands on the origin whichever way the column turns: its warmth and room rule most spots out.)
+            local ok = true
+            if cold then
+              work = work - 4
+              ok = stays_warm(e.surface, machines[1], o) and clear(e, site.footprint(first, o, 0), avoid)
+            end
+            for _, m in ipairs(ok and frames or {}) do
+              work = work - 10
               local c = column(o, recipes, product, machines, m or nil)
               settle(c, false, cells_kit.long ~= nil, belt_ok, belt_ok)
               c.kit = cells_kit
@@ -760,6 +785,7 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
                 end
                 if fits then
                   growth_now = GROWTH_CELLS
+                  goal.column_search = nil
                   c.line = {}
                   return c
                 end
@@ -767,9 +793,12 @@ local function find_column(rec, s, recipes, product, machines, h, cells_kit)
             end
           end
         end
+        S.d = 1
       end
+      S.a, S.seen = 1, {}
     end
     growth_now = GROWTH_CELLS
+    goal.column_search = nil
     return nil, "there's no clear 7x" .. (CELL_STEP * (n + GROWTH_CELLS)) .. " area near home" ..
       (cold and (" that stays warm (machines freeze here away from heat; " ..
         (near_lava and ("the nearest lava is " .. math.floor(near_lava) .. " tiles from home") or "no lava within 96 tiles of home") ..
@@ -1346,8 +1375,8 @@ local function build(rec, w, goal, h)
       belt_makeable(e.force, e.surface, s.home or e.position, burner_kit))
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
-    local c, why = find_column(rec, s, rs, product, ms, h, goal.kit)
-    if not c then return nil, why, true end
+    local c, why, searching = find_column(rec, s, rs, product, ms, h, goal.kit, goal)
+    if not c then return nil, why, not searching end
     c.kit = goal.kit
     goal.block = c goals.touch(goal, rec.id)
     if c.science then

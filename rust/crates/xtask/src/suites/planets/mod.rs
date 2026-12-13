@@ -1262,6 +1262,20 @@ pub async fn run() -> R<()> {
                 eprintln!("obsidiax no coal: FAILED {e}");
             }
         }
+        if names.iter().any(|n| n == "obsidiax") {
+            let o = options("obsidiax", 34500)?;
+            let r = session
+                .server(o, async |server: &Server| {
+                    let w = start_planet(server, "obsidiax", None).await?;
+                    println!("  {}", site::check_column_search(&w).await?);
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = r {
+                failed += 1;
+                eprintln!("obsidiax column search: FAILED {e}");
+            }
+        }
         if failed > 0 {
             println!("{failed} planet checks failed.");
             return Err(format!("{failed} planet checks failed"));

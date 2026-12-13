@@ -44,7 +44,7 @@ local function harvest_text(plant) return "harvested from existing " .. plant ..
 -- M.SUPPLIED without `except`, keeping only what this surface's base can supply (`g`, a game graph): what
 -- reach finds makeable (g.rctx, the graph's per-call context), or a resource patch this surface has (g.source
 -- "mine": its map generation places it, or it's near home) giving it, or smelted into it by a smelting
--- recipe that works here. So Nauvis's plates are supplied even with no ore near home; Lignumis's and
+-- recipe that works here (from a patch or a wild plant). So Nauvis's plates are supplied even with no ore near home; Lignumis's and
 -- Fulgora's aren't (rocks, plants and ruins don't count here: reach covers those near home).
 local SMELTING = {smelting = true}
 function M.supplied_here(g, except)
@@ -62,7 +62,11 @@ function M.supplied_here(g, except)
       if not ok then
         for _, name in ipairs(sources.smelted_by(k)) do
           local r = prototypes.recipe[name]
-          if r and not r.hidden and util.crafted_by(r, SMELTING) and reach.surface_ok(r, g.rctx.surface) and patch(r.ingredients[1].name) then
+          -- (Or what a wild plant near home gives, smelted by hand: Obsidiax's plates from rock bacteria. Before the recipe is researched
+          -- too, or a goal asked at the start planned the plates as furnaces of its own column, four machines with no warm room for them.)
+          local from = r and #r.ingredients == 1 and g.source(r.ingredients[1].name)
+          if r and not r.hidden and util.crafted_by(r, SMELTING) and reach.surface_ok(r, g.rctx.surface)
+              and (patch(r.ingredients[1].name) or (from and from.plant)) then
             ok = true
             break
           end
