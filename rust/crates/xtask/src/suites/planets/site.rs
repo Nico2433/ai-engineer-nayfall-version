@@ -867,7 +867,8 @@ pub(super) async fn check_fuel_hint(w: &World<'_>) -> R<String> {
         .await?;
     check!(
         case,
-        !reason.contains("NO_FUEL")
+        r["result"]["status"] == "ACTIVE"
+            && !reason.contains("NO_FUEL")
             && full.contains("obsidiax-ice-foundry burns obsidiax-obsidian-cube: made by copper-bacteria-basic (research obsidiax-welcome, rocks-iron-copper, copper-bacteria-basic)")
             && full.contains("research iron-bacteria-basic"),
         "the goal plans the research to the cubes instead of blocking on NO_FUEL ({r} {full})"

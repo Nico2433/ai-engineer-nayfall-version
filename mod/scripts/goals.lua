@@ -664,6 +664,7 @@ function M.resolve(g, item, rate, opts)
     for _, b in ipairs(o.blockers) do blockers[#blockers + 1] = b end
   end
   local raw = {}
+  local plant_notes = {}
   for _, key in ipairs(ctx.raw_order) do
     local r = ctx.raw[key]
     -- Wild plants are a finite patch: harvesting existing ones feeds the plan only when the plants standing near home cover PLANT_HORIZON of the
@@ -681,8 +682,16 @@ function M.resolve(g, item, rate, opts)
         local way = hint and (hint.tower_unlocked and ("build a " .. hint.tower .. " and plant " .. hint.seed .. " (the farm step: `goal` for " .. hint.seed .. ")")
           or ("research agriculture and build a " .. hint.tower .. " to plant " .. hint.seed))
           or "research agriculture and build an agricultural tower to plant it"
-        blockers[#blockers + 1] = {code = "NO_SOURCE", what = r.item, plant_short = r.rate, text = "only " .. have .. " " .. src.entity .. " near home, " ..
-          util.per_s(r.rate) .. "/s of " .. r.item .. " needs " .. needed .. " for " .. math.floor(PLANT_HORIZON / 60) .. " min: " .. way}
+        local text = "only " .. have .. " " .. src.entity .. " near home, " ..
+          util.per_s(r.rate) .. "/s of " .. r.item .. " needs " .. needed .. " for " .. math.floor(PLANT_HORIZON / 60) .. " min: " .. way
+        if have > 0 and hint then
+          -- Some stand and a tower could plant more later (research, the parts): not a reason to refuse the goal. It harvests what there is,
+          -- plans the research toward the farm, and the farm is added once it can be (`plant_notes`, M.add and watch_wild).
+          plant_notes[#plant_notes + 1] = {item = r.item, rate = r.rate, entity = src.entity, text = text}
+          trace[#trace + 1] = "wild " .. r.item .. " won't last: " .. text
+        else
+          blockers[#blockers + 1] = {code = "NO_SOURCE", what = r.item, plant_short = r.rate, text = text}
+        end
       end
     end
     raw[#raw + 1] = r
@@ -757,7 +766,7 @@ function M.resolve(g, item, rate, opts)
     for _, t in ipairs(rest) do research[#research + 1] = t end
   end
   for _, b in ipairs(blockers) do trace[#trace + 1] = "blocked: " .. b.text end
-  return {item = item, rate = rate, recipe = top.recipe, fuel_made = fuel_made, alternatives = top.alternatives, recipes = recipes, raw = raw,
+  return {item = item, rate = rate, recipe = top.recipe, fuel_made = fuel_made, plant_notes = plant_notes, alternatives = top.alternatives, recipes = recipes, raw = raw,
     research = research, blockers = blockers, trace = trace, ask_owner = ask_owner, flows = ctx.flows}
 end
 
@@ -3279,6 +3288,15 @@ function M.add(rec, item, rate, origin, recipe, tag)
       if fg then farmed[short.item], fed_by[short.item] = true, fg.id end
     end
     if short.short and farmed[short.item] and not fed_by[short.item] then fed_by[short.item] = M.farms_of(rec, short.item)[1].id end
+  end
+  -- (Wild plants that won't last, a farm not possible yet: tried now, kept in the goal's watch and tried again when few are left.)
+  for _, note in ipairs(p.plant_notes or {}) do
+    if not farmed[note.item] then
+      local fg = M.ensure_farm(rec, note.item, note.rate, origin)
+      if fg then farmed[note.item], made_farm, fed_by[note.item] = true, true, fg.id end
+      note.short = true
+      watch[#watch + 1] = note
+    end
   end
   for _, b in ipairs(p.blockers) do
     if b.plant_short and not farmed[b.what] then

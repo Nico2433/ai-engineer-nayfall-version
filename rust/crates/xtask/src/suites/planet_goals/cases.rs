@@ -162,7 +162,7 @@ const FARM_PROBE: &str = concat!(
     r#"local rec = storage.engineers[0] local s = rec.entity.surface local goal "#,
     r#"for _, x in pairs((storage.goals and storage.goals[0] or {list = {}}).list) do if x.farm then goal = x end end "#,
     r#"if not goal then rcon.print("{}") return end local F, S = goal.farm, goal.farm.site "#,
-    r#"local o = {status = goal.status, seeds = F.out_of_seeds or "", harvested = F.harvested, chest_max = F.chest_max or 0, growing = F.growing or 0, left = F.seeds_left or 0, "#,
+    r#"local o = {status = goal.status, seeds = F.out_of_seeds or "", seed_goal = F.seed_goal or "", harvested = F.harvested, chest_max = F.chest_max or 0, growing = F.growing or 0, left = F.seeds_left or 0, "#,
     r#"bonus = S and S.bonus or 0, cells = S and S.cells or 0, others = {}, chest = {}, tower = false, "#,
     r#"auto = rec.auto and rec.auto.status or "", crafting = rec.crafting and true or false, queue = rec.entity.crafting_queue_size, "#,
     r#"paused_s = math.max(0, math.floor(((rec.auto and rec.auto.pause_until or 0) - game.tick) / 60))} "#,
@@ -222,7 +222,7 @@ const FLUID_PROBE: &str = concat!(
     r#"local code, why, st = M.FL.diagnose(rec, goal, true) local ok = not (code and st) o.connected = ok o.why = why end rcon.print(helpers.table_to_json(o))"#,
 );
 
-const FED_FARM: &str = r"^planted by a tower \([\w-]+(, not placed yet| at \{.*\})\); seeds: (finite \(\d+ [\w-]+ left\)|self-seeding)$";
+const FED_FARM: &str = r"^planted by a tower \([\w-]+(, not placed yet| at \{.*\})\); seeds: (finite \(\d+ [\w-]+ left(, about as many harvests)?\)|self-seeding)$";
 
 /// A farm run's expectation: an ACTIVE farm goal at creation (fed honest), a tower placed outside other machines' way, warm,
 /// seeded, its harvest counted; then `more` (planet specifics).
@@ -322,7 +322,10 @@ fn obsidiax_farm(p: &Value) -> Option<String> {
             s(&p["chest"])
         ));
     }
-    if !or(&p["seeds"], "").starts_with("no more iron-rock-seed: ") {
+    // (Said when they run out, or: a goal making more from lava was added with the farm, which then isn't out of seeds.)
+    if !or(&p["seeds"], "").starts_with("no more iron-rock-seed: ")
+        && or(&p["seed_goal"], "").is_empty()
+    {
         return Some(format!(
             "seeds running out not reported (seeds left {}, \"{}\")",
             s(&p["left"]),
