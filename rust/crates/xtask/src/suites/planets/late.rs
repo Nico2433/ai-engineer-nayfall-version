@@ -1193,7 +1193,13 @@ rcon.print(helpers.table_to_json(o))"##;
         if idle > 400 {
             break;
         }
-        if cell_at.is_null() && !state["cell"].is_null() && num(&state["rec"]) >= 3.0 {
+        // (The cell going up takes a while: snapshot it once it all stands, not at the first sample with its recyclers.)
+        if cell_at.is_null()
+            && !state["cell"].is_null()
+            && num(&state["rec"]) >= 3.0
+            && num(&state["ins"]) >= 8.0
+            && state["asm"] == json!(1)
+        {
             cell_at = state.clone();
         }
     }
