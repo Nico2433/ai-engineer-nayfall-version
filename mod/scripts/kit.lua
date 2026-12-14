@@ -16,6 +16,7 @@ local jobs = require("scripts.jobs")
 local engineer = require("scripts.engineer")
 local threat = require("scripts.threat")
 local defense = require("scripts.defense")
+local storm = require("scripts.storm")
 local H = defense.h
 local M = {}
 
@@ -463,6 +464,8 @@ local function inventory(rec, e)
   k.capsules = entry(pick(e, thrown_items(), thrown_score), t.capsules)
   k.turret = entry(H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end), t.turrets)
   k.roboport = entry(pick(e, roboport_items()), 1)
+  -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).
+  k.rods = entry(storm.stormy(e.surface) and pick(e, storm.rod_items()) or nil, 2)
   k.robots = entry(pick(e, robot_items()), t.robots)
   -- A roboport worn already needs no more.
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
@@ -508,7 +511,7 @@ end
 
 local function deficits(k)
   local out = {}
-  for _, key in ipairs({"packs", "turret", "heals", "roboport", "robots", "capsules", "turret_ammo"}) do
+  for _, key in ipairs({"rods", "packs", "turret", "heals", "roboport", "robots", "capsules", "turret_ammo"}) do
     local x = k[key]
     if x.item and x.have < x.want then out[#out + 1] = {key = key, item = x.item, have = x.have, want = x.want} end
   end
@@ -528,10 +531,10 @@ function M.summary(rec)
   local function text(x) return x.item and (x.item .. " " .. x.have .. "/" .. x.want) or nil end
   local stock, not_yet = {}, {}
   for _, pair in ipairs({{"repair packs", k.packs}, {"healing", k.heals}, {"grenades", k.capsules}, {"turrets", k.turret}, {"turret ammo", k.turret_ammo},
-    {"construction robots", k.robots}}) do
+    {"construction robots", k.robots}, {"lightning rods", k.rods}}) do
     if pair[2].item then
       if pair[2].want > 0 then stock[#stock + 1] = pair[1] .. ": " .. text(pair[2]) end
-    else
+    elseif pair[1] ~= "lightning rods" or storm.stormy(e.surface) then
       not_yet[#not_yet + 1] = pair[1]
     end
   end

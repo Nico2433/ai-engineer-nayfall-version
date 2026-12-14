@@ -27,6 +27,7 @@ local base_supply = require("scripts.base_supply")
 local farm = require("scripts.farm")
 local outpost = require("scripts.outpost")
 local defense = require("scripts.defense")
+local storm = require("scripts.storm")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -370,10 +371,19 @@ script.on_event(defines.events.on_entity_damaged, function(event)
   local attacker = event.force or (event.cause and event.cause.valid and event.cause.force) or nil
   if attacker and entity.force and entity.force.is_enemy(attacker) then
     if entity.type == "character" then defense.engineer_hit(entity, event) else defense.note_attack(entity) end
+  elseif entity.type == "character" and storm.stormy(entity.surface) then
+    local source = (event.source and event.source.valid and event.source) or (event.cause and event.cause.valid and event.cause) or nil
+    if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end
   end
 end, damaged_filters)
 -- Turrets owned by the engineer stay loaded while it is idle (keep-busy on Nauvis does its own).
-script.on_nth_tick(defense.UPKEEP_TICKS, function() defense.tick() end)
+script.on_nth_tick(defense.UPKEEP_TICKS, function()
+  defense.tick()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if rec.entity and rec.entity.valid then storm.tick(rec, rec.entity) end
+  end
+end)
 -- A building mined by a player or robot: a compat pack's helpers for it go at once (Obsidiax's heater under one
 -- of our buildings, which would otherwise stop the next building on that spot getting Obsidiax's own).
 -- A part of a goal's fluid line mined by a player or robot is the owner's choice: not put back (goals.part_removed).

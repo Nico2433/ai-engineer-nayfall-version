@@ -19,6 +19,11 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, loadout).await?;
         }
+        if wanted("storm") {
+            session
+                .server(planets::options("fulgora", 34446)?, storm)
+                .await?;
+        }
         if wanted("lignumis") {
             session
                 .server(planets::options("lignumis", 34444)?, lignumis)
@@ -85,6 +90,9 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("heal") {
         heal(server, &mut feed).await?;
+    }
+    if wanted("acid") {
+        acid(server).await?;
     }
     if wanted("kiting") {
         kiting(server).await?;
@@ -2082,6 +2090,283 @@ async fn carried(server: &Server, feed: &mut Feed) -> R<()> {
         got.trim(),
         "0 100 0 2",
         "both carried turrets are up and no plate was spent on others (turrets held, plates, queue, standing)"
+    );
+    Ok(())
+}
+
+/// Fulgora at night: a strike in the open sends it under an attractor (or puts up a rod it carries); working in the open it puts one
+/// up before being struck.
+async fn storm(server: &Server) -> R<()> {
+    let world = planets::start_planet(server, "fulgora", Some("defense-storm")).await?;
+    let mut feed = Feed::new(world.game);
+    feed.poll().await?;
+    // Night, held there, and a spot well away from every attractor.
+    let spot = server
+        .mod_lua(
+            "local s=game.surfaces['fulgora'] s.daytime=0.5 s.freeze_daytime=true local e=storage.engineers[0].entity \
+             local p for r=80,400,20 do for a=0,15 do local q={x=e.position.x+r*math.cos(a*math.pi/8),y=e.position.y+r*math.sin(a*math.pi/8)} \
+             s.request_to_generate_chunks(q,3) s.force_generate_chunk_requests() \
+             if #s.find_entities_filtered{position=q,radius=64,type='lightning-attractor'}==0 then local c=s.find_non_colliding_position('character',q,16,1) \
+             if c and #s.find_entities_filtered{position=c,radius=40,type='lightning-attractor'}==0 and s.find_non_colliding_position('lightning-rod',{c.x+20,c.y},8,1) then p=c break end end end if p then break end end \
+             e.teleport(p) rcon.print(p.x..' '..p.y..' dusk='..s.dusk..' dawn='..s.dawn..' daytime='..s.daytime)",
+        )
+        .await?;
+    println!("storm spot: {}", spot.trim());
+    let strike = "local s=game.surfaces['fulgora'] local e=storage.engineers[0].entity if e and e.valid then s.create_entity{name='lightning',position=e.position,target=e} rcon.print(e.health) else rcon.print(-1) end";
+
+    // 1. No rod to be had, an attractor 20 tiles off: struck once, it goes under it and stays alive through more strikes.
+    server
+        .mod_lua("local s=game.surfaces['fulgora'] local e=storage.engineers[0].entity e.clear_items_inside() local q=s.find_non_colliding_position('lightning-rod',{e.position.x+20,e.position.y},8,1) storage.test_rod=s.create_entity{name='lightning-rod',position=q,force='player'} rcon.print(1)")
+        .await?;
+    // A strike aimed at the engineer (as the game's own strikes hit it): the same damage and event.
+    server.mod_lua(strike).await?;
+    feed.until(server, "told it is struck", 30.0, |f| {
+        f.count("engineer_attacked") > 0
+    })
+    .await?;
+    let ev = feed.of("engineer_attacked")[0]["data"].clone();
+    println!("struck: {ev}");
+    check_eq!(
+        "defense/storm",
+        ev["attacker"],
+        json!("lightning"),
+        "the app is told it was lightning"
+    );
+    server
+        .until("under the rod", 90.0, async || {
+            let d = num_mod(server, "local e=storage.engineers[0].entity local r=storage.test_rod rcon.print(math.sqrt((e.position.x-r.position.x)^2+(e.position.y-r.position.y)^2))").await?;
+            Ok((d <= 15.0).then_some(()))
+        })
+        .await?;
+    // Back to work once healed: the shelter job ends.
+    server
+        .until("the shelter over", 60.0, async || {
+            Ok((server
+                .mod_lua("local r=storage.engineers[0] rcon.print(tostring(r.job and r.job.kind))")
+                .await?
+                .trim()
+                == "nil")
+                .then_some(()))
+        })
+        .await?;
+
+    // 2. A rod carried: struck in the open, it puts it up at once.
+    server
+        .mod_lua("local s=game.surfaces['fulgora'] storage.test_rod.destroy() local r=storage.engineers[0] r.job=nil local e=r.entity for _,a in pairs(s.find_entities_filtered{name='lightning-rod'}) do a.destroy() end e.clear_items_inside() e.health=e.max_health e.insert{name='lightning-rod',count=2} rcon.print(1)")
+        .await?;
+    let covered = "local s=game.surfaces['fulgora'] local e=storage.engineers[0].entity local n=0 for _,a in pairs(s.find_entities_filtered{name='lightning-rod'}) do if math.sqrt((a.position.x-e.position.x)^2+(a.position.y-e.position.y)^2)<=15 then n=n+1 end end rcon.print(n)";
+    // 3. ...and even before any strike: standing in the open at night.
+    server
+        .until("a rod put up while idle in the open", 60.0, async || {
+            Ok((num_mod(server, covered).await? >= 1.0).then_some(()))
+        })
+        .await?;
+    let left = num_mod(
+        server,
+        "rcon.print(storage.engineers[0].entity.get_item_count('lightning-rod'))",
+    )
+    .await?;
+    check_eq!(
+        "defense/storm",
+        left,
+        1.0,
+        "one rod used, no more while covered"
+    );
+    // Real night lightning for a long while beside its own rod: the rod takes it.
+    server
+        .mod_lua("local r=storage.engineers[0] r.storm={} r.entity.health=r.entity.max_health game.speed=60 rcon.print(1)")
+        .await?;
+    let mut seen = 0.0;
+    for _ in 0..80 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        seen += num_mod(server, "local e=storage.engineers[0].entity rcon.print(e and e.valid and e.surface.count_entities_filtered{type='lightning',position=e.position,radius=40} or 0)").await?;
+    }
+    let soak = server
+        .mod_lua("game.speed=1 local e=storage.engineers[0].entity rcon.print((e and e.valid and e.health or -1)..' '..(storage.engineers[0].storm.strikes or 0)..' '..game.tick)")
+        .await?;
+    println!(
+        "night soak beside its rod (health, strikes on it, tick): {}; strikes seen within 40 tiles: {seen}",
+        soak.trim()
+    );
+    let f: Vec<f64> = soak.split_whitespace().map(number).collect();
+    check!(
+        "defense/storm",
+        f[0] > 0.0 && f[1] == 0.0,
+        "no strike reaches it beside the rod: {soak}"
+    );
+    check!(
+        "defense/storm",
+        seen > 0.0,
+        "and lightning did fall there ({seen} strikes seen)"
+    );
+
+    // 4. By day nothing is put up.
+    server
+        .mod_lua("local s=game.surfaces['fulgora'] s.daytime=0 for _,a in pairs(s.find_entities_filtered{name='lightning-rod'}) do a.destroy() end rcon.print(1)")
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+    check_eq!(
+        "defense/storm",
+        num_mod(server, covered).await?,
+        0.0,
+        "no rod is wasted by day"
+    );
+    Ok(())
+}
+
+async fn num_mod(server: &Server, code: &str) -> R<f64> {
+    Ok(number(&server.mod_lua(code).await?))
+}
+
+/// Acid fights, measured every half second: how much it moves, how long it stands slowed or on a puddle, the damage it takes.
+struct Acid {
+    alive_for: f64,
+    walked: f64,
+    stalls: u32,
+    /// The longest run of samples with no movement.
+    still_run: u32,
+    slowed: u32,
+    puddle: u32,
+    damage: f64,
+    left: f64,
+}
+
+async fn acid_fight(
+    server: &Server,
+    enemy: &str,
+    start: u32,
+    refill: u32,
+    seconds: u32,
+) -> R<Acid> {
+    // (A fight before may have killed it: a new body for the same engineer.)
+    if num(
+        server,
+        &format!("local e={E} rcon.print(e and e.valid and 1 or 0)"),
+    )
+    .await?
+        == 0.0
+    {
+        server
+            .game("defense-test")
+            .test_spawn(Some((-150.0, -150.0)), None, None)
+            .await?;
+    }
+    server.mod_lua("local r=storage.engineers[0] r.corpse=nil r.job=nil for _,c in pairs(game.surfaces[1].find_entities_filtered{type='character-corpse'}) do c.destroy() end for _,f in pairs(game.surfaces[1].find_entities_filtered{type='fire'}) do f.destroy() end rcon.print(1)").await?;
+    stage(
+        server,
+        (-150.0, -150.0),
+        "{'submachine-gun',1},{'firearm-magazine',200}",
+    )
+    .await?;
+    let spawn = |n: &str| {
+        format!(
+            "local s=game.surfaces[1] local e={E} if not (e and e.valid) then rcon.print(0) return end local have=#s.find_entities_filtered{{name='{enemy}'}} for i=have+1,{n} do local u=s.create_entity{{name='{enemy}',position={{e.position.x+14+(i%3),e.position.y+i*2-7}},force='enemy'}} if u.commandable then u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end end rcon.print(1)"
+        )
+    };
+    server.lua(&spawn(&start.to_string())).await?;
+    server
+        .lua(&format!("local e={E} e.damage(2,game.forces.enemy,'physical',game.surfaces[1].find_entities_filtered{{name='{enemy}'}}[1]) rcon.print(1)"))
+        .await?;
+    let mut a = Acid {
+        alive_for: 0.0,
+        walked: 0.0,
+        stalls: 0,
+        still_run: 0,
+        slowed: 0,
+        puddle: 0,
+        damage: 0.0,
+        left: 0.0,
+    };
+    let (mut last, mut health): (Option<(f64, f64)>, f64) = (None, 250.0);
+    let mut run = 0;
+    for n in 0..seconds * 2 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if refill > 0 && n < seconds * 3 / 2 {
+            server.lua(&spawn(&refill.to_string())).await?;
+        }
+        let r = server
+            .lua_json(&format!(
+                "local e={E} if not (e and e.valid) then rcon.print('{{}}') return end local s=e.surface \
+                 rcon.print(helpers.table_to_json({{x=e.position.x,y=e.position.y,h=e.health,slow=(e.stickers~=nil and #e.stickers>0),\
+                 fire=#s.find_entities_filtered{{type='fire',position=e.position,radius=1.2}},left=#s.find_entities_filtered{{name='{enemy}',position=e.position,radius=45}}}}))"
+            ))
+            .await?;
+        if r.get("x").is_none() {
+            a.damage += health;
+            break;
+        }
+        let f = |k: &str| r[k].as_f64().unwrap_or(0.0);
+        a.alive_for += 0.5;
+        a.damage += (health - f("h")).max(0.0);
+        health = f("h");
+        a.left = f("left");
+        let now = (f("x"), f("y"));
+        if let Some(l) = last
+            && a.left > 0.0
+        {
+            let step = ((now.0 - l.0).powi(2) + (now.1 - l.1).powi(2)).sqrt();
+            a.walked += step;
+            if step < 0.3 {
+                a.stalls += 1;
+                run += 1;
+                a.still_run = a.still_run.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        last = Some(now);
+        a.slowed += u32::from(r["slow"] == json!(true));
+        a.puddle += u32::from(f("fire") > 0.0);
+        if a.left == 0.0 && (refill == 0 || n >= seconds * 3 / 2) {
+            break;
+        }
+    }
+    println!(
+        "acid {enemy} x{start}: alive {:.1} s, walked {:.1}, still samples {}, samples with acid stuck on it {}, puddle samples {}, damage {:.0}, left {:.0}",
+        a.alive_for, a.walked, a.stalls, a.slowed, a.puddle, a.damage, a.left
+    );
+    Ok(a)
+}
+
+/// Spitters and a worm: it never stands still, keeps off the puddles, and lives through seven big spitters.
+async fn acid(server: &Server) -> R<()> {
+    let spit = acid_fight(server, "medium-spitter", 4, 3, 16).await?;
+    let worm = acid_fight(server, "medium-worm-turret", 1, 1, 16).await?;
+    let many = acid_fight(server, "big-spitter", 7, 6, 24).await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    for (name, a) in [
+        ("spitters", &spit),
+        ("worm", &worm),
+        ("big spitters", &many),
+    ] {
+        check!(
+            "defense/acid",
+            a.still_run <= 1,
+            "{name}: it never stands for a second (longest still run {} samples)",
+            a.still_run
+        );
+    }
+    // (Before the dodge: 26-131 damage and 2-9 puddle samples against spitters, 220-250 and 5-7 against the worm, dead in 3.5 s
+    // against the big ones.)
+    check!(
+        "defense/acid",
+        spit.puddle <= 3 && spit.damage <= 80.0,
+        "spitters: puddle samples {}, damage {}",
+        spit.puddle,
+        spit.damage
+    );
+    check!(
+        "defense/acid",
+        worm.puddle <= 6 && worm.damage < 250.0,
+        "worm: puddle samples {}, damage {} (under 250: it lives)",
+        worm.puddle,
+        worm.damage
+    );
+    check!(
+        "defense/acid",
+        many.alive_for >= 12.0,
+        "seven big spitters: alive {} s",
+        many.alive_for
     );
     Ok(())
 }

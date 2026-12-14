@@ -865,21 +865,38 @@ end
 
 local STEP_DIRS = {{0, "east"}, {45, "southeast"}, {90, "south"}, {135, "southwest"}, {180, "west"}, {225, "northwest"}, {270, "north"}, {315, "northeast"}}
 
--- The best of the eight directions toward (dx, dy) whose next step is ground to stand on (so it sidesteps what is in the way).
-local function step_toward(e, dx, dy)
+-- Burning ground near the engineer (acid splashes, flames: the `fire` entities, any mod's): where not to walk.
+local function hazards(e)
+  return e.surface.find_entities_filtered{type = "fire", position = e.position, radius = 8}
+end
+
+local function burning(list, position, within)
+  local n = 0
+  for _, f in ipairs(list) do
+    if util.distance(f.position, position) <= within then n = n + 1 end
+  end
+  return n
+end
+
+-- The best of the eight directions toward (dx, dy) whose next step is ground to stand on, keeping off burning ground (the
+-- step ahead and the one after); standing in it already, the way out matters more than the way wanted.
+local function step_toward(e, dx, dy, fires)
+  fires = fires or hazards(e)
+  local inside = burning(fires, e.position, 1.6) > 0
   local want_angle = math.atan2(dy, dx)
-  local order = {}
+  local best, best_score
   for _, d in ipairs(STEP_DIRS) do
     local a = math.rad(d[1])
-    order[#order + 1] = {score = math.cos(a - want_angle), a = a, name = d[2]}
-  end
-  table.sort(order, function(x, y) if x.score ~= y.score then return x.score > y.score end return x.name < y.name end)
-  for _, o in ipairs(order) do
-    if o.score < -0.1 then break end
-    local target = {x = e.position.x + math.cos(o.a) * 1.6, y = e.position.y + math.sin(o.a) * 1.6}
+    local target = {x = e.position.x + math.cos(a) * 1.6, y = e.position.y + math.sin(a) * 1.6}
     local free = e.surface.find_non_colliding_position("character", target, 0.5, 0.25)
-    if free and util.distance(free, target) < 0.5 then return defines.direction[o.name] end
+    if free and util.distance(free, target) < 0.5 then
+      local on = burning(fires, target, 1.6)
+      local beyond = burning(fires, {x = e.position.x + math.cos(a) * 3.6, y = e.position.y + math.sin(a) * 3.6}, 1.6)
+      local score = math.cos(a - want_angle) - (inside and 2 or 1.5) * math.min(on, 3) - (inside and 1 or 0.5) * math.min(beyond, 3)
+      if not best_score or score > best_score then best, best_score = defines.direction[d[2]], score end
+    end
   end
+  return best
 end
 
 local function nearest_of(e, list)
@@ -891,40 +908,49 @@ local function nearest_of(e, list)
   return best, best_d
 end
 
--- Where to walk while fighting on the move, as a direction (nil: stand): holds about 85% of the gun's reach from the nearest
--- attacker while it shoots (shooting and walking are separate states): backs away when they close in (leaning to its loaded
--- turrets or home), comes nearer when they stand out of reach, and circles them otherwise, never standing still for long.
+-- Where to walk while fighting on the move, as a direction: never standing still while something can shoot it. Spit and worm
+-- acid is slow and aimed where one stands, so it goes across the line of fire, changing side now and then; it leans away when they
+-- close in and toward them when they are out of the gun's reach, so it holds about 85% of that reach, and never walks into the
+-- puddles the acid leaves.
 function M.kite(rec, hostile)
   local e = rec.entity
-  local nearest, nd = nearest_of(e, attackers(hostile))
+  local list = attackers(hostile)
+  local nearest, nd = nearest_of(e, list)
   if not nearest then return nil end
   local i = e.selected_gun_index or 1
   local gun = e.get_inventory(defines.inventory.character_guns)[i]
   local reach = gun and gun.valid_for_read and gun.prototype.attack_parameters.range or 14
   local want = math.max(math.min(reach * 0.85, 24), 6)
+  -- A gun that reaches farther than what they spit: stay just past their reach, where nothing lands.
+  local theirs = 0
+  for _, en in ipairs(list) do
+    if en.type ~= "turret" then
+      local ok, ap = pcall(function() return en.prototype.attack_parameters end)
+      if ok and ap and (ap.range or 0) >= RANGED then theirs = math.max(theirs, ap.range) end
+    end
+  end
+  local outrange = theirs > 0 and theirs + 1.5 <= reach - 0.3
+  if outrange then want = theirs + 1.5 end
   local ax, ay = e.position.x - nearest.position.x, e.position.y - nearest.position.y -- away from them
   local len = math.sqrt(ax * ax + ay * ay)
   if len < 0.01 then ax, ay, len = 1, 0, 1 end
   ax, ay = ax / len, ay / len
-  local side = (math.floor(game.tick / 180) % 2 == 0) and 1 or -1
-  local dx, dy
-  if nd < want - 2 then
+  local fires = hazards(e)
+  local side = (math.floor(game.tick / 100) % 2 == 0) and 1 or -1
+  local radial = 0
+  if nd < want - (outrange and 0.5 or 2) then radial = 1 elseif nd > reach - 0.5 then radial = -1 end
+  local out = (outrange and radial > 0) and 1.6 or 0.9
+  local dx, dy = -ay * side + ax * radial * out, ax * side + ay * radial * out
+  if radial > 0 then
+    -- (Backing off leans toward its loaded turrets or home.)
     local to = refuge(rec)
     local rx, ry = to.x - e.position.x, to.y - e.position.y
     local rl = math.sqrt(rx * rx + ry * ry)
-    dx, dy = ax, ay
-    if rl > 8 then dx, dy = ax + 0.5 * rx / rl, ay + 0.5 * ry / rl end
-    rec.defense.kite = "backing away"
-  elseif nd > reach - 1 then
-    dx, dy = -ax, -ay
-    rec.defense.kite = "closing to range"
-  else
-    dx, dy = -ay * side, ax * side -- across them
-    rec.defense.kite = "strafing"
+    if rl > 8 then dx, dy = dx + 0.4 * rx / rl, dy + 0.4 * ry / rl end
   end
-  local direction = step_toward(e, dx, dy) or step_toward(e, ay * side, -ax * side)
-  if not direction then rec.defense.kite = "cornered" end
-  return direction
+  rec.defense.kite = burning(fires, e.position, 1.6) > 0 and "leaving the puddle" or radial > 0 and "backing away" or
+    radial < 0 and "closing to range" or "strafing"
+  return step_toward(e, dx, dy, fires)
 end
 
 -- Places up to two of the turrets it carries beside itself, on the enemy's side, each loaded: what a player does from the cursor
@@ -965,7 +991,7 @@ jobs.kinds.evade = {
   tick = function(rec, job)
     local e = rec.entity
     -- Movement and fire are set every tick (a script character keeps neither by itself); what to do is decided every 10.
-    if game.tick % 10 == 0 then
+    if game.tick % 5 == 0 then
       local hostile = hostile_near(e, 40)
       local list = attackers(hostile)
       if #list > 0 then job.last_seen = game.tick end
@@ -988,11 +1014,23 @@ jobs.kinds.evade = {
             job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
           end
         end
+        -- (Spit keeps coming where it stands: there too, it doesn't stand.)
+        if not job.move then
+          for _, en in ipairs(list) do
+            if ranged(en) then job.move = M.kite(rec, hostile) break end
+          end
+        end
       end
     end
     if job.move then e.walking_state = {walking = true, direction = job.move}
     else e.walking_state = {walking = false} end
-    if rec.shooting and rec.aim then e.shooting_state = {state = defines.shooting.shooting_enemies, position = rec.aim} end
+    -- Firing slows the walk (the gun's own movement slow-down): in a puddle, or with acid stuck on it, getting out comes first.
+    if game.tick % 5 == 0 then
+      local stuck = e.stickers ~= nil and #e.stickers > 0
+      job.escaping = stuck or burning(hazards(e), e.position, 1.6) > 0
+    end
+    if job.escaping and job.move then e.shooting_state = {state = defines.shooting.not_shooting}
+    elseif rec.shooting and rec.aim then e.shooting_state = {state = defines.shooting.shooting_enemies, position = rec.aim} end
     return nil
   end,
 }
