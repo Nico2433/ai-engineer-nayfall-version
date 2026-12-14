@@ -1581,6 +1581,12 @@ jobs.on_defense_finished = function(rec, job, ok, result)
     if job.skipped and #job.skipped > 0 then d.kit_next = game.tick + 3600 end
     return true
   end
+  -- A job that armed first (`clear`) goes on once the loadout is fetched.
+  if job.defense == "arm" and job.then_job and ok then
+    job.then_job.armed = job.arm_report and job.arm_report.equipped
+    if rec.job == nil then jobs.resume(rec, job.then_job) end
+    return true
+  end
   -- Fended off (or given up on): what it was doing goes on from where it was.
   if job.defense == "evade" then
     if job.aside and rec.job == nil then jobs.resume(rec, job.aside) end
@@ -1869,7 +1875,7 @@ end
 -- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
 function M.arm_up(rec, args)
-  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec) or {}
+  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
   if #wants == 0 then return equip_all(rec, args) end
   local main = rec.entity.get_main_inventory()
   local steps, before, listed = {}, {}, {}
@@ -1949,7 +1955,7 @@ function M.fortify_tool(rec, args)
 end
 
 -- What kit.lua (the standing kit) reuses from here.
-M.h = {best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
+M.h = {drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
   ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,

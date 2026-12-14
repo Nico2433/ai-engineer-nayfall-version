@@ -249,8 +249,8 @@ M.list = {
   },
   job {
     name = "clear",
-    short_description = "Destroy the enemy nests and worms: round x, y (radius, default 32), else near the base (radius 200); polluted true: the ones your pollution reaches. It picks the way itself (artillery, loaded turrets placed and picked up again, a spidertron), arms from what you carry and refuses with what is missing. job_done says what was cleared.",
-    description = "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after), else a spidertron of yours. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first.",
+    short_description = "Destroy the enemy nests and worms: round x, y (radius, default 32), else near the base (radius 200); polluted true: the ones your pollution reaches. It picks the way itself (artillery, loaded turrets placed and picked up again, a spidertron), fetches the gear from your chests first (don't arm or take by hand) and refuses with what is missing. job_done says what was cleared.",
+    description = "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after; where worms out-range them, only if the run in costs little), else a spidertron of yours. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). It arms first, taking turrets and ammo from chests near you or a ping. defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first.",
     input_schema = object({
       x = coordinate(),
       y = coordinate(),

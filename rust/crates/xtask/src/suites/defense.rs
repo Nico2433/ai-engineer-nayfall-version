@@ -1263,6 +1263,7 @@ async fn lignumis(server: &Server) -> R<()> {
     })
     .await?;
     lignumis_base(server, &mut feed, &name).await?;
+    lignumis_nest(server, &mut feed).await?;
     server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())
 }
@@ -2607,14 +2608,17 @@ async fn clear(server: &Server) -> R<()> {
     const LEFT: &str =
         "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)";
     async fn run(server: &Server, feed: &mut Feed) -> R<Value> {
-        let done = feed.count("job_done") + feed.count("job_failed");
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
         let started = tool(feed, "clear", json!({"x": 60, "y": 0})).await?;
         println!("clear: {started}");
         server.lua("game.speed=5 rcon.print(1)").await?;
         feed.until(server, "the clear job", 400.0, |f| {
-            f.count("job_done") + f.count("job_failed") > done
+            f.count("job_done") > done || f.count("job_failed") > failed
         })
         .await?;
+        if let Some(e) = feed.of("job_failed").get(failed) {
+            return Err(format!("the clear job failed: {}", e["data"]));
+        }
         let result = feed
             .of("job_done")
             .last()
@@ -2664,23 +2668,44 @@ async fn clear(server: &Server) -> R<()> {
         dirty.error
     );
 
-    server
-        .lua("storage.way=game.surfaces[1].create_entity{name='small-worm-turret',position={25,3},force='enemy'} rcon.print(1)")
-        .await?;
-    let way = feed
-        .game
-        .tool("clear", json!({"x": 60, "y": 0, "radius": 16}))
-        .await?;
-    check!(
-        "defense/clear",
-        !way.ok && way.error.contains("on the way"),
-        "a worm short of the nest is named first: {}",
-        way.error
-    );
-
-    // (a) Turret creep.
+    // The path walked, not the straight line: a lake bends the way past a worm, and that is refused.
     server
         .lua(&stage("{'gun-turret',12},{'piercing-rounds-magazine',200},{'submachine-gun',1},{'firearm-magazine',100}"))
+        .await?;
+    let lake = |tile: &str| {
+        format!(
+            "local t={{}} for x=20,24 do for y=-40,14 do t[#t+1]={{name='{tile}',position={{x,y}}}} end end game.surfaces[1].set_tiles(t) rcon.print(1)"
+        )
+    };
+    server.lua(&lake("water")).await?;
+    server
+        .lua("for _,y in ipairs({36,-62}) do game.surfaces[1].create_entity{name='small-worm-turret',position={22,y},force='enemy'} end rcon.print(1)")
+        .await?;
+    let failed = feed.count("job_failed");
+    tool(&feed, "clear", json!({"x": 60, "y": 0, "radius": 16})).await?;
+    feed.until(server, "the refused walk", 60.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .last()
+        .map(|e| e["data"].to_string())
+        .unwrap_or_default();
+    println!("clear path: {why}");
+    check!(
+        "defense/clear",
+        why.contains("passes within reach of the small-worm-turret at {x = 22"),
+        "the walked path is checked: {why}"
+    );
+    server.lua(&lake("grass-1")).await?;
+
+    // (a) Turret creep, with the turrets and magazines in a chest.
+    server
+        .lua(&stage("{'submachine-gun',1},{'firearm-magazine',100}"))
+        .await?;
+    server
+        .lua("local c=game.surfaces[1].create_entity{name='steel-chest',position={-3.5,3.5},force='player'} c.insert{name='gun-turret',count=12} c.insert{name='piercing-rounds-magazine',count=200} rcon.print(1)")
         .await?;
     let r = run(server, &mut feed).await?;
     let (placed, back) = (
@@ -2717,6 +2742,133 @@ async fn clear(server: &Server) -> R<()> {
         "artillery clears it from range: {r}"
     );
 
+    // Survivors: biters that come once the shells have done the nest are met with turrets put down and picked up again.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server.lua(&stage("{'gun-turret',4},{'piercing-rounds-magazine',100},{'submachine-gun',1},{'firearm-magazine',100}")).await?;
+    server
+        .lua("local a=game.surfaces[1].create_entity{name='artillery-turret',position={-60,0},force='player'} a.insert{name='artillery-shell',count=15} a.artillery_auto_targeting=false rcon.print(1)")
+        .await?;
+    let done = feed.count("job_done");
+    tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    server
+        .until("the shelled nest gone", 120.0, async || {
+            Ok((num(server, LEFT).await? == 0.0).then_some(()))
+        })
+        .await?;
+    server
+        .lua(&format!("local s=game.surfaces[1] local e={E} for i=1,6 do local u=s.create_entity{{name='small-biter',position={{40,i*2-7}},force='enemy'}} u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end rcon.print(1)"))
+        .await?;
+    feed.until(server, "the guard over", 120.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let r = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("clear survivors: {r}");
+    check!(
+        "defense/clear",
+        r["survivors"]["turrets_put_down"].as_i64().unwrap_or(0) >= 2
+            && num(
+                server,
+                &format!("local e={E} rcon.print(e and e.health>0 and 1 or 0)")
+            )
+            .await?
+                == 1.0
+            && num(
+                server,
+                "rcon.print(game.surfaces[1].count_entities_filtered{type='ammo-turret'})"
+            )
+            .await?
+                == 0.0,
+        "turrets put down against them and picked up: {r}"
+    );
+
+    // Worms out-range the gun turret. Big ones with no armor: the dash to place turrets would cost too much, and it says so.
+    // Medium ones in heavy armor: it goes in from its own side, waits out of reach, and kites a rush of biters while waiting.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    let worms = stage(
+        "{'gun-turret',12},{'piercing-rounds-magazine',200},{'submachine-gun',1},{'piercing-rounds-magazine',100}",
+    );
+    server
+        .lua(
+            &worms
+                .replace("small-worm-turret", "big-worm-turret")
+                .replace(
+                    "{'piercing-rounds-magazine',200}",
+                    "{'uranium-rounds-magazine',200}",
+                ),
+        )
+        .await?;
+    server
+        .lua(&format!(
+            "local e={E} e.get_inventory(defines.inventory.character_armor).clear() rcon.print(1)"
+        ))
+        .await?;
+    let refused = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+    println!("clear big refused: {}", refused.error);
+    check!(
+        "defense/clear",
+        !refused.ok
+            && refused
+                .error
+                .contains("big-worm-turret out-ranges gun-turret"),
+        "big worms with no armor: refused with why: {}",
+        refused.error
+    );
+    server
+        .lua(&worms.replace("small-worm-turret", "medium-worm-turret"))
+        .await?;
+    let done = feed.count("job_done") + feed.count("job_failed");
+    let started = tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    println!("clear medium: {started}");
+    server
+        .until("waiting out of reach", 60.0, async || {
+            let t = server.mod_lua("local r=storage.engineers[0] local j=r.job rcon.print(j and j.stage=='wait' and j.walked_off and 1 or 0)").await?;
+            Ok((t.trim() == "1").then_some(()))
+        })
+        .await?;
+    let at = server.lua(&format!("local e={E} local p=e.position for i=1,3 do local u=e.surface.create_entity{{name='small-biter',position={{p.x-6,p.y+i*2-4}},force='enemy'}} u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end rcon.print(p.x..' '..p.y)")).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let dodged = server
+        .mod_lua("rcon.print(storage.engineers[0].job and storage.engineers[0].job.dodged or 0)")
+        .await?;
+    println!(
+        "clear dodge: from {} moved ticks {}",
+        at.trim(),
+        dodged.trim()
+    );
+    check!(
+        "defense/clear",
+        number(&dodged) >= 20.0,
+        "it kites while waiting: {dodged}"
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the medium worms job", 400.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    let r = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("clear medium done: {r}");
+    check!(
+        "defense/clear",
+        num(server, LEFT).await? == 0.0
+            && r["methods"]["turrets"] == json!(true)
+            && num(
+                server,
+                &format!("local e={E} rcon.print(e and e.health or 0)")
+            )
+            .await?
+                > 100.0,
+        "the medium worms are cleared and the engineer is well: {r}"
+    );
+
     // (d) A spidertron with rockets.
     server.lua("game.speed=1 rcon.print(1)").await?;
     server
@@ -2732,6 +2884,59 @@ async fn clear(server: &Server) -> R<()> {
         "defense/clear",
         num(server, LEFT).await? == 0.0 && r["methods"]["spidertron"] == json!(true),
         "the spidertron clears it: {r}"
+    );
+    Ok(())
+}
+
+/// Lignumis' own nests (`lignumis-spawner-small`, read by type) cleared with the Lignumis turret and darts.
+async fn lignumis_nest(server: &Server, feed: &mut Feed) -> R<()> {
+    let at = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface r.job=nil for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+             for _,t in pairs(s.find_entities_filtered{force=e.force,type={'ammo-turret','wall','gate','container'}}) do t.destroy() end \
+             local x,y=math.floor(e.position.x)+60.5,math.floor(e.position.y)+0.5 s.request_to_generate_chunks({x-30,y},4) s.force_generate_chunk_requests() \
+             for _,o in pairs(s.find_entities_filtered{area={{x-90,y-35},{x+25,y+35}}}) do if o.type~='character' then o.destroy() end end \
+             local tiles={} for i=math.floor(x)-90,math.floor(x)+25 do for j=math.floor(y)-35,math.floor(y)+35 do tiles[#tiles+1]={name='grass-1',position={i,j}} end end s.set_tiles(tiles) \
+             game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.health=e.max_health \
+             for _,i in ipairs({{'pistol',1},{'wood-darts-magazine',100},{'basic-gun-turret',12},{'wood-armor',1}}) do e.insert{name=i[1],count=i[2]} end \
+             e.insert{name='wood-darts-magazine',count=200} storage.nest={} for _,dy in ipairs({-5,5}) do storage.nest[#storage.nest+1]=s.create_entity{name='lignumis-spawner-small',position={x,y+dy},force='enemy'} end \
+             rcon.print(x..' '..y)",
+        )
+        .await?;
+    let mut parts = at.split_whitespace();
+    let (x, y) = (
+        parts
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0),
+        parts
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0),
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let done = feed.count("job_done") + feed.count("job_failed");
+    let started = tool(feed, "clear", json!({"x": x, "y": y})).await?;
+    println!("lignumis clear: {started}");
+    feed.until(server, "the Lignumis clear job", 400.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    let r = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("lignumis clear done: {r}");
+    let left = num_mod(
+        server,
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
+    check!(
+        "defense/lignumis",
+        left == 0.0 && r["methods"]["turrets"] == json!(true),
+        "the native nests are cleared: {r}"
     );
     Ok(())
 }

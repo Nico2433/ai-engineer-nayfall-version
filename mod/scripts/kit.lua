@@ -327,7 +327,8 @@ end
 
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
 -- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).
-function M.fetch_plan(rec)
+-- `more`: {turrets, turret_ammo} a job wants beyond the standing stock (`clear`).
+function M.fetch_plan(rec, more)
   local e = rec.entity
   local main = e.get_main_inventory()
   local chests = chests_near(rec)
@@ -398,6 +399,7 @@ function M.fetch_plan(rec)
 
   -- The kit's stock.
   local t = M.targets(rec)
+  if more then t.turrets, t.turret_ammo = more.turrets, more.turret_ammo end
   local function top(names, score, target)
     local pick_name, key
     for _, n in ipairs(names) do
@@ -416,7 +418,7 @@ function M.fetch_plan(rec)
     need(turret, t.turrets - e.get_item_count(turret))
     local cats = H.categories_of(prototypes.item[turret].place_result.attack_parameters)
     local ammo = H.choose_ammo(e, {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats, {}, e.position)
-    if ammo and not want[ammo] then need(ammo, t.turrets * t.turret_ammo - e.get_item_count(ammo)) end
+    if ammo and (more or not want[ammo]) then need(ammo, t.turrets * t.turret_ammo - e.get_item_count(ammo)) end
   end
 
   local out = {}
