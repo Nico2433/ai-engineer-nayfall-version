@@ -2267,9 +2267,7 @@ async fn num_mod(server: &Server, code: &str) -> R<f64> {
 struct Acid {
     alive_for: f64,
     walked: f64,
-    stalls: u32,
-    /// The longest run of samples with no movement.
-    still_run: u32,
+    still_ticks: f64,
     slowed: u32,
     puddle: u32,
     damage: f64,
@@ -2312,18 +2310,26 @@ async fn acid_fight(
     server
         .lua(&format!("local e={E} e.damage(2,game.forces.enemy,'physical',game.surfaces[1].find_entities_filtered{{name='{enemy}'}}[1]) rcon.print(1)"))
         .await?;
+    // Every tick: how long it stays put with a spitter in range or acid under its feet. (Samples half a second apart can't tell:
+    // kiting doubles back on itself when it changes side, and walks slowly while firing with acid on it.)
+    server
+        .lua(&format!(
+            "storage.still={{now=0,longest=0}} script.on_nth_tick(1,function() local a=storage.still local e={E} if not (e and e.valid) then return end \
+             local p,l=e.position,a.last a.last={{x=p.x,y=p.y}} \
+             if l and math.abs(p.x-l.x)+math.abs(p.y-l.y)<0.01 and (e.surface.count_entities_filtered{{name='{enemy}',position=p,radius=40}}>0 \
+             or e.surface.count_entities_filtered{{type='fire',position=p,radius=1.2}}>0) then a.now=a.now+1 a.longest=math.max(a.longest,a.now) else a.now=0 end end) rcon.print(1)"
+        ))
+        .await?;
     let mut a = Acid {
         alive_for: 0.0,
         walked: 0.0,
-        stalls: 0,
-        still_run: 0,
+        still_ticks: 0.0,
         slowed: 0,
         puddle: 0,
         damage: 0.0,
         left: 0.0,
     };
     let (mut last, mut health): (Option<(f64, f64)>, f64) = (None, 250.0);
-    let mut run = 0;
     for n in 0..seconds * 2 {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         if refill > 0 && n < seconds * 3 / 2 {
@@ -2351,13 +2357,6 @@ async fn acid_fight(
         {
             let step = ((now.0 - l.0).powi(2) + (now.1 - l.1).powi(2)).sqrt();
             a.walked += step;
-            if step < 0.3 {
-                a.stalls += 1;
-                run += 1;
-                a.still_run = a.still_run.max(run);
-            } else {
-                run = 0;
-            }
         }
         last = Some(now);
         a.slowed += u32::from(r["slow"] == json!(true));
@@ -2366,9 +2365,14 @@ async fn acid_fight(
             break;
         }
     }
+    a.still_ticks = num(
+        server,
+        "script.on_nth_tick(1,nil) rcon.print(storage.still.longest)",
+    )
+    .await?;
     println!(
-        "acid {enemy} x{start}: alive {:.1} s, walked {:.1}, still samples {}, samples with acid stuck on it {}, puddle samples {}, damage {:.0}, left {:.0}",
-        a.alive_for, a.walked, a.stalls, a.slowed, a.puddle, a.damage, a.left
+        "acid {enemy} x{start}: alive {:.1} s, walked {:.1}, longest still {} ticks, samples with acid stuck on it {}, puddle samples {}, damage {:.0}, left {:.0}",
+        a.alive_for, a.walked, a.still_ticks, a.slowed, a.puddle, a.damage, a.left
     );
     Ok(a)
 }
@@ -2386,9 +2390,9 @@ async fn acid(server: &Server) -> R<()> {
     ] {
         check!(
             "defense/acid",
-            a.still_run <= 1,
-            "{name}: it never stands for a second (longest still run {} samples)",
-            a.still_run
+            a.still_ticks < 30.0,
+            "{name}: it never stands for half a second (longest still {} ticks)",
+            a.still_ticks
         );
     }
     // (Before the dodge: 26-131 damage and 2-9 puddle samples against spitters, 220-250 and 5-7 against the worm, dead in 3.5 s

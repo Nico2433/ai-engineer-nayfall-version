@@ -1081,6 +1081,11 @@ jobs.kinds.evade = {
         end
       end
     end
+    -- (The last one dead, its acid still burns: out of it all the same.)
+    if not job.move and game.tick % 5 == 0 then
+      local fires = hazards(e)
+      if burning(fires, e.position, 1.6) > 0 then job.move = step_toward(e, 1, 0, fires) end
+    end
     if job.move then e.walking_state = {walking = true, direction = job.move}
     else e.walking_state = {walking = false} end
     -- Firing slows the walk (the gun's own movement slow-down): in a puddle, or with acid stuck on it, getting out comes first.
