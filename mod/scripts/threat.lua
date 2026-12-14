@@ -47,8 +47,11 @@ local function walk(node, acc, radius, scatter, safe, depth, seen)
       seen[name] = true
       local proto = prototypes.entity[name]
       if proto then
-        local ok, results = pcall(function() return {proto.attack_result, proto.final_attack_result} end)
-        if ok then walk(results, acc, radius, scatter, safe, depth + 1, seen) end
+        -- (A stream, like a worm's spit or a flamethrower's, keeps its effects in initial_action.)
+        for _, field in ipairs({"attack_result", "final_attack_result", "initial_action"}) do
+          local ok, results = pcall(function() return proto[field] end)
+          if ok and results then walk(results, acc, radius, scatter, safe, depth + 1, seen) end
+        end
         -- Flames and gas clouds spread without the data saying how far.
         if proto.type == "fire" or proto.type == "stream" or proto.type == "smoke-with-trigger" then
           area(M.SPREAD_RADIUS)
