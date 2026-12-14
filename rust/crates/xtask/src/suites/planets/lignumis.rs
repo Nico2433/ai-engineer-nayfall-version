@@ -8,6 +8,62 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::time::sleep;
 
+// The owner's first order on a fresh start: walk_to a chest 9 tiles away, there within 10 s of game time. First with the
+// game's time paused (the owner's map editor): nothing can move, and the answers say so instead of only "started".
+pub(super) async fn check_fresh_walk(w: &World<'_>) -> R<String> {
+    let case = "planets/fresh-walk";
+    let s = json!(w.surface).to_string();
+    let spot = w
+        .lua(&tpl(
+            r##"local s=game.surfaces[@S@] local e=s.find_entities_filtered{type="character"}[1] local p=s.find_non_colliding_position("steel-chest",{e.position.x-7,e.position.y+6},5,0.5) local c=s.create_entity{name="steel-chest",position=p,force=e.force} game.tick_paused=true rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y,tick=game.tick}))"##,
+            &[("S", &s)],
+        ))
+        .await?;
+    let spot = parse(&spot)?;
+    let to = json!({"x": spot["x"], "y": spot["y"]});
+    let walk = tool(w, "walk_to", to).await?;
+    let seen = tool(w, "observe", json!({})).await?;
+    for got in [&walk, &seen] {
+        check!(
+            case,
+            !falsy(&got["result"]["game_paused"]),
+            "a paused game is said ({got})"
+        );
+    }
+    let start = w
+        .lua("game.tick_paused=false rcon.print(game.tick)")
+        .await?;
+    let start: i64 = start.parse().map_err(|e| format!("{case}: {e}: {start}"))?;
+    let check = tpl(
+        r##"local s=game.surfaces[@S@] local e=s.find_entities_filtered{type="character"}[1] local dx,dy=e.position.x-(@X@),e.position.y-(@Y@) rcon.print(helpers.table_to_json({tick=game.tick,d=math.sqrt(dx*dx+dy*dy)}))"##,
+        &[("S", &s), ("X", &spot["x"]), ("Y", &spot["y"])],
+    );
+    loop {
+        let got = parse(&w.lua(&check).await?)?;
+        if got["d"].as_f64().is_some_and(|d| d < 3.0) {
+            break;
+        }
+        check!(
+            case,
+            got["tick"].as_i64().is_some_and(|t| t - start < 600),
+            "arrived within 10 s of game time ({got})"
+        );
+        sleep(Duration::from_millis(100)).await;
+    }
+    let seen = tool(w, "observe", json!({})).await?;
+    check!(
+        case,
+        seen["result"]["game_paused"].is_null(),
+        "no pause is said once it runs ({seen})"
+    );
+    w.lua(&tpl(
+        r##"for _,c in pairs(game.surfaces[@S@].find_entities_filtered{name="steel-chest",position={@X@,@Y@}}) do c.destroy() end rcon.print(1)"##,
+        &[("S", &s), ("X", &spot["x"]), ("Y", &spot["y"])],
+    ))
+    .await?;
+    Ok("fresh start: walk_to arrives; a paused game is said".into())
+}
+
 // mine_patch's early blockers on Lignumis, each naming the by-hand drill and chest (which check_peat_chest then places): mixed peat
 // is UNSUPPORTED at once; stone with no belt to be had is RATE_LIMIT saying a lower rate won't help. Belt recipes and the drill are
 // put back.

@@ -887,6 +887,9 @@ async fn check_uranium(w: &World<'_>) -> R<String> {
 async fn one(name: &str, brief_of: &RefCell<BTreeMap<String, String>>, server: &Server) -> R<()> {
     let started = Instant::now();
     let w = start_planet(server, name, None).await?;
+    if name == "lignumis" {
+        println!("  {}", lignumis::check_fresh_walk(&w).await?);
+    }
     let raw = w
         .lua(&tpl(
             FACTS,

@@ -4,6 +4,7 @@ local catalog = require("scripts.catalog")
 local tasks = require("scripts.tasks")
 local util = require("scripts.util")
 local engineer = require("scripts.engineer")
+local gui = require("scripts.gui")
 local jobs = require("scripts.jobs")
 local triggers = require("scripts.triggers")
 local autopilot = require("scripts.autopilot")
@@ -1507,7 +1508,12 @@ local NAME_ARGS = {find = {name = SOURCE}, recipes = {item = {"item", "fluid"}},
   insert = {item = ITEM}, take = {item = ITEM}, give = {item = ITEM}, build_ghosts = {name = {"entity", "item", "tile"}},
   cheat_items = {item = ITEM}, mine_patch = {resource = {"item", "entity"}}, plan = {goal = {"item", "fluid", "technology"}}}
 
-function M.run(id, name, args)
+-- With game.tick_paused (the map editor's time pause, a mod's or a command's) tools still run over RCON but no tick ever
+-- advances: a job is accepted and never moves. Every answer says so, and the owner is told once per pause.
+local PAUSED = "The game's time is paused (tick paused, e.g. the map editor): nothing moves or progresses until it is " ..
+  "unpaused. Your job waits and goes on then; don't repeat the order, tell your owner to unpause."
+
+local function dispatch(id, name, args)
   local handler = tools[name]
   if not handler then util.fail("Unknown tool " .. tostring(name)) end
   local rec = engineer.require(id)
@@ -1573,6 +1579,20 @@ function M.run(id, name, args)
   if type(result) == "table" then
     if result[1] == nil then result.read_as = note end -- (a list stays a list)
   elseif type(result) == "string" then result = result .. " " .. note end
+  return result
+end
+
+function M.run(id, name, args)
+  local result = dispatch(id, name, args)
+  if game.tick_paused and type(result) == "table" and result[1] == nil then
+    result.game_paused = PAUSED
+    -- (Once per pause: the tick stands still while it lasts.)
+    local rec = engineer.require(id)
+    if BUSY_WITH_ORDER[name] and rec.paused_told ~= game.tick then
+      rec.paused_told = game.tick
+      gui.note(rec.id, "The game's time is paused (map editor?), so I can't move or work until you unpause it.")
+    end
+  end
   return result
 end
 
