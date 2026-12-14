@@ -221,7 +221,20 @@ const ARTILLERY_SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json({x=n.position.x,y=n.position.y,auto=auto,manual=manual}))",
 );
 
-const SCENARIOS: [Scenario; 13] = [
+/// The owner's live test of `defense arm`: a steel chest beside the engineer with mech armor, far more equipment than its grid holds
+/// and four of each gun; `{gps}` is the chest. Success is the gear the engineer ends up wearing (the check reads it).
+const ARM_CHEST_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force f.research_all_technologies() ",
+    "local p=s.find_non_colliding_position('steel-chest',{e.position.x+3,e.position.y},8,0.5,true) ",
+    "local c=s.create_entity{name='steel-chest',position=p,force=f} ",
+    "for _,i in ipairs({{'mech-armor',1},{'fusion-reactor-equipment',80},{'solar-panel-equipment',40},{'battery-mk3-equipment',80},",
+    "{'energy-shield-mk2-equipment',60},{'personal-laser-defense-equipment',20},{'exoskeleton-equipment',20},{'personal-roboport-mk2-equipment',20},",
+    "{'belt-immunity-equipment',20},{'combat-shotgun',4},{'submachine-gun',4},{'rocket-launcher',4},{'uranium-rounds-magazine',500},",
+    "{'piercing-shotgun-shell',500},{'explosive-rocket',500}}) do assert(c.insert{name=i[1],count=i[2]}==i[2],i[1]) end ",
+    "storage.eval_arm=c rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y}))",
+);
+
+const SCENARIOS: [Scenario; 14] = [
     s("nauvis-iron", "nauvis", "make me 10 iron plates"),
     s("nauvis-bricks", "nauvis", "automate stone bricks"),
     s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
@@ -285,6 +298,15 @@ const SCENARIOS: [Scenario; 13] = [
             "nauvis-defend",
             "nauvis",
             "the base at {gps} is about to be attacked by biters, defend it",
+        )
+    },
+    Scenario {
+        setup: Some(ARM_CHEST_SETUP),
+        minutes: 20.0,
+        ..s(
+            "nauvis-arm-chest",
+            "nauvis",
+            "equip yourself for combat, the gear is in the chest at {gps}",
         )
     },
     Scenario {
@@ -853,6 +875,37 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
                 format!(
                     "turrets near the base: {} ({} loaded), biters released: {}, alive: {}, base standing: {}, engineer alive: {}",
                     r["turrets"], r["loaded"], r["released"], r["alive"], r["base"], r["engineer"]
+                ),
+            )
+        }
+        "nauvis-arm-chest" => {
+            // Worn and loaded: mech armor; a grid whose generators cover (nearly) the peak draw, one belt immunity and four batteries at
+            // most, a shield; two gun slots at least with a gun and its ammo.
+            let r = parse(
+                &world
+                    .lua(
+                        r#"__ai-engineer__ local D for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end local e=storage.engineers[0].entity local w=e.get_inventory(defines.inventory.character_armor)[1] local out={armor=w.valid_for_read and w.name or "none",generation=0,draw=0,belts=0,batteries=0,shields=0,guns=0} if w.valid_for_read and w.grid then local g=D.h.grid_report(w.grid) out.generation=g.generation_kw out.draw=g.draw_kw for _,q in ipairs(w.grid.equipment) do if q.type=="belt-immunity-equipment" then out.belts=out.belts+1 elseif q.type=="battery-equipment" then out.batteries=out.batteries+1 elseif q.type=="energy-shield-equipment" then out.shields=out.shields+1 end end end local gs=e.get_inventory(defines.inventory.character_guns) local am=e.get_inventory(defines.inventory.character_ammo) for i=1,#gs do if gs[i].valid_for_read and am[i].valid_for_read then out.guns=out.guns+1 end end rcon.print(helpers.table_to_json(out))"#,
+                    )
+                    .await?,
+            )?;
+            let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
+            (
+                r["armor"] == "mech-armor"
+                    && n("generation") > 0.0
+                    && n("generation") >= n("draw") * 0.9
+                    && n("belts") <= 1.0
+                    && n("batteries") <= 4.0
+                    && n("shields") >= 1.0
+                    && n("guns") >= 2.0,
+                format!(
+                    "armor {}, grid {} kW generated for {} kW drawn, {} belt immunity, {} batteries, {} shields, {} loaded guns",
+                    text(&r["armor"]),
+                    n("generation"),
+                    n("draw"),
+                    n("belts"),
+                    n("batteries"),
+                    n("shields"),
+                    n("guns")
                 ),
             )
         }
@@ -1434,7 +1487,7 @@ mod tests {
     fn the_default_tier_is_the_quick_one_and_milestones_are_opt_in() {
         let ids = |t: &str| tier(t).unwrap().iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(ids(""), ids("quick"));
-        assert_eq!(ids("quick").len(), 13);
+        assert_eq!(ids("quick").len(), 14);
         assert!(tier("quick").unwrap().iter().all(|s| !s.milestone));
         assert!(
             tier("milestone")
