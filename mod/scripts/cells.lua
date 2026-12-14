@@ -1355,6 +1355,63 @@ local function keep_fluid(rec, w, goal, h)
   return nil, code and text or nil
 end
 
+-- A column with no place for all its machines (Obsidiax: warm ground is a strip along the lava) is built with fewer: one machine less
+-- each time the search comes up empty, the one whose loss costs the least rate (the first such in task order), down to one a recipe.
+-- The goal's rate is then what the machines left make, at most what was asked; goal.full keeps what was asked (rate, each task's count
+-- and rate). False when there is none to drop: everything is put back as asked, and the goal blocks.
+local function shrink_column(goal)
+  local full = goal.full
+  if not full then
+    full = {rate = goal.rate, tasks = {}}
+    for i, t in ipairs(goal.tasks) do full.tasks[i] = {count = t.count, rate = t.rate} end
+  end
+  -- What `count` machines of task i give, as a share of the rate the plan asks of it.
+  local function share(i, count)
+    local t, asked = goal.tasks[i], full.tasks[i].rate
+    local r, proto = prototypes.recipe[t.target], prototypes.entity[t.machine]
+    if not (r and proto and asked and asked > 0) then return 1 end
+    return count * plan.crafting_speed(proto) * 60 / r.energy * plan.makes(r, t.item) / asked
+  end
+  local drop, best
+  for i, t in ipairs(goal.tasks) do
+    if t.kind == "BUILD" and (t.count or 1) > 1 then
+      local left = share(i, t.count - 1)
+      if not best or left > best + 1e-9 then drop, best = i, left end
+    end
+  end
+  if not drop then
+    goal.rate, goal.full, goal.capped = full.rate, nil, nil
+    for i, t in ipairs(goal.tasks) do t.count, t.rate = full.tasks[i].count, full.tasks[i].rate end
+    return false
+  end
+  goal.full = full
+  goal.tasks[drop].count = goal.tasks[drop].count - 1
+  local factor = 1
+  for i, t in ipairs(goal.tasks) do
+    if t.kind == "BUILD" then factor = math.min(factor, share(i, t.count or 1)) end
+  end
+  goal.rate = full.rate * factor
+  for i, t in ipairs(goal.tasks) do
+    if full.tasks[i].rate then t.rate = math.floor(full.tasks[i].rate * factor * 10 + 0.5) / 10 end
+  end
+  return true
+end
+
+-- What a column built with fewer machines than asked says (goal status, rate_capped).
+local function capped_note(goal, c, surface)
+  local built, asked = 0, 0
+  for i, t in ipairs(goal.tasks) do
+    if t.kind == "BUILD" then built, asked = built + (t.count or 1), asked + (goal.full.tasks[i].count or 1) end
+  end
+  local lava
+  for _, name in ipairs(c.machines) do
+    if site.needs_heat(surface, prototypes.entity[name]) then lava = true end
+  end
+  local at = "(" .. math.floor(c.o.x) .. ", " .. math.floor(c.o.y) .. ")"
+  return "RATE_LIMIT: only " .. built .. " of " .. asked .. " machines fit " .. (lava and "where it stays warm, at " or "in a clear area, at ") .. at ..
+    "; running at " .. util.rate_text(goal.rate) .. " of the asked " .. util.rate_text(goal.full.rate)
+end
+
 local function build(rec, w, goal, h)
   if goal.line then return build_line(rec, w, goal, h) end
   if goal.fluid then return build_fluid(rec, w, goal, h) end
@@ -1376,7 +1433,19 @@ local function build(rec, w, goal, h)
     local rs, ms = {}, {}
     for k, i in ipairs(order) do rs[k], ms[k] = recipes[i], machines[i] end
     local c, why, searching = find_column(rec, s, rs, product, ms, h, goal.kit, goal)
-    if not c then return nil, why, not searching end
+    if not c then
+      if not searching and why:find("there's no clear", 1, true) and shrink_column(goal) then
+        goals.touch(goal, rec.id)
+        return nil, "no room for all the " .. goal.item .. " machines; looking for room for fewer"
+      end
+      return nil, why, not searching
+    end
+    if goal.full then
+      goal.capped = capped_note(goal, c, e.surface)
+      goal.asked_per_second = nil
+      goal.trace[#goal.trace + 1] = goal.capped
+      h.tell(rec, "The " .. goal.item .. " goal: " .. goal.capped .. ".")
+    end
     c.kit = goal.kit
     goal.block = c goals.touch(goal, rec.id)
     if c.science then

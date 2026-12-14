@@ -1402,8 +1402,8 @@ pub(super) async fn check_seed_loop(w: &World<'_>) -> R<String> {
 }
 
 // A column no warm spot holds (red science at 1/s on Obsidiax: a dozen machines): the search for its place goes a share at each decision and
-// ends blocked, NO_PLACEMENT, with the game answering all along. Looked for in one tick, it held the game for minutes (the eval's "Factorio
-// didn't answer in time").
+// comes down to fewer machines until a column fits, which makes packs at the lower rate the goal then says, with the game answering all along.
+// Looked for in one tick, it held the game for minutes (the eval's "Factorio didn't answer in time").
 pub(super) async fn check_column_search(w: &World<'_>) -> R<String> {
     let case = "planets/column-search";
     let ai =
@@ -1423,22 +1423,20 @@ pub(super) async fn check_column_search(w: &World<'_>) -> R<String> {
     );
     let id = r["result"]["id"].clone();
     let state = format!(
-        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end rcon.print(helpers.table_to_json({{status = g.status, reason = (g.reason or ""):sub(1, 120), placed = g.block ~= nil, tick = game.tick}}))"##
+        r##"{ai}local g for _, x in ipairs(storage.goals[0].list) do if x.id == {id} then g = x end end local made, n = 0, 0 for _, m in pairs(e.surface.find_entities_filtered{{force = f, name = "obsidiax-ice-foundry"}}) do n = n + 1 local r = m.get_recipe() if r and r.name == "automation-science-pack" then made = made + m.products_finished end end rcon.print(helpers.table_to_json({{status = g.status, reason = (g.reason or ""):sub(1, 200), capped = g.capped or "", placed = g.block ~= nil, foundries = n, made = made, tick = game.tick}}))"##
     );
     w.lua("game.speed = 10 rcon.print(1)").await?;
     let start = Instant::now();
     let mut slowest = 0;
     let mut now = parse(&w.lua(&state).await?)?;
-    while now["status"] == "ACTIVE"
-        && now["placed"] != json!(true)
-        && start.elapsed().as_secs() < 420
-    {
+    while now["status"] != "BLOCKED" && num(&now["made"]) < 1.0 && start.elapsed().as_secs() < 900 {
         sleep(Duration::from_millis(500)).await;
         let t = Instant::now();
         now = parse(&w.lua(&state).await?)?;
         slowest = slowest.max(t.elapsed().as_millis());
     }
     w.lua("game.speed = 1 rcon.print(1)").await?;
+    let full = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].clone();
     tool(w, "goal", json!({"action": "cancel", "id": id})).await?;
     check!(
         case,
@@ -1447,13 +1445,23 @@ pub(super) async fn check_column_search(w: &World<'_>) -> R<String> {
     );
     check!(
         case,
-        now["placed"] == json!(true)
-            || now["reason"]
-                .as_str()
-                .is_some_and(|t| t.starts_with("NO_PLACEMENT")),
-        "the search ends: placed or NO_PLACEMENT ({now})"
+        num(&now["made"]) >= 1.0 && num(&now["foundries"]) >= 2.0,
+        "a smaller column is built and makes packs ({now} {full})"
     );
-    Ok(format!("column search: slowest call {slowest} ms; {now}"))
+    check!(
+        case,
+        full["rate_capped"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("RATE_LIMIT: only ")
+                && t.contains("running at")
+                && t.contains("of the asked 1/s"))
+            && num(&full["target_per_second"]) < 1.0,
+        "the goal says how many machines fit and the rate it runs at ({full})"
+    );
+    Ok(format!(
+        "column search: slowest call {slowest} ms; {now}; {}",
+        full["rate_capped"]
+    ))
 }
 
 // The eval's milestone without the model: a red-science goal at 0.167/s from the kit only (welcome researched), 70 game minutes, the goal's

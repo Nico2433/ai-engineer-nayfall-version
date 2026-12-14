@@ -4141,6 +4141,8 @@ function M.describe(goal, full)
         machines = goal.fluid.count and goal.fluid.count > 1 and goal.fluid.count or nil}
     end
   end
+  -- (Built for less than asked: lightning on Fulgora, room for the machines elsewhere.)
+  d.rate_capped = goal.capped
   -- A goal asked for per second says the value it was asked, exactly (the minute rate is that times 60).
   if goal.asked_per_second then d.per_second = goal.asked_per_second end
   -- An outpost: its rate is items a second (the panel shows it so), how it's fed said by outpost.lua.
@@ -4167,7 +4169,6 @@ function M.describe(goal, full)
       or ("by hand-fed recycling (the engineer feeds " .. R.from .. " into its " .. R.machine .. " and carries the " .. goal.item ..
       " to a " .. R.chest .. "); not an automated line")
     d.gears = R.sort and (R.gears or 0) or nil
-    d.rate_capped = goal.capped
     d.collected, d.target_count = R.collected, R.count
     d.why_by_hand = nil
   end
