@@ -462,7 +462,7 @@ local function inventory(rec, e)
   k.packs = entry(pick(e, H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end), t.packs)
   k.heals = entry(pick(e, heal_names(), function(n) return threat.heal(n) end), t.heals)
   k.capsules = entry(pick(e, thrown_items(), thrown_score), t.capsules)
-  k.turret = entry(H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end), t.turrets)
+  k.turret = entry(H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
   k.roboport = entry(pick(e, roboport_items()), 1)
   -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).
   k.rods = entry(storm.stormy(e.surface) and pick(e, storm.rod_items()) or nil, 2)
@@ -497,7 +497,7 @@ local function inventory(rec, e)
     end
     k.turret_ammo.have = math.max(have, 0)
   end
-  local wall = H.item_for(e.force, "wall", function(n) return e.get_item_count(n) end)
+  local wall = H.item_for(e.force, "wall", function(n) return e.get_item_count(n) end, e)
   local kit_items = {}
   for _, n in ipairs({k.turret.item, ammo_name, k.packs.item, wall}) do if n then kit_items[#kit_items + 1] = n end end
   k.leaves = {}

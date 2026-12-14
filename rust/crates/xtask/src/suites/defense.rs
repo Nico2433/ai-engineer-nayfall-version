@@ -1215,6 +1215,7 @@ async fn lignumis(server: &Server) -> R<()> {
         f.count("job_done") > jobs_before
     })
     .await?;
+    lignumis_base(server, &mut feed, &name).await?;
     server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())
 }
@@ -2368,5 +2369,162 @@ async fn acid(server: &Server) -> R<()> {
         "seven big spitters: alive {} s",
         many.alive_for
     );
+    Ok(())
+}
+
+/// Lignumis with early research only (wood science, the basic turret): a small base, natives coming at it. `fortify` builds the
+/// Lignumis turrets and wooden walls loaded with what can be made there; `arm` takes the stronger ammo against these natives; the kit
+/// names Lignumis things.
+async fn lignumis_base(server: &Server, feed: &mut Feed, native: &str) -> R<()> {
+    let base = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface local f=e.force \
+             local function research(n) local t=f.technologies[n] if not t or t.researched then return end for _,p in pairs(t.prerequisites) do research(p.name) end t.researched=true end \
+             research('basic-gun-turret') for n,t in pairs(f.technologies) do for _,eff in ipairs(t.prototype.effects or {}) do if eff.type=='unlock-recipe' and eff.recipe=='wooden-wall' then research(n) end end end \
+             for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+             local bx,by=math.floor(e.position.x)+30.5,math.floor(e.position.y)+0.5 s.request_to_generate_chunks({bx,by},3) s.force_generate_chunk_requests() \
+             for _,x in pairs(s.find_entities_filtered{area={{bx-30,by-25},{bx+45,by+25}}}) do if x.type~='character' then x.destroy() end end \
+             local tiles={} for x=math.floor(bx)-30,math.floor(bx)+45 do for y=math.floor(by)-25,math.floor(by)+25 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
+             local c=s.create_entity{name='wooden-chest',position={bx,by},force=f} storage.base_chest=c \
+             e.clear_items_inside() e.health=e.max_health r.job=nil e.insert{name='pistol',count=1} \
+             for _,i in ipairs({{'lumber',200},{'wooden-gear-wheel',60},{'gold-plate',100},{'wood',200},{'firearm-magazine',2}}) do if prototypes.item[i[1]] then e.insert{name=i[1],count=i[2]} end end \
+             rcon.print(bx..' '..by..' wall='..tostring(f.recipes['wooden-wall'] and f.recipes['wooden-wall'].enabled)..' darts='..tostring(f.recipes['wood-darts-magazine'].enabled)..' turret='..tostring(f.recipes['basic-gun-turret'].enabled)..' magazine='..tostring(f.recipes['firearm-magazine'].enabled))",
+        )
+        .await?;
+    println!("lignumis base: {}", base.trim());
+    check!(
+        "defense/lignumis",
+        base.contains("darts=true turret=true magazine=false"),
+        "early research: darts and the basic turret, no firearm magazines: {base}"
+    );
+    let mut parts = base.split_whitespace();
+    let (bx, by) = (
+        parts
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0),
+        parts
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0),
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let done = feed.count("job_done");
+    let started = tool(
+        feed,
+        "fortify",
+        json!({"x": bx, "y": by, "radius": 7, "turrets": 3}),
+    )
+    .await?;
+    println!("lignumis fortify: {started}");
+    check_eq!(
+        "defense/lignumis",
+        started["turrets"]["item"],
+        json!("basic-gun-turret"),
+        "the Lignumis turret"
+    );
+    check_eq!(
+        "defense/lignumis",
+        started["turrets"]["ammo"],
+        json!("wood-darts-magazine"),
+        "loaded with what can be made there"
+    );
+    feed.until(server, "the fortify job", 240.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("lignumis fortify done: {result}");
+    check_eq!(
+        "defense/lignumis",
+        result["placed"]["turret"],
+        json!(3),
+        "three turrets placed: {result}"
+    );
+    check_eq!(
+        "defense/lignumis",
+        result["turrets_loaded"],
+        json!(3),
+        "and loaded"
+    );
+    check!(
+        "defense/lignumis",
+        started["walls"]["item"] == json!("wooden-wall")
+            && result["placed"]["wall"].as_i64().unwrap_or(0) > 0,
+        "wooden walls: {started} {result}"
+    );
+    // Natives at the base.
+    server
+        .mod_lua(&format!(
+            "local s=storage.engineers[0].entity.surface local g=s.create_unit_group{{position={{{x},{by}}},force='enemy'}} storage.natives={{}} \
+             for i=1,8 do local u=s.create_entity{{name='{native}',position={{{x}+(i%3),{by}-4+i}},force='enemy'}} g.add_member(u) storage.natives[#storage.natives+1]=u end \
+             g.set_command{{type=defines.command.attack_area,destination={{{bx},{by}}},radius=20,distraction=defines.distraction.by_enemy}} rcon.print(#storage.natives)",
+            x = bx + 34.0
+        ))
+        .await?;
+    server
+        .until("the natives dead", 120.0, async || {
+            let n = num_mod(server, "local n=0 for _,u in ipairs(storage.natives) do if u.valid then n=n+1 end end rcon.print(n)").await?;
+            Ok((n == 0.0).then_some(()))
+        })
+        .await?;
+    let stand = server
+        .mod_lua("local s=storage.engineers[0].entity.surface rcon.print(tostring(storage.base_chest.valid)..' '..#s.find_entities_filtered{type='ammo-turret'})")
+        .await?;
+    check_eq!(
+        "defense/lignumis",
+        stand.trim(),
+        "true 3",
+        "the base and the turrets stand"
+    );
+
+    // arm against these natives, darts and (bought) magazines both held: the stronger one.
+    server
+        .mod_lua(&format!(
+            "local r=storage.engineers[0] local e=r.entity r.job=nil e.clear_items_inside() e.insert{{name='pistol',count=1}} e.insert{{name='wood-darts-magazine',count=20}} e.insert{{name='firearm-magazine',count=20}} e.insert{{name='wood-armor',count=1}} \
+             for i=1,2 do local u=e.surface.create_entity{{name='{native}',position={{e.position.x+40,e.position.y+i*3}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"
+        ))
+        .await?;
+    let armed = tool(feed, "defense", json!({"action": "arm"})).await?;
+    println!("lignumis arm: {armed}");
+    let line = armed["reasoning"].as_str().unwrap_or("");
+    check!(
+        "defense/lignumis",
+        line.contains(native),
+        "the native is named: {line}"
+    );
+    check!(
+        "defense/lignumis",
+        line.contains("firearm-magazine best"),
+        "the stronger ammo: {line}"
+    );
+    check_eq!(
+        "defense/lignumis",
+        armed["equipped"]["armor"],
+        json!("wood-armor"),
+        "and the armor"
+    );
+
+    // The kit speaks of what this world has.
+    server
+        .mod_lua("local r=storage.engineers[0] r.defense.kit_on=true r.defense.kit_next=0 for _,u in pairs(r.entity.surface.find_entities_filtered{force='enemy'}) do u.destroy() end rcon.print(1)")
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+    let status = tool(feed, "defense", json!({})).await?;
+    let kit = &status["kit"];
+    println!("lignumis kit: {kit}");
+    let text = kit.to_string();
+    check!(
+        "defense/lignumis",
+        text.contains("basic-gun-turret") && !text.contains("lightning rod"),
+        "the kit names the Lignumis turret and no lightning rods: {text}"
+    );
+    server
+        .mod_lua("storage.engineers[0].defense.kit_on=false rcon.print(1)")
+        .await?;
     Ok(())
 }
