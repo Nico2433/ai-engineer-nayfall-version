@@ -41,6 +41,8 @@ struct Scenario {
     minutes: f64,
     /// The milestone tier: MILESTONE_SETUP, MILESTONE_CHECK and a faster game.
     milestone: bool,
+    /// The world loads Space Age (its items: mech armor).
+    space_age: bool,
 }
 
 const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Scenario {
@@ -53,6 +55,7 @@ const fn s(id: &'static str, planet: &'static str, message: &'static str) -> Sce
         waits_goals: false,
         minutes: 0.0,
         milestone: false,
+        space_age: false,
     }
 }
 
@@ -302,6 +305,7 @@ const SCENARIOS: [Scenario; 14] = [
     },
     Scenario {
         setup: Some(ARM_CHEST_SETUP),
+        space_age: true,
         minutes: 20.0,
         ..s(
             "nauvis-arm-chest",
@@ -712,34 +716,41 @@ async fn one(
 ) -> R<Value> {
     let mut played: Option<(Played, Instant)> = None;
     let closed = session
-        .server(planets::options(scenario.planet, 34500)?, async |server| {
-            let app_id = format!("eval-{}", scenario.id);
-            let world = planets::start_planet(server, scenario.planet, Some(&app_id)).await?;
-            let mut setup = Value::Null;
-            let mut message = scenario.message.to_string();
-            if let Some(lua) = scenario.setup {
-                setup = parse(&world.lua(lua).await?)?;
-                message = fill_gps(&message, &setup, &world.surface);
-            }
-            println!("\n=== {} ({}): \"{message}\"", scenario.id, scenario.planet);
-            let started = Instant::now();
-            if let Some(why) = setup["skip"].as_str() {
-                played = Some((skipped(why), started));
-                return Ok(());
-            }
-            if scenario.milestone {
-                println!("  {}", first_input(&setup));
-            }
-            let app = App {
-                binary,
-                local,
-                caps,
-                run_dir,
-                started,
-            };
-            played = Some((app.play(&world, scenario, &message, &setup).await?, started));
-            Ok(())
-        })
+        .server(
+            {
+                let mut o = planets::options(scenario.planet, 34500)?;
+                o.space_age |= scenario.space_age;
+                o
+            },
+            async |server| {
+                let app_id = format!("eval-{}", scenario.id);
+                let world = planets::start_planet(server, scenario.planet, Some(&app_id)).await?;
+                let mut setup = Value::Null;
+                let mut message = scenario.message.to_string();
+                if let Some(lua) = scenario.setup {
+                    setup = parse(&world.lua(lua).await?)?;
+                    message = fill_gps(&message, &setup, &world.surface);
+                }
+                println!("\n=== {} ({}): \"{message}\"", scenario.id, scenario.planet);
+                let started = Instant::now();
+                if let Some(why) = setup["skip"].as_str() {
+                    played = Some((skipped(why), started));
+                    return Ok(());
+                }
+                if scenario.milestone {
+                    println!("  {}", first_input(&setup));
+                }
+                let app = App {
+                    binary,
+                    local,
+                    caps,
+                    run_dir,
+                    started,
+                };
+                played = Some((app.play(&world, scenario, &message, &setup).await?, started));
+                Ok(())
+            },
+        )
         .await;
     let Some((p, started)) = played else {
         return Err(closed
