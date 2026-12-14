@@ -415,7 +415,7 @@ fn strip_label(line: &str) -> String {
 
 fn asks_for_action(input: &str) -> bool {
     let action = rx!(
-        r"\b(collect|get|gather|mine|chop|cut|make|craft|build|place|put|insert|give|bring|fetch|go|set ?up|smelt|take|follow|fuel|fill|empty|pick|move|clear|find|explore|start|fix|feed|come|walk|stand|head|return|keep)(s|es|ing|ting|ed)?\b|\b(making|taking|giving|placing|coming|mining|moving|storing)\b|\bover here\b",
+        r"\b(collect|get|gather|mine|chop|cut|make|craft|build|place|put|insert|give|bring|fetch|go|set ?up|smelt|take|follow|fuel|fill|empty|pick|move|clear|find|explore|start|fix|feed|come|walk|stand|head|return|keep)(s|es|ing|ting|ed)?\b|\b(equip(ped|ping)?|arm|wear)\b|\b(making|taking|giving|placing|coming|mining|moving|storing)\b|\bover here\b",
         i
     );
     let not_doing = rx!(

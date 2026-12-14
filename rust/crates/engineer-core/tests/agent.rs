@@ -949,6 +949,36 @@ async fn a_local_model_saying_following_you_is_nudged_and_a_bare_tool_name_as_th
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn a_local_model_going_silent_after_taking_gear_it_was_asked_to_equip_is_nudged_once() {
+    // Live Qwen3.5-9B: walk_to the chest, then on the job_done wake took the armor and replied with nothing.
+    let t = local(
+        vec![
+            reply(
+                "tool_use",
+                vec![call("t1", "walk_to", json!({"x": 5.5, "y": 0.5}))],
+            ),
+            reply(
+                "tool_use",
+                vec![call("t2", "take", json!({"item": "mech-armor"}))],
+            ),
+            reply("end_turn", vec![text("\n\n")]),
+            reply("end_turn", vec![text("")]),
+        ],
+        "qwen3:4b-instruct",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] equip yourself for combat, the gear is in the chest")
+        .await;
+    t.run("[Events]\njob_done: walking to the chest").await;
+    let nudges = t
+        .agent
+        .history()
+        .iter()
+        .filter(|m| m["content"] == json!([{"type": "text", "text": SILENT_NUDGE}]))
+        .count();
+    assert_eq!(nudges, 1);
+}
+#[tokio::test(flavor = "current_thread")]
 async fn after_a_goal_starts_active_a_local_models_ill_reply_ends_the_turn_status_or_blocked_still_nudges()
  {
     async fn run(goal: Value, status: &'static str) -> usize {
