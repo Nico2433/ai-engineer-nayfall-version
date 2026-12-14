@@ -4,24 +4,40 @@
 -- the projectiles and explosions it creates), so a modded weapon or a Lignumis native is read the same way as vanilla's.
 local M = {}
 
+-- A trigger whose `force` is one of these never reaches the shooter's own force.
+local OWN_SAFE = {enemy = true, ["not-same"] = true, ["not-friend"] = true}
 local DEPTH = 30
 -- Effects that spread over an area without saying how far (flames, gas clouds, fire, stickers): treated as this wide.
-local SPREADING = {["create-fire"] = true, ["create-sticker"] = true, ["create-smoke"] = true, ["create-trivial-smoke"] = false,
-  ["create-smoke-with-trigger"] = true}
+local SPREADING = {["create-fire"] = true}
 M.SPREAD_RADIUS = 3
+M.MIN_AREA = 1.5 -- a damaging area narrower than this hits what it is aimed at
 
--- Walks an attack's data. `acc`: {damage = {type = amount}, radius = widest area}. `radius`: the area the node sits in.
-local function walk(node, acc, radius, depth, seen)
+-- Walks an attack's data. `acc`: {damage = {type = amount}, radius = widest area that damages, own = the same for areas that can
+-- reach the shooter's own force, forces}. `radius`: the damaging area the node sits in; `scatter`: how far the points it was made
+-- at may be spread (an `area` trigger with `target_entities = false` only picks points: a shotgun's pellets are not an area, a
+-- cluster grenade's blasts are, spread that far); `safe`: inside an area that spares the shooter's force.
+local function walk(node, acc, radius, scatter, safe, depth, seen)
   if type(node) ~= "table" or depth > DEPTH then return end
-  local here = radius
-  if node.type == "area" and type(node.radius) == "number" then here = math.max(radius, node.radius) end
+  if node.type == "area" and type(node.radius) == "number" then
+    acc.forces[node.force or "all"] = true
+    safe = safe or OWN_SAFE[node.force or "all"] == true
+    if node.target_entities == false then
+      scatter = scatter + node.radius
+      acc.scatter = math.max(acc.scatter, node.radius)
+    else radius = math.max(radius, node.radius) end
+  end
+  local function area(r)
+    r = r + scatter
+    acc.radius = math.max(acc.radius, r)
+    if not safe then acc.own = math.max(acc.own, r) end
+  end
   if node.type == "damage" and type(node.damage) == "table" and node.damage.type then
     local amount = node.damage.amount or 0
     acc.damage[node.damage.type] = (acc.damage[node.damage.type] or 0) + amount
-    acc.radius = math.max(acc.radius, here)
+    if radius >= M.MIN_AREA then area(radius) end
   end
   if SPREADING[node.type] then
-    acc.radius = math.max(acc.radius, M.SPREAD_RADIUS)
+    area(M.SPREAD_RADIUS)
     acc.spreads = true
   end
   -- A projectile, explosion or stream the effect creates: what that prototype does when it hits.
@@ -32,22 +48,23 @@ local function walk(node, acc, radius, depth, seen)
       local proto = prototypes.entity[name]
       if proto then
         local ok, results = pcall(function() return {proto.attack_result, proto.final_attack_result} end)
-        if ok then walk(results, acc, here, depth + 1, seen) end
+        if ok then walk(results, acc, radius, scatter, safe, depth + 1, seen) end
+        -- Flames and gas clouds spread without the data saying how far.
         if proto.type == "fire" or proto.type == "stream" or proto.type == "smoke-with-trigger" then
-          acc.radius = math.max(acc.radius, M.SPREAD_RADIUS)
+          area(M.SPREAD_RADIUS)
           acc.spreads = true
         end
       end
     end
   end
   for _, child in pairs(node) do
-    if type(child) == "table" then walk(child, acc, here, depth + 1, seen) end
+    if type(child) == "table" then walk(child, acc, radius, scatter, safe, depth + 1, seen) end
   end
 end
 
 local function analyse(action, hit_radius)
-  local acc = {damage = {}, radius = 0}
-  walk(action, acc, hit_radius or 0, 0, {})
+  local acc = {damage = {}, radius = 0, own = 0, scatter = 0, forces = {}}
+  walk(action, acc, hit_radius or 0, 0, false, 0, {})
   return acc
 end
 
@@ -58,8 +75,12 @@ function M.ammo(name)
   if cached then return cached end
   local item = prototypes.item[name]
   local ok, ammo_type = pcall(function() return item and item.get_ammo_type("player") or nil end)
-  local out = {damage = {}, radius = 0}
-  if ok and ammo_type then out = analyse(ammo_type.action) end
+  local out = {damage = {}, radius = 0, own = 0, scatter = 0, forces = {}}
+  if ok and ammo_type then
+    out = analyse(ammo_type.action)
+    -- Fired in a direction (a shotgun's pellets), not at the target: whatever stands in the way is hit.
+    out.line = ammo_type.target_type == "direction"
+  end
   ammo_cache[name] = out
   return out
 end
@@ -67,7 +88,7 @@ end
 -- What an entity prototype's own attack does (a unit's bite, a worm's spit, a turret's gun with no ammo item).
 function M.attack(proto)
   local ok, ap = pcall(function() return proto.attack_parameters end)
-  if not (ok and ap and ap.ammo_type) then return {damage = {}, radius = 0} end
+  if not (ok and ap and ap.ammo_type) then return {damage = {}, radius = 0, own = 0, scatter = 0, forces = {}} end
   return analyse(ap.ammo_type.action)
 end
 
@@ -142,7 +163,57 @@ end
 -- The widest area an item's attack covers, 0 when it hits only its target; with the plain "how" for the result.
 function M.blast(ammo_name)
   local info = M.ammo(ammo_name)
-  return info.radius, info.spreads
+  return info.own, info.spreads
+end
+
+-- What an item that is used on oneself heals (a `use-on-self` capsule's effects with negative damage, summed), 0 for anything else.
+-- Prototypes only: fish, a mod's medkit, whatever the game says heals.
+local heal_cache = {}
+function M.heal(name)
+  local cached = heal_cache[name]
+  if cached ~= nil then return cached end
+  local total = 0
+  local item = prototypes.item[name]
+  local ok, ca = pcall(function() return item and item.capsule_action or nil end)
+  if ok and ca and ca.type == "use-on-self" and ca.attack_parameters and ca.attack_parameters.ammo_type then
+    for _, amount in pairs(analyse(ca.attack_parameters.ammo_type.action).damage) do
+      if amount < 0 then total = total - amount end
+    end
+  end
+  heal_cache[name] = total
+  return total
+end
+
+-- The healing items of the game, best first (name, heal), made once per load from the item prototypes in sorted order.
+local heal_list
+function M.heal_items()
+  if not heal_list then
+    heal_list = {}
+    local names = {}
+    for name in pairs(prototypes.get_item_filtered{{filter = "type", type = "capsule"}}) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local h = M.heal(name)
+      if h > 0 then heal_list[#heal_list + 1] = {name = name, heal = h} end
+    end
+    table.sort(heal_list, function(a, b) if a.heal ~= b.heal then return a.heal > b.heal end return a.name < b.name end)
+  end
+  return heal_list
+end
+
+-- A thrown capsule's damage and area (a grenade, a poison cloud): {damage = {type = amount}, radius}; nil when it isn't thrown.
+local throw_cache = {}
+function M.thrown(name)
+  if throw_cache[name] ~= nil then return throw_cache[name] or nil end
+  local item = prototypes.item[name]
+  local ok, ca = pcall(function() return item and item.capsule_action or nil end)
+  local out = false
+  if ok and ca and ca.type == "throw" and ca.attack_parameters and ca.attack_parameters.ammo_type then
+    out = analyse(ca.attack_parameters.ammo_type.action)
+    if next(out.damage) == nil or out.radius <= 0 then out = false end
+  end
+  throw_cache[name] = out
+  return out or nil
 end
 
 -- Whether two entity prototypes collide: their collision masks share a layer. A vehicle drives over what shares none with it

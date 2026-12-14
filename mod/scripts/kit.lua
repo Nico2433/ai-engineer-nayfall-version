@@ -1,0 +1,476 @@
+-- The standing reaction kit: what the engineer always carries to meet an attack, the best there is at the moment, topped up in
+-- idle time like care() does, never at a goal's expense. Everything is derived from prototypes (ranges, areas, healing, tiers),
+-- never from item names, so a modded game gets the same kit from its own items.
+--
+--  * armor and its equipment grid (defense.arm: the best armor, the grid filled, a personal roboport among it when one is held);
+--  * three weapon roles in the gun slots, each with ammo loaded: short range, long range (the non-area guns by range) and area (a
+--    gun whose best ammo hits an area: threat.lua); the area one is never the gun in hand near own buildings;
+--  * repair packs (the fastest), construction robots (only with a personal roboport worn: its robots then repair and build near it,
+--    tested), a few thrown capsules (grenades; stocked, not thrown), healing items, a few turrets with ammo, and the raw
+--    materials an emergency craft of turret, ammo, repair pack and wall needs.
+-- Targets are small and grow with the share of technologies researched. Crafting uses spare materials only (defense.surplus_ok:
+-- no goal saving plates, no turret short of ammo, and two sets held so the last stays), and a missing raw material is first taken
+-- from the engineer's own chests.
+local util = require("scripts.util")
+local jobs = require("scripts.jobs")
+local engineer = require("scripts.engineer")
+local threat = require("scripts.threat")
+local defense = require("scripts.defense")
+local H = defense.h
+local M = {}
+
+local PERIOD = 300 -- ticks between passes while idle
+
+local function progress(rec)
+  rec.defense = rec.defense or {}
+  local d = rec.defense
+  d.kit = d.kit or {}
+  local k = d.kit
+  if not k.p_tick or game.tick - k.p_tick > 18000 then
+    local total, done = 0, 0
+    for _, t in pairs(rec.entity.force.technologies) do
+      if t.enabled and not t.prototype.hidden then
+        total = total + 1
+        if t.researched then done = done + 1 end
+      end
+    end
+    k.p, k.p_tick = total > 0 and done / total or 0, game.tick
+  end
+  return k.p
+end
+
+function M.targets(rec)
+  local p = progress(rec)
+  return {ammo = math.floor(10 + 30 * p), packs = 3 + math.floor(7 * p), robots = 4 + math.floor(12 * p), capsules = 3 + math.floor(7 * p),
+    heals = 2 + math.floor(4 * p), turrets = 1 + math.floor(3 * p), turret_ammo = H.AMMO_START, crafts = p > 0.5 and 2 or 1}
+end
+
+-- An item the engineer holds, or failing that one it has an enabled recipe for, from `names` by `score` (higher first, then name).
+local function pick(e, names, score)
+  local best, best_key
+  for _, n in ipairs(names) do
+    local recipe = e.force.recipes[n]
+    local held = e.get_item_count(n) > 0
+    if held or (recipe and recipe.enabled) then
+      local key = (held and 1e6 or 0) + (score and score(n) or 0)
+      if not best_key or key > best_key then best, best_key = n, key end
+    end
+  end
+  return best
+end
+
+local function sorted_items(want)
+  local out = {}
+  for name, it in pairs(prototypes.item) do
+    if not it.hidden and want(it) then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
+local cache = {}
+local function roboport_items()
+  cache.roboport = cache.roboport or sorted_items(function(it) local q = it.place_as_equipment_result return q and q.type == "roboport-equipment" end)
+  return cache.roboport
+end
+local function robot_items()
+  cache.robot = cache.robot or sorted_items(function(it) local q = it.place_result return q and q.type == "construction-robot" end)
+  return cache.robot
+end
+local function thrown_items()
+  if not cache.thrown then
+    cache.thrown = {}
+    for _, n in ipairs(H.items_of_type("capsule")) do if threat.thrown(n) then cache.thrown[#cache.thrown + 1] = n end end
+  end
+  return cache.thrown
+end
+local function heal_names()
+  if not cache.heal then
+    cache.heal = {}
+    for _, h in ipairs(threat.heal_items()) do cache.heal[#cache.heal + 1] = h.name end
+  end
+  return cache.heal
+end
+
+local function thrown_score(n)
+  local t = threat.thrown(n)
+  local sum = 0
+  for _, a in pairs(t.damage) do sum = sum + a end
+  return sum
+end
+
+-- A gun's standing: its range, whether its best available ammo hits an area, and damage a second with that ammo.
+local function gun_info(e, g)
+  local ap = prototypes.item[g].attack_parameters
+  local cats = H.categories_of(ap)
+  local best, best_sum
+  for _, a in ipairs(H.ammo_names()) do
+    local recipe = e.force.recipes[a.name]
+    if cats[a.category] and (e.get_item_count(a.name) > 0 or (recipe and recipe.enabled)) then
+      local sum = 0
+      for _, amount in pairs(threat.ammo(a.name).damage) do sum = sum + amount end
+      if not best_sum or sum > best_sum or (sum == best_sum and H.ammo_rank(a.name) > H.ammo_rank(best)) then best, best_sum = a.name, sum end
+    end
+  end
+  return {name = g, range = ap.range or 0, area = best and threat.blast(best) > 0 or false, ammo = best,
+    dps = (best_sum or 0) * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)}
+end
+
+-- The three roles over the guns it has or could make: {short, long, area}, each a gun_info or nil.
+local function roles(e)
+  local names = {}
+  local seen = {}
+  local function add(g) if g and not seen[g] then seen[g] = true; names[#names + 1] = g end end
+  local guns = e.get_inventory(defines.inventory.character_guns)
+  for i = 1, #guns do if guns[i].valid_for_read then add(guns[i].name) end end
+  for _, g in ipairs(H.items_of_type("gun")) do
+    local recipe = e.force.recipes[g]
+    if e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled) then add(g) end
+  end
+  local short, long, area
+  for _, g in ipairs(names) do
+    local info = gun_info(e, g)
+    if info.ammo then
+      if info.area then
+        if not area or info.dps > area.dps then area = info end
+      else
+        if not short or info.range < short.range or (info.range == short.range and info.dps > short.dps) then short = info end
+        if not long or info.range > long.range or (info.range == long.range and info.dps > long.dps) then long = info end
+      end
+    end
+  end
+  return {short = short, long = long, area = area}
+end
+
+-- The role of what is in each gun slot, from the gun and the ammo loaded (never from a name).
+local function slot_roles(e)
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local list = {}
+  for i = 1, #guns do
+    if guns[i].valid_for_read then
+      local a = ammo[i]
+      local ap = guns[i].prototype.attack_parameters
+      local radius = a.valid_for_read and threat.blast(a.name) or 0
+      local info = gun_info(e, guns[i].name)
+      list[#list + 1] = {slot = i, gun = guns[i].name, range = ap.range or 0, area = radius > 0 or (not a.valid_for_read and info.area),
+        ammo = a.valid_for_read and a.name or nil, count = a.valid_for_read and a.count or 0}
+    end
+  end
+  local plain = {}
+  for _, s in ipairs(list) do if not s.area then plain[#plain + 1] = s end end
+  table.sort(plain, function(a, b) if a.range ~= b.range then return a.range < b.range end return a.slot < b.slot end)
+  for _, s in ipairs(list) do
+    if s.area then s.role = "area"
+    elseif #plain == 1 then s.role = "short and long range"
+    elseif s == plain[1] then s.role = "short range"
+    elseif s == plain[#plain] then s.role = "long range"
+    else s.role = "mid range" end
+  end
+  return list
+end
+M.slot_roles = slot_roles
+
+-- Which gun is in hand: the long-range one while the nearest enemy is beyond the short one's reach, the short one when they are
+-- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
+function M.select(rec)
+  local e = rec.entity
+  local list = slot_roles(e)
+  if #list < 2 then return end
+  local loaded = {}
+  for _, s in ipairs(list) do if s.ammo then loaded[#loaded + 1] = s end end
+  if #loaded == 0 then return end
+  local widest = 0
+  for _, s in ipairs(loaded) do if s.range > widest then widest = s.range end end
+  local nearest, nd
+  local near_count = 0
+  for _, en in ipairs(e.surface.find_entities_filtered{position = e.position, radius = widest + 2, type = {"unit", "spider-unit", "segmented-unit"}}) do
+    if en.force ~= e.force and e.force.is_enemy(en.force) then
+      local d = util.distance(e.position, en.position)
+      if not nd or d < nd then nearest, nd = en, d end
+    end
+  end
+  local short, long, area
+  for _, s in ipairs(loaded) do
+    if s.area then if not area or s.range > area.range then area = s end
+    else
+      if not short or s.range < short.range then short = s end
+      if not long or s.range > long.range then long = s end
+    end
+  end
+  local pick_slot
+  if nearest then
+    for _, en in ipairs(e.surface.find_entities_filtered{position = nearest.position, radius = 6, type = {"unit", "spider-unit", "segmented-unit"}}) do
+      if en.force ~= e.force and e.force.is_enemy(en.force) then near_count = near_count + 1 end
+    end
+    local blast = area and threat.blast(area.ammo) or 0
+    if area and near_count >= 3 and nd > blast + H.BLAST_MARGIN and H.own_near(e, nearest.position, blast + H.BLAST_MARGIN) == nil
+      and H.own_near(e, e.position, blast + H.BLAST_MARGIN) == nil then
+      pick_slot = area
+    elseif short and long and nd <= short.range then
+      pick_slot = short
+    else
+      pick_slot = long or short
+    end
+  end
+  -- Pellets would go through something of ours on the way: the other gun instead (the guard holds fire with no other).
+  if pick_slot and nearest and engineer.shoot_guard and not engineer.shoot_guard(rec, pick_slot.ammo, nearest.position) then
+    for _, s in ipairs(loaded) do
+      if s ~= pick_slot and not s.area and engineer.shoot_guard(rec, s.ammo, nearest.position) then pick_slot = s break end
+    end
+  end
+  local current = e.selected_gun_index or 1
+  -- No enemy near: whatever is in hand stays, unless it is an area gun with something of ours in its blast.
+  if not pick_slot then
+    for _, s in ipairs(list) do
+      if s.slot == current and s.area and s.ammo and H.own_near(e, e.position, threat.blast(s.ammo) + H.BLAST_MARGIN) then pick_slot = long or short end
+    end
+  end
+  if pick_slot and pick_slot.slot ~= current then e.selected_gun_index = pick_slot.slot end
+end
+engineer.select_gun = M.select
+
+-- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
+local function fill_guns(rec, e, t)
+  local main = e.get_main_inventory()
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local r = roles(e)
+  local want = {}
+  local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
+  add(r.short); add(r.long); add(r.area)
+  local crafted
+  for _, w in ipairs(want) do
+    local equipped = false
+    for i = 1, #guns do if guns[i].valid_for_read and guns[i].name == w.name then equipped = true end end
+    if not equipped then
+      local stack = main.find_item_stack(w.name)
+      if stack then
+        -- A free slot, else the slot of a gun that isn't wanted.
+        local slot
+        for i = 1, #guns do if not guns[i].valid_for_read then slot = i break end end
+        if not slot then
+          for i = 1, #guns do
+            local keep = false
+            for _, x in ipairs(want) do if x.name == guns[i].name then keep = true end end
+            if not keep then slot = i break end
+          end
+        end
+        if slot then
+          if guns[slot].valid_for_read then guns[slot].swap_stack(stack) else guns[slot].transfer_stack(stack, 1) end
+        end
+      elseif not crafted and e.crafting_queue_size == 0 and H.can_craft(e, w.name) and H.surplus_ok(rec, w.name) and H.craft(rec, w.name, 1, true) > 0 then
+        crafted = w.name
+      end
+    end
+  end
+  for i = 1, #guns do
+    if guns[i].valid_for_read then
+      local cats = H.categories_of(guns[i].prototype.attack_parameters)
+      local slot = ammo[i]
+      -- (Area ammo comes out with something of ours in its blast.)
+      if slot.valid_for_read then
+        local radius = threat.blast(slot.name)
+        if radius > 0 and H.own_near(e, e.position, radius + H.BLAST_MARGIN) then util.move_stack(slot, main) end
+      end
+      local name = H.choose_ammo(e, main, cats, {}, e.position)
+      if name and slot.valid_for_read and slot.name ~= name and slot.count < 5 then util.move_stack(slot, main) end
+      if name and not slot.valid_for_read then
+        local stack = main.find_item_stack(name)
+        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo)) end
+      elseif name and slot.valid_for_read and slot.name == name and slot.count < t.ammo then
+        local stack = main.find_item_stack(name)
+        if stack then slot.transfer_stack(stack, math.min(stack.count, t.ammo - slot.count)) end
+      end
+    end
+  end
+  return crafted
+end
+
+-- The raw materials an emergency craft needs: the leaves (items nothing in hand can make) of the recipes of the turret, its
+-- ammo, a repair pack and a wall, times `crafts`. Walked through enabled hand recipes, deepest 6.
+local function leaves(e, items, crafts)
+  local out = {}
+  local function expand(name, qty, depth)
+    local recipe = e.force.recipes[name]
+    if recipe and recipe.enabled and depth < 6 and util.crafted_by(recipe, e.prototype.crafting_categories) then
+      local per = 1
+      for _, p in ipairs(recipe.products) do if p.name == name then per = p.amount or p.amount_max or 1 end end
+      local n = math.ceil(qty / per)
+      for _, ing in ipairs(recipe.ingredients) do
+        if ing.type == "item" then expand(ing.name, ing.amount * n, depth + 1) end
+      end
+    else
+      out[name] = (out[name] or 0) + qty
+    end
+  end
+  for _, name in ipairs(items) do expand(name, crafts, 0) end
+  return out
+end
+
+-- The kit as it stands against its targets: one entry per thing, what is held, the target, and where it can come from.
+local function inventory(rec, e)
+  local t = M.targets(rec)
+  local main = e.get_main_inventory()
+  local k = {t = t}
+  local function entry(name, want) return {item = name, have = name and e.get_item_count(name) or 0, want = want} end
+  k.packs = entry(pick(e, H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end), t.packs)
+  k.heals = entry(pick(e, heal_names(), function(n) return threat.heal(n) end), t.heals)
+  k.capsules = entry(pick(e, thrown_items(), thrown_score), t.capsules)
+  k.turret = entry(H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end), t.turrets)
+  k.roboport = entry(pick(e, roboport_items()), 1)
+  k.robots = entry(pick(e, robot_items()), t.robots)
+  -- A roboport worn already needs no more.
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  local worn_port = false
+  if armor.valid_for_read and armor.grid then
+    for _, q in ipairs(armor.grid.equipment) do if q.type == "roboport-equipment" then worn_port = true end end
+  end
+  k.worn_roboport = worn_port
+  if worn_port then k.roboport.have = 1 end
+  if not worn_port and k.roboport.have == 0 then k.robots.want = 0 end
+  -- Ammo for the turrets it carries: the best ammo of the turret's category.
+  local turret_proto = k.turret.item and prototypes.item[k.turret.item].place_result
+  local cats = turret_proto and H.categories_of(turret_proto.attack_parameters) or {}
+  local ammo_name = H.choose_ammo(e, main, cats, {}, e.position) or H.craftable_ammo(e, cats) -- (held, else what can be made now)
+  if not ammo_name then
+    for _, a in ipairs(H.ammo_names()) do
+      local recipe = e.force.recipes[a.name]
+      if cats[a.category] and recipe and recipe.enabled and (not ammo_name or H.ammo_rank(a.name) > H.ammo_rank(ammo_name)) then ammo_name = a.name end
+    end
+  end
+  k.turret_ammo = entry(ammo_name, (k.turret.item and t.turrets or 0) * t.turret_ammo)
+  -- Everything held beyond what the gun itself is to carry: crafted magazines go straight into a character's ammo slot, so
+  -- counting the pack alone saw none and crafted until the plates were gone.
+  if ammo_name then
+    local have = e.get_item_count(ammo_name)
+    local slots = e.get_inventory(defines.inventory.character_ammo)
+    for i = 1, #slots do
+      if slots[i].valid_for_read and slots[i].name == ammo_name then have = have - math.min(slots[i].count, t.ammo) end
+    end
+    k.turret_ammo.have = math.max(have, 0)
+  end
+  local wall = H.item_for(e.force, "wall", function(n) return e.get_item_count(n) end)
+  local kit_items = {}
+  for _, n in ipairs({k.turret.item, ammo_name, k.packs.item, wall}) do if n then kit_items[#kit_items + 1] = n end end
+  k.leaves = {}
+  for name, qty in pairs(leaves(e, kit_items, t.crafts)) do
+    -- (Items a recipe takes that aren't plain stock: leave those that can't be taken from a chest or made, like fluids, out.)
+    if prototypes.item[name] then k.leaves[#k.leaves + 1] = {item = name, have = e.get_item_count(name), want = qty} end
+  end
+  table.sort(k.leaves, function(a, b) return a.item < b.item end)
+  return k
+end
+
+local function deficits(k)
+  local out = {}
+  for _, key in ipairs({"packs", "turret", "heals", "roboport", "robots", "capsules", "turret_ammo"}) do
+    local x = k[key]
+    if x.item and x.have < x.want then out[#out + 1] = {key = key, item = x.item, have = x.have, want = x.want} end
+  end
+  return out
+end
+
+-- The state of the kit for status and observe: guns by slot and role, the stock against its target, what is missing and what
+-- isn't to be had yet.
+function M.summary(rec)
+  local e = rec.entity
+  if not (e and e.valid) then return nil end
+  local k = inventory(rec, e)
+  local guns = {}
+  for _, s in ipairs(slot_roles(e)) do
+    guns[#guns + 1] = {slot = s.slot, gun = s.gun, role = s.role, ammo = s.ammo and (s.ammo .. " x" .. s.count) or "no ammo loaded"}
+  end
+  local function text(x) return x.item and (x.item .. " " .. x.have .. "/" .. x.want) or nil end
+  local stock, not_yet = {}, {}
+  for _, pair in ipairs({{"repair packs", k.packs}, {"healing", k.heals}, {"grenades", k.capsules}, {"turrets", k.turret}, {"turret ammo", k.turret_ammo},
+    {"construction robots", k.robots}}) do
+    if pair[2].item then
+      if pair[2].want > 0 then stock[#stock + 1] = pair[1] .. ": " .. text(pair[2]) end
+    else
+      not_yet[#not_yet + 1] = pair[1]
+    end
+  end
+  local port = k.worn_roboport and "personal roboport worn" or (k.roboport.item and (k.roboport.item .. " in the pack, not fitted") or nil)
+  if not port then not_yet[#not_yet + 1] = "personal roboport" end
+  local mats = {}
+  for _, l in ipairs(k.leaves) do mats[#mats + 1] = l.item .. " " .. l.have .. "/" .. l.want end
+  local missing = {}
+  for _, d in ipairs(deficits(k)) do missing[#missing + 1] = d.item .. " " .. d.have .. "/" .. d.want end
+  for _, l in ipairs(k.leaves) do if l.have < l.want then missing[#missing + 1] = l.item .. " " .. l.have .. "/" .. l.want .. " (raw material)" end end
+  return {guns = #guns > 0 and guns or nil, stock = stock, roboport = port, materials = #mats > 0 and mats or nil,
+    missing = #missing > 0 and missing or nil, not_yet_available = #not_yet > 0 and not_yet or nil,
+    healing = rec.healed and {item = rec.healed.item, restored = rec.healed.amount, seconds_ago = math.floor((game.tick - rec.healed.tick) / 60)} or nil,
+    by = "carried and crafted by hand from spare materials; nothing here is automatic production"}
+end
+
+-- Takes a missing raw material from the engineer's own chests (steps: take), quietly.
+local function restock_from_chests(rec, e, k)
+  local steps = {}
+  for _, l in ipairs(k.leaves) do
+    local need = l.want - l.have
+    if need > 0 then
+      for _, c in ipairs(H.owned(rec, {container = true})) do
+        local n = c.get_item_count(l.item)
+        if n > 0 and need > 0 then
+          local take = math.min(n, need)
+          steps[#steps + 1] = {action = "take", item = l.item, count = take, x = c.position.x, y = c.position.y, tag = "kit", group = #steps + 1}
+          need = need - take
+        end
+      end
+    end
+  end
+  if #steps == 0 then return false end
+  while #steps > 6 do table.remove(steps) end
+  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "restocking my kit from my chests"})
+  return true
+end
+
+-- One pass while idle: armor, grid, slot guns and ammo (defense.arm, from spare materials), the role guns, then the stock, taking
+-- raw materials from chests first and crafting one missing thing from spare materials.
+function M.tick(rec, e)
+  local d = rec.defense or {}
+  rec.defense = d
+  if d.kit_on == false then return end
+  -- On once there is something to defend with (a turret item held or its recipe enabled), or once the engineer was told to defend or
+  -- was attacked (defense.lua turns it on); before that the early game is left alone.
+  if d.kit_on == nil then
+    local has = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end)
+    if not has then return end
+  end
+  if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then return end
+  if game.tick < (d.kit_next or 0) then return end
+  d.kit_next = game.tick + PERIOD
+  local t = M.targets(rec)
+  defense.arm(rec, {surplus = true, quiet = true})
+  fill_guns(rec, e, t)
+  local k = inventory(rec, e)
+  if restock_from_chests(rec, e, k) then return end
+  for _, def in ipairs(deficits(k)) do
+    local name = def.item
+    local recipe = e.force.recipes[name]
+    -- (A roboport item is fitted by arm's grid pass; robots are made only with a roboport worn or held.)
+    if recipe and recipe.enabled and H.can_craft(e, name) and H.surplus_ok(rec, name) then
+      -- (A few at a time: a long queue would keep the kit, and the engineer's hands, busy for minutes.)
+      local n = math.max(1, math.min(def.want - def.have, e.get_craftable_count(name) - 1, 5))
+      if H.craft(rec, name, n, true) > 0 then return end
+    end
+  end
+end
+
+-- The standing kit is on for every engineer once a turret can be had (`kit_on = false` in rec.defense turns it off); a call to the defense
+-- tools or an attack turns it on whatever the research.
+function M.enable(rec)
+  rec.defense = rec.defense or {}
+  rec.defense.kit_on = true
+end
+
+-- One line for observe: the guns by role, and what the kit lacks.
+function M.line(rec)
+  local s = M.summary(rec)
+  if not s then return nil end
+  local guns = {}
+  for _, g in ipairs(s.guns or {}) do guns[#guns + 1] = g.gun .. " (" .. g.role .. ", " .. g.ammo .. ")" end
+  return {guns = #guns > 0 and guns or nil, missing = s.missing, not_yet_available = s.not_yet_available}
+end
+
+defense.kit = M
+return M

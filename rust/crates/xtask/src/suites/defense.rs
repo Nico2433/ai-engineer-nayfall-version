@@ -54,24 +54,9 @@ async fn body(server: &Server) -> R<()> {
         .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
+    // The standing kit is off while the older cases run (they count the engineer's plates and items); the kit cases turn it on.
+    set_kit(server, false).await?;
 
-    if std::env::var("CASE").is_ok_and(|c| c == "probe") {
-        for item in ["explosive-rocket", "artillery-shell", "firearm-magazine"] {
-            let text = server
-                .mod_lua(&format!(
-                    "local it=prototypes.item['{item}'] local at=it.get_ammo_type('player') local out={{}} out[1]=serpent.line(at.action,{{nocode=true,maxlevel=9}}) \
-                     local function names(a,acc) acc=acc or {{}} if type(a)=='table' then for k,v in pairs(a) do if (k=='projectile' or k=='entity_name') and type(v)=='string' then acc[v]=true end names(v,acc) end end return acc end \
-                     for n in pairs(names(at.action)) do local p=prototypes.entity[n] if p then out[#out+1]=n..' type='..p.type..' attack_result='..serpent.line(p.attack_result,{{nocode=true,maxlevel=9}})..' final='..serpent.line(p.final_attack_result,{{nocode=true,maxlevel=9}}) end end \
-                     rcon.print(table.concat(out,'\\n'))"
-                ))
-                .await?;
-            println!(
-                "PROBE {item}: {}",
-                text.chars().take(3500).collect::<String>()
-            );
-        }
-        return Ok(());
-    }
     if wanted("arm") {
         arm(server, &mut feed).await?;
     }
@@ -89,6 +74,28 @@ async fn body(server: &Server) -> R<()> {
     }
     if wanted("attacked") {
         attacked(server, &mut feed).await?;
+    }
+    if wanted("kit") {
+        kit(server, &mut feed).await?;
+    }
+    if wanted("heal") {
+        heal(server, &mut feed).await?;
+    }
+    if wanted("kiting") {
+        kiting(server).await?;
+        chased(server).await?;
+    }
+    if wanted("vweapons") {
+        vehicle_weapons(server, &mut feed).await?;
+    }
+    if wanted("shotgun") {
+        shotgun(server).await?;
+    }
+    if wanted("crafted") {
+        crafted(server, &mut feed).await?;
+    }
+    if wanted("carried") {
+        carried(server, &mut feed).await?;
     }
     Ok(())
 }
@@ -1145,22 +1152,778 @@ async fn vehicle_extras(server: &Server, feed: &mut Feed) -> R<()> {
         "1",
         "repair packs were used: {packs}"
     );
-    // The game's own repair state is not driven by a script character: said, not assumed.
-    let native = server
+    Ok(())
+}
+
+async fn set_kit(server: &Server, on: bool) -> R<()> {
+    server
+        .mod_lua(&format!("local r=storage.engineers[0] r.defense=r.defense or {{}} r.defense.kit_on={on} r.defense.kit_next=0 rcon.print(1)"))
+        .await?;
+    Ok(())
+}
+
+/// Where the kit is built from: far from every building the other cases made.
+const KIT_AT: &str = "{150,-150}";
+
+/// The standing kit: three weapon roles in the gun slots with ammo, a personal roboport fitted, repair packs, robots, healing, grenades,
+/// turrets and ammo for them, raw materials from a chest; and the spare-materials rule.
+async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
+    // What counts as an area weapon, read from the prototypes: blasts and flames, not a shotgun's scattered pellets.
+    let areas = modl(
+        server,
+        "local T=mod('threat') local o={} for _,a in ipairs({'shotgun-shell','piercing-shotgun-shell','explosive-rocket','rocket','flamethrower-ammo','explosive-cannon-shell','cannon-shell','firearm-magazine','artillery-shell','atomic-bomb'}) do o[#o+1]=a..'='..T.blast(a) end rcon.print(table.concat(o,' '))",
+    )
+    .await?;
+    println!("blast radius by prototype: {}", areas.trim());
+    for none in [
+        "shotgun-shell=0 ",
+        "piercing-shotgun-shell=0 ",
+        " rocket=0 ",
+        " cannon-shell=0 ",
+        "firearm-magazine=0 ",
+    ] {
+        check!(
+            "defense/areas",
+            format!("{} ", areas.trim()).contains(none),
+            "not an area weapon:{none}in {areas}"
+        );
+    }
+    for some in [
+        "explosive-rocket",
+        "flamethrower-ammo",
+        "explosive-cannon-shell",
+        "artillery-shell",
+        "atomic-bomb",
+    ] {
+        check!(
+            "defense/areas",
+            areas.split_whitespace().any(|w| w
+                .strip_prefix(&format!("{some}="))
+                .is_some_and(|r| r != "0")),
+            "{some} is an area weapon: {areas}"
+        );
+    }
+    server
         .lua(&format!(
-            "local s=game.surfaces[1] local e={E} local w=s.find_entities_filtered{{type=\"wall\",position={{9.5,-100}},radius=4}}[1] w.health=w.max_health/2 \
-             e.insert{{name=\"repair-pack\",count=1}} e.teleport({{w.position.x-2,w.position.y}}) \
-             local ok,err=pcall(function() e.repair_state={{repairing=true,position=w.position}} end) rcon.print(tostring(ok)..' '..tostring(err)..' '..w.health..'/'..w.max_health)"
+            "game.speed=5 local e={E} e.clear_items_inside() e.teleport({KIT_AT}) \
+             e.get_inventory(defines.inventory.character_armor).insert{{name=\"modular-armor\"}} \
+             for _,i in ipairs({{{{\"submachine-gun\",1}},{{\"shotgun\",1}},{{\"rocket-launcher\",1}},{{\"firearm-magazine\",100}},{{\"piercing-rounds-magazine\",40}},{{\"shotgun-shell\",40}},{{\"explosive-rocket\",20}}, \
+             {{\"repair-pack\",10}},{{\"personal-roboport-equipment\",1}},{{\"battery-equipment\",2}},{{\"energy-shield-equipment\",1}},{{\"solar-panel-equipment\",6}},{{\"construction-robot\",10}},{{\"grenade\",6}}, \
+             {{\"raw-fish\",3}},{{\"gun-turret\",3}}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)"
         ))
         .await?;
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    set_kit(server, true).await?;
+    server
+        .until("the kit assembled", 120.0, async || {
+            let s = tool(feed, "defense", json!({})).await?;
+            let guns = s["kit"]["guns"].as_array().cloned().unwrap_or_default();
+            let loaded = guns
+                .iter()
+                .filter(|g| !g["ammo"].as_str().unwrap_or("").starts_with("no ammo"))
+                .count();
+            let port = s["kit"]["roboport"].as_str().unwrap_or("").contains("worn");
+            Ok((guns.len() == 3 && loaded == 3 && port).then_some(s))
+        })
+        .await?;
+    let s = tool(feed, "defense", json!({})).await?;
+    println!("kit: {}", s["kit"]);
+    let roles: Vec<String> = s["kit"]["guns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g["role"].as_str().map(String::from))
+        .collect();
+    let by_gun = |gun: &str| {
+        s["kit"]["guns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|g| g["gun"] == gun)
+            .and_then(|g| g["role"].as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    for (gun, role) in [
+        ("shotgun", "short range"),
+        ("submachine-gun", "long range"),
+        ("rocket-launcher", "area"),
+    ] {
+        check_eq!(
+            "defense/kit",
+            by_gun(gun),
+            role,
+            "the role of the {gun}: {roles:?}"
+        );
+    }
+    let gun_names: std::collections::BTreeSet<String> = s["kit"]["guns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g["gun"].as_str().map(String::from))
+        .collect();
+    check_eq!(
+        "defense/kit",
+        gun_names.len(),
+        3,
+        "three different guns: {gun_names:?}"
+    );
+    let state = server
+        .lua_json(&format!(
+            "local e={E} local g=e.get_inventory(defines.inventory.character_armor)[1].grid local names={{}} for _,q in ipairs(g.equipment) do names[q.name]=(names[q.name] or 0)+1 end \
+             rcon.print(helpers.table_to_json({{grid=names,packs=e.get_item_count('repair-pack'),robots=e.get_item_count('construction-robot'),cell=(e.logistic_cell~=nil)}}))"
+        ))
+        .await?;
+    println!("kit state: {state}");
+    check!(
+        "defense/kit",
+        state["grid"]["personal-roboport-equipment"]
+            .as_i64()
+            .unwrap_or(0)
+            >= 1,
+        "the personal roboport is fitted: {state}"
+    );
+    check!(
+        "defense/kit",
+        state["packs"].as_i64().unwrap_or(0) >= 3,
+        "repair packs held: {state}"
+    );
+    check!(
+        "defense/kit",
+        state["robots"].as_i64().unwrap_or(0) >= 4,
+        "construction robots held: {state}"
+    );
+    let o = tool(feed, "observe", json!({"radius": 8})).await?;
+    check!(
+        "defense/kit",
+        o["engineer"]["kit"]["guns"]
+            .as_array()
+            .is_some_and(|a| a.len() == 3),
+        "observe shows the guns by role: {}",
+        o["engineer"]["kit"]
+    );
+    // The robots repair a damaged wall and build a ghost (what a script character's personal roboport does, tested).
+    server
+        .lua("local s=game.surfaces[1] local w=s.create_entity{name='stone-wall',position={158.5,-149.5},force='player'} w.health=40 storage.kit_wall=w rcon.print(1)")
+        .await?;
+    server
+        .until("the robots mending the wall", 90.0, async || {
+            Ok((num(
+                server,
+                "rcon.print(storage.kit_wall.valid and storage.kit_wall.health or -1)",
+            )
+            .await?
+                >= 300.0)
+                .then_some(()))
+        })
+        .await?;
+
+    // Spare materials only. One set of repair-pack materials: nothing is crafted; a goal saving plates: nothing; plenty: crafted.
+    server
+        .lua(&format!(
+            "local e={E} e.clear_items_inside() e.insert{{name=\"light-armor\"}} \
+             while e.get_craftable_count('repair-pack')<1 do e.insert{{name='iron-plate',count=1}} e.insert{{name='copper-plate',count=1}} end \
+             storage.plates_before=e.get_item_count('iron-plate')..'/'..e.get_item_count('copper-plate') rcon.print(storage.plates_before..' craftable='..e.get_craftable_count('repair-pack'))"
+        ))
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(25)).await;
     let after = server
-        .lua("local w=game.surfaces[1].find_entities_filtered{type=\"wall\",position={9.5,-100},radius=4}[1] rcon.print(w.health..'/'..w.max_health)")
+        .lua(&format!("local e={E} rcon.print(e.get_item_count('iron-plate')..'/'..e.get_item_count('copper-plate')..' packs='..e.get_item_count('repair-pack')..' queue='..e.crafting_queue_size..' before='..storage.plates_before)"))
+        .await?;
+    println!("one set of materials: {}", after.trim());
+    let (now, was) = (
+        after
+            .split(" packs=")
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        after
+            .split(" before=")
+            .nth(1)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+    );
+    check!(
+        "defense/kit-surplus",
+        after.contains("packs=0") && after.contains("queue=0") && now == was,
+        "with one set of materials the kit crafts nothing: {after}"
+    );
+    server
+        .lua(&format!(
+            "local e={E} e.insert{{name='iron-plate',count=200}} e.insert{{name='copper-plate',count=100}} storage.plates_before=e.get_item_count('iron-plate') rcon.print(1)"
+        ))
+        .await?;
+    server.mod_lua("local r=storage.engineers[0] r.auto=r.auto or {} r.auto.saving_plates={till=game.tick+1000000} r.entity.insert{name='submachine-gun',count=1} rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+    let held = server
+        .lua(&format!("local e={E} rcon.print(e.get_item_count('iron-plate')..' queue='..e.crafting_queue_size)"))
+        .await?;
+    check!(
+        "defense/kit-surplus",
+        held.trim().ends_with("queue=0")
+            && held.trim().starts_with(&format!(
+                "{}",
+                num(server, "rcon.print(storage.plates_before)").await? as i64
+            )),
+        "a goal saving plates: the kit leaves them: {held}"
+    );
+    server
+        .mod_lua("local r=storage.engineers[0] r.auto.saving_plates=nil rcon.print(1)")
+        .await?;
+    server
+        .until("the kit using spare plates", 120.0, async || {
+            Ok((num(
+                server,
+                &format!("local e={E} rcon.print(e.get_item_count('iron-plate'))"),
+            )
+            .await?
+                < 200.0)
+                .then_some(()))
+        })
+        .await?;
+
+    // Raw materials come from the engineer's own chests first.
+    server
+        .mod_lua(&format!(
+            "local e={E} e.clear_items_inside() e.insert{{name='light-armor'}} local s=e.surface local c=s.create_entity{{name='wooden-chest',position={{146.5,-146.5}},force=e.force}} \
+             c.insert{{name='iron-plate',count=300}} c.insert{{name='copper-plate',count=100}} c.insert{{name='stone',count=50}} local r=storage.engineers[0] r.built=r.built or {{}} r.built[c.unit_number]=c storage.kit_chest=c \
+             r.defense.kit_next=0 rcon.print(1)"
+        ))
+        .await?;
+    server
+        .until("raw materials taken from the chest", 120.0, async || {
+            let n = crate::case::number(&server.mod_lua("rcon.print(storage.kit_chest.valid and storage.kit_chest.get_item_count('iron-plate') or 0)").await?);
+            Ok((n < 300.0).then_some(()))
+        })
+        .await?;
+    set_kit(server, false).await?;
+    Ok(())
+}
+
+/// Healing from what the game says heals, not a name: the item is read from its capsule action, used when health is low.
+async fn heal(server: &Server, _feed: &mut Feed) -> R<()> {
+    let list = modl(
+        server,
+        "local T=mod('threat') local o={} for _,h in ipairs(T.heal_items()) do o[#o+1]=h.name..'='..h.heal end rcon.print(table.concat(o,','))",
+    )
+    .await?;
+    println!("healing items by prototype: {list}");
+    check!(
+        "defense/heal",
+        list.contains("raw-fish=80"),
+        "raw fish heals 80 by its capsule action: {list}"
+    );
+    server
+        .lua(&format!(
+            "local e={E} e.clear_items_inside() e.insert{{name='light-armor'}} e.insert{{name='raw-fish',count=3}} e.health=60 rcon.print(1)"
+        ))
+        .await?;
+    server
+        .until("health restored from fish", 60.0, async || {
+            Ok(
+                (num(server, &format!("local e={E} rcon.print(e.health)")).await? >= 100.0)
+                    .then_some(()),
+            )
+        })
+        .await?;
+    let fish = num(
+        server,
+        &format!("local e={E} rcon.print(e.get_item_count('raw-fish'))"),
+    )
+    .await?;
+    check!("defense/heal", fish < 3.0, "a fish was used up for it");
+    Ok(())
+}
+
+/// Vehicle weapons: each gun of a tank gets the best matching ammo and the driver's fire kills; a spidertron's rockets are loaded
+/// and its own targeting turned on and it kills a biter.
+async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=3 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{position={{154,-148}},radius=25,force='player'}}) do if x.type~='character' then x.destroy() end end \
+             local e={E} e.clear_items_inside() e.teleport({KIT_AT}) e.insert{{name='light-armor'}} \
+             for _,i in ipairs({{{{'cannon-shell',10}},{{'explosive-cannon-shell',10}},{{'firearm-magazine',30}},{{'piercing-rounds-magazine',30}},{{'flamethrower-ammo',10}},{{'rocket',20}},{{'explosive-rocket',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             storage.tank=s.create_entity{{name='tank',position={{154,-150}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    let r = tool(feed, "defense", json!({"action": "arm"})).await?;
+    println!("arm with a tank near: {}", r["vehicles"]);
+    let lines: Vec<String> = r["vehicles"][0]["guns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect();
+    check!(
+        "defense/vweapons",
+        lines.len() == 3 && lines.iter().all(|l| !l.ends_with("no ammo")),
+        "every gun of the tank is loaded: {lines:?}"
+    );
+    check!(
+        "defense/vweapons",
+        lines
+            .iter()
+            .any(|l| l.starts_with("tank-machine-gun: piercing-rounds-magazine")),
+        "the machine gun has the stronger magazines: {lines:?}"
+    );
+    // The cannon takes the cannon ammo that does the most damage: the same read from the prototypes here.
+    let best = modl(
+        server,
+        "local T=mod('threat') local best,bv for _,n in ipairs({'cannon-shell','explosive-cannon-shell'}) do local v=0 for _,a in pairs(T.ammo(n).damage) do v=v+a end if not bv or v>bv then best,bv=n,v end end rcon.print(best)",
+    )
+    .await?;
+    check!(
+        "defense/vweapons",
+        lines
+            .iter()
+            .any(|l| l.starts_with(&format!("tank-cannon: {}", best.trim()))),
+        "the cannon has {best}: {lines:?}"
+    );
+    // The driver's fire.
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} storage.tank.set_driver(e) for i=1,3 do local u=s.create_entity{{name='small-biter',position={{168+i,-146+i}},force='enemy'}} u.commandable.set_command{{type=defines.command.stop}} end \
+             storage.shells_before=storage.tank.get_inventory(defines.inventory.car_ammo).get_item_count('cannon-shell')+storage.tank.get_inventory(defines.inventory.car_ammo).get_item_count('explosive-cannon-shell') rcon.print(1)"
+        ))
+        .await?;
+    // (A hit starts the reaction's bookkeeping; engineer.defend itself fires the vehicle's guns at what is in reach.)
+    server
+        .until("the tank killing the biters", 60.0, async || {
+            Ok((num(
+                server,
+                "rcon.print(#game.surfaces[1].find_entities_filtered{name='small-biter'})",
+            )
+            .await?
+                == 0.0)
+                .then_some(()))
+        })
+        .await?;
+    let used = num(
+        server,
+        "local c=storage.tank.get_inventory(defines.inventory.car_ammo) rcon.print(storage.shells_before-(c.get_item_count('cannon-shell')+c.get_item_count('explosive-cannon-shell')))",
+    )
+    .await?;
+    check!("defense/vweapons", used >= 0.0, "shells used {used}");
+    // The spidertron.
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] storage.tank.set_driver(nil) local e={E} e.teleport({{150,-140}}) storage.spider=s.create_entity{{name='spidertron',position={{154,-140}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    let r = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let spider_note = r["vehicles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["note"].as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    println!("arm with a spidertron near: {spider_note}");
+    let loaded = num(
+        server,
+        "rcon.print(storage.spider.get_inventory(defines.inventory.spider_ammo).get_item_count())",
+    )
+    .await?;
+    check!(
+        "defense/vweapons",
+        loaded > 0.0,
+        "the spidertron's rocket launchers are loaded ({loaded})"
+    );
+    let flag = server
+        .lua("local p=storage.spider.vehicle_automatic_targeting_parameters rcon.print(tostring(p.auto_target_without_gunner)..' '..tostring(p.auto_target_with_gunner))")
+        .await?;
+    check_eq!(
+        "defense/vweapons",
+        flag.trim(),
+        "true true",
+        "its own targeting is on"
+    );
+    server
+        .lua("local s=game.surfaces[1] local sp=storage.spider local u=s.create_entity{name='small-biter',position={sp.position.x+22,sp.position.y},force='enemy'} u.commandable.set_command{type=defines.command.stop} storage.spider_biter=u rcon.print(1)")
+        .await?;
+    server
+        .until("the spidertron killing a biter", 60.0, async || {
+            Ok(
+                (num(server, "rcon.print(storage.spider_biter.valid and 0 or 1)").await? == 1.0)
+                    .then_some(()),
+            )
+        })
+        .await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// A clear area of its own, the engineer at `at` with these items (and heavy armor), no enemies, no kit, reaction forgotten.
+async fn stage(server: &Server, at: (f64, f64), items: &str) -> R<()> {
+    server
+        .lua(&format!(
+            "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
+             local e={E} for _,x in pairs(s.find_entities_filtered{{position={{{x},{y}}},radius=45,force='player'}}) do if x.type~='character' then x.destroy() end end \
+             while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end e.clear_items_inside() e.teleport({{{x},{y}}}) e.health=e.max_health e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+             for _,i in ipairs({{{items}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)",
+            x = at.0,
+            y = at.1
+        ))
+        .await?;
+    server
+        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.hit_told=nil r.defense.kit_on=false rcon.print(1)")
+        .await?;
+    Ok(())
+}
+
+/// What one run of an attack looked like, sampled every half second.
+struct Run {
+    walked: f64,
+    mean: f64,
+    min: f64,
+    moving_shots: f64,
+    health: f64,
+    left: f64,
+}
+
+/// `refill`: keeps that many of them alive (spawned 14 tiles off) for the first 3/4 of the time, so the fight lasts.
+async fn watch(server: &Server, enemy: &str, seconds: u32, refill: u32) -> R<Run> {
+    let mut run = Run {
+        walked: 0.0,
+        mean: 0.0,
+        min: 1e9,
+        moving_shots: 0.0,
+        health: 0.0,
+        left: 0.0,
+    };
+    let (mut samples, mut last): (f64, Option<(f64, f64, f64)>) = (0.0, None);
+    for n in 0..seconds * 2 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if refill > 0 && n < seconds * 3 / 2 {
+            server
+                .lua(&format!(
+                    "local s=game.surfaces[1] local e={E} local have=#s.find_entities_filtered{{name='{enemy}'}} for i=have+1,{refill} do local u=s.create_entity{{name='{enemy}',position={{e.position.x+15,e.position.y+i*2-5}},force='enemy'}} if u.commandable then u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end end rcon.print(1)"
+                ))
+                .await?;
+        }
+        let r = server
+            .lua_json(&format!(
+                "local e={E} local a=e.get_inventory(defines.inventory.character_ammo)[1] local n=-1 local left=0 \
+                 for _,u in pairs(game.surfaces[1].find_entities_filtered{{name='{enemy}'}}) do left=left+1 local d=math.sqrt((u.position.x-e.position.x)^2+(u.position.y-e.position.y)^2) if n<0 or d<n then n=d end end \
+                 rcon.print(helpers.table_to_json({{x=e.position.x,y=e.position.y,d=n,left=left,h=e.health,ammo=a.valid_for_read and ((a.count-1)*10+a.ammo) or 0}}))"
+            ))
+            .await?;
+        let f = |k: &str| r[k].as_f64().unwrap_or(0.0);
+        let now = (f("x"), f("y"), f("ammo"));
+        if let Some(l) = last {
+            let step = ((now.0 - l.0).powi(2) + (now.1 - l.1).powi(2)).sqrt();
+            run.walked += step;
+            if step > 0.2 && l.2 > now.2 {
+                run.moving_shots += l.2 - now.2;
+            }
+        }
+        last = Some(now);
+        if f("d") >= 0.0 {
+            run.mean += f("d");
+            run.min = run.min.min(f("d"));
+            samples += 1.0;
+        }
+        run.health = f("h");
+        run.left = f("left");
+        if run.left == 0.0 && (refill == 0 || n >= seconds * 3 / 2) {
+            break;
+        }
+    }
+    run.mean /= samples.max(1.0);
+    println!(
+        "against {enemy}: walked {:.1} tiles, nearest mean {:.1} min {:.1}, bullets fired while moving {:.0}, health {:.0}, left {:.0}",
+        run.walked, run.mean, run.min, run.moving_shots, run.health, run.left
+    );
+    Ok(run)
+}
+
+const SMG: &str = "{'submachine-gun',1},{'piercing-rounds-magazine',100}";
+
+/// Against enemies that shoot from afar (spitters) or don't move (a worm): it keeps about its gun's reach (18) and shoots while it
+/// walks.
+async fn kiting(server: &Server) -> R<()> {
+    let at = (-150.0, -150.0);
+    stage(server, at, "{'submachine-gun',1},{'firearm-magazine',200}").await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for i=1,4 do local u=s.create_entity{{name='medium-spitter',position={{e.position.x+14+(i%4),e.position.y+i*1.5-10}},force='enemy'}} \
+             u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end e.damage(2,game.forces.enemy,'physical',s.find_entities_filtered{{name='medium-spitter'}}[1]) rcon.print(1)"
+        ))
+        .await?;
+    let r = watch(server, "medium-spitter", 14, 3).await?;
+    check!(
+        "defense/kiting",
+        r.left == 0.0,
+        "it kills the spitters while moving ({} left)",
+        r.left
+    );
+    check!(
+        "defense/kiting",
+        r.walked >= 8.0,
+        "it moves: {:.1} tiles",
+        r.walked
+    );
+    check!(
+        "defense/kiting",
+        r.mean >= 11.0 && r.mean <= 20.0,
+        "it keeps about its weapon's range: {:.1}",
+        r.mean
+    );
+    check!(
+        "defense/kiting",
+        r.moving_shots > 0.0,
+        "it shoots while it walks"
+    );
+
+    stage(server, at, SMG).await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local w=s.create_entity{{name='medium-worm-turret',position={{e.position.x+17,e.position.y}},force='enemy'}} e.damage(2,game.forces.enemy,'physical',w) rcon.print(1)"
+        ))
+        .await?;
+    let r = watch(server, "medium-worm-turret", 14, 1).await?;
+    check!(
+        "defense/kiting-worm",
+        r.walked >= 8.0,
+        "it moves under a worm's fire: {:.1} tiles",
+        r.walked
+    );
+    check!(
+        "defense/kiting-worm",
+        r.mean >= 11.0 && r.mean <= 20.0,
+        "it keeps about its weapon's range: {:.1}",
+        r.mean
+    );
+    check!(
+        "defense/kiting-worm",
+        r.moving_shots > 0.0,
+        "it shoots while it walks"
+    );
+    check!("defense/kiting-worm", r.health > 0.0, "and lives");
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// Against small biters, faster than the engineer on foot: it doesn't run circles. It puts down the turrets it carries, or goes to
+/// the loaded one standing near, and lives.
+async fn chased(server: &Server) -> R<()> {
+    let at = (-150.0, -150.0);
+    let biters = format!(
+        "local s=game.surfaces[1] local e={E} for i=1,8 do local u=s.create_entity{{name='medium-biter',position={{e.position.x+14+i*0.5,e.position.y+i-3}},force='enemy'}} \
+         u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end rcon.print(#s.find_entities_filtered{{name='medium-biter'}}) e.damage(2,game.forces.enemy,'physical',s.find_entities_filtered{{name='medium-biter'}}[1])"
+    );
+    let speeds = server
+        .lua(&format!("local e={E} rcon.print(e.character_running_speed..' '..prototypes.entity['medium-biter'].speed)"))
         .await?;
     println!(
-        "native repair_state on a script character: set -> {}; wall health 4 s later {} (it was half)",
-        native.trim(),
-        after.trim()
+        "speed, engineer and medium biter (tiles a tick): {}",
+        speeds.trim()
+    );
+    stage(server, at, &format!("{SMG},{{'gun-turret',2}}")).await?;
+    println!("biters spawned: {}", server.lua(&biters).await?.trim());
+    let r = watch(server, "medium-biter", 30, 0).await?;
+    let turrets = num(
+        server,
+        &format!("local n=0 for _,t in pairs(game.surfaces[1].find_entities_filtered{{type='ammo-turret',position={{{},{}}},radius=30}}) do if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then n=n+1 end end rcon.print(n)", at.0, at.1),
+    )
+    .await?;
+    check!(
+        "defense/chased",
+        turrets >= 1.0,
+        "it put down loaded turrets it carried: {turrets}"
+    );
+    check!(
+        "defense/chased",
+        r.health > 0.0 && r.left == 0.0,
+        "it survives and the biters die: health {}, left {}",
+        r.health,
+        r.left
+    );
+
+    stage(server, at, SMG).await?;
+    server
+        .lua("local s=game.surfaces[1] local t=s.create_entity{name='gun-turret',position={-168,-150},force='player'} t.insert{name='firearm-magazine',count=40} storage.refuge=t rcon.print(1)")
+        .await?;
+    server
+        .mod_lua("local r=storage.engineers[0] r.built=r.built or {} local t=game.surfaces[1].find_entities_filtered{type='ammo-turret',position={-168,-150},radius=2}[1] r.built[t.unit_number]=t rcon.print(1)")
+        .await?;
+    server.lua(&biters).await?;
+    let mut closest: f64 = 1e9;
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let d = num(server, &format!("local e={E} local t=storage.refuge rcon.print(t.valid and math.sqrt((e.position.x-t.position.x)^2+(e.position.y-t.position.y)^2) or -1)")).await?;
+        if d >= 0.0 {
+            closest = closest.min(d);
+        }
+        if num(
+            server,
+            "rcon.print(#game.surfaces[1].find_entities_filtered{name='medium-biter'})",
+        )
+        .await?
+            == 0.0
+        {
+            break;
+        }
+    }
+    let health = num(server, &format!("local e={E} rcon.print(e.health)")).await?;
+    println!("to the standing turret: closest {closest:.1} tiles (started 18), health {health:.0}");
+    check!(
+        "defense/chased",
+        closest <= 14.5,
+        "it heads for its loaded turret (18 away): closest {closest:.1}"
+    );
+    check!("defense/chased", health > 0.0, "and survives");
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// One shotgun burst at a biter with own walls beside the line of fire and one on it: what the pellets hit.
+async fn shotgun(server: &Server) -> R<()> {
+    let at = (-150.0, -150.0);
+    stage(server, at, "{'shotgun',1},{'shotgun-shell',20}").await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} storage.walls={{}} for _,p in ipairs({{{{5,2.5}},{{5,-2.5}},{{6,0}}}}) do local w=s.create_entity{{name='stone-wall',position={{e.position.x+p[1],e.position.y+p[2]}},force='player'}} storage.walls[#storage.walls+1]=w end \
+             local u=s.create_entity{{name='big-biter',position={{e.position.x+11,e.position.y}},force='enemy'}} u.disabled_by_script=true storage.target=u rcon.print(1)"
+        ))
+        .await?;
+    // Ten bursts straight at the biter, fired by the character itself (no guard in the way).
+    server
+        .lua(&format!("local e={E} e.selected_gun_index=1 e.shooting_state={{state=defines.shooting.shooting_enemies,position=storage.target.position}} rcon.print(1)"))
+        .await?;
+    for _ in 0..20 {
+        server
+            .lua(&format!("local e={E} e.shooting_state={{state=defines.shooting.shooting_selected,position=storage.target.position}} rcon.print(1)"))
+            .await?;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let got = server
+        .lua(&format!("local e={E} local o={{}} for i,w in ipairs(storage.walls) do o[i]=w.valid and (w.max_health-w.health) or -1 end rcon.print(o[1]..' '..o[2]..' '..o[3]..' shells '..e.get_item_count('shotgun-shell')..' biter '..(storage.target.valid and storage.target.health or 0))"))
+        .await?;
+    println!(
+        "shotgun next to own walls (damage to the two beside the line, to the one on it): {}",
+        got.trim()
+    );
+    // What the guard says: not with a wall in the line of fire, yes with walls only to the sides, and a plain bullet always.
+    stage(server, at, "{'shotgun',1},{'shotgun-shell',20}").await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,p in ipairs({{{{5,3}},{{5,-3}}}}) do s.create_entity{{name='stone-wall',position={{e.position.x+p[1],e.position.y+p[2]}},force='player'}} end rcon.print(1)"
+        ))
+        .await?;
+    let guard = "local E=mod('engineer') local r=storage.engineers[0] local p={x=r.entity.position.x+11,y=r.entity.position.y} rcon.print(tostring(E.shoot_guard(r,'shotgun-shell',p))..' '..tostring(E.shoot_guard(r,'firearm-magazine',p)))";
+    let sides = modl(server, guard).await?;
+    check_eq!(
+        "defense/line-of-fire",
+        sides.trim(),
+        "true true",
+        "walls to the sides don't stop it"
+    );
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} s.create_entity{{name='stone-wall',position={{e.position.x+6,e.position.y}},force='player'}} rcon.print(1)"
+        ))
+        .await?;
+    let ahead = modl(server, guard).await?;
+    check_eq!(
+        "defense/line-of-fire",
+        ahead.trim(),
+        "false true",
+        "a wall in the line of fire stops the shotgun, not a bullet"
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// The kit is crafted from spare materials, not only rearranged: with only raw materials it makes turrets, magazines, repair packs.
+async fn crafted(server: &Server, feed: &mut Feed) -> R<()> {
+    stage(
+        server,
+        (-100.0, -150.0),
+        "{'iron-plate',600},{'copper-plate',300},{'stone',100},{'coal',100},{'steel-plate',50},{'stone-brick',50}",
+    )
+    .await?;
+    let before = server
+        .lua(&format!("local e={E} rcon.print(e.get_item_count('gun-turret')..' '..e.get_item_count('repair-pack')..' '..e.get_item_count('firearm-magazine')..' '..e.get_item_count('piercing-rounds-magazine'))"))
+        .await?;
+    check_eq!(
+        "defense/crafted",
+        before.trim(),
+        "0 0 0 0",
+        "it starts with none of them"
+    );
+    set_kit(server, true).await?;
+    server.lua("game.speed=10 rcon.print(1)").await?;
+    server
+        .until("turrets, gun and turret ammo and repair packs crafted", 300.0, async || {
+            let n = server
+                .lua(&format!("local e={E} local a=e.get_inventory(defines.inventory.character_ammo) local m=e.get_item_count('firearm-magazine')+e.get_item_count('piercing-rounds-magazine') for i=1,#a do if a[i].valid_for_read then m=m+a[i].count end end rcon.print((e.get_item_count('gun-turret')>0 and 1 or 0)+(e.get_item_count('repair-pack')>=3 and 1 or 0)+(m>=10 and 1 or 0)+((e.get_item_count('firearm-magazine')+e.get_item_count('piercing-rounds-magazine'))>=60 and 1 or 0))"))
+                .await?;
+            Ok((n.trim() == "4").then_some(()))
+        })
+        .await?;
+    let s = tool(feed, "defense", json!({})).await?;
+    println!("crafted kit: {}", s["kit"]);
+    // It stops at its targets: it doesn't craft until the materials are gone.
+    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+    let iron = num(
+        server,
+        &format!("local e={E} rcon.print(e.get_item_count('iron-plate'))"),
+    )
+    .await?;
+    check!(
+        "defense/crafted",
+        iron >= 50.0,
+        "plates are left over once the targets are met: {iron}"
+    );
+    let guns: Vec<&str> = s["kit"]["guns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g["gun"].as_str())
+        .collect();
+    check_eq!(
+        "defense/crafted",
+        guns.iter().collect::<std::collections::BTreeSet<_>>().len(),
+        guns.len(),
+        "no gun is made twice: {guns:?}"
+    );
+    set_kit(server, false).await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    Ok(())
+}
+
+/// `fortify urgent` puts down the turrets it carries, without crafting others.
+async fn carried(server: &Server, feed: &mut Feed) -> R<()> {
+    stage(
+        server,
+        (-100.0, -100.0),
+        "{'gun-turret',2},{'iron-plate',100},{'submachine-gun',1},{'firearm-magazine',100}",
+    )
+    .await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let done = feed.count("job_done");
+    let r = tool(
+        feed,
+        "fortify",
+        json!({"x": -96, "y": -100, "turrets": 2, "urgent": true}),
+    )
+    .await?;
+    println!("fortify urgent with carried turrets: {}", r["turrets"]);
+    feed.until(server, "the turrets up", 120.0, |f| {
+        f.count("job_done") > done
+    })
+    .await?;
+    let got = server
+        .lua(&format!("local e={E} rcon.print(e.get_item_count('gun-turret')..' '..e.get_item_count('iron-plate')..' '..e.crafting_queue_size..' '..#game.surfaces[1].find_entities_filtered{{type='ammo-turret',position={{-96,-100}},radius=10}})"))
+        .await?;
+    check_eq!(
+        "defense/carried",
+        got.trim(),
+        "0 100 0 2",
+        "both carried turrets are up and no plate was spent on others (turrets held, plates, queue, standing)"
     );
     Ok(())
 }

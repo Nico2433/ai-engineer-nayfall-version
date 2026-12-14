@@ -21,6 +21,7 @@ local marks = require("scripts.marks")
 local base_supply = require("scripts.base_supply")
 local defense = require("scripts.defense")
 local vehicle = require("scripts.vehicle")
+local kit = require("scripts.kit")
 local M = {}
 local tools = {}
 
@@ -205,7 +206,7 @@ tools.observe = function(rec, args)
   local radius = math.min(math.max(args.radius or 24, 8), 64)
   local result = {
     engineer = {position = util.pos(e.position), health = math.floor(e.health), surface = e.surface.name,
-      weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec),
+      weapons = weapons(e), equipment = defense.equipment(rec), under_attack = defense.attack_state(rec), kit = kit.line(rec),
       driving = e.vehicle and e.vehicle.valid and e.vehicle.name or nil,
       inventory = util.contents(e.get_main_inventory()), free_slots = e.get_main_inventory().count_empty_stacks(),
       job = jobs.describe(rec),

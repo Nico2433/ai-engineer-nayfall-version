@@ -1,5 +1,6 @@
 -- The engineer is a normal character entity (not a player) owned by one player.
 local util = require("scripts.util")
+local threat = require("scripts.threat")
 local triggers = require("scripts.triggers")
 local gui = require("scripts.gui")
 local plan = require("scripts.plan")
@@ -257,8 +258,49 @@ end
 
 -- A character without a player never shoots by itself: aim at the nearest biter within gun range.
 -- Nests and worms are left alone (shooting them with a pistol only starts a fight it can't win).
+-- The farthest reach of a vehicle's guns that have ammo (0 when none): its indexed guns against the ammo slot of the same index.
+function M.vehicle_range(v)
+  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local guns = v.prototype.indexed_guns
+  if not (inv and guns) then return 0, nil end
+  local best, ammo_name = 0, nil
+  for i = 1, #inv do
+    local gun, slot = guns[i], inv[i]
+    if gun and slot.valid_for_read then
+      local range = gun.attack_parameters.range or 0
+      if range > best then best, ammo_name = range, slot.name end
+    end
+  end
+  return best, ammo_name
+end
+
 function M.defend(rec)
   local e = rec.entity
+  -- Driving a vehicle with ammo in its guns: the driver's shooting state fires them (tested for a tank; a spidertron also
+  -- targets by itself). Nothing for it to do with the character's own guns.
+  local v = e.vehicle
+  if v and v.valid then
+    local range, ammo_name = M.vehicle_range(v)
+    local target
+    if range > 0 then
+      local best_d
+      for _, enemy in ipairs(e.surface.find_entities_filtered{position = v.position, radius = range, type = {"unit", "spider-unit", "segmented-unit"}}) do
+        local d = util.distance(v.position, enemy.position)
+        if enemy.force ~= e.force and e.force.is_enemy(enemy.force) and (not best_d or d < best_d) then target, best_d = enemy, d end
+      end
+      if target and M.shoot_guard and not M.shoot_guard(rec, ammo_name, target.position) then target = nil end
+    end
+    if target then
+      e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
+      rec.shooting = true
+    elseif rec.shooting then
+      e.shooting_state = {state = defines.shooting.not_shooting}
+      rec.shooting = nil
+    end
+    return
+  end
+  -- (kit.lua picks which of the three guns is in hand for the nearest enemy.)
+  if M.select_gun then M.select_gun(rec) end
   local index = e.selected_gun_index
   local gun = index and e.get_inventory(defines.inventory.character_guns)[index]
   local ammo = index and e.get_inventory(defines.inventory.character_ammo)[index]
@@ -267,7 +309,10 @@ function M.defend(rec)
     local range = gun.prototype.attack_parameters.range
     local best_d
     -- Anything mobile of a force that is an enemy of ours (the biters' force, a mod's natives): by type, not by force name.
-    for _, enemy in ipairs(e.surface.find_entities_filtered{position = e.position, radius = range, type = {"unit", "spider-unit", "segmented-unit"}}) do
+    -- (Worms too while it is being attacked: nests and worms are left alone otherwise.)
+    local types = {"unit", "spider-unit", "segmented-unit"}
+    if rec.job and rec.job.kind == "evade" then types[#types + 1] = "turret" end
+    for _, enemy in ipairs(e.surface.find_entities_filtered{position = e.position, radius = range, type = types}) do
       local d = util.distance(e.position, enemy.position)
       if enemy.force ~= e.force and e.force.is_enemy(enemy.force) and (not best_d or d < best_d) then target, best_d = enemy, d end
     end
@@ -276,10 +321,10 @@ function M.defend(rec)
   end
   if target then
     e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
-    rec.shooting = true
+    rec.shooting, rec.aim = true, {x = target.position.x, y = target.position.y}
   elseif rec.shooting then
     e.shooting_state = {state = defines.shooting.not_shooting}
-    rec.shooting = nil
+    rec.shooting, rec.aim = nil, nil
   end
 end
 
@@ -311,12 +356,22 @@ function M.care(rec)
       end
     end
   end
-  local fish = e.get_item_count("raw-fish")
-  if fish > 0 and e.health < e.max_health / 2 and game.tick >= (rec.ate_at or 0) + FISH_COOLDOWN then
-    e.remove_item{name = "raw-fish", count = 1}
-    e.health = e.health + FISH_HEAL
-    rec.ate_at = game.tick
+  -- Healing: whatever the game says heals (threat.heal: a use-on-self capsule's negative damage), worn when health is low (half; sooner
+  -- in a fight). A script character can't use a capsule from a cursor (that is LuaPlayer's), so the item is consumed and the health
+  -- added by script: the same as this always did for fish.
+  local threshold = (rec.job and rec.job.kind == "evade") and 0.6 or 0.5
+  if e.health < e.max_health * threshold and game.tick >= (rec.ate_at or 0) + FISH_COOLDOWN then
+    for _, h in ipairs(threat.heal_items()) do
+      if e.get_item_count(h.name) > 0 then
+        e.remove_item{name = h.name, count = 1}
+        e.health = math.min(e.max_health, e.health + h.heal)
+        rec.ate_at = game.tick
+        rec.healed = {item = h.name, amount = h.heal, tick = game.tick}
+        break
+      end
+    end
   end
+  local fish = e.get_item_count("raw-fish")
   if fish < FISH_KEEP then
     local near = e.surface.find_entities_filtered{type = "fish", position = e.position, radius = e.reach_distance, limit = 1}[1]
     if near then e.mine_entity(near) end

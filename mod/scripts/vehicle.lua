@@ -9,6 +9,7 @@ local engineer = require("scripts.engineer")
 local jobs = require("scripts.jobs")
 local danger = require("scripts.danger")
 local threat = require("scripts.threat")
+local defense = require("scripts.defense")
 local M = {}
 
 local SEARCH = 80            -- tiles around the engineer where it looks for a vehicle
@@ -50,7 +51,7 @@ local function candidates(e, name)
 end
 
 -- Fuel from the pack into an empty burner vehicle; ammo into its gun slots. Returns what was put in, for the result.
-local function supply(e, v)
+local function supply(rec, e, v)
   local put = {}
   local fuel = v.get_fuel_inventory()
   if fuel then
@@ -61,17 +62,11 @@ local function supply(e, v)
       end
     end
   end
-  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
-  if inv and inv.is_empty() then
-    local best
-    for _, s in ipairs(e.get_main_inventory().get_contents()) do
-      local p = prototypes.item[s.name]
-      if p.type == "ammo" and inv.can_insert{name = s.name, count = 1} and (not best or s.name < best) then best = s.name end
-    end
-    if best then
-      local n = util.move_items(e.get_main_inventory(), inv, best, nil, AMMO_FILL)
-      if n > 0 then put[#put + 1] = "ammo " .. best .. " x" .. n end
-    end
+  -- Every gun of the vehicle gets the best ammo the engineer carries for it (defense.fill_vehicle: the same damage logic as arm).
+  local filled = defense.fill_vehicle(rec, v, {})
+  if filled then
+    for _, line in ipairs(filled.guns) do put[#put + 1] = line end
+    if filled.note then put[#put + 1] = filled.note end
   end
   return put
 end
@@ -172,7 +167,7 @@ jobs.kinds.drive = {
         job.current = nil
         local driver = v.get_driver()
         if driver and driver ~= e then util.fail("Someone else is driving the " .. v.name) end
-        job.supplied = supply(e, v)
+        job.supplied = supply(rec, e, v)
         v.set_driver(e)
         if v.get_driver() ~= e then util.fail("Couldn't get into the " .. v.name .. " at " .. serpent.line(util.pos(v.position))) end
         engineer.halt(rec)
