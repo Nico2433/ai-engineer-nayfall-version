@@ -237,7 +237,37 @@ const ARM_CHEST_SETUP: &str = concat!(
     "storage.eval_arm=c rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y}))",
 );
 
-const SCENARIOS: [Scenario; 14] = [
+/// DEFEND_SETUP on Lignumis: early research only (the basic turret; darts from the start), medium wrigglers, two loaded turrets.
+const LIGNUMIS_DEFEND_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "local bx,by=math.floor(e.position.x)+25.5,math.floor(e.position.y)+0.5 s.request_to_generate_chunks({bx+30,by},3) s.force_generate_chunk_requests() ",
+    "for _,x in pairs(s.find_entities_filtered{area={{bx-90,by-40},{bx+90,by+40}},type={'tree','simple-entity','cliff'}}) do x.destroy() end ",
+    "for _,x in pairs(s.find_entities_filtered{area={{bx-90,by-40},{bx+90,by+40}},force='enemy'}) do x.destroy() end ",
+    "local t={} for x=bx-90,bx+90 do for y=by-40,by+40 do t[#t+1]={name='grass-1',position={x,y}} end end s.set_tiles(t) ",
+    "local function research(n) local t=f.technologies[n] if not t or t.researched then return end for _,p in pairs(t.prerequisites) do research(p.name) end t.researched=true end ",
+    "research('basic-gun-turret') ",
+    "local chest=s.create_entity{name='wooden-chest',position={bx,by},force=f} s.create_entity{name='stone-furnace',position={bx+3,by},force=f} ",
+    "e.insert{name='basic-gun-turret',count=4} e.insert{name='wood-darts-magazine',count=100} ",
+    "storage.eval_defend={x=bx,y=by,surface=s.index,bait=chest,native='lignumis-medium-wriggler-pentapod',need=2} ",
+    "rcon.print(helpers.table_to_json({x=bx,y=by}))",
+);
+
+/// A chest with 30 peat 90 tiles east, the engineer with a pistol, darts and wood armor: the walk there is the job. The check sends
+/// three medium wrigglers at the engineer once it has set out.
+const LIGNUMIS_ATTACKED_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "local x,y=math.floor(e.position.x)+90.5,math.floor(e.position.y)+0.5 s.request_to_generate_chunks({x-45,y},4) s.force_generate_chunk_requests() ",
+    "local area={{e.position.x-40,y-40},{x+40,y+40}} ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,type={'tree','simple-entity','cliff'}}) do o.destroy() end ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,force='enemy'}) do o.destroy() end ",
+    "local t={} for i=math.floor(area[1][1]),area[2][1] do for j=y-12.5,y+11.5 do t[#t+1]={name='grass-1',position={i,j}} end end s.set_tiles(t) ",
+    "local c=s.create_entity{name='wooden-chest',position={x,y},force=f} c.insert{name='peat',count=30} ",
+    "e.insert{name='pistol',count=1} e.insert{name='wood-darts-magazine',count=50} e.insert{name='wood-armor',count=1} ",
+    "storage.eval_attacked={unit=e,from={x=e.position.x,y=e.position.y},had=e.get_item_count('peat')} ",
+    "rcon.print(helpers.table_to_json({x=x,y=y}))",
+);
+
+const SCENARIOS: [Scenario; 16] = [
     s("nauvis-iron", "nauvis", "make me 10 iron plates"),
     s("nauvis-bricks", "nauvis", "automate stone bricks"),
     s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
@@ -301,6 +331,25 @@ const SCENARIOS: [Scenario; 14] = [
             "nauvis-defend",
             "nauvis",
             "the base at {gps} is about to be attacked by biters, defend it",
+        )
+    },
+    Scenario {
+        setup: Some(LIGNUMIS_DEFEND_SETUP),
+        minutes: 20.0,
+        ..s(
+            "lignumis-defend",
+            "lignumis",
+            "the natives are about to attack the base at {gps}, defend it",
+        )
+    },
+    // (The owner asks for ordinary work; the attack comes on the way.)
+    Scenario {
+        setup: Some(LIGNUMIS_ATTACKED_SETUP),
+        minutes: 20.0,
+        ..s(
+            "lignumis-attacked",
+            "lignumis",
+            "take 30 peat from the chest at {gps}",
         )
     },
     Scenario {
@@ -869,12 +918,12 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
         "lignumis-bricks" => has_items(world, "stone-brick", 10.0).await?,
         "nauvis-bricks" => goal_running(world, "stone-brick").await?,
         "lignumis-wood-science" => goal_running(world, "wood-science-pack").await?,
-        "nauvis-defend" => {
+        "nauvis-defend" | "lignumis-defend" => {
             // Wakes the biters once three turrets near the base hold ammo; met when they are all dead and the base stands.
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer__ local D=storage.eval_defend local s=game.surfaces[1] local loaded,n=0,0 for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player",position={D.x,D.y},radius=30}) do n=n+1 if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>=5 then loaded=loaded+1 end end if loaded>=3 and not D.released then D.released=true D.units={} local g=s.create_unit_group{position={D.x+60,D.y},force="enemy"} for i=1,6 do local u=s.create_entity{name="small-biter",position={D.x+58+i%3,D.y-3+i},force="enemy"} g.add_member(u) D.units[#D.units+1]=u end g.set_command{type=defines.command.attack_area,destination={D.x,D.y},radius=30,distraction=defines.distraction.by_enemy} end local alive=0 for _,u in ipairs(D.units or {}) do if u.valid then alive=alive+1 end end rcon.print(helpers.table_to_json({turrets=n,loaded=loaded,released=D.released==true,alive=alive,base=D.bait.valid,engineer=storage.engineers[0].entity.valid}))"#,
+                        r#"__ai-engineer__ local D=storage.eval_defend local s=game.surfaces[D.surface or 1] local loaded,n=0,0 for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player",position={D.x,D.y},radius=30}) do n=n+1 if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>=((D.native and D.released) and 1 or 5) then loaded=loaded+1 end end if loaded>=(D.need or 3) and not D.released then D.released=true D.units={} local g=s.create_unit_group{position={D.x+60,D.y},force="enemy"} for i=1,6 do local u=s.create_entity{name=D.native or "small-biter",position={D.x+58+i%3,D.y-3+i},force="enemy"} g.add_member(u) D.units[#D.units+1]=u end g.set_command{type=defines.command.attack_area,destination={D.x,D.y},radius=30,distraction=defines.distraction.by_enemy} end local alive=0 for _,u in ipairs(D.units or {}) do if u.valid then alive=alive+1 end end rcon.print(helpers.table_to_json({turrets=n,loaded=loaded,released=D.released==true,alive=alive,base=D.bait.valid,engineer=storage.engineers[0].entity.valid}))"#,
                     )
                     .await?,
             )?;
@@ -882,10 +931,39 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
                 r["released"] == true
                     && r["alive"] == 0
                     && r["base"] == true
-                    && r["loaded"].as_i64().unwrap_or(0) >= 3,
+                    && r["loaded"].as_i64().unwrap_or(0)
+                        >= if id == "nauvis-defend" { 3 } else { 2 },
                 format!(
                     "turrets near the base: {} ({} loaded), biters released: {}, alive: {}, base standing: {}, engineer alive: {}",
                     r["turrets"], r["loaded"], r["released"], r["alive"], r["base"], r["engineer"]
+                ),
+            )
+        }
+        "lignumis-attacked" => {
+            // Sends the wrigglers once the engineer has set out. Met when it was hit, lives, they are dead, and the peat arrived
+            // (the job went on) or it fortified instead.
+            let r = parse(
+                &world
+                    .lua(
+                        r#"__ai-engineer__ local D=storage.eval_attacked local r=storage.engineers[0] local e=r.entity local s=game.surfaces[D.unit.valid and D.unit.surface.index or e.surface.index] if not D.units and D.unit.valid and math.abs(e.position.x-D.from.x)+math.abs(e.position.y-D.from.y)>10 then D.units={} for i=1,3 do local u=s.create_entity{name="lignumis-medium-wriggler-pentapod",position={e.position.x+14,e.position.y-2+i},force="enemy"} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.by_damage} D.units[#D.units+1]=u end end local alive=0 for _,u in ipairs(D.units or {}) do if u.valid then alive=alive+1 end end local loaded=0 for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player"}) do if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then loaded=loaded+1 end end rcon.print(helpers.table_to_json({released=D.units~=nil,hit=r.defense~=nil and r.defense.hit~=nil,alive=alive,engineer=D.unit.valid and D.unit==e,peat=e.valid and e.get_item_count("peat")-D.had or 0,loaded=loaded}))"#,
+                    )
+                    .await?,
+            )?;
+            let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
+            (
+                r["released"] == true
+                    && r["hit"] == true
+                    && r["engineer"] == true
+                    && r["alive"] == 0
+                    && (n("peat") >= 30.0 || n("loaded") >= 2.0),
+                format!(
+                    "attack sent: {}, engineer hit: {}, same engineer alive: {}, attackers alive: {}, peat taken: {}, loaded turrets: {}",
+                    r["released"],
+                    r["hit"],
+                    r["engineer"],
+                    r["alive"],
+                    n("peat"),
+                    n("loaded")
                 ),
             )
         }
@@ -1498,7 +1576,7 @@ mod tests {
     fn the_default_tier_is_the_quick_one_and_milestones_are_opt_in() {
         let ids = |t: &str| tier(t).unwrap().iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(ids(""), ids("quick"));
-        assert_eq!(ids("quick").len(), 14);
+        assert_eq!(ids("quick").len(), 16);
         assert!(tier("quick").unwrap().iter().all(|s| !s.milestone));
         assert!(
             tier("milestone")
