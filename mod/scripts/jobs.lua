@@ -42,7 +42,8 @@ function M.path_finished(event)
   if not (active and active.direct and active.direct.started) then
     if active and active.making then active = active.making end
     active = active and (active.current or active)
-    if active and active.gather then active = active.gather end
+    -- (A job driving inside another, `clear` in a car or tank, holds its walk one level further down.)
+    while active and not active.walk and (active.gather or active.current) do active = active.gather or active.current end
   end
   local walk = active and active.walk
   if not (walk and walk.request == event.id) then return end

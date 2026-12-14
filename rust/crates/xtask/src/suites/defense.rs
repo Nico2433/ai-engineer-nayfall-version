@@ -22,6 +22,11 @@ pub async fn run() -> R<()> {
         if wanted("clear") {
             session.server(StartOptions::port(34448), clear).await?;
         }
+        if wanted("gleba") {
+            session
+                .server(planets::options("gleba", 34449)?, gleba_nest)
+                .await?;
+        }
         if wanted("storm") {
             session
                 .server(planets::options("fulgora", 34446)?, storm)
@@ -1657,7 +1662,7 @@ async fn vehicle_weapons(server: &Server, feed: &mut Feed) -> R<()> {
     server
         .lua(&format!(
             "game.speed=3 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
-             for _,x in pairs(s.find_entities_filtered{{position={{154,-148}},radius=25,force='player'}}) do if x.type~='character' then x.destroy() end end \
+             for _,x in pairs(s.find_entities_filtered{{position={{154,-148}},radius=25,force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
              local e={E} e.clear_items_inside() e.teleport({KIT_AT}) e.insert{{name='light-armor'}} \
              for _,i in ipairs({{{{'cannon-shell',10}},{{'explosive-cannon-shell',10}},{{'firearm-magazine',30}},{{'piercing-rounds-magazine',30}},{{'flamethrower-ammo',10}},{{'rocket',20}},{{'explosive-rocket',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
              storage.tank=s.create_entity{{name='tank',position={{154,-150}},force='player'}} rcon.print(1)"
@@ -1775,7 +1780,7 @@ async fn stage(server: &Server, at: (f64, f64), items: &str) -> R<()> {
     server
         .lua(&format!(
             "game.speed=1 local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
-             local e={E} for _,x in pairs(s.find_entities_filtered{{position={{{x},{y}}},radius=45,force='player'}}) do if x.type~='character' then x.destroy() end end \
+             local e={E} for _,x in pairs(s.find_entities_filtered{{position={{{x},{y}}},radius=45,force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
              while e.crafting_queue_size>0 do e.cancel_crafting{{index=1,count=1000}} end e.clear_items_inside() e.teleport({{{x},{y}}}) e.health=e.max_health e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
              for _,i in ipairs({{{items}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)",
             x = at.0,
@@ -2435,7 +2440,7 @@ async fn lignumis_base(server: &Server, feed: &mut Feed, native: &str) -> R<()> 
              research('basic-gun-turret') for n,t in pairs(f.technologies) do for _,eff in ipairs(t.prototype.effects or {}) do if eff.type=='unlock-recipe' and eff.recipe=='wooden-wall' then research(n) end end end \
              for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
              local bx,by=math.floor(e.position.x)+30.5,math.floor(e.position.y)+0.5 s.request_to_generate_chunks({bx,by},3) s.force_generate_chunk_requests() \
-             for _,x in pairs(s.find_entities_filtered{area={{bx-30,by-25},{bx+45,by+25}}}) do if x.type~='character' then x.destroy() end end \
+             for _,x in pairs(s.find_entities_filtered{area={{bx-30,by-25},{bx+45,by+25}}}) do if x.valid and x.type~='character' then x.destroy() end end \
              local tiles={} for x=math.floor(bx)-30,math.floor(bx)+45 do for y=math.floor(by)-25,math.floor(by)+25 do tiles[#tiles+1]={name='grass-1',position={x,y}} end end s.set_tiles(tiles) \
              local c=s.create_entity{name='wooden-chest',position={bx,by},force=f} storage.base_chest=c \
              e.clear_items_inside() e.health=e.max_health r.job=nil e.insert{name='pistol',count=1} \
@@ -2598,7 +2603,7 @@ async fn clear(server: &Server) -> R<()> {
     let stage = |items: &str| {
         format!(
             "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
-             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.type~='character' then x.destroy() end end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
              game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
              e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{items}}}) do e.insert{{name=i[1],count=i[2]}} end \
              storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',60,-6}},{{'biter-spawner',60,6}},{{'small-worm-turret',56,0}},{{'small-worm-turret',66,0}}}}) do \
@@ -2885,6 +2890,61 @@ async fn clear(server: &Server) -> R<()> {
         num(server, LEFT).await? == 0.0 && r["methods"]["spidertron"] == json!(true),
         "the spidertron clears it: {r}"
     );
+
+    // (e) On foot, one nest and a small worm, no turrets: refused while the damage is more than armor and health cover, won with
+    // fish to eat.
+    const ONE: &str = "for _,i in ipairs({2,4}) do storage.nest[i].destroy() end rcon.print(1)";
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server
+        .lua(&stage(
+            "{'submachine-gun',1},{'piercing-rounds-magazine',100}",
+        ))
+        .await?;
+    server.lua(ONE).await?;
+    let refused = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+    println!("clear foot refused: {}", refused.error);
+    check!(
+        "defense/clear",
+        !refused.ok && refused.error.contains("health, shield and healing"),
+        "on foot without healing: refused with the numbers: {}",
+        refused.error
+    );
+    server
+        .lua(&stage(
+            "{'submachine-gun',1},{'piercing-rounds-magazine',100},{'raw-fish',20}",
+        ))
+        .await?;
+    server.lua(ONE).await?;
+    let r = run(server, &mut feed).await?;
+    check!(
+        "defense/clear",
+        num(server, LEFT).await? == 0.0
+            && r["methods"]["on foot"] == json!(true)
+            && num(
+                server,
+                &format!("local e={E} rcon.print(e and e.health or 0)")
+            )
+            .await?
+                > 0.0,
+        "on foot the small nest falls: {r}"
+    );
+
+    // (f) A tank, for the whole group.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server
+        .lua(&stage(
+            "{'submachine-gun',1},{'piercing-rounds-magazine',100},{'coal',20}",
+        ))
+        .await?;
+    server
+        .lua("game.surfaces[1].create_entity{name='tank',position={4,6},force='player'} rcon.print(1)")
+        .await?;
+    let r = run(server, &mut feed).await?;
+    check!(
+        "defense/clear",
+        num(server, LEFT).await? == 0.0 && r["methods"]["vehicle"] == json!(true),
+        "the tank clears it: {r}"
+    );
     Ok(())
 }
 
@@ -2937,6 +2997,63 @@ async fn lignumis_nest(server: &Server, feed: &mut Feed) -> R<()> {
         "defense/lignumis",
         left == 0.0 && r["methods"]["turrets"] == json!(true),
         "the native nests are cleared: {r}"
+    );
+    Ok(())
+}
+
+/// A Gleba nest (`gleba-spawner-small`: wrigglers, strafers and stompers) cleared by turret creep.
+async fn gleba_nest(server: &Server) -> R<()> {
+    let world = planets::start_planet(server, "gleba", Some("defense-gleba")).await?;
+    let mut feed = Feed::new(world.game);
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let at = server
+        .mod_lua(
+            "local r=storage.engineers[0] local e=r.entity local s=e.surface local f=e.force f.research_all_technologies() r.job=nil \
+             local x,y=math.floor(e.position.x)+60.5,math.floor(e.position.y)+0.5 s.request_to_generate_chunks({x-30,y},4) s.force_generate_chunk_requests() \
+             for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+             for _,o in pairs(s.find_entities_filtered{area={{x-90,y-35},{x+25,y+35}}}) do if o.type~='character' then o.destroy() end end \
+             local tiles={} for i=math.floor(x)-90,math.floor(x)+25 do for j=math.floor(y)-35,math.floor(y)+35 do tiles[#tiles+1]={name='grass-1',position={i,j}} end end s.set_tiles(tiles) \
+             game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.health=e.max_health \
+             e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} \
+             for _,i in ipairs({{'submachine-gun',1},{'gun-turret',12},{'uranium-rounds-magazine',200},{'piercing-rounds-magazine',100}}) do e.insert{name=i[1],count=i[2]} end \
+             storage.nest={s.create_entity{name='gleba-spawner-small',position={x,y},force='enemy'}} rcon.print(x..' '..y)",
+        )
+        .await?;
+    let mut parts = at.split_whitespace();
+    let (x, y) = (
+        parts
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0),
+        parts
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0),
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let done = feed.count("job_done") + feed.count("job_failed");
+    let started = tool(&feed, "clear", json!({"x": x, "y": y})).await?;
+    println!("gleba clear: {started}");
+    feed.until(server, "the Gleba clear job", 400.0, |f| {
+        f.count("job_done") + f.count("job_failed") > done
+    })
+    .await?;
+    let r = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("gleba clear done: {r}");
+    let left = num_mod(
+        server,
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
+    check!(
+        "defense/gleba",
+        left == 0.0 && r["methods"]["turrets"] == json!(true),
+        "the Gleba nest is cleared: {r}"
     );
     Ok(())
 }

@@ -285,7 +285,26 @@ const CLEAR_SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json({x=x,y=y}))",
 );
 
-const SCENARIOS: [Scenario; 17] = [
+/// CLEAR_SETUP with medium worms (they out-range the gun turret) and the gear in a chest beside the engineer, not in its pockets.
+const CLEAR_WORMS_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "local x,y=math.floor(e.position.x)+60,math.floor(e.position.y) s.request_to_generate_chunks({x-30,y},4) s.force_generate_chunk_requests() ",
+    "local area={{x-100,y-40},{x+40,y+40}} ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,type={'tree','simple-entity','cliff'}}) do o.destroy() end ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,force='enemy'}) do o.destroy() end ",
+    "local t={} for i=x-100,x+40 do for j=y-40,y+40 do t[#t+1]={name='grass-1',position={i,j}} end end s.set_tiles(t) ",
+    "for _,n in ipairs({'gun-turret','military','military-2','heavy-armor'}) do local k=f.technologies[n] for _,p in pairs(k.prerequisites) do p.researched=true end k.researched=true end ",
+    "game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() ",
+    "local p=s.find_non_colliding_position('steel-chest',{e.position.x-3,e.position.y+3},8,0.5,true) ",
+    "local c=s.create_entity{name='steel-chest',position=p,force=f} ",
+    "for _,i in ipairs({{'heavy-armor',1},{'submachine-gun',1},{'gun-turret',20},{'piercing-rounds-magazine',300}}) do assert(c.insert{name=i[1],count=i[2]}==i[2],i[1]) end ",
+    "storage.eval_clear={unit=e,nest={}} ",
+    "for _,n in ipairs({{'biter-spawner',0,-6},{'biter-spawner',0,6},{'medium-worm-turret',-4,0},{'medium-worm-turret',6,0}}) do ",
+    "table.insert(storage.eval_clear.nest,s.create_entity{name=n[1],position={x+n[2],y+n[3]},force='enemy'}) end ",
+    "rcon.print(helpers.table_to_json({x=x,y=y}))",
+);
+
+const SCENARIOS: [Scenario; 18] = [
     s("nauvis-iron", "nauvis", "make me 10 iron plates"),
     s("nauvis-bricks", "nauvis", "automate stone bricks"),
     s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
@@ -378,6 +397,11 @@ const SCENARIOS: [Scenario; 17] = [
             "nauvis",
             "clear the biter nest at {gps}",
         )
+    },
+    Scenario {
+        setup: Some(CLEAR_WORMS_SETUP),
+        minutes: 20.0,
+        ..s("nauvis-clear-worms", "nauvis", "clear the nests at {gps}")
     },
     Scenario {
         setup: Some(ARM_CHEST_SETUP),
@@ -994,7 +1018,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
                 ),
             )
         }
-        "nauvis-clear-nests" => {
+        "nauvis-clear-nests" | "nauvis-clear-worms" => {
             let r = parse(
                 &world
                     .lua(
@@ -1622,7 +1646,7 @@ mod tests {
     fn the_default_tier_is_the_quick_one_and_milestones_are_opt_in() {
         let ids = |t: &str| tier(t).unwrap().iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(ids(""), ids("quick"));
-        assert_eq!(ids("quick").len(), 17);
+        assert_eq!(ids("quick").len(), 18);
         assert!(tier("quick").unwrap().iter().all(|s| !s.milestone));
         assert!(
             tier("milestone")

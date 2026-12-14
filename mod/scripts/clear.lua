@@ -1,6 +1,6 @@
 -- Extermination (the `clear` job): the enemy nests and worms round a point (or the ones the base's pollution reaches) are cleared
 -- with what there is, in this order per group: artillery flares from range, turret creep (loaded turrets put just inside their range,
--- left to fire, picked up again, moved on), a spidertron. A group is only taken on when the estimate says it can be beaten (enemy
+-- left to fire, picked up again, moved on), a spidertron, a car or tank, or on foot (one nest with at most the smallest worms). A group is only taken on when the estimate says it can be beaten (enemy
 -- health and damage, read from the prototypes with their resistances, against the turrets and ammo there are); else it says what
 -- is missing. Turrets are placed and loaded by the engineer's own hands.
 local util = require("scripts.util")
@@ -22,6 +22,7 @@ local GROUP_TICKS = 5 * 60 * 60
 local NO_PROGRESS = 40 * 60
 local SPIT_TICKS = 90           -- between two hits of a spit, at the most often
 local CHEST_ROUNDS = 200      -- turret ammo fetched from chests, with up to TURRET_CAP turrets
+local PUDDLE = 1.5              -- on spit damage to someone on the move: its puddles and stickers slow them down (a crude allowance)
 local CALM = 10 * 60          -- no biter near this long after the shells: the survivors aren't coming
 
 local function hostile(force, entity) return entity.force ~= force and force.is_enemy(entity.force) end
@@ -157,13 +158,25 @@ local function keeping_up(e, group, ammo, per_second, mult)
   return busy
 end
 
-local function damage_per_second(proto, resist)
+-- What healing items add to the damage it can take over `seconds` (one use each half second, as engineer.care eats them).
+local function healing(e, seconds)
+  local uses, total = math.floor(seconds * 2) + 1, 0
+  for _, h in ipairs(threat.heal_items()) do
+    local n = math.min(e.get_item_count(h.name), uses)
+    total, uses = total + n * h.heal, uses - n
+  end
+  return total
+end
+
+local function damage_per_second(proto, resist, moving)
   local ok, ap = pcall(function() return proto.attack_parameters end)
   if not (ok and ap) then return 0 end
   local sum = 0
   for kind, amount in pairs(threat.attack(proto).damage) do sum = sum + threat.after(amount, resist[kind]) end
   -- (A spit's cooldown says nothing of how often it lands: measured on the base worms, a hit every 1.5 to 3 seconds.)
-  return sum * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 60, ap.type == "stream" and SPIT_TICKS or 1)
+  -- `moving`: what it costs someone who has to run through it.
+  local stream = ap.type == "stream"
+  return sum * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 60, stream and SPIT_TICKS or 1) * (moving and stream and PUDDLE or 1)
 end
 
 -- How far a nest or worm reaches: a worm by its spit, a nest by its guards.
@@ -213,22 +226,22 @@ local function dash(e, group, stand, depth)
   local seconds = 2 * depth / math.max(e.character_running_speed * 60, 1) + 1.5
   local damage = 0
   for _, t in ipairs(group) do
-    if worm_range(t) > util.distance(stand, t.position) then damage = damage + damage_per_second(t.prototype, resist) * seconds end
+    if worm_range(t) > util.distance(stand, t.position) then damage = damage + damage_per_second(t.prototype, resist, true) * seconds end
   end
   local shield = armor.valid_for_read and armor.grid and armor.grid.shield or 0
-  return damage, e.health + shield
+  return damage, e.health + shield + healing(e, seconds)
 end
 
 -- Seconds one gun takes for all of `list` (ammo's damage after resistances, at `per_second` shots, damage times `mult`), the
 -- damage a second they deal to a body with `resist`, or nil and the enemy the ammo can't hurt.
-local function fight(list, ammo, per_second, mult, resist)
+local function fight(list, ammo, per_second, mult, resist, moving)
   local info, seconds, incoming = threat.ammo(ammo), 0, 0
   for _, f in ipairs(list) do
     local theirs, per_shot = threat.resistances(f.proto), 0
     for kind, amount in pairs(info.damage) do per_shot = per_shot + threat.after(amount * mult, theirs[kind]) end
     if per_shot < 0.5 then return nil, f.proto.name end
     seconds = seconds + f.n * f.proto.get_max_health() / (per_shot * per_second)
-    incoming = incoming + f.n * damage_per_second(f.proto, resist)
+    incoming = incoming + f.n * damage_per_second(f.proto, resist, moving)
   end
   return seconds, incoming
 end
@@ -283,33 +296,112 @@ local function turret_plan(rec, group)
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range}
 end
 
--- A spidertron of ours that can take the group, or nil and why not.
-local function spider_plan(rec, group)
+-- The loaded gun of a vehicle that takes the group soonest without wrecking it: {vehicle, range, ammo, gun}, or nil and why not.
+local function vehicle_gun(rec, group, v)
   local e = rec.entity
-  local list = e.surface.find_entities_filtered{position = e.position, radius = 80, force = e.force, type = "spider-vehicle"}
+  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local guns = v.prototype.indexed_guns
+  local best, why = nil, "the " .. v.name .. " has no ammo"
+  for i = 1, inv and guns and #inv or 0 do
+    local gun, slot = guns[i], inv[i]
+    if gun and slot.valid_for_read and threat.blast(slot.name) == 0 then
+      local ap, category = gun.attack_parameters, prototypes.item[slot.name].ammo_category.name
+      local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
+      local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
+      local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
+      if not seconds then why = incoming .. " resists " .. slot.name
+      elseif incoming * seconds / 2 > v.health * 0.6 then why = "the group would wreck the " .. v.name .. " with " .. slot.name
+      elseif seconds * rate * 1.5 > (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1) then
+        why = "not enough " .. slot.name .. " for the " .. v.name
+      elseif not best or seconds < best.seconds then
+        best = {vehicle = v, range = ap.range, ammo = slot.name, gun = i, seconds = seconds}
+      end
+    end
+  end
+  return best, why
+end
+
+-- A vehicle of ours of `kind` ("spider-vehicle" or "car": cars and tanks) that can take the group, or nil and why not.
+local function vehicle_plan(rec, group, kind, called)
+  local e = rec.entity
+  local list = e.surface.find_entities_filtered{position = e.position, radius = 80, force = e.force, type = kind}
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
-  local why = "no spidertron of yours is near"
+  local why = "no " .. called .. " of yours is near"
   for _, v in ipairs(list) do
     local driver = v.get_driver()
     if not driver or driver == e then
-      defense.fill_vehicle(rec, v, {})
-      local range, ammo = engineer.vehicle_range(v)
-      if range <= 0 then why = "the " .. v.name .. " has no ammo"
+      local fuel = v.get_fuel_inventory()
+      local fuelled = not fuel or not fuel.is_empty()
+      for _, stack in ipairs(e.get_main_inventory().get_contents()) do
+        fuelled = fuelled or (fuel ~= nil and prototypes.item[stack.name].fuel_value > 0 and fuel.can_insert{name = stack.name})
+      end
+      if not fuelled then why = "the " .. v.name .. " has no fuel"
       else
-        local rate, category = 1, prototypes.item[ammo].ammo_category.name
-        for _, gun in pairs(v.prototype.indexed_guns or {}) do
-          local ap = gun.attack_parameters
-          if H.categories_of(ap)[category] then rate = 60 / math.max(ap.cooldown, 1) break end
+        -- (Its guns are fed from the pack: where `arm` loaded every magazine of a kind, half comes out of its own gun.)
+        local main, own = e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo)
+        for i = 1, #own do
+          if own[i].valid_for_read and own[i].count > 1 and main.get_item_count(own[i].name) == 0 then
+            main.insert{name = own[i].name, count = math.floor(own[i].count / 2), quality = own[i].quality}
+            own[i].count = own[i].count - math.floor(own[i].count / 2)
+          end
         end
-        local mult = 1 + e.force.get_ammo_damage_modifier(category)
-        local seconds, incoming = fight(foes(e, group), ammo, rate, mult, threat.resistances(v.prototype))
-        if not seconds then why = incoming .. " resists " .. ammo
-        elseif incoming * seconds / 2 > v.health * 0.6 then why = "the group would wreck the " .. v.name .. " with " .. ammo
-        else return {vehicle = v, range = range, ammo = ammo} end
+        defense.fill_vehicle(rec, v, {})
+        local plan, no = vehicle_gun(rec, group, v)
+        if plan then return plan end
+        why = no
       end
     end
   end
   return nil, why
+end
+
+-- The smallest worm there is (the shortest reach among turret-type enemies' prototypes).
+local function smallest_worm()
+  local least
+  for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "turret"}}) do
+    local ap = p.attack_parameters
+    if ap and ap.range and (not least or ap.range < least) then least = ap.range end
+  end
+  return least or 0
+end
+
+-- On foot: only one nest, with at most two of the smallest worms, and only when what it wears, carries and can eat covers the damage.
+local function foot_plan(rec, group)
+  local e = rec.entity
+  local spawners, worms = counts(group)
+  local least = smallest_worm()
+  for _, t in ipairs(group) do
+    if worm_range(t) > least then return nil, "on foot: not against the " .. t.name .. " (small worms at most)" end
+  end
+  if spawners > 1 or worms > 2 then return nil, "on foot: only one nest with a small worm or two, this group is bigger" end
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
+  local shield = armor.valid_for_read and armor.grid and armor.grid.shield or 0
+  local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local best, why = nil, "on foot: no loaded gun"
+  for i = 1, #guns do
+    local gun, slot = guns[i], slots[i]
+    if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
+      local ap, category = gun.prototype.attack_parameters, prototypes.item[slot.name].ammo_category.name
+      local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
+      local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
+      local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, resist, true)
+      if seconds then
+        -- (What the nest spawns meanwhile takes its share of the shots, as with turrets.)
+        local busy = keeping_up(e, group, slot.name, rate, mult)
+        seconds = seconds / math.max(1 - busy, 0.01)
+        local cost = incoming * seconds / 2
+        local budget = e.health + shield + healing(e, seconds)
+        local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
+        if busy >= 0.7 then why = "on foot: the nest spawns faster than " .. gun.name .. " kills"
+        elseif cost * MARGIN > budget * 0.6 then
+          why = "on foot: about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing"
+        elseif rounds < seconds * rate * 1.5 then why = "on foot: not enough " .. slot.name
+        elseif not best or seconds < best.seconds then best = {gun = i, range = ap.range, ammo = slot.name, seconds = seconds} end
+      else why = "on foot: " .. incoming .. " resists " .. slot.name end
+    end
+  end
+  return best, why
 end
 
 local function loaded_artillery(e, group)
@@ -355,9 +447,18 @@ local function choose(rec, job, group)
   if plan then plan.method = "turrets"; return plan end
   why[#why + 1] = no
   local other = in_the_way(rec.entity, group)
-  if other then plan, no = nil, "the " .. other.name .. " at " .. serpent.line(util.pos(other.position)) .. " is on the spidertron's way: clear it first"
-  else plan, no = spider_plan(rec, group) end
-  if plan then plan.method = "spidertron"; return plan end
+  if other then
+    why[#why + 1] = "the " .. other.name .. " at " .. serpent.line(util.pos(other.position)) .. " is on a vehicle's straight way: clear it first"
+  else
+    plan, no = vehicle_plan(rec, group, "spider-vehicle", "spidertron")
+    if plan then plan.method = "spidertron"; return plan end
+    why[#why + 1] = no
+    plan, no = vehicle_plan(rec, group, "car", "car or tank")
+    if plan then plan.method = "vehicle"; return plan end
+    why[#why + 1] = no
+  end
+  plan, no = foot_plan(rec, group)
+  if plan then plan.method = "on foot"; return plan end
   why[#why + 1] = no
   return nil, table.concat(why, "; ")
 end
@@ -365,21 +466,38 @@ end
 ---------------------------------------------------------------------------
 -- The job
 
+-- The magazines it has left for the group it is shooting at itself (on foot or from a car or tank).
+local function stock(rec, job)
+  local v = job.plan.vehicle
+  return rec.entity.get_item_count(job.plan.ammo) + (v and v.valid and v.get_item_count(job.plan.ammo) or 0)
+end
+
+local function settle(rec, job)
+  if job.stock then job.ammo_used = job.ammo_used + math.max(job.stock - stock(rec, job), 0) end
+  job.stock = nil
+end
+
 local function report(job, stopped)
-  local left = 0
-  for _, g in ipairs(job.groups) do left = left + #alive(g) end
+  local nests, worms = 0, 0
+  for _, g in ipairs(job.groups) do
+    local n, w = counts(alive(g))
+    nests, worms = nests + n, worms + w
+  end
   local standing = {}
   for _, t in ipairs(job.turrets or {}) do if t.valid then standing[#standing + 1] = util.pos(t.position) end end
-  return {cleared = job.total - left, nests_left = left, methods = job.methods,
+  return {nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
+    methods = job.methods,
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     ammo_used = job.ammo_used, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
     stopped = stopped, survivors = job.survivors, armed = job.armed,
+    defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
     note = job.flares > 0 and (job.survivors and ("Survivors came after the shelling: I " ..
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
       "; fortify (urgent) if more reach the base.") or "Shelling draws the biters that are left to the guns: none reached me.") or nil}
 end
 
-local function finish(job, stopped)
+local function finish(job, stopped, rec)
+  if rec then settle(rec, job) end
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 then util.fail("Not cleared: " .. stopped) end
   return report(job, stopped)
 end
@@ -511,6 +629,7 @@ end
 local stages = {}
 
 function stages.pick(rec, job)
+  settle(rec, job)
   local group
   for _, g in ipairs(job.groups) do
     local left = alive(g)
@@ -520,11 +639,15 @@ function stages.pick(rec, job)
   local plan, why = choose(rec, job, group)
   if not plan then return finish(job, why) end
   job.group, job.plan, job.since = group, plan, game.tick
+  job.safe, job.stand = nil, nil
+  if plan.method == "on foot" or plan.method == "vehicle" then job.stock = stock(rec, job) end
   job.methods[plan.method] = true
   local d = util.pos(group[1].position)
   job.describe = "clearing the nests at " .. serpent.line(d) .. " with " .. plan.method
   if plan.method == "artillery" then next_stage(job, "artillery")
   elseif plan.method == "spidertron" then next_stage(job, "board")
+  elseif plan.method == "vehicle" then next_stage(job, "drive")
+  elseif plan.method == "on foot" then next_stage(job, "advance")
   else next_stage(job, "prepare") end
 end
 
@@ -714,6 +837,138 @@ function stages.ride(rec, job)
   if select(1, engineer.vehicle_range(v)) <= 0 then return out("the " .. v.name .. " ran out of ammo") end
 end
 
+-- What to shoot at: the nearest biter in range, else the nearest of the group.
+local function aim(e, job, from, range)
+  local unit, ud
+  for _, u in ipairs(defense.hostile_near(e, range)) do
+    local d = util.distance(from, u.position)
+    if u.type ~= "turret" and u.type ~= "unit-spawner" and (not ud or d < ud) then unit, ud = u, d end
+  end
+  local target, td
+  for _, t in ipairs(alive(job.group)) do
+    local d = util.distance(from, t.position)
+    if not td or d < td then target, td = t, d end
+  end
+  return (unit and ud <= range and unit) or target, target, td
+end
+
+local function shoot(e, target, from, range)
+  if target and util.distance(from, target.position) <= range then
+    e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
+  else
+    e.shooting_state = {state = defines.shooting.not_shooting}
+  end
+end
+
+local function cease(e)
+  e.shooting_state = {state = defines.shooting.not_shooting}
+  e.walking_state = {walking = false}
+end
+
+-- On foot: to just inside the gun's range (the path checked against other nests).
+function stages.advance(rec, job)
+  local e = rec.entity
+  if hurt(rec, job) then return end
+  local _, target = aim(e, job, e.position, job.plan.range)
+  if not target then next_stage(job, "pick") return end
+  job.safe = job.safe or ground(e, away(target.position, e.position, math.max(reach_of(target) + 12, util.NEST_CLEARANCE)))
+  job.stand = job.stand or ground(e, away(target.position, e.position, job.plan.range - 3))
+  local there, why = walk(rec, job, job.stand, true, true)
+  if why then return finish(job, why, rec) end
+  if there or util.distance(e.position, target.position) <= job.plan.range - 2 then
+    job.since = game.tick
+    next_stage(job, "fight")
+  end
+end
+
+-- Shooting while kiting what comes (defense.kite), closing in again when the nest is out of range.
+function stages.fight(rec, job)
+  local e, plan = rec.entity, job.plan
+  if hurt(rec, job) then cease(e) return end
+  local shot, target, td = aim(e, job, e.position, plan.range)
+  if not target then
+    cease(e)
+    job.safe, job.stand = nil, nil
+    next_stage(job, "pick")
+    return
+  end
+  if game.tick - job.since > GROUP_TICKS then cease(e) return finish(job, "I couldn't finish the nest on foot with " .. plan.ammo, rec) end
+  e.selected_gun_index = plan.gun
+  local ammo = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
+  if not ammo.valid_for_read then
+    util.move_items(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), plan.ammo, nil, 20)
+    if not ammo.valid_for_read then cease(e) return finish(job, "I ran out of " .. plan.ammo, rec) end
+  end
+  if game.tick % 5 == 0 then
+    local near = {}
+    for _, u in ipairs(defense.hostile_near(e, 14)) do if u.type ~= "unit-spawner" then near[#near + 1] = u end end
+    rec.defense = rec.defense or {}
+    if #near > 0 then job.move = defense.kite(rec, near)
+    elseif td > plan.range - 2 then
+      job.move = H.step_toward(e, target.position.x - e.position.x, target.position.y - e.position.y)
+    else job.move = nil end
+  end
+  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  shoot(e, shot, e.position, plan.range)
+end
+
+-- In a car or tank: driven (the drive job's own steering) to just inside the gun's range, then it fires from the seat.
+function stages.drive(rec, job)
+  local e, v = rec.entity, job.plan.vehicle
+  if not v.valid then return finish(job, "the vehicle is gone", rec) end
+  if job.full and v.health < job.full * 0.4 then
+    v.set_driver(nil)
+    cease(e)
+    return finish(job, "the " .. v.name .. " was getting wrecked", rec)
+  end
+  job.full = job.full or v.health
+  local _, target, td = aim(e, job, v.position, job.plan.range)
+  if not target then
+    if e.vehicle == v then v.set_driver(nil) end
+    cease(e)
+    next_stage(job, "pick")
+    return
+  end
+  -- (The drive counts as arrived 4 tiles short: its target is that much deeper than where it must end up.)
+  if e.vehicle == v and td <= job.plan.range - 1 then
+    if math.abs(v.speed) > 0.01 then
+      v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
+      return
+    end
+    job.since = game.tick
+    next_stage(job, "gunner")
+    return
+  end
+  if not job.current then
+    job.current = {vehicle = v, target = away(target.position, v.position, job.plan.range - 6), leave = false,
+      stage = e.vehicle == v and "drive" or "approach"}
+  end
+  if jobs.kinds.drive.tick(rec, job.current) then job.current = nil end
+end
+
+function stages.gunner(rec, job)
+  local e, v, plan = rec.entity, job.plan.vehicle, job.plan
+  if not (v.valid and e.vehicle == v) then return finish(job, "the vehicle is gone", rec) end
+  local shot, target, td = aim(e, job, v.position, plan.range)
+  local function out(why)
+    cease(e)
+    v.set_driver(nil)
+    return why and finish(job, why, rec)
+  end
+  if not target then out(); next_stage(job, "pick") return end
+  if v.health < job.full * 0.4 then return out("the " .. v.name .. " was getting wrecked") end
+  if game.tick - job.since > GROUP_TICKS then return out("the " .. v.name .. " didn't finish them") end
+  if td > plan.range then next_stage(job, "drive") return end
+  v.selected_gun_index = plan.gun
+  local inv = v.get_inventory(defines.inventory.car_ammo)
+  if not inv[plan.gun].valid_for_read then
+    defense.fill_vehicle(rec, v, {})
+    if not inv[plan.gun].valid_for_read then return out("the " .. v.name .. " ran out of " .. plan.ammo) end
+  end
+  v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
+  shoot(e, shot, v.position, plan.range)
+end
+
 jobs.kinds.clear = {
   start = function(_, args) return args end,
   tick = function(rec, job) return stages[job.stage](rec, job) end,
@@ -733,7 +988,7 @@ function M.tool(rec, args)
   end
   local found = groups(list, e.position)
   local spawners, worms = counts(list)
-  local job = {groups = found, all = list, total = #list, stage = "pick", methods = {}, placed = 0, recovered = 0, lost = 0,
+  local job = {groups = found, all = list, total = #list, spawners = spawners, stage = "pick", methods = {}, placed = 0, recovered = 0, lost = 0,
     ammo_used = 0, flares = 0}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
@@ -756,7 +1011,9 @@ function M.tool(rec, args)
   local started = jobs.start(rec, "clear", job)
   started.spawners, started.worms, started.groups = spawners, worms, #found
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo}
-  started.automation = "I fight it myself (turrets placed, loaded and picked up by hand); job_done says what was cleared and what it cost."
+  started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand",
+    artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..
+    "; job_done says what was cleared and what it cost."
   return started
 end
 
