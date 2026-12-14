@@ -100,24 +100,29 @@ local function thrown_score(n)
 end
 
 -- A gun's standing: its range, whether its best available ammo hits an area, and damage a second with that ammo.
-local function gun_info(e, g)
+-- `has(ammo name)`: whether that ammo can be had; default: held or makeable.
+local function gun_info(e, g, has)
   local ap = prototypes.item[g].attack_parameters
   local cats = H.categories_of(ap)
   local best, best_sum
   for _, a in ipairs(H.ammo_names()) do
     local recipe = e.force.recipes[a.name]
-    if cats[a.category] and (e.get_item_count(a.name) > 0 or (recipe and recipe.enabled)) then
+    local ok
+    if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled) end
+    if cats[a.category] and ok then
       local sum = 0
       for _, amount in pairs(threat.ammo(a.name).damage) do sum = sum + amount end
       if not best_sum or sum > best_sum or (sum == best_sum and H.ammo_rank(a.name) > H.ammo_rank(best)) then best, best_sum = a.name, sum end
     end
   end
   return {name = g, range = ap.range or 0, area = best and threat.blast(best) > 0 or false, ammo = best,
+    line = best and threat.ammo(best).line or false,
     dps = (best_sum or 0) * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)}
 end
 
--- The three roles over the guns it has or could make: {short, long, area}, each a gun_info or nil.
-local function roles(e)
+-- The three roles over the guns it has or could make (with `has(item)`: over what can be fetched): {short, long, area}, each a
+-- gun_info or nil.
+local function roles(e, has)
   local names = {}
   local seen = {}
   local function add(g) if g and not seen[g] then seen[g] = true; names[#names + 1] = g end end
@@ -125,16 +130,20 @@ local function roles(e)
   for i = 1, #guns do if guns[i].valid_for_read then add(guns[i].name) end end
   for _, g in ipairs(H.items_of_type("gun")) do
     local recipe = e.force.recipes[g]
-    if e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled) then add(g) end
+    local ok
+    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled) end
+    if ok then add(g) end
   end
   local short, long, area
   for _, g in ipairs(names) do
-    local info = gun_info(e, g)
+    local info = gun_info(e, g, has)
     if info.ammo then
       if info.area then
         if not area or info.dps > area.dps then area = info end
       else
-        if not short or info.range < short.range or (info.range == short.range and info.dps > short.dps) then short = info end
+        -- (At the same reach, the one that scatters pellets: it is counted by one pellet, and is the close-quarters gun.)
+        if not short or info.range < short.range or (info.range == short.range and ((info.line and not short.line)
+            or (info.line == short.line and info.dps > short.dps))) then short = info end
         if not long or info.range > long.range or (info.range == long.range and info.dps > long.dps) then long = info end
       end
     end
@@ -231,6 +240,7 @@ engineer.select_gun = M.select
 
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
 local function fill_guns(rec, e, t)
+  t = t or {ammo = 100}
   local main = e.get_main_inventory()
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local r = roles(e)
@@ -283,6 +293,142 @@ local function fill_guns(rec, e, t)
     end
   end
   return crafted
+end
+
+M.fill_guns = fill_guns
+
+local FETCH_RADIUS = 32
+local PING_RECENT = 2 * 60 * 60
+
+-- The force's chests near the engineer and near the spots its owner pinged lately, nearest first.
+local function chests_near(rec)
+  local e = rec.entity
+  local spots = {e.position}
+  for _, p in ipairs((storage.pings or {})[rec.id] or {}) do
+    if game.tick - p.tick <= PING_RECENT and (p.surface == e.surface.name or p.surface == e.surface.index) then
+      spots[#spots + 1] = {x = p.x, y = p.y}
+    end
+  end
+  local out, seen = {}, {}
+  for _, at in ipairs(spots) do
+    for _, c in ipairs(e.surface.find_entities_filtered{position = at, radius = FETCH_RADIUS, force = e.force,
+        type = {"container", "logistic-container"}}) do
+      if not seen[c.unit_number] then seen[c.unit_number] = true; out[#out + 1] = c end
+    end
+  end
+  table.sort(out, function(a, b)
+    local x, y = util.distance(e.position, a.position), util.distance(e.position, b.position)
+    if x ~= y then return x < y end
+    return a.unit_number < b.unit_number
+  end)
+  return out
+end
+
+-- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
+-- equipment its grid plan wants, a gun and a couple of stacks of ammo per role, and the kit's stock (turrets, ammo, repairs...).
+function M.fetch_plan(rec)
+  local e = rec.entity
+  local main = e.get_main_inventory()
+  local chests = chests_near(rec)
+  local total = {}
+  for _, c in ipairs(chests) do
+    for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
+      if H.quality_name(s.quality) == "normal" then total[s.name] = (total[s.name] or 0) + s.count end
+    end
+  end
+  if not next(total) then return {} end
+  local function stock(name) return total[name] or 0 end
+  local function has(name) return e.get_item_count(name) > 0 or stock(name) > 0 end
+  local want, order = {}, {}
+  local function need(name, count)
+    count = math.min(count, stock(name))
+    if count <= (want[name] or 0) then return end
+    if not want[name] then order[#order + 1] = name end
+    want[name] = count
+  end
+
+  -- Armor, then what its grid should hold.
+  local incoming = threat.incoming(threat.enemies(e.surface, e.force, e.position, 150))
+  local worn = e.get_inventory(defines.inventory.character_armor)[1]
+  local armor = worn.valid_for_read and worn.name or nil
+  local best = armor and H.armor_value(armor, incoming) or -1
+  for _, a in ipairs(H.items_of_type("armor")) do
+    if has(a) and H.armor_value(a, incoming) > best then armor, best = a, H.armor_value(a, incoming) end
+  end
+  if armor and e.get_item_count(armor) == 0 then need(armor, 1) end
+  local grid = armor and prototypes.item[armor].equipment_grid
+  local roboport = false
+  if grid then
+    local width, height = grid.width, grid.height
+    local fixed, pool, within = {}, {}, {}
+    if worn.valid_for_read and worn.grid then
+      if worn.name == armor then width, height = worn.grid.width, worn.grid.height end
+      for _, q in ipairs(worn.grid.equipment) do
+        if not H.KINDS[q.type] then
+          if worn.name == armor then fixed[#fixed + 1] = q end
+        else
+          local item = q.prototype.take_result and q.prototype.take_result.name or q.name
+          within[item] = (within[item] or 0) + 1
+          H.pool_add(pool, item, H.quality_name(q.quality), 1)
+        end
+      end
+    end
+    for _, s in ipairs(main.get_contents()) do H.pool_add(pool, s.name, H.quality_name(s.quality), s.count) end
+    for name, n in pairs(total) do H.pool_add(pool, name, "normal", n) end
+    local used = {}
+    for _, p in ipairs(H.plan_grid(width, height, grid.equipment_categories, fixed, pool)) do
+      used[p.c.item] = (used[p.c.item] or 0) + 1
+      roboport = roboport or p.c.kind == "roboport"
+    end
+    local names = {}
+    for name in pairs(used) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do need(name, used[name] - (within[name] or 0) - main.get_item_count(name)) end
+  end
+
+  -- A gun of each role and its ammo.
+  local r = roles(e, has)
+  for _, info in ipairs({r.short or false, r.long or false, r.area or false}) do
+    if info then
+      if e.get_item_count(info.name) == 0 then need(info.name, 1) end
+      need(info.ammo, 2 * prototypes.item[info.ammo].stack_size - e.get_item_count(info.ammo))
+    end
+  end
+
+  -- The kit's stock.
+  local t = M.targets(rec)
+  local function top(names, score, target)
+    local pick_name, key
+    for _, n in ipairs(names) do
+      local k = has(n) and (score and score(n) or 0)
+      if k and (not key or k > key) then pick_name, key = n, k end
+    end
+    if pick_name then need(pick_name, target - e.get_item_count(pick_name)) end
+    return pick_name
+  end
+  top(H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
+  top(heal_names(), function(n) return threat.heal(n) end, t.heals)
+  top(thrown_items(), thrown_score, t.capsules)
+  if roboport then top(robot_items(), nil, t.robots) end
+  local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end)
+  if turret and has(turret) then
+    need(turret, t.turrets - e.get_item_count(turret))
+    local cats = H.categories_of(prototypes.item[turret].place_result.attack_parameters)
+    local ammo = H.choose_ammo(e, {get_item_count = function(n) return e.get_item_count(n) + stock(n) end}, cats, {}, e.position)
+    if ammo and not want[ammo] then need(ammo, t.turrets * t.turret_ammo - e.get_item_count(ammo)) end
+  end
+
+  local out = {}
+  for _, c in ipairs(chests) do
+    for _, name in ipairs(order) do
+      local n = math.min(want[name], c.get_item_count({name = name, quality = "normal"}))
+      if n > 0 then
+        out[#out + 1] = {item = name, count = n, x = c.position.x, y = c.position.y, unit = c.unit_number}
+        want[name] = want[name] - n
+      end
+    end
+  end
+  return out
 end
 
 -- The raw materials an emergency craft needs: the leaves (items nothing in hand can make) of the recipes of the turret, its

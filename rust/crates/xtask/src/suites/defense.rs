@@ -2,7 +2,7 @@
 //! really fits; `fortify` puts turrets exactly on the asked ring, loaded, with walls outside, and a wave of biters dies on it; the
 //! ammo upkeep reloads a drained turret (and says so when it can't get ammo); artillery switches mode and a manual flare makes it fire;
 //! a car and a spidertron take the engineer 60+ tiles around a lake and it gets out when asked. `CASE=arm,fortify,biters,upkeep,
-//! artillery,vehicle` runs some (the later ones need the earlier fortify).
+//! artillery,vehicle,loadout` runs some (the later ones need the earlier fortify).
 use super::util::{Feed, flat, modj, modl};
 use crate::case::number;
 use crate::harness::{Session, with_session};
@@ -14,6 +14,11 @@ use serde_json::{Value, json};
 pub async fn run() -> R<()> {
     with_session("defense", async |session: &Session| {
         session.server(StartOptions::port(34442), body).await?;
+        if wanted("loadout") {
+            let mut o = StartOptions::port(34446);
+            o.space_age = true;
+            session.server(o, loadout).await?;
+        }
         if wanted("lignumis") {
             session
                 .server(planets::options("lignumis", 34444)?, lignumis)
@@ -983,6 +988,159 @@ async fn attacked(server: &Server, feed: &mut Feed) -> R<()> {
 }
 
 /// Lignumis: its natives are not named like biters, and the engineer still notices them.
+/// The chest of the owner's live test (mech armor, far more equipment than fits, four of each gun).
+const LOADOUT: &str = "{{'mech-armor',1},{'fusion-reactor-equipment',80},{'solar-panel-equipment',40},{'battery-mk3-equipment',80},\
+    {'energy-shield-mk2-equipment',60},{'personal-laser-defense-equipment',20},{'exoskeleton-equipment',20},{'personal-roboport-mk2-equipment',20},\
+    {'belt-immunity-equipment',20},{'combat-shotgun',4},{'submachine-gun',4},{'rocket-launcher',4},{'uranium-rounds-magazine',500},\
+    {'piercing-shotgun-shell',500},{'explosive-rocket',500},{'cluster-grenade',300},{'destroyer-capsule',400},{'gun-turret',250}}";
+
+const GEAR: &str = "local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local w=e.get_inventory(defines.inventory.character_armor)[1] \
+    local grid={} local gen,shield=0,0 if w.valid_for_read and w.grid then for _,q in ipairs(w.grid.equipment) do grid[q.name]=(grid[q.name] or 0)+1 end shield=w.grid.max_shield end \
+    local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) local guns={} \
+    for i=1,#g do if g[i].valid_for_read then guns[g[i].name]=a[i].valid_for_read and a[i].name or 'none' end end \
+    rcon.print(helpers.table_to_json({armor=w.valid_for_read and w.name or 'none',grid=grid,shield=shield,guns=guns,rockets=e.get_item_count('explosive-rocket'), \
+    chest_reactors=storage.loadout_chest.get_item_count('fusion-reactor-equipment'),chest_belts=storage.loadout_chest.get_item_count('belt-immunity-equipment'), \
+    chest_mags=storage.loadout_chest.get_item_count('uranium-rounds-magazine')}))";
+
+async fn armed_from_chest(server: &Server, feed: &mut Feed) -> R<Value> {
+    feed.events.clear();
+    let started = tool(feed, "defense", json!({"action": "arm"})).await?;
+    check!(
+        "defense/loadout",
+        started["fetching"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty()),
+        "arm fetches from the chest itself: {started}"
+    );
+    for _ in 0..600 {
+        feed.poll().await?;
+        if let Some(done) = feed.of("job_done").first() {
+            let report = done["data"]["result"].clone();
+            println!("arm from the chest: {report}");
+            check!(
+                "defense/loadout",
+                report["skipped"].is_null(),
+                "nothing was skipped: {report}"
+            );
+            let state: Value = server.lua_json(GEAR).await?;
+            println!("loadout in the game: {state}");
+            return Ok(state);
+        }
+        check!(
+            "defense/loadout",
+            feed.of("job_failed").is_empty(),
+            "the job failed: {}",
+            feed.kinds()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    Err("defense/loadout: arm never finished".into())
+}
+
+fn check_grid(state: &Value) -> R<()> {
+    let n = |name: &str| state["grid"][name].as_i64().unwrap_or(0);
+    check_eq!(
+        "defense/loadout",
+        state["armor"],
+        json!("mech-armor"),
+        "{state}"
+    );
+    check!(
+        "defense/loadout",
+        n("fusion-reactor-equipment") >= 1,
+        "a generator is in: {state}"
+    );
+    check!(
+        "defense/loadout",
+        n("belt-immunity-equipment") <= 1,
+        "one belt immunity at most: {state}"
+    );
+    check!(
+        "defense/loadout",
+        n("battery-mk3-equipment") <= 4,
+        "a few batteries only: {state}"
+    );
+    for name in [
+        "energy-shield-mk2-equipment",
+        "personal-laser-defense-equipment",
+        "exoskeleton-equipment",
+        "personal-roboport-mk2-equipment",
+    ] {
+        check!("defense/loadout", n(name) >= 1, "{name} is fitted: {state}");
+    }
+    Ok(())
+}
+
+/// `arm` with nothing in hand and the owner's chest beside it takes the loadout itself; then the live test's bad grid is put right.
+async fn loadout(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-loadout"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() game.speed=5 rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.insert{{name='pistol',count=1}} e.insert{{name='firearm-magazine',count=2}} \
+             local c=s.create_entity{{name='steel-chest',position={{1.5,1.5}},force=e.force}} for _,i in ipairs({LOADOUT}) do assert(c.insert{{name=i[1],count=i[2]}}==i[2],i[1]) end \
+             storage.loadout_chest=c rcon.print(1)"
+        ))
+        .await?;
+    let state = armed_from_chest(server, &mut feed).await?;
+    check_grid(&state)?;
+    check!(
+        "defense/loadout",
+        state["guns"]["combat-shotgun"] == json!("piercing-shotgun-shell")
+            && state["guns"]["submachine-gun"] == json!("uranium-rounds-magazine")
+            && !state["guns"]["rocket-launcher"].is_null()
+            && state["rockets"].as_i64().unwrap_or(0) > 0,
+        "the three weapons with their ammo: {state}"
+    );
+    check!(
+        "defense/loadout",
+        state["chest_reactors"].as_i64().unwrap_or(0) >= 70
+            && state["chest_belts"].as_i64().unwrap_or(0) >= 19
+            && state["chest_mags"].as_i64().unwrap_or(0) >= 200,
+        "the chest keeps the rest: {state}"
+    );
+    // Away from the chest the rocket launcher is loaded too (the kit does it).
+    server
+        .lua(&format!("local e={E} e.teleport({{40,40}}) rcon.print(1)"))
+        .await?;
+    set_kit(server, true).await?;
+    server
+        .until(
+            "the rocket launcher loaded away from buildings",
+            60.0,
+            async || {
+                let s: Value = server.lua_json(GEAR).await?;
+                Ok((s["guns"]["rocket-launcher"] == json!("explosive-rocket")).then_some(()))
+            },
+        )
+        .await?;
+    set_kit(server, false).await?;
+
+    // The grid of the live test, the chest 20 tiles away: the extra belt immunity and batteries come out, the reactor goes in.
+    server
+        .lua(&format!(
+            "local e={E} e.clear_items_inside() e.teleport({{21,1}}) e.get_inventory(defines.inventory.character_armor).insert{{name='mech-armor'}} \
+             local g=e.get_inventory(defines.inventory.character_armor)[1].grid \
+             for _=1,10 do assert(g.put{{name='belt-immunity-equipment'}}) end for _=1,20 do assert(g.put{{name='battery-mk3-equipment'}}) end \
+             assert(g.put{{name='energy-shield-mk2-equipment'}}) assert(g.put{{name='exoskeleton-equipment'}}) rcon.print(1)"
+        ))
+        .await?;
+    let state = armed_from_chest(server, &mut feed).await?;
+    check_grid(&state)?;
+    check!(
+        "defense/loadout",
+        state["shield"].as_f64().unwrap_or(0.0) > 0.0,
+        "{state}"
+    );
+    Ok(())
+}
+
 async fn lignumis(server: &Server) -> R<()> {
     let world = planets::start_planet(server, "lignumis", Some("defense-lignumis")).await?;
     let game = world.game;

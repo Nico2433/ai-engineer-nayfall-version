@@ -173,28 +173,202 @@ end
 ---------------------------------------------------------------------------
 -- Equipment grids (armor and vehicles)
 
--- Which class of equipment a prototype type is, in the order they are fitted: what makes power, what stores it, what shields,
--- what shoots, what moves, the rest. Each class first gets a share of the grid's cells, so solar panels never take all of it.
-local CLASSES = {
-  {name = "power", share = 0.25, types = {["solar-panel-equipment"] = true, ["generator-equipment"] = true}},
-  {name = "battery", share = 0.08, types = {["battery-equipment"] = true}},
-  {name = "shield", share = 0.16, types = {["energy-shield-equipment"] = true}},
-  {name = "weapon", share = 0.16, types = {["active-defense-equipment"] = true}},
-  {name = "movement", share = 0.30, types = {["movement-bonus-equipment"] = true}},
-  {name = "other", share = 0, types = {["roboport-equipment"] = true, ["night-vision-equipment"] = true,
-    ["belt-immunity-equipment"] = true, ["inventory-bonus-equipment"] = true}},
-}
-
-local function class_of(eq)
-  for i, c in ipairs(CLASSES) do
-    if c.types[eq.type] then return i end
-  end
-end
+-- What each equipment type does for the plan. Belt immunity and night vision don't stack: one of each at most.
+local KINDS = {["solar-panel-equipment"] = "power", ["generator-equipment"] = "power", ["battery-equipment"] = "battery",
+  ["energy-shield-equipment"] = "shield", ["active-defense-equipment"] = "weapon", ["movement-bonus-equipment"] = "movement",
+  ["roboport-equipment"] = "roboport", ["belt-immunity-equipment"] = "belt", ["night-vision-equipment"] = "vision",
+  ["inventory-bonus-equipment"] = "inventory"}
+local MAX_OF = {roboport = 1, belt = 1, vision = 1, inventory = 2, movement = 3, battery = 4}
+local CONSUMERS = {"roboport", "movement", "shield", "weapon", "belt", "vision", "inventory"}
+local EXTRAS = {"shield", "weapon", "movement"}
+local BATTERIES_FIRST = 2
 
 local function cells_of(eq)
   local shape = eq.shape
   return shape and (shape.width * shape.height) or 1
 end
+
+local function read(eq, field)
+  local ok, v = pcall(function() return eq[field] end)
+  return ok and v or nil
+end
+
+-- What a prototype makes and draws (W; a consumer without a steady draw counts at its peak input), and how strong it is for its size.
+local function facts(eq)
+  local kind = KINDS[eq.type]
+  if not kind then return nil end
+  local shape = eq.shape
+  local f = {kind = kind, w = shape and shape.width or 1, h = shape and shape.height or 1, gen = 0, draw = 0}
+  local source = read(eq, "electric_energy_source_prototype")
+  if kind == "power" then
+    f.gen = (read(eq, "energy_production") or 0) * 60
+  elseif kind ~= "battery" then
+    local ok, used = pcall(function() return eq.get_energy_consumption() end)
+    used = ok and used or 0
+    local attack = used <= 0 and read(eq, "attack_parameters")
+    local shot = attack and attack.ammo_type and attack.ammo_type.energy_consumption
+    if shot then used = shot / math.max(attack.cooldown or 1, 1) end
+    -- (No limit of its own is the largest number there is: not a draw.)
+    if used <= 0 and source then used = source.get_input_flow_limit() or 0 end
+    f.draw = used < 1e12 and used * 60 or 0
+  end
+  local worth = 0
+  if kind == "power" then worth = f.gen
+  elseif kind == "battery" then worth = source and source.buffer_capacity or 0
+  elseif kind == "shield" then worth = eq.get_shield()
+  elseif kind == "movement" then worth = eq.get_movement_bonus()
+  else worth = f.draw end
+  f.worth = worth / (f.w * f.h)
+  return f
+end
+
+local function power_of(grid_equipment)
+  local gen, draw = 0, 0
+  for _, q in ipairs(grid_equipment) do
+    local f = facts(q.prototype)
+    if f then gen, draw = gen + f.gen, draw + f.draw end
+  end
+  return gen, draw
+end
+
+-- One packing of `pool` (candidates, each with .left) into the grid, generators tried in the order `gens`. Virtual: nothing moves.
+local function pack(width, height, fixed, by_kind, gens)
+  local used, taken, plan = {}, {}, {}
+  local gen, draw, have = 0, 0, {}
+  local function free(x, y, w, h)
+    for i = x, x + w - 1 do
+      for j = y, y + h - 1 do if used[i + j * width] then return false end end
+    end
+    return true
+  end
+  local function mark(x, y, w, h, v)
+    for i = x, x + w - 1 do
+      for j = y, y + h - 1 do used[i + j * width] = v end
+    end
+  end
+  for _, q in ipairs(fixed) do
+    mark(q.position.x, q.position.y, q.shape.width, q.shape.height, true)
+    local f = facts(q.prototype)
+    if f then
+      gen, draw = gen + f.gen, draw + f.draw
+      have[f.kind] = (have[f.kind] or 0) + 1
+    end
+  end
+  local function put(c)
+    if (taken[c] or 0) >= c.count or (have[c.kind] or 0) >= (MAX_OF[c.kind] or math.huge) then return false end
+    for y = 0, height - c.h do
+      for x = 0, width - c.w do
+        if free(x, y, c.w, c.h) then
+          mark(x, y, c.w, c.h, true)
+          plan[#plan + 1] = {c = c, x = x, y = y}
+          taken[c] = (taken[c] or 0) + 1
+          have[c.kind] = (have[c.kind] or 0) + 1
+          gen, draw = gen + c.gen, draw + c.draw
+          return true
+        end
+      end
+    end
+    return false
+  end
+  local function undo(n)
+    while #plan > n do
+      local last = table.remove(plan)
+      local c = last.c
+      mark(last.x, last.y, c.w, c.h, nil)
+      taken[c], have[c.kind] = taken[c] - 1, have[c.kind] - 1
+      gen, draw = gen - c.gen, draw - c.draw
+    end
+  end
+  local function one(list)
+    for _, c in ipairs(list or {}) do if put(c) then return true end end
+    return false
+  end
+  local function cover(want)
+    while gen < want do if not one(gens) then return false end end
+    return true
+  end
+  -- No power at all: no consumer and no buffer goes in.
+  if gen <= 0 and not one(gens) then return plan, {kinds = 0, pieces = 0, covered = 0} end
+  -- One of each consumer, the biggest first so it still finds room.
+  local first = {}
+  for _, kind in ipairs(CONSUMERS) do if by_kind[kind] then first[#first + 1] = kind end end
+  table.sort(first, function(a, b)
+    local x, y = by_kind[a][1], by_kind[b][1]
+    if x.w * x.h ~= y.w * y.h then return x.w * x.h > y.w * y.h end
+    return a < b
+  end)
+  local kinds = 0
+  for _, kind in ipairs(first) do if one(by_kind[kind]) then kinds = kinds + 1 end end
+  while (have.battery or 0) < BATTERIES_FIRST and one(by_kind.battery) do end
+  cover(draw)
+  -- More shields, lasers and movement only while the generators carry them.
+  local open = {}
+  for _, kind in ipairs(EXTRAS) do if by_kind[kind] then open[kind] = true end end
+  repeat
+    local grew = false
+    for _, kind in ipairs(EXTRAS) do
+      if open[kind] then
+        local n = #plan
+        if one(by_kind[kind]) and cover(draw) then grew = true
+        else undo(n); open[kind] = nil end
+      end
+    end
+  until not grew
+  while one(by_kind.battery) do end
+  local pieces = 0
+  for _, p in ipairs(plan) do if p.c.draw > 0 then pieces = pieces + 1 end end
+  return plan, {kinds = kinds, pieces = pieces, covered = math.min(gen, draw)}
+end
+
+-- The equipment to fit in a grid of this size from `pool` ({item, quality, eq, count}), beside `fixed` equipment staying where it
+-- is: the plan ({c, x, y}) of the best generator order (most kinds of consumer, then most pieces, then most draw covered).
+local function plan_grid(width, height, categories, fixed, pool)
+  local accepts = {}
+  for _, c in ipairs(categories) do accepts[c] = true end
+  local by_kind = {}
+  for _, p in ipairs(pool) do
+    local eq = prototypes.equipment[p.eq]
+    local f, fits = facts(eq), false
+    for _, cat in ipairs(eq.equipment_categories) do fits = fits or accepts[cat] end
+    if f and fits then
+      for k, v in pairs(f) do p[k] = v end
+      by_kind[p.kind] = by_kind[p.kind] or {}
+      table.insert(by_kind[p.kind], p)
+    end
+  end
+  for _, list in pairs(by_kind) do
+    table.sort(list, function(a, b)
+      if a.worth ~= b.worth then return a.worth > b.worth end
+      if a.item ~= b.item then return a.item < b.item end
+      return a.quality < b.quality
+    end)
+  end
+  local gens = by_kind.power or {}
+  local best, score
+  for start = 1, math.max(#gens, 1) do
+    local order = {}
+    for i = 0, #gens - 1 do order[#order + 1] = gens[(start - 1 + i) % #gens + 1] end
+    local plan, s = pack(width, height, fixed, by_kind, order)
+    if not score or s.kinds > score.kinds or (s.kinds == score.kinds and (s.pieces > score.pieces
+        or (s.pieces == score.pieces and s.covered > score.covered))) then
+      best, score = plan, s
+    end
+  end
+  return best
+end
+
+-- Adds `count` of an equipment item to a pool (merged by name and quality); items that are no equipment are passed over.
+local function pool_add(pool, item, quality, count)
+  local proto = prototypes.item[item]
+  local eq = proto and proto.place_as_equipment_result
+  if not (eq and KINDS[eq.type] and count > 0) then return end
+  for _, p in ipairs(pool) do
+    if p.item == item and p.quality == quality then p.count = p.count + count return end
+  end
+  pool[#pool + 1] = {item = item, quality = quality, eq = eq.name, count = count}
+end
+
+local function quality_name(q) return type(q) == "string" and q or (q and q.name) or "normal" end
 
 -- What a grid really holds: counts by name, cells left, shield, battery and solar power (read from the grid, never assumed).
 local function grid_report(grid)
@@ -211,77 +385,72 @@ local function grid_report(grid)
   return {size = grid.width .. "x" .. grid.height, equipment = #list > 0 and list or nil, free_cells = grid.width * grid.height - used,
     shield = grid.max_shield > 0 and (math.floor(grid.shield) .. "/" .. math.floor(grid.max_shield)) or nil,
     battery_kj = grid.battery_capacity > 0 and (math.floor(grid.available_in_batteries / 1000) .. "/" .. math.floor(grid.battery_capacity / 1000)) or nil,
-    solar_kw = solar > 0 and (math.floor(solar * 10 + 0.5) / 10) or nil}
+    solar_kw = solar > 0 and (math.floor(solar * 10 + 0.5) / 10) or nil,
+    generation_kw = math.floor(select(1, power_of(grid.equipment)) / 1000), draw_kw = math.floor(select(2, power_of(grid.equipment)) / 1000)}
 end
 
--- Puts the equipment items `inv` holds into `grid`, class by class within each class's share first, then the rest by class order.
--- Returns the names fitted, the ones that didn't fit and a note on power. Items leave the inventory only when they went in.
-local function grid_fill(grid, inv)
-  local candidates = {}
-  for _, s in ipairs(inv.get_contents()) do
-    local item = prototypes.item[s.name]
-    local eq = item and item.place_as_equipment_result
-    local class = eq and class_of(eq)
-    if class then candidates[#candidates + 1] = {item = s.name, quality = s.quality, count = s.count, eq = eq.name, class = class, cells = cells_of(eq)} end
-  end
-  table.sort(candidates, function(a, b)
-    if a.class ~= b.class then return a.class < b.class end
-    if a.item ~= b.item then return a.item < b.item end
-    return a.quality < b.quality
-  end)
-  local total = grid.width * grid.height
-  local used_by = {}
-  for _, eq in ipairs(grid.equipment) do
-    local c = class_of(eq.prototype)
-    if c then used_by[c] = (used_by[c] or 0) + cells_of(eq.prototype) end
-  end
-  local fitted, nofit = {}, {}
-  local function put(c, limit)
-    for _ = 1, c.count do
-      -- (A class always gets its first piece, whatever its share: an exoskeleton alone is a third of a small grid.)
-      if limit and (used_by[c.class] or 0) > 0 and (used_by[c.class] or 0) + c.cells > limit then return end
-      local placed = grid.put{name = c.eq, quality = c.quality}
-      if not placed then nofit[c.item] = true; return end
-      inv.remove{name = c.item, count = 1, quality = c.quality}
-      c.count = c.count - 1
-      used_by[c.class] = (used_by[c.class] or 0) + c.cells
-      fitted[c.item] = (fitted[c.item] or 0) + 1
+-- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
+-- add, what is in stays put; a vehicle's grid is the owner's). Returns the names added, the ones left out of the grid though held,
+-- and the ones taken out. Items leave the inventory only when they went in.
+local function grid_fill(grid, inv, keep)
+  local fixed, mine, pool = {}, {}, {}
+  for _, q in ipairs(grid.equipment) do
+    if keep or not KINDS[q.type] then fixed[#fixed + 1] = q
+    else
+      mine[#mine + 1] = q
+      pool_add(pool, q.prototype.take_result and q.prototype.take_result.name or q.name, quality_name(q.quality), 1)
     end
   end
-  -- (First pass biggest piece first, so an exoskeleton still finds a free 2x4 before small pieces break the grid up.)
-  local by_size = {table.unpack(candidates)}
-  table.sort(by_size, function(a, b)
-    if a.cells ~= b.cells then return a.cells > b.cells end
-    if a.class ~= b.class then return a.class < b.class end
-    if a.item ~= b.item then return a.item < b.item end
-    return a.quality < b.quality
-  end)
-  for _, c in ipairs(by_size) do put(c, math.floor(total * CLASSES[c.class].share)) end
-  for _, c in ipairs(candidates) do if c.count > 0 and not nofit[c.item] then put(c, nil) end end
-  local out, left = {}, {}
-  for name, n in pairs(fitted) do out[#out + 1] = name .. " x" .. n end
-  table.sort(out)
-  for name in pairs(nofit) do left[#left + 1] = name end
-  table.sort(left)
-  return out, left
+  for _, s in ipairs(inv.get_contents()) do pool_add(pool, s.name, s.quality, s.count) end
+  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool)
+  local before, after = {}, {}
+  for _, q in ipairs(mine) do
+    local item = q.prototype.take_result and q.prototype.take_result.name or q.name
+    before[item] = (before[item] or 0) + 1
+  end
+  for _, p in ipairs(plan) do after[p.c.item] = (after[p.c.item] or 0) + 1 end
+  local same = true
+  for name, n in pairs(before) do same = same and after[name] == n end
+  for name, n in pairs(after) do same = same and before[name] == n end
+  local fitted, removed, nofit = {}, {}, {}
+  if not same then
+    -- (Room for all of it first: nothing is dropped.)
+    if #mine > 0 and inv.count_empty_stacks() < #mine then return {}, {}, {} end
+    for _, q in ipairs(mine) do
+      local got = grid.take{equipment = q}
+      if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
+    end
+    for _, p in ipairs(plan) do
+      if grid.put{name = p.c.eq, quality = p.c.quality, position = {p.x, p.y}} then
+        inv.remove{name = p.c.item, count = 1, quality = p.c.quality}
+      end
+    end
+    for name, n in pairs(after) do
+      if n > (before[name] or 0) then fitted[#fitted + 1] = name .. " x" .. (n - (before[name] or 0)) end
+    end
+    for name, n in pairs(before) do
+      if n > (after[name] or 0) then removed[#removed + 1] = name .. " x" .. (n - (after[name] or 0)) end
+    end
+  end
+  for _, p in ipairs(pool) do
+    if (after[p.item] or 0) < p.count then nofit[#nofit + 1] = p.item end
+  end
+  table.sort(fitted); table.sort(removed); table.sort(nofit)
+  return fitted, nofit, removed
 end
 
 -- The power note for a grid: whether what draws power has anything to draw on, said as the grid really is.
 local function power_note(grid)
   if not (grid and grid.valid) then return nil end
-  local consumers, producers, battery = 0, 0, grid.battery_capacity > 0
-  for _, eq in ipairs(grid.equipment) do
-    local c = class_of(eq.prototype)
-    if c == 1 then producers = producers + 1 elseif c == 4 or c == 5 then consumers = consumers + 1 end
+  local gen, draw = power_of(grid.equipment)
+  if draw > 0 and gen <= 0 then
+    return "what draws power in the grid has no generator: it stops when the batteries are empty"
   end
-  if consumers > 0 and producers == 0 and not battery then
-    return "lasers/exoskeleton fitted but nothing in the grid makes or stores power: they won't run"
+  if draw > gen then
+    return "peak draw " .. math.floor(draw / 1000) .. " kW against " .. math.floor(gen / 1000) .. " kW generated: the batteries cover bursts"
   end
-  if consumers > 0 and producers == 0 then
-    return "weapons and movement equipment run on the batteries only; nothing in the grid recharges them"
-  end
-  if consumers > 0 and grid.max_solar_energy * 60 < 1 then
-    return "solar panels give no power at night; shields and lasers draw on the batteries then"
+  if draw > 0 and grid.max_solar_energy * 60 >= 1 then
+    return "solar panels give no power at night"
   end
 end
 
@@ -511,6 +680,13 @@ function M.arm(rec, args)
   if best_armor then
     local stack = main.find_item_stack(best_armor)
     if stack then
+      -- (The equipment of the armor coming off goes into the new one's plan.)
+      if worn.valid_for_read and worn.grid and main.count_empty_stacks() > #worn.grid.equipment then
+        for _, q in ipairs(worn.grid.equipment) do
+          local got = worn.grid.take{equipment = q}
+          if got then main.insert{name = got.name, count = got.count or 1, quality = got.quality} end
+        end
+      end
       if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
     end
   end
@@ -524,8 +700,13 @@ function M.arm(rec, args)
   -- Grids: the worn armor's, and the grid of a vehicle standing close.
   local notes = {}
   if worn.valid_for_read and worn.grid then
-    local fitted, nofit = grid_fill(worn.grid, main)
-    grids[#grids + 1] = {of = worn.name, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(worn.grid)}
+    local fitted, nofit, removed = grid_fill(worn.grid, main)
+    grids[#grids + 1] = {of = worn.name, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil,
+      taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid)}
+    local gen = power_of(worn.grid.equipment)
+    if gen <= 0 and #nofit > 0 then
+      missing[#missing + 1] = "generator: no solar panel or reactor for the grid, so what draws power was left out"
+    end
     notes[#notes + 1] = power_note(worn.grid)
   end
   local vehicle_guns = {}
@@ -534,7 +715,7 @@ function M.arm(rec, args)
     if filled then vehicle_guns[#vehicle_guns + 1] = {vehicle = v.name .. " at " .. serpent.line(util.pos(v.position)), guns = filled.guns, note = filled.note} end
   end
   for _, v in ipairs(vehicles_with_grid(e)) do
-    local fitted, nofit = grid_fill(v.grid, main)
+    local fitted, nofit = grid_fill(v.grid, main, true)
     grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
       did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(v.grid)}
     notes[#notes + 1] = power_note(v.grid)
@@ -1230,6 +1411,15 @@ end
 
 -- The result of a finished tolerant job: what stands and what was skipped (set as jobs.defense_result).
 jobs.defense_result = function(rec, job)
+  if job.defense == "arm" then
+    local out = job.arm_report or {}
+    local skipped = {}
+    for i, s in ipairs(job.skipped or {}) do
+      if i <= 6 then skipped[#skipped + 1] = (s.item or s.action) .. ": " .. tostring(s.why):sub(1, 160) end
+    end
+    out.skipped = #skipped > 0 and skipped or nil
+    return out
+  end
   local placed, loaded, magazines = {}, 0, 0
   for _, d in ipairs(job.done_steps or {}) do
     local step = job.steps[d.step]
@@ -1537,13 +1727,73 @@ function M.status(rec)
   }
 end
 
--- The `defense` tool: status, arm and artillery (answers at once). `fortify` below is the job.
+-- arm with everything in hand: the best armor, its grid, and a gun of each role with ammo (kit.lua's roles).
+local function equip_all(rec, args)
+  local result = M.arm(rec, args)
+  local e = rec.entity
+  M.kit.fill_guns(rec, e)
+  local roles = {}
+  for _, s in ipairs(M.kit.slot_roles(e)) do
+    roles[#roles + 1] = {role = s.role, gun = s.gun, ammo = s.ammo and (s.ammo .. " x" .. s.count) or "no ammo loaded"}
+    if not s.ammo and s.area then
+      result.note = result.note .. " " .. s.gun .. ": its ammo stays in the pack next to your buildings (the blast); it's loaded once away."
+    end
+  end
+  result.equipped.weapons, result.equipped.roles = weapons_text(e), roles
+  return result
+end
+
+-- The `arm` action: takes what the loadout lacks from the chests near the engineer and near the owner's recent pings (a job: it
+-- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
+function M.arm_up(rec, args)
+  local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec) or {}
+  if #wants == 0 then return equip_all(rec, args) end
+  local main = rec.entity.get_main_inventory()
+  local steps, before, listed = {}, {}, {}
+  for _, w in ipairs(wants) do
+    steps[#steps + 1] = {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
+    before[w.item] = main.get_item_count(w.item)
+    listed[#listed + 1] = w.item .. " x" .. w.count
+  end
+  steps[#steps + 1] = {action = "equip", tag = "arm", args = {x = args.x, y = args.y}, wants = wants, before = before}
+  local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
+  started.fetching = listed
+  started.note = "I'm taking these from your chests and equipping them myself; job_done says what's equipped. Don't move items by hand."
+  return started
+end
+
+jobs.kinds.equip = {
+  start = function(_, step) return {step = step, describe = "equipping"} end,
+  tick = function(rec, sub)
+    local step, job = sub.step, rec.job
+    local report = equip_all(rec, step.args)
+    job.arm_report = report
+    -- Fetched guns, armor and equipment that ended up unused go back to the chest they came from.
+    local main = rec.entity.get_main_inventory()
+    local back = {}
+    for _, w in ipairs(step.wants) do
+      local proto = prototypes.item[w.item]
+      if proto.place_as_equipment_result or proto.type == "gun" or proto.type == "armor" then
+        local extra = math.min(w.count, main.get_item_count(w.item) - (step.before[w.item] or 0))
+        if extra > 0 then
+          job.steps[#job.steps + 1] = {action = "insert", item = w.item, count = extra, x = w.x, y = w.y, tag = "return"}
+          step.before[w.item] = (step.before[w.item] or 0) + extra
+          back[#back + 1] = w.item .. " x" .. extra
+        end
+      end
+    end
+    report.returned_unused = #back > 0 and back or nil
+    return {equipped = true}
+  end,
+}
+
+-- The `defense` tool: status, arm and artillery (answers at once, unless arm has to fetch). `fortify` below is the job.
 function M.run(rec, args)
   local action = args.action or "status"
   rec.defense = rec.defense or {}
   if rec.defense.kit_on == nil then rec.defense.kit_on = true end
   if action == "status" then return M.status(rec) end
-  if action == "arm" then return M.arm(rec, args) end
+  if action == "arm" then return M.arm_up(rec, args) end
   if action == "artillery" then return M.artillery(rec, args) end
   util.fail("action is status, arm or artillery (fortify is its own tool)")
 end
@@ -1579,6 +1829,7 @@ end
 M.h = {own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
   ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, weapons_text = weapons_text,
-  makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo, BLAST_MARGIN = BLAST_MARGIN, TURRET_TYPES = TURRET_TYPES, AMMO_START = AMMO_START}
+  makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,
+  armor_value = armor_value, plan_grid = plan_grid, pool_add = pool_add, quality_name = quality_name, KINDS = KINDS, BLAST_MARGIN = BLAST_MARGIN, TURRET_TYPES = TURRET_TYPES, AMMO_START = AMMO_START}
 
 return M
