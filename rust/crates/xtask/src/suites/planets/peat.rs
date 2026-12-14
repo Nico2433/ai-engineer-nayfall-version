@@ -501,11 +501,61 @@ pub(super) async fn check_peat_chest_safety(w: &World<'_>) -> R<String> {
     let pole = number(&w.lua(&tpl(r##"rcon.print(#game.surfaces[@S@].find_entities_filtered{name="small-electric-pole",position={@X@,@Y@},radius=0.4})"##, &[("S", &s), ("X", &probe["x"]), ("Y", &probe["y"])])).await?);
     check_eq!(case, pole, 1.0, "what blocked the tile is untouched");
 
+    // 2b. A tree on the output tile is no block: it's chopped and drill and chest both go in.
+    w.lua(&tpl(
+        r##"local s=game.surfaces[@S@] for _,p in pairs(s.find_entities_filtered{name="small-electric-pole",position={@X@,@Y@},radius=0.4}) do p.destroy() end assert(s.create_entity{name="tree-01",position={@X@,@Y@}}) rcon.print(1)"##,
+        &[("S", &s), ("X", &probe["x"]), ("Y", &probe["y"])],
+    ))
+    .await?;
+    let r3 = tool(
+        w,
+        "place",
+        json!({"item": "burner-mining-drill", "x": spot["x"], "y": spot["y"], "output": "chest"}),
+    )
+    .await?;
+    check!(
+        case,
+        r3["ok"] == json!(true),
+        "the drill with output chest started ({r3})"
+    );
+    let placed = tpl(
+        r##"local s=game.surfaces[@S@] rcon.print(#s.find_entities_filtered{name="burner-mining-drill",position={@X@,@Y@},radius=1.6}..","..#s.find_entities_filtered{name="wooden-chest",position={@CX@,@CY@},radius=0.4})"##,
+        &[
+            ("S", &s),
+            ("X", &spot["x"]),
+            ("Y", &spot["y"]),
+            ("CX", &probe["x"]),
+            ("CY", &probe["y"]),
+        ],
+    );
+    w.lua("game.speed = 20").await?;
+    let mut got = String::new();
+    for _ in 0..80 {
+        got = w.lua(&placed).await?;
+        if got == "1,1" {
+            break;
+        }
+        sleep(Duration::from_millis(500)).await;
+    }
+    w.lua("game.speed = 1").await?;
+    check_eq!(
+        case,
+        got.as_str(),
+        "1,1",
+        "a tree on the output tile: the drill and its chest both go in"
+    );
+    // (Taken back, the items too, for what follows.)
+    w.lua(&tpl(
+        r##"local s=game.surfaces[@S@] local e=s.find_entities_filtered{type="character"}[1] for _,x in pairs(s.find_entities_filtered{name={"burner-mining-drill","wooden-chest"},position={@X@,@Y@},radius=3}) do e.insert{name=x.name,count=1} x.destroy() end rcon.print(1)"##,
+        &[("S", &s), ("X", &spot["x"]), ("Y", &spot["y"])],
+    ))
+    .await?;
+
     // 3. The snap by real output tiles: drills of the engineer's own record, rotated, and equal distances (the module's own function
     // with a stand-in record).
     let geometry = parse(
         &w.lua(&tpl(
-            r##"__ai-engineer__ local J for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v end end local s=game.surfaces[@S@] local e=s.find_entities_filtered{type="character"}[1] local proto=prototypes.entity["wooden-chest"] local out={rot={},tie={}} local function tile(d) return {x=math.floor(d.drop_position.x)+0.5,y=math.floor(d.drop_position.y)+0.5} end local function free(dx) local p=s.find_non_colliding_position("burner-mining-drill",{e.position.x+30+dx,e.position.y-30},40,2) return p end for _,dir in ipairs({defines.direction.north,defines.direction.east,defines.direction.south,defines.direction.west}) do local d=s.create_entity{name="burner-mining-drill",position=free(0),direction=dir,force="player"} local rec={entity=e,built={[d.unit_number]=d}} local t=tile(d) local got,_,drill=J.container_at_drill(rec,proto,{x=t.x+0.3,y=t.y-0.2}) out.rot[#out.rot+1]={dir=dir,ok=got~=nil and got.x==t.x and got.y==t.y and drill==d} d.destroy() end for round=1,2 do local base=free(10*round) local a,b local function mk(x) return s.create_entity{name="burner-mining-drill",position={base.x+x,base.y},direction=defines.direction.north,force="player"} end if round==1 then a=mk(0) b=mk(3) else b=mk(3) a=mk(0) end local ta,tb=tile(a),tile(b) local mid={x=(ta.x+tb.x)/2,y=(ta.y+tb.y)/2} local rec={entity=e,built={[a.unit_number]=a,[b.unit_number]=b}} local got,_,drill=J.container_at_drill(rec,proto,mid) local low=a.unit_number<b.unit_number and a or b out.tie[#out.tie+1]={round=round,low=drill==low,tile=got~=nil} a.destroy() b.destroy() end rcon.print(helpers.table_to_json(out))"##,
+            r##"__ai-engineer__ local J for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v end end local s=game.surfaces[@S@] local e=s.find_entities_filtered{type="character"}[1] local proto=prototypes.entity["wooden-chest"] local out={rot={},tie={}} local function tile(d) return {x=math.floor(d.drop_position.x)+0.5,y=math.floor(d.drop_position.y)+0.5} end local function free(dx) local p=s.find_non_colliding_position("burner-mining-drill",{e.position.x+30+dx,e.position.y-30},40,2) return p end for _,dir in ipairs({defines.direction.north,defines.direction.east,defines.direction.south,defines.direction.west}) do local d=s.create_entity{name="burner-mining-drill",position=free(0),direction=dir,force="player"} local rec={entity=e,built={[d.unit_number]=d}} local t=tile(d) local area={{t.x-0.45,t.y-0.45},{t.x+0.45,t.y+0.45}} s.set_tiles({{name=s.get_tile(d.position.x,d.position.y).name,position={math.floor(t.x),math.floor(t.y)}}}) for _,x in pairs(s.find_entities_filtered{area=area}) do if x~=d and x.type~="resource" and x.type~="character" then x.destroy() end end local tree=assert(s.create_entity{name="tree-01",position=t}) local got,why,drill=J.container_at_drill(rec,proto,{x=t.x+0.3,y=t.y-0.2}) out.rot[#out.rot+1]={dir=dir,ok=got~=nil and got.x==t.x and got.y==t.y and drill==d,why=why} tree.destroy() d.destroy() end for round=1,2 do local base=free(10*round) local a,b local function mk(x) return s.create_entity{name="burner-mining-drill",position={base.x+x,base.y},direction=defines.direction.north,force="player"} end if round==1 then a=mk(0) b=mk(3) else b=mk(3) a=mk(0) end local ta,tb=tile(a),tile(b) local mid={x=(ta.x+tb.x)/2,y=(ta.y+tb.y)/2} local rec={entity=e,built={[a.unit_number]=a,[b.unit_number]=b}} local got,_,drill=J.container_at_drill(rec,proto,mid) local low=a.unit_number<b.unit_number and a or b out.tie[#out.tie+1]={round=round,low=drill==low,tile=got~=nil} a.destroy() b.destroy() end rcon.print(helpers.table_to_json(out))"##,
             &[("S", &s)],
         ))
         .await?,

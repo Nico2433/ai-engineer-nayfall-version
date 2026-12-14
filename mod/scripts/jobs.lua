@@ -1364,8 +1364,8 @@ local function container_at_drill(rec, proto, p)
       local dist = util.distance(tile, p)
       local function closer(a, d) return not a or d < a.dist - 1e-6 or (math.abs(d - a.dist) <= 1e-6 and drill.unit_number < a.drill.unit_number) end
       if closer(nearest, dist) then nearest = {drill = drill, tile = tile, fed = target, dist = dist} end
-      if not target and dist <= DRILL_SNAP and closer(best, dist)
-          and e.surface.can_place_entity{name = proto.name, position = tile, force = e.force} then
+      -- (Trees and rocks on the tile don't count: the place job chops them.)
+      if not target and dist <= DRILL_SNAP and closer(best, dist) and util.can_build(e.surface, e.force, proto.name, tile, 0) then
         best = {drill = drill, tile = tile, dist = dist}
       end
     end
@@ -1624,6 +1624,10 @@ kinds.place = {
       staged_tile = tile_of(placed.drop_position)
       staged_proto = prototypes.item[job.out_chest].place_result
       local spec = {name = staged_proto.name, position = staged_tile, force = e.force}
+      -- (A tree or rock on the output tile is chopped, as at any building's own spot.)
+      if e.get_item_count(job.out_chest) > 0 and util.can_build(e.surface, e.force, staged_proto.name, staged_tile, 0) then
+        clear_nature(e, {entity = staged_proto.name, position = staged_tile}, rec)
+      end
       if e.get_item_count(job.out_chest) > 0 and e.surface.can_place_entity(spec) then
         spec.raise_built = false
         staged_chest = e.surface.create_entity(spec)
