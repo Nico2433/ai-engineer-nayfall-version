@@ -1146,6 +1146,50 @@ async fn loadout(server: &Server) -> R<()> {
         state["shield"].as_f64().unwrap_or(0.0) > 0.0,
         "{state}"
     );
+    // Armor merely handed over is put on (the old grid's equipment moving across), and `take` of gear wears it and names `arm`.
+    server
+        .lua(&format!(
+            "local e={E} e.clear_items_inside() e.insert{{name='modular-armor',count=1}} rcon.print(1)"
+        ))
+        .await?;
+    server
+        .until("the handed armor worn", 30.0, async || {
+            let s: Value = server.lua_json(GEAR).await?;
+            Ok((s["armor"] == json!("modular-armor")).then_some(()))
+        })
+        .await?;
+    server
+        .lua(&format!(
+            "local e={E} local g=e.get_inventory(defines.inventory.character_armor)[1].grid assert(g.put{{name='solar-panel-equipment'}}) \
+             storage.loadout_chest.clear_items_inside() storage.loadout_chest.insert{{name='mech-armor'}} e.teleport({{3,1.5}}) rcon.print(1)"
+        ))
+        .await?;
+    feed.poll().await?;
+    let done = feed.count("job_done");
+    tool(
+        &mut feed,
+        "take",
+        json!({"x": 1.5, "y": 1.5, "item": "mech-armor", "count": 1}),
+    )
+    .await?;
+    feed.until(server, "the take job", 60.0, |f| f.count("job_done") > done)
+        .await?;
+    let taken = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("take armor: {taken}");
+    let state: Value = server.lua_json(GEAR).await?;
+    let text = taken.to_string();
+    check!(
+        "defense/loadout",
+        state["armor"] == json!("mech-armor")
+            && state["grid"]["solar-panel-equipment"] == json!(1)
+            && text.contains("call defense arm"),
+        "taken armor is worn with the equipment moved, and arm is named: {taken} {state}"
+    );
+
     Ok(())
 }
 

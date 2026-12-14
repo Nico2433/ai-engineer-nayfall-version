@@ -6,6 +6,7 @@
 -- nothing feeds a turret by belt or inserter, so a turret the engineer can't reach or has no ammo for runs dry.
 local util = require("scripts.util")
 local engineer = require("scripts.engineer")
+local gui = require("scripts.gui")
 local jobs = require("scripts.jobs")
 local triggers = require("scripts.triggers")
 local autopilot = require("scripts.autopilot")
@@ -534,6 +535,65 @@ local function armor_value(name, incoming)
   return threat.armor_saves(name, incoming) + (prototypes.item[name].equipment_grid and 0.001 or 0)
 end
 
+-- The equipment of the armor coming off, into `main` (all of it, or nothing when there may not be room).
+local function strip_grid(worn, main)
+  if not (worn.valid_for_read and worn.grid and main.count_empty_stacks() > #worn.grid.equipment) then return end
+  for _, q in ipairs(worn.grid.equipment) do
+    local got = worn.grid.take{equipment = q}
+    if got then main.insert{name = got.name, count = got.count or 1, quality = got.quality} end
+  end
+end
+
+local function grid_cells(name)
+  local grid = prototypes.item[name].equipment_grid
+  return grid and grid.width * grid.height or 0
+end
+
+-- Whether armor `a` is at least as good as `b` in every resistance and in grid cells, and better somewhere. (No damage mix in it,
+-- so it never takes off what `arm` chose against the enemies at hand.)
+local function outclasses(a, b)
+  local ra, rb = threat.resistances(prototypes.item[a]), threat.resistances(prototypes.item[b])
+  local better = grid_cells(a) > grid_cells(b)
+  if grid_cells(a) < grid_cells(b) then return false end
+  local kinds = {}
+  for k in pairs(ra) do kinds[k] = true end
+  for k in pairs(rb) do kinds[k] = true end
+  for k in pairs(kinds) do
+    for _, field in ipairs({"decrease", "percent"}) do
+      local x, y = ra[k] and ra[k][field] or 0, rb[k] and rb[k][field] or 0
+      if x < y then return false end
+      better = better or x > y
+    end
+  end
+  return better
+end
+
+-- Puts on armor held that outclasses what's worn (taken from a chest, handed over), its grid's equipment moving across. Returns its
+-- name, else nil. engineer.care calls it while idle, `take` when it ends.
+function M.wear_best(rec)
+  local e = rec.entity
+  local armor, main = e.get_inventory(defines.inventory.character_armor), e.get_main_inventory()
+  if not (armor and main) then return nil end
+  local worn = armor[1]
+  local best
+  for i = 1, #main do
+    local stack = main[i]
+    if stack.valid_for_read and stack.is_armor and (not worn.valid_for_read or outclasses(stack.name, worn.name))
+      and (not best or outclasses(stack.name, best.name)) then best = stack end
+  end
+  if not best then return nil end
+  local equipped = worn.valid_for_read and worn.grid and #worn.grid.equipment > 0
+  if equipped and (grid_cells(best.name) == 0 or main.count_empty_stacks() <= #worn.grid.equipment) then return nil end
+  local name = best.name
+  strip_grid(worn, main)
+  if worn.valid_for_read then worn.swap_stack(best) else worn.transfer_stack(best) end
+  if equipped and worn.grid then grid_fill(worn.grid, main) end
+  local player = rec.owner > 0 and game.get_player(rec.owner)
+  if player and player.connected then gui.note(rec.id, "Put on " .. name .. ".") end
+  return name
+end
+engineer.wear_best = M.wear_best
+
 local function weapons_text(e)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local out = {}
@@ -685,12 +745,7 @@ function M.arm(rec, args)
     local stack = main.find_item_stack(best_armor)
     if stack then
       -- (The equipment of the armor coming off goes into the new one's plan.)
-      if worn.valid_for_read and worn.grid and main.count_empty_stacks() > #worn.grid.equipment then
-        for _, q in ipairs(worn.grid.equipment) do
-          local got = worn.grid.take{equipment = q}
-          if got then main.insert{name = got.name, count = got.count or 1, quality = got.quality} end
-        end
-      end
+      strip_grid(worn, main)
       if worn.valid_for_read then worn.swap_stack(stack) else worn.transfer_stack(stack) end
     end
   end

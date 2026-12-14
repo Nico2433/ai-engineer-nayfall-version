@@ -2638,8 +2638,16 @@ kinds.take = {
       blocked and ("its output is blocked by " .. blocked .. ": take that out too and it goes on") or
       making(job.target, job.item) and "the rest are still being made there, but too slowly to wait for (check its fuel); take them later" or
       job.item and short_input(job.target, job.item) or "that's all it had")
+    -- Combat gear: better armor goes on at once (not inside a steps job, which may be fetching it to give away), and `arm` is named.
+    local gear
+    for _, t in ipairs(taken) do
+      local proto = prototypes.item[t.name]
+      gear = gear or proto.type == "armor" or proto.type == "gun" or proto.place_as_equipment_result ~= nil
+    end
+    local wearing = gear and rec.job == job and engineer.wear_best and engineer.wear_best(rec) or nil
     -- How many it holds now: a model that took 5 bricks twice told its owner it only had 5.
-    return {taken = taken, from = job.target.name, you_now_have = you_have, note = note}
+    return {taken = taken, from = job.target.name, you_now_have = you_have, note = note, wearing = wearing,
+      hint = gear and "To equip yourself, call defense arm: it fits the grid and loads the guns (it also fetches the rest from this chest)." or nil}
   end,
 }
 

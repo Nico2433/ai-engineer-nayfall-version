@@ -337,6 +337,7 @@ local FISH_COOLDOWN = 30 -- ticks between fish, as for a player
 function M.care(rec)
   M.give_kit(rec) -- (only while it's still waiting for its land to be generated)
   local e = rec.entity
+  if M.wear_best and not rec.job then M.wear_best(rec) end -- (defense.lua: better armor handed over)
   local armor = e.get_inventory(defines.inventory.character_armor)
   if armor and armor.is_empty() and prototypes.item["light-armor"] then
     if e.get_item_count("light-armor") > 0 then
