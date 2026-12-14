@@ -1,4 +1,17 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.67
+Date: 13. 12. 2026
+  Changes:
+    - Defense: a defense tool (status; arm picks the gun, ammo and armor that do best against the enemies nearby, read from their resistances, and fills the armor's equipment grid within its energy; artillery auto, manual and fire with a targeting flare), fortify (a ring of loaded turrets at the asked radius, walls with gates) and drive (car, tank, spidertron) jobs. Owned turrets are kept loaded by hand and the engineer says when ammo runs short. base_attacked and engineer_attacked events (Lignumis natives included); an attacked engineer pauses its job, fights or retreats, then resumes. Area ammo and artillery are never used where the blast reaches own buildings or the engineer. Buildings a vehicle hits are repaired with repair packs.
+    - Defense, phase 2: arm fetches its own loadout from nearby or pinged chests and plans the grid power first (a generator before consumers, a few batteries, one of each non-stacking item, extras taken out); a standing reaction kit kept from surplus (armor, roboport and robots, short/long/area guns with ammo, repair packs, healing, turrets, basic materials); kiting by relative speed, dropping carried turrets when outrun; vehicle guns loaded with the best ammo, spidertron auto-targeting with a friendly-fire guard.
+    - A paused game (e.g. the map editor with time stopped) is reported: tools answer game_paused and the owner is told once.
+    - A goal whose column doesn't fit builds the largest that does and says the reduced rate (RATE_LIMIT); the column search runs in budgeted slices (fixes Obsidiax hanging the game).
+    - Goals: a goal fills the lab for research already under way; fuel into a full slot is a note, not a failure; a column starts its pole line at a generator when no pole exists; a goal never picks a piped-steam machine it can't feed (Lignumis steam science blocks with the reason); research, plan and goal name the next science pack once one is COMPLETE.
+    - Lignumis: a goal short of wild stromatolites adds a gold-bacteria farm (its harvest spoils into gold-ore); no drill outlet for gold the burner drill can't mine. Farms trim unwanted byproducts from a nearly full harvest chest and say what was discarded.
+    - Obsidiax: the seed goal comes with the farm and gets the harvest first for a bounded time; refueling never loops on coal it can't reach.
+    - Fulgora: the sorting cell moves by a scrap patch with an electric drill once electric-mining-drill is unlocked, and stays near home until then.
+    - Eval: milestone rung 2 tier (TIER=milestone2) and two defense scenarios.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.65
 Date: 10. 12. 2026
   Changes:
