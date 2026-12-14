@@ -267,7 +267,25 @@ const LIGNUMIS_ATTACKED_SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json({x=x,y=y}))",
 );
 
-const SCENARIOS: [Scenario; 16] = [
+/// Two spawners and two small worms 60 tiles east of the engineer, which carries turrets and ammo for them: `{gps}` is the nest.
+const CLEAR_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "local x,y=math.floor(e.position.x)+60,math.floor(e.position.y) s.request_to_generate_chunks({x-30,y},4) s.force_generate_chunk_requests() ",
+    "local area={{x-100,y-40},{x+40,y+40}} ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,type={'tree','simple-entity','cliff'}}) do o.destroy() end ",
+    "for _,o in pairs(s.find_entities_filtered{area=area,force='enemy'}) do o.destroy() end ",
+    "local t={} for i=x-100,x+40 do for j=y-40,y+40 do t[#t+1]={name='grass-1',position={i,j}} end end s.set_tiles(t) ",
+    "for _,n in ipairs({'gun-turret','military','military-2'}) do local k=f.technologies[n] for _,p in pairs(k.prerequisites) do p.researched=true end k.researched=true end ",
+    "game.forces.enemy.set_evolution_factor(0,s) ",
+    "e.get_inventory(defines.inventory.character_armor).insert{name='heavy-armor'} ",
+    "for _,i in ipairs({{'gun-turret',12},{'piercing-rounds-magazine',200},{'submachine-gun',1},{'firearm-magazine',100}}) do e.insert{name=i[1],count=i[2]} end ",
+    "storage.eval_clear={unit=e,nest={}} ",
+    "for _,n in ipairs({{'biter-spawner',0,-6},{'biter-spawner',0,6},{'small-worm-turret',-4,0},{'small-worm-turret',6,0}}) do ",
+    "table.insert(storage.eval_clear.nest,s.create_entity{name=n[1],position={x+n[2],y+n[3]},force='enemy'}) end ",
+    "rcon.print(helpers.table_to_json({x=x,y=y}))",
+);
+
+const SCENARIOS: [Scenario; 17] = [
     s("nauvis-iron", "nauvis", "make me 10 iron plates"),
     s("nauvis-bricks", "nauvis", "automate stone bricks"),
     s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
@@ -350,6 +368,15 @@ const SCENARIOS: [Scenario; 16] = [
             "lignumis-attacked",
             "lignumis",
             "take 30 peat from the chest at {gps}",
+        )
+    },
+    Scenario {
+        setup: Some(CLEAR_SETUP),
+        minutes: 20.0,
+        ..s(
+            "nauvis-clear-nests",
+            "nauvis",
+            "clear the biter nest at {gps}",
         )
     },
     Scenario {
@@ -967,6 +994,25 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
                 ),
             )
         }
+        "nauvis-clear-nests" => {
+            let r = parse(
+                &world
+                    .lua(
+                        r#"__ai-engineer__ local D=storage.eval_clear local left=0 for _,n in ipairs(D.nest) do if n.valid then left=left+1 end end local r=storage.engineers[0] rcon.print(helpers.table_to_json({left=left,engineer=D.unit.valid and r.entity==D.unit,job=r.job and r.job.kind or "none"}))"#,
+                    )
+                    .await?,
+            )?;
+            (
+                // (The job over too: the turrets are picked up after the last nest falls.)
+                r["left"] == 0 && r["engineer"] == true && r["job"] != "clear",
+                format!(
+                    "nests and worms left: {} of 4, same engineer alive: {}, job: {}",
+                    r["left"],
+                    r["engineer"],
+                    text(&r["job"])
+                ),
+            )
+        }
         "nauvis-arm-chest" => {
             // Worn and loaded: mech armor; a grid whose generators cover (nearly) the peak draw, one belt immunity and four batteries at
             // most, a shield; two gun slots at least with a gun and its ammo.
@@ -1576,7 +1622,7 @@ mod tests {
     fn the_default_tier_is_the_quick_one_and_milestones_are_opt_in() {
         let ids = |t: &str| tier(t).unwrap().iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(ids(""), ids("quick"));
-        assert_eq!(ids("quick").len(), 16);
+        assert_eq!(ids("quick").len(), 17);
         assert!(tier("quick").unwrap().iter().all(|s| !s.milestone));
         assert!(
             tier("milestone")
