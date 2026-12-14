@@ -210,7 +210,7 @@ pub fn parity_catalog() -> R<Value> {
             _ => {}
         }
     }
-    // The defense tools (`defense`, `fortify`, `drive`), added after the frozen fixture: placed before the cheats, as in the mod.
+    // The defense tools (`defense`, `fortify`, `clear`, `drive`), added after the frozen fixture: placed before the cheats, as in the mod.
     let added: Vec<Value> =
         serde_json::from_str(include_str!("defense_tools.json")).map_err(|e| e.to_string())?;
     let list = fixture.as_array_mut().ok_or("expected a tool array")?;

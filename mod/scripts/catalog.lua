@@ -248,6 +248,17 @@ M.list = {
     }),
   },
   job {
+    name = "clear",
+    short_description = "Destroy the enemy nests and worms: round x, y (radius, default 32), else near the base (radius 200); polluted true: the ones your pollution reaches. It picks the way itself (artillery, loaded turrets placed and picked up again, a spidertron), arms from what you carry and refuses with what is missing. job_done says what was cleared.",
+    description = "Clear enemy nests (spawners and worms). Round x, y within radius (default 32); without x, y near the base (default 200); polluted true only those your pollution reaches. Per group it uses artillery in range, else turret creep (turrets placed just inside their range, loaded, picked up after), else a spidertron of yours. It only takes on a group it estimates it can beat, and else says what is missing (turrets, ammo). defense status lists the nests seen. job_done reports nests left, turrets lost and ammo used. No need to walk there or arm first.",
+    input_schema = object({
+      x = coordinate(),
+      y = coordinate(),
+      radius = int(8, 500, "Default 32 round x, y; 200 near the base"),
+      polluted = {type = "boolean"},
+    }),
+  },
+  job {
     name = "drive",
     short_description = "Drive a car, tank or spidertron of yours (within 80 tiles) to x, y: you walk to it, get in, fuel it and drive; you get out on arrival (leave false to stay in). leave true alone: get out now. vehicle: its name.",
     description = "Drive a vehicle of yours (a car, a tank or a spidertron within 80 tiles that nobody is driving) to x, y: you walk to it, get in, put fuel and ammo you carry into it, drive and get out on arrival (leave false to stay in it). vehicle: pick one by its name. leave true with no x and y: get out of the vehicle now. A car or tank follows a path made for its own size and fails when there is none; a spidertron walks straight over anything. Trains are not driven.",

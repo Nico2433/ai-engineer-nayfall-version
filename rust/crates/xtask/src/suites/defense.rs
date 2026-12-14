@@ -19,6 +19,9 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, loadout).await?;
         }
+        if wanted("clear") {
+            session.server(StartOptions::port(34448), clear).await?;
+        }
         if wanted("storm") {
             session
                 .server(planets::options("fulgora", 34446)?, storm)
@@ -2574,5 +2577,161 @@ async fn lignumis_base(server: &Server, feed: &mut Feed, native: &str) -> R<()> 
     server
         .mod_lua("storage.engineers[0].defense.kit_on=false rcon.print(1)")
         .await?;
+    Ok(())
+}
+
+/// Extermination: two spawners and two worms 60 tiles out, early research. (a) turret creep clears them and takes the turrets back;
+/// (c) with too little it refuses and says what it needs; (b) loaded artillery does it from range; (d) a spidertron does it.
+async fn clear(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-clear"));
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    server
+        .lua("local f=game.forces.player for _,n in ipairs({'gun-turret','military','military-2'}) do local t=f.technologies[n] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=true end rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    // A fresh engineer at the middle with `items`, and the nest.
+    let stage = |items: &str| {
+        format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{items}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',60,-6}},{{'biter-spawner',60,6}},{{'small-worm-turret',56,0}},{{'small-worm-turret',66,0}}}}) do \
+             storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(#storage.nest)"
+        )
+    };
+    const LEFT: &str =
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)";
+    async fn run(server: &Server, feed: &mut Feed) -> R<Value> {
+        let done = feed.count("job_done") + feed.count("job_failed");
+        let started = tool(feed, "clear", json!({"x": 60, "y": 0})).await?;
+        println!("clear: {started}");
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        feed.until(server, "the clear job", 400.0, |f| {
+            f.count("job_done") + f.count("job_failed") > done
+        })
+        .await?;
+        let result = feed
+            .of("job_done")
+            .last()
+            .map(|e| e["data"]["result"].clone())
+            .unwrap_or_default();
+        println!("clear done: {result}");
+        Ok(result)
+    }
+
+    // (c) Too little: refused with what it needs, and status lists the nest.
+    server
+        .lua(&stage("{'gun-turret',1},{'firearm-magazine',5}"))
+        .await?;
+    let refused = feed.game.tool("clear", json!({"x": 60, "y": 0})).await?;
+    println!("clear refused: {}", refused.error);
+    check!(
+        "defense/clear",
+        !refused.ok
+            && refused.error.contains("need ")
+            && refused.error.contains("firearm-magazine"),
+        "refused with what it needs: {}",
+        refused.error
+    );
+    let status = tool(&feed, "defense", json!({})).await?;
+    check_eq!(
+        "defense/clear",
+        status["nests"]["total"],
+        json!(4),
+        "status lists them: {status}"
+    );
+    let clean = feed.game.tool("clear", json!({"polluted": true})).await?;
+    check!(
+        "defense/clear",
+        !clean.ok && clean.error.contains("pollution reaches"),
+        "none reached by pollution: {}",
+        clean.error
+    );
+
+    server
+        .lua("game.surfaces[1].pollute({60,0},1000) rcon.print(1)")
+        .await?;
+    let dirty = feed.game.tool("clear", json!({"polluted": true})).await?;
+    check!(
+        "defense/clear",
+        !dirty.ok && dirty.error.contains("can't be beaten"),
+        "the polluted nest is found: {}",
+        dirty.error
+    );
+
+    server
+        .lua("storage.way=game.surfaces[1].create_entity{name='small-worm-turret',position={25,3},force='enemy'} rcon.print(1)")
+        .await?;
+    let way = feed
+        .game
+        .tool("clear", json!({"x": 60, "y": 0, "radius": 16}))
+        .await?;
+    check!(
+        "defense/clear",
+        !way.ok && way.error.contains("on the way"),
+        "a worm short of the nest is named first: {}",
+        way.error
+    );
+
+    // (a) Turret creep.
+    server
+        .lua(&stage("{'gun-turret',12},{'piercing-rounds-magazine',200},{'submachine-gun',1},{'firearm-magazine',100}"))
+        .await?;
+    let r = run(server, &mut feed).await?;
+    let (placed, back) = (
+        r["turrets_placed"].as_i64().unwrap_or(0),
+        r["turrets_recovered"].as_i64().unwrap_or(0),
+    );
+    check!(
+        "defense/clear",
+        num(server, LEFT).await? == 0.0
+            && r["nests_left"] == json!(0)
+            && r["methods"]["turrets"] == json!(true),
+        "turret creep clears the nest: {r}"
+    );
+    check!(
+        "defense/clear",
+        placed >= 2 && back * 4 >= placed * 3,
+        "and takes its turrets back: {back} of {placed}"
+    );
+
+    // (b) Artillery from range.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server
+        .lua(&stage("{'gun-turret',12},{'piercing-rounds-magazine',200},{'submachine-gun',1},{'firearm-magazine',100}"))
+        .await?;
+    server
+        .lua("local a=game.surfaces[1].create_entity{name='artillery-turret',position={-60,0},force='player'} a.insert{name='artillery-shell',count=15} a.artillery_auto_targeting=false rcon.print(1)")
+        .await?;
+    let r = run(server, &mut feed).await?;
+    check!(
+        "defense/clear",
+        num(server, LEFT).await? == 0.0
+            && r["methods"]["artillery"] == json!(true)
+            && r["turrets_placed"] == json!(0),
+        "artillery clears it from range: {r}"
+    );
+
+    // (d) A spidertron with rockets.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server
+        .lua(&stage(
+            "{'rocket',200},{'submachine-gun',1},{'firearm-magazine',100}",
+        ))
+        .await?;
+    server
+        .lua("game.surfaces[1].create_entity{name='spidertron',position={4,4},force='player'} rcon.print(1)")
+        .await?;
+    let r = run(server, &mut feed).await?;
+    check!(
+        "defense/clear",
+        num(server, LEFT).await? == 0.0 && r["methods"]["spidertron"] == json!(true),
+        "the spidertron clears it: {r}"
+    );
     Ok(())
 }

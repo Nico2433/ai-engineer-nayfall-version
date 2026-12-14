@@ -806,7 +806,7 @@ function M.note_attack(entity)
   for _, id in ipairs(util.engineer_order()) do
     local rec = storage.engineers[id]
     local e = rec.entity
-    if e and e.valid and e.force == entity.force and e.surface == entity.surface
+    if e and e.valid and e.force == entity.force and e.surface == entity.surface and not (rec.job and rec.job.kind == "clear")
       and util.distance(entity.position, (rec.auto and rec.auto.home) or e.position) < 250 then
       local d = rec.defense or {}
       rec.defense = d
@@ -1144,6 +1144,7 @@ function M.engineer_hit(character, event)
       local hostile = hostile_near(e, 32)
       local now = stance(rec, hostile)
       -- (Driving, it keeps driving: the vehicle is its way out.)
+      if rec.job and rec.job.kind == "clear" then return end
       if not (rec.job and rec.job.kind == "evade") and not e.vehicle then
         local aside = rec.job
         rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now,
@@ -1837,6 +1838,7 @@ function M.status(rec)
   for _, a in ipairs(arty) do if a.artillery_auto_targeting then arty_auto = arty_auto + 1 end end
   return {
     weapons = weapons_text(e), worn = M.equipment(rec),
+    nests = M.nests and M.nests(rec) or nil,
     turrets = {mine = #turrets, loaded = loaded, low = low, ammo_in_turrets = total},
     artillery = #arty > 0 and {count = #arty, auto_targeting = arty_auto, shells = (function() local n = 0 for _, a in ipairs(arty) do n = n + ammo_count(a) end return n end)()} or nil,
     last_attack = d.last and {position = d.last.position, seconds_ago = math.floor((game.tick - d.last.tick) / 60), what = d.last.what} or nil,
@@ -1947,7 +1949,7 @@ function M.fortify_tool(rec, args)
 end
 
 -- What kit.lua (the standing kit) reuses from here.
-M.h = {own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
+M.h = {best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
   ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,

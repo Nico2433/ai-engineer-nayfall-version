@@ -21,6 +21,7 @@ local site = require("scripts.site")
 local marks = require("scripts.marks")
 local base_supply = require("scripts.base_supply")
 local defense = require("scripts.defense")
+local clear = require("scripts.clear")
 local vehicle = require("scripts.vehicle")
 local kit = require("scripts.kit")
 local M = {}
@@ -1413,6 +1414,7 @@ end
 tools.defense = function(rec, args) return defense.run(rec, args) end
 tools.fortify = function(rec, args) return defense.fortify_tool(rec, args) end
 tools.drive = function(rec, args) return vehicle.drive(rec, args) end
+tools.clear = function(rec, args) return clear.tool(rec, args) end
 
 tools.recover_corpse = function(rec, args)
   if args.forget then
@@ -1497,7 +1499,7 @@ end
 -- Tools that move the engineer, use its hands or its inventory: refused while it builds the drills for
 -- an order (rec.starter). Small models went on placing drills and hand-smelting meanwhile, undoing it.
 local BUSY_WITH_ORDER = {craft = true, walk_to = true, follow_me = true, come_to_me = true, mine = true, place = true, recover_corpse = true,
-  pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true, fortify = true, drive = true}
+  pick_up = true, insert = true, take = true, give = true, steps = true, build_ghosts = true, fortify = true, drive = true, clear = true}
 
 -- The arguments each tool (or steps action) documents as an item, entity or recipe name, with the prototype
 -- kinds each takes: only these are read as natural names (never goal ids, player names, notes or search text),
