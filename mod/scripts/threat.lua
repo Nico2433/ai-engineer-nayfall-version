@@ -13,6 +13,8 @@ M.MIN_AREA = 1.5 -- a damaging area narrower than this hits what it is aimed at
 
 local walk
 
+local function blank() return {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}, areas = {}, stickers = {}} end
+
 -- A periodic damage (a fire, a cloud, a sticker): counted per second on what stays in it, not per shot.
 local function over_time(acc, kind, amount, interval)
   if amount and amount > 0 then acc.dot[#acc.dot + 1] = {type = kind, amount = amount, interval = math.max(interval or 1, 1)} end
@@ -33,17 +35,31 @@ local function created(name, acc, radius, scatter, safe, depth, seen, times)
     if not safe then acc.own = math.max(acc.own, r) end
     acc.spreads = true
   end
+  if proto.type == "combat-robot" then
+    acc.robots = (acc.robots or 0) + times
+    acc.robot = name
+    seen[name] = nil
+    return
+  end
   if proto.type == "fire" then
     local tick = get("damage_per_tick")
     if tick then over_time(acc, tick.type, tick.amount, 1) end
     area()
   elseif proto.type == "smoke-with-trigger" then
     -- (Its action repeats every action_cooldown while it lasts.)
-    local inside = {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}}
+    local inside = blank()
     walk({get("action")}, inside, 0, 0, false, depth + 1, {}, 1)
     for _, h in ipairs(inside.hits) do over_time(acc, h.type, h.amount * h.count, get("action_cooldown")) end
     for _, d in ipairs(inside.dot) do acc.dot[#acc.dot + 1] = d end
+    for _, a in ipairs(inside.areas) do acc.areas[#acc.areas + 1] = a end
+    for k in pairs(inside.stickers) do acc.stickers[k] = true end
+    if inside.slow then acc.slow = math.min(acc.slow or 1, inside.slow) end
     acc.radius, acc.own = math.max(acc.radius, inside.radius), math.max(acc.own, inside.own)
+    local data = prototypes.mod_data["ai-engineer-clouds"]
+    local cloud = data and data.data[name]
+    local widest = 0
+    for _, a in ipairs(inside.areas) do widest = math.max(widest, a.radius) end
+    acc.cloud = {radius = widest, duration = cloud and cloud.duration or 1200}
     area()
   else
     -- (A stream, like a worm's spit, keeps its effects in initial_action.)
@@ -69,6 +85,7 @@ walk = function(node, acc, radius, scatter, safe, depth, seen, times)
   if type(node.probability) == "number" and node.probability < 1 then times = times * node.probability end
   if node.type == "area" and type(node.radius) == "number" then
     acc.forces[node.force or "all"] = true
+    acc.areas[#acc.areas + 1] = {radius = node.radius, force = node.force or "all", flags = node.entity_flags, entities = node.target_entities ~= false}
     safe = safe or OWN_SAFE[node.force or "all"] == true
     if node.target_entities == false then
       scatter = scatter + node.radius
@@ -94,6 +111,7 @@ walk = function(node, acc, radius, scatter, safe, depth, seen, times)
   if node.type == "create-sticker" and type(node.sticker) == "string" then
     local proto = prototypes.entity[node.sticker]
     if proto then
+      acc.stickers[node.sticker] = true
       local ok, damage, interval = pcall(function() return proto.damage, proto.damage_interval end)
       if ok and damage and damage.type then over_time(acc, damage.type, damage.amount, interval) end
       local moves, m = pcall(function() return proto.sticker_movement_modifiers end)
@@ -113,7 +131,7 @@ walk = function(node, acc, radius, scatter, safe, depth, seen, times)
     if chain then
       acc.jumps = math.max(acc.jumps or 0, chain.max_jumps or 0)
       -- (Its first strike is the hit on the target itself, which the beam beside it already counts.)
-      local jumped = {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}}
+      local jumped = blank()
       walk({chain.action}, jumped, radius, scatter, safe, depth + 1, {}, times)
       acc.chain = jumped
     end
@@ -125,8 +143,6 @@ walk = function(node, acc, radius, scatter, safe, depth, seen, times)
     if type(child) == "table" then walk(child, acc, radius, scatter, safe, depth + 1, seen, times) end
   end
 end
-
-local function blank() return {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}} end
 
 local function analyse(action, hit_radius)
   local acc = blank()
@@ -264,6 +280,40 @@ end
 function M.blast(ammo_name)
   local info = M.ammo(ammo_name)
   return info.own, info.spreads
+end
+
+-- A thrown capsule read whole: where it lands (the projectile), how far, how often, and what it does there, from the prototypes:
+-- damage per hit and over time, a sticker (and how it slows), combat robots, the areas (radius, which force, which kinds of entity).
+-- nil for a capsule that isn't thrown or does nothing to an enemy.
+local capsule_cache = {}
+function M.capsule(name)
+  if capsule_cache[name] ~= nil then return capsule_cache[name] or nil end
+  local item = prototypes.item[name]
+  local ok, ca = pcall(function() return item and item.capsule_action or nil end)
+  local out = false
+  if ok and ca and ca.type == "throw" and ca.attack_parameters and ca.attack_parameters.ammo_type then
+    local ap = ca.attack_parameters
+    local projectile, speed
+    local function find(node, depth)
+      if type(node) ~= "table" or depth > 12 or projectile then return end
+      if node.type == "projectile" and type(node.projectile) == "string" then projectile, speed = node.projectile, node.starting_speed or 0.3 return end
+      for _, child in pairs(node) do find(child, depth + 1) end
+    end
+    find(ap.ammo_type.action, 0)
+    local info = analyse(ap.ammo_type.action)
+    if projectile and (#info.hits > 0 or #info.dot > 0 or info.slow or info.robots) then
+      local sticker, duration
+      for st in pairs(info.stickers) do
+        local sp = prototypes.entity[st]
+        local d = sp and sp.get_duration() or 0
+        if info.slow and (not duration or d > duration) then sticker, duration = st, d end
+      end
+      out = {name = name, info = info, projectile = projectile, speed = speed, range = ap.range or 20, cooldown = ap.cooldown or 30,
+        sticker = sticker, sticker_ticks = duration, robots = info.robots, robot = info.robot, cloud = info.cloud}
+    end
+  end
+  capsule_cache[name] = out
+  return out or nil
 end
 
 -- What an item that is used on oneself heals (a `use-on-self` capsule's effects with negative damage, summed), 0 for anything else.

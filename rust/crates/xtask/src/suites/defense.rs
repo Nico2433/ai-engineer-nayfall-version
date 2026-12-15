@@ -33,6 +33,9 @@ pub async fn run() -> R<()> {
                 println!("defense/combat skipped: set FACTORIO_MODS to run it");
             }
         }
+        if wanted("capsules") {
+            session.server(StartOptions::port(34452), capsules).await?;
+        }
         if wanted("clear") {
             session.server(StartOptions::port(34448), clear).await?;
         }
@@ -3388,5 +3391,160 @@ async fn families(server: &Server) -> R<()> {
             .lua(&format!("local e={E} if e then local v=e.vehicle if v then v.set_driver(nil) end end rcon.print(1)"))
             .await?;
     }
+    Ok(())
+}
+
+/// Thrown capsules, decided from the prototypes: poison skipped against a target that resists it and allowed beside own walls
+/// (its cloud hurts what breathes, not buildings) while the engineer stays out of it; a grenade held back beside walls; a slowdown
+/// for a faster group chasing and not again while its sticker holds; combat robots thrown into a fight; grenades at a dense group.
+async fn capsules(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-capsules"));
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    const CAP: &str = "local C for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/capsule',1,true) or k:find('scripts.capsule',1,true)) then C=v end end local r=storage.engineers[0] local e=r.entity local s=e.surface ";
+    // The arena: the engineer at the middle with the capsules, `n` medium biters standing 3 tiles apart round (x, 0).
+    let arena = |x: i32, n: i32, spread: i32| {
+        format!(
+            "{CAP}for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end for _,w in pairs(s.find_entities_filtered{{force='player',type={{'wall','combat-robot'}}}}) do w.destroy() end \
+             e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health r.job=nil r.capsule_next=nil r.capsule_clouds=nil \
+             for _,i in ipairs({{{{'poison-capsule',5}},{{'slowdown-capsule',5}},{{'destroyer-capsule',5}},{{'grenade',5}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             storage.units={{}} for i=1,{n} do local u=s.create_entity{{name='medium-biter',position={{{x}+(i%3)*{spread},(i%2)*{spread}-1}},force='enemy'}} u.disabled_by_script=true storage.units[#storage.units+1]=u end rcon.print(1)"
+        )
+    };
+    let choose = |only: &str, resist: &str| {
+        format!(
+            "{CAP}local only='{only}' for _,i in ipairs({{'poison-capsule','slowdown-capsule','destroyer-capsule','grenade'}}) do e.remove_item{{name=i,count=100}} end e.insert{{name=only,count=5}} \
+             local c,why=C.choose(r,storage.units,{resist}) rcon.print(helpers.table_to_json({{item=c and c.cap.name or false,why=why or false}}))"
+        )
+    };
+    // Poison: gets through, then skipped against a target resisting it fully.
+    server.mod_lua(&arena(22, 4, 1)).await?;
+    let a: Value = modj(server, &choose("poison-capsule", "nil")).await?;
+    server.mod_lua(&arena(22, 4, 1)).await?;
+    let c: Value = modj(
+        server,
+        &choose("poison-capsule", "{poison={decrease=0,percent=1}}"),
+    )
+    .await?;
+    println!("capsules poison: {a} / resisting: {c}");
+    check!(
+        "defense/capsules",
+        a["item"] == json!("poison-capsule"),
+        "poison is thrown at a group: {a}"
+    );
+    check!(
+        "defense/capsules",
+        c["item"] == json!(false) && c["why"].as_str().is_some_and(|w| w.contains("resist")),
+        "poison is not thrown at what resists it: {c}"
+    );
+    // Beside own walls: the cloud spares buildings, so poison is allowed; a grenade is held back.
+    server.mod_lua(&arena(20, 4, 1)).await?;
+    server
+        .mod_lua(&format!("{CAP}for i=-3,3 do s.create_entity{{name='stone-wall',position={{20+i,4}},force='player'}} end rcon.print(1)"))
+        .await?;
+    let poison: Value = modj(server, &choose("poison-capsule", "nil")).await?;
+    server.mod_lua(&arena(13, 4, 1)).await?;
+    server
+        .mod_lua(&format!("{CAP}for i=-3,3 do s.create_entity{{name='stone-wall',position={{13+i,4}},force='player'}} end rcon.print(1)"))
+        .await?;
+    let grenade: Value = modj(server, &choose("grenade", "nil")).await?;
+    println!("capsules walls: poison {poison} / grenade {grenade}");
+    check!(
+        "defense/capsules",
+        poison["item"] == json!("poison-capsule"),
+        "poison beside own walls: {poison}"
+    );
+    check!(
+        "defense/capsules",
+        grenade["item"] == json!(false)
+            && grenade["why"].as_str().is_some_and(|w| w.contains("wall")),
+        "a grenade beside own walls is held back: {grenade}"
+    );
+    // The engineer stays out of the cloud: a group too close for it is not poisoned.
+    server.mod_lua(&arena(8, 4, 1)).await?;
+    let close: Value = modj(server, &choose("poison-capsule", "nil")).await?;
+    check!(
+        "defense/capsules",
+        close["item"] == json!(false)
+            && close["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("reach me")),
+        "no poison on a group whose cloud would reach the engineer: {close}"
+    );
+    // A dense group in the open: a grenade.
+    server.mod_lua(&arena(13, 5, 1)).await?;
+    let dense: Value = modj(server, &choose("grenade", "nil")).await?;
+    check!(
+        "defense/capsules",
+        dense["item"] == json!("grenade"),
+        "grenades at a dense group: {dense}"
+    );
+
+    // Slowdown: thrown at a faster group, the units get the sticker, and not again until it is about to end.
+    server.mod_lua(&arena(22, 5, 2)).await?;
+    server.mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.kit_on=false rcon.print(1)").await?;
+    let first: Value = modj(server, &choose("slowdown-capsule", "nil")).await?;
+    check!(
+        "defense/capsules",
+        first["item"] == json!("slowdown-capsule"),
+        "slowdown for a faster group: {first}"
+    );
+    server
+        .lua(&format!(
+            "{CAP}local c=C.choose(r,storage.units) C.throw(r,c) rcon.print(1)"
+        ))
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let stuck = num_mod(server, "local n=0 for _,u in ipairs(storage.units) do if u.valid and #u.stickers>0 then n=n+1 end end rcon.print(n)").await?;
+    check!(
+        "defense/capsules",
+        stuck >= 3.0,
+        "the slowdown sticks to the group: {stuck} of 5"
+    );
+    server
+        .lua("local r=storage.engineers[0] r.capsule_next=nil rcon.print(1)")
+        .await?;
+    let again: Value = modj(server, &choose("slowdown-capsule", "nil")).await?;
+    check!(
+        "defense/capsules",
+        again["item"] == json!(false)
+            && again["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("already slowed")),
+        "no second slowdown while the first holds: {again}"
+    );
+    server
+        .mod_lua("for _,u in ipairs(storage.units) do for _,st in ipairs(u.stickers) do st.time_to_live=60 end end rcon.print(1)")
+        .await?;
+    let late: Value = modj(server, &choose("slowdown-capsule", "nil")).await?;
+    check!(
+        "defense/capsules",
+        late["item"] == json!("slowdown-capsule"),
+        "rethrown when the sticker is about to end: {late}"
+    );
+
+    // Combat robots into a fight.
+    server.mod_lua(&arena(20, 4, 2)).await?;
+    server
+        .mod_lua(&format!("{CAP}for _,i in ipairs({{'poison-capsule','slowdown-capsule','grenade'}}) do e.remove_item{{name=i,count=100}} end local c=C.choose(r,storage.units) rcon.print(tostring(c and c.cap.name)) if c then C.throw(r,c) end"))
+        .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let robots = num(
+        server,
+        "rcon.print(#game.surfaces[1].find_entities_filtered{type='combat-robot',force='player'})",
+    )
+    .await?;
+    check!(
+        "defense/capsules",
+        robots >= 1.0,
+        "destroyer capsules put combat robots out: {robots}"
+    );
     Ok(())
 }

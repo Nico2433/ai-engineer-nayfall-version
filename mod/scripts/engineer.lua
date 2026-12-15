@@ -299,6 +299,8 @@ function M.defend(rec)
     end
     return
   end
+  -- (capsule.lua: grenades, poison, slowdown and combat robots thrown at what is near.)
+  if M.use_capsules then M.use_capsules(rec) end
   -- (kit.lua picks which of the three guns is in hand for the nearest enemy.)
   if M.select_gun then M.select_gun(rec) end
   local index = e.selected_gun_index

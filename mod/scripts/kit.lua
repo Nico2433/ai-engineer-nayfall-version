@@ -81,7 +81,7 @@ end
 local function thrown_items()
   if not cache.thrown then
     cache.thrown = {}
-    for _, n in ipairs(H.items_of_type("capsule")) do if threat.thrown(n) then cache.thrown[#cache.thrown + 1] = n end end
+    for _, n in ipairs(H.items_of_type("capsule")) do if threat.capsule(n) then cache.thrown[#cache.thrown + 1] = n end end
   end
   return cache.thrown
 end
@@ -94,9 +94,10 @@ local function heal_names()
 end
 
 local function thrown_score(n)
-  local t = threat.thrown(n)
-  local sum = 0
-  for _, a in pairs(t.damage) do sum = sum + a end
+  local t = threat.capsule(n)
+  local sum = (t.robots and 40 or 0) + (t.sticker and 30 or 0)
+  for _, h in ipairs(t.info.hits) do sum = sum + h.amount * h.count end
+  for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum
 end
 

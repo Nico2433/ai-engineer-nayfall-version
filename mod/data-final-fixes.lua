@@ -63,3 +63,10 @@ for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
     fork_chance = chain.fork_chance}
 end
 data:extend({{type = "mod-data", name = "ai-engineer-chains", data_type = "ai-engineer.chains", data = chains}})
+
+-- A cloud's lifetime and how often its action repeats have no runtime field: scripts/threat.lua reads them from here.
+local clouds = {}
+for name, smoke in pairs(data.raw["smoke-with-trigger"] or {}) do
+  clouds[name] = {duration = smoke.duration, cooldown = smoke.action_cooldown or 30}
+end
+data:extend({{type = "mod-data", name = "ai-engineer-clouds", data_type = "ai-engineer.clouds", data = clouds}})
