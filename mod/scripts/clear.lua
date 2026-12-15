@@ -8,6 +8,7 @@ local engineer = require("scripts.engineer")
 local jobs = require("scripts.jobs")
 local threat = require("scripts.threat")
 local defense = require("scripts.defense")
+local vehicle = require("scripts.vehicle")
 local H = defense.h
 local M = {}
 
@@ -806,35 +807,13 @@ end
 
 function stages.board(rec, job)
   local e, v = rec.entity, job.plan.vehicle
-  if not v.valid then return finish(job, "the spidertron is gone") end
+  if not v.valid then return finish(job, "the spidertron is gone", rec) end
   if not walk(rec, job, v.position) then return end
   v.set_driver(e)
-  if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. v.name) end
+  if v.get_driver() ~= e then return finish(job, "couldn't get into the " .. v.name, rec) end
   job.full = v.health
-  next_stage(job, "ride")
-end
-
-function stages.ride(rec, job)
-  local e, v = rec.entity, job.plan.vehicle
-  if not (v.valid and e.vehicle == v) then return finish(job, "the spidertron is gone") end
-  local left = alive(job.group)
-  local function out(why)
-    e.shooting_state = {state = defines.shooting.not_shooting}
-    v.autopilot_destination = nil
-    v.set_driver(nil)
-    return why and finish(job, why)
-  end
-  if #left == 0 then out(); next_stage(job, "pick") return end
-  if v.health < job.full * 0.4 then return out("the " .. v.name .. " was getting wrecked") end
-  if game.tick - job.since > GROUP_TICKS then return out("the " .. v.name .. " didn't finish them") end
-  local target = left[1]
-  for _, t in ipairs(left) do if util.distance(v.position, t.position) < util.distance(v.position, target.position) then target = t end end
-  local d = util.distance(v.position, target.position)
-  if d > job.plan.range * 0.85 then
-    if game.tick % 30 == 0 then v.autopilot_destination = away(target.position, v.position, job.plan.range * 0.75) end
-  else v.autopilot_destination = nil end
-  if d <= job.plan.range then e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position} end
-  if select(1, engineer.vehicle_range(v)) <= 0 then return out("the " .. v.name .. " ran out of ammo") end
+  job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
+  next_stage(job, "combat")
 end
 
 -- What to shoot at: the nearest biter in range, else the nearest of the group.
@@ -912,15 +891,10 @@ function stages.fight(rec, job)
   shoot(e, shot, e.position, plan.range)
 end
 
--- In a car or tank: driven (the drive job's own steering) to just inside the gun's range, then it fires from the seat.
+-- In a car or tank: driven (the drive job's own steering) until it is nearly in range, then it fights without stopping.
 function stages.drive(rec, job)
   local e, v = rec.entity, job.plan.vehicle
   if not v.valid then return finish(job, "the vehicle is gone", rec) end
-  if job.full and v.health < job.full * 0.4 then
-    v.set_driver(nil)
-    cease(e)
-    return finish(job, "the " .. v.name .. " was getting wrecked", rec)
-  end
   job.full = job.full or v.health
   local _, target, td = aim(e, job, v.position, job.plan.range)
   if not target then
@@ -929,44 +903,82 @@ function stages.drive(rec, job)
     next_stage(job, "pick")
     return
   end
-  -- (The drive counts as arrived 4 tiles short: its target is that much deeper than where it must end up.)
-  if e.vehicle == v and td <= job.plan.range - 1 then
-    if math.abs(v.speed) > 0.01 then
-      v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
-      return
-    end
-    job.since = game.tick
-    next_stage(job, "gunner")
+  if e.vehicle == v and td <= job.plan.range + 12 then
+    job.since, job.orbit, job.engaged, job.clearing = game.tick, {}, nil, nil
+    next_stage(job, "combat")
     return
   end
   if not job.current then
-    job.current = {vehicle = v, target = away(target.position, v.position, job.plan.range - 6), leave = false,
+    job.current = {vehicle = v, target = away(target.position, v.position, job.plan.range * 0.8), leave = false,
       stage = e.vehicle == v and "drive" or "approach"}
   end
   if jobs.kinds.drive.tick(rec, job.current) then job.current = nil end
 end
 
-function stages.gunner(rec, job)
+-- How far from what it shoots at to circle: well inside the gun's range, past a worm's reach where the gun allows.
+local function circle(plan, target)
+  local reach = target and worm_range(target) or 0
+  return math.max(math.min(math.max(plan.range * 0.8, reach + 2), plan.range - 2), 8)
+end
+
+-- From a vehicle, always on the move (vehicle.orbit): round one nest or worm after another, firing; what is left of the biters
+-- after the last one too. Then (or to get out of it) off to a distance before stopping.
+function stages.combat(rec, job)
   local e, v, plan = rec.entity, job.plan.vehicle, job.plan
-  if not (v.valid and e.vehicle == v) then return finish(job, "the vehicle is gone", rec) end
-  local shot, target, td = aim(e, job, v.position, plan.range)
-  local function out(why)
-    cease(e)
-    v.set_driver(nil)
-    return why and finish(job, why, rec)
+  if not (v.valid and e.vehicle == v) then return finish(job, "the " .. (plan.method == "vehicle" and "vehicle" or "spidertron") .. " is gone", rec) end
+  local function leave(why)
+    job.leave_why, job.since = why, game.tick
+    next_stage(job, "leave")
   end
-  if not target then out(); next_stage(job, "pick") return end
-  if v.health < job.full * 0.4 then return out("the " .. v.name .. " was getting wrecked") end
-  if game.tick - job.since > GROUP_TICKS then return out("the " .. v.name .. " didn't finish them") end
-  if td > plan.range then next_stage(job, "drive") return end
-  v.selected_gun_index = plan.gun
-  local inv = v.get_inventory(defines.inventory.car_ammo)
-  if not inv[plan.gun].valid_for_read then
-    defense.fill_vehicle(rec, v, {})
-    if not inv[plan.gun].valid_for_read then return out("the " .. v.name .. " ran out of " .. plan.ammo) end
+  local engaged = job.engaged
+  if not (engaged and engaged.valid) then
+    engaged = nil
+    for _, t in ipairs(alive(job.group)) do
+      if not engaged or util.distance(v.position, t.position) < util.distance(v.position, engaged.position) then engaged = t end
+    end
+    job.engaged = engaged
   end
-  v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
+  if engaged then job.center = {x = engaged.position.x, y = engaged.position.y} end
+  local shot = aim(e, job, v.position, plan.range)
+  if not engaged then
+    -- (Nothing left but biters: seen off from the seat, not stepped out among.)
+    job.clearing = job.clearing or game.tick
+    if not shot or util.distance(v.position, shot.position) > plan.range + 10 or game.tick - job.clearing > 20 * 60 then return leave() end
+  end
+  if v.health < job.full * 0.4 then return leave("the " .. v.name .. " was getting wrecked") end
+  if game.tick - job.since > GROUP_TICKS then return leave("the " .. v.name .. " didn't finish them") end
+  if plan.method == "vehicle" then
+    v.selected_gun_index = plan.gun
+    local inv = v.get_inventory(defines.inventory.car_ammo)
+    if not inv[plan.gun].valid_for_read then
+      defense.fill_vehicle(rec, v, {})
+      if not inv[plan.gun].valid_for_read then return leave("the " .. v.name .. " ran out of " .. plan.ammo) end
+    end
+  elseif select(1, engineer.vehicle_range(v)) <= 0 then return leave("the " .. v.name .. " ran out of ammo") end
+  vehicle.orbit(rec, job.orbit, v, job.center or e.position, circle(plan, engaged))
   shoot(e, shot, v.position, plan.range)
+end
+
+function stages.leave(rec, job)
+  local e, v, plan = rec.entity, job.plan.vehicle, job.plan
+  if not (v.valid and e.vehicle == v) then return finish(job, job.leave_why or "the vehicle is gone", rec) end
+  local center = job.center or e.position
+  local shot = aim(e, job, v.position, plan.range)
+  local clear_of = util.distance(v.position, center) >= math.max(plan.range, 30) + 10 or #alive(job.group) == 0
+  if (not clear_of or #defense.hostile_near(e, 20) > 0) and game.tick - job.since < 15 * 60 then
+    vehicle.orbit(rec, job.orbit, v, center, math.max(plan.range, 30) + 10, true)
+    shoot(e, shot, v.position, plan.range)
+    return
+  end
+  cease(e)
+  if v.type == "spider-vehicle" then v.autopilot_destination = nil
+  elseif math.abs(v.speed) > 0.01 then
+    v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight}
+    return
+  end
+  v.set_driver(nil)
+  if job.leave_why then return finish(job, job.leave_why, rec) end
+  next_stage(job, "pick")
 end
 
 jobs.kinds.clear = {

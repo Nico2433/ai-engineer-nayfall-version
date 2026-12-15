@@ -362,6 +362,7 @@ end, died_filters)
 -- remembers where. Filtered by the damaged entity's type, so only fights over our things reach the handler.
 local damaged_filters = {{filter = "type", type = "wall"}, {filter = "damage-type", type = "impact"}}
 for _, t in ipairs(ATTACKED_TYPES) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
+for _, t in ipairs({"car", "spider-vehicle"}) do damaged_filters[#damaged_filters + 1] = {filter = "type", type = t} end
 script.on_event(defines.events.on_entity_damaged, function(event)
   local entity = event.entity
   if not (entity and entity.valid) then return end
@@ -370,7 +371,9 @@ script.on_event(defines.events.on_entity_damaged, function(event)
   -- Hostile: any force that is an enemy of the damaged thing's (the biters, a mod's natives), not just the one named `enemy`.
   local attacker = event.force or (event.cause and event.cause.valid and event.cause.force) or nil
   if attacker and entity.force and entity.force.is_enemy(attacker) then
-    if entity.type == "character" then defense.engineer_hit(entity, event) else defense.note_attack(entity) end
+    if entity.type == "character" then defense.engineer_hit(entity, event)
+    elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event)
+    else defense.note_attack(entity) end
   elseif entity.type == "character" and storm.stormy(entity.surface) then
     local source = (event.source and event.source.valid and event.source) or (event.cause and event.cause.valid and event.cause) or nil
     if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end

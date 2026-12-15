@@ -131,6 +131,100 @@ local function leave(rec, v)
   engineer.halt(rec)
 end
 
+---------------------------------------------------------------------------
+-- Moving while fighting: a car or tank can't strafe and takes a while to get going, so it never stops with enemies about. It
+-- circles the target (a spidertron walks the same circle by its autopilot); `away` drives off from it instead.
+
+local OFFSETS = {0, -1 / 12, 1 / 12, -1 / 6, 1 / 6, -0.28, 0.28} -- (turns, off the way wanted)
+
+-- Whether the vehicle's box at `p` meets a building, tree, rock or ground it can't drive on. Biters it just runs over.
+local function blocked(v, p)
+  local box = v.prototype.collision_box
+  local half = math.max(box.right_bottom.x, box.right_bottom.y) + 0.3
+  local area = {{p.x - half, p.y - half}, {p.x + half, p.y + half}}
+  if v.surface.count_tiles_filtered{area = area, collision_mask = "player"} > 0 then return true end
+  for _, o in ipairs(v.surface.find_entities_filtered{area = area}) do
+    if o ~= v and o.type ~= "unit" and o.type ~= "spider-unit" and o.type ~= "character" and o.type ~= "corpse" and o.type ~= "spider-leg"
+      and threat.collides(v.prototype, o.prototype) then return true end
+  end
+  return false
+end
+
+local function turret_turns(v)
+  local ok, speed = pcall(function() return v.prototype.turret_rotation_speed end)
+  return ok and speed ~= nil and speed > 0
+end
+
+-- One tick of it. `m` keeps the state between ticks: give it a table of the job's own.
+function M.orbit(rec, m, v, center, radius, away)
+  local e = rec.entity
+  local p = v.position
+  local dx, dy = p.x - center.x, p.y - center.y
+  local d = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+  dx, dy = dx / d, dy / d
+  if v.type == "spider-vehicle" then
+    if not v.autopilot_destination or game.tick % 20 == 0 then
+      m.side = m.side or 1
+      if math.abs(v.speed) < 0.02 then m.slow = (m.slow or 0) + 1 else m.slow = 0 end
+      if m.slow > 3 then m.side, m.slow = -m.side, 0 end
+      local angle = math.atan2(dy, dx) + (away and 0 or m.side * 0.7)
+      local r = away and math.max(d, radius) + 10 or radius
+      v.autopilot_destination = {x = center.x + math.cos(angle) * r, y = center.y + math.sin(angle) * r}
+    end
+    return
+  end
+  local heading = v.orientation * 2 * math.pi
+  local hx, hy = math.sin(heading), -math.cos(heading)
+  -- (The way round that it is already facing.)
+  m.side = m.side or ((hx * -dy + hy * dx) >= 0 and 1 or -1)
+  if game.tick >= (m.decide or 0) then
+    m.decide = game.tick + 5
+    local wx, wy
+    if away then wx, wy = dx, dy
+    elseif not turret_turns(v) then
+      -- (Guns that only fire forward: passes at the target, out again when close.)
+      if d < radius * 0.6 then m.out = true elseif d > radius * 1.2 then m.out = false end
+      wx, wy = m.out and dx or -dx, m.out and dy or -dy
+    else
+      local err = math.max(math.min((d - radius) / radius * 2, 1.5), -1.5)
+      wx, wy = -dy * m.side - dx * err, dx * m.side - dy * err
+    end
+    local want = math.atan2(wx, -wy) / (2 * math.pi)
+    local ahead = math.max(4, math.abs(v.speed) * 45)
+    local fires = defense.h.hazards(e)
+    local best, best_score
+    for _, off in ipairs(OFFSETS) do
+      local a = (want + off) * 2 * math.pi
+      local ax, ay = math.sin(a), -math.cos(a)
+      local near = {x = p.x + ax * ahead / 2, y = p.y + ay * ahead / 2}
+      local far = {x = p.x + ax * ahead, y = p.y + ay * ahead}
+      if not blocked(v, near) and not blocked(v, far) then
+        local score = math.cos(off * 2 * math.pi) + 0.3 * (ax * hx + ay * hy)
+          - 0.8 * math.min(defense.h.burning(fires, near, 2.5) + defense.h.burning(fires, far, 2.5), 3)
+        if not best_score or score > best_score then best, best_score = want + off, score end
+      end
+    end
+    m.want = best
+    if math.abs(v.speed) < 0.03 then m.slow = (m.slow or 0) + 1 else m.slow = 0 end
+    -- Blocked ahead, or not getting anywhere: back out and go round the other way.
+    if (not best or m.slow > 10) and game.tick >= (m.reverse_until or 0) then
+      m.reverse_until, m.slow, m.side = game.tick + 60, 0, -m.side
+    end
+  end
+  local straight, left, right = defines.riding.direction.straight, defines.riding.direction.left, defines.riding.direction.right
+  if game.tick < (m.reverse_until or 0) then
+    v.riding_state = {acceleration = defines.riding.acceleration.reversing, direction = m.side > 0 and left or right}
+    return
+  end
+  local diff = (((m.want or v.orientation) - v.orientation + 0.5) % 1) - 0.5
+  -- As fast as it can still turn that circle in.
+  local top = math.max(radius * 2 * math.pi * (v.prototype.rotation_speed or 0.01) * 0.8, 0.08)
+  v.riding_state = {
+    acceleration = (away or math.abs(v.speed) < top) and defines.riding.acceleration.accelerating or defines.riding.acceleration.nothing,
+    direction = diff > 0.02 and right or diff < -0.02 and left or straight}
+end
+defense.combat_drive = M.orbit
+
 jobs.kinds.drive = {
   start = function(rec, args)
     local e = rec.entity

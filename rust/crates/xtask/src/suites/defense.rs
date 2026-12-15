@@ -2633,6 +2633,15 @@ async fn clear(server: &Server) -> R<()> {
         Ok(result)
     }
 
+    // Every tick while it rides: the longest it stands still with an enemy within 25 tiles, and the vehicle's lowest health.
+    let ride = format!(
+        "storage.ride={{now=0,longest=0,fought=0,low=1e9}} script.on_nth_tick(1,function() local a=storage.ride \
+         local v for _,x in ipairs(game.surfaces[1].find_entities_filtered{{type={{'car','spider-vehicle'}}}}) do if x.get_driver() then v=x end end if not v then return end a.low=math.min(a.low,v.health) \
+         if v.surface.count_entities_filtered{{force='enemy',position=v.position,radius=25,type={{'unit','turret','unit-spawner'}}}}==0 then a.now=0 return end \
+         a.fought=a.fought+1 if math.abs(v.speed)<0.02 then a.now=a.now+1 a.longest=math.max(a.longest,a.now) else a.now=0 end end) rcon.print(1)"
+    );
+    const RODE: &str = "script.on_nth_tick(1,nil) local a=storage.ride rcon.print(a.longest..' '..a.fought..' '..math.floor(a.low))";
+
     // (c) Too little: refused with what it needs, and status lists the nest.
     server
         .lua(&stage("{'gun-turret',1},{'firearm-magazine',5}"))
@@ -2884,7 +2893,19 @@ async fn clear(server: &Server) -> R<()> {
     server
         .lua("game.surfaces[1].create_entity{name='spidertron',position={4,4},force='player'} rcon.print(1)")
         .await?;
+    server.lua(&ride).await?;
     let r = run(server, &mut feed).await?;
+    let rode = server.lua(RODE).await?;
+    println!("clear spidertron ride: {rode}");
+    let still: Vec<f64> = rode
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    check!(
+        "defense/clear",
+        still.len() == 3 && still[0] < 60.0,
+        "the spidertron keeps moving while it fights (longest still, ticks fighting, lowest health: {rode})"
+    );
     check!(
         "defense/clear",
         num(server, LEFT).await? == 0.0 && r["methods"]["spidertron"] == json!(true),
@@ -2945,6 +2966,56 @@ async fn clear(server: &Server) -> R<()> {
         num(server, LEFT).await? == 0.0 && r["methods"]["vehicle"] == json!(true),
         "the tank clears it: {r}"
     );
+
+    // (g) A tank against medium worms and spitters: it never stops among them, and comes out well.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server
+        .lua(
+            &stage("{'submachine-gun',1},{'piercing-rounds-magazine',400},{'coal',20}")
+                .replace("small-worm-turret", "medium-worm-turret"),
+        )
+        .await?;
+    server
+        .lua(&format!("local s=game.surfaces[1] local e={E} s.create_entity{{name='tank',position={{4,6}},force='player'}} for i=1,6 do local u=s.create_entity{{name='medium-spitter',position={{52,i*3-10}},force='enemy'}} u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end rcon.print(1)"))
+        .await?;
+    server.lua(&ride).await?;
+    let r = run(server, &mut feed).await?;
+    let rode = server.lua(RODE).await?;
+    println!("clear tank ride: {rode}");
+    let n: Vec<f64> = rode
+        .split_whitespace()
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    check!(
+        "defense/clear",
+        num(server, LEFT).await? == 0.0 && r["methods"]["vehicle"] == json!(true),
+        "the tank takes the medium worms: {r}"
+    );
+    check!(
+        "defense/clear",
+        n.len() == 3 && n[1] > 120.0 && n[0] < 60.0 && n[2] > 1000.0,
+        "always moving while it fights (longest still, ticks fighting, lowest health: {rode})"
+    );
+
+    // (h) Sitting in a car with no job when biters hit it: it drives off.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    server.lua(&stage("{'coal',5}")).await?;
+    let turrets = server.mod_lua("rcon.print(tostring(prototypes.entity.car.turret_rotation_speed)..' '..tostring(prototypes.entity.tank.turret_rotation_speed))").await?;
+    println!("clear turrets: {turrets}");
+    check!(
+        "defense/clear",
+        !turrets.contains("nil"),
+        "car and tank guns turn: {turrets}"
+    );
+    server
+        .lua(&format!("local s=game.surfaces[1] for _,t in ipairs(s.find_entities_filtered{{force='enemy'}}) do t.destroy() end local e={E} local c=s.create_entity{{name='car',position={{4,4}},force='player'}} c.get_fuel_inventory().insert{{name='coal',count=5}} c.set_driver(e) storage.test_car=c for i=1,3 do local u=s.create_entity{{name='small-biter',position={{14,i*2}},force='enemy'}} u.commandable.set_command{{type=defines.command.attack,target=c,distraction=defines.distraction.none}} end rcon.print(1)"))
+        .await?;
+    server
+        .until("the car driven off", 30.0, async || {
+            let d = num(server, "local c=storage.test_car rcon.print(c.valid and math.sqrt((c.position.x-4)^2+(c.position.y-4)^2) or 0)").await?;
+            Ok((d > 15.0).then_some(()))
+        })
+        .await?;
     Ok(())
 }
 

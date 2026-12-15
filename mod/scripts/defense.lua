@@ -1049,6 +1049,20 @@ jobs.kinds.evade = {
   start = function(_, args) return args end,
   tick = function(rec, job)
     local e = rec.entity
+    -- In a vehicle: off, away from whatever is hitting it (the driver's fire is engineer.defend's).
+    local v = e.vehicle
+    if v and v.valid and M.combat_drive then
+      local nearest = nearest_of(e, attackers(hostile_near(e, 40)))
+      if nearest then job.last_seen, job.from = game.tick, {x = nearest.position.x, y = nearest.position.y} end
+      if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
+        if v.type == "spider-vehicle" then v.autopilot_destination = nil
+        else v.riding_state = {acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight} end
+        return {survived = true, health = math.floor(e.health)}
+      end
+      job.orbit = job.orbit or {}
+      if job.from then M.combat_drive(rec, job.orbit, v, job.from, 40, true) end
+      return nil
+    end
     -- Movement and fire are set every tick (a script character keeps neither by itself); what to do is decided every 10.
     if game.tick % 5 == 0 then
       local hostile = hostile_near(e, 40)
@@ -1127,6 +1141,24 @@ engineer.shoot_guard = function(rec, ammo_name, position)
   if info.line and in_line(rec.entity, position, info.scatter) then return false end
   if info.own <= 0 then return true end
   return own_near(rec.entity, position, info.own + BLAST_MARGIN) == nil
+end
+
+-- A hostile hit the vehicle it sits in: unless it is already driving or fighting from it, it drives off.
+function M.ride_hit(vehicle, event)
+  local driver = vehicle.get_driver()
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    local e = rec.entity
+    local kind = rec.job and rec.job.kind
+    if e and e.valid and driver == e and not (kind == "evade" or kind == "drive" or kind == "clear") then
+      local aside = rec.job
+      rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside,
+        describe = "the " .. vehicle.name .. " is under attack: driving off"}
+      util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
+        health = math.floor(e.health), max_health = math.floor(e.max_health), reaction = "driving away",
+        note = "The " .. vehicle.name .. " I sit in was hit: driving off. The current job waits and goes on afterwards."})
+    end
+  end
 end
 
 -- A hostile hit the engineer's character (control.lua's damage handler, filtered to ours by the enemy test `is_enemy`).
