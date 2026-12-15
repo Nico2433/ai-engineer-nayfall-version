@@ -530,7 +530,7 @@ local function report(job, stopped)
   return {nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
     methods = job.methods,
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
-    ammo_used = job.ammo_used, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
+    ammo_used = job.ammo_used, reloaded = job.reloaded, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
     stopped = stopped, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
@@ -826,6 +826,16 @@ function stages.wait(rec, job)
     next_stage(job, "recover")
     return
   end
+  -- A creep turret running low while the fight goes on is reloaded from the pack.
+  if game.tick >= (job.reload_at or 0) and e.get_item_count(job.plan.ammo) >= 5 then
+    for _, t in ipairs(turrets) do
+      if t.get_inventory(defines.inventory.turret_ammo).get_item_count() < math.max(3, math.floor(job.plan.each / 5)) then
+        job.reload_at = game.tick + 600
+        next_stage(job, "reload")
+        return
+      end
+    end
+  end
   if not job.health or health < job.health - 1 then job.health, job.progress = health, game.tick end
   if game.tick - job.progress > NO_PROGRESS then
     job.stalled = (job.stalled or 0) + 1
@@ -833,6 +843,28 @@ function stages.wait(rec, job)
   end
   -- Badly hurt while waiting: further off.
   if e.health < e.max_health * 0.4 then job.safe, job.walked_off = ground(e, away(job.first, job.safe, 70)), nil end
+end
+
+-- To the low turrets (they stand just inside range of the nest: that is where the hands go) and magazines into them, then back.
+function stages.reload(rec, job)
+  local e, plan = rec.entity, job.plan
+  local target
+  for _, t in ipairs(standing(job)) do
+    if t.get_inventory(defines.inventory.turret_ammo).get_item_count() < plan.each then target = t break end
+  end
+  if not target or e.get_item_count(plan.ammo) == 0 or game.tick - (job.reload_since or game.tick) > 20 * 60 then
+    job.reload_since = nil
+    job.progress, job.health = game.tick, nil
+    next_stage(job, "wait")
+    return
+  end
+  job.reload_since = job.reload_since or game.tick
+  if hurt(rec, job) then return end
+  if not walk(rec, job, target.position, false) then return end
+  local inv = target.get_inventory(defines.inventory.turret_ammo)
+  local put = util.move_from(e, inv, plan.ammo, nil, plan.each - inv.get_item_count())
+  job.loaded = job.loaded + put
+  job.reloaded = (job.reloaded or 0) + put
 end
 
 function stages.recover(rec, job)

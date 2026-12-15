@@ -117,6 +117,28 @@ local function ammo_count(entity)
   return inv and inv.get_item_count() or 0
 end
 
+-- How many magazines each of `n` turrets at `center` gets: what the enemies there (units near it, the attack group) need to be killed
+-- after their resistances, a half again over, shared out, never below the floor (AMMO_START) and never above half a stack (a turret
+-- that is lost takes its stack with it). Returns it and how many enemies it was reckoned for.
+local function ammo_for(e, ammo, turret_entity, center, n)
+  local item = prototypes.item[ammo]
+  local floor_, cap = AMMO_START, math.max(math.floor(item.stack_size / 2), AMMO_START)
+  local ap = prototypes.entity[turret_entity].attack_parameters
+  local category = item.ammo_category.name
+  local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category)) * (1 + e.force.get_turret_attack_modifier(turret_entity))
+  local info, size = threat.ammo(ammo), math.max(item.magazine_size or 1, 1)
+  local needed, count = 0, 0
+  for _, u in ipairs(e.surface.find_entities_filtered{position = center, radius = 50, type = {"unit", "spider-unit", "segmented-unit"}}) do
+    if u.force ~= e.force and e.force.is_enemy(u.force) then
+      count = count + 1
+      local per_mag = threat.per_shot(info, threat.resistances(u.prototype), mult) * size
+      needed = needed + u.prototype.get_max_health() / math.max(per_mag, 0.1)
+    end
+  end
+  local each = math.ceil(needed * 1.5 / math.max(n, 1))
+  return math.min(math.max(each, floor_), cap), count
+end
+
 -- The engineer's own buildings of some types, by unit number.
 local function owned(rec, types)
   local out = {}
@@ -1125,7 +1147,7 @@ local function drop_turrets(rec, toward)
     rec.built[turret.unit_number] = turret
     local inv = ammo_inventory(turret)
     -- (From the pack first, else out of its own gun's slot: a character keeps inserted magazines there.)
-    if inv then util.move_from(e, inv, ammo, nil, AMMO_START) end
+    if inv then util.move_from(e, inv, ammo, nil, (ammo_for(e, ammo, turret.name, e.position, 2))) end
     placed = placed + 1
   end
   return placed
@@ -1572,8 +1594,10 @@ function M.fortify(rec, args)
   local cats = proto_categories(prototypes.entity[turret_entity])
   -- (A couple of strong magazines left over don't beat plenty of weaker ones: enough for every turret, then for one.)
   local electric = prototypes.entity[turret_entity].type == "electric-turret"
+  local each, enemies_near = AMMO_START, 0
   local ammo = not electric and (best_ammo(e, cats, AMMO_START * math.max(to_place, 1)) or best_ammo(e, cats, AMMO_START) or craftable_ammo(e, cats)
     or best_ammo(e, cats) or makeable_ammo(e.force, cats)) or nil
+  if ammo then each, enemies_near = ammo_for(e, ammo, turret_entity, center, math.max(want, 1)) end
   if not ammo and not electric then notes[#notes + 1] = "no ammo for the turrets can be made yet: they will stand empty" end
 
   local theta, threat = bearing_to(rec, center)
@@ -1597,15 +1621,15 @@ function M.fortify(rec, args)
       and (p.x > center.x and "east" or "west") or (p.y > center.y and "south" or "north")) or nil
     steps[#steps + 1] = {action = "place", item = turret, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
     if ammo then
-      steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y, tag = "ammo", group = #steps}
+      steps[#steps + 1] = {action = "insert", item = ammo, count = each, x = p.x, y = p.y, tag = "ammo", group = #steps}
     end
   end
   -- Turrets already standing are topped up.
   if ammo then
     for _, t in ipairs(existing) do
       local n = ammo_count(t)
-      if n < AMMO_START then
-        steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START - n, x = t.position.x, y = t.position.y, tag = "ammo", group = #steps + 1}
+      if n < each then
+        steps[#steps + 1] = {action = "insert", item = ammo, count = each - n, x = t.position.x, y = t.position.y, tag = "ammo", group = #steps + 1}
       end
     end
   end
@@ -1659,7 +1683,8 @@ function M.fortify(rec, args)
   rec.defense.fortify = {x = center.x, y = center.y, radius = radius, tick = game.tick, turrets = want}
   started.center, started.radius = util.pos(center), radius
   started.turrets = {item = turret, spots = (function() local o = {} for i, p in ipairs(spots) do o[i] = util.pos(p) end return o end)(),
-    already = #existing > 0 and #existing or nil, ammo = ammo, ammo_each = ammo and AMMO_START or nil}
+    already = #existing > 0 and #existing or nil, ammo = ammo, ammo_each = ammo and each or nil,
+    ammo_for = ammo and (enemies_near > 0 and ("about " .. enemies_near .. " enemies near") or "no enemy near: the floor") or nil}
   started.walls = wall_item and {item = wall_item, count = wall_count, gates = gates > 0 and gates or nil} or nil
   started.facing = theta and threat or nil
   started.skipped = #skipped_plan > 0 and skipped_plan or nil
@@ -1715,6 +1740,7 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   rec.defense = d
   if job.defense == "upkeep" then
     if job.skipped and #job.skipped > 0 then d.next_upkeep = game.tick + 600 end
+    if job.aside_upkeep and rec.job == nil then jobs.resume(rec, job.aside_upkeep) end
     return true
   end
   -- The kit's restocking from chests: quiet; a failure waits a while.
@@ -1763,6 +1789,28 @@ local function upkeep(rec, e)
   end
   d.low = #low > 0 or nil -- (engineer.care leaves the plates for magazines while this is set)
   if #low == 0 then d.short = nil; return end
+  -- A turret that is under attack and nearly dry is topped up even in the middle of another job (as the evade reaction does): the job is
+  -- set aside and goes on after. Not while it is fighting or clearing itself (those load their own).
+  local job = rec.job
+  if job and not (job.kind == "evade" or job.kind == "clear" or job.defense == "upkeep" or job.defense == "arm" or job.aside_upkeep) then
+    for _, l in ipairs(low) do
+      if l.n < AMMO_LOW / 2 and #hostile_near(l.t, 35) > 0 and game.tick >= (d.next_upkeep or 0) then
+        local cats = turret_categories(l.t)
+        local name, have = best_ammo(e, cats)
+        if name and have > 0 then
+          local give = math.min(l.fill - l.n, have)
+          local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo"}},
+            tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
+          started.kind, started.aside_upkeep = "steps", job
+          engineer.halt(rec)
+          rec.job = started
+          d.next_upkeep = game.tick + 300
+          return
+        end
+      end
+    end
+    return
+  end
   if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 then return end
   if game.tick < (d.next_upkeep or 0) then return end
   -- Held ammo, then ammo in the engineer's own chests, then crafting.

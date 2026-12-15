@@ -2960,6 +2960,75 @@ async fn clear(server: &Server) -> R<()> {
         "the medium worms are cleared and the engineer is well: {r}"
     );
 
+    // Turret ammo by threat: a big group near gets more than the floor (under half a stack, none dry), two small biters the floor.
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    for (n, name, big) in [(24, "medium-biter", true), (2, "small-biter", false)] {
+        server
+            .lua(&stage(
+                "{'gun-turret',4},{'firearm-magazine',400},{'submachine-gun',1}",
+            ))
+            .await?;
+        server
+            .lua(&format!("local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end for _,x in pairs(s.find_entities_filtered{{force='player',type='ammo-turret'}}) do x.destroy() end for i=1,{n} do local u=s.create_entity{{name='{name}',position={{70+(i%5),-6+i%7}},force='enemy'}} u.commandable.set_command{{type=defines.command.stop}} end rcon.print(1)"))
+            .await?;
+        let done = feed.count("job_done");
+        let started = tool(
+            &feed,
+            "fortify",
+            json!({"x": 30, "y": 0, "radius": 6, "turrets": 4, "walls": false}),
+        )
+        .await?;
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        feed.until(server, "the fortify job", 240.0, |f| {
+            f.count("job_done") > done
+        })
+        .await?;
+        server.lua("game.speed=1 rcon.print(1)").await?;
+        let each = started["turrets"]["ammo_each"].as_i64().unwrap_or(0);
+        let held = num(server, "local m=1e9 for _,t in ipairs(game.surfaces[1].find_entities_filtered{type='ammo-turret'}) do m=math.min(m,t.get_inventory(defines.inventory.turret_ammo).get_item_count()) end rcon.print(m)").await?;
+        println!(
+            "fortify ammo vs {n} {name}: {} {}",
+            started["turrets"]["ammo_each"], started["turrets"]["ammo_for"]
+        );
+        if big {
+            check!(
+                "defense/clear",
+                each > 10 && each <= 100 && held >= each as f64,
+                "a big group: {each} each, the least loaded holds {held}"
+            );
+        } else {
+            check!(
+                "defense/clear",
+                each == 10 && held == 10.0,
+                "two small biters: the floor, {each} each, the least loaded holds {held}"
+            );
+        }
+    }
+
+    // A turret nearly dry under attack is reloaded in the middle of another job, which then goes on.
+    server
+        .lua(&stage("{'firearm-magazine',100},{'submachine-gun',1}"))
+        .await?;
+    server
+        .mod_lua(&format!("local s=game.surfaces[1] local r=storage.engineers[0] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end local t=s.create_entity{{name='gun-turret',position={{12,12}},force='player'}} t.insert{{name='firearm-magazine',count=2}} r.built=r.built or {{}} r.built[t.unit_number]=t storage.reload_turret=t for i=1,3 do local u=s.create_entity{{name='small-biter',position={{20+i,14}},force='enemy'}} u.commandable.set_command{{type=defines.command.stop}} end rcon.print(1)"))
+        .await?;
+    tool(&feed, "walk_to", json!({"x": 0, "y": -70})).await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    server
+        .until("the turret reloaded mid-job", 90.0, async || {
+            let n = num_mod(server, "rcon.print(storage.reload_turret.get_inventory(defines.inventory.turret_ammo).get_item_count())").await?;
+            Ok((n >= 10.0).then_some(()))
+        })
+        .await?;
+    server
+        .until("the first job goes on", 90.0, async || {
+            let k = server
+                .mod_lua("local j=storage.engineers[0].job rcon.print(j and j.kind or 'none')")
+                .await?;
+            Ok((k.trim() == "walk").then_some(()))
+        })
+        .await?;
+
     // (d) A spidertron with rockets.
     server.lua("game.speed=1 rcon.print(1)").await?;
     server
