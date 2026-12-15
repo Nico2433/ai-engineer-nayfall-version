@@ -2666,6 +2666,26 @@ async fn clear(server: &Server) -> R<()> {
     };
     const LEFT: &str =
         "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)";
+    async fn run_at(server: &Server, feed: &mut Feed, args: Value) -> R<Value> {
+        let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+        let started = tool(feed, "clear", args).await?;
+        println!("clear: {started}");
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        feed.until(server, "the clear job", 400.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await?;
+        if let Some(e) = feed.of("job_failed").get(failed) {
+            return Err(format!("the clear job failed: {}", e["data"]));
+        }
+        let result = feed
+            .of("job_done")
+            .last()
+            .map(|e| e["data"]["result"].clone())
+            .unwrap_or_default();
+        println!("clear done: {result}");
+        Ok(result)
+    }
     async fn run(server: &Server, feed: &mut Feed) -> R<Value> {
         let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
         let started = tool(feed, "clear", json!({"x": 60, "y": 0})).await?;
@@ -2964,6 +2984,41 @@ async fn clear(server: &Server) -> R<()> {
         "defense/clear",
         num(server, LEFT).await? == 0.0 && r["methods"]["spidertron"] == json!(true),
         "the spidertron clears it: {r}"
+    );
+
+    // Loose units: clear at a point with no nest kills them on foot; a clear ends only when none of the nest's are left.
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    server
+        .lua(&stage(
+            "{'submachine-gun',1},{'piercing-rounds-magazine',100}",
+        ))
+        .await?;
+    server
+        .lua(&format!("local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end for i=1,2 do s.create_entity{{name='small-biter',position={{30,i*3}},force='enemy'}} end rcon.print(1)"))
+        .await?;
+    let r = run_at(server, &mut feed, json!({"x": 30, "y": 3, "radius": 20})).await?;
+    check!(
+        "defense/clear",
+        r["units_killed"] == json!(2) && r["units_left"] == json!(0),
+        "clear at a point with only two biters kills them: {r}"
+    );
+    // A survivor is hunted before the job reports: one nest cleared by shells, a biter left loose.
+    server.lua(&stage("{'submachine-gun',1},{'piercing-rounds-magazine',100},{'gun-turret',6},{'firearm-magazine',100}")).await?;
+    server.lua(ONE).await?;
+    server
+        .lua("local s=game.surfaces[1] s.create_entity{name='small-biter',position={44,-4},force='enemy'} rcon.print(1)")
+        .await?;
+    let r = run_at(server, &mut feed, json!({"x": 60, "y": 0})).await?;
+    check!(
+        "defense/clear",
+        r["units_left"] == json!(0)
+            && num(
+                server,
+                "rcon.print(#game.surfaces[1].find_entities_filtered{type='unit',force='enemy'})"
+            )
+            .await?
+                == 0.0,
+        "no unit of the nest is left when clear reports: {r}"
     );
 
     // (e) On foot, one nest and a small worm, no turrets: refused while the damage is more than armor and health cover, won with

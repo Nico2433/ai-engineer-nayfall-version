@@ -507,6 +507,18 @@ local function settle(rec, job)
   job.stock = nil
 end
 
+-- Loose enemy units (any force that is an enemy's: types unit, spider-unit, segmented-unit) near `center`.
+local function loose(e, center, radius)
+  local out = {}
+  for _, u in ipairs(e.surface.find_entities_filtered{position = center, radius = radius, type = {"unit", "spider-unit", "segmented-unit"}}) do
+    if hostile(e.force, u) then out[#out + 1] = u end
+  end
+  return out
+end
+
+local HUNT_RADIUS = 80        -- from the site, how far loose units are looked for
+local HUNT_TICKS = 4 * 60 * 60
+
 local function report(job, stopped)
   local nests, worms = 0, 0
   for _, g in ipairs(job.groups) do
@@ -520,6 +532,7 @@ local function report(job, stopped)
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     ammo_used = job.ammo_used, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
     stopped = stopped, survivors = job.survivors, armed = job.armed,
+    units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
     note = job.flares > 0 and (job.survivors and ("Survivors came after the shelling: I " ..
       (job.survivors.turrets_put_down > 0 and "put turrets down round me and picked them up after" or "kept away from them") ..
@@ -668,10 +681,15 @@ function stages.pick(rec, job)
     local left = alive(g)
     if #left > 0 then group = left break end
   end
-  if not group then return finish(job) end
+  if not group then
+    job.stage = "hunt"
+    job.since, job.current, job.hunt_from = game.tick, nil, job.site or rec.entity.position
+    return
+  end
   local plan, why = choose(rec, job, group)
   if not plan then return finish(job, why) end
   job.group, job.plan, job.since = group, plan, game.tick
+  job.site = job.site or {x = group[1].position.x, y = group[1].position.y}
   job.safe, job.stand = nil, nil
   if plan.method == "on foot" or plan.method == "vehicle" then job.stock = stock(rec, job) end
   job.methods[plan.method] = true
@@ -1018,6 +1036,73 @@ function stages.leave(rec, job)
   next_stage(job, "pick")
 end
 
+-- After the last nest: what is left of it runs loose and would found a new one, so the job isn't done until the units are dead. A
+-- survivor that runs into another nest is followed there only when the same estimate says that nest can be beaten.
+function stages.hunt(rec, job)
+  local e = rec.entity
+  local from = job.hunt_from
+  local units = loose(e, from, HUNT_RADIUS)
+  job.units_left = #units
+  job.units_start = math.max(job.units_start or 0, #units)
+  job.killed = job.units_start - #units
+  if #units == 0 then
+    cease(e)
+    return finish(job, nil, rec)
+  end
+  -- A survivor beside a nest we haven't taken on: evaluate it.
+  if game.tick % 60 == 0 then
+    for _, u in ipairs(units) do
+      local near = targets(e, u.position, 40, false)
+      local fresh = {}
+      for _, t in ipairs(near) do
+        local known = false
+        for _, g in ipairs(job.groups) do for _, m in ipairs(g) do if m == t then known = true end end end
+        if not known then fresh[#fresh + 1] = t end
+      end
+      if #fresh > 0 then
+        local group = groups(fresh, u.position)[1]
+        local plan, why = choose(rec, job, group)
+        if plan then
+          job.groups[#job.groups + 1] = group
+          for _, t in ipairs(group) do job.all[#job.all + 1] = t end
+          job.total = job.total + #group
+          job.followed = (job.followed or 0) + 1
+          next_stage(job, "pick")
+          return
+        end
+        job.fled_to = {at = util.pos(group[1].position), nests = #group, why = why}
+        cease(e)
+        return finish(job, "a survivor ran to the nest at " .. serpent.line(util.pos(group[1].position)) .. " that I can't take on: " .. why, rec)
+      end
+    end
+  end
+  if game.tick - job.since > HUNT_TICKS then cease(e) return finish(job, "units of that nest are still loose", rec) end
+  local ammo = e.get_inventory(defines.inventory.character_ammo)
+  local armed = false
+  for i = 1, #ammo do armed = armed or ammo[i].valid_for_read end
+  if not armed then cease(e) return finish(job, "no loaded gun to hunt the " .. #units .. " units left", rec) end
+  if hurt(rec, job) then return end
+  local gun = e.selected_gun_index or 1
+  local ap = e.get_inventory(defines.inventory.character_guns)[gun]
+  local range = ap.valid_for_read and ap.prototype.attack_parameters.range or 15
+  local nearest, nd
+  for _, u in ipairs(units) do
+    local d = util.distance(e.position, u.position)
+    if not nd or d < nd then nearest, nd = u, d end
+  end
+  if game.tick % 5 == 0 then
+    local close = defense.hostile_near(e, 14)
+    local list = {}
+    for _, u in ipairs(close) do if u.type ~= "unit-spawner" and u.type ~= "turret" then list[#list + 1] = u end end
+    rec.defense = rec.defense or {}
+    if #list > 0 then job.move = defense.kite(rec, list)
+    elseif nd > range - 2 then job.move = H.step_toward(e, nearest.position.x - e.position.x, nearest.position.y - e.position.y)
+    else job.move = nil end
+  end
+  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  shoot(e, nearest, e.position, range)
+end
+
 jobs.kinds.clear = {
   start = function(_, args) return args end,
   tick = function(rec, job) return stages[job.stage](rec, job) end,
@@ -1032,8 +1117,19 @@ function M.tool(rec, args)
   local radius = args.radius or (args.polluted and SCAN) or (named and POINT_RADIUS) or BASE_RADIUS
   local list = targets(e, center, math.min(radius, SCAN), not named, args.polluted)
   if #list == 0 then
-    util.fail("No enemy nests or worms " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
-      serpent.line(util.pos(center)) .. (named and "" or " (charted ground)"))
+    local units = args.polluted and {} or loose(e, center, math.min(radius, SCAN))
+    if #units == 0 then
+      util.fail("No enemy nests, worms or units " .. (args.polluted and "that your pollution reaches " or "") .. "within " .. radius .. " tiles of " ..
+        serpent.line(util.pos(center)) .. (named and "" or " (charted ground)"))
+    end
+    defense.arm_up(rec, {})
+    local job = {groups = {}, all = {}, total = 0, spawners = 0, stage = "hunt", methods = {["on foot"] = true}, placed = 0, recovered = 0,
+      lost = 0, ammo_used = 0, flares = 0, since = game.tick, hunt_from = center,
+      describe = "hunting " .. #units .. " enemy units near " .. serpent.line(util.pos(center))}
+    local started = jobs.start(rec, "clear", job)
+    started.units = #units
+    started.automation = "I hunt them with my own gun, kiting; job_done says how many are left."
+    return started
   end
   local found = groups(list, e.position)
   local spawners, worms = counts(list)
