@@ -115,9 +115,9 @@ M.list = {
   },
   job {
     name = "walk_to",
-    short_description = "Walk to a position.",
-    description = "Walk to a position (pathfinding around obstacles).",
-    input_schema = object({x = coordinate(), y = coordinate()}, {"x", "y"}),
+    short_description = "Walk to x, y, or place: a remembered place's name.",
+    description = "Walk to a position (pathfinding around obstacles): x, y, or place, the name of a place in your memory.",
+    input_schema = object({x = coordinate(), y = coordinate(), place = item_name()}),
   },
   job {
     name = "come_to_me",
@@ -207,6 +207,7 @@ M.list = {
             name = item_name(),
             direction = int(0, 3),
             recipe = item_name(),
+            place = item_name(),
             count = int(1, 10000),
             all = {type = "boolean"},
           },
@@ -241,6 +242,7 @@ M.list = {
     input_schema = object({
       x = coordinate(),
       y = coordinate(),
+      place = item_name(),
       radius = int(3, 40, "Default 8"),
       turrets = int(1, 8, "Default 4"),
       walls = {type = "boolean"},
@@ -254,6 +256,7 @@ M.list = {
     input_schema = object({
       x = coordinate(),
       y = coordinate(),
+      place = item_name(),
       radius = int(8, 500, "Default 32 round x, y; 200 near the base"),
       polluted = {type = "boolean"},
     }),
@@ -265,8 +268,24 @@ M.list = {
     input_schema = object({
       x = coordinate(),
       y = coordinate(),
+      place = item_name(),
       vehicle = item_name(),
       leave = {type = "boolean"},
+    }),
+  },
+  {
+    name = "memory",
+    short_description = "When your owner says something is yours (\"this chest/tank is yours\"), names a place or gives a standing rule, call this FIRST, then do the rest. get (name or role): details; chest (x, y, role storage|build|kit|ammo): your owner gives you that chest; vehicle (x, y, name): that car/tank/spidertron is yours, drive takes the name; place (name, x, y): walk_to takes the name; order (text): a standing rule your owner told you (name + replace: rebuild that vehicle if destroyed); note (text): a fact you learned; forget (id or name). Only when your owner says so, except get and note.",
+    description = "When your owner says something is yours (\"this chest is yours\", \"that's your tank\"), names a place or gives a standing rule, call this FIRST (action chest, vehicle, place or order), then do the rest: moving items into a chest does not make it yours. It is what you remember for good (saved with the game; a short index is shown to you as [Memory] each turn). action get: the full details of one entry (name: a vehicle's or place's name, or a chest's role; or id): position, contents, health, fuel, ammo. list (default): everything, with ids. chest: your owner gave you the chest at x, y for a role: storage (spare items; used before making your own), build (building materials and machines you work with: building and crafting take from it), kit (combat gear), ammo. vehicle: your owner gave you the car, tank or spidertron at x, y (name: what they call it, e.g. \"my tank\"; without x, y the one you're in or next to); drive takes that name. place: name a spot (name, x, y; default where you stand), e.g. \"main base\"; walk_to, drive, fortify and clear take place. order: a standing order or preference your owner stated (text); only theirs, never a rule of your own. When they say to make a new one if a vehicle of yours is destroyed: name it and set replace same (or best: the best of its kind you can get); the game then builds it. note: a fact you learned yourself (text; name: what it is about, so a newer one replaces it), e.g. a nest cleared; notes expire. forget: by id, a name, or a chest's role. chest, vehicle, place, order and forget are for when your owner says so.",
+    input_schema = object({
+      action = {type = "string", enum = {"list", "get", "chest", "vehicle", "place", "order", "note", "forget"}},
+      x = coordinate(),
+      y = coordinate(),
+      role = {type = "string", enum = {"storage", "build", "kit", "ammo"}},
+      name = {type = "string", maxLength = 40},
+      text = {type = "string", maxLength = 160},
+      replace = {type = "string", enum = {"same", "best"}},
+      id = int(1, 1000000),
     }),
   },
   -- Cheats: offered only to a local model whose owner allowed them. The relay refuses them unless the latest

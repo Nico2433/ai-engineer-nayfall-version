@@ -4,6 +4,7 @@
 local util = require("scripts.util")
 local engineer = require("scripts.engineer")
 local tools = require("scripts.tools")
+local memory = require("scripts.memory")
 local catalog = require("scripts.catalog")
 local world = require("scripts.world")
 local tasks = require("scripts.tasks")
@@ -717,7 +718,7 @@ ops.poll = function(req)
   local unavailable = rec and rec.entity and rec.entity.valid and not rec.corpse and {"recover_corpse"} or nil
   -- (Events dropped after the cursor because the engineer's stream is bounded: the app is told, util.emit.)
   local overflow = ((storage.event_lost or {})[id] or 0) > after or nil
-  return {pairing = pairing_of(req.app), overflow = overflow, clear_generation = (storage.engineers[id] or {}).chat_gen or 0,
+  return {memory = rec and memory.text(rec) or nil, pairing = pairing_of(req.app), overflow = overflow, clear_generation = (storage.engineers[id] or {}).chat_gen or 0,
     paired = true, world_rev = world_rev, unavailable_tools = unavailable, owner = player and player.name or nil, owner_online = player and player.connected or false, seq = storage.seq, tick = game.tick,
     items = #items > 0 and items or nil, alive = rec ~= nil, busy = (rec and rec.job ~= nil) or nil,
     crafting = (rec and rec.crafting) or nil, keep_busy = M.keep_busy(id) or nil, name = rec and rec.name or nil,

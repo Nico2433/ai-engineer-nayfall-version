@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what was decided, why, and what would make us revisit it.
 
+## 2026-12-15: One `memory` tool; a short index every turn
+
+**Decision (owner's idea).** The engineer remembers chests by role (kit, build, storage, ammo), its vehicles, named places, the owner's standing orders and its own notes, in its record (`rec.memory`, per engineer, saved with the game). One `memory` tool with actions, not parameters on other tools: `marks` is read-only and about pings, and one tool is easier for a 9B model than memory spread over several. The turn input carries a short `[Memory]` index (orders in full); details come from `memory get` or from the tools that use an entry (`walk_to`/`drive`/`fortify`/`clear` take a place, `drive` takes a vehicle's name). Only the owner's own message sets orders, chests, vehicles and places (checked in the app); notes are the engineer's.
+
+**Upkeep.** A destroyed or mined chest or vehicle is dropped with a note. A place linked to a goal follows it; an owner's place whose goal or ore is gone is only flagged. Notes are capped (8), replaced by a newer one about the same spot and expire after 3 game hours. An order with `replace` makes the engineer build a new vehicle when it's free.
+
+**Revisit if** the index grows past what the small model follows, or chests need the same replace order (`replace.lua` is vehicles only).
+
 ## 2026-12-11: Defense is two tools and a drive tool, built on `steps`
 
 **Decision.** `defense` (status, arm, artillery: answers at once) and `fortify` (a job: turrets, walls, ammo; `urgent` is the reaction to an attack) are separate tools, and `drive` is its own job tool. Fortify is a *tolerant* `steps` job (a failed step is skipped and reported, its group's later steps with it) rather than a new job kind; the keep-loaded upkeep and the `base_attacked` event live in `defense.lua`, not in keep-busy, so they work with autopilot off and off Nauvis.

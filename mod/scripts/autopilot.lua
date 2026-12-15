@@ -35,6 +35,7 @@ local POLE, LAB, PACK = "small-electric-pole", "lab", "automation-science-pack"
 local NORTH, EAST, SOUTH, WEST = 0, 1, 2, 3 -- tool direction arguments
 
 local stash = require("scripts.stash")
+M.memory = require("scripts.memory")
 -- The AI counts as busy for this long after the app last said it was in a turn (it polls twice a second).
 M.AI_QUIET_TICKS = 3 * 60
 -- A goal that failed this many times is skipped until keep-busy is turned on again.
@@ -1013,8 +1014,14 @@ end
 -- `opts.no_harvest`: not from farms' harvest chests (the owner's goal products; build_ghosts).
 local function get_items(rec, w, list, label, opts)
   local e = rec.entity
-  local todo, taking, farm_of = {}, {}, {}
-  local sources = stash.chests(rec, state(rec))
+  local todo, taking, farm_of, listed = {}, {}, {}, {}
+  -- The owner's designated chests first (memory.lua: what it builds with, then spare storage), then its own.
+  local sources = {}
+  for _, list in ipairs({M.memory.chests(rec, "build"), M.memory.chests(rec, "storage"), stash.chests(rec, state(rec))}) do
+    for _, c in ipairs(list) do
+      if not listed[c.unit_number] then listed[c.unit_number] = true; sources[#sources + 1] = c end
+    end
+  end
   for _, goal in ipairs(goals.list(rec.id)) do
     for _, out in ipairs(goal.products and goal.block and goal.block.outputs or {}) do
       local chest = out.chest and e.surface.find_entities_filtered{name = CHEST, force = e.force, position = out.chest, radius = 0.5}[1]

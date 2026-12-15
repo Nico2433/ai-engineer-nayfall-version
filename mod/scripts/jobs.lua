@@ -13,6 +13,7 @@ local site = require("scripts.site")
 local compat = require("scripts.compat.loader")
 local imports = require("scripts.imports") -- (imports doesn't require jobs)
 local base_supply = require("scripts.base_supply")
+local memory = require("scripts.memory")
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -1129,6 +1130,14 @@ local function own_sources(rec)
       list[#list + 1] = m
     end
   end
+  -- Chests the owner gave the engineer to build from or store in count as its own (memory.lua).
+  local have = {}
+  for _, m in ipairs(list) do have[m.unit_number] = true end
+  for _, role in ipairs({"build", "storage"}) do
+    for _, m in ipairs(memory.chests(rec, role)) do
+      if not have[m.unit_number] and util.distance(m.position, pos) <= SUPPLY_RADIUS then list[#list + 1] = m end
+    end
+  end
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
   rec.own_view = {tick = game.tick, x = pos.x, y = pos.y, list = list}
   return list
@@ -1157,7 +1166,7 @@ local function machines_with(rec, item, radius, exclude)
       return list
     end
     for _, m in ipairs(view.list) do
-      if m.valid and m.unit_number ~= exclude and util.distance(m.position, pos) <= radius
+      if m.valid and m.unit_number ~= exclude and util.distance(m.position, pos) <= radius and memory.role_of(rec, m) ~= "kit"
         and (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) then
         found[#found + 1] = m
       end
@@ -1175,7 +1184,7 @@ local function machines_with(rec, item, radius, exclude)
       type = {"furnace", "assembling-machine", "container", "logistic-container"}}) do
     -- (Never a belt line's fuel chest: it's the line's.)
     if (takeable(m, item) > 0 or making(m, item) or fed_by_drill(m, item)) and not goals.fuel_chest(m)
-      and not siblings(rec, m) and not (exclude and m.unit_number == exclude) then
+      and not siblings(rec, m) and not (exclude and m.unit_number == exclude) and memory.role_of(rec, m) ~= "kit" then
       found[#found + 1] = m
     end
   end
@@ -1208,7 +1217,11 @@ local function stocked(rec, exclude)
   if not base_supply.on() then return nil end
   local built = rec.built or {}
   -- (A lookup, not stored: own buildings and the excluded unit.)
-  local skip = setmetatable({}, {__index = function(_, unit) return unit == exclude or built[unit] ~= nil end})
+  local given = {}
+  for _, role in ipairs({"build", "storage"}) do
+    for _, m in ipairs(memory.chests(rec, role)) do given[m.unit_number] = true end
+  end
+  local skip = setmetatable({}, {__index = function(_, unit) return unit == exclude or built[unit] ~= nil or given[unit] == true end})
   local memo = {}
   return function(name, used)
     local n = memo[name]

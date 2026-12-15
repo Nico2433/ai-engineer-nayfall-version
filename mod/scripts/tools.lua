@@ -24,6 +24,8 @@ local defense = require("scripts.defense")
 local clear = require("scripts.clear")
 local vehicle = require("scripts.vehicle")
 local kit = require("scripts.kit")
+local memory = require("scripts.memory")
+local stash = require("scripts.stash")
 local M = {}
 local tools = {}
 
@@ -439,6 +441,56 @@ end
 -- `ctx` is a plan context made on first use (it indexes every recipe).
 -- Pings from players it listens to and the force's map tags near the engineer (marks.lua).
 tools.marks = function(rec) return marks.list(rec) end
+
+-- The engineer's memory (memory.lua). The app refuses what only the owner may set.
+tools.memory = function(rec, args)
+  local action = args.action or "list"
+  local function spot()
+    if args.x == nil and args.y == nil then return nil end
+    return {x = number_arg(args, "x"), y = number_arg(args, "y")}
+  end
+  if action == "list" then return memory.list(rec) end
+  if action == "get" then
+    if args.name == nil and args.id == nil then util.fail("get needs name (or role, or id)") end
+    return memory.get(rec, args.name or args.role, args.id)
+  end
+  if action == "chest" then
+    local at = spot()
+    if not at then util.fail("chest needs x, y: the chest your owner pointed at") end
+    local chest = memory.chest_at(rec, at)
+    local c = memory.designate(rec, chest, args.role)
+    local out = {remembered = c.role .. " chest", id = c.id, chest = chest.name, position = util.pos(chest.position),
+      contents = util.contents(chest.get_inventory(defines.inventory.chest))}
+    if c.role == "storage" then
+      local spare = {}
+      for _, it in ipairs(stash.spare(rec)) do spare[#spare + 1] = {item = it[1], count = it[2]} end
+      if #spare > 0 then
+        out.spare_you_carry = spare
+        out.next = "To store your spare items now, insert each into this x, y (one steps job)."
+      end
+    end
+    return out
+  end
+  if action == "vehicle" then
+    local v = memory.set_vehicle(rec, memory.vehicle_at(rec, spot()), args.name)
+    return {remembered = v.label, id = v.id, vehicle = v.entity_name, position = util.pos(v.entity.position)}
+  end
+  if action == "place" then
+    if type(args.name) ~= "string" then util.fail("place needs name") end
+    local p = memory.set_place(rec, args.name, spot() or rec.entity.position, rec.entity.surface.name)
+    return {remembered = p.name, id = p.id, position = util.pos(p), surface = p.surface}
+  end
+  if action == "order" or action == "note" then
+    local e = memory.add(rec, action, args.text, args.name, args.replace)
+    return {remembered = e.text, id = e.id}
+  end
+  if action == "forget" then
+    if args.id == nil and args.name == nil then util.fail("forget needs id (from the list) or name (a place or vehicle)") end
+    if not memory.forget(rec, args.id, args.name) then util.fail("Nothing remembered with that id or name; see memory action list") end
+    return {forgotten = args.id or args.name}
+  end
+  util.fail("action must be list, get, chest, vehicle, place, order, note or forget")
+end
 
 local function machine_category(ctx, force, recipe, surface)
   ctx.plan = ctx.plan or plan.context(force, surface)
@@ -1255,6 +1307,7 @@ end
 -- Jobs (finish later with a job_done / job_failed event)
 
 tools.walk_to = function(rec, args)
+  if args.x == nil and args.y == nil then util.fail("walk_to needs x and y, or place (a remembered name)") end
   number_arg(args, "x"); number_arg(args, "y")
   return jobs.start(rec, "walk", args)
 end
@@ -1413,7 +1466,50 @@ end
 -- Defense and vehicles (defense.lua, vehicle.lua).
 tools.defense = function(rec, args) return defense.run(rec, args) end
 tools.fortify = function(rec, args) return defense.fortify_tool(rec, args) end
-tools.drive = function(rec, args) return vehicle.drive(rec, args) end
+-- A remembered vehicle (memory.lua) for the drive: `vehicle` may be the name the owner calls it. The job is
+-- vehicle.lua's; its start is wrapped to take that very one, and to remember the one driven.
+local drive_start = jobs.kinds.drive.start
+jobs.kinds.drive.start = function(rec, args)
+  local job = drive_start(rec, args)
+  local known = args.remembered and memory.vehicle_by_id(rec, args.remembered)
+  if known then
+    job.vehicle = known.entity
+    job.stage = rec.entity.vehicle == known.entity and "drive" or "approach"
+    job.describe = "driving the " .. known.entity_name .. " to " .. serpent.line({args.x, args.y})
+  end
+  memory.drove(rec, job.vehicle)
+  return job
+end
+
+tools.drive = function(rec, args)
+  local going = args.x ~= nil or args.y ~= nil
+  -- (Without a name it's vehicle.lua's choice, as before: the seat it's in, else the nearest.)
+  local known = going and args.vehicle and memory.vehicle(rec, args.vehicle)
+  if not known then return vehicle.drive(rec, args) end
+  number_arg(args, "x"); number_arg(args, "y")
+  local v, e = known.entity, rec.entity
+  local far = math.floor(util.distance(v.position, e.position))
+  local driver = v.get_driver()
+  if v.surface ~= e.surface then util.fail("Your " .. known.entity_name .. " is on " .. v.surface.name .. "; you're on " .. e.surface.name) end
+  if driver and driver ~= e and driver ~= v then util.fail("Someone else is driving your " .. known.entity_name) end
+  -- A spidertron walks there by itself (its autopilot needs no driver), unless the engineer rides it.
+  if v.type == "spider-vehicle" and e.vehicle ~= v and args.leave ~= false then
+    local at = {x = args.x, y = args.y}
+    local base = util.base_near(util.enemy_bases(v.surface, at, util.NEST_CLEARANCE), at)
+    if base then util.fail("That spot is by an enemy " .. base.name .. "; pick one further from it") end
+    v.autopilot_destination = at
+    memory.drove(rec, v)
+    return {sent = known.entity_name, to = util.pos(at), note = "It walks there by itself (no job_done comes): tell your owner it's on its way."}
+  end
+  if e.vehicle ~= v and far > 80 then
+    util.fail("Your " .. known.entity_name .. " is at " .. serpent.line(util.pos(v.position)) .. ", " .. far .. " tiles away: walk_to it first")
+  end
+  if e.vehicle and e.vehicle ~= v then vehicle.leave_now(rec) end
+  local copy = {}
+  for k, x in pairs(args) do copy[k] = x end
+  copy.vehicle, copy.remembered = known.entity_name, known.id
+  return vehicle.drive(rec, copy)
+end
 tools.clear = function(rec, args) return clear.tool(rec, args) end
 
 tools.recover_corpse = function(rec, args)
@@ -1464,6 +1560,17 @@ tools.run_lua = function(rec, args)
   return {returned = text, printed = #printed > 0 and printed or nil}
 end
 
+-- A remembered place's name (memory.lua) where x, y are taken: read as them, unless given too.
+local PLACED = {walk_to = true, drive = true, fortify = true, clear = true}
+local function at_place(rec, args)
+  if type(args.place) ~= "string" or args.x ~= nil or args.y ~= nil then return args end
+  local c = {}
+  for k, v in pairs(args) do c[k] = v end
+  local p = memory.resolve_place(rec, args.place)
+  c.x, c.y, c.place = p.x, p.y, nil
+  return c
+end
+
 local POSITIONED = {walk_to = true, place = true, pick_up = true, insert = true, take = true}
 tools.steps = function(rec, args)
   local steps = args.steps
@@ -1473,6 +1580,7 @@ tools.steps = function(rec, args)
     if type(step) ~= "table" or not jobs.STEP_ACTIONS[step.action] then
       util.fail("Step " .. i .. ": action must be one of walk_to, mine, place, pick_up, insert, take, give")
     end
+    step = step.action == "walk_to" and at_place(rec, step) or step
     if POSITIONED[step.action] then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
     checked[i] = step.action == "take" and external_take(step, "Step " .. i .. ": ") or step
@@ -1557,6 +1665,7 @@ local function dispatch(id, name, args)
     return copy or t
   end
   args = natural(args, name)
+  if PLACED[name] then args = at_place(rec, args) end
   if name == "steps" and type(args.steps) == "table" then
     local steps
     for i, step in ipairs(args.steps) do

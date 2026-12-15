@@ -28,6 +28,8 @@ local farm = require("scripts.farm")
 local outpost = require("scripts.outpost")
 local defense = require("scripts.defense")
 local storm = require("scripts.storm")
+local memory = require("scripts.memory")
+local replace = require("scripts.replace")
 
 local function init_storage()
   storage.seq = storage.seq or 0
@@ -153,8 +155,11 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 end)
 -- Farm goals count their harvest from what their tower mines, never from stock (farm.tower_mined); a tower the
 -- engineer builds for one is bound to it (farm.placed).
-jobs.on_placed = function(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) end
+jobs.on_placed = function(rec, entity) farm.placed(rec, entity) outpost.placed(rec, entity) goals.part_placed(rec, entity) replace.placed(rec, entity) end
 jobs.place_guard = goals.place_guard
+-- What the engineers remember (memory.lua): a chest or vehicle destroyed, and a little upkeep now and then.
+script.on_event(defines.events.on_object_destroyed, memory.destroyed)
+script.on_nth_tick(90, function() memory.tick() replace.tick() end)
 script.on_event(defines.events.on_tower_mined_plant, farm.tower_mined)
 script.on_event(defines.events.on_tower_planted_seed, farm.tower_planted)
 script.on_event(defines.events.on_pre_player_left_game, function(event)

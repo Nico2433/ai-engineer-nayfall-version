@@ -1251,6 +1251,20 @@ local function add_areas(out, list, cancelled, surface)
   end
 end
 
+-- Where a goal's buildings are: the middle of the biggest box it takes, or nil (memory.lua's places follow it).
+function M.site(goal)
+  local boxes = {}
+  add_areas(boxes, {goal}, true)
+  local best, size
+  for _, b in ipairs(boxes) do
+    local x0, y0 = b.left_top and b.left_top.x or b[1][1], b.left_top and b.left_top.y or b[1][2]
+    local x1, y1 = b.right_bottom and b.right_bottom.x or b[2][1], b.right_bottom and b.right_bottom.y or b[2][2]
+    local n = (x1 - x0) * (y1 - y0)
+    if not size or n > size then best, size = {x = (x0 + x1) / 2, y = (y0 + y1) / 2}, n end
+  end
+  return best
+end
+
 function M.areas(owner, cancelled, surface)
   local out = {}
   add_areas(out, ledger(owner).list, cancelled, surface)

@@ -6,6 +6,8 @@ Date: 14. 12. 2026
     - A worm's spit and flame ammo were counted as no damage (a stream's effects are read from its initial action).
     - The engineer gets out of burning ground even with no one left to shoot.
     - place: a tree or rock on a drill's output tile no longer stops the chest from snapping there.
+    - Memory: a memory tool and a short [Memory] index every turn: chests the owner gives it by role (storage is used before its own chests, building draws from the build chest), its vehicles (driven by name, rebuilt when destroyed if ordered), named places (walk_to and drive take them), standing orders and notes. Gone chests and vehicles are dropped with a note; places follow their goals.
+    - Eval: nauvis-memory-chest.
     - Eval: nauvis-clear-nests (quick tier: 17).
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.68

@@ -4,6 +4,7 @@
 -- furnaces past a few once the ore lines run, and more stone, wood or coal than it needs. Building and
 -- crafting take from them first (autopilot's `get_items`), so nothing put away is lost.
 local util = require("scripts.util")
+local memory = require("scripts.memory")
 local M = {}
 
 M.CHEST = "iron-chest"
@@ -44,6 +45,16 @@ local function surplus(rec, w, s)
     if extra > 0 then out[#out + 1] = {item, extra} end
   end
   table.sort(out, function(a, b) return a[2] > b[2] end)
+  return out
+end
+
+-- What the engineer carries past what it keeps on hand ({item, count}), for the memory tool's hint.
+function M.spare(rec)
+  local out = {}
+  for _, item in ipairs({"iron-ore", "copper-ore", "stone", "wood", "coal"}) do
+    local extra = rec.entity.get_item_count(item) - KEEP[item]
+    if extra > 0 then out[#out + 1] = {item, extra} end
+  end
   return out
 end
 
@@ -90,9 +101,12 @@ function M.decide(rec, w, h, avoid)
   local put = surplus(rec, w, s)
   s.stashing = #put > 0 or nil
   if #put == 0 then return nil end
+  -- The owner's designated storage chest first, then its own.
   local chest
-  for _, c in ipairs(M.chests(rec, s)) do
-    if c.get_inventory(defines.inventory.chest).count_empty_stacks() > 0 then chest = c; break end
+  for _, list in ipairs({memory.chests(rec, "storage"), M.chests(rec, s)}) do
+    for _, c in ipairs(list) do
+      if not chest and c.get_inventory(defines.inventory.chest).count_empty_stacks() > 0 then chest = c end
+    end
   end
   local steps, at = {}, chest and chest.position
   if not at then
