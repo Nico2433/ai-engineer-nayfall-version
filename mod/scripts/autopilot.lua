@@ -5627,6 +5627,19 @@ end
 -- limit of 200 locals.)
 M.SURVEY_UNITS = 24 -- of the tick's planning budget a survey for a held order's refuelling takes (all of it: one a tick)
 M.ORDER_KINDS = {give = true, insert = true}
+-- A hand-mining trip of the build order's own lasts minutes (50 coal: two), and refueling is only decided between jobs: a
+-- line's drills ran dry one after another meanwhile, the engineer holding coal. The trip ends when a machine is about to go
+-- out and it holds enough to fill one; the next decision refuels first, then goes on mining.
+function M.cut_for_fuel(rec, s)
+  local e = rec.entity
+  if game.tick < (s.order_check or 0) or e.get_item_count(goals.fuel_item(e.surface, e.force)) < REFUEL then return end
+  if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end
+  util.take(M.SURVEY_UNITS)
+  s.order_check = game.tick + 300
+  local action = maintenance(rec, survey(rec), true)
+  if action and action.describe == "refueling machines" then jobs.cancel(rec) end
+end
+
 function M.fuel_order(rec, s)
   local job = rec.job
   -- (Not while it's taking from the base, jobs' stock stage: short trips, around where it stands.)
@@ -6037,6 +6050,7 @@ local function run(eid, rec, keep_busy)
     end
   end
   if rec.job and not rec.job.auto then return M.fuel_order(rec, s) end
+  if rec.job and rec.job.kind == "mine" then return M.cut_for_fuel(rec, s) end
   if rec.job or rec.crafting or game.tick < (s.pause_until or 0) then return end
   local ai = (storage.ai_turn or {})[eid]
   if ai and game.tick - ai < M.AI_QUIET_TICKS then return end

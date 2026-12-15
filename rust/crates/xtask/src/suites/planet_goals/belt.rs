@@ -109,7 +109,11 @@ pub async fn belt_line(
     let read = async || lua_json(world, &state_lua).await;
     // The site search's worst case, run on a copy of the goal: every layout and (with fuel drills) every feeder checked in full,
     // none taken, call by call (belt_line.step, one call a tick in play), each call timed by the profiler.
-    let steps = world
+    let mut times: Vec<f64> = Vec::new();
+    let mut steps = String::new();
+    // (The same calls three times, each call's least: a busy machine or a collector pause isn't the search's cost.)
+    for pass in 0..3 {
+        steps = world
         .lua(
             &(modlua(r#"if k:find("scripts.belt_line") then M.B = v end"#)
                 + &tpl(
@@ -123,11 +127,19 @@ pub async fn belt_line(
                 )),
         )
         .await?;
-    let times: Vec<f64> = Regex::new(r"Duration: ([\d.]+)ms")
-        .map_err(|e| e.to_string())?
-        .captures_iter(&steps)
-        .map(|m| number(&m[1]))
-        .collect();
+        let these: Vec<f64> = Regex::new(r"Duration: ([\d.]+)ms")
+            .map_err(|e| e.to_string())?
+            .captures_iter(&steps)
+            .map(|m| number(&m[1]))
+            .collect();
+        if pass == 0 {
+            times = these;
+        } else {
+            for (t, n) in times.iter_mut().zip(these) {
+                *t = t.min(n);
+            }
+        }
+    }
     let most = times.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let tried = Regex::new("tried .*")
         .map_err(|e| e.to_string())?
@@ -213,6 +225,33 @@ pub async fn belt_line(
         !log.iter().any(|t| t.contains(&feeding)),
         "no feeding of the line's machines"
     );
+    // Drills running low while the engineer, holding coal, is on a long hand-mining trip of the build order: the trip is cut and
+    // they're refuelled (they ran dry one after another for the trip's two minutes before).
+    if num(&s0["fuel_drills"]) == 0.0 {
+        let drills = tpl(
+            r#"local rec = storage.engineers[0] local s = rec.entity.surface local goal for _, x in pairs(storage.goals[0].list) do if x.id == "@id@" then goal = x end end local least = 1000 for _, p in ipairs(goal.block.belt.drills) do local d = s.find_entities_filtered{type = "mining-drill", position = p, radius = 0.5}[1] local i = d.get_fuel_inventory() @do@ least = math.min(least, i.get_item_count()) end "#,
+            &[("id", &id)],
+        );
+        let start = modlua(r#"if k:find("scripts.jobs") then M.J = v end"#)
+            + &drills.replace("@do@", r#"i.clear() i.insert{name = "coal", count = 2}"#)
+            + r#"rec.entity.insert{name = "coal", count = 100} M.J.start(rec, "mine", {name = "coal", count = 500}, {origin = "PLAYER"}) rcon.print(game.tick)"#;
+        let from = number(&world.lua(&start).await?);
+        let low =
+            modlua("") + &drills.replace("@do@", "") + r#"rcon.print(game.tick .. "," .. least)"#;
+        server
+            .until_every("the low drills refuelled", 120.0, quick, async || {
+                let got = world.lua(&low).await?;
+                let (tick, least) = got.split_once(',').unwrap_or(("0", "0"));
+                // (Well under the 2 coal's own burn and the 500-coal trip.)
+                check!(
+                    CASE,
+                    number(tick) - from < 1500.0,
+                    "the drills are refuelled during a long mining trip (the least fuelled has {least})"
+                );
+                Ok((number(least) >= 8.0).then_some(()))
+            })
+            .await?;
+    }
     // Warm-up, then a full game minute of the line's own output chests.
     let warm = num(&s0["tick"]) + 1800.0;
     server
