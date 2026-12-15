@@ -18,6 +18,7 @@ pub mod grow;
 pub mod layout_dir;
 pub mod lines;
 pub mod lines_race;
+pub mod memory;
 pub mod migration;
 pub mod models;
 pub mod multi_engineer;
@@ -69,6 +70,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "roster" => || Box::pin(roster::run()),
         "route" => || Box::pin(route::run()),
         "stash" => || Box::pin(stash::run()),
+        "memory" => || Box::pin(memory::run()),
         "tasks" => || Box::pin(tasks::run()),
         _ => return None,
     })

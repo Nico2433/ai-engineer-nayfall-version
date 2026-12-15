@@ -237,6 +237,15 @@ const ARM_CHEST_SETUP: &str = concat!(
     "storage.eval_arm=c rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y}))",
 );
 
+/// An empty iron chest near an engineer carrying spare ore and stone: `{gps}` is the chest. Success: the chest designated as storage in
+/// the engineer's memory and holding what it moved there.
+const MEMORY_CHEST_SETUP: &str = concat!(
+    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
+    "local p=s.find_non_colliding_position('iron-chest',{e.position.x+6,e.position.y},8,0.5,true) ",
+    "local c=s.create_entity{name='iron-chest',position=p,force=e.force} e.insert{name='iron-ore',count=300} e.insert{name='stone',count=250} ",
+    "storage.eval_memory=c rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y}))",
+);
+
 /// DEFEND_SETUP on Lignumis: early research only (the basic turret; darts from the start), medium wrigglers, two loaded turrets.
 const LIGNUMIS_DEFEND_SETUP: &str = concat!(
     "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
@@ -304,7 +313,7 @@ const CLEAR_WORMS_SETUP: &str = concat!(
     "rcon.print(helpers.table_to_json({x=x,y=y}))",
 );
 
-const SCENARIOS: [Scenario; 18] = [
+const SCENARIOS: [Scenario; 19] = [
     s("nauvis-iron", "nauvis", "make me 10 iron plates"),
     s("nauvis-bricks", "nauvis", "automate stone bricks"),
     s("lignumis-bricks", "lignumis", "make me 10 stone bricks"),
@@ -411,6 +420,14 @@ const SCENARIOS: [Scenario; 18] = [
             "nauvis-arm-chest",
             "nauvis",
             "equip yourself for combat, the gear is in the chest at {gps}",
+        )
+    },
+    Scenario {
+        setup: Some(MEMORY_CHEST_SETUP),
+        ..s(
+            "nauvis-memory-chest",
+            "nauvis",
+            "the chest at {gps} is yours for storage, put your spare stuff there",
         )
     },
     Scenario {
@@ -1037,6 +1054,23 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
                 ),
             )
         }
+        "nauvis-memory-chest" => {
+            let r = parse(
+                &world
+                    .lua(
+                        r#"__ai-engineer__ local c=storage.eval_memory local m=storage.engineers[0].memory local role="none" for _,x in ipairs(m and m.chests or {}) do if x.entity==c then role=x.role end end rcon.print(helpers.table_to_json({role=role,items=c.valid and c.get_inventory(defines.inventory.chest).get_item_count() or -1}))"#,
+                    )
+                    .await?,
+            )?;
+            (
+                r["role"] == "storage" && r["items"].as_f64().unwrap_or(0.0) > 0.0,
+                format!(
+                    "the chest's role: {}, items in it: {}",
+                    text(&r["role"]),
+                    r["items"]
+                ),
+            )
+        }
         "nauvis-arm-chest" => {
             // Worn and loaded: mech armor; a full grid whose generation covers what is drawn all the time without far exceeding it, one
             // belt immunity and four batteries at most, a shield; two gun slots at least with a gun and its ammo.
@@ -1649,7 +1683,7 @@ mod tests {
     fn the_default_tier_is_the_quick_one_and_milestones_are_opt_in() {
         let ids = |t: &str| tier(t).unwrap().iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(ids(""), ids("quick"));
-        assert_eq!(ids("quick").len(), 18);
+        assert_eq!(ids("quick").len(), 19);
         assert!(tier("quick").unwrap().iter().all(|s| !s.milestone));
         assert!(
             tier("milestone")

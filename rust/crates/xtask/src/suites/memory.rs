@@ -1,0 +1,480 @@
+//! Real-game test of the engineer's memory (mod/scripts/memory.lua, replace.lua): designated chests, named places, orders and notes,
+//! its vehicles, the upkeep that drops or flags what's gone, and all of it through a save and a load.
+use crate::R;
+use crate::game::Game;
+use crate::harness::{Session, with_session};
+use crate::server::{Server, StartOptions, root};
+use crate::{check, check_eq};
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::time::Duration;
+
+const PRELUDE: &str = "local function mod(n) for k, v in pairs(package.loaded) do if type(k) == 'string' and (k:find('scripts/' .. n .. '.lua', 1, true) or k:find('scripts.' .. n, 1, true)) then return v end end error('no module ' .. n) end local M, G = mod('memory'), mod('goals') local rec = storage.engineers[0] local s = game.surfaces[1]";
+
+const FLAT: &str = concat!(
+    r#"local s=game.surfaces[1] s.peaceful_mode=true s.request_to_generate_chunks({0,0},4) s.force_generate_chunk_requests() "#,
+    r#"for _,e in pairs(s.find_entities_filtered{area={{-80,-80},{80,80}}}) do if e.type~="character" then e.destroy() end end "#,
+    r#"local t={} for x=-80,80 do for y=-80,80 do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) rcon.print("ok")"#,
+);
+
+async fn lua(server: &Server, code: &str) -> R<String> {
+    server.mod_lua(&format!("{PRELUDE} {code}")).await
+}
+
+async fn json_of(server: &Server, expr: &str) -> R<Value> {
+    let text = lua(
+        server,
+        &format!("rcon.print(helpers.table_to_json({expr}))"),
+    )
+    .await?;
+    serde_json::from_str(&text).map_err(|e| format!("not JSON ({e}): {text}"))
+}
+
+async fn block(server: &Server) -> R<String> {
+    lua(server, "rcon.print(M.text(rec) or '')").await
+}
+
+async fn memory(app: &Game, args: Value) -> R<Value> {
+    let r = app.tool("memory", args.clone()).await?;
+    check!("memory/tool", r.ok, "memory {args}: {}", r.error);
+    Ok(r.result)
+}
+
+/// Waits (up to 40 s) until the Lua expression is true.
+async fn until(server: &Server, what: &str, expr: &str) -> R<()> {
+    for _ in 0..200 {
+        if lua(
+            server,
+            &format!("rcon.print(tostring(({expr}) and true or false))"),
+        )
+        .await?
+        .trim()
+            == "true"
+        {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Err(format!(
+        "memory: waited for {what}; the block is:\n{}",
+        block(server).await?
+    ))
+}
+
+pub async fn run() -> R<()> {
+    with_session("memory", async |s: &Session| {
+        let save = root().join(".local").join("memory-save.zip");
+        std::fs::create_dir_all(save.parent().expect("a parent")).map_err(|e| e.to_string())?;
+        let saved: RefCell<String> = RefCell::new(String::new());
+        s.server(StartOptions::port(34470), async |server: &Server| {
+            *saved.borrow_mut() = first(server).await?;
+            server.keep_save(&save).await
+        })
+        .await?;
+        let mut again = StartOptions::port(34472);
+        again.save = Some(save.clone());
+        let text = saved.borrow().clone();
+        let result = s
+            .server(again, async |server: &Server| second(server, &text).await)
+            .await;
+        let _ = std::fs::remove_file(&save);
+        result?;
+        println!("MEMORY TEST PASSED");
+        Ok(())
+    })
+    .await
+}
+
+async fn first(server: &Server) -> R<String> {
+    let app = server.game("test-app");
+    server.lua("rcon.print(1)").await?;
+    server.lua(FLAT).await?;
+    app.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    lua(server, concat!(
+        "for _, c in ipairs({{'wooden-chest', 10}, {'steel-chest', 14}, {'wooden-chest', 18}}) do s.create_entity{name = c[1], position = {c[2] + 0.5, 0.5}, force = rec.entity.force} end ",
+        "rec.entity.insert{name = 'iron-ore', count = 120} rcon.print('ok')",
+    ))
+    .await?;
+
+    // Chests by role.
+    let out = memory(
+        &app,
+        json!({"action": "chest", "x": 10, "y": 0, "role": "storage"}),
+    )
+    .await?;
+    check!(
+        "memory/chest",
+        out["spare_you_carry"][0]["item"] == "iron-ore",
+        "the storage result says what's spare: {out}"
+    );
+    memory(
+        &app,
+        json!({"action": "chest", "x": 14, "y": 0, "role": "build"}),
+    )
+    .await?;
+    memory(
+        &app,
+        json!({"action": "chest", "x": 18, "y": 0, "role": "kit"}),
+    )
+    .await?;
+    let none = app
+        .tool(
+            "memory",
+            json!({"action": "chest", "x": 40, "y": 40, "role": "ammo"}),
+        )
+        .await?;
+    check!("memory/chest", !none.ok, "no chest there is refused");
+    check_eq!(
+        "memory/api",
+        json_of(server, "{storage = M.chest(rec, 'storage').position.x, build = M.chest(rec, 'build').name, kit = M.chest(rec, 'kit').position.x, ammo = M.chest(rec, 'ammo') ~= nil}").await?,
+        json!({"storage": 10.5, "build": "steel-chest", "kit": 18.5, "ammo": false}),
+        "memory.chest finds each role"
+    );
+
+    // Places, orders, notes.
+    memory(
+        &app,
+        json!({"action": "place", "name": "main base", "x": 30, "y": 5}),
+    )
+    .await?;
+    let walk = app
+        .tool("walk_to", json!({"place": "the Main Base"}))
+        .await?;
+    check!(
+        "memory/place",
+        walk.ok,
+        "walk_to takes a place: {}",
+        walk.error
+    );
+    check_eq!(
+        "memory/place",
+        json_of(server, "rec.job.target or {x = rec.job.x}").await?["x"],
+        json!(30),
+        "to the place"
+    );
+    app.tool("stop", json!({})).await?;
+    let unknown = app.tool("walk_to", json!({"place": "moon"})).await?;
+    check!(
+        "memory/place",
+        !unknown.ok && unknown.error.contains("main base"),
+        "an unknown place names the known ones: {}",
+        unknown.error
+    );
+    memory(
+        &app,
+        json!({"action": "order", "text": "keep 50 repair packs"}),
+    )
+    .await?;
+    let text = block(server).await?;
+    for part in [
+        "keep 50 repair packs",
+        "chest storage: at (10.5,0.5)",
+        "chest kit:",
+        "places: main base",
+    ] {
+        check!(
+            "memory/block",
+            text.contains(part),
+            "the block has {part}: {text}"
+        );
+    }
+    let got = memory(&app, json!({"action": "get", "name": "build"})).await?;
+    check_eq!(
+        "memory/get",
+        got["chest"],
+        json!("steel-chest"),
+        "get by role: {got}"
+    );
+
+    // Building and crafting take from the build chest.
+    lua(
+        server,
+        "M.chest(rec, 'build').insert{name = 'iron-gear-wheel', count = 9} rcon.print('ok')",
+    )
+    .await?;
+    let take = json_of(server, "(mod('autopilot').H.get_items(rec, mod('autopilot').survey(rec), {{'iron-gear-wheel', 5}}, 't'))").await?;
+    check!(
+        "memory/build",
+        take["args"]["steps"][0]["x"] == json!(14.5),
+        "gears come from the build chest: {take}"
+    );
+
+    // Keep-busy stashes into the storage chest before making one of its own.
+    lua(server, concat!(
+        "local inv = rec.entity.get_main_inventory() rec.entity.insert{name = 'iron-ore', count = 400} ",
+        "while inv.count_empty_stacks() > 3 do rec.entity.insert{name = 'iron-gear-wheel', count = 100} end rcon.print('ok')",
+    ))
+    .await?;
+    server.lua("game.speed=10").await?;
+    app.test_keep_busy(true).await?;
+    until(
+        server,
+        "the ore to be stashed",
+        "rec.entity.get_item_count('iron-ore') == 0",
+    )
+    .await?;
+    app.test_keep_busy(false).await?;
+    app.tool("stop", json!({})).await?;
+    check!(
+        "memory/stash",
+        json_of(server, "{n = M.chest(rec, 'storage').get_item_count('iron-ore'), own = s.count_entities_filtered{name = 'iron-chest'}}").await?["own"] == json!(0),
+        "the designated chest took it: no chest of its own"
+    );
+    lua(
+        server,
+        "rec.entity.remove_item{name = 'iron-gear-wheel', count = 100000} rcon.print('ok')",
+    )
+    .await?;
+
+    // A place follows the goal it stands at, is relinked to a newer one, and is only flagged when there is none.
+    lua(server, concat!(
+        "local function make(x) return G.add_custom(rec, {kind = 'automate', item = 'iron-plate', status = 'PAUSED', surface = 'nauvis', origin = 'PLAYER', tasks = {}, ",
+        "outpost = {boxes = {{left_top = {x = x, y = 38}, right_bottom = {x = x + 6, y = 42}}}}}) end storage.memory_goal = make(-40).id rcon.print('ok')",
+    ))
+    .await?;
+    memory(
+        &app,
+        json!({"action": "place", "name": "iron production", "x": -36, "y": 36}),
+    )
+    .await?;
+    lua(server, "G.get(0, storage.memory_goal).outpost.boxes = {{left_top = {x = 20, y = 38}, right_bottom = {x = 26, y = 42}}} M.check(rec) rcon.print('ok')").await?;
+    let moved = memory(&app, json!({"action": "get", "name": "iron production"})).await?;
+    check_eq!(
+        "memory/follow",
+        moved["position"],
+        json!({"x": 24, "y": 36}),
+        "the place follows the line rebuilt elsewhere: {moved}"
+    );
+    lua(
+        server,
+        "G.get(0, storage.memory_goal).status = 'CANCELLED' M.check(rec) rcon.print('ok')",
+    )
+    .await?;
+    let text = block(server).await?;
+    check!(
+        "memory/flag",
+        text.contains("iron production (gone: ask your owner)"),
+        "flagged, kept: {text}"
+    );
+    lua(server, concat!(
+        "G.add_custom(rec, {kind = 'automate', item = 'iron-plate', status = 'PAUSED', surface = 'nauvis', origin = 'PLAYER', tasks = {}, ",
+        "outpost = {boxes = {{left_top = {x = 50, y = 38}, right_bottom = {x = 56, y = 42}}}}}) M.check(rec) rcon.print('ok')",
+    ))
+    .await?;
+    let again = memory(&app, json!({"action": "get", "name": "iron production"})).await?;
+    check!(
+        "memory/flag",
+        again["position"]["x"] == json!(54) && again["invalid"].is_null(),
+        "found again with the new goal: {again}"
+    );
+    lua(
+        server,
+        "for _, g in ipairs(G.list(0)) do g.status = 'CANCELLED' end rcon.print('ok')",
+    )
+    .await?;
+
+    // Notes are capped, replaced by newer ones about the same spot and expire; orders stay.
+    for i in 1..=11 {
+        memory(
+            &app,
+            json!({"action": "note", "text": format!("fact number {i}")}),
+        )
+        .await?;
+    }
+    memory(
+        &app,
+        json!({"action": "note", "text": "nest at (300,-120) seen"}),
+    )
+    .await?;
+    memory(
+        &app,
+        json!({"action": "note", "text": "nest at (300,-120) cleared"}),
+    )
+    .await?;
+    let list = memory(&app, json!({"action": "list"})).await?;
+    let notes: Vec<&str> = list["notes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| n["text"].as_str())
+        .collect();
+    check!(
+        "memory/cap",
+        notes.len() == 8 && !notes.contains(&"fact number 1") && notes.contains(&"fact number 11"),
+        "the oldest facts go: {notes:?}"
+    );
+    check!(
+        "memory/replace",
+        !notes.contains(&"nest at (300,-120) seen")
+            && notes.contains(&"nest at (300,-120) cleared"),
+        "{notes:?}"
+    );
+    check_eq!(
+        "memory/cap",
+        list["orders"][0]["text"],
+        json!("keep 50 repair packs"),
+        "the order stays"
+    );
+    lua(server, "for _, e in ipairs(rec.memory.entries) do if e.kind == 'note' then e.tick = game.tick - M.NOTE_TTL - 1 end e.tick = e.kind == 'order' and 0 or e.tick end M.check(rec) rcon.print('ok')").await?;
+    let list = memory(&app, json!({"action": "list"})).await?;
+    check!(
+        "memory/expire",
+        list["notes"].as_array().is_none_or(|n| n.is_empty())
+            && list["orders"][0]["id"].is_number(),
+        "notes expire, orders don't: {list}"
+    );
+    for i in 1..=8 {
+        memory(&app, json!({"action": "note", "text": format!("{i} {}", "a long fact about the factory ".repeat(5))})).await?;
+    }
+    let text = block(server).await?;
+    check!(
+        "memory/size",
+        text.len() <= 1100 && text.contains("left out") && text.contains("keep 50 repair packs"),
+        "capped: {} {text}",
+        text.len()
+    );
+    lua(server, "for i = #rec.memory.entries, 1, -1 do if rec.memory.entries[i].kind == 'note' then table.remove(rec.memory.entries, i) end end rcon.print('ok')").await?;
+
+    // A destroyed chest is dropped with a note.
+    lua(server, "M.chest(rec, 'kit').destroy() rcon.print('ok')").await?;
+    until(server, "the kit chest to be forgotten", "M.chest(rec, 'kit') == nil and (M.text(rec) or ''):find('kit chest at (18.5,0.5) is gone', 1, true)").await?;
+
+    // Vehicles: remembered by name, shown short, detailed on demand, driven by name to a place.
+    lua(server, "s.create_entity{name = 'car', position = {0, 20}, force = rec.entity.force} rcon.print('ok')").await?;
+    memory(
+        &app,
+        json!({"action": "vehicle", "x": 0, "y": 20, "name": "my car"}),
+    )
+    .await?;
+    let text = block(server).await?;
+    check!(
+        "memory/vehicle",
+        text.contains("my car: car (no fuel)") && !text.contains("health"),
+        "one short line: {text}"
+    );
+    let got = memory(&app, json!({"action": "get", "name": "my car"})).await?;
+    check!(
+        "memory/vehicle",
+        got["health"].as_str().is_some_and(|h| h.contains('/')),
+        "details on demand: {got}"
+    );
+    lua(
+        server,
+        "rec.entity.insert{name = 'coal', count = 60} rcon.print('ok')",
+    )
+    .await?;
+    let drive = app
+        .tool("drive", json!({"vehicle": "the car", "place": "main base"}))
+        .await?;
+    check!(
+        "memory/drive",
+        drive.ok,
+        "drive by the owner's name to a place: {}",
+        drive.error
+    );
+    check_eq!(
+        "memory/drive",
+        json_of(server, "{rec.job.vehicle.position.y, rec.job.target.x}").await?,
+        json!([20, 30]),
+        "the remembered car, to the place"
+    );
+    app.tool("stop", json!({})).await?;
+    lua(server, "local e = rec.entity if e.vehicle then e.vehicle.set_driver(nil) end s.create_entity{name = 'spidertron', position = {-20, 20}, force = e.force} rcon.print('ok')").await?;
+    memory(
+        &app,
+        json!({"action": "vehicle", "x": -20, "y": 20, "name": "spider"}),
+    )
+    .await?;
+    let sent = app
+        .tool("drive", json!({"vehicle": "spider", "place": "main base"}))
+        .await?;
+    check!(
+        "memory/drive",
+        sent.ok && sent.result["sent"] == "spidertron",
+        "a spidertron is sent without riding: {} {}",
+        sent.result,
+        sent.error
+    );
+    check_eq!(
+        "memory/drive",
+        json_of(server, "(function() local v = M.vehicle(rec, 'spider').entity return {x = v.autopilot_destination.x, riding = rec.entity.vehicle ~= nil} end)()").await?,
+        json!({"x": 30, "riding": false}),
+        "its autopilot has the place"
+    );
+
+    // Without an order a destroyed vehicle is only dropped; with one a new one is built, fuelled and remembered.
+    lua(
+        server,
+        "M.vehicle(rec, 'spider').entity.destroy() rcon.print('ok')",
+    )
+    .await?;
+    until(
+        server,
+        "the spidertron to be forgotten",
+        "M.vehicle(rec, 'spider') == nil and M.replacing(rec) == nil",
+    )
+    .await?;
+    memory(&app, json!({"action": "order", "text": "if your car breaks, make a new one", "name": "my car", "replace": "same"})).await?;
+    lua(
+        server,
+        "storage.ai_turn = {} M.vehicle(rec, 'my car').entity.destroy() rcon.print('ok')",
+    )
+    .await?;
+    until(
+        server,
+        "the order to say what's missing",
+        "M.replacing(rec) and M.replacing(rec).pending.missing",
+    )
+    .await?;
+    let text = block(server).await?;
+    check!(
+        "memory/replace-missing",
+        text.contains("replacing my car"),
+        "the order stays pending: {text}"
+    );
+    lua(server, "rec.entity.insert{name = 'car', count = 1} rec.entity.insert{name = 'coal', count = 40} M.replacing(rec).pending.retry = nil rcon.print('ok')").await?;
+    until(
+        server,
+        "the new car",
+        "M.replacing(rec) == nil and M.vehicle(rec, 'my car') ~= nil",
+    )
+    .await?;
+    check_eq!(
+        "memory/replace",
+        json_of(server, "(function() local v = M.vehicle(rec, 'my car').entity return {name = v.name, fuelled = not v.get_fuel_inventory().is_empty()} end)()").await?,
+        json!({"name": "car", "fuelled": true}),
+        "a new car, fuelled, under the old name"
+    );
+    until(server, "the job to end", "rec.job == nil").await?;
+    memory(&app, json!({"action": "forget", "name": "main base"})).await?;
+    memory(
+        &app,
+        json!({"action": "place", "name": "home base", "x": 0, "y": 0}),
+    )
+    .await?;
+    block(server).await
+}
+
+async fn second(server: &Server, saved: &str) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    let text = block(server).await?;
+    check_eq!("memory/save", text, saved, "the same memory after a load");
+    check_eq!(
+        "memory/save",
+        json_of(
+            server,
+            "{chest = M.chest(rec, 'storage').name, car = M.vehicle(rec, 'my car').entity.name}"
+        )
+        .await?,
+        json!({"chest": "wooden-chest", "car": "car"}),
+        "the references still point at them"
+    );
+    lua(server, "M.chest(rec, 'storage').destroy() rcon.print('ok')").await?;
+    until(
+        server,
+        "the chest destroyed after a load to be dropped",
+        "M.chest(rec, 'storage') == nil",
+    )
+    .await?;
+    Ok(())
+}

@@ -230,6 +230,8 @@ pub const SILENT_NUDGE: &str = "[App] Your reply was empty and nothing is runnin
 pub const INSERT_NUDGE: &str = "[App] You said you put items into a building or chest, but you never called insert, so nothing went in. Call insert with the requested item and count; report its result.";
 pub const HAND_OVER_NUDGE: &str = "[App] Your owner asked you to give them something, and it isn't in their inventory yet. Call give with the requested item and count, even if you don't have them yet; report its result.";
 
+pub const YOURS_NUDGE: &str = "[App] Your owner gave you something to keep, but you didn't save it: call memory now (action chest with x, y and role, or vehicle), then tell them in one short sentence.";
+
 pub fn give_count_nudge(given: f64, item: &str) -> String {
     format!(
         "[App] Your give handed over only {} {item}, not what you said. Tell your owner the real number in one short sentence (and, if you can, get the rest and give it).",
@@ -485,6 +487,10 @@ fn owner_cancels(input: &str) -> Option<bool> {
                 .is_match(&strip_label(l))
         })
     })
+}
+
+fn gives_ownership(text: &str) -> bool {
+    rx!(r"\b(is|are) (now )?yours\b|\b(es|son) tuy[oa]s?\b", i).is_match(text)
 }
 
 fn claims_inserted(text: &str) -> bool {
@@ -1179,6 +1185,8 @@ struct State {
     done: Vec<Spoken>,
     spoken_from: usize,
     hand_over: bool,
+    /// The owner said something is now the engineer's, and no memory call has saved it yet.
+    yours: bool,
     /// The owner's open one-time count (count, item): a goal for that item is refused once. Kept across turns, since
     /// the mining or crafting before it ends the turn.
     one_time: Option<(String, String)>,
@@ -1380,6 +1388,7 @@ impl Agent {
                 done: vec![],
                 spoken_from: 0,
                 hand_over: false,
+                yours: false,
                 one_time: None,
                 automate: None,
                 open_request: None,
@@ -1957,6 +1966,13 @@ impl Agent {
         }
         // The latest give that finished, from this turn's events or tool results.
         let mut given = last_give(input);
+        // "This chest is yours": nudged until memory saves it (small models move the items and say it is theirs).
+        if spoken
+            .iter()
+            .any(|l| l.starts_with("[Your owner says]") && gives_ownership(&strip_label(l)))
+        {
+            self.st.borrow_mut().yours = true;
+        }
         // An owner's "give me ..." stays open across turns until a give job runs.
         if !spoken.is_empty() && !greeting {
             if asks_for_items(input) {
@@ -2138,6 +2154,9 @@ impl Agent {
                     Some(HAND_OVER_NUDGE.into())
                 } else if claims_inserted(&said) && !inserted {
                     Some(INSERT_NUDGE.into())
+                } else if self.st.borrow().yours && self.catalog.find("memory").is_some() {
+                    self.st.borrow_mut().yours = false;
+                    Some(YOURS_NUDGE.into())
                 } else if missing_goal.is_some() {
                     asks_goal = true;
                     missing_goal
@@ -2474,6 +2493,9 @@ impl Agent {
                     let mut s = self.st.borrow_mut();
                     s.hand_over = false;
                     s.one_time = None;
+                }
+                if name == "memory" && !is_error {
+                    self.st.borrow_mut().yours = false;
                 }
                 let inserts = name == "insert"
                     || (name == "steps" && input_text.contains("\"action\":\"insert\""));

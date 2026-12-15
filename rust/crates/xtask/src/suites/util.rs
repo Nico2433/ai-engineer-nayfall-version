@@ -204,13 +204,29 @@ pub fn parity_catalog() -> R<Value> {
                 tool["short_description"] = json!(short);
             }
             Some("steps") => {
-                tool["input_schema"]["properties"]["steps"]["items"]["properties"]["all"] =
-                    json!({"type": "boolean"});
+                let items = &mut tool["input_schema"]["properties"]["steps"]["items"];
+                items["properties"]["all"] = json!({"type": "boolean"});
+                items["properties"]["place"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+            }
+            // Places (the engineer's memory): walk_to takes one instead of x, y.
+            Some("walk_to") => {
+                tool["short_description"] =
+                    json!("Walk to x, y, or place: a remembered place's name.");
+                tool["description"] = json!(
+                    "Walk to a position (pathfinding around obstacles): x, y, or place, the name of a place in your memory. Runs over time: you'll get a job_done or job_failed event. Starting a job replaces the current one."
+                );
+                tool["input_schema"]["properties"]["place"] =
+                    json!({"type": "string", "minLength": 1, "maxLength": 100});
+                tool["input_schema"]
+                    .as_object_mut()
+                    .ok_or("walk_to schema")?
+                    .remove("required");
             }
             _ => {}
         }
     }
-    // The defense tools (`defense`, `fortify`, `clear`, `drive`), added after the frozen fixture: placed before the cheats, as in the mod.
+    // The tools added after it (`defense`, `fortify`, `clear`, `drive`, `memory`), added after the frozen fixture: placed before the cheats, as in the mod.
     let added: Vec<Value> =
         serde_json::from_str(include_str!("defense_tools.json")).map_err(|e| e.to_string())?;
     let list = fixture.as_array_mut().ok_or("expected a tool array")?;

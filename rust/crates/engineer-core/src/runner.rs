@@ -139,6 +139,25 @@ pub fn bound_catalog(list: &[CatalogEntry], keep: &[Option<String>]) -> Vec<Cata
 pub const AUTO_TURNS: i64 = 12;
 /// After a restart, messages and events newer than this (5 game minutes) are still handled; older ones are skipped.
 pub const RESUME_TICKS: i64 = 5 * 60 * 60;
+/// The most of the engineer's memory put in one turn's input (the mod already keeps it shorter).
+pub const MEMORY_CHARS: usize = 1200;
+
+/// The `[Memory]` part of a turn's input: what the mod remembers for this engineer, cut at a line past `MEMORY_CHARS`.
+pub fn memory_block(memory: &str) -> String {
+    let mut text = String::new();
+    for line in memory.lines() {
+        if text.chars().count() + line.chars().count() + 1 > MEMORY_CHARS {
+            text.push_str("\n(more: memory action list)");
+            break;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(line);
+    }
+    format!("[Memory] (saved in the game; the latest one is the current one)\n{text}")
+}
+
 /// Keep-busy: once the mod's build order is done, game ticks with nothing running before the AI is woken (3 s).
 pub const IDLE_NUDGE_TICKS: i64 = 3 * 60;
 /// The wait doubles each time a wake-up starts nothing, up to this (2 game minutes).
@@ -564,6 +583,8 @@ struct Inner {
     resume_pending: bool,
     spent: f64,
     owner_asked_last: bool,
+    /// What the mod remembers for this engineer, from the last poll.
+    memory: Option<String>,
     keep_busy: bool,
     busy_notice: Option<String>,
     name: Option<String>,
@@ -661,6 +682,20 @@ impl Hooks for RunnerHooks {
         if catalog.cheat_names.contains(name) && !r.inner.borrow().owner_asked_last {
             return Ok(ToolResult::Err("Cheats only work on your owner's requests, and the latest request is from another player. Do it the normal way.".into()));
         }
+        // What the engineer remembers on the owner's word is only theirs to set: a note of its own is the exception.
+        if name == "memory" {
+            let action = input["action"].as_str().unwrap_or("list");
+            let asked = r.inner.borrow().owner_asked_last;
+            let spoke = self.turn.owner_spoke.get();
+            let refused = match action {
+                "list" | "get" | "note" => false,
+                "order" | "forget" => !(asked && spoke),
+                _ => !asked,
+            };
+            if refused {
+                return Ok(ToolResult::Err("Not saved: only your owner can tell you to remember or forget that, in their own message. Do it when they ask; a fact you learned goes in action note.".into()));
+            }
+        }
         let result = r.game.tool(name, input).await?;
         if matches!(result, ToolResult::Ok(_))
             && (catalog.job_names.contains(name) || name == "remind_me")
@@ -727,6 +762,7 @@ impl Runner {
                 resume_pending: false,
                 spent: 0.0,
                 owner_asked_last: false,
+                memory: None,
                 keep_busy: false,
                 busy_notice: None,
                 name: None,
@@ -955,6 +991,7 @@ impl Runner {
                 i.pending_pairing = None;
             }
             i.last_tick = poll.tick.unwrap_or(i.last_tick);
+            i.memory = poll.memory.clone();
         }
         // Cheat tools are offered only while the map allows them too (admins change it in game).
         self.agent.set_map_cheats(poll.cheats_allowed);
@@ -1711,6 +1748,9 @@ impl Runner {
         }
         if let Some(w) = &world {
             parts.push(format!("[World] {w}"));
+        }
+        if let Some(m) = self.inner.borrow().memory.as_deref() {
+            parts.push(memory_block(m));
         }
         let keep_busy = self.inner.borrow().keep_busy;
         if let Some(b) = &busy_notice {

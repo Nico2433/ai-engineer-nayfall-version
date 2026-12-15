@@ -10,12 +10,17 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 pub fn catalog() -> Catalog {
+    Catalog::new(&catalog_tools())
+}
+
+/// The frozen parity catalog's tools.
+pub fn catalog_tools() -> Vec<Value> {
     let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/tools.json"
     ))
     .unwrap();
-    Catalog::new(&serde_json::from_str::<Vec<Value>>(&text).unwrap())
+    serde_json::from_str(&text).unwrap()
 }
 
 pub fn text(t: &str) -> Value {
@@ -164,6 +169,7 @@ pub struct GameState {
     pub tip_calls: usize,
     pub world_fails: usize,
     pub cheats_allowed: bool,
+    pub memory: Option<String>,
     pub published: Vec<Value>,
     pub models_known: bool,
     pub pairing: i64,
@@ -318,6 +324,7 @@ impl Game for FakeGame {
             autopilot: s.autopilot,
             keep_busy_state: s.keep_busy_state.clone(),
             cheats_allowed: s.cheats_allowed,
+            memory: s.memory.clone(),
             models_known: s.models_known,
             pairing: Some(s.pairing),
             model_request: s.model_request.clone(),

@@ -86,6 +86,8 @@ pub struct Poll {
     pub overflow: bool,
     /// How many times this engineer's chat was cleared (durable: unlike the `reset` event it can't be lost).
     pub clear_generation: Option<i64>,
+    /// What the engineer remembers (the mod's `memory`: chests, places, orders, notes), as the text the model reads.
+    pub memory: Option<String>,
 }
 
 impl Poll {
@@ -138,6 +140,10 @@ impl Poll {
                 .and_then(|r| Some((r.get("id")?.as_i64()?, r.get("name")?.as_str()?.to_string()))),
             overflow: b("overflow"),
             clear_generation: v["clear_generation"].as_i64(),
+            memory: v["memory"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(String::from),
         }
     }
 }

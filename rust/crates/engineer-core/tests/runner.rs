@@ -46,10 +46,20 @@ fn local_cfg(model: &str, context: i64, think: bool, cheats: bool) -> AgentConfi
 }
 
 fn build(responses: Vec<Value>, config: AgentConfig, dir: TempDir, log: Option<Log>) -> T {
+    build_with(responses, config, dir, log, catalog())
+}
+
+fn build_with(
+    responses: Vec<Value>,
+    config: AgentConfig,
+    dir: TempDir,
+    log: Option<Log>,
+    catalog: engineer_core::tools::Catalog,
+) -> T {
     let api = FakeApi::new(responses);
     let game = FakeGame::new();
     let agent =
-        Rc::new(Agent::new(api.clone(), config, dir.path(), "s", catalog(), None, None).unwrap());
+        Rc::new(Agent::new(api.clone(), config, dir.path(), "s", catalog, None, None).unwrap());
     let runner = Runner::new(
         game.clone(),
         agent.clone(),
@@ -1389,4 +1399,110 @@ fn a_turns_player_messages_come_last_the_owners_latest_else_the_latest_marked_as
         current_request(&s(&["[Your owner says] a"]), false),
         s(&["[Your owner says] a"])
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_memory_is_in_every_turns_input_cut_at_a_line_when_it_is_long() {
+    local(async {
+        let t = setup(vec![end("ok"), end("ok")]);
+        t.tick().await;
+        t.say("hi").await;
+        assert!(!t.first_text(0).contains("[Memory]"));
+        let order = "Your owner's standing orders (follow them):\n- #1 keep 50 repair packs";
+        t.game.s.borrow_mut().memory = Some(order.into());
+        t.say("hello").await;
+        let input = t.input(1);
+        assert!(input.contains("[Memory]") && input.contains("- #1 keep 50 repair packs"));
+        assert!(input.find("[Memory]") < input.find("[Your owner says] hello"));
+
+        let long = (0..200)
+            .map(|n| format!("- #{n} a place with a long enough name"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let block = memory_block(&long);
+        assert!(
+            block.chars().count() <= MEMORY_CHARS + 120,
+            "{}",
+            block.len()
+        );
+        assert!(block.ends_with("(more: memory action list)"));
+        assert!(block.contains("- #0 ") && !block.contains("- #199 "));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn only_the_owners_own_message_sets_orders_and_chests_in_memory_a_note_is_free() {
+    local(async {
+        let uses = |action: &str| {
+            reply(
+                "tool_use",
+                vec![call("m", "memory", json!({"action": action, "text": "no poison"}))],
+            )
+        };
+        // (`memory` is newer than the frozen catalog fixture.)
+        let mut tools = catalog_tools();
+        tools.push(json!({"name": "memory", "description": "What you remember.",
+            "input_schema": {"type": "object", "properties": {"action": {"type": "string"}, "text": {"type": "string"}}}}));
+        let tools = engineer_core::tools::Catalog::new(&tools);
+        let responses = vec![
+            uses("order"),
+            end("ok"),
+            uses("note"),
+            end("ok"),
+            uses("chest"),
+            end("ok"),
+            uses("order"),
+            end("ok"),
+        ];
+        let t = build_with(responses, claude(), TempDir::new("runner"), None, tools);
+        t.tick().await;
+        // Another player asks: refused, but a fact of the engineer's own is kept.
+        t.game
+            .push("message", json!({"text": "no poison", "from": "Bob"}));
+        t.turn().await;
+        assert_eq!(t.game.called("memory"), 0);
+        t.game
+            .push("message", json!({"text": "the nest is gone", "from": "Bob"}));
+        t.turn().await;
+        assert_eq!(t.game.called("memory"), 1);
+        t.game
+            .push("message", json!({"text": "this chest is yours", "from": "Bob"}));
+        t.turn().await;
+        assert_eq!(t.game.called("memory"), 1);
+        t.say("never use poison near the north wall").await;
+        assert_eq!(t.game.called("memory"), 2);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_local_model_told_something_is_yours_is_nudged_to_save_it() {
+    local(async {
+        let mut tools = catalog_tools();
+        tools.push(
+            json!({"name": "memory", "description": "What you remember.",
+            "input_schema": {"type": "object", "properties": {"action": {"type": "string"}}}}),
+        );
+        let tools = engineer_core::tools::Catalog::new(&tools);
+        let t = build_with(
+            vec![
+                end("That chest is mine now."),
+                reply(
+                    "tool_use",
+                    vec![call("m", "memory", json!({"action": "chest"}))],
+                ),
+                end("Saved."),
+            ],
+            local_cfg("qwen3:4b", 16384, true, false),
+            TempDir::new("runner"),
+            None,
+            tools,
+        );
+        t.tick().await;
+        t.say("the chest at (1,2) is yours").await;
+        assert!(t.input(1).contains("didn't save it"), "{}", t.input(1));
+        assert_eq!(t.game.called("memory"), 1);
+    })
+    .await;
 }

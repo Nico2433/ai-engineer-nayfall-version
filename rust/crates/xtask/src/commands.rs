@@ -31,6 +31,7 @@ pub const SUITES: &[Suite] = &[
     s("grow", ""),
     s("route", ""),
     s("stash", ""),
+    s("memory", ""),
     s("order", ""),
     s("corpse", ""),
     s(
