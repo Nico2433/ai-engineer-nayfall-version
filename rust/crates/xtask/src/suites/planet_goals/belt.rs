@@ -233,8 +233,11 @@ pub async fn belt_line(
             &[("id", &id)],
         );
         let start = modlua(r#"if k:find("scripts.jobs") then M.J = v end"#)
-            + &drills.replace("@do@", r#"i.clear() i.insert{name = "coal", count = 2}"#)
-            + r#"rec.entity.insert{name = "coal", count = 100} M.J.start(rec, "mine", {name = "coal", count = 500}, {origin = "PLAYER"}) rcon.print(game.tick)"#;
+            + &drills.replace(
+                "@do@",
+                r#"i.clear() i.insert{name = goal.line.fuel, count = 2}"#,
+            )
+            + r#"rec.entity.insert{name = goal.line.fuel, count = 100} M.J.start(rec, "mine", {name = goal.line.fuel, count = 500}, {origin = "PLAYER"}) rcon.print(game.tick)"#;
         let from = number(&world.lua(&start).await?);
         let low =
             modlua("") + &drills.replace("@do@", "") + r#"rcon.print(game.tick .. "," .. least)"#;

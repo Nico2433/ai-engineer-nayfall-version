@@ -5639,7 +5639,15 @@ M.ORDER_KINDS = {give = true, insert = true}
 -- out and it holds enough to fill one; the next decision refuels first, then goes on mining.
 function M.cut_for_fuel(rec, s)
   local e = rec.entity
-  if game.tick < (s.order_check or 0) or e.get_item_count(goals.fuel_item(e.surface, e.force)) < REFUEL then return end
+  -- (Never a trip an order of the owner's waits on: cut, it would be dropped: held_order, starter.)
+  if rec.held_order or rec.starter or rec.job.held_order then return end
+  -- Only the trip that gathers the world's fuel itself: a goal's own mining (a vault for the research it unlocks) isn't cut.
+  -- (A burnable item first: goals.fuel_item settles and remembers the world's fuel, which waits for what the world's own goals set up.)
+  local mined = rec.job.item and prototypes.item[rec.job.item]
+  if not (mined and (mined.fuel_value or 0) > 0) then return end
+  local fuel_item = goals.fuel_item(e.surface, e.force)
+  if rec.job.item ~= fuel_item then return end
+  if game.tick < (s.order_check or 0) or e.get_item_count(fuel_item) < REFUEL then return end
   if not util.turn(rec.id .. ":fuel", nil, util.budget_left() >= M.SURVEY_UNITS) then return end
   util.take(M.SURVEY_UNITS)
   s.order_check = game.tick + 300
