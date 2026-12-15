@@ -1320,6 +1320,9 @@ pub(super) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
         num(&now["made"]) >= 1.0,
         "the foundry made its first batch ({now})"
     );
+    // The scenario is the trees running out once the farm's parts are in hand (an inserter takes iron plates, which nothing else gives here
+    // while the wild trees are the only iron): a run where the engineer hadn't made one yet failed now and then, "no burner-inserter".
+    w.lua(&format!(r##"{ai}if e.get_item_count("burner-inserter") < 2 then e.insert{{name = "burner-inserter", count = 2}} end rcon.print(1)"##)).await?;
     let gone = w.lua(&format!(r##"{ai}local c = f.get_spawn_position(e.surface) local trees = e.surface.find_entities_filtered{{name = "iron-rock-tree"}} table.sort(trees, function(a, b) local da = (a.position.x - c.x) ^ 2 + (a.position.y - c.y) ^ 2 local db = (b.position.x - c.x) ^ 2 + (b.position.y - c.y) ^ 2 if da ~= db then return da < db end return a.position.x < b.position.x end) local n = 0 for i = 7, #trees do trees[i].destroy() n = n + 1 end rcon.print(n)"##)).await?;
     let mut waited = String::new();
     while now["status"] != "COMPLETE"
