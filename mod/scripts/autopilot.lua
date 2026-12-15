@@ -982,6 +982,15 @@ local function acquire(rec, w, raw)
       end
       if ready >= wanted or ((recipe or idle) and ready > 0) then return route(rec, todo, "collecting " .. plate) end
       if recipe then
+        -- A furnace holding this recipe's ingredient but not smelting it, its output slot taken by something else (plates of an earlier
+        -- batch nobody collected): emptied, or it waits for good ("waiting for N more to smelt").
+        local ingredient_name = recipe.ingredients[1].name
+        for _, furnace in ipairs(w.furnaces) do
+          local out = furnace.get_output_inventory()
+          if not furnace.is_crafting() and furnace.get_item_count(ingredient_name) > 0 and not out.is_empty() and out.get_item_count(plate) == 0 then
+            return route(rec, {take(furnace)}, "emptying a furnace that holds other plates, to smelt " .. plate)
+          end
+        end
         -- More goes in once what the furnaces hold won't make enough, if there's more to be had.
         local short = wanted - M.smelting(w, plate, recipe)
         if short > 0 then
