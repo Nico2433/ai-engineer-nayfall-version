@@ -8,16 +8,65 @@ local M = {}
 local OWN_SAFE = {enemy = true, ["not-same"] = true, ["not-friend"] = true}
 local DEPTH = 30
 -- Effects that spread over an area without saying how far (flames, gas clouds, fire, stickers): treated as this wide.
-local SPREADING = {["create-fire"] = true}
 M.SPREAD_RADIUS = 3
 M.MIN_AREA = 1.5 -- a damaging area narrower than this hits what it is aimed at
 
--- Walks an attack's data. `acc`: {damage = {type = amount}, radius = widest area that damages, own = the same for areas that can
--- reach the shooter's own force, forces}. `radius`: the damaging area the node sits in; `scatter`: how far the points it was made
--- at may be spread (an `area` trigger with `target_entities = false` only picks points: a shotgun's pellets are not an area, a
--- cluster grenade's blasts are, spread that far); `safe`: inside an area that spares the shooter's force.
-local function walk(node, acc, radius, scatter, safe, depth, seen)
+local walk
+
+-- A periodic damage (a fire, a cloud, a sticker): counted per second on what stays in it, not per shot.
+local function over_time(acc, kind, amount, interval)
+  if amount and amount > 0 then acc.dot[#acc.dot + 1] = {type = kind, amount = amount, interval = math.max(interval or 1, 1)} end
+end
+
+-- What a prototype an effect creates does when it hits.
+local function created(name, acc, radius, scatter, safe, depth, seen, times)
+  local proto = prototypes.entity[name]
+  if not proto or seen[name] then return end
+  seen[name] = true
+  local function get(field)
+    local ok, value = pcall(function() return proto[field] end)
+    if ok then return value end
+  end
+  local function area()
+    local r = M.SPREAD_RADIUS + scatter
+    acc.radius = math.max(acc.radius, r)
+    if not safe then acc.own = math.max(acc.own, r) end
+    acc.spreads = true
+  end
+  if proto.type == "fire" then
+    local tick = get("damage_per_tick")
+    if tick then over_time(acc, tick.type, tick.amount, 1) end
+    area()
+  elseif proto.type == "smoke-with-trigger" then
+    -- (Its action repeats every action_cooldown while it lasts.)
+    local inside = {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}}
+    walk({get("action")}, inside, 0, 0, false, depth + 1, {}, 1)
+    for _, h in ipairs(inside.hits) do over_time(acc, h.type, h.amount * h.count, get("action_cooldown")) end
+    for _, d in ipairs(inside.dot) do acc.dot[#acc.dot + 1] = d end
+    acc.radius, acc.own = math.max(acc.radius, inside.radius), math.max(acc.own, inside.own)
+    area()
+  else
+    -- (A stream, like a worm's spit, keeps its effects in initial_action.)
+    for _, field in ipairs({"attack_result", "final_attack_result", "initial_action"}) do
+      local results = get(field)
+      if results then walk(results, acc, radius, scatter, safe, depth + 1, seen, times) end
+    end
+    if proto.type == "stream" then area() end
+  end
+  seen[name] = nil
+end
+
+-- Walks an attack's data into `acc`: {damage = {type = total a shot}, hits = {{type, amount, count}} (resistances apply to each
+-- hit), dot = {{type, amount, interval}}, radius = widest area that damages, own = the same for areas that can reach the
+-- shooter's own force, slow = the movement left to what it sticks to}. `radius`: the damaging area the node sits in; `scatter`:
+-- how far the points it was made at may be spread (an `area` trigger with `target_entities = false` only picks points: a
+-- shotgun's pellets are not an area, a cluster grenade's blasts are, spread that far); `safe`: inside an area that spares the
+-- shooter's force; `times`: how often this is done per shot (pellets, cluster bombs, a beam's ticks).
+walk = function(node, acc, radius, scatter, safe, depth, seen, times)
   if type(node) ~= "table" or depth > DEPTH then return end
+  if type(node.repeat_count) == "number" then times = times * node.repeat_count end
+  if type(node.cluster_count) == "number" then times = times * node.cluster_count end
+  if type(node.probability) == "number" and node.probability < 1 then times = times * node.probability end
   if node.type == "area" and type(node.radius) == "number" then
     acc.forces[node.force or "all"] = true
     safe = safe or OWN_SAFE[node.force or "all"] == true
@@ -26,48 +75,63 @@ local function walk(node, acc, radius, scatter, safe, depth, seen)
       acc.scatter = math.max(acc.scatter, node.radius)
     else radius = math.max(radius, node.radius) end
   end
-  local function area(r)
-    r = r + scatter
-    acc.radius = math.max(acc.radius, r)
-    if not safe then acc.own = math.max(acc.own, r) end
-  end
   if node.type == "damage" and type(node.damage) == "table" and node.damage.type then
     local amount = node.damage.amount or 0
-    acc.damage[node.damage.type] = (acc.damage[node.damage.type] or 0) + amount
-    if radius >= M.MIN_AREA then area(radius) end
-  end
-  if SPREADING[node.type] then
-    area(M.SPREAD_RADIUS)
-    acc.spreads = true
-  end
-  -- A projectile, explosion or stream the effect creates: what that prototype does when it hits.
-  for _, key in ipairs({"entity_name", "projectile", "stream", "explosion"}) do
-    local name = node[key]
-    if type(name) == "string" and not seen[name] then
-      seen[name] = true
-      local proto = prototypes.entity[name]
-      if proto then
-        -- (A stream, like a worm's spit or a flamethrower's, keeps its effects in initial_action.)
-        for _, field in ipairs({"attack_result", "final_attack_result", "initial_action"}) do
-          local ok, results = pcall(function() return proto[field] end)
-          if ok and results then walk(results, acc, radius, scatter, safe, depth + 1, seen) end
-        end
-        -- Flames and gas clouds spread without the data saying how far.
-        if proto.type == "fire" or proto.type == "stream" or proto.type == "smoke-with-trigger" then
-          area(M.SPREAD_RADIUS)
-          acc.spreads = true
-        end
-      end
+    acc.damage[node.damage.type] = (acc.damage[node.damage.type] or 0) + amount * times
+    acc.hits[#acc.hits + 1] = {type = node.damage.type, amount = amount, count = times}
+    if radius >= M.MIN_AREA then
+      local r = radius + scatter
+      acc.radius = math.max(acc.radius, r)
+      if not safe then acc.own = math.max(acc.own, r) end
     end
   end
+  if node.type == "create-fire" then
+    local r = M.SPREAD_RADIUS + scatter
+    acc.radius = math.max(acc.radius, r)
+    if not safe then acc.own = math.max(acc.own, r) end
+    acc.spreads = true
+  end
+  if node.type == "create-sticker" and type(node.sticker) == "string" then
+    local proto = prototypes.entity[node.sticker]
+    if proto then
+      local ok, damage, interval = pcall(function() return proto.damage, proto.damage_interval end)
+      if ok and damage and damage.type then over_time(acc, damage.type, damage.amount, interval) end
+      local moves, m = pcall(function() return proto.sticker_movement_modifiers end)
+      if moves and m and m.target_movement_modifier_from then acc.slow = math.min(acc.slow or 1, m.target_movement_modifier_from) end
+    end
+  end
+  -- A beam ticks every damage_interval while it lasts.
+  if node.type == "beam" and type(node.beam) == "string" then
+    local proto = prototypes.entity[node.beam]
+    local ok, interval = pcall(function() return proto.damage_interval end)
+    local ticks = ok and interval and interval > 0 and math.max(math.floor(((node.duration or interval) - 1) / interval), 1) or 1
+    created(node.beam, acc, radius, scatter, safe, depth, seen, times * ticks)
+  end
+  if node.type == "chain" and type(node.chain) == "string" then
+    local data = prototypes.mod_data["ai-engineer-chains"]
+    local chain = data and data.data[node.chain]
+    if chain then
+      acc.jumps = math.max(acc.jumps or 0, chain.max_jumps or 0)
+      -- (Its first strike is the hit on the target itself, which the beam beside it already counts.)
+      local jumped = {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}}
+      walk({chain.action}, jumped, radius, scatter, safe, depth + 1, {}, times)
+      acc.chain = jumped
+    end
+  end
+  for _, key in ipairs({"entity_name", "projectile", "stream", "explosion"}) do
+    if type(node[key]) == "string" then created(node[key], acc, radius, scatter, safe, depth, seen, times) end
+  end
   for _, child in pairs(node) do
-    if type(child) == "table" then walk(child, acc, radius, scatter, safe, depth + 1, seen) end
+    if type(child) == "table" then walk(child, acc, radius, scatter, safe, depth + 1, seen, times) end
   end
 end
 
+local function blank() return {damage = {}, hits = {}, dot = {}, radius = 0, own = 0, scatter = 0, forces = {}} end
+
 local function analyse(action, hit_radius)
-  local acc = {damage = {}, radius = 0, own = 0, scatter = 0, forces = {}}
-  walk(action, acc, hit_radius or 0, 0, false, 0, {})
+  local acc = blank()
+  walk(action, acc, hit_radius or 0, 0, false, 0, {}, 1)
+  if #acc.hits == 0 and acc.chain then acc.hits, acc.damage, acc.dot = acc.chain.hits, acc.chain.damage, acc.chain.dot end
   return acc
 end
 
@@ -78,7 +142,7 @@ function M.ammo(name)
   if cached then return cached end
   local item = prototypes.item[name]
   local ok, ammo_type = pcall(function() return item and item.get_ammo_type("player") or nil end)
-  local out = {damage = {}, radius = 0, own = 0, scatter = 0, forces = {}}
+  local out = blank()
   if ok and ammo_type then
     out = analyse(ammo_type.action)
     -- Fired in a direction (a shotgun's pellets), not at the target: whatever stands in the way is hit.
@@ -91,7 +155,7 @@ end
 -- What an entity prototype's own attack does (a unit's bite, a worm's spit, a turret's gun with no ammo item).
 function M.attack(proto)
   local ok, ap = pcall(function() return proto.attack_parameters end)
-  if not (ok and ap and ap.ammo_type) then return {damage = {}, radius = 0, own = 0, scatter = 0, forces = {}} end
+  if not (ok and ap and ap.ammo_type) then return blank() end
   return analyse(ap.ammo_type.action)
 end
 
@@ -114,16 +178,49 @@ function M.after(amount, resistance)
   return left * (1 - math.min(p, 1))
 end
 
--- Damage per hit against `enemies` (a list of {resist = {...}, weight = n}): the mean over them by weight.
+-- What one shot of `info` does to a body with `resist`, damage times `mult` (research, the gun's own modifier): each hit and each
+-- damage type on its own, so a flat decrease bites every one of them.
+function M.per_shot(info, resist, mult)
+  local sum = 0
+  if not info.hits then
+    -- (Only totals by type known: each as one hit.)
+    for kind, amount in pairs(info.damage or {}) do sum = sum + M.after(amount * (mult or 1), resist[kind]) end
+    return sum
+  end
+  for _, h in ipairs(info.hits) do sum = sum + h.count * M.after(h.amount * (mult or 1), resist[h.type]) end
+  return sum
+end
+
+-- What its fires, clouds and stickers do a second to one that stays in them.
+function M.over_time(info, resist, mult)
+  local sum = 0
+  for _, d in ipairs(info.dot or {}) do sum = sum + M.after(d.amount * (mult or 1), resist[d.type]) * 60 / d.interval end
+  return sum
+end
+
+-- Damage per hit against `enemies` (a list of {resist = {...}, weight = n}): the mean over them by weight (a second of what
+-- burns or sticks counted in).
 function M.effective(info, enemies)
   local total, weights = 0, 0
   for _, enemy in ipairs(enemies) do
-    local sum = 0
-    for kind, amount in pairs(info.damage) do sum = sum + M.after(amount, enemy.resist[kind]) end
-    total = total + sum * (enemy.weight or 1)
+    total = total + (M.per_shot(info, enemy.resist) + M.over_time(info, enemy.resist)) * (enemy.weight or 1)
     weights = weights + (enemy.weight or 1)
   end
   return weights > 0 and (total / weights) or 0
+end
+
+-- What a unit, worm or spawner does as it dies (its dying explosion and trigger): the same shape as an attack.
+function M.death(proto)
+  local nodes = {}
+  local ok, trigger = pcall(function() return proto.dying_trigger_effect end)
+  if ok and trigger then nodes[#nodes + 1] = trigger end
+  local out = analyse(nodes)
+  local exploded, list = pcall(function() return proto.dying_explosion end)
+  for _, x in ipairs(exploded and list or {}) do
+    local name = type(x.name) == "string" and x.name or (x.name and x.name.name)
+    if name then created(name, out, 0, 0, false, 0, {}, 1) end
+  end
+  return out
 end
 
 -- The enemies near `center`: {name, resist, attack, weight}, units, worms and spawners (any prototype of an enemy force), by name.
@@ -146,20 +243,20 @@ function M.enemies(surface, force, center, radius)
   return list
 end
 
--- The damage types the enemies deal, with their amounts (weighted).
+-- The hits the enemies deal ({type, amount, weight}: how often among them).
 function M.incoming(enemies)
   local out = {}
   for _, enemy in ipairs(enemies) do
-    for kind, amount in pairs(enemy.attack.damage) do out[kind] = (out[kind] or 0) + amount * enemy.weight end
+    for _, h in ipairs(enemy.attack.hits) do out[#out + 1] = {type = h.type, amount = h.amount, weight = h.count * enemy.weight} end
   end
   return out
 end
 
--- How much of `incoming` an armor item takes off: the sum over damage types of what its resistances remove.
+-- How much of `incoming` an armor item takes off: what its resistances remove from each hit.
 function M.armor_saves(armor_name, incoming)
   local resist = M.resistances(prototypes.item[armor_name])
   local saved = 0
-  for kind, amount in pairs(incoming) do saved = saved + (amount - M.after(amount, resist[kind])) end
+  for _, h in ipairs(incoming) do saved = saved + h.weight * (h.amount - M.after(h.amount, resist[h.type])) end
   return saved
 end
 

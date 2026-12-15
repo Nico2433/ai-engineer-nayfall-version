@@ -19,6 +19,20 @@ pub async fn run() -> R<()> {
             o.space_age = true;
             session.server(o, loadout).await?;
         }
+        if wanted("threat") {
+            let mut o = StartOptions::port(34450);
+            o.space_age = true;
+            session.server(o, damage_reading).await?;
+        }
+        // (The owner's combat mods, read-only from FACTORIO_MODS; skipped without it.)
+        if wanted("combat") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", 34451)?;
+                session.server(o, families).await?;
+            } else {
+                println!("defense/combat skipped: set FACTORIO_MODS to run it");
+            }
+        }
         if wanted("clear") {
             session.server(StartOptions::port(34448), clear).await?;
         }
@@ -3166,5 +3180,118 @@ async fn gleba_nest(server: &Server) -> R<()> {
         left == 0.0 && r["methods"]["turrets"] == json!(true),
         "the Gleba nest is cleared: {r}"
     );
+    Ok(())
+}
+
+/// What `threat` reads of real weapons: beams (laser and tesla turrets, tesla ammo) do damage, a shotgun's pellets are all
+/// counted, a flat resistance bites every hit, and the laser turret's computed rate is what it does to a target.
+async fn damage_reading(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(60, true)).await?;
+    const T: &str = "local T for k,v in pairs(package.loaded) do if type(k)=='string' and k:find('threat',1,true) then T=v end end ";
+    let read = server
+        .mod_lua(&format!(
+            "{T}local function sum(i) local n=0 for _,v in pairs(i.damage) do n=n+v end return n end \
+             local o={{laser=sum(T.attack(prototypes.entity['laser-turret'])),tesla=sum(T.attack(prototypes.entity['tesla-turret'])),tesla_ammo=sum(T.ammo('tesla-ammo')),\
+             pellets=sum(T.ammo('piercing-shotgun-shell')),light=T.per_shot(T.ammo('firearm-magazine'),{{physical={{decrease=20,percent=0}}}}),\
+             heavy=T.per_shot(T.ammo('cannon-shell'),{{physical={{decrease=20,percent=0}}}}),shells=T.ammo('piercing-shotgun-shell').hits,th=T.attack(prototypes.entity['tesla-turret']).hits,ta=T.ammo('tesla-ammo').hits}} rcon.print(helpers.table_to_json(o))"
+        ))
+        .await?;
+    println!("threat read: {read}");
+    let r: Value = serde_json::from_str(read.trim()).map_err(|e| format!("{e}: {read}"))?;
+    let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
+    check!(
+        "defense/threat",
+        n("laser") > 0.0 && n("tesla") > 0.0 && n("tesla_ammo") > 0.0,
+        "beams and chains are read: {r}"
+    );
+    // (A piercing shell is 16 pellets of 8; one pellet alone would be 8.)
+    check!("defense/threat", n("pellets") >= 80.0, "pellets: {r}");
+    check!(
+        "defense/threat",
+        n("light") < 1.0 && n("heavy") > 500.0,
+        "a flat 20 stops bullets, not a shell: {r}"
+    );
+    for turret in ["laser-turret", "tesla-turret"] {
+        server
+            .lua(&format!("local s=game.surfaces[1] for _,x in pairs(s.find_entities_filtered{{area={{{{-30,-30}},{{30,30}}}}}}) do if x.valid and x.type~='character' then x.destroy() end end s.create_entity{{name='electric-energy-interface',position={{0,6}},force='player'}} s.create_entity{{name='substation',position={{3,3}},force='player'}} \
+                 s.create_entity{{name='{turret}',position={{0,0}},force='player'}} local t=s.create_entity{{name='behemoth-biter',position={{10,0}},force='enemy'}} t.disabled_by_script=true storage.dummy=t rcon.print(1)"))
+            .await?;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        const AT: &str =
+            "local d=storage.dummy rcon.print(game.tick..' '..(d.valid and d.health or 0))";
+        server
+            .lua("storage.dummy.health=storage.dummy.max_health rcon.print(1)")
+            .await?;
+        let first = server.lua(AT).await?;
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        let last = server.lua(AT).await?;
+        let two = |t: &str| -> (f64, f64) {
+            let mut v = t.split_whitespace().filter_map(|x| x.parse().ok());
+            (v.next().unwrap_or(0.0), v.next().unwrap_or(0.0))
+        };
+        let ((t0, h0), (t1, h1)) = (two(&first), two(&last));
+        // (A behemoth heals 6 a second.)
+        let measured = (h0 - h1) / ((t1 - t0) / 60.0) + 6.0;
+        let computed = num_mod(
+            server,
+            &format!("{T}local p=prototypes.entity['{turret}'] local ap=p.attack_parameters rcon.print(T.per_shot(T.attack(p),T.resistances(prototypes.entity['behemoth-biter']),ap.damage_modifier)*60/ap.cooldown)"),
+        )
+        .await?;
+        println!("threat {turret}: measured {measured:.1} a second, computed {computed:.1}");
+        check!(
+            "defense/threat",
+            (computed - measured).abs() <= 0.25 * measured,
+            "{turret}'s rate: measured {measured:.1}, computed {computed:.1}"
+        );
+    }
+    Ok(())
+}
+
+/// The owner's examples, decided by the resistance numbers: against an Explosive_biters nest the laser tank is taken over the
+/// flame tank (fire and explosion do nothing to them), against a Cold_biters nest the flame tank over the laser tank.
+async fn families(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-combat"));
+    server.lua("rcon.print(1)").await?;
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    for (family, wanted) in [
+        ("explosive", "vehicle-laser-tank"),
+        ("cold", "vehicle-flame-tank"),
+    ] {
+        let nest = server
+            .lua(&format!(
+                "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do if x.valid then x.destroy() end end \
+                 for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+                 game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+                 for _,i in ipairs({{{{'laser-cannon-battery-piercing',200}},{{'flamejet-ammo',200}},{{'coal',50}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+                 s.create_entity{{name='vehicle-laser-tank',position={{6,6}},force='player'}} s.create_entity{{name='vehicle-flame-tank',position={{-6,6}},force='player'}} \
+                 local names={{}} for n,p in pairs(prototypes.get_entity_filtered{{{{filter='type',type='unit-spawner'}}}}) do if n:find('{family}') then names[#names+1]=n end end table.sort(names) \
+                 if names[1] then s.create_entity{{name=names[1],position={{60,0}},force='enemy'}} end rcon.print(tostring(names[1]))"
+            ))
+            .await?;
+        println!("combat {family}: nest {nest}");
+        let r = feed
+            .game
+            .tool("clear", json!({"x": 60, "y": 0, "radius": 16}))
+            .await?;
+        println!("combat {family}: {} {}", r.result, r.error);
+        check_eq!(
+            "defense/combat",
+            r.result["first"]["vehicle"],
+            json!(wanted),
+            "against {family} biters: {} {}",
+            r.result,
+            r.error
+        );
+        tool(&feed, "stop", json!({})).await?;
+        server
+            .lua(&format!("local e={E} if e then local v=e.vehicle if v then v.set_driver(nil) end end rcon.print(1)"))
+            .await?;
+    }
     Ok(())
 }

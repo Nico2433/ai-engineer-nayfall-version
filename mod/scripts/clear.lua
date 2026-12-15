@@ -150,8 +150,8 @@ local function keeping_up(e, group, ammo, per_second, mult)
     local c = t.type == "unit-spawner" and t.prototype.spawn_cooldown
     local unit = c and spawned(t.prototype, evolution)
     if unit then
-      local theirs, per_shot = threat.resistances(unit), 0
-      for kind, amount in pairs(info.damage) do per_shot = per_shot + threat.after(amount * mult, theirs[kind]) end
+      local theirs = threat.resistances(unit)
+      local per_shot = threat.per_shot(info, theirs, mult) + threat.over_time(info, theirs, mult) / per_second
       local interval = c.min + (c.max - c.min) * evolution -- (min: at evolution 0, the longer one)
       busy = busy + math.ceil(unit.get_max_health() / math.max(per_shot, 0.1)) / per_second * 60 / math.max(interval, 1)
     end
@@ -172,12 +172,13 @@ end
 local function damage_per_second(proto, resist, moving)
   local ok, ap = pcall(function() return proto.attack_parameters end)
   if not (ok and ap) then return 0 end
-  local sum = 0
-  for kind, amount in pairs(threat.attack(proto).damage) do sum = sum + threat.after(amount, resist[kind]) end
+  local attack = threat.attack(proto)
   -- (A spit's cooldown says nothing of how often it lands: measured on the base worms, a hit every 1.5 to 3 seconds.)
   -- `moving`: what it costs someone who has to run through it.
   local stream = ap.type == "stream"
-  return sum * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 60, stream and SPIT_TICKS or 1) * (moving and stream and PUDDLE or 1)
+  local mult = ap.damage_modifier or 1
+  return (threat.per_shot(attack, resist, mult) * 60 / math.max(ap.cooldown or 60, stream and SPIT_TICKS or 1)
+    + threat.over_time(attack, resist, mult)) * (moving and stream and PUDDLE or 1)
 end
 
 -- How far a nest or worm reaches: a worm by its spit, a nest by its guards.
@@ -234,17 +235,26 @@ local function dash(e, group, stand, depth)
 end
 
 -- Seconds one gun takes for all of `list` (ammo's damage after resistances, at `per_second` shots, damage times `mult`), the
--- damage a second they deal to a body with `resist`, or nil and the enemy the ammo can't hurt.
+-- damage a second they deal to a body with `resist` and what their deaths do to one right by them; or nil and the enemy the
+-- ammo can't hurt.
 local function fight(list, ammo, per_second, mult, resist, moving)
-  local info, seconds, incoming = threat.ammo(ammo), 0, 0
+  local info, seconds, incoming, blasts = threat.ammo(ammo), 0, 0, 0
   for _, f in ipairs(list) do
-    local theirs, per_shot = threat.resistances(f.proto), 0
-    for kind, amount in pairs(info.damage) do per_shot = per_shot + threat.after(amount * mult, theirs[kind]) end
-    if per_shot < 0.5 then return nil, f.proto.name end
-    seconds = seconds + f.n * f.proto.get_max_health() / (per_shot * per_second)
+    local theirs = threat.resistances(f.proto)
+    local dps = threat.per_shot(info, theirs, mult) * per_second + threat.over_time(info, theirs, mult)
+    if dps < 0.5 * per_second then return nil, f.proto.name end
+    seconds = seconds + f.n * f.proto.get_max_health() / dps
     incoming = incoming + f.n * damage_per_second(f.proto, resist, moving)
+    -- (Only what bites is right by it when it dies.)
+    local ok, ap = pcall(function() return f.proto.attack_parameters end)
+    if f.proto.type == "unit" and ok and ap and ap.range < 4 then
+      local death = threat.death(f.proto)
+      if death.radius >= ap.range then
+        blasts = blasts + f.n * (threat.per_shot(death, resist) + threat.over_time(death, resist))
+      end
+    end
   end
-  return seconds, incoming
+  return seconds, incoming, blasts
 end
 
 local function craftable(e, name)
@@ -263,15 +273,22 @@ local function turret_plan(rec, group)
   local ammo = H.best_ammo(e, cats, 10) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats) or H.makeable_ammo(e.force, cats)
   if not ammo then return nil, "no ammo for " .. turret .. " can be made yet" end
   local ap = proto.attack_parameters
+  if (ap.min_range or 0) > ap.range - 8 then
+    return nil, turret .. " can't hit closer than " .. math.floor(ap.min_range) .. " tiles: no good against a nest it has to creep up on"
+  end
   local category = prototypes.item[ammo].ammo_category.name
   local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
     * (1 + e.force.get_turret_attack_modifier(proto.name))
   local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
   local list = foes(e, group)
-  local seconds, incoming = fight(list, ammo, rate, mult, threat.resistances(proto))
+  local seconds, incoming, blasts = fight(list, ammo, rate, mult, threat.resistances(proto))
   if not seconds then return nil, incoming .. " resists " .. ammo .. ": better ammo is needed" end
   local busy = keeping_up(e, group, ammo, rate, mult)
   local n = math.max(math.ceil(math.sqrt(incoming * seconds / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 2)
+  -- (What bites them blows up against them: spread over the turrets, a row of them taking each blast.)
+  if blasts / n * 3 > proto.get_max_health() then
+    n = math.ceil(blasts * 3 / proto.get_max_health())
+  end
   -- (The turrets busy with what spawns don't shoot the nests: the fight lasts longer and takes their rounds too.)
   seconds = seconds * n / (n - busy)
   -- (A spare half on the rounds, and no turret with less than 10 magazines.)
@@ -297,6 +314,11 @@ local function turret_plan(rec, group)
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range}
 end
 
+-- How far a vehicle stays from what it shoots at with this gun: well inside its range, past a worm's reach where the gun allows.
+local function standoff(range, reach, min)
+  return math.max(math.min(math.max(range * 0.8, reach + 2), range - 2), (min or 0) + 3, 8)
+end
+
 -- The loaded gun of a vehicle that takes the group soonest without wrecking it: {vehicle, range, ammo, gun}, or nil and why not.
 local function vehicle_gun(rec, group, v)
   local e = rec.entity
@@ -305,7 +327,9 @@ local function vehicle_gun(rec, group, v)
   local best, why = nil, "the " .. v.name .. " has no ammo"
   for i = 1, inv and guns and #inv or 0 do
     local gun, slot = guns[i], inv[i]
-    if gun and slot.valid_for_read and threat.blast(slot.name) == 0 then
+    -- (An area gun only when its blast stays clear of the vehicle at the distance it fights from.)
+    local blast = gun and slot.valid_for_read and threat.blast(slot.name) or 0
+    if gun and slot.valid_for_read and (blast == 0 or standoff(gun.attack_parameters.range, 0, gun.attack_parameters.min_range) >= blast + 2) then
       local ap, category = gun.attack_parameters, prototypes.item[slot.name].ammo_category.name
       local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
       local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
@@ -315,19 +339,22 @@ local function vehicle_gun(rec, group, v)
       elseif seconds * rate * 1.5 > (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1) then
         why = "not enough " .. slot.name .. " for the " .. v.name
       elseif not best or seconds < best.seconds then
-        best = {vehicle = v, range = ap.range, ammo = slot.name, gun = i, seconds = seconds}
+        best = {vehicle = v, range = ap.range, ammo = slot.name, gun = i, seconds = seconds, min = ap.min_range or 0, blast = blast,
+          loss = incoming * seconds / 2 / v.health}
       end
     end
   end
   return best, why
 end
 
--- A vehicle of ours of `kind` ("spider-vehicle" or "car": cars and tanks) that can take the group, or nil and why not.
-local function vehicle_plan(rec, group, kind, called)
+-- The vehicle of ours (cars, tanks, spidertrons) that takes the group losing the least of its health (its guns against their
+-- resistances, their damage against its own), or nil and why not.
+local function vehicle_plan(rec, group)
   local e = rec.entity
-  local list = e.surface.find_entities_filtered{position = e.position, radius = 80, force = e.force, type = kind}
+  local list = e.surface.find_entities_filtered{position = e.position, radius = 80, force = e.force, type = {"car", "spider-vehicle"}}
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
-  local why = "no " .. called .. " of yours is near"
+  local why, best, others = "no car, tank or spidertron of yours is near", nil, {}
+  local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
   for _, v in ipairs(list) do
     local driver = v.get_driver()
     if not driver or driver == e then
@@ -346,14 +373,18 @@ local function vehicle_plan(rec, group, kind, called)
             own[i].count = own[i].count - math.floor(own[i].count / 2)
           end
         end
-        defense.fill_vehicle(rec, v, {})
+        defense.fill_vehicle(rec, v, enemies)
         local plan, no = vehicle_gun(rec, group, v)
-        if plan then return plan end
-        why = no
+        if not plan then why = no
+        else
+          others[#others + 1] = v.name .. " " .. string.format("%.1f s, %.1f%% of its health lost", plan.seconds, plan.loss * 100)
+          if not best or plan.loss < best.loss or (plan.loss == best.loss and plan.seconds < best.seconds) then best = plan end
+        end
       end
     end
   end
-  return nil, why
+  if best and #others > 1 then best.why = best.vehicle.name .. " chosen (" .. table.concat(others, "; ") .. ")" end
+  return best, why
 end
 
 -- The smallest worm there is (the shortest reach among turret-type enemies' prototypes).
@@ -386,12 +417,13 @@ local function foot_plan(rec, group)
       local ap, category = gun.prototype.attack_parameters, prototypes.item[slot.name].ammo_category.name
       local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
       local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
-      local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, resist, true)
+      local seconds, incoming, blasts = fight(foes(e, group), slot.name, rate, mult, resist, true)
       if seconds then
         -- (What the nest spawns meanwhile takes its share of the shots, as with turrets.)
         local busy = keeping_up(e, group, slot.name, rate, mult)
         seconds = seconds / math.max(1 - busy, 0.01)
-        local cost = incoming * seconds / 2
+        -- (On foot it shoots what comes before it bites: half their deaths happen by it.)
+        local cost = incoming * seconds / 2 + blasts / 2
         local budget = e.health + shield + healing(e, seconds)
         local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
         if busy >= 0.7 then why = "on foot: the nest spawns faster than " .. gun.name .. " kills"
@@ -451,11 +483,8 @@ local function choose(rec, job, group)
   if other then
     why[#why + 1] = "the " .. other.name .. " at " .. serpent.line(util.pos(other.position)) .. " is on a vehicle's straight way: clear it first"
   else
-    plan, no = vehicle_plan(rec, group, "spider-vehicle", "spidertron")
-    if plan then plan.method = "spidertron"; return plan end
-    why[#why + 1] = no
-    plan, no = vehicle_plan(rec, group, "car", "car or tank")
-    if plan then plan.method = "vehicle"; return plan end
+    plan, no = vehicle_plan(rec, group)
+    if plan then plan.method = plan.vehicle.type == "spider-vehicle" and "spidertron" or "vehicle"; return plan end
     why[#why + 1] = no
   end
   plan, no = foot_plan(rec, group)
@@ -572,7 +601,10 @@ local function place(rec, job, plan)
     local ideal = {x = at.x - uy * side + ux * row, y = at.y + ux * side + uy * row}
     local spot = e.surface.find_non_colliding_position(plan.proto, ideal, 4, 0.5, true)
     if spot and util.can_build(e.surface, e.force, plan.proto, spot, 0) then
-      local t = e.surface.create_entity{name = plan.proto, position = spot, force = e.force, raise_built = true}
+      -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
+      local facing = math.floor(math.atan2(toward.x - spot.x, spot.y - toward.y) / (math.pi / 2) + 0.5) % 4
+      local t = e.surface.create_entity{name = plan.proto, position = spot, force = e.force, raise_built = true,
+        direction = defines.direction[({"north", "east", "south", "west"})[facing + 1]]}
       if t then
         e.remove_item{name = plan.turret, count = 1}
         job.turrets[#job.turrets + 1] = t
@@ -915,10 +947,8 @@ function stages.drive(rec, job)
   if jobs.kinds.drive.tick(rec, job.current) then job.current = nil end
 end
 
--- How far from what it shoots at to circle: well inside the gun's range, past a worm's reach where the gun allows.
 local function circle(plan, target)
-  local reach = target and worm_range(target) or 0
-  return math.max(math.min(math.max(plan.range * 0.8, reach + 2), plan.range - 2), 8)
+  return standoff(plan.range, target and worm_range(target) or 0, plan.min)
 end
 
 -- From a vehicle, always on the move (vehicle.orbit): round one nest or worm after another, firing; what is left of the biters
@@ -947,16 +977,23 @@ function stages.combat(rec, job)
   end
   if v.health < job.full * 0.4 then return leave("the " .. v.name .. " was getting wrecked") end
   if game.tick - job.since > GROUP_TICKS then return leave("the " .. v.name .. " didn't finish them") end
-  if plan.method == "vehicle" then
+  if plan.gun then
     v.selected_gun_index = plan.gun
-    local inv = v.get_inventory(defines.inventory.car_ammo)
+    local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
     if not inv[plan.gun].valid_for_read then
       defense.fill_vehicle(rec, v, {})
       if not inv[plan.gun].valid_for_read then return leave("the " .. v.name .. " ran out of " .. plan.ammo) end
     end
-  elseif select(1, engineer.vehicle_range(v)) <= 0 then return leave("the " .. v.name .. " ran out of ammo") end
+  end
   vehicle.orbit(rec, job.orbit, v, job.center or e.position, circle(plan, engaged))
-  shoot(e, shot, v.position, plan.range)
+  -- (Never its own blast on itself: nothing explosive at what is right by it, a spidertron's own aim off with it.)
+  local close = (plan.blast or 0) > 0 and shot and util.distance(v.position, shot.position) < plan.blast + 2
+  if v.type == "spider-vehicle" and (plan.blast or 0) > 0 and game.tick % 15 == 0 then
+    local near = false
+    for _, u in ipairs(defense.hostile_near(e, plan.blast + 3)) do near = near or u.valid end
+    pcall(function() v.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = not near, auto_target_without_gunner = not near} end)
+  end
+  if close then e.shooting_state = {state = defines.shooting.not_shooting} else shoot(e, shot, v.position, plan.range) end
 end
 
 function stages.leave(rec, job)
@@ -1022,7 +1059,8 @@ function M.tool(rec, args)
   end
   local started = jobs.start(rec, "clear", job)
   started.spawners, started.worms, started.groups = spawners, worms, #found
-  started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo}
+  started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
+    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why}
   started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand",
     artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..
     "; job_done says what was cleared and what it cost."

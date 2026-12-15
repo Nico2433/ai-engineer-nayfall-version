@@ -55,3 +55,11 @@ for name, planet in pairs(data.raw["planet"] or {}) do
   if planet.lightning_properties then storms[name] = {search_radius = planet.lightning_properties.search_radius or 10} end
 end
 data:extend({{type = "mod-data", name = "ai-engineer-storms", data_type = "ai-engineer.storms", data = storms}})
+
+-- A chain attack's action (tesla and the like) has no runtime field either: scripts/threat.lua reads it from here.
+local chains = {}
+for name, chain in pairs(data.raw["chain-active-trigger"] or {}) do
+  chains[name] = {action = table.deepcopy(chain.action), max_jumps = chain.max_jumps, max_range_per_jump = chain.max_range_per_jump,
+    fork_chance = chain.fork_chance}
+end
+data:extend({{type = "mod-data", name = "ai-engineer-chains", data_type = "ai-engineer.chains", data = chains}})

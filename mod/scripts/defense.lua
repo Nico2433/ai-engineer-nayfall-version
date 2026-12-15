@@ -1464,25 +1464,41 @@ local function overlaps(p, proto, planned)
 end
 
 -- A spot for `name` near `ideal`, within RING_SLACK of `radius` from `center`, clear of what is already planned; nil when none.
+-- Whether an electric pole of the force supplies `p` (where a turret that needs power can work).
+local function powered(e, p)
+  for _, pole in ipairs(e.surface.find_entities_filtered{position = p, radius = 24, type = "electric-pole", force = e.force}) do
+    local reach = pole.prototype.get_supply_area_distance(pole.quality) + 0.9
+    if math.abs(pole.position.x - p.x) <= reach and math.abs(pole.position.y - p.y) <= reach then return true end
+  end
+  return false
+end
+
+local function needs_power(proto)
+  local ok, source = pcall(function() return proto.electric_energy_source_prototype end)
+  return ok and source ~= nil
+end
+
 local function find_spot(e, name, ideal, center, radius, planned, slack)
   local proto = prototypes.entity[name]
   for _, o in ipairs(OFFSETS) do
     local p = snap(proto, {x = ideal.x + o[1], y = ideal.y + o[2]})
     if math.abs(util.distance(p, center) - radius) <= slack and not overlaps(p, proto, planned)
-      and util.can_build(e.surface, e.force, name, p, 0) then
+      and util.can_build(e.surface, e.force, name, p, 0) and (not needs_power(proto) or powered(e, p)) then
       return p
     end
   end
 end
 
 -- The item placing a turret or wall, from the prototypes: one held, else one that can be crafted now, else one researched; among
--- turrets one there is plain (not area) ammo for, then the sturdier and farther-reaching; walls by health. (Names never decide: a
--- mod's early turret and the vanilla one are weighed the same way.)
-local function item_for(force, entity_type, held_of, e)
+-- turrets one that fires all round and right up close, then one there is plain (not area) ammo for, then the sturdier and
+-- farther-reaching; walls by health. (Names never decide: a mod's early turret and the vanilla one are weighed the same way.)
+-- A turret that needs power (electric ones, and ammo ones like lens lasers) only counts where `at` is supplied.
+local function item_for(force, entity_type, held_of, e, at)
   local names = {}
   for name, item in pairs(prototypes.item) do
     local placed = item.place_result
-    if placed and placed.type == entity_type and not item.hidden then names[#names + 1] = name end
+    if placed and not item.hidden and (placed.type == entity_type or (entity_type == "ammo-turret" and placed.type == "electric-turret"))
+      and (not needs_power(placed) or (at and e and powered(e, at))) then names[#names + 1] = name end
   end
   table.sort(names)
   local best, best_score
@@ -1502,6 +1518,9 @@ local function item_for(force, entity_type, held_of, e)
         end
         local ok, ap = pcall(function() return proto.attack_parameters end)
         score = score + 10 * (ok and ap and ap.range or 0)
+        if proto.type == "electric-turret" then score = score + 1e5 end
+        -- (A dead zone or a narrow arc only when there is nothing else.)
+        if ok and ap and ((ap.min_range or 0) > 0 or (ap.turn_range or 1) < 1) then score = score - 5e7 end
       end
       if not best_score or score > best_score then best, best_score = n, score end
     end
@@ -1529,7 +1548,7 @@ function M.fortify(rec, args)
   local main = e.get_main_inventory()
   local held = function(n) return main.get_item_count(n) end
 
-  local turret = item_for(e.force, "ammo-turret", held, e)
+  local turret = item_for(e.force, "ammo-turret", held, e, center)
   if not turret then
     util.fail("There is no turret I can build here (none held and no turret recipe is researched" ..
       (e.force.recipes["gun-turret"] and ": research gun-turret" or "") .. ")")
@@ -1552,9 +1571,10 @@ function M.fortify(rec, args)
   for _, t in ipairs(existing) do planned[#planned + 1] = {x = t.position.x, y = t.position.y, w = 2, h = 2} end
   local cats = proto_categories(prototypes.entity[turret_entity])
   -- (A couple of strong magazines left over don't beat plenty of weaker ones: enough for every turret, then for one.)
-  local ammo = best_ammo(e, cats, AMMO_START * math.max(to_place, 1)) or best_ammo(e, cats, AMMO_START) or craftable_ammo(e, cats)
-    or best_ammo(e, cats) or makeable_ammo(e.force, cats)
-  if not ammo then notes[#notes + 1] = "no ammo for the turrets can be made yet: they will stand empty" end
+  local electric = prototypes.entity[turret_entity].type == "electric-turret"
+  local ammo = not electric and (best_ammo(e, cats, AMMO_START * math.max(to_place, 1)) or best_ammo(e, cats, AMMO_START) or craftable_ammo(e, cats)
+    or best_ammo(e, cats) or makeable_ammo(e.force, cats)) or nil
+  if not ammo and not electric then notes[#notes + 1] = "no ammo for the turrets can be made yet: they will stand empty" end
 
   local theta, threat = bearing_to(rec, center)
   local first = theta or (-math.pi / 2)
@@ -1571,7 +1591,11 @@ function M.fortify(rec, args)
     end
   end
   for _, p in ipairs(spots) do
-    steps[#steps + 1] = {action = "place", item = turret, x = p.x, y = p.y, tag = "turret", group = #steps + 1}
+    -- (One with a narrow arc looks outward.)
+    local ok, ap = pcall(function() return prototypes.entity[turret_entity].attack_parameters end)
+    local facing = ok and ap and (ap.turn_range or 1) < 1 and (math.abs(p.x - center.x) > math.abs(p.y - center.y)
+      and (p.x > center.x and "east" or "west") or (p.y > center.y and "south" or "north")) or nil
+    steps[#steps + 1] = {action = "place", item = turret, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
     if ammo then
       steps[#steps + 1] = {action = "insert", item = ammo, count = AMMO_START, x = p.x, y = p.y, tag = "ammo", group = #steps}
     end
