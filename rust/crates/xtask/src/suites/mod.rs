@@ -6,6 +6,7 @@ use std::pin::Pin;
 pub mod autopilot;
 pub mod bus;
 pub mod bus_turned;
+pub mod combat_dump;
 pub mod corpse;
 pub mod defense;
 pub mod engineer_ids;
@@ -59,6 +60,7 @@ pub fn ported(name: &str) -> Option<SuiteFn> {
         "bus-turned" => || Box::pin(bus_turned::run()),
         "soak" => || Box::pin(soak::run()),
         "bus" => || Box::pin(bus::run()),
+        "combat-dump" => || Box::pin(combat_dump::run()),
         "fluid-lines" => || Box::pin(fluid_lines::run()),
         "autopilot" => || Box::pin(autopilot::run()),
         "migration" => || Box::pin(migration::run()),

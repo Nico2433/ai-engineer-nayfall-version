@@ -11,7 +11,7 @@ const fn s(name: &'static str, needs: &'static str) -> Suite {
     Suite { name, needs }
 }
 
-/// The 27 suites at 0.2.44, and `game-agent`, the end-to-end section of `game` on its own.
+/// The 27 suites at 0.2.44, `game-agent` (the end-to-end section of `game` on its own) and `combat-dump`.
 pub const SUITES: &[Suite] = &[
     s("game", "TEST_SPACE_AGE=1 adds Space Age; PERF_REPORT_ONLY"),
     s(
@@ -66,6 +66,10 @@ pub const SUITES: &[Suite] = &[
         "CASE=a,b, PLANET=nauvis,fulgora, MINUTES, SPEED, WALL, BATCH_LIMIT, FIRST_BUILD, GC_MODE, PLAN_DEBUG, PLAN_REPORT",
     ),
     s("soak", "SOAK_MINUTES (30), SPEED (30); long"),
+    s(
+        "combat-dump",
+        "FACTORIO_MODS with the combat mods; writes docs/research/combat-mods.json",
+    ),
 ];
 
 pub fn list() {
@@ -94,7 +98,7 @@ mod tests {
 
     #[test]
     fn every_listed_suite_runs_and_names_are_unique() {
-        assert_eq!(SUITES.len(), 29);
+        assert_eq!(SUITES.len(), 30);
         for s in SUITES {
             assert!(crate::suites::ported(s.name).is_some(), "{}", s.name);
         }
