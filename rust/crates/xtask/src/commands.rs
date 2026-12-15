@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn every_listed_suite_runs_and_names_are_unique() {
-        assert_eq!(SUITES.len(), 30);
+        assert_eq!(SUITES.len(), 31);
         for s in SUITES {
             assert!(crate::suites::ported(s.name).is_some(), "{}", s.name);
         }
