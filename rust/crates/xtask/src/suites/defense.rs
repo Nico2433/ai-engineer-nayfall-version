@@ -3021,11 +3021,9 @@ async fn clear(server: &Server) -> R<()> {
         })
         .await?;
     server
-        .until("the first job goes on", 90.0, async || {
-            let k = server
-                .mod_lua("local j=storage.engineers[0].job rcon.print(j and j.kind or 'none')")
-                .await?;
-            Ok((k.trim() == "walk").then_some(()))
+        .until("the first job goes on to its end", 120.0, async || {
+            let y = num_mod(server, "rcon.print(storage.engineers[0].entity.position.y)").await?;
+            Ok((y < -60.0).then_some(()))
         })
         .await?;
 
@@ -3615,5 +3613,61 @@ async fn capsules(server: &Server) -> R<()> {
         robots >= 1.0,
         "destroyer capsules put combat robots out: {robots}"
     );
+
+    // The swap through remembered chests: before arming the building items go into the `build` chest and the gear comes from the
+    // `kit` chest; once it is quiet the kit goes back and the building items are taken out again.
+    let set = server
+        .mod_lua("local M for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/memory',1,true) or k:find('scripts.memory',1,true)) then M=v end end \
+             local r=storage.engineers[0] local e=r.entity local s=e.surface for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end e.clear_items_inside() e.teleport({0,0}) \
+             local k=s.create_entity{name='steel-chest',position={6.5,6.5},force='player'} local b=s.create_entity{name='steel-chest',position={-6.5,6.5},force='player'} \
+             k.insert{name='submachine-gun'} k.insert{name='firearm-magazine',count=200} \
+             M.designate(r,k,'kit') M.designate(r,b,'build') storage.swap={k=k,b=b} \
+             e.insert{name='transport-belt',count=200} e.insert{name='stone-furnace',count=10} e.insert{name='iron-plate',count=50} rcon.print(1)")
+        .await?;
+    println!("swap set: {set}");
+    check!(
+        "defense/capsules",
+        set.trim() == "1",
+        "the chests are remembered: {set}"
+    );
+    let done = feed.count("job_done");
+    tool(&feed, "defense", json!({"action": "arm"})).await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the arm job", 120.0, |f| f.count("job_done") > done)
+        .await?;
+    let state = server
+        .mod_lua("local e=storage.engineers[0].entity local g=e.get_inventory(defines.inventory.character_guns) rcon.print(helpers.table_to_json({gun=g[1].valid_for_read and g[1].name or 'none', belts=e.get_item_count('transport-belt'), plates=e.get_item_count('iron-plate'), chest_belts=storage.swap.b.get_item_count('transport-belt'), chest_furnaces=storage.swap.b.get_item_count('stone-furnace')}))")
+        .await?;
+    println!(
+        "swap before: {state} / {}",
+        feed.of("job_done")
+            .last()
+            .map(|e| e["data"]["result"].to_string())
+            .unwrap_or_default()
+    );
+    let st: Value = serde_json::from_str(state.trim()).map_err(|e| format!("{e}: {state}"))?;
+    check!(
+        "defense/capsules",
+        st["gun"] == json!("submachine-gun")
+            && st["belts"] == json!(0)
+            && st["chest_belts"] == json!(200)
+            && st["chest_furnaces"] == json!(10),
+        "gear from the kit chest, building items into the build chest: {st}"
+    );
+    set_kit(server, true).await?;
+    server
+        .mod_lua("storage.engineers[0].defense.swapped.tick=game.tick-4000 storage.engineers[0].defense.kit_next=0 rcon.print(1)")
+        .await?;
+    server
+        .until("the building items back", 90.0, async || {
+            let n = num_mod(
+                server,
+                "rcon.print(storage.engineers[0].entity.get_item_count('transport-belt'))",
+            )
+            .await?;
+            Ok((n == 200.0).then_some(()))
+        })
+        .await?;
+    set_kit(server, false).await?;
     Ok(())
 }

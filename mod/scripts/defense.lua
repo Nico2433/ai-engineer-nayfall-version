@@ -2066,9 +2066,17 @@ end
 -- walks there), equips, and puts back what it didn't use. With nothing to fetch it equips at once.
 function M.arm_up(rec, args)
   local wants = not (rec.starter or rec.held_order) and M.kit.fetch_plan(rec, args.more) or {}
-  if #wants == 0 then return equip_all(rec, args) end
+  local swap = not (rec.starter or rec.held_order) and M.kit.swap_steps(rec) or {}
+  if #wants == 0 and #swap == 0 then return equip_all(rec, args) end
   local main = rec.entity.get_main_inventory()
   local steps, before, listed = {}, {}, {}
+  -- (The building items go into their chest first, so the pack has room for the kit.)
+  if #swap > 0 then
+    rec.defense = rec.defense or {}
+    local items = {}
+    for _, st in ipairs(swap) do steps[#steps + 1] = st; items[st.item] = st.count end
+    rec.defense.swapped = {items = items, tick = game.tick}
+  end
   for _, w in ipairs(wants) do
     steps[#steps + 1] = {action = "take", item = w.item, count = w.count, x = w.x, y = w.y, tag = "arm", expect_unit = w.unit}
     before[w.item] = main.get_item_count(w.item)
@@ -2078,6 +2086,7 @@ function M.arm_up(rec, args)
   local started = jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arm", describe = "arming myself from my chests"})
   started.fetching = listed
   started.note = "I'm taking these from your chests and equipping them myself; job_done says what's equipped. Don't move items by hand."
+  started.put_away = #swap > 0 and #swap .. " kinds of building items into the build chest" or nil
   return started
 end
 

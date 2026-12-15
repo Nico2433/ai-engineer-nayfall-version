@@ -17,6 +17,7 @@ local engineer = require("scripts.engineer")
 local threat = require("scripts.threat")
 local defense = require("scripts.defense")
 local storm = require("scripts.storm")
+local memory = require("scripts.memory")
 local H = defense.h
 local M = {}
 
@@ -323,6 +324,66 @@ M.fill_guns = fill_guns
 local FETCH_RADIUS = 32
 local PING_RECENT = 2 * 60 * 60
 
+-- Whether an item is combat kit (guns, ammo, armor, equipment, capsules, repair and healing items, turrets, walls, robots).
+local function is_kit(name)
+  local it = prototypes.item[name]
+  if not it then return false end
+  if it.type == "gun" or it.type == "ammo" or it.type == "armor" or it.type == "capsule" or it.type == "repair-tool" then return true end
+  if it.place_as_equipment_result or threat.heal(name) > 0 then return true end
+  local placed = it.place_result
+  return placed ~= nil and (placed.type == "ammo-turret" or placed.type == "electric-turret" or placed.type == "wall" or placed.type == "gate"
+    or placed.type == "construction-robot" or placed.type == "logistic-robot")
+end
+M.is_kit = is_kit
+
+local function memory_of() return memory end
+
+-- Before combat: the building items carried (anything placeable that isn't kit) go into the `build` chest the engineer remembers, so
+-- the pack has room for the kit. {item, count, x, y} steps; nothing without such a chest.
+function M.swap_steps(rec)
+  local mem = memory_of()
+  local chest = mem and mem.chest(rec, "build")
+  if not chest then return {} end
+  local steps = {}
+  for _, s in ipairs(rec.entity.get_main_inventory().get_contents()) do
+    local it = prototypes.item[s.name]
+    if it.place_result and not is_kit(s.name) and H.quality_name(s.quality) == "normal" then
+      steps[#steps + 1] = {action = "insert", item = s.name, count = s.count, x = chest.position.x, y = chest.position.y, tag = "swap"}
+    end
+  end
+  return steps
+end
+
+-- After combat, once it is quiet and the engineer idle: the kit carried and not worn goes back into the `kit` chest and the building
+-- items it put away come out again.
+local function swap_back(rec, e)
+  local d = rec.defense
+  local swapped = d.swapped
+  if not swapped or game.tick - swapped.tick < 1800 then return false end
+  if rec.job or rec.starter or rec.held_order or e.vehicle then return false end
+  if #defense.hostile_near(e, 45) > 0 then return false end
+  local mem = memory_of()
+  local build, kit = mem and mem.chest(rec, "build"), mem and mem.chest(rec, "kit")
+  d.swapped = nil
+  local steps = {}
+  if kit then
+    for _, s in ipairs(e.get_main_inventory().get_contents()) do
+      if is_kit(s.name) and H.quality_name(s.quality) == "normal" then
+        steps[#steps + 1] = {action = "insert", item = s.name, count = s.count, x = kit.position.x, y = kit.position.y, tag = "swap"}
+      end
+    end
+  end
+  if build then
+    for item, n in pairs(swapped.items) do
+      steps[#steps + 1] = {action = "take", item = item, count = n, x = build.position.x, y = build.position.y, tag = "swap"}
+    end
+  end
+  if #steps == 0 then return false end
+  table.sort(steps, function(a, b) if a.action ~= b.action then return a.action == "insert" end return a.item < b.item end)
+  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "kit", describe = "putting the kit away and taking the building items back"})
+  return true
+end
+
 -- The force's chests near the engineer and near the spots its owner pinged lately, nearest first.
 local function chests_near(rec)
   local e = rec.entity
@@ -339,12 +400,19 @@ local function chests_near(rec)
       if not seen[c.unit_number] then seen[c.unit_number] = true; out[#out + 1] = c end
     end
   end
+  -- (The remembered kit chests are where the gear is kept: they come first wherever they are.)
+  local mem = memory_of()
+  local kit = {}
+  for _, c in ipairs(mem and mem.chests(rec, "kit") or {}) do
+    if not seen[c.unit_number] then seen[c.unit_number] = true; kit[#kit + 1] = c end
+  end
   table.sort(out, function(a, b)
     local x, y = util.distance(e.position, a.position), util.distance(e.position, b.position)
     if x ~= y then return x < y end
     return a.unit_number < b.unit_number
   end)
-  return out
+  for _, c in ipairs(out) do kit[#kit + 1] = c end
+  return kit
 end
 
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
@@ -605,6 +673,7 @@ function M.tick(rec, e)
   local d = rec.defense or {}
   rec.defense = d
   if d.kit_on == false then return end
+  if swap_back(rec, e) then return end
   -- On once there is something to defend with (a turret item held or its recipe enabled), or once the engineer was told to defend or
   -- was attacked (defense.lua turns it on); before that the early game is left alone.
   if d.kit_on == nil then

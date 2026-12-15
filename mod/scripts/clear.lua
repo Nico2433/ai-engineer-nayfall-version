@@ -1170,7 +1170,7 @@ function M.tool(rec, args)
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP)}}
-  local fetch = not (rec.starter or rec.held_order) and #defense.kit.fetch_plan(rec, arm_args.more) > 0
+  local fetch = not (rec.starter or rec.held_order) and (#defense.kit.fetch_plan(rec, arm_args.more) > 0 or #defense.kit.swap_steps(rec) > 0)
   if fetch then
     local arming = defense.arm_up(rec, arm_args)
     job.kind = "clear"
