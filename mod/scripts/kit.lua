@@ -109,7 +109,7 @@ local function gun_info(e, g, has)
   for _, a in ipairs(H.ammo_names()) do
     local recipe = e.force.recipes[a.name]
     local ok
-    if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled) end
+    if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(a.name) > 0) end
     if cats[a.category] and ok then
       local sum = 0
       for _, amount in pairs(threat.ammo(a.name).damage) do sum = sum + amount end
@@ -132,7 +132,7 @@ local function roles(e, has)
   for _, g in ipairs(H.items_of_type("gun")) do
     local recipe = e.force.recipes[g]
     local ok
-    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled) end
+    if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled and e.get_craftable_count(g) > 0) end
     if ok then add(g) end
   end
   local short, long, area
@@ -142,10 +142,12 @@ local function roles(e, has)
       if info.area then
         if not area or info.dps > area.dps then area = info end
       else
-        -- (At the same reach, the one that scatters pellets: it is counted by one pellet, and is the close-quarters gun.)
+        -- (At the same reach, the one that scatters pellets is the close-quarters gun.)
         if not short or info.range < short.range or (info.range == short.range and ((info.line and not short.line)
             or (info.line == short.line and info.dps > short.dps))) then short = info end
-        if not long or info.range > long.range or (info.range == long.range and info.dps > long.dps) then long = info end
+        -- (At the same reach the plain gun is the long one: the pellet gun is for up close, however much its pellets add up to.)
+        if not long or info.range > long.range or (info.range == long.range and ((long.line and not info.line)
+            or (info.line == long.line and info.dps > long.dps))) then long = info end
       end
     end
   end
@@ -179,6 +181,7 @@ local function slot_roles(e)
   return list
 end
 M.slot_roles = slot_roles
+M.roles = roles
 
 -- Which gun is in hand: the long-range one while the nearest enemy is beyond the short one's reach, the short one when they are
 -- close (cornered), the area one only for a clump of them with nothing of ours in the blast. Never the area one near own buildings.
@@ -248,6 +251,24 @@ local function fill_guns(rec, e, t)
   local want = {}
   local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
   add(r.short); add(r.long); add(r.area)
+  -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held.
+  for i = 1, #guns do
+    if guns[i].valid_for_read then
+      local keep = false
+      for _, x in ipairs(want) do if x.name == guns[i].name then keep = true end end
+      local waiting = false
+      for _, x in ipairs(want) do
+        local held = main.get_item_count(x.name) > 0
+        local placed = false
+        for j = 1, #guns do if guns[j].valid_for_read and guns[j].name == x.name then placed = true end end
+        waiting = waiting or (held and not placed)
+      end
+      if not keep and waiting then
+        if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
+        util.move_stack(guns[i], main)
+      end
+    end
+  end
   local crafted
   for _, w in ipairs(want) do
     local equipped = false
