@@ -3021,6 +3021,46 @@ async fn clear(server: &Server) -> R<()> {
         "no unit of the nest is left when clear reports: {r}"
     );
 
+    // A survivor that runs to another nest: a weak one is followed and cleared, a strong one is reported and left.
+    for (strong, nest_b) in [
+        (false, "{'biter-spawner',60,56}"),
+        (
+            true,
+            "{'biter-spawner',60,56},{'big-worm-turret',54,56},{'big-worm-turret',66,56},{'big-worm-turret',60,62}",
+        ),
+    ] {
+        server.lua("game.speed=1 rcon.print(1)").await?;
+        server
+            .lua(&stage("{'submachine-gun',1},{'piercing-rounds-magazine',100},{'gun-turret',12},{'firearm-magazine',100}"))
+            .await?;
+        server.lua(ONE).await?;
+        server
+            .lua(&format!(
+                "local s=game.surfaces[1] storage.other={{}} for _,n in ipairs({{{nest_b}}}) do storage.other[#storage.other+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
+                 local u=s.create_entity{{name='small-biter',position={{58,52}},force='enemy'}} u.commandable.set_command{{type=defines.command.stop}} rcon.print(1)"
+            ))
+            .await?;
+        let r = run_at(server, &mut feed, json!({"x": 60, "y": 0, "radius": 20})).await?;
+        let left = num(server, "local n=0 for _,t in ipairs(storage.other) do if t.valid then n=n+1 end end rcon.print(n)").await?;
+        if strong {
+            check!(
+                "defense/clear",
+                left == 4.0
+                    && r["fled_to"]["at"].is_object()
+                    && r["stopped"]
+                        .as_str()
+                        .is_some_and(|t| t.contains("survivor")),
+                "a survivor at a strong nest is reported, not followed: {r} ({left} of it left)"
+            );
+        } else {
+            check!(
+                "defense/clear",
+                left == 0.0 && r["followed"] == json!(1) && r["units_left"] == json!(0),
+                "a survivor at a weak nest is followed and it is cleared: {r}"
+            );
+        }
+    }
+
     // (e) On foot, one nest and a small worm, no turrets: refused while the damage is more than armor and health cover, won with
     // fish to eat.
     const ONE: &str = "for _,i in ipairs({2,4}) do storage.nest[i].destroy() end rcon.print(1)";
