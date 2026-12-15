@@ -378,7 +378,9 @@ function M.fetch_plan(rec, more)
     for _, s in ipairs(main.get_contents()) do H.pool_add(pool, s.name, H.quality_name(s.quality), s.count) end
     for name, n in pairs(total) do H.pool_add(pool, name, "normal", n) end
     local used = {}
-    for _, p in ipairs(H.plan_grid(width, height, grid.equipment_categories, fixed, pool)) do
+    local robots = H.robots_in(main)
+    for _, name in ipairs(robot_items()) do robots = robots + stock(name) end
+    for _, p in ipairs(H.plan_grid(width, height, grid.equipment_categories, fixed, pool, robots)) do
       used[p.c.item] = (used[p.c.item] or 0) + 1
       roboport = roboport or p.c.kind == "roboport"
     end

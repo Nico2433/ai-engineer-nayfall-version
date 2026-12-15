@@ -1008,7 +1008,7 @@ async fn attacked(server: &Server, feed: &mut Feed) -> R<()> {
 const LOADOUT: &str = "{{'mech-armor',1},{'fusion-reactor-equipment',80},{'solar-panel-equipment',40},{'battery-mk3-equipment',80},\
     {'energy-shield-mk2-equipment',60},{'personal-laser-defense-equipment',20},{'exoskeleton-equipment',20},{'personal-roboport-mk2-equipment',20},\
     {'belt-immunity-equipment',20},{'combat-shotgun',4},{'submachine-gun',4},{'rocket-launcher',4},{'uranium-rounds-magazine',500},\
-    {'piercing-shotgun-shell',500},{'explosive-rocket',500},{'cluster-grenade',300},{'destroyer-capsule',400},{'gun-turret',250}}";
+    {'piercing-shotgun-shell',500},{'explosive-rocket',500},{'cluster-grenade',100},{'destroyer-capsule',100},{'gun-turret',100},{'construction-robot',50}}";
 
 const GEAR: &str = "local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local w=e.get_inventory(defines.inventory.character_armor)[1] \
     local grid={} local gen,shield=0,0 if w.valid_for_read and w.grid then for _,q in ipairs(w.grid.equipment) do grid[q.name]=(grid[q.name] or 0)+1 end shield=w.grid.max_shield end \
@@ -1040,6 +1040,9 @@ async fn armed_from_chest(server: &Server, feed: &mut Feed) -> R<Value> {
             );
             let state: Value = server.lua_json(GEAR).await?;
             println!("loadout in the game: {state}");
+            let mut state = state;
+            state["power"] = tool(feed, "defense", json!({})).await?["worn"]["grid"].clone();
+            println!("loadout power: {}", state["power"]);
             return Ok(state);
         }
         check!(
@@ -1084,6 +1087,15 @@ fn check_grid(state: &Value) -> R<()> {
     ] {
         check!("defense/loadout", n(name) >= 1, "{name} is fitted: {state}");
     }
+    // The power rule: generation just over what is drawn all the time (not every peak at once), and no cell left empty.
+    let p = |k: &str| state["power"][k].as_f64().unwrap_or(f64::NAN);
+    let ratio = p("generation_kw") / p("sustained_kw");
+    check!(
+        "defense/loadout",
+        (1.1..=1.6).contains(&ratio) && p("free_cells") == 0.0 && p("burst_kw") > p("sustained_kw"),
+        "generation {ratio:.2} times the sustained draw, no empty cell: {}",
+        state["power"]
+    );
     Ok(())
 }
 
@@ -1196,6 +1208,34 @@ async fn loadout(server: &Server) -> R<()> {
             && state["grid"]["solar-panel-equipment"] == json!(1)
             && text.contains("call defense arm"),
         "taken armor is worn with the equipment moved, and arm is named: {taken} {state}"
+    );
+
+    // A vehicle's grid (a tank beside it) is packed by the same rule.
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{40,40}}) s.create_entity{{name='tank',position={{44,40}},force=e.force}} \
+             for _,i in ipairs({{{{'fusion-reactor-equipment',4}},{{'personal-laser-defense-equipment',20}},{{'energy-shield-mk2-equipment',20}},{{'battery-mk3-equipment',6}},{{'solar-panel-equipment',40}}}}) do e.insert{{name=i[1],count=i[2]}} end rcon.print(1)"
+        ))
+        .await?;
+    let armed = tool(&mut feed, "defense", json!({"action": "arm"})).await?;
+    let tank = armed["grids"]
+        .as_array()
+        .and_then(|a| {
+            a.iter()
+                .find(|g| g["of"].as_str().is_some_and(|of| of.starts_with("tank")))
+        })
+        .map(|g| g["grid"].clone())
+        .unwrap_or_default();
+    println!("tank grid: {tank}");
+    // (48 cells: one reactor is already more than they can use, so it is the count that says no generation is wasted.)
+    let has = |name: &str| tank["equipment"].to_string().contains(name);
+    check!(
+        "defense/loadout",
+        tank["free_cells"] == json!(0)
+            && has("fusion-reactor-equipment x1")
+            && has("personal-laser-defense-equipment")
+            && has("energy-shield-mk2-equipment"),
+        "the tank's grid: one reactor, lasers and shields, no empty cell: {tank}"
     );
 
     Ok(())

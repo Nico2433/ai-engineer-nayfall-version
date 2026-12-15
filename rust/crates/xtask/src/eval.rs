@@ -1038,12 +1038,12 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             )
         }
         "nauvis-arm-chest" => {
-            // Worn and loaded: mech armor; a grid whose generators cover (nearly) the peak draw, one belt immunity and four batteries at
-            // most, a shield; two gun slots at least with a gun and its ammo.
+            // Worn and loaded: mech armor; a full grid whose generation covers what is drawn all the time without far exceeding it, one
+            // belt immunity and four batteries at most, a shield; two gun slots at least with a gun and its ammo.
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer__ local D for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end local e=storage.engineers[0].entity local w=e.get_inventory(defines.inventory.character_armor)[1] local out={armor=w.valid_for_read and w.name or "none",generation=0,draw=0,belts=0,batteries=0,shields=0,guns=0} if w.valid_for_read and w.grid then local g=D.h.grid_report(w.grid) out.generation=g.generation_kw out.draw=g.draw_kw for _,q in ipairs(w.grid.equipment) do if q.type=="belt-immunity-equipment" then out.belts=out.belts+1 elseif q.type=="battery-equipment" then out.batteries=out.batteries+1 elseif q.type=="energy-shield-equipment" then out.shields=out.shields+1 end end end local gs=e.get_inventory(defines.inventory.character_guns) local am=e.get_inventory(defines.inventory.character_ammo) for i=1,#gs do if gs[i].valid_for_read and am[i].valid_for_read then out.guns=out.guns+1 end end rcon.print(helpers.table_to_json(out))"#,
+                        r#"__ai-engineer__ local D for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end local e=storage.engineers[0].entity local w=e.get_inventory(defines.inventory.character_armor)[1] local out={armor=w.valid_for_read and w.name or "none",generation=0,draw=0,belts=0,batteries=0,shields=0,guns=0} if w.valid_for_read and w.grid then local g=D.h.grid_report(w.grid) out.generation=g.generation_kw out.draw=g.sustained_kw out.free=g.free_cells for _,q in ipairs(w.grid.equipment) do if q.type=="belt-immunity-equipment" then out.belts=out.belts+1 elseif q.type=="battery-equipment" then out.batteries=out.batteries+1 elseif q.type=="energy-shield-equipment" then out.shields=out.shields+1 end end end local gs=e.get_inventory(defines.inventory.character_guns) local am=e.get_inventory(defines.inventory.character_ammo) for i=1,#gs do if gs[i].valid_for_read and am[i].valid_for_read then out.guns=out.guns+1 end end rcon.print(helpers.table_to_json(out))"#,
                     )
                     .await?,
             )?;
@@ -1051,16 +1051,19 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             (
                 r["armor"] == "mech-armor"
                     && n("generation") > 0.0
-                    && n("generation") >= n("draw") * 0.9
+                    && n("generation") >= n("draw")
+                    && n("generation") <= n("draw") * 1.6
+                    && n("free") == 0.0
                     && n("belts") <= 1.0
                     && n("batteries") <= 4.0
                     && n("shields") >= 1.0
                     && n("guns") >= 2.0,
                 format!(
-                    "armor {}, grid {} kW generated for {} kW drawn, {} belt immunity, {} batteries, {} shields, {} loaded guns",
+                    "armor {}, grid {} kW generated for {} kW sustained, {} empty cells, {} belt immunity, {} batteries, {} shields, {} loaded guns",
                     text(&r["armor"]),
                     n("generation"),
                     n("draw"),
+                    n("free"),
                     n("belts"),
                     n("batteries"),
                     n("shields"),

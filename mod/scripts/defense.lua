@@ -186,7 +186,10 @@ local KINDS = {["solar-panel-equipment"] = "power", ["generator-equipment"] = "p
 local MAX_OF = {roboport = 1, belt = 1, vision = 1, inventory = 2, movement = 3, battery = 4}
 local CONSUMERS = {"roboport", "movement", "shield", "weapon", "belt", "vision", "inventory"}
 local EXTRAS = {"shield", "weapon", "movement"}
-local BATTERIES_FIRST = 2
+local SHIELD_SHARE = 0.1   -- of a shield's recharge flow, averaged over a fight
+local HEADROOM = 1.1       -- generation over the sustained draw
+local BURST_SECONDS = 10   -- how long batteries carry what bursts past the generation
+local LAYOUT_TRIES = 400   -- positions backed out of before a set of equipment counts as not fitting
 
 local function cells_of(eq)
   local shape = eq.shape
@@ -198,102 +201,178 @@ local function read(eq, field)
   return ok and v or nil
 end
 
--- What a prototype makes and draws (W; a consumer without a steady draw counts at its peak input), and how strong it is for its size.
-local function facts(eq)
+-- The construction robots an inventory holds (what a personal roboport has to charge).
+local function robots_in(inv)
+  local n = 0
+  for _, s in ipairs(inv.get_contents()) do
+    local placed = prototypes.item[s.name].place_result
+    if placed and placed.type == "construction-robot" then n = n + s.count end
+  end
+  return n
+end
+
+-- What a prototype makes (`gen`, W), draws all through a fight (`use`: constant consumers, weapons at their rate of fire, a share of a
+-- shield's recharge) and draws on top of that in bursts (`peak`: the rest of the recharge, the robots it really has to charge), and
+-- how strong it is for its size.
+local function facts(eq, robots)
   local kind = KINDS[eq.type]
   if not kind then return nil end
   local shape = eq.shape
-  local f = {kind = kind, w = shape and shape.width or 1, h = shape and shape.height or 1, gen = 0, draw = 0}
+  local f = {kind = kind, type = eq.type, w = shape and shape.width or 1, h = shape and shape.height or 1, gen = 0, use = 0, peak = 0, buffer = 0}
   local source = read(eq, "electric_energy_source_prototype")
+  local flow = source and source.get_input_flow_limit() or 0
+  flow = flow < 1e12 and flow * 60 or 0
   if kind == "power" then
     f.gen = (read(eq, "energy_production") or 0) * 60
-  elseif kind ~= "battery" then
-    local ok, used = pcall(function() return eq.get_energy_consumption() end)
-    used = ok and used or 0
-    local attack = used <= 0 and read(eq, "attack_parameters")
+  elseif kind == "battery" then
+    f.buffer = source and source.buffer_capacity or 0
+  elseif kind == "shield" then
+    f.use, f.peak = flow * SHIELD_SHARE, flow * (1 - SHIELD_SHARE)
+  elseif kind == "roboport" then
+    local lp = read(eq, "logistic_parameters") or {}
+    local pads = lp.charging_station_count or 0
+    if pads == 0 then pads = lp.charging_offsets and #lp.charging_offsets or 0 end
+    f.peak = math.min(robots or 0, pads) * (lp.charging_energy or 0) * 60
+  else
+    local attack = read(eq, "attack_parameters")
     local shot = attack and attack.ammo_type and attack.ammo_type.energy_consumption
-    if shot then used = shot / math.max(attack.cooldown or 1, 1) end
-    -- (No limit of its own is the largest number there is: not a draw.)
-    if used <= 0 and source then used = source.get_input_flow_limit() or 0 end
-    f.draw = used < 1e12 and used * 60 or 0
+    if shot then f.use = shot * 60 / math.max(attack.cooldown or 1, 1)
+    else
+      local ok, used = pcall(function() return eq.get_energy_consumption() end)
+      f.use = ok and used and used < 1e12 and used * 60 or 0
+      -- (No draw of its own said: what it can take.)
+      if f.use <= 0 then f.use = flow end
+    end
   end
   local worth = 0
   if kind == "power" then worth = f.gen
-  elseif kind == "battery" then worth = source and source.buffer_capacity or 0
+  elseif kind == "battery" then worth = f.buffer
   elseif kind == "shield" then worth = eq.get_shield()
   elseif kind == "movement" then worth = eq.get_movement_bonus()
-  else worth = f.draw end
+  else worth = f.use + f.peak end
   f.worth = worth / (f.w * f.h)
   return f
 end
 
-local function power_of(grid_equipment)
-  local gen, draw = 0, 0
+local function power_of(grid_equipment, robots)
+  local gen, use, peak, buffer = 0, 0, 0, 0
   for _, q in ipairs(grid_equipment) do
-    local f = facts(q.prototype)
-    if f then gen, draw = gen + f.gen, draw + f.draw end
+    local f = facts(q.prototype, robots)
+    if f then gen, use, peak, buffer = gen + f.gen, use + f.use, peak + f.peak, buffer + f.buffer end
   end
-  return gen, draw
+  return gen, use, peak, buffer
 end
 
--- One packing of `pool` (candidates, each with .left) into the grid, generators tried in the order `gens`. Virtual: nothing moves.
-local function pack(width, height, fixed, by_kind, gens)
-  local used, taken, plan = {}, {}, {}
-  local gen, draw, have = 0, 0, {}
+-- Where each of `items` ({w, h}) goes beside what `taken` already covers, or nil: the biggest first, each at the first free place,
+-- backing up when a later one finds no room.
+local function layout(width, height, taken, items)
+  local order, area = {}, 0
+  for i, c in ipairs(items) do order[i] = i; area = area + c.w * c.h end
+  for y = 0, height - 1 do
+    for x = 0, width - 1 do if taken[x + y * width] then area = area + 1 end end
+  end
+  if area > width * height then return nil end
+  table.sort(order, function(a, b)
+    local p, q = items[a], items[b]
+    if p.w * p.h ~= q.w * q.h then return p.w * p.h > q.w * q.h end
+    if p.h ~= q.h then return p.h > q.h end
+    if p.w ~= q.w then return p.w > q.w end
+    return a < b
+  end)
+  local used, at, tries = {}, {}, 0
+  for k, v in pairs(taken) do used[k] = v end
+  local function mark(x, y, w, h, v)
+    for i = x, x + w - 1 do
+      for j = y, y + h - 1 do used[i + j * width] = v end
+    end
+  end
   local function free(x, y, w, h)
     for i = x, x + w - 1 do
       for j = y, y + h - 1 do if used[i + j * width] then return false end end
     end
     return true
   end
-  local function mark(x, y, w, h, v)
-    for i = x, x + w - 1 do
-      for j = y, y + h - 1 do used[i + j * width] = v end
-    end
-  end
-  for _, q in ipairs(fixed) do
-    mark(q.position.x, q.position.y, q.shape.width, q.shape.height, true)
-    local f = facts(q.prototype)
-    if f then
-      gen, draw = gen + f.gen, draw + f.draw
-      have[f.kind] = (have[f.kind] or 0) + 1
-    end
-  end
-  local function put(c)
-    if (taken[c] or 0) >= c.count or (have[c.kind] or 0) >= (MAX_OF[c.kind] or math.huge) then return false end
-    for y = 0, height - c.h do
-      for x = 0, width - c.w do
-        if free(x, y, c.w, c.h) then
-          mark(x, y, c.w, c.h, true)
-          plan[#plan + 1] = {c = c, x = x, y = y}
-          taken[c] = (taken[c] or 0) + 1
-          have[c.kind] = (have[c.kind] or 0) + 1
-          gen, draw = gen + c.gen, draw + c.draw
-          return true
-        end
+  local function place(n, from)
+    local i = order[n]
+    if not i then return true end
+    local c = items[i]
+    local after = order[n + 1] and items[order[n + 1]]
+    for pos = from, width * height - 1 do
+      local x, y = pos % width, math.floor(pos / width)
+      if x + c.w <= width and y + c.h <= height and free(x, y, c.w, c.h) then
+        mark(x, y, c.w, c.h, true)
+        at[i] = {x = x, y = y}
+        -- (The same shape next goes further on: swapping the two is no new layout.)
+        if place(n + 1, (after and after.w == c.w and after.h == c.h) and pos + 1 or 0) then return true end
+        mark(x, y, c.w, c.h, nil)
+        tries = tries + 1
+        if tries > LAYOUT_TRIES then return false end
       end
     end
     return false
   end
-  local function undo(n)
-    while #plan > n do
-      local last = table.remove(plan)
-      local c = last.c
-      mark(last.x, last.y, c.w, c.h, nil)
-      taken[c], have[c.kind] = taken[c] - 1, have[c.kind] - 1
-      gen, draw = gen - c.gen, draw - c.draw
+  if place(1, 0) then return at end
+end
+
+-- One packing of `pool` (candidates, each with .left) into the grid, generators tried in the order `gens`. Virtual: nothing moves.
+local function pack(width, height, fixed, by_kind, gens, robots)
+  local taken_cells, picked, count, have, at = {}, {}, {}, {}, {}
+  local gen, use, peak = 0, 0, 0
+  for _, q in ipairs(fixed) do
+    for i = q.position.x, q.position.x + q.shape.width - 1 do
+      for j = q.position.y, q.position.y + q.shape.height - 1 do taken_cells[i + j * width] = true end
     end
+    local f = facts(q.prototype, robots)
+    if f then
+      gen, use, peak = gen + f.gen, use + f.use, peak + f.peak
+      have[f.kind] = (have[f.kind] or 0) + 1
+    end
+  end
+  local function add(c, sign)
+    count[c] = (count[c] or 0) + sign
+    have[c.kind] = (have[c.kind] or 0) + sign
+    gen, use, peak = gen + sign * c.gen, use + sign * c.use, peak + sign * c.peak
+  end
+  local function put(c)
+    if (count[c] or 0) >= c.count or (have[c.kind] or 0) >= (MAX_OF[c.kind] or math.huge) then return false end
+    picked[#picked + 1] = c
+    local found = layout(width, height, taken_cells, picked)
+    if not found then picked[#picked] = nil return false end
+    at = found
+    add(c, 1)
+    return true
+  end
+  local function undo(n)
+    while #picked > n do add(table.remove(picked), -1) end
+    at = layout(width, height, taken_cells, picked) or at
   end
   local function one(list)
     for _, c in ipairs(list or {}) do if put(c) then return true end end
     return false
   end
-  local function cover(want)
-    while gen < want do if not one(gens) then return false end end
+  local function cover()
+    while gen < use * HEADROOM do if not one(gens) then return false end end
     return true
   end
+  -- Batteries for what bursts past the generation: one at least (two where the power is the sun's).
+  local function buffer(only_least)
+    while by_kind.battery do
+      local cap = by_kind.battery[1].buffer
+      local need = math.ceil(math.max(use + peak - gen, 0) * BURST_SECONDS / math.max(cap, 1))
+      local least = gens[1] and gens[1].type == "solar-panel-equipment" and 2 or 1
+      if (have.battery or 0) >= (only_least and least or math.max(need, least)) or not one(by_kind.battery) then return end
+    end
+  end
+  local function solution(kinds)
+    local plan, cells = {}, 0
+    for i, c in ipairs(picked) do
+      plan[#plan + 1] = {c = c, x = at[i].x, y = at[i].y}
+      if c.kind ~= "power" and c.kind ~= "battery" then cells = cells + c.w * c.h end
+    end
+    return plan, {kinds = kinds, cells = cells, covered = math.min(gen, use)}
+  end
   -- No power at all: no consumer and no buffer goes in.
-  if gen <= 0 and not one(gens) then return plan, {kinds = 0, pieces = 0, covered = 0} end
+  if gen <= 0 and not one(gens) then return solution(0) end
   -- One of each consumer, the biggest first so it still finds room.
   local first = {}
   for _, kind in ipairs(CONSUMERS) do if by_kind[kind] then first[#first + 1] = kind end end
@@ -304,38 +383,43 @@ local function pack(width, height, fixed, by_kind, gens)
   end)
   local kinds = 0
   for _, kind in ipairs(first) do if one(by_kind[kind]) then kinds = kinds + 1 end end
-  while (have.battery or 0) < BATTERIES_FIRST and one(by_kind.battery) do end
-  cover(draw)
-  -- More shields, lasers and movement only while the generators carry them.
+  -- (The batteries' place before small generators take every cell.)
+  buffer(true)
+  cover()
+  buffer()
+  -- More shields, lasers and movement in the room left, as long as the generators carry them.
   local open = {}
   for _, kind in ipairs(EXTRAS) do if by_kind[kind] then open[kind] = true end end
   repeat
     local grew = false
     for _, kind in ipairs(EXTRAS) do
       if open[kind] then
-        local n = #plan
-        if one(by_kind[kind]) and cover(draw) then grew = true
+        local n = #picked
+        if one(by_kind[kind]) and cover() then grew = true; buffer()
         else undo(n); open[kind] = nil end
       end
     end
   until not grew
-  while one(by_kind.battery) do end
-  local pieces = 0
-  for _, p in ipairs(plan) do if p.c.draw > 0 then pieces = pieces + 1 end end
-  return plan, {kinds = kinds, pieces = pieces, covered = math.min(gen, draw)}
+  -- The holes left: small generators (solar panels).
+  local small = {}
+  for _, c in ipairs(gens) do if c.w * c.h <= 2 then small[#small + 1] = c end end
+  while one(small) do end
+  return solution(kinds)
 end
 
 -- The equipment to fit in a grid of this size from `pool` ({item, quality, eq, count}), beside `fixed` equipment staying where it
--- is: the plan ({c, x, y}) of the best generator order (most kinds of consumer, then most pieces, then most draw covered).
-local function plan_grid(width, height, categories, fixed, pool)
+-- is: the plan ({c, x, y}) of the best generator order (most kinds of consumer, then most cells of them, then most draw covered).
+-- `robots`: the construction robots there are for a roboport; with none it stays out.
+local function plan_grid(width, height, categories, fixed, pool, robots)
   local accepts = {}
   for _, c in ipairs(categories) do accepts[c] = true end
   local by_kind = {}
   for _, p in ipairs(pool) do
     local eq = prototypes.equipment[p.eq]
-    local f, fits = facts(eq), false
+    local f, fits = facts(eq, robots), false
     for _, cat in ipairs(eq.equipment_categories) do fits = fits or accepts[cat] end
-    if f and fits then
+    -- (A weapon that only fires when told to is no use to it; nor a roboport with nothing to charge.)
+    if f and fits and not (f.kind == "weapon" and read(eq, "automatic") == false) and not (f.kind == "roboport" and (robots or 0) == 0) then
       for k, v in pairs(f) do p[k] = v end
       by_kind[p.kind] = by_kind[p.kind] or {}
       table.insert(by_kind[p.kind], p)
@@ -353,9 +437,9 @@ local function plan_grid(width, height, categories, fixed, pool)
   for start = 1, math.max(#gens, 1) do
     local order = {}
     for i = 0, #gens - 1 do order[#order + 1] = gens[(start - 1 + i) % #gens + 1] end
-    local plan, s = pack(width, height, fixed, by_kind, order)
-    if not score or s.kinds > score.kinds or (s.kinds == score.kinds and (s.pieces > score.pieces
-        or (s.pieces == score.pieces and s.covered > score.covered))) then
+    local plan, s = pack(width, height, fixed, by_kind, order, robots)
+    if not score or s.kinds > score.kinds or (s.kinds == score.kinds and (s.cells > score.cells
+        or (s.cells == score.cells and s.covered > score.covered))) then
       best, score = plan, s
     end
   end
@@ -376,7 +460,7 @@ end
 local function quality_name(q) return type(q) == "string" and q or (q and q.name) or "normal" end
 
 -- What a grid really holds: counts by name, cells left, shield, battery and solar power (read from the grid, never assumed).
-local function grid_report(grid)
+local function grid_report(grid, robots)
   if not (grid and grid.valid) then return nil end
   local by, used = {}, 0
   for _, eq in ipairs(grid.equipment) do
@@ -387,11 +471,12 @@ local function grid_report(grid)
   for name, n in pairs(by) do list[#list + 1] = name .. " x" .. n end
   table.sort(list)
   local solar = grid.max_solar_energy * 60 / 1000
+  local gen, use, peak = power_of(grid.equipment, robots)
   return {size = grid.width .. "x" .. grid.height, equipment = #list > 0 and list or nil, free_cells = grid.width * grid.height - used,
     shield = grid.max_shield > 0 and (math.floor(grid.shield) .. "/" .. math.floor(grid.max_shield)) or nil,
     battery_kj = grid.battery_capacity > 0 and (math.floor(grid.available_in_batteries / 1000) .. "/" .. math.floor(grid.battery_capacity / 1000)) or nil,
     solar_kw = solar > 0 and (math.floor(solar * 10 + 0.5) / 10) or nil,
-    generation_kw = math.floor(select(1, power_of(grid.equipment)) / 1000), draw_kw = math.floor(select(2, power_of(grid.equipment)) / 1000)}
+    generation_kw = math.floor(gen / 1000), sustained_kw = math.floor(use / 1000), burst_kw = math.floor((use + peak) / 1000)}
 end
 
 -- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
@@ -407,7 +492,7 @@ local function grid_fill(grid, inv, keep)
     end
   end
   for _, s in ipairs(inv.get_contents()) do pool_add(pool, s.name, s.quality, s.count) end
-  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool)
+  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots_in(inv))
   local before, after = {}, {}
   for _, q in ipairs(mine) do
     local item = q.prototype.take_result and q.prototype.take_result.name or q.name
@@ -444,19 +529,20 @@ local function grid_fill(grid, inv, keep)
   return fitted, nofit, removed
 end
 
--- The power note for a grid: whether what draws power has anything to draw on, said as the grid really is.
-local function power_note(grid)
+-- The power note for a grid: what it makes against what it draws all the time and in bursts, and what covers those.
+local function power_note(grid, robots)
   if not (grid and grid.valid) then return nil end
-  local gen, draw = power_of(grid.equipment)
-  if draw > 0 and gen <= 0 then
-    return "what draws power in the grid has no generator: it stops when the batteries are empty"
-  end
-  if draw > gen then
-    return "peak draw " .. math.floor(draw / 1000) .. " kW against " .. math.floor(gen / 1000) .. " kW generated: the batteries cover bursts"
-  end
-  if draw > 0 and grid.max_solar_energy * 60 >= 1 then
-    return "solar panels give no power at night"
-  end
+  local gen, use, peak, buffer = power_of(grid.equipment, robots)
+  local burst = use + peak
+  if burst <= 0 then return end
+  if gen <= 0 then return "what draws power in the grid has no generator: it stops when the batteries are empty" end
+  local function kw(v) return math.floor(v / 1000) end
+  local text = "generation " .. kw(gen) .. " kW, sustained " .. kw(use) .. " kW, burst " .. kw(burst) .. " kW"
+  if use > gen then text = text .. ": short even without bursts, the batteries drain"
+  elseif burst > gen then text = text .. (buffer > 0 and (" covered by batteries for " .. math.floor(buffer / (burst - gen)) .. " s") or ": no battery for the bursts")
+  else text = text .. " (all covered by generation)" end
+  if grid.max_solar_energy * 60 >= 1 and grid.max_solar_energy * 60 >= gen - use then text = text .. "; solar panels give no power at night" end
+  return text
 end
 
 -- Vehicles of the force that have an equipment grid, near `position`: where the engineer drives or stands beside.
@@ -477,7 +563,7 @@ function M.equipment(rec)
   local armor = e.get_inventory(defines.inventory.character_armor)
   local worn = armor and armor[1]
   if not (worn and worn.valid_for_read) then return nil end
-  return {armor = worn.name, grid = grid_report(worn.grid)}
+  return {armor = worn.name, grid = grid_report(worn.grid, robots_in(e.get_main_inventory()))}
 end
 
 ---------------------------------------------------------------------------
@@ -761,12 +847,12 @@ function M.arm(rec, args)
   if worn.valid_for_read and worn.grid then
     local fitted, nofit, removed = grid_fill(worn.grid, main)
     grids[#grids + 1] = {of = worn.name, fitted = #fitted > 0 and fitted or nil, did_not_fit = #nofit > 0 and nofit or nil,
-      taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid)}
+      taken_out = #removed > 0 and removed or nil, grid = grid_report(worn.grid, robots_in(main))}
     local gen = power_of(worn.grid.equipment)
     if gen <= 0 and #nofit > 0 then
       missing[#missing + 1] = "generator: no solar panel or reactor for the grid, so what draws power was left out"
     end
-    notes[#notes + 1] = power_note(worn.grid)
+    notes[#notes + 1] = power_note(worn.grid, robots_in(main))
   end
   local vehicle_guns = {}
   for _, v in ipairs(e.surface.find_entities_filtered{position = e.position, radius = 12, force = e.force, type = {"car", "spider-vehicle"}}) do
@@ -776,8 +862,8 @@ function M.arm(rec, args)
   for _, v in ipairs(vehicles_with_grid(e)) do
     local fitted, nofit = grid_fill(v.grid, main, true)
     grids[#grids + 1] = {of = v.name .. " at " .. serpent.line(util.pos(v.position)), fitted = #fitted > 0 and fitted or nil,
-      did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(v.grid)}
-    notes[#notes + 1] = power_note(v.grid)
+      did_not_fit = #nofit > 0 and nofit or nil, grid = grid_report(v.grid, robots_in(main))}
+    notes[#notes + 1] = power_note(v.grid, robots_in(main))
   end
 
   local now = M.equipment(rec)
@@ -1989,7 +2075,7 @@ end
 -- What kit.lua (the standing kit) reuses from here.
 M.h = {drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
-  ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, weapons_text = weapons_text,
+  ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,
   armor_value = armor_value, plan_grid = plan_grid, pool_add = pool_add, quality_name = quality_name, KINDS = KINDS, BLAST_MARGIN = BLAST_MARGIN, TURRET_TYPES = TURRET_TYPES, AMMO_START = AMMO_START}
 
