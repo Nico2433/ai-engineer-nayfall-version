@@ -41,7 +41,8 @@ end
 
 -- Whether throwing `cap` at `point` is allowed: no building of ours inside an area that can hit buildings, the engineer outside
 -- one that can hit it (and what a cloud spreads to).
-local function guard(rec, cap, point)
+-- `from`: where the engineer will stand when it lands (default: where it is).
+local function guard(rec, cap, point, from)
   local e = rec.entity
   local widest = 0
   for _, a in ipairs(cap.info.areas) do widest = math.max(widest, a.radius) end
@@ -52,7 +53,7 @@ local function guard(rec, cap, point)
     if own then return false, "it would reach my " .. own.name end
   end
   local me, mr = reaches(cap, "character")
-  if me and defense.reaches_from(e.position, {own = math.max(mr, widest) + 1}, point) then return false, "it would reach me" end
+  if me and defense.reaches_from(from or e.position, {own = math.max(mr, widest) + 1}, point) then return false, "it would reach me" end
   return true
 end
 
@@ -110,6 +111,7 @@ end
 -- the most predicted members inside the effect's radius. Used for the slowdown (8 of 8 runs slowing most of a group, 6.8 of 8 on
 -- average, against 5 of 8 and 4.0 aiming at where it stands); not for grenades or poison, which it made worse (see choose).
 M.lead = true
+M.lead_damage = true
 local SAMPLE = 90        -- ticks of a unit's past positions kept
 local MIN_SAMPLE = 15    -- the least a velocity is read over
 
@@ -159,6 +161,13 @@ local function predicted(rec, u, t, future)
   if speed < 0.02 then return u.position end
   local okp, top = pcall(function() return u.prototype.speed end)
   if okp and top and speed > top * 1.15 then v = {x = v.x * top / speed, y = v.y * top / speed}; speed = top end
+  -- A unit running at the engineer runs flat out (units don't accelerate): a speed read over a moment that began with its standing
+  -- or turning (it needs a few ticks to set off after being sent) is taken up to its top speed. Not for one heading elsewhere.
+  if okp and top and speed >= top * 0.3 and speed < top then
+    local dx, dy = future.x - u.position.x, future.y - u.position.y
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len > 0.5 and (v.x * dx + v.y * dy) / (speed * len) > 0.8 then v = {x = v.x * top / speed, y = v.y * top / speed}; speed = top end
+  end
   local travel = speed * t
   local d = util.distance(u.position, future)
   local limit = math.max(d - stop_distance(u), 0)
@@ -167,7 +176,7 @@ local function predicted(rec, u, t, future)
 end
 
 -- The point to throw at: {point, members predicted inside `radius`, flight ticks}.
-local function aim(rec, units, cap, radius, reachable)
+local function aim(rec, units, cap, radius, reachable, unclamped)
   local e = rec.entity
   local ve = rec.velocity and rec.velocity[0] or {x = 0, y = 0}
   local best
@@ -183,7 +192,7 @@ local function aim(rec, units, cap, radius, reachable)
       local future = {x = e.position.x + ve.x * t, y = e.position.y + ve.y * t}
       point = predicted(rec, seed, t, future)
       local d = util.distance(e.position, point)
-      if d > cap.range then
+      if d > cap.range and not unclamped then
         point = {x = e.position.x + (point.x - e.position.x) * cap.range / d, y = e.position.y + (point.y - e.position.y) * cap.range / d}
         d = cap.range
       end
@@ -191,7 +200,7 @@ local function aim(rec, units, cap, radius, reachable)
       for _, u in ipairs(units) do
         if util.distance(predicted(rec, u, t, future), point) <= radius then count = count + 1 end
       end
-      if not best or count > best.count or (count == best.count and d < best.d) then best = {point = point, count = count, d = d, ticks = t} end
+      if not best or count > best.count or (count == best.count and d < best.d) then best = {point = point, count = count, d = d, ticks = t, future = future} end
     end
   end
   return best
@@ -252,7 +261,7 @@ function M.choose(rec, units, resist)
       local radius = math.max(cap.info.radius, cap.cloud and cap.cloud.radius or 0, 2)
       for _, u in ipairs(units) do
         local c = near(units, u.position, radius)
-        if c > count and util.distance(e.position, u.position) <= cap.range then at, count = u.position, c end
+        if c > count and util.distance(e.position, u.position) <= cap.range + (M.lead_damage and not cap.cloud and 20 or 0) then at, count = u.position, c end
       end
       local needed = cap.cloud and 2 or 3
       if not at then no = "out of range"
@@ -261,13 +270,27 @@ function M.choose(rec, units, resist)
         local eff, raw = effect(cap, units, resist)
         if eff <= 0 or eff < raw * 0.25 then no = "they resist it (" .. string.format("%.0f", raw > 0 and eff / raw * 100 or 0) .. "% gets through)"
         else
-          -- (Not led, measured twice. Aimed ahead of a group running at the engineer the blast lands nearer it, inside what the guard
-          -- keeps clear: 4.2 of 8 hurt against 6.4 at the group where it is. And with the throw timed instead - as soon as the predicted
-          -- impact is in range and clear of where the engineer will stand, a group coming from 30 tiles - 8 runs each way: grenades hurt
-          -- 3.9 of 8 against 4.2 and cost the engineer 83 health against 61; a poison cloud held 8.2 unit-seconds of the group against
-          -- 9.7. Not better, so not used: it only pays for a slowdown, which hurts nobody.)
-          local ok, reason = guard(rec, cap, at)
-          if ok then rank, point = 1, at else no = reason end
+          local ok, reason
+          -- When, not only where. A blast thrown at a group running at the engineer lands behind it (the group covers ~9 tiles in the
+          -- flight). Measured per throw: the group stayed bunched (spread ~2, all 8 inside the blast) and the aim was 8-9 tiles behind
+          -- it. So the group is led, and the throw goes as soon as the predicted impact is in range and clear of where the engineer
+          -- will stand then, the group still 25-30 tiles off; later that point is on the engineer, and the group where it is stays the
+          -- target as before. The speed counts for the prediction (predicted()): read over a moment that began with the units still
+          -- setting off, it was too low in 1 run in 3 and the throw missed; taken up to top speed for a unit heading at the engineer
+          -- it hurt all 8 in 16 of 16 runs against 5 of 8 on average at the group. Not for a cloud: poison held the group about the
+          -- same either way (11.9 against 11.4 unit-seconds) and the test engineer died in both.
+          if M.lead_damage and not cap.cloud then
+            local led = aim(rec, units, cap, radius, function(u) return util.distance(e.position, u.position) <= cap.range + 20 end, true)
+            if led and led.d <= cap.range and led.count >= needed then
+              ok, reason = guard(rec, cap, led.point, led.future)
+              if ok then at = led.point end
+            end
+          end
+          if not ok and util.distance(e.position, at) > cap.range then no = "not in range yet"
+          else
+            if not ok then ok, reason = guard(rec, cap, at) end
+            if ok then rank, point = 1, at else no = reason end
+          end
         end
       end
     end
