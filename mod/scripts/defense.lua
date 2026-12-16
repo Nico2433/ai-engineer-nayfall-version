@@ -1135,7 +1135,8 @@ local function burning(list, position, within)
   local n = 0
   for _, f in ipairs(list) do
     local d = util.distance(f.position, position)
-    if f.radius then
+    -- (A cloud is a plain table with a radius; a fire is an entity, which has no such field to ask for.)
+    if type(f) == "table" then
       if d <= math.max(within, f.radius) then n = n + 1 + 2 * math.max(0, 1 - d / f.radius) end
     elseif d <= within then
       n = n + 1
