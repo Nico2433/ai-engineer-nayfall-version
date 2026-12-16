@@ -3482,6 +3482,41 @@ async fn families(server: &Server) -> R<()> {
             .lua(&format!("local e={E} if e then local v=e.vehicle if v then v.set_driver(nil) end end rcon.print(1)"))
             .await?;
     }
+
+    // Crucible's lens laser turret needs power and lenses: fortify puts it only where a pole supplies it, loaded with lenses.
+    server
+        .lua(&format!("local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do if x.valid then x.destroy() end end for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='planet-crucible-laser-turret',count=2}} e.insert{{name='planet-crucible-lens-0',count=40}} \
+             s.create_entity{{name='electric-energy-interface',position={{30,10}},force='player'}} s.create_entity{{name='substation',position={{30,6}},force='player'}} rcon.print(1)"))
+        .await?;
+    let started = tool(
+        &feed,
+        "fortify",
+        json!({"x": 30, "y": 0, "radius": 5, "turrets": 2, "walls": false}),
+    )
+    .await?;
+    println!("combat crucible: {}", started["turrets"]);
+    check!(
+        "defense/combat",
+        started["turrets"]["item"] == json!("planet-crucible-laser-turret")
+            && started["turrets"]["ammo"] == json!("planet-crucible-lens-0"),
+        "the lens laser turret is placed on power and loaded with lenses: {started}"
+    );
+    tool(&feed, "stop", json!({})).await?;
+    let dark = feed
+        .game
+        .tool(
+            "fortify",
+            json!({"x": -80, "y": 0, "radius": 5, "turrets": 2, "walls": false}),
+        )
+        .await?;
+    check!(
+        "defense/combat",
+        !dark.ok && dark.error.contains("no turret"),
+        "where no pole supplies power it is not placed: {} {}",
+        dark.result,
+        dark.error
+    );
     Ok(())
 }
 
