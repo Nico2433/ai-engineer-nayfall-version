@@ -296,12 +296,19 @@ function M.capsule(name)
   if ok and ca and ca.type == "throw" and ca.attack_parameters and ca.attack_parameters.ammo_type then
     local ap = ca.attack_parameters
     local projectile, speed
+    local accel, vmax
     local function find(node, depth)
       if type(node) ~= "table" or depth > 12 or projectile then return end
       if node.type == "projectile" and type(node.projectile) == "string" then projectile, speed = node.projectile, node.starting_speed or 0.3 return end
       for _, child in pairs(node) do find(child, depth + 1) end
     end
     find(ap.ammo_type.action, 0)
+    if projectile then
+      local pp = prototypes.entity[projectile]
+      local okp, a = pcall(function() return pp.acceleration end)
+      local okm, m = pcall(function() return pp.max_speed end)
+      accel, vmax = okp and a or 0, okm and m or nil
+    end
     local info = analyse(ap.ammo_type.action)
     if projectile and (#info.hits > 0 or #info.dot > 0 or info.slow or info.robots) then
       local sticker, duration
@@ -310,7 +317,7 @@ function M.capsule(name)
         local d = sp and sp.get_duration() or 0
         if info.slow and (not duration or d > duration) then sticker, duration = st, d end
       end
-      out = {name = name, info = info, projectile = projectile, speed = speed, range = ap.range or 20, cooldown = ap.cooldown or 30,
+      out = {name = name, info = info, projectile = projectile, speed = speed, acceleration = accel, max_speed = vmax, range = ap.range or 20, cooldown = ap.cooldown or 30,
         sticker = sticker, sticker_ticks = duration, robots = info.robots, robot = info.robot, cloud = info.cloud}
     end
   end

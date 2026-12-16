@@ -47,6 +47,9 @@ pub async fn run() -> R<()> {
                 println!("defense/mixed skipped: set FACTORIO_MODS to run it");
             }
         }
+        if wanted("aim") {
+            session.server(StartOptions::port(34455), aim).await?;
+        }
         if wanted("fights") {
             session.server(StartOptions::port(34453), fights).await?;
         }
@@ -3576,12 +3579,14 @@ async fn capsules(server: &Server) -> R<()> {
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     feed.poll().await?;
     set_kit(server, false).await?;
+    // (The engineer's own throwing in a fight is off: these cases decide and throw by hand, and a throw of its own between two steps would race them.)
+    modl(server, "mod('capsule').auto=false rcon.print(1)").await?;
     const CAP: &str = "local C for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/capsule',1,true) or k:find('scripts.capsule',1,true)) then C=v end end local r=storage.engineers[0] local e=r.entity local s=e.surface ";
     // The arena: the engineer at the middle with the capsules, `n` medium biters standing 3 tiles apart round (x, 0).
     let arena = |x: i32, n: i32, spread: i32| {
         format!(
             "{CAP}for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end for _,w in pairs(s.find_entities_filtered{{force='player',type={{'wall','combat-robot'}}}}) do w.destroy() end \
-             e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health r.job=nil r.capsule_next=nil r.capsule_sent=nil r.capsule_clouds=nil \
+             e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health r.job=nil r.capsule_next=nil r.capsule_sent=nil r.history=nil r.velocity=nil r.capsule_clouds=nil \
              for _,i in ipairs({{{{'poison-capsule',5}},{{'slowdown-capsule',5}},{{'destroyer-capsule',5}},{{'grenade',5}}}}) do e.insert{{name=i[1],count=i[2]}} end \
              storage.units={{}} for i=1,{n} do local u=s.create_entity{{name='medium-biter',position={{{x}+(i%3)*{spread},(i%2)*{spread}-1}},force='enemy'}} u.disabled_by_script=true storage.units[#storage.units+1]=u end rcon.print(1)"
         )
@@ -3664,13 +3669,14 @@ async fn capsules(server: &Server) -> R<()> {
         first["item"] == json!("slowdown-capsule"),
         "slowdown for a faster group: {first}"
     );
-    server
-        .lua(&format!(
-            "{CAP}local c=C.choose(r,storage.units) C.throw(r,c) rcon.print(1)"
+    let thrown = server
+        .mod_lua(&format!(
+            "{CAP}local c,why=C.choose(r,storage.units) local ok=c and C.throw(r,c) local o={{}} for _,u in ipairs(storage.units) do o[#o+1]=string.format('%.1f,%.1f',u.position.x,u.position.y) end rcon.print(tostring(ok)..' '..tostring(why)..' '..serpent.line(c and c.point)..' units '..table.concat(o,' '))"
         ))
         .await?;
+    println!("capsules throw: {thrown}");
     tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-    let stuck = num_mod(server, "local n=0 for _,u in ipairs(storage.units) do if u.valid and #u.stickers>0 then n=n+1 end end rcon.print(n)").await?;
+    let stuck = num_mod(server, "local n=0 for _,u in ipairs(storage.units) do if u.valid and u.stickers and #u.stickers>0 then n=n+1 end end rcon.print(n)").await?;
     check!(
         "defense/capsules",
         stuck >= 3.0,
@@ -3689,7 +3695,7 @@ async fn capsules(server: &Server) -> R<()> {
         "no second slowdown while the first holds: {again}"
     );
     server
-        .mod_lua("storage.engineers[0].capsule_sent=nil for _,u in ipairs(storage.units) do for _,st in ipairs(u.stickers) do st.time_to_live=60 end end rcon.print(1)")
+        .mod_lua("storage.engineers[0].capsule_sent=nil for _,u in ipairs(storage.units) do for _,st in ipairs(u.stickers or {}) do st.time_to_live=60 end end rcon.print(1)")
         .await?;
     let late: Value = modj(server, &choose("slowdown-capsule", "nil")).await?;
     check!(
@@ -4352,5 +4358,98 @@ async fn mixed(server: &Server) -> R<()> {
         "no turret stands in a death cloud ({turrets} placed)"
     );
     tool(&feed, "stop", json!({})).await?;
+    Ok(())
+}
+
+/// Where a slowdown lands on a group that runs at the engineer, faster than it: the same fight (the engineer with a gun and a loaded
+/// turret to run to, 8 medium biters 20 tiles off) `RUNS` times with the aim ahead of the group and, as a comparison, `RUNS` times at where
+/// the group is. A run is a hit when at least half the group carries the sticker.
+async fn aim(server: &Server) -> R<()> {
+    aim_with(server, "slowdown-capsule", "carry the sticker").await?;
+    Ok(())
+}
+
+async fn aim_with(server: &Server, item: &str, what: &str) -> R<()> {
+    const RUNS: usize = 8;
+    let mut feed = Feed::new(server.game("defense-aim"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let at = (-150.0, -150.0);
+    let sticker = item == "slowdown-capsule";
+    let mut hits = [0usize; 2];
+    let mut sums = [0.0f64; 2];
+    for run in 0..RUNS * 2 {
+        // (Alternating, so a drift in the world doesn't favour one.)
+        let lead = run % 2 == 0;
+        modl(server, &format!("mod('capsule').lead={lead} rcon.print(1)")).await?;
+        // (A slowdown is judged with its gun and the turret it runs to; a grenade by what it does alone: nothing else hurts them.)
+        let gun = if sticker {
+            format!("{SMG},")
+        } else {
+            String::new()
+        };
+        stage(server, at, &format!("{gun}{{'{item}',6}}")).await?;
+        server
+            .mod_lua(&format!("local s=game.surfaces[1] local r=storage.engineers[0] r.built=r.built or {{}} if {sticker} then local t=s.create_entity{{name='gun-turret',position={{-168,-150}},force='player'}} t.insert{{name='piercing-rounds-magazine',count=20}} r.built[t.unit_number]=t end r.capsule_sent=nil r.capsule_next=nil r.capsule_thrown=0 r.history=nil r.capsule_last=nil rcon.print(1)"))
+            .await?;
+        num_mod(
+            server,
+            "local s=game.surfaces[1] local e=s.find_entities_filtered{type='character'}[1] storage.units={} for i=1,8 do local u=s.create_entity{name='medium-biter',position={e.position.x+20+(i%3)*1.2,e.position.y+math.floor(i/3)*1.2-2},force='enemy'} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} storage.units[#storage.units+1]=u end rcon.print(#storage.units)",
+        )
+        .await?;
+        let (mut stuck, mut thrown_at) = (0.0f64, None);
+        for step in 0..60 {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            let s = modj(server, &format!("local r=storage.engineers[0] local n,left=0,0 for _,u in ipairs(storage.units) do if u.valid then left=left+1 if ({sticker} and u.stickers and #u.stickers>0) or (not {sticker} and u.health<u.max_health) then n=n+1 end end end rcon.print(helpers.table_to_json({{thrown=r.capsule_thrown or 0,stuck=n,left=left}}))")).await?;
+            if s["thrown"].as_f64().unwrap_or(0.0) > 0.0 && thrown_at.is_none() {
+                thrown_at = Some(step);
+            }
+            stuck = stuck.max(s["stuck"].as_f64().unwrap_or(0.0));
+            // (Read before the first landing's effects are told from the engineer's own: a grenade is judged 2.5 s after the throw.)
+            if s["left"].as_f64() == Some(0.0)
+                || thrown_at.is_some_and(|t| step > t + if sticker { 24 } else { 10 })
+            {
+                break;
+            }
+        }
+        let k = if lead { 0 } else { 1 };
+        sums[k] += stuck;
+        if stuck >= 4.0 {
+            hits[k] += 1;
+        }
+        println!(
+            "aim {item} run {run} ({}): thrown {}, {stuck} of 8 {what}",
+            if lead { "ahead" } else { "at the group" },
+            thrown_at.is_some()
+        );
+    }
+    println!(
+        "aim {item}: ahead of the group {}/{RUNS} runs hit (mean {:.1} of 8 {what}); at the group {}/{RUNS} (mean {:.1})",
+        hits[0],
+        sums[0] / RUNS as f64,
+        hits[1],
+        sums[1] / RUNS as f64
+    );
+    modl(server, "mod('capsule').lead=true rcon.print(1)").await?;
+    check!(
+        "defense/aim",
+        hits[0] >= 6,
+        "aimed ahead, a slowdown slows at least half the group in {} of {RUNS} runs (at least 6 wanted; where it stands: {})",
+        hits[0],
+        hits[1]
+    );
+    check!(
+        "defense/aim",
+        sums[0] > sums[1] + RUNS as f64,
+        "and it slows more of the group than aiming at where it stands: {:.1} against {:.1} of 8",
+        sums[0] / RUNS as f64,
+        sums[1] / RUNS as f64
+    );
     Ok(())
 }

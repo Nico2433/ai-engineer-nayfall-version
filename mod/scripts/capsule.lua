@@ -102,6 +102,101 @@ local function near(list, point, radius)
   return n
 end
 
+-- Aiming ahead. The projectile flies from the engineer's hand at the capsule's own starting speed, gaining its acceleration every tick
+-- (up to its max speed): x(k) = v0*k + a*k*(k+1)/2 after k ticks, read from the projectile prototype (measured: 15 ticks for 5 tiles,
+-- 28 for 10, 38 for 15). The units move meanwhile, so the point aimed at is where the group will be when it lands: each unit's
+-- velocity from where it was a few ticks ago (M.tick), carried for the flight time, a unit stopping where it reaches what it hits (its
+-- attack range from the engineer's own place by then), the flight time found again from the point chosen (twice), the point that puts
+-- the most predicted members inside the effect's radius. Used for the slowdown (8 of 8 runs slowing most of a group, 6.8 of 8 on
+-- average, against 5 of 8 and 4.0 aiming at where it stands); not for grenades or poison, which it made worse (see choose).
+M.lead = true
+local SAMPLE = 90        -- ticks of a unit's past positions kept
+local MIN_SAMPLE = 15    -- the least a velocity is read over
+
+local function flight_ticks(cap, d)
+  d = math.min(d, cap.range)
+  local v0, a, vmax = cap.speed or 0.3, cap.acceleration or 0, cap.max_speed or math.huge
+  local x, k = 0, 0
+  while x < d and k < 300 do
+    k = k + 1
+    x = x + math.min(v0 + a * k, vmax)
+  end
+  return k
+end
+
+-- Velocity (tiles a tick) from the oldest sample at least MIN_SAMPLE ticks back (else the oldest there is), nil when too short.
+local function velocity_of(history, now)
+  local newest = history and history[#history]
+  if not newest then return nil end
+  local from
+  for i = #history - 1, 1, -1 do
+    from = history[i]
+    if newest.tick - from.tick >= MIN_SAMPLE * 2 then break end
+  end
+  if not from or newest.tick - from.tick < MIN_SAMPLE then return nil end
+  local dt = newest.tick - from.tick
+  return {x = (newest.x - from.x) / dt, y = (newest.y - from.y) / dt}
+end
+
+local function record(store, key, entity)
+  local h = store[key] or {}
+  store[key] = h
+  h[#h + 1] = {tick = game.tick, x = entity.position.x, y = entity.position.y}
+  while #h > 1 and game.tick - h[1].tick > SAMPLE do table.remove(h, 1) end
+end
+
+local function stop_distance(u)
+  local ok, r = pcall(function() return u.prototype.attack_parameters.range end)
+  return (ok and r or 1) + 1
+end
+
+-- Where `u` is after `t` ticks, with the engineer then at `future`.
+local function predicted(rec, u, t, future)
+  if not M.lead then return u.position end
+  local v = rec.velocity and rec.velocity[u.unit_number]
+  if not v then return u.position end
+  local speed = math.sqrt(v.x * v.x + v.y * v.y)
+  if speed < 0.02 then return u.position end
+  local okp, top = pcall(function() return u.prototype.speed end)
+  if okp and top and speed > top * 1.15 then v = {x = v.x * top / speed, y = v.y * top / speed}; speed = top end
+  local travel = speed * t
+  local d = util.distance(u.position, future)
+  local limit = math.max(d - stop_distance(u), 0)
+  local k = (travel > limit and travel > 0) and (limit / travel) or 1
+  return {x = u.position.x + v.x * t * k, y = u.position.y + v.y * t * k}
+end
+
+-- The point to throw at: {point, members predicted inside `radius`, flight ticks}.
+local function aim(rec, units, cap, radius, reachable)
+  local e = rec.entity
+  local ve = rec.velocity and rec.velocity[0] or {x = 0, y = 0}
+  local best
+  for _, seed in ipairs(units) do
+    if reachable(seed) then
+      local t = flight_ticks(cap, util.distance(e.position, seed.position))
+      local point
+      for _ = 1, 2 do
+        local future = {x = e.position.x + ve.x * t, y = e.position.y + ve.y * t}
+        point = predicted(rec, seed, t, future)
+        t = flight_ticks(cap, util.distance(e.position, point))
+      end
+      local future = {x = e.position.x + ve.x * t, y = e.position.y + ve.y * t}
+      point = predicted(rec, seed, t, future)
+      local d = util.distance(e.position, point)
+      if d > cap.range then
+        point = {x = e.position.x + (point.x - e.position.x) * cap.range / d, y = e.position.y + (point.y - e.position.y) * cap.range / d}
+        d = cap.range
+      end
+      local count = 0
+      for _, u in ipairs(units) do
+        if util.distance(predicted(rec, u, t, future), point) <= radius then count = count + 1 end
+      end
+      if not best or count > best.count or (count == best.count and d < best.d) then best = {point = point, count = count, d = d, ticks = t} end
+    end
+  end
+  return best
+end
+
 -- What to throw, and where: {cap, point} or nil and why not. `units`: the hostile mobile things near; `resist` replaces their
 -- resistances (tests).
 function M.choose(rec, units, resist)
@@ -142,7 +237,15 @@ function M.choose(rec, units, resist)
           local c = near(units, u.position, 6)
           if c > count then at, count = u.position, c end
         end
-        if util.distance(e.position, at) <= cap.range then rank, point = 3, at else no = "out of range" end
+        -- (Where the group will be when the capsule lands: it needs a moment's watching first, to know which way and how fast they run.)
+        local radius = math.max(cap.info.radius, 3)
+        if M.lead and rec.history and not (rec.velocity and rec.velocity[nearest.unit_number]) then
+          no = "reading how they run"
+        else
+          local led = aim(rec, units, cap, radius, function(u) return util.distance(e.position, u.position) <= cap.range end)
+          if led then at = led.point; rec.aimed = {count = led.count, ticks = led.ticks, tick = game.tick} end
+          if util.distance(e.position, at) <= cap.range then rank, point = 3, at else no = "out of range" end
+        end
       end
     else
       local at, count = nil, 0
@@ -158,6 +261,8 @@ function M.choose(rec, units, resist)
         local eff, raw = effect(cap, units, resist)
         if eff <= 0 or eff < raw * 0.25 then no = "they resist it (" .. string.format("%.0f", raw > 0 and eff / raw * 100 or 0) .. "% gets through)"
         else
+          -- (Not led, measured: a blast or a cloud aimed ahead of a group running at the engineer lands nearer it, inside what the guard keeps
+          -- clear, and what is thrown instead hurt fewer: 4.2 of 8 against 6.4 for grenades at the group where it is.)
           local ok, reason = guard(rec, cap, at)
           if ok then rank, point = 1, at else no = reason end
         end
@@ -211,15 +316,32 @@ local function keep_out(rec)
 end
 
 -- Every 15 ticks while the engineer fights on foot (engineer.defend).
+-- (`M.auto = false` leaves the throwing to a test that decides by itself.)
+M.auto = true
+
 function M.tick(rec)
   local e = rec.entity
-  if e.vehicle then return end
+  if e.vehicle or not M.auto then return end
   keep_out(rec)
-  if game.tick < (rec.capsule_next or 0) then return end
   local units = {}
   for _, u in ipairs(defense.hostile_near(e, WATCH)) do
     if u.type ~= "turret" and u.type ~= "unit-spawner" then units[#units + 1] = u end
   end
+  -- (Where each has been over the last moments: how fast and which way they run, and the engineer itself.)
+  rec.history = rec.history or {}
+  record(rec.history, 0, e)
+  rec.velocity = {[0] = velocity_of(rec.history[0])}
+  for _, u in ipairs(units) do
+    if u.unit_number then
+      record(rec.history, u.unit_number, u)
+      rec.velocity[u.unit_number] = velocity_of(rec.history[u.unit_number])
+    end
+  end
+  for n in pairs(rec.history) do
+    local h = rec.history[n]
+    if n ~= 0 and game.tick - h[#h].tick > SAMPLE then rec.history[n] = nil end
+  end
+  if game.tick < (rec.capsule_next or 0) then return end
   if #units == 0 then return end
   local choice = M.choose(rec, units)
   if choice then M.throw(rec, choice) end
