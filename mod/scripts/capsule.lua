@@ -51,7 +51,7 @@ local function guard(rec, cap, point)
     if own then return false, "it would reach my " .. own.name end
   end
   local me, mr = reaches(cap, "character")
-  if me and util.distance(e.position, point) <= math.max(mr, widest) + 3 then return false, "it would reach me" end
+  if me and defense.reaches_from(e.position, {own = math.max(mr, widest) + 1}, point) then return false, "it would reach me" end
   return true
 end
 

@@ -3688,6 +3688,56 @@ async fn capsules(server: &Server) -> R<()> {
         "rockets at point-blank from the vehicle are refused, far ones allowed"
     );
 
+    // On foot, an area gun is never fired at what is inside its own blast: a biter close up gets the SMG and the engineer comes out
+    // unhurt; a cluster at range gets the rocket.
+    let fight = |x: i32, n: i32| {
+        format!(
+            "{CAP}for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end for _,w in pairs(s.find_entities_filtered{{force='player',type={{'wall','combat-robot'}}}}) do w.destroy() end e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health r.job=nil \
+             local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) \
+             g[1].set_stack{{name='submachine-gun'}} g[2].set_stack{{name='rocket-launcher'}} a[1].set_stack{{name='firearm-magazine',count=50}} a[2].set_stack{{name='explosive-rocket',count=20}} \
+             for i=1,{n} do local u=s.create_entity{{name='medium-biter',position={{{x}+(i%2),(i%3)-1}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"
+        )
+    };
+    let setup = server.mod_lua(&fight(3, 1)).await?;
+    check!(
+        "defense/capsules",
+        setup.trim() == "1",
+        "the fight is set up: {setup}"
+    );
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let close = server
+        .mod_lua("local e=storage.engineers[0].entity local a=e.get_inventory(defines.inventory.character_ammo) rcon.print(helpers.table_to_json({health=e.health,max=e.max_health,rockets=a[2].valid_for_read and a[2].count or 0,mags=a[1].valid_for_read and a[1].count or 0}))")
+        .await?;
+    println!("own blast close: {close}");
+    let c: Value = serde_json::from_str(close.trim()).map_err(|e| format!("{e}: {close}"))?;
+    check!(
+        "defense/capsules",
+        c["rockets"] == json!(20)
+            && c["mags"].as_i64().unwrap_or(50) < 50
+            && c["health"].as_f64() >= c["max"].as_f64().map(|m| m - 1.0),
+        "a biter close up: no rocket fired, the SMG used, the engineer unhurt by its own explosions: {c}"
+    );
+    server.mod_lua(&fight(15, 3)).await?;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let far = num_mod(server, "local a=storage.engineers[0].entity.get_inventory(defines.inventory.character_ammo) rcon.print(a[2].valid_for_read and a[2].count or 0)").await?;
+    check!(
+        "defense/capsules",
+        far < 20.0,
+        "a cluster at 15 tiles gets the rocket: {far} rockets left of 20"
+    );
+    // A grenade at a point-blank target is refused as well.
+    server.mod_lua(&arena(3, 3, 1)).await?;
+    let blank: Value = modj(server, &choose("grenade", "nil")).await?;
+    check!(
+        "defense/capsules",
+        blank["item"] == json!(false)
+            && blank["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("reach me")),
+        "no grenade at a group right by the engineer: {blank}"
+    );
+
     // The swap through remembered chests: before arming the building items go into the `build` chest and the gear comes from the
     // `kit` chest; once it is quiet the kit goes back and the building items are taken out again.
     let set = server

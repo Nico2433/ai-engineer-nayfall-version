@@ -1307,11 +1307,21 @@ local function in_line(e, position, spread)
   return false
 end
 
+-- Whether a shot whose effect is `info` (threat.ammo / threat.capsule's info) landing at `position` could reach what stands at `from`
+-- (the shooter, or the vehicle it sits in): `info.own` is the widest area that can hit the shooter's own force, characters included.
+local function reaches_from(from, info, position)
+  return (info.own or 0) > 0 and util.distance(from, position) <= info.own + BLAST_MARGIN
+end
+M.reaches_from = reaches_from
+
 engineer.shoot_guard = function(rec, ammo_name, position)
+  local e = rec.entity
   local info = threat.ammo(ammo_name)
-  if info.line and in_line(rec.entity, position, info.scatter) then return false end
+  if info.line and in_line(e, position, info.scatter) then return false end
   if info.own <= 0 then return true end
-  return own_near(rec.entity, position, info.own + BLAST_MARGIN) == nil
+  -- The engineer itself (own_near leaves it out): a target inside the blast is too close for the shot.
+  if reaches_from(e.position, info, position) then return false end
+  return own_near(e, position, info.own + BLAST_MARGIN) == nil
 end
 
 -- A hostile hit the vehicle it sits in: unless it is already driving or fighting from it, it drives off.
