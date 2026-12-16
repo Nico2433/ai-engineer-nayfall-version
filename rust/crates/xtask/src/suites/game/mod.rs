@@ -4,11 +4,11 @@
 //! craft, place, take, insert, steps, ghosts, steam power, enemies), then using the base, items keeping their state, and the scripted
 //! model through the production agent. `TEST_SPACE_AGE=1` adds the DLC, `PERF_REPORT_ONLY=1` reports the timings without asserting
 //! their 95th percentiles and longest ticks.
-use crate::R;
 use crate::game::Game;
 use crate::harness::with_server;
 use crate::server::{Server, StartOptions};
 use crate::suites::util::{int, space_age};
+use crate::{R, check, check_eq, check_match};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::time::Duration;
@@ -148,7 +148,67 @@ async fn body(server: &Server) -> R<()> {
     planner::run(&ctx).await?;
     tools::run(&ctx).await?;
     base::run(&ctx).await?;
+    respawn_in_any_controller(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
+    Ok(())
+}
+
+/// A dead engineer comes back whenever its owner is connected, whatever the owner is in: the map editor (the live game that never respawned
+/// it), god, spectator, remote view. A stand-in player (a headless server has none), and the error text for a dead engineer says what's true.
+async fn respawn_in_any_controller(c: &Ctx<'_>) -> R<()> {
+    let r = crate::suites::util::modj(
+        c.server,
+        &r#"local E = mod("engineer") local util = mod("util") local s = game.surfaces[1] local out = {}
+            local rec = E.create(77, s, game.forces.player, {x = 0, y = 0}, {1, 1, 1}, "Respawn test", 770)
+            local function stand_in(controller, connected) return {connected = connected, controller_type = controller, surface = s, force = game.forces.player, color = {1, 1, 1}, index = 77, name = "t"} end
+            for _, name in ipairs({"editor", "god", "spectator", "remote", "character", "cutscene"}) do
+              rec.entity.destroy() rec.died_on = s.name
+              local n_off = E.respawn_dead(function() return stand_in(defines.controllers[name], false) end)
+              local still_dead = not rec.entity.valid
+              local n = E.respawn_dead(function() return stand_in(defines.controllers[name], true) end)
+              out[name] = {offline = n_off, stayed_dead = still_dead, respawned = n, alive = rec.entity.valid}
+            end
+            local seen = 0 for _, ev in ipairs(storage.events) do if ev.engineer == 770 and ev.kind == "engineer_respawned" then seen = seen + 1 end end
+            out.events = seen
+            rec.entity.destroy()
+            local ok, err = pcall(E.require, 770)
+            out.error = type(err) == "table" and err.message or tostring(err)
+            storage.engineers[770] = nil util.roster_changed()
+            rcon.print(helpers.table_to_json(out))"#
+            .replace('\n', " "),
+    )
+    .await?;
+    for name in [
+        "editor",
+        "god",
+        "spectator",
+        "remote",
+        "character",
+        "cutscene",
+    ] {
+        let o = &r[name];
+        check!(
+            "game/respawn",
+            o["offline"] == json!(0)
+                && o["stayed_dead"] == json!(true)
+                && o["respawned"] == json!(1)
+                && o["alive"] == json!(true),
+            "{name}: waits while the owner is offline, comes back once online ({r})"
+        );
+    }
+    check_eq!(
+        "game/respawn",
+        r["events"],
+        json!(6),
+        "engineer_respawned told each time ({r})"
+    );
+    // (The test owner has no player here, so this one says when it respawns; the owner-online wording is checked by reading it.)
+    check_match!(
+        "game/respawn",
+        r["error"].as_str().unwrap_or(""),
+        "isn't in the world right now",
+        "a dead engineer's error: {r}"
+    );
     Ok(())
 }

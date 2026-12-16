@@ -476,14 +476,5 @@ end)
 script.on_nth_tick(120, function()
   -- (Each engineer's view, for its owner and its guests, even with the owner offline.)
   for _, id in ipairs(engineer.ids()) do bridge.refresh_tasks(id) end
-  for _, id in ipairs(util.engineer_order()) do
-    local rec = storage.engineers[id]
-    if not (rec.entity and rec.entity.valid) then
-      local player = rec.owner > 0 and game.get_player(rec.owner) or nil
-      if player and player.connected and (player.character or player.controller_type == defines.controllers.remote) then
-        engineer.respawn(player, rec)
-        util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position)})
-      end
-    end
-  end
+  engineer.respawn_dead(game.get_player)
 end)

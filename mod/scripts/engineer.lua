@@ -78,8 +78,13 @@ end
 
 function M.require(id)
   local rec = M.get(id)
-  if not rec then util.fail("Your engineer isn't in the world right now (it respawns when you're online)") end
-  return rec
+  if rec then return rec end
+  local dead = M.rec(id)
+  local owner = dead and dead.owner > 0 and game.get_player(dead.owner) or nil
+  if owner and owner.connected then
+    util.fail("Your engineer died and comes back at the starting area in a moment: try again in a few seconds")
+  end
+  util.fail("Your engineer isn't in the world right now (it respawns when you're online)")
 end
 
 -- Name labels are drawn only for the owner: above its head and on the map.
@@ -444,6 +449,24 @@ end
 function M.respawn(player, rec)
   local surface = rec.died_on and game.surfaces[rec.died_on] or game.surfaces.nauvis or player.surface
   return embody(rec, new_body(surface, player.force, player.force.get_spawn_position(surface), player.color))
+end
+
+-- Every engineer without a body whose owner is connected comes back (`lookup`: game.get_player; a test passes a stand-in). Whatever the
+-- player is in (character, remote view, map editor, god, spectator, cutscene): the body is made at the starting area, never by the player.
+function M.respawn_dead(lookup)
+  local n = 0
+  for _, id in ipairs(util.engineer_order()) do
+    local rec = storage.engineers[id]
+    if not (rec.entity and rec.entity.valid) then
+      local player = rec.owner > 0 and lookup(rec.owner) or nil
+      if player and player.connected then
+        M.respawn(player, rec)
+        util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position)})
+        n = n + 1
+      end
+    end
+  end
+  return n
 end
 
 -- Saves: `storage.schema` 2 is this layout (one record per engineer under its own id, `rec.number`, events addressed by
