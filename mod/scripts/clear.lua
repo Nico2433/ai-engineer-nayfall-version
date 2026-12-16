@@ -273,6 +273,25 @@ local function turret_plan(rec, group)
   local ammo = H.best_ammo(e, cats, 10) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats) or H.makeable_ammo(e.force, cats)
   if not ammo then return nil, "no ammo for " .. turret .. " can be made yet" end
   local ap = proto.attack_parameters
+  -- Out-ranged by a worm, trade damage for reach when an ammo held reaches past it: the range an ammo gives is the turret's times its
+  -- range modifier.
+  local reach_note
+  local worm_reach = 0
+  for _, t in ipairs(group) do worm_reach = math.max(worm_reach, worm_range(t)) end
+  local function range_of(a) return ap.range * (threat.ammo(a).range_mod or 1) end
+  if worm_reach > range_of(ammo) then
+    local far, far_r
+    for _, a in ipairs(H.ammo_names()) do
+      if cats[a.category] and e.get_item_count(a.name) >= 10 and threat.blast(a.name) == 0 and range_of(a.name) > (far_r or range_of(ammo)) then
+        far, far_r = a.name, range_of(a.name)
+      end
+    end
+    if far then
+      reach_note = ammo .. " reaches " .. math.floor(range_of(ammo)) .. ", " .. far .. " " .. math.floor(far_r) .. " (past the " .. math.floor(worm_reach) .. " of the worms)"
+      ammo = far
+    end
+  end
+  ap = setmetatable({range = range_of(ammo)}, {__index = ap})
   if (ap.min_range or 0) > ap.range - 8 then
     return nil, turret .. " can't hit closer than " .. math.floor(ap.min_range) .. " tiles: no good against a nest it has to creep up on"
   end
@@ -311,7 +330,7 @@ local function turret_plan(rec, group)
     return nil, "need " .. n .. " " .. turret .. " (have or can make " .. turrets .. ") and " .. magazines .. " " .. ammo ..
       " (have or can make " .. rounds .. ")"
   end
-  return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range}
+  return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note}
 end
 
 -- How far a vehicle stays from what it shoots at with this gun: well inside its range, past a worm's reach where the gun allows.

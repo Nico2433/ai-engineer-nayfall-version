@@ -161,6 +161,8 @@ function M.ammo(name)
   local out = blank()
   if ok and ammo_type then
     out = analyse(ammo_type.action)
+    -- (How far a gun or turret that fires it reaches: its own range times this.)
+    out.range_mod = ammo_type.range_modifier or 1
     -- Fired in a direction (a shotgun's pellets), not at the target: whatever stands in the way is hit.
     out.line = ammo_type.target_type == "direction"
   end

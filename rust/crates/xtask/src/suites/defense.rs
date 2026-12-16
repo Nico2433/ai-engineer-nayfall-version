@@ -1326,6 +1326,7 @@ async fn lignumis(server: &Server) -> R<()> {
     .await?;
     lignumis_base(server, &mut feed, &name).await?;
     lignumis_nest(server, &mut feed).await?;
+    lignumis_burner(server, &mut feed).await?;
     server.lua("game.speed=5 rcon.print(1)").await?;
     Ok(())
 }
@@ -1920,7 +1921,25 @@ const SMG: &str = "{'submachine-gun',1},{'piercing-rounds-magazine',100}";
 
 /// Against enemies that shoot from afar (spitters) or don't move (a worm): it keeps about its gun's reach (18) and shoots while it
 /// walks.
+/// A fight before may have killed the engineer: a new body for the same one.
+async fn revive(server: &Server) -> R<()> {
+    if num(
+        server,
+        &format!("local e={E} rcon.print(e and e.valid and 1 or 0)"),
+    )
+    .await?
+        == 0.0
+    {
+        server
+            .game("defense-test")
+            .test_spawn(Some((-150.0, -150.0)), None, None)
+            .await?;
+    }
+    Ok(())
+}
+
 async fn kiting(server: &Server) -> R<()> {
+    revive(server).await?;
     let at = (-150.0, -150.0);
     stage(server, at, "{'submachine-gun',1},{'firearm-magazine',200}").await?;
     server
@@ -3012,6 +3031,7 @@ async fn clear(server: &Server) -> R<()> {
     server
         .mod_lua(&format!("local s=game.surfaces[1] local r=storage.engineers[0] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end local t=s.create_entity{{name='gun-turret',position={{12,12}},force='player'}} t.insert{{name='firearm-magazine',count=2}} r.built=r.built or {{}} r.built[t.unit_number]=t storage.reload_turret=t for i=1,3 do local u=s.create_entity{{name='small-biter',position={{20+i,14}},force='enemy'}} u.commandable.set_command{{type=defines.command.stop}} end rcon.print(1)"))
         .await?;
+    let walked = feed.count("job_done");
     tool(&feed, "walk_to", json!({"x": 0, "y": -70})).await?;
     server.lua("game.speed=5 rcon.print(1)").await?;
     server
@@ -3026,6 +3046,10 @@ async fn clear(server: &Server) -> R<()> {
             Ok((y < -60.0).then_some(()))
         })
         .await?;
+    feed.until(server, "the walk's own job_done", 60.0, |f| {
+        f.count("job_done") > walked
+    })
+    .await?;
 
     // (d) A spidertron with rockets.
     server.lua("game.speed=1 rcon.print(1)").await?;
@@ -3614,6 +3638,21 @@ async fn capsules(server: &Server) -> R<()> {
         "destroyer capsules put combat robots out: {robots}"
     );
 
+    // Area rockets are refused point-blank from a seated engineer (the blast reaches its own vehicle), allowed far off.
+    let guard = server
+        .mod_lua("local E for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/engineer',1,true) or k:find('scripts.engineer',1,true)) then E=v end end \
+             local r=storage.engineers[0] local e=r.entity local s=e.surface e.clear_items_inside() e.teleport({0,0}) for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end \
+             local v=s.create_entity{name='spidertron',position={4,4},force='player'} v.set_driver(e) \
+             local near=E.shoot_guard(r,'explosive-rocket',{x=v.position.x+4,y=v.position.y}) local far=E.shoot_guard(r,'explosive-rocket',{x=v.position.x+60,y=v.position.y}) \
+             v.set_driver(nil) v.destroy() rcon.print(tostring(near)..' '..tostring(far))")
+        .await?;
+    check_eq!(
+        "defense/capsules",
+        guard.trim(),
+        "false true",
+        "rockets at point-blank from the vehicle are refused, far ones allowed"
+    );
+
     // The swap through remembered chests: before arming the building items go into the `build` chest and the gear comes from the
     // `kit` chest; once it is quiet the kit goes back and the building items are taken out again.
     let set = server
@@ -3669,5 +3708,50 @@ async fn capsules(server: &Server) -> R<()> {
         })
         .await?;
     set_kit(server, false).await?;
+    Ok(())
+}
+
+/// A grid generator that burns something (Lignumis' portable generator): fitted only when fuel is at hand, and kept fuelled.
+async fn lignumis_burner(server: &Server, feed: &mut Feed) -> R<()> {
+    const SET: &str = "local r=storage.engineers[0] local e=r.entity r.job=nil e.clear_items_inside() \
+        local gen,gitem for n,p in pairs(prototypes.equipment) do if p.burner_prototype and p.type=='generator-equipment' and (not gen or n<gen) then gen=n end end \
+        for n,it in pairs(prototypes.item) do if it.place_as_equipment_result and it.place_as_equipment_result.name==gen then gitem=n end end \
+        local armor for n,it in pairs(prototypes.item) do if it.type=='armor' and it.equipment_grid and (not armor or n<armor) then armor=n end end \
+        e.insert{name=armor} e.insert{name=gitem,count=2} e.insert{name='submachine-gun'} e.insert{name='firearm-magazine',count=10} ";
+    let none = server
+        .mod_lua(&format!(
+            "{SET} rcon.print(tostring(gen)..' '..tostring(armor))"
+        ))
+        .await?;
+    println!("lignumis burner: {none}");
+    let arm = tool(feed, "defense", json!({"action": "arm"})).await?;
+    let has = |r: &Value| {
+        r[0]["grid"]["equipment"]
+            .to_string()
+            .contains("portable-generator")
+    };
+    check!(
+        "defense/lignumis",
+        !has(&arm["grids"]),
+        "no fuel: the generator that burns it is not fitted: {arm}"
+    );
+    let fueled = server
+        .mod_lua(&format!(
+            "{SET} local fuel for n,it in pairs(prototypes.item) do local ok,cs=pcall(function() return it.fuel_categories end) local burns=false for k,v in pairs(ok and cs or {{}}) do burns=burns or prototypes.equipment[gen].burner_prototype.fuel_categories[type(k)=='string' and k or v] end if burns and it.fuel_value>0 and (not fuel or n<fuel) then fuel=n end end e.insert{{name=fuel,count=40}} rcon.print(fuel)"
+        ))
+        .await?;
+    println!("lignumis fuel: {fueled}");
+    let arm = tool(feed, "defense", json!({"action": "arm"})).await?;
+    println!("lignumis burner arm: {}", arm["grids"]);
+    let fuelled = num_mod(
+        server,
+        "local e=storage.engineers[0].entity local g=e.get_inventory(defines.inventory.character_armor)[1].grid local n=0 if g then for _,q in ipairs(g.equipment) do if q.burner and not q.burner.inventory.is_empty() then n=n+1 end end end rcon.print(n)",
+    )
+    .await?;
+    check!(
+        "defense/lignumis",
+        has(&arm["grids"]) && fuelled >= 1.0,
+        "with fuel it is fitted and fuelled: {arm} ({fuelled})"
+    );
     Ok(())
 }

@@ -470,8 +470,23 @@ function M.fetch_plan(rec, more)
     local used = {}
     local robots = H.robots_in(main)
     for _, name in ipairs(robot_items()) do robots = robots + stock(name) end
-    for _, p in ipairs(H.plan_grid(width, height, grid.equipment_categories, fixed, pool, robots)) do
+    local fuel_held = {get_contents = function() return {} end}
+    local function can_burn(categories)
+      for name, n in pairs(total) do
+        local it = prototypes.item[name]
+        local ok, cats = pcall(function() return it.fuel_categories end)
+        local burns = false
+        for k, v in pairs(ok and cats or {}) do burns = burns or categories[type(k) == "string" and k or v] == true end
+        if n > 0 and burns and (it.fuel_value or 0) > 0 then return name end
+      end
+      return H.fuel_for(main, categories)
+    end
+    for _, p in ipairs(H.plan_grid(width, height, grid.equipment_categories, fixed, pool, robots, function(c) return can_burn(c) ~= nil end)) do
       used[p.c.item] = (used[p.c.item] or 0) + 1
+      if p.c.fuel then
+        local fuel = can_burn(p.c.fuel)
+        if fuel and e.get_item_count(fuel) < 20 then need(fuel, 20 - e.get_item_count(fuel)) end
+      end
       roboport = roboport or p.c.kind == "roboport"
     end
     local names = {}

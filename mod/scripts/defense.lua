@@ -246,6 +246,8 @@ local function facts(eq, robots)
   flow = flow < 1e12 and flow * 60 or 0
   if kind == "power" then
     f.gen = (read(eq, "energy_production") or 0) * 60
+    local burner = read(eq, "burner_prototype")
+    f.fuel = burner and burner.fuel_categories or nil -- (a generator that burns something: it counts only while it can)
   elseif kind == "battery" then
     f.buffer = source and source.buffer_capacity or 0
   elseif kind == "shield" then
@@ -280,7 +282,12 @@ local function power_of(grid_equipment, robots)
   local gen, use, peak, buffer = 0, 0, 0, 0
   for _, q in ipairs(grid_equipment) do
     local f = facts(q.prototype, robots)
-    if f then gen, use, peak, buffer = gen + f.gen, use + f.use, peak + f.peak, buffer + f.buffer end
+    if f then
+      -- A burner with nothing in it makes nothing.
+      local b = f.fuel and read(q, "burner")
+      if b and b.inventory.is_empty() and not b.currently_burning then f.gen = 0 end
+      gen, use, peak, buffer = gen + f.gen, use + f.use, peak + f.peak, buffer + f.buffer
+    end
   end
   return gen, use, peak, buffer
 end
@@ -432,7 +439,7 @@ end
 -- The equipment to fit in a grid of this size from `pool` ({item, quality, eq, count}), beside `fixed` equipment staying where it
 -- is: the plan ({c, x, y}) of the best generator order (most kinds of consumer, then most cells of them, then most draw covered).
 -- `robots`: the construction robots there are for a roboport; with none it stays out.
-local function plan_grid(width, height, categories, fixed, pool, robots)
+local function plan_grid(width, height, categories, fixed, pool, robots, fuel)
   local accepts = {}
   for _, c in ipairs(categories) do accepts[c] = true end
   local by_kind = {}
@@ -441,6 +448,7 @@ local function plan_grid(width, height, categories, fixed, pool, robots)
     local f, fits = facts(eq, robots), false
     for _, cat in ipairs(eq.equipment_categories) do fits = fits or accepts[cat] end
     -- (A weapon that only fires when told to is no use to it; nor a roboport with nothing to charge.)
+    if f and f.fuel and fuel and not fuel(f.fuel) then fits = false end
     if f and fits and not (f.kind == "weapon" and read(eq, "automatic") == false) and not (f.kind == "roboport" and (robots or 0) == 0) then
       for k, v in pairs(f) do p[k] = v end
       by_kind[p.kind] = by_kind[p.kind] or {}
@@ -501,6 +509,39 @@ local function grid_report(grid, robots)
     generation_kw = math.floor(gen / 1000), sustained_kw = math.floor(use / 1000), burst_kw = math.floor((use + peak) / 1000)}
 end
 
+-- What burns in `categories` (a set of fuel category names) and is held in `inv`: the best of it (most energy), or nil.
+local function fuel_for(inv, categories)
+  local best, value
+  for _, s in ipairs(inv.get_contents()) do
+    local it = prototypes.item[s.name]
+    local power, burns = read(it, "fuel_value") or 0, false
+    for k, v in pairs(read(it, "fuel_categories") or {}) do burns = burns or categories[type(k) == "string" and k or v] == true end
+    if burns and power > 0 and (not value or power > value) then best, value = s.name, power end
+  end
+  return best
+end
+
+function M.fuel_in(inv) return function(categories) return fuel_for(inv, categories) ~= nil end end
+M.fuel_for = fuel_for
+
+-- Burners in a grid (a portable generator that burns something) kept fuelled from `inv`.
+local function refuel(grid, inv)
+  local put = {}
+  for _, q in ipairs(grid.equipment) do
+    local b = read(q, "burner")
+    if b and b.inventory.is_empty() then
+      local name = fuel_for(inv, b.fuel_categories)
+      if name then
+        local n = math.min(inv.get_item_count(name), 10)
+        local got = b.inventory.insert{name = name, count = n}
+        if got > 0 then inv.remove{name = name, count = got}; put[#put + 1] = name .. " x" .. got end
+      end
+    end
+  end
+  return put
+end
+M.refuel = refuel
+
 -- Fits `grid` to the best plan of what it holds and what `inv` holds: what the plan doesn't want comes out into `inv` (`keep`: only
 -- add, what is in stays put; a vehicle's grid is the owner's). Returns the names added, the ones left out of the grid though held,
 -- and the ones taken out. Items leave the inventory only when they went in.
@@ -514,7 +555,7 @@ local function grid_fill(grid, inv, keep)
     end
   end
   for _, s in ipairs(inv.get_contents()) do pool_add(pool, s.name, s.quality, s.count) end
-  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots_in(inv))
+  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots_in(inv), M.fuel_in(inv))
   local before, after = {}, {}
   for _, q in ipairs(mine) do
     local item = q.prototype.take_result and q.prototype.take_result.name or q.name
@@ -548,6 +589,8 @@ local function grid_fill(grid, inv, keep)
     if (after[p.item] or 0) < p.count then nofit[#nofit + 1] = p.item end
   end
   table.sort(fitted); table.sort(removed); table.sort(nofit)
+  local fuelled = refuel(grid, inv)
+  if #fuelled > 0 then fitted[#fitted + 1] = "fuel " .. table.concat(fuelled, ", ") end
   return fitted, nofit, removed
 end
 
@@ -2154,7 +2197,7 @@ function M.fortify_tool(rec, args)
 end
 
 -- What kit.lua (the standing kit) reuses from here.
-M.h = {drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
+M.h = {refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
   ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,
