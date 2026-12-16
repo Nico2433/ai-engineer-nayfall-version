@@ -417,7 +417,7 @@ fn strip_label(line: &str) -> String {
 
 fn asks_for_action(input: &str) -> bool {
     let action = rx!(
-        r"\b(collect|get|gather|mine|chop|cut|make|craft|build|place|put|insert|give|bring|fetch|go|set ?up|smelt|take|follow|fuel|fill|empty|pick|move|clear|find|explore|start|fix|feed|come|walk|stand|head|return|keep)(s|es|ing|ting|ed)?\b|\b(equip(ped|ping)?|arm|wear)\b|\b(making|taking|giving|placing|coming|mining|moving|storing)\b|\bover here\b",
+        r"\b(collect|get|gather|mine|chop|cut|make|craft|build|place|put|insert|give|bring|fetch|go|set ?up|smelt|take|follow|fuel|fill|empty|pick|move|clear|find|explore|start|fix|feed|come|walk|stand|head|return|keep|defend|protect|fortify|destroy|kill)(s|es|ing|ting|ed)?\b|\b(equip(ped|ping)?|arm|wear)\b|\b(making|taking|giving|placing|coming|mining|moving|storing)\b|\bover here\b",
         i
     );
     let not_doing = rx!(
@@ -432,6 +432,8 @@ fn asks_for_action(input: &str) -> bool {
 
 fn announces_action(text: &str, catalog: &Catalog) -> bool {
     rx!(r"\b(I'll|I will|I'm going to|I am going to|let me)\b", i).is_match(text)
+        // (Said as already under way, with no tool called: "I'm fortifying the base right now".)
+        || rx!(r"\b(I'm|I am|we're|we are)\s+(now\s+)?\w+ing\b[^.?!]*\b(right now|now|at once|immediately)\b", i).is_match(text)
         || rx!(r"^\W*(coming|following|heading|walking|on my way|omw)\b", i).is_match(text.trim())
         || catalog.tools.iter().any(|t| {
             let bare: String = text

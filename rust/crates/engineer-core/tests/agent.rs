@@ -979,6 +979,41 @@ async fn a_local_model_going_silent_after_taking_gear_it_was_asked_to_equip_is_n
     assert_eq!(nudges, 1);
 }
 #[tokio::test(flavor = "current_thread")]
+async fn a_local_model_claiming_to_be_fortifying_with_no_tool_called_is_nudged_once() {
+    // Live Qwen3.5-9B: "I'm fortifying the base ... right now." and no tool, so nothing happened and the turn ended.
+    let t = local(
+        vec![
+            reply(
+                "end_turn",
+                vec![text(
+                    "I'm fortifying the base at (27.5, 0.5) with turrets and walls right now.",
+                )],
+            ),
+            reply(
+                "tool_use",
+                vec![call("t1", "walk_to", json!({"x": 27.5, "y": 0.5}))],
+            ),
+            reply("end_turn", vec![text("Done.")]),
+        ],
+        "qwen3:4b-instruct",
+    );
+    *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+    t.run("[Your owner says] the natives are about to attack the base at (27.5,0.5), defend it")
+        .await;
+    let nudges = t
+        .agent
+        .history()
+        .iter()
+        .filter(|m| {
+            let c = m["content"].to_string();
+            c.contains(NUDGE) || c.contains(REQUEST_NUDGE)
+        })
+        .count();
+    assert_eq!(nudges, 1);
+    assert_eq!(t.hooks.tool_names(), vec!["walk_to"]);
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn after_a_goal_starts_active_a_local_models_ill_reply_ends_the_turn_status_or_blocked_still_nudges()
  {
     async fn run(goal: Value, status: &'static str) -> usize {
