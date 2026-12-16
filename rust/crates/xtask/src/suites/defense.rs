@@ -3024,72 +3024,50 @@ async fn clear(server: &Server) -> R<()> {
         }
     }
 
-    // A turret nearly dry under attack is reloaded in the middle of another job, which then goes on. (A walk that something outside the
-    // mod cancels before the reload begins - seen now and then, with no job event - isn't what is tested: the step is tried again.)
-    let mut passed = false;
-    for attempt in 0..4 {
-        server
-            .lua(&stage("{'firearm-magazine',100},{'submachine-gun',1}"))
-            .await?;
-        server
-        .mod_lua(&format!("local s=game.surfaces[1] local r=storage.engineers[0] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end local t=s.create_entity{{name='gun-turret',position={{12,12}},force='player'}} t.insert{{name='firearm-magazine',count=2}} r.built=r.built or {{}} r.built[t.unit_number]=t storage.reload_turret=t for i=1,3 do local u=s.create_entity{{name='small-biter',position={{20+i,14}},force='enemy'}} u.commandable.set_command{{type=defines.command.stop}} end rcon.print(1)"))
+    // A turret nearly dry under attack is reloaded in the middle of another job, which then goes on. (The biters stand 25 tiles from the turret: inside the 35 the mod
+    // calls an attack, outside its range, or it would shoot them before the mod's next look and there'd be no attack to reload under.)
+    server
+        .lua(&stage("{'firearm-magazine',100},{'submachine-gun',1}"))
         .await?;
-        server
-            .mod_lua("storage.engineers[0].defense.next_upkeep=nil rcon.print(1)")
-            .await?;
-        let walked = feed.count("job_done");
-        tool(&feed, "walk_to", json!({"x": 0, "y": -70})).await?;
-        server.lua("game.speed=5 rcon.print(1)").await?;
-        let mut reloaded = false;
-        for _ in 0..60 {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            let st = server.mod_lua("local r=storage.engineers[0] rcon.print((r.job and r.job.kind or 'none')..' '..tostring(r.defense.next_upkeep)..' '..storage.reload_turret.get_inventory(defines.inventory.turret_ammo).get_item_count())").await?;
-            let mut p = st.split_whitespace();
-            let (kind, upkeep, ammo) = (
-                p.next().unwrap_or(""),
-                p.next().unwrap_or(""),
-                p.next().unwrap_or("0"),
-            );
-            if upkeep != "nil" && ammo.parse::<f64>().unwrap_or(0.0) >= 10.0 {
-                reloaded = true;
-                break;
-            }
-            if kind == "none" && upkeep == "nil" {
-                break;
-            }
-        }
-        if !reloaded {
-            println!(
-                "reload test: attempt {attempt}: the walk was gone before the reload, trying again"
-            );
-            continue;
-        }
-        let mut went = false;
-        for _ in 0..240 {
-            let y = num_mod(server, "rcon.print(storage.engineers[0].entity.position.y)").await?;
-            if y < -60.0 {
-                went = true;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        }
-        if !went {
-            let st = server.mod_lua("local r=storage.engineers[0] local e=r.entity local j=r.job or {} local d=r.defense or {} rcon.print(game.tick..' job '..tostring(j.kind)..' '..tostring(j.describe)..' pos '..math.floor(e.position.x)..','..math.floor(e.position.y)..' resume '..tostring(d.resume_after)..' next_upkeep '..tostring(d.next_upkeep)..' last_end '..serpent.line(r.last_end))").await?;
-            return Err(format!(
-                "the first job never went on after the reload: {st}"
-            ));
-        }
-        feed.until(server, "the walk's own job_done", 60.0, |f| {
-            f.count("job_done") > walked
-        })
+    server
+        .mod_lua(&format!("local s=game.surfaces[1] local r=storage.engineers[0] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end local t=s.create_entity{{name='gun-turret',position={{12,12}},force='player'}} t.insert{{name='firearm-magazine',count=2}} r.built=r.built or {{}} r.built[t.unit_number]=t storage.reload_turret=t for i=1,3 do local u=s.create_entity{{name='small-biter',position={{36+i,14}},force='enemy'}} u.commandable.set_command{{type=defines.command.stop}} end rcon.print(1)"))
         .await?;
-        passed = true;
-        break;
-    }
+    server
+        .mod_lua("storage.engineers[0].defense.next_upkeep=nil storage.job_log={} rcon.print(1)")
+        .await?;
+    let walked = feed.count("job_done");
+    tool(&feed, "walk_to", json!({"x": 0, "y": -70})).await?;
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the walk's own job_done", 120.0, |f| {
+        f.count("job_done") > walked
+    })
+    .await?;
+    // (Where the walk ended is in its own job_done; and the job log must show it set aside for the reload, put back, and ended on its own:
+    // a job that vanished with no end event would have no 'done walk'.)
+    let log = server
+        .mod_lua("rcon.print(table.concat(storage.job_log or {}, ' ; '))")
+        .await?;
+    let ammo = num_mod(
+        server,
+        "rcon.print(storage.reload_turret.get_inventory(defines.inventory.turret_ammo).get_item_count())",
+    )
+    .await?;
+    let at = |what: &str| log.find(what);
     check!(
         "defense/clear",
-        passed,
-        "the reload mid-job was exercised and the walk went on"
+        ammo >= 10.0
+            && matches!((at("aside-for-reload walk"), at("resume walk"), at("done walk")), (Some(a), Some(b), Some(c)) if a < b && b < c),
+        "the walk was set aside for the reload, put back and ended with its own job_done: {log}"
+    );
+    let ended = feed.of("job_done");
+    let y = ended
+        .last()
+        .and_then(|e| e["data"]["result"]["position"]["y"].as_f64())
+        .unwrap_or(0.0);
+    check!(
+        "defense/clear",
+        y < -60.0,
+        "the walk went on to its target after the reload (ended at y {y})"
     );
 
     // (d) A spidertron with rockets.

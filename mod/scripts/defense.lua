@@ -1349,6 +1349,7 @@ function M.ride_hit(vehicle, event)
     local kind = rec.job and rec.job.kind
     if e and e.valid and driver == e and not (kind == "evade" or kind == "drive" or kind == "clear") then
       local aside = rec.job
+      jobs.log(rec, "evade-vehicle", aside)
       rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside,
         describe = "the " .. vehicle.name .. " is under attack: driving off"}
       util.emit(rec.id, "engineer_attacked", {attacker = event.cause and event.cause.valid and event.cause.name or "something",
@@ -1376,6 +1377,7 @@ function M.engineer_hit(character, event)
       if rec.job and rec.job.kind == "clear" then return end
       if not (rec.job and rec.job.kind == "evade") and not e.vehicle then
         local aside = rec.job
+        jobs.log(rec, "evade", aside)
         rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, aside = aside, stance = now,
           describe = "under attack by " .. d.hit.attacker .. ": " .. now}
         engineer.halt(rec)
@@ -1862,16 +1864,6 @@ end
 -- Ammo upkeep: owned turrets and artillery are kept loaded when the engineer is idle
 
 local function upkeep(rec, e)
-  -- The job set aside for a reload goes back on if nothing else took the engineer meanwhile, whatever chain of jobs ended between.
-  local d0 = rec.defense
-  local pending = d0 and d0.resume_after
-  if pending then
-    if rec.job == pending.job then d0.resume_after = nil
-    elseif rec.job == nil and not (rec.starter or rec.held_order) and game.tick - pending.tick > 120 then
-      d0.resume_after = nil
-      if game.tick - pending.tick < 3600 then jobs.resume(rec, pending.job) return end
-    elseif rec.job and rec.job.kind ~= "evade" and not rec.job.aside_upkeep then d0.resume_after = nil end -- (something new took over)
-  end
   local turrets = owned(rec, TURRET_TYPES)
   local arty = owned(rec, ARTILLERY_TYPES)
   local d = rec.defense or {}
@@ -1901,7 +1893,7 @@ local function upkeep(rec, e)
           local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo"}},
             tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
           started.kind, started.aside_upkeep = "steps", job
-          d.resume_after = {job = job, tick = game.tick}
+          jobs.log(rec, "aside-for-reload", job)
           engineer.halt(rec)
           rec.job = started
           d.next_upkeep = game.tick + 300

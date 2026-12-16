@@ -158,6 +158,7 @@ function M.struck(character)
         rec.job.struck = game.tick
       elseif not (rec.job and rec.job.kind == "evade") then
         local aside = rec.job
+        jobs.log(rec, "shelter", aside)
         rec.job = {kind = "shelter", defense = "evade", started = game.tick, struck = game.tick, aside = aside,
           describe = "struck by lightning: taking shelter"}
         engineer.halt(rec)

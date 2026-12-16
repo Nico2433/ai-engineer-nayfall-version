@@ -25,6 +25,7 @@ pub async fn run(which: &str, args: &[&str]) -> R<()> {
         "lines" => 34450,
         "red" => 34458,
         "spot" => 34460,
+        "joblog" => 34462,
         other => return Err(format!("unknown diagnostic {other:?}")),
     };
     let spot = if which == "spot" {
@@ -64,6 +65,14 @@ pub async fn run(which: &str, args: &[&str]) -> R<()> {
                 "base" => base(server).await,
                 "lines" => lines(server).await,
                 "red" => red(server).await,
+                "joblog" => {
+                    // (The ring of job changes the mod keeps, and what the engineer is doing: for a job that vanished.)
+                    let out = server
+                        .mod_lua("local r=storage.engineers[0] local j=r.job rcon.print(table.concat(storage.job_log or {}, '\\n')..'\\nnow: '..game.tick..' job '..tostring(j and j.kind)..' entity valid '..tostring(r.entity and r.entity.valid)..' last_end '..serpent.line(r.last_end)..' died '..tostring(r.died_on)..' corpse '..tostring(r.corpse ~= nil))")
+                        .await?;
+                    println!("{out}");
+                    Ok(())
+                }
                 _ => {
                     let (x, y, r) = spot.expect("parsed above");
                     spot_at(server, x, y, r).await

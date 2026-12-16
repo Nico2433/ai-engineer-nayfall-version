@@ -2,7 +2,7 @@
 use std::process::ExitCode;
 use xtask::{R, check, commands, fake, limits, modzip, prune, suites};
 
-const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list | prune\n  test <suite>\n  diag <base|lines|red|spot> <save> …\n  smoke-app | eval planets\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
+const USAGE: &str = "usage: cargo xtask <command>\n  check | check-version | list | prune\n  test <suite>\n  diag <base|lines|red|spot|joblog> <save> …\n  smoke-app | eval planets\n  mod package\n(`cargo xtask list` shows the suites and what each needs)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,7 +31,9 @@ fn main() -> ExitCode {
             commands::list();
             Err("name a suite: cargo xtask test <suite>".into())
         }
-        ["diag", which, rest @ ..] if ["base", "lines", "red", "spot"].contains(which) => {
+        ["diag", which, rest @ ..]
+            if ["base", "lines", "red", "spot", "joblog"].contains(which) =>
+        {
             run_diag(which, rest)
         }
         ["smoke-app"] => run_smoke(),

@@ -3222,6 +3222,16 @@ kinds.steps = {
 ---------------------------------------------------------------------------
 
 -- `auto`: keep-busy's build order started it (see autopilot.lua); its end doesn't wake the AI.
+-- A ring of the last job changes (tick, what happened, who asked, the job's kind): a job that vanishes shows in it. Dumped by the tests.
+function M.log(rec, tag, job)
+  local log = storage.job_log or {}
+  storage.job_log = log
+  local ok, info = pcall(debug.getinfo, 3, "Sl")
+  local at = ok and info and ((info.short_src or "?"):match("([%w_]+)%.lua$") or "?") .. ":" .. tostring(info.currentline) or "?"
+  log[#log + 1] = game.tick .. " " .. tag .. " " .. tostring(job and job.kind) .. " from " .. at
+  if #log > 60 then table.remove(log, 1) end
+end
+
 function M.start(rec, kind, args, auto)
   starting_auto = auto ~= nil
   local ok, job = pcall(kinds[kind].start, rec, args)
@@ -3238,6 +3248,7 @@ function M.start(rec, kind, args, auto)
     job.auto = auto
     job.describe = "build order: " .. job.describe
   end
+  M.log(rec, "start", job)
   rec.job = job
   return {started = job.describe, replaced = replaced}
 end
@@ -3255,6 +3266,7 @@ function M.cancel(rec)
   local had = rec.job and rec.job.describe
   -- Stopping a queued task's job pauses the queue (stop means stop), the task back at its front.
   if rec.job and rec.job.task and M.on_task_interrupted then M.on_task_interrupted(rec, rec.job, true) end
+  M.log(rec, "cancel", rec.job)
   rec.job = nil
   engineer.halt(rec)
   return had
@@ -3278,6 +3290,7 @@ function M.resume(rec, job)
     end
   end
   reset(job)
+  M.log(rec, "resume", job)
   engineer.halt(rec)
   rec.job = job
 end
@@ -3299,6 +3312,7 @@ end
 
 local function finish(rec, job, ok, result)
   if rec.job ~= job then return end
+  M.log(rec, ok and "done" or "failed", job)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
   rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}
@@ -3332,7 +3346,7 @@ function M.tick()
         if job.task and rec.starter then
           rec.starter.task = job.task
           job.task = nil
-          if rec.job == job then rec.job = nil end
+          if rec.job == job then M.log(rec, "pending", job) rec.job = nil end
           engineer.halt(rec)
         else
           finish(rec, job, true, {pending = result.message, started = false})
