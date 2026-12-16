@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.71
+Date: 16. 12. 2026
+  Changes:
+    - Death clouds that hurt (a dying toxic biter's, a poison capsule's) are hazards like fire, read from the cloud's prototype: the engineer keeps out of them while walking and kiting, and clear sets its turrets beside them.
+    - A slowdown capsule in flight is remembered, so a second one isn't thrown before the first lands.
+    - clear reloads its creep turrets even when no path reaches a turret's exact spot (it gets as close as it can).
+    - A farm's seed loop can't be taken from or fed by hand (its assembler and fuel chests): the tool says the loop keeps itself going and to check goal status.
+    - Mixed nests (several enemy families) are named and planned for together.
+    - Test harness: real-fight cases (grenades at a dense group, slowdown vs a faster group, creep turret reloads, toxic death clouds), a job log ring (diag joblog), the mid-job reload test checks the job was set aside, resumed and ended with its own job_done.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.70
 Date: 16. 12. 2026
   Changes:
