@@ -261,8 +261,11 @@ function M.choose(rec, units, resist)
         local eff, raw = effect(cap, units, resist)
         if eff <= 0 or eff < raw * 0.25 then no = "they resist it (" .. string.format("%.0f", raw > 0 and eff / raw * 100 or 0) .. "% gets through)"
         else
-          -- (Not led, measured: a blast or a cloud aimed ahead of a group running at the engineer lands nearer it, inside what the guard keeps
-          -- clear, and what is thrown instead hurt fewer: 4.2 of 8 against 6.4 for grenades at the group where it is.)
+          -- (Not led, measured twice. Aimed ahead of a group running at the engineer the blast lands nearer it, inside what the guard
+          -- keeps clear: 4.2 of 8 hurt against 6.4 at the group where it is. And with the throw timed instead - as soon as the predicted
+          -- impact is in range and clear of where the engineer will stand, a group coming from 30 tiles - 8 runs each way: grenades hurt
+          -- 3.9 of 8 against 4.2 and cost the engineer 83 health against 61; a poison cloud held 8.2 unit-seconds of the group against
+          -- 9.7. Not better, so not used: it only pays for a slowdown, which hurts nobody.)
           local ok, reason = guard(rec, cap, at)
           if ok then rank, point = 1, at else no = reason end
         end
