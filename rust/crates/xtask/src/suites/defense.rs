@@ -2401,7 +2401,7 @@ async fn acid_fight(
         .lua(&format!(
             "storage.still={{now=0,longest=0}} script.on_nth_tick(1,function() local a=storage.still local e={E} if not (e and e.valid) then return end \
              local p,l=e.position,a.last a.last={{x=p.x,y=p.y}} \
-             if l and math.abs(p.x-l.x)+math.abs(p.y-l.y)<0.01 and (e.surface.count_entities_filtered{{name='{enemy}',position=p,radius=40}}>0 \
+             if l and math.abs(p.x-l.x)+math.abs(p.y-l.y)<0.01 and (e.surface.count_entities_filtered{{name='{enemy}',position=p,radius=28}}>0 \
              or e.surface.count_entities_filtered{{type='fire',position=p,radius=1.2}}>0) then a.now=a.now+1 a.longest=math.max(a.longest,a.now) else a.now=0 end end) rcon.print(1)"
         ))
         .await?;

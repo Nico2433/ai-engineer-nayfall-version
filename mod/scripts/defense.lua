@@ -1060,10 +1060,30 @@ end
 -- What to do about these attackers: "retreating" (unarmed, badly hurt or swamped), "to turrets" (melee enemies faster than it,
 -- and turrets to fight by: standing loaded ones, or ones it carries), "standing" (the same with no turret to be had), else
 -- "fighting" on the move.
+-- Whether `en` can hit the engineer where it stands (its own reach plus a little).
+local function reaches_me(e, en)
+  local ok, ap = pcall(function() return en.prototype.attack_parameters end)
+  return util.distance(e.position, en.position) <= (ok and ap and ap.range or 0) + 2
+end
+
+-- What the selected gun reaches.
+local function gun_reach(e)
+  local gun = e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1]
+  return gun and gun.valid_for_read and gun.prototype.attack_parameters.range or 15
+end
+
 local function stance(rec, hostile)
   local e = rec.entity
   local list = attackers(hostile)
-  if not armed(e) or e.health < e.max_health * 0.35 or #list > 8 then return "retreating" end
+  -- Out-ranged by a worm (it reaches farther than the gun), the engineer has to stand in its spit to fight: it gives up sooner.
+  local hurt_at = 0.35
+  for _, en in ipairs(list) do
+    if en.type == "turret" then
+      local ok, ap = pcall(function() return en.prototype.attack_parameters end)
+      if ok and ap and (ap.range or 0) > gun_reach(e) then hurt_at = 0.6 end
+    end
+  end
+  if not armed(e) or e.health < e.max_health * hurt_at or #list > 8 then return "retreating" end
   for _, en in ipairs(list) do
     if outruns(e, en) then
       if loaded_turret(rec, 60) or carried_turret(e) then return "to turrets" end
@@ -1238,10 +1258,10 @@ jobs.kinds.evade = {
             job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
           end
         end
-        -- (Spit keeps coming where it stands: there too, it doesn't stand.)
+        -- (Spit keeps coming where it stands: there too, it doesn't stand; but out of its reach there is nothing to dodge.)
         if not job.move then
           for _, en in ipairs(list) do
-            if ranged(en) then job.move = M.kite(rec, hostile) break end
+            if ranged(en) and reaches_me(e, en) then job.move = M.kite(rec, hostile) break end
           end
         end
       end
