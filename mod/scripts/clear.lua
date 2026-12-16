@@ -549,7 +549,7 @@ local function report(job, stopped)
   return {nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
     methods = job.methods,
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
-    ammo_used = job.ammo_used, reloaded = job.reloaded, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
+    ammo_used = job.ammo_used, reloaded = job.reloaded, reload_gave_up = job.reload_gave_up, reload_why = job.reload_why, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
     stopped = stopped, survivors = job.survivors, armed = job.armed,
     units_killed = job.killed, units_left = job.units_left, followed = job.followed, fled_to = job.fled_to,
     defending_there = #standing == 0 and "nothing: the spot is left undefended (fortify holds it)" or nil,
@@ -595,9 +595,9 @@ end
 
 -- Walks (under `current`: where jobs.path_finished looks for a job's walk): true when there; false and why when the path the
 -- pathfinder gave isn't safe (`check`).
-local function walk(rec, job, to, check, dashing)
+local function walk(rec, job, to, check, dashing, radius, loose)
   local sub = job.current
-  if not sub or util.distance(sub.target, to) > 2 then sub = {target = {x = to.x, y = to.y}, radius = 2}; job.current = sub end
+  if not sub or util.distance(sub.target, to) > 2 then sub = {target = {x = to.x, y = to.y}, radius = radius or 2, loose = loose}; job.current = sub end
   if jobs.kinds.walk.tick(rec, sub) then job.current = nil; engineer.halt(rec); return true end
   local path = sub.walk and sub.walk.path
   if check and path and sub.checked ~= path then
@@ -879,7 +879,18 @@ function stages.reload(rec, job)
   end
   job.reload_since = job.reload_since or game.tick
   if hurt(rec, job) then return end
-  if not walk(rec, job, target.position, false) then return end
+  -- (Close enough to put rounds in, not to the turret's side: a ring of other turrets round it left no path to it. And no path to a
+  -- turret to reload is no reason to end the whole job: it is left for a while.)
+  local ok, there = pcall(walk, rec, job, target.position, false, false, 4, true)
+  if not ok then
+    job.reload_why = tostring(type(there) == "table" and there.message or there):sub(1, 120)
+    job.current, job.reload_since, job.reload_at = nil, nil, game.tick + 900
+    job.reload_gave_up = (job.reload_gave_up or 0) + 1
+    engineer.halt(rec)
+    next_stage(job, "wait")
+    return
+  end
+  if not there then return end
   local inv = target.get_inventory(defines.inventory.turret_ammo)
   local put = util.move_from(e, inv, plan.ammo, nil, plan.each - inv.get_item_count())
   job.loaded = job.loaded + put
@@ -1206,8 +1217,11 @@ function M.tool(rec, args)
   end
   local started = jobs.start(rec, "clear", job)
   started.spawners, started.worms, started.groups = spawners, worms, #found
+  -- (Everything the group has to be beaten with one loadout: a nest of one family and a nest of another side by side are both named.)
+  local against = {}
+  for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
-    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why}
+    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against}
   started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand",
     artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..
     "; job_done says what was cleared and what it cost."

@@ -39,6 +39,17 @@ pub async fn run() -> R<()> {
         if wanted("clear") {
             session.server(StartOptions::port(34448), clear).await?;
         }
+        if wanted("mixed") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", 34454)?;
+                session.server(o, mixed).await?;
+            } else {
+                println!("defense/mixed skipped: set FACTORIO_MODS to run it");
+            }
+        }
+        if wanted("fights") {
+            session.server(StartOptions::port(34453), fights).await?;
+        }
         if wanted("gleba") {
             session
                 .server(planets::options("gleba", 34449)?, gleba_nest)
@@ -3900,5 +3911,290 @@ async fn lignumis_burner(server: &Server, feed: &mut Feed) -> R<()> {
         has(&arm["grids"]) && fuelled >= 1.0,
         "with fuel it is fitted and fuelled: {arm} ({fuelled})"
     );
+    Ok(())
+}
+
+/// Real fights, nothing set up for the engineer's decisions: grenades thrown at a dense group that runs at it (no launcher), a slowdown
+/// for a group faster than it (once, while the sticker lives, and it reaches its turret), and a creep turret that runs low inside a
+/// `clear` reloaded from the pack.
+async fn fights(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-fights"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let at = (-150.0, -150.0);
+    // `n` medium biters in a tight bunch `from` tiles off, all running at the engineer; their health is remembered.
+    let group = |n: i32, from: i32| {
+        format!(
+            "local s=game.surfaces[1] local e={E} storage.units={{}} storage.hp0=0 for i=1,{n} do local u=s.create_entity{{name='medium-biter',position={{e.position.x+{from}+(i%3)*1.2,e.position.y+math.floor(i/3)*1.2-2}},force='enemy'}} \
+             u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} storage.units[#storage.units+1]=u storage.hp0=storage.hp0+u.health end \
+             local r=storage.engineers[0] r.capsule_thrown=0 r.capsule_next=nil r.capsule_last=nil rcon.print(storage.hp0)"
+        )
+    };
+    const LOST: &str = "local left=0 for _,u in ipairs(storage.units) do if u.valid then left=left+1 end end local hp=0 for _,u in ipairs(storage.units) do if u.valid then hp=hp+u.health end end \
+         local e=game.surfaces[1].find_entities_filtered{type='character'}[1] rcon.print(helpers.table_to_json({hp=hp,left=left,health=e and e.health or -1,thrown=storage.engineers[0].capsule_thrown or 0}))";
+
+    // 1. Grenades at a dense group running at it. With no gun every point of damage is the grenade's; with a gun it still throws.
+    for (item, gun) in [
+        ("grenade", false),
+        ("cluster-grenade", false),
+        ("grenade", true),
+    ] {
+        let items = if gun {
+            format!("{SMG},{{'{item}',10}}")
+        } else {
+            format!("{{'{item}',10}}")
+        };
+        stage(server, at, &items).await?;
+        let hp0 = num_mod(server, &group(8, 26)).await?;
+        let mut last = json!({});
+        for _ in 0..(if gun { 80 } else { 40 }) {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            last = modj(server, LOST).await?;
+            if last["left"].as_f64() == Some(0.0)
+                || last["health"].as_f64().is_some_and(|h| h <= 0.0)
+            {
+                break;
+            }
+        }
+        let used = 10.0
+            - num(
+                server,
+                &format!("local e={E} rcon.print(e.get_item_count('{item}'))"),
+            )
+            .await?;
+        let dealt = hp0 - last["hp"].as_f64().unwrap_or(hp0);
+        println!(
+            "fight {item} gun {gun}: thrown {}, grenades used {used}, damage {dealt:.0} of {hp0:.0}, left {}, engineer health {}",
+            last["thrown"], last["left"], last["health"]
+        );
+        check!(
+            "defense/fights",
+            used >= 1.0 && last["thrown"].as_f64().unwrap_or(0.0) >= 1.0,
+            "{item} are thrown at a group running at it (gun {gun}): {last}"
+        );
+        if !gun {
+            check!(
+                "defense/fights",
+                dealt >= 40.0,
+                "{item} do damage to the group: {dealt:.0} of {hp0:.0}"
+            );
+        } else {
+            check!(
+                "defense/fights",
+                last["health"].as_f64().unwrap_or(0.0) > 0.0,
+                "it survives with the gun and the grenades: {last}"
+            );
+        }
+    }
+
+    // 2. Slowdown against a group that outruns it: thrown, not again while the sticker holds, and it gets to its loaded turret.
+    let speeds = server
+        .lua(&format!("local e={E} rcon.print(e.character_running_speed..' '..prototypes.entity['medium-biter'].speed)"))
+        .await?;
+    println!("fights speeds (engineer, medium biter): {}", speeds.trim());
+    stage(server, at, &format!("{SMG},{{'slowdown-capsule',6}}")).await?;
+    server
+        .mod_lua("local s=game.surfaces[1] local t=s.create_entity{name='gun-turret',position={-168,-150},force='player'} t.insert{name='piercing-rounds-magazine',count=20} storage.refuge=t local r=storage.engineers[0] r.built=r.built or {} r.built[t.unit_number]=t rcon.print(1)")
+        .await?;
+    num_mod(server, &group(8, 20)).await?;
+    let sticker_ticks = num_mod(
+        server,
+        "local c=mod('threat').capsule('slowdown-capsule') rcon.print(c and c.sticker_ticks or 0)",
+    )
+    .await?;
+    let (mut throws, mut seen, mut closest, mut stuck): (Vec<f64>, f64, f64, f64) =
+        (vec![], 0.0, 1e9, 0.0);
+    for _ in 0..120 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let s = modj(server, &format!(
+            "local r=storage.engineers[0] local e={E} local t=storage.refuge local n=0 local left=0 for _,u in ipairs(storage.units) do if u.valid then left=left+1 if u.stickers and #u.stickers>0 then n=n+1 end end end \
+             rcon.print(helpers.table_to_json({{thrown=r.capsule_thrown or 0,tick=game.tick,d=(t.valid and e) and math.sqrt((e.position.x-t.position.x)^2+(e.position.y-t.position.y)^2) or -1,stuck=n,left=left,health=e and e.health or -1}}))"
+        )).await?;
+        let thrown = s["thrown"].as_f64().unwrap_or(0.0);
+        if thrown > seen {
+            throws.push(s["tick"].as_f64().unwrap_or(0.0));
+            seen = thrown;
+        }
+        if let Some(d) = s["d"].as_f64().filter(|d| *d >= 0.0) {
+            closest = closest.min(d);
+        }
+        stuck = stuck.max(s["stuck"].as_f64().unwrap_or(0.0));
+        if s["left"].as_f64() == Some(0.0) || s["health"].as_f64().is_some_and(|h| h <= 0.0) {
+            break;
+        }
+    }
+    let health = num(
+        server,
+        &format!("local e={E} rcon.print(e and e.health or -1)"),
+    )
+    .await?;
+    let gaps: Vec<f64> = throws.windows(2).map(|w| w[1] - w[0]).collect();
+    println!(
+        "fights slowdown: throws at {throws:?} (sticker {sticker_ticks} ticks), most units stuck {stuck}, closest to turret {closest:.1}, health {health:.0}"
+    );
+    check!(
+        "defense/fights",
+        !throws.is_empty(),
+        "a slowdown is thrown at the group that outruns it (it sticks to {stuck} of 8: where it lands on a group running past is chance): throws {throws:?}"
+    );
+    check!(
+        "defense/fights",
+        gaps.iter().all(|g| *g
+            >= if sticker_ticks > 0.0 {
+                sticker_ticks * 0.5
+            } else {
+                200.0
+            }),
+        "no second slowdown while the first sticker lives: gaps {gaps:?} (sticker {sticker_ticks})"
+    );
+    check!(
+        "defense/fights",
+        health > 0.0 && closest <= 14.5,
+        "it gets to its loaded turret and lives: closest {closest:.1}, health {health:.0}"
+    );
+
+    // 4. A creep turret that runs low inside a clear is reloaded from the pack.
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    stage(server, (0.0, 0.0), "{'gun-turret',12},{'piercing-rounds-magazine',300},{'submachine-gun',1},{'firearm-magazine',100}").await?;
+    server
+        .lua("local s=game.surfaces[1] game.forces.enemy.set_evolution_factor(0,s) storage.nest={} for _,n in ipairs({{'biter-spawner',60,-6},{'biter-spawner',60,6},{'small-worm-turret',56,0},{'small-worm-turret',66,0}}) do storage.nest[#storage.nest+1]=s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end rcon.print(#storage.nest)")
+        .await?;
+    let done = feed.count("job_done");
+    let failed = feed.count("job_failed");
+    let started = tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    println!("fights clear: {started}");
+    let mut drained = 0.0;
+    let mut stages: Vec<String> = vec![];
+    for _ in 0..1600 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        feed.poll().await?;
+        if feed.count("job_done") > done || feed.count("job_failed") > failed {
+            break;
+        }
+        if drained > 0.0 {
+            let st = server
+                .mod_lua("local j=storage.engineers[0].job local t=j and j.turrets and j.turrets[1] rcon.print((j and j.stage or 'none')..' '..tostring(t and t.valid and t.get_inventory(defines.inventory.turret_ammo).get_item_count())..' pack '..storage.engineers[0].entity.get_item_count('piercing-rounds-magazine')..' each '..tostring(j and j.plan and j.plan.each)..' at '..tostring(j and j.reload_at))")
+                .await?;
+            if stages.last().map(|l| l != st.trim()).unwrap_or(true) {
+                stages.push(st.trim().to_string());
+            }
+        }
+        if drained < 3.0 {
+            // (Each time it stands in front of the nest with its turrets out - three times - they are nearly emptied.)
+            let n = num_mod(server, "local j=storage.engineers[0].job local n=0 if j and j.kind=='clear' and j.stage=='wait' then for _,t in ipairs(j.turrets or {}) do if t.valid then local inv=t.get_inventory(defines.inventory.turret_ammo) inv.clear() inv.insert{name=j.plan.ammo,count=2} n=n+1 end end end rcon.print(n)") .await?;
+            if n > 0.0 {
+                drained += 1.0;
+            }
+        }
+    }
+    if let Some(e) = feed.of("job_failed").get(failed) {
+        return Err(format!("the clear job failed: {}", e["data"]));
+    }
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!(
+        "fights clear done (turrets drained: {drained}): {result}\nstages after the first drain: {stages:?}"
+    );
+    check!(
+        "defense/fights",
+        drained > 0.0,
+        "the creep turrets were emptied mid-fight"
+    );
+    check!(
+        "defense/fights",
+        result["reloaded"].as_f64().unwrap_or(0.0) > 0.0 && result["nests_left"] == json!(0),
+        "turrets that ran low were reloaded and the nest is cleared: {result}"
+    );
+    Ok(())
+}
+
+/// The owner's combat mods: a nest of two families side by side (Cold and Explosive) is named whole in the plan and cleared, or refused
+/// naming the family that can't be hurt; and a Toxic nest's death clouds are kept out of, by the engineer and by turret placement.
+async fn mixed(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-mixed"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    // A spawner of the family whose name has `family` in it.
+    let nest = |family: &str, y: i32| {
+        format!(
+            "local s=game.surfaces[1] local names={{}} for n in pairs(prototypes.get_entity_filtered{{{{filter='type',type='unit-spawner'}}}}) do if n:find('{family}') then names[#names+1]=n end end table.sort(names) \
+             if names[1] then storage.nest[#storage.nest+1]=s.create_entity{{name=names[1],position={{60,{y}}},force='enemy'}} end rcon.print(tostring(names[1]))"
+        )
+    };
+    let stage = |items: &str| {
+        format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{items}}}) do e.insert{{name=i[1],count=i[2]}} end storage.nest={{}} rcon.print(1)"
+        )
+    };
+    // Both families' spawners side by side, and a loadout with a vehicle for each (flamejet and laser) and turrets with piercing rounds.
+    server
+        .lua(&stage("{'laser-cannon-battery-piercing',200},{'flamejet-ammo',200},{'coal',50},{'gun-turret',12},{'piercing-rounds-magazine',300},{'submachine-gun',1}"))
+        .await?;
+    server
+        .lua("local s=game.surfaces[1] s.create_entity{name='vehicle-laser-tank',position={6,6},force='player'} s.create_entity{name='vehicle-flame-tank',position={-6,6},force='player'} rcon.print(1)")
+        .await?;
+    let a = server.lua(&nest("cold", -5)).await?;
+    let b = server.lua(&nest("explosive", 5)).await?;
+    println!("mixed: spawners {} and {}", a.trim(), b.trim());
+    let done = feed.count("job_done");
+    let failed = feed.count("job_failed");
+    let r = feed
+        .game
+        .tool("clear", json!({"x": 60, "y": 0, "radius": 16}))
+        .await?;
+    println!("mixed clear: {} {}", r.result, r.error);
+    if r.ok {
+        let against = r.result["first"]["against"].to_string();
+        check!(
+            "defense/mixed",
+            against.contains("cold") && against.contains("explosive"),
+            "the plan names both families it is to beat: {against}"
+        );
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        feed.until(server, "the mixed clear", 600.0, |f| {
+            f.count("job_done") > done || f.count("job_failed") > failed
+        })
+        .await?;
+        if let Some(e) = feed.of("job_failed").get(failed) {
+            return Err(format!("the mixed clear failed: {}", e["data"]));
+        }
+        let result = feed
+            .of("job_done")
+            .last()
+            .map(|e| e["data"]["result"].clone())
+            .unwrap_or_default();
+        println!("mixed clear done: {result}");
+        check!(
+            "defense/mixed",
+            result["nests_left"] == json!(0) && result["nests_destroyed"] == json!(2),
+            "both families' nests are cleared: {result}"
+        );
+    } else {
+        check!(
+            "defense/mixed",
+            r.error.contains("resists") || r.error.contains("can't"),
+            "refused, naming what can't be hurt: {}",
+            r.error
+        );
+    }
+    tool(&feed, "stop", json!({})).await?;
     Ok(())
 }

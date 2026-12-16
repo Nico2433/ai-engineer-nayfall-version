@@ -131,7 +131,10 @@ function M.choose(rec, units, resist)
         local ok, speed = pcall(function() return u.prototype.speed end)
         if ok and speed and speed > e.character_running_speed and util.distance(e.position, u.position) <= CHASED then fast = fast + 1 end
       end
-      if fast == 0 then no = "nothing faster than me is chasing"
+      local sent = rec.capsule_sent and rec.capsule_sent[cap.name]
+      -- (One thrown a moment ago is still in the air: its sticker isn't on anyone yet, and a second would pile on.)
+      if sent and game.tick - sent < math.ceil(cap.range / math.max(cap.speed or 0.3, 0.05)) + 60 then no = "the last one is still on its way"
+      elseif fast == 0 then no = "nothing faster than me is chasing"
       elseif slowed(units, cap) >= math.max(1, math.floor(#units / 2)) then no = "the group is already slowed (a second one only refreshes it)"
       else
         local at, count = nearest.position, 0
@@ -180,6 +183,8 @@ function M.throw(rec, choice)
   rec.capsule_next = game.tick + math.max(cap.cooldown, 30)
   rec.capsule_last = {item = cap.name, at = util.pos(choice.point), tick = game.tick}
   rec.capsule_thrown = (rec.capsule_thrown or 0) + 1
+  rec.capsule_sent = rec.capsule_sent or {}
+  rec.capsule_sent[cap.name] = game.tick
   if cap.cloud and reaches(cap, "character") then
     rec.capsule_clouds = rec.capsule_clouds or {}
     rec.capsule_clouds[#rec.capsule_clouds + 1] = {x = choice.point.x, y = choice.point.y, r = math.max(cap.cloud.radius, cap.info.radius) + 2,

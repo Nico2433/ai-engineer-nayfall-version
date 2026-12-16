@@ -269,7 +269,8 @@ kinds.walk = {
     return {target = target, radius = walk_radius(rec.entity.surface, target), describe = "walking to " .. serpent.line({args.x, args.y})}
   end,
   tick = function(rec, job)
-    if approach(rec, job, job.target, job.radius or 1.5, true) then return {position = util.pos(rec.entity.position)} end
+    -- (`loose`, for a walk inside another job: no definite "no path" ends it, it heads straight and the stuck handling decides.)
+    if approach(rec, job, job.target, job.radius or 1.5, not job.loose) then return {position = util.pos(rec.entity.position)} end
   end,
 }
 
