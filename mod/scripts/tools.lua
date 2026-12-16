@@ -1442,6 +1442,11 @@ local function external_take(args, where)
 end
 tools.take = function(rec, args)
   loop_part_refusal(rec, args, true)
+  -- Right after arm, what its plan uses is already on it: emptying a chest then takes armors, capsules and ammo it has no use for.
+  local d = rec.defense
+  if args.all and d and d.arm_done and game.tick - d.arm_done < 5 * 3600 then
+    util.fail("defense arm just took what the plan uses; take with all=true would empty the chest of gear you don't need. Name the items with item and count, or ask your owner if they want everything.")
+  end
   return jobs.start(rec, "take", external_take(args))
 end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end

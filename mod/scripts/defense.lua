@@ -50,7 +50,8 @@ local function ammo_names()
   if not ammo_list then
     ammo_list = {}
     for name, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "ammo"}}) do
-      ammo_list[#ammo_list + 1] = {name = name, category = p.ammo_category and p.ammo_category.name}
+      -- (Not ammo whose blast no safe distance is far enough from: threat.too_big.)
+      if not threat.too_big(name) then ammo_list[#ammo_list + 1] = {name = name, category = p.ammo_category and p.ammo_category.name} end
     end
     table.sort(ammo_list, function(a, b) return a.name < b.name end)
   end
@@ -236,7 +237,8 @@ end
 
 local function read(eq, field)
   local ok, v = pcall(function() return eq[field] end)
-  return ok and v or nil
+  if ok then return v end
+  return nil
 end
 
 -- The construction robots an inventory holds (what a personal roboport has to charge).
@@ -277,6 +279,8 @@ local function facts(eq, robots)
     local attack = read(eq, "attack_parameters")
     local shot = attack and attack.ammo_type and attack.ammo_type.energy_consumption
     if shot then f.use = shot * 60 / math.max(attack.cooldown or 1, 1)
+      -- Equipment that fires only when told to (the discharge defense, by its remote) draws only when it is used: a burst, not a load.
+      if read(eq, "automatic") == false then f.use, f.peak = 0, f.use end
     else
       local ok, used = pcall(function() return eq.get_energy_consumption() end)
       f.use = ok and used and used < 1e12 and used * 60 or 0
@@ -455,7 +459,22 @@ end
 -- The equipment to fit in a grid of this size from `pool` ({item, quality, eq, count}), beside `fixed` equipment staying where it
 -- is: the plan ({c, x, y}) of the best generator order (most kinds of consumer, then most cells of them, then most draw covered).
 -- `robots`: the construction robots there are for a roboport; with none it stays out.
-local function plan_grid(width, height, categories, fixed, pool, robots, fuel)
+-- The capsule item that fires equipment that fires only when told to (its "equipment-remote" action), by equipment name.
+local remote_cache
+local function remote_for(equipment_name)
+  if not remote_cache then
+    remote_cache = {}
+    for name, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "capsule"}}) do
+      local ok, ca = pcall(function() return p.capsule_action end)
+      if ok and ca and ca.type == "equipment-remote" and ca.equipment then remote_cache[ca.equipment] = name end
+    end
+  end
+  return remote_cache[equipment_name]
+end
+M.remote_for = remote_for
+
+-- `remote_ok(equipment name)`: whether the remote that fires an on-demand weapon is at hand (else it stays out).
+local function plan_grid(width, height, categories, fixed, pool, robots, fuel, remote_ok)
   local accepts = {}
   for _, c in ipairs(categories) do accepts[c] = true end
   local by_kind = {}
@@ -465,7 +484,7 @@ local function plan_grid(width, height, categories, fixed, pool, robots, fuel)
     for _, cat in ipairs(eq.equipment_categories) do fits = fits or accepts[cat] end
     -- (A weapon that only fires when told to is no use to it; nor a roboport with nothing to charge.)
     if f and f.fuel and fuel and not fuel(f.fuel) then fits = false end
-    if f and fits and not (f.kind == "weapon" and read(eq, "automatic") == false) and not (f.kind == "roboport" and (robots or 0) == 0) then
+    if f and fits and not (f.kind == "weapon" and read(eq, "automatic") == false and not (remote_ok and remote_ok(eq.name))) and not (f.kind == "roboport" and (robots or 0) == 0) then
       for k, v in pairs(f) do p[k] = v end
       by_kind[p.kind] = by_kind[p.kind] or {}
       table.insert(by_kind[p.kind], p)
@@ -571,7 +590,8 @@ local function grid_fill(grid, inv, keep)
     end
   end
   for _, s in ipairs(inv.get_contents()) do pool_add(pool, s.name, s.quality, s.count) end
-  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots_in(inv), M.fuel_in(inv))
+  local plan = plan_grid(grid.width, grid.height, grid.prototype.equipment_categories, fixed, pool, robots_in(inv), M.fuel_in(inv),
+    function(name) local r = remote_for(name) return r ~= nil and inv.get_item_count(r) > 0 end)
   local before, after = {}, {}
   for _, q in ipairs(mine) do
     local item = q.prototype.take_result and q.prototype.take_result.name or q.name
@@ -1851,6 +1871,7 @@ end
 jobs.on_defense_finished = function(rec, job, ok, result)
   local d = rec.defense or {}
   rec.defense = d
+  if job.defense == "arm" then d.arm_done = game.tick end
   if job.defense == "upkeep" then
     if job.skipped and #job.skipped > 0 then d.next_upkeep = game.tick + 600 end
     if job.aside_upkeep and rec.job == nil then jobs.resume(rec, job.aside_upkeep) end
@@ -2281,7 +2302,7 @@ function M.fortify_tool(rec, args)
 end
 
 -- What kit.lua (the standing kit) reuses from here.
-M.h = {refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
+M.h = {remote_for = remote_for, refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
   ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,

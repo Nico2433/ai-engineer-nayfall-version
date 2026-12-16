@@ -1014,6 +1014,35 @@ async fn a_local_model_claiming_to_be_fortifying_with_no_tool_called_is_nudged_o
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn take_all_is_refused_unless_the_owner_asked_for_everything() {
+    // Live Qwen3.5-9B emptied a chest of armors, capsules and ammo with take all=true after being told to arm.
+    // (The frozen catalog has no `all`: what is checked is whether the app's refusal is the answer.)
+    async fn refused(owner: &str) -> bool {
+        let t = local(
+            vec![
+                reply(
+                    "tool_use",
+                    vec![call(
+                        "t1",
+                        "take",
+                        json!({"x": -2.5, "y": 7.5, "all": true}),
+                    )],
+                ),
+                reply("end_turn", vec![text("Done.")]),
+            ],
+            "qwen3:4b-instruct",
+        );
+        *t.hooks.handler.borrow_mut() = Box::new(ok_tool);
+        t.run(owner).await;
+        serde_json::to_string(&t.agent.history())
+            .unwrap()
+            .contains("didn't ask you to take everything")
+    }
+    assert!(refused("[Your owner says] equip yourself and clear the nests").await);
+    assert!(!refused("[Your owner says] take everything from that chest").await);
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn after_a_goal_starts_active_a_local_models_ill_reply_ends_the_turn_status_or_blocked_still_nudges()
  {
     async fn run(goal: Value, status: &'static str) -> usize {

@@ -78,7 +78,12 @@ local function carrying(e)
     local cap = threat.capsule(s.name)
     if cap then out[#out + 1] = cap end
   end
-  table.sort(out, function(a, b) return a.name < b.name end)
+  -- (The best robots first: among capsules that put robots out, the one whose robots do the most in all is thrown.)
+  table.sort(out, function(a, b)
+    local x, y = threat.robot_worth(a), threat.robot_worth(b)
+    if x ~= y then return x > y end
+    return a.name < b.name
+  end)
   return out
 end
 
@@ -342,6 +347,50 @@ local function keep_out(rec)
 end
 
 -- Every 15 ticks while the engineer fights on foot (engineer.defend).
+-- Equipment that fires only when told to (the discharge defense) is fired the way the game's own remote does it: the capsule item with
+-- an "equipment-remote" action, used from the engineer's hand by script (LuaItemStack.use_capsule). It takes the equipment's own
+-- energy, and what it does is the equipment's own attack, not an imitation (tested: 6 medium biters dead in 3 s, 2 MJ off its buffer).
+-- Fired when enough enemies stand within its reach, or one that is big, and the equipment holds a charge; never twice in its cooldown.
+local function discharge(rec, units)
+  local e = rec.entity
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  local grid = armor and armor.valid_for_read and armor.grid
+  if not grid or game.tick < (rec.discharge_next or 0) then return end
+  local inv = e.get_main_inventory()
+  for i = 1, #inv do
+    local stack = inv[i]
+    if stack.valid_for_read then
+      local ok, ca = pcall(function() return stack.prototype.capsule_action end)
+      if ok and ca and ca.type == "equipment-remote" and ca.equipment then
+        local proto = prototypes.equipment[ca.equipment]
+        local ap = proto and proto.attack_parameters
+        local cost = ap and ap.ammo_type and ap.ammo_type.energy_consumption or 0
+        local reach = (ap and ap.range or 10) + 1
+        local charged = false
+        for _, q in ipairs(grid.equipment) do
+          if q.name == ca.equipment and q.energy >= math.max(cost, 1) then charged = true end
+        end
+        if charged then
+          local near, big = 0, 0
+          for _, u in ipairs(units) do
+            if util.distance(u.position, e.position) <= reach then
+              near = near + 1
+              if u.max_health >= 8 * math.max(e.max_health / 25, 1) then big = big + 1 end
+            end
+          end
+          if near >= 3 or big >= 1 then
+            if pcall(function() return stack.use_capsule(e, e.position) end) then
+              rec.discharged = (rec.discharged or 0) + 1
+              rec.discharge_next = game.tick + math.max(ap and ap.cooldown or 60, 60)
+              return true
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 -- (`M.auto = false` leaves the throwing to a test that decides by itself.)
 M.auto = true
 
@@ -367,6 +416,7 @@ function M.tick(rec)
     local h = rec.history[n]
     if n ~= 0 and game.tick - h[#h].tick > SAMPLE then rec.history[n] = nil end
   end
+  if #units > 0 then discharge(rec, units) end
   if game.tick < (rec.capsule_next or 0) then return end
   if #units == 0 then return end
   local choice = M.choose(rec, units)

@@ -134,7 +134,7 @@ end
 
 local function thrown_score(n)
   local t = threat.capsule(n)
-  local sum = (t.robots and 40 or 0) + (t.sticker and 30 or 0)
+  local sum = (t.robots and threat.robot_worth(t) or 0) + (t.sticker and 30 or 0)
   for _, h in ipairs(t.info.hits) do sum = sum + h.amount * h.count end
   for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum
@@ -142,10 +142,22 @@ end
 
 -- A gun's standing: its range, whether its best available ammo hits an area, and damage a second with that ammo.
 -- `has(ammo name)`: whether that ammo can be had; default: held or makeable.
-local function gun_info(e, g, has)
+-- `count(ammo name)`: how many can be had (default: held, plus what is makeable now). A gun is only as good as the rounds it can
+-- shoot: ammo with fewer than ENOUGH_ROUNDS behind it is passed over for one that has them, and a gun with none enough ranks after
+-- the guns that do (`enough`).
+local ENOUGH_ROUNDS = 30
+local function gun_info(e, g, has, count)
   local ap = prototypes.item[g].attack_parameters
   local cats = H.categories_of(ap)
-  local best, best_sum
+  local best, best_sum, best_rounds
+  local function pick(name, sum, rounds, enough)
+    -- (Ammo that has the rounds beats ammo that has not; then the damage.)
+    local cur = best and best_rounds >= ENOUGH_ROUNDS
+    if best and cur and not enough then return end
+    if not best or (enough and not cur) or sum > best_sum or (sum == best_sum and H.ammo_rank(name) > H.ammo_rank(best)) then
+      best, best_sum, best_rounds = name, sum, rounds
+    end
+  end
   for _, a in ipairs(H.ammo_names()) do
     local recipe = e.force.recipes[a.name]
     local ok
@@ -153,17 +165,42 @@ local function gun_info(e, g, has)
     if cats[a.category] and ok then
       local sum = 0
       for _, amount in pairs(threat.ammo(a.name).damage) do sum = sum + amount end
-      if not best_sum or sum > best_sum or (sum == best_sum and H.ammo_rank(a.name) > H.ammo_rank(best)) then best, best_sum = a.name, sum end
+      local n = count and count(a.name) or math.max(e.get_item_count(a.name), recipe and recipe.enabled and e.get_craftable_count(a.name) or 0)
+      local okm, mag = pcall(function() return prototypes.item[a.name].magazine_size end)
+      local rounds = n * (okm and mag or 1)
+      pick(a.name, sum, rounds, rounds >= ENOUGH_ROUNDS)
     end
   end
+  -- A gun that can fire ammo that hits an area is the area gun, and its ammo is picked by what the blast does to a group (damage times
+  -- how many stand inside it, a unit to every ~4 square tiles), not by what one hit does to one target: an explosive rocket over a
+  -- plain one that hits harder alone.
+  local area_best, area_value, area_rounds
+  for _, a in ipairs(H.ammo_names()) do
+    local recipe = e.force.recipes[a.name]
+    local ok
+    if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(a.name) > 0) end
+    local radius = ok and cats[a.category] and threat.blast(a.name) or 0
+    if radius > 0 then
+      local sum = 0
+      for _, amount in pairs(threat.ammo(a.name).damage) do sum = sum + amount end
+      local value = sum * math.max(1, math.min(8, math.pi * radius * radius / 4))
+      local n = count and count(a.name) or math.max(e.get_item_count(a.name), recipe and recipe.enabled and e.get_craftable_count(a.name) or 0)
+      local okm, mag = pcall(function() return prototypes.item[a.name].magazine_size end)
+      local rounds = n * (okm and mag or 1)
+      if not area_best or (rounds >= ENOUGH_ROUNDS and area_rounds < ENOUGH_ROUNDS) or (value > area_value and not (area_rounds >= ENOUGH_ROUNDS and rounds < ENOUGH_ROUNDS)) then
+        area_best, area_value, area_rounds = a.name, value, rounds
+      end
+    end
+  end
+  if area_best then best, best_rounds = area_best, area_rounds end
   return {name = g, range = ap.range or 0, area = best and threat.blast(best) > 0 or false, ammo = best,
-    line = best and threat.ammo(best).line or false,
+    line = best and threat.ammo(best).line or false, enough = (best_rounds or 0) >= ENOUGH_ROUNDS,
     dps = (best_sum or 0) * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)}
 end
 
 -- The three roles over the guns it has or could make (with `has(item)`: over what can be fetched): {short, long, area}, each a
 -- gun_info or nil.
-local function roles(e, has)
+local function roles(e, has, count)
   local names = {}
   local seen = {}
   local function add(g) if g and not seen[g] then seen[g] = true; names[#names + 1] = g end end
@@ -177,17 +214,19 @@ local function roles(e, has)
   end
   local short, long, area
   for _, g in ipairs(names) do
-    local info = gun_info(e, g, has)
+    local info = gun_info(e, g, has, count)
     if info.ammo then
+      local function ahead(cur) return cur and cur.enough and not info.enough end -- (one that has the rounds keeps its place)
+      local function behind(cur) return cur and info.enough and not cur.enough end
       if info.area then
-        if not area or info.dps > area.dps then area = info end
+        if not ahead(area) and (not area or behind(area) or info.dps > area.dps) then area = info end
       else
         -- (At the same reach, the one that scatters pellets is the close-quarters gun.)
-        if not short or info.range < short.range or (info.range == short.range and ((info.line and not short.line)
-            or (info.line == short.line and info.dps > short.dps))) then short = info end
+        if not ahead(short) and (not short or behind(short) or info.range < short.range or (info.range == short.range and ((info.line and not short.line)
+            or (info.line == short.line and info.dps > short.dps)))) then short = info end
         -- (At the same reach the plain gun is the long one: the pellet gun is for up close, however much its pellets add up to.)
-        if not long or info.range > long.range or (info.range == long.range and ((long.line and not info.line)
-            or (info.line == long.line and info.dps > long.dps))) then long = info end
+        if not ahead(long) and (not long or behind(long) or info.range > long.range or (info.range == long.range and ((long.line and not info.line)
+            or (info.line == long.line and info.dps > long.dps)))) then long = info end
       end
     end
   end
@@ -524,8 +563,12 @@ function M.fetch_plan(rec, more)
       end
       return H.fuel_for(main, categories)
     end
-    for _, p in ipairs(H.plan_grid(width, height, grid.equipment_categories, fixed, pool, robots, function(c) return can_burn(c) ~= nil end)) do
+    local function remote_ok(name) local r = H.remote_for(name) return r ~= nil and has(r) end
+    for _, p in ipairs(H.plan_grid(width, height, grid.equipment_categories, fixed, pool, robots, function(c) return can_burn(c) ~= nil end, remote_ok)) do
       used[p.c.item] = (used[p.c.item] or 0) + 1
+      -- (An on-demand weapon needs its remote in the pack.)
+      local remote = H.remote_for(p.c.eq)
+      if remote and e.get_item_count(remote) == 0 then need(remote, 1) end
       if p.c.fuel then
         local fuel = can_burn(p.c.fuel)
         if fuel and e.get_item_count(fuel) < 20 then need(fuel, 20 - e.get_item_count(fuel)) end
@@ -539,7 +582,7 @@ function M.fetch_plan(rec, more)
   end
 
   -- A gun of each role and its ammo.
-  local r = roles(e, has)
+  local r = roles(e, has, function(n) return e.get_item_count(n) + stock(n) end)
   for _, info in ipairs({r.short or false, r.long or false, r.area or false}) do
     if info then
       if e.get_item_count(info.name) == 0 then need(info.name, 1) end

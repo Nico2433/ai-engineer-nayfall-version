@@ -53,6 +53,12 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("armchests") {
+            session.server(StartOptions::port(34458), armchests).await?;
+        }
+        if wanted("discharge") {
+            session.server(StartOptions::port(34457), discharge).await?;
+        }
         if wanted("fights") {
             session.server(StartOptions::port(34453), fights).await?;
         }
@@ -4567,5 +4573,142 @@ async fn grenades(server: &Server) -> R<()> {
             full[1]
         );
     }
+    Ok(())
+}
+
+/// Probe: can a script character fire the discharge defense (its remote is an equipment-remote capsule)?
+async fn discharge(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-discharge"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    let out = server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local o={{}} e.clear_items_inside() \
+             local names={{}} for n,p in pairs(prototypes.get_item_filtered{{{{filter='type',type='capsule'}}}}) do local ok,ca=pcall(function() return p.capsule_action end) if ok and ca and ca.type=='equipment-remote' then names[#names+1]=n..'->'..tostring(ca.equipment) end end \
+             o[#o+1]='remotes: '..table.concat(names,',') \
+             local arm=e.get_inventory(defines.inventory.character_armor) arm.insert{{name='power-armor-mk2'}} local grid=arm[1].grid \
+             local dd=grid.put{{name='discharge-defense-equipment'}} grid.put{{name='battery-mk2-equipment'}} \
+             o[#o+1]='dd '..tostring(dd and dd.name)..' energy '..tostring(dd and dd.energy)..'/'..tostring(dd and dd.max_energy) \
+             for _,eq in ipairs(grid.equipment) do if eq.energy then eq.energy=eq.max_energy end end \
+             for i=1,6 do s.create_entity{{name='medium-biter',position={{e.position.x+3+i*0.5,e.position.y}},force='enemy'}} end \
+             rcon.print(table.concat(o,' | '))"
+        ))
+        .await?;
+    println!("discharge probe: {out}");
+    // The plan: with no remote the discharge defense stays out of the grid; with the remote in hand it goes in.
+    let plan = |held: bool| {
+        format!(
+            "local H=mod('defense').h local pool={{}} H.pool_add(pool,'discharge-defense-equipment','normal',5) H.pool_add(pool,'personal-laser-defense-equipment','normal',5) H.pool_add(pool,'battery-mk2-equipment','normal',2) H.pool_add(pool,'solar-panel-equipment','normal',20) \
+             local plan=H.plan_grid(10,10,{{'armor'}},{{}},pool,0,function() return false end,function(n) return {held} and H.remote_for(n)~=nil end) local c={{}} for _,p in ipairs(plan) do c[p.c.item]=(c[p.c.item] or 0)+1 end rcon.print(helpers.table_to_json(c))"
+        )
+    };
+    let without = modj(server, &plan(false)).await?;
+    let with = modj(server, &plan(true)).await?;
+    println!("discharge plan: without the remote {without}; with it {with}");
+    check!(
+        "defense/discharge",
+        without["discharge-defense-equipment"].is_null()
+            && without["personal-laser-defense-equipment"]
+                .as_f64()
+                .unwrap_or(0.0)
+                > 0.0,
+        "without its remote the discharge defense isn't fitted, the lasers are: {without}"
+    );
+    check!(
+        "defense/discharge",
+        with["discharge-defense-equipment"].as_f64().unwrap_or(0.0) > 0.0,
+        "with the remote in hand it is fitted: {with}"
+    );
+    // The engineer fires it when enough enemies are in reach: the real remote, used from its hand by script.
+    let remote = server.lua("local n for k,p in pairs(prototypes.get_item_filtered{{filter='type',type='capsule'}}) do local ok,ca=pcall(function() return p.capsule_action end) if ok and ca and ca.type=='equipment-remote' then n=k end end rcon.print(tostring(n))").await?;
+    server
+        .lua(&format!(
+            "local e={E} e.insert{{name='{}',count=1}} rcon.print(1)",
+            remote.trim()
+        ))
+        .await?;
+    let hp0 = num(server, "local hp=0 for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy',type='unit'}) do hp=hp+u.health end rcon.print(hp)").await?;
+    server.lua("game.speed=1 rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let hp1 = num(server, "local hp=0 for _,u in pairs(game.surfaces[1].find_entities_filtered{force='enemy',type='unit'}) do hp=hp+u.health end rcon.print(hp)").await?;
+    let fired = num_mod(server, "rcon.print(storage.engineers[0].discharged or 0)").await?;
+    println!("discharge fired by the mod: {fired} time(s); enemy hp {hp0} -> {hp1}");
+    check!(
+        "defense/discharge",
+        fired >= 1.0 && hp1 < hp0 * 0.2,
+        "six medium biters in reach: it fires the discharge and they die ({fired} firing, hp {hp0} -> {hp1})"
+    );
+    Ok(())
+}
+
+/// What the owner's live test showed: three chests side by side, `arm` takes what its plan uses from all of them; no atomic bomb as the
+/// rocket launcher's ammo, the area ammo that hits an area best (explosive over plain), the robots that do the most (destroyer over
+/// defender), lasers before an on-demand weapon without its remote, and the remote with it.
+async fn armchests(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-armchests"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{0,0}}) \
+             local function chest(x,y,items) local c=s.create_entity{{name='steel-chest',position={{x,y}},force='player'}} for _,i in ipairs(items) do c.insert{{name=i[1],count=i[2]}} end return c end \
+             chest(6.5,6.5,{{{{'gun-turret',20}},{{'firearm-magazine',100}},{{'submachine-gun',1}},{{'rocket-launcher',1}},{{'modular-armor',1}}}}) \
+             chest(7.5,6.5,{{{{'combat-shotgun',1}},{{'piercing-shotgun-shell',100}},{{'rocket',100}},{{'explosive-rocket',50}},{{'atomic-bomb',10}},{{'defender-capsule',5}},{{'destroyer-capsule',5}}}}) \
+             chest(6.5,7.5,{{{{'personal-laser-defense-equipment',3}},{{'discharge-defense-equipment',3}},{{'discharge-defense-remote',1}},{{'battery-mk2-equipment',2}},{{'solar-panel-equipment',20}},{{'piercing-rounds-magazine',100}}}}) rcon.print(1)"
+        ))
+        .await?;
+    let started = tool(&feed, "defense", json!({"action": "arm"})).await?;
+    println!("armchests: {started}");
+    let fetching = started["fetching"].to_string();
+    let done = feed.count("job_done");
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the arm job", 240.0, |f| f.count("job_done") > done)
+        .await?;
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("armchests done: {result}");
+    check!(
+        "defense/armchests",
+        fetching.contains("gun-turret")
+            && fetching.contains("combat-shotgun")
+            && fetching.contains("personal-laser-defense-equipment"),
+        "it takes from all three chests (turrets, the shotgun, the lasers): {fetching}"
+    );
+    check!(
+        "defense/armchests",
+        !fetching.contains("atomic-bomb"),
+        "never an atomic bomb as kit: {fetching}"
+    );
+    check!(
+        "defense/armchests",
+        fetching.contains("explosive-rocket") && !fetching.contains("\"rocket x"),
+        "the area ammo is the explosive rocket, not the plain one: {fetching}"
+    );
+    check!(
+        "defense/armchests",
+        fetching.contains("destroyer-capsule") && !fetching.contains("defender-capsule"),
+        "the robots that do the most: {fetching}"
+    );
+    let grid = result["grids"].to_string();
+    check!(
+        "defense/armchests",
+        grid.contains("discharge-defense-equipment")
+            == fetching.contains("discharge-defense-remote"),
+        "the discharge defense goes in the grid only with its remote: {fetching} / {grid}"
+    );
     Ok(())
 }

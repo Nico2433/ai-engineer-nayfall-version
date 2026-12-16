@@ -278,10 +278,52 @@ function M.armor_saves(armor_name, incoming)
   return saved
 end
 
+-- The farthest any weapon firing ammo of each category reaches (guns and ammo turrets): the reach a category's ammo is judged against.
+local reach_cache
+local function reach_of(category)
+  if not reach_cache then
+    reach_cache = {}
+    local function note(ap)
+      if not ap then return end
+      local list = ap.ammo_categories or (ap.ammo_category and {ap.ammo_category}) or {}
+      for _, c in pairs(list) do
+        local name = type(c) == "string" and c or c.name
+        if name then reach_cache[name] = math.max(reach_cache[name] or 0, ap.range or 0) end
+      end
+    end
+    for _, p in pairs(prototypes.get_item_filtered{{filter = "type", type = "gun"}}) do pcall(function() note(p.attack_parameters) end) end
+    for _, p in pairs(prototypes.get_entity_filtered{{filter = "type", type = "ammo-turret"}}) do pcall(function() note(p.attack_parameters) end) end
+  end
+  return reach_cache[category]
+end
+
+-- Ammo whose own blast is wider than half the reach of the weapons that fire it (the blast of a nuclear bomb dwarfs any safe
+-- distance): never a loadout. Read from the blast radius and the weapons' ranges, never from a name.
+function M.too_big(ammo_name)
+  local item = prototypes.item[ammo_name]
+  local ok, cat = pcall(function() return item.ammo_category and item.ammo_category.name end)
+  local reach = ok and cat and reach_of(cat)
+  local own = M.ammo(ammo_name).own or 0
+  return own > 0 and reach ~= nil and reach > 0 and own * 2 > reach
+end
+
 -- The widest area an item's attack covers, 0 when it hits only its target; with the plain "how" for the result.
 function M.blast(ammo_name)
   local info = M.ammo(ammo_name)
   return info.own, info.spreads
+end
+
+-- What the combat robots a capsule puts out do in all: damage a second times how long they live times how many (the damage over
+-- their lifetime, from the robot's attack and `time_to_live`), the figure to rank robot capsules by. 0 for a capsule with none.
+function M.robot_worth(cap)
+  local proto = cap and cap.robot and prototypes.entity[cap.robot]
+  if not proto then return 0 end
+  local info = M.attack(proto)
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local cooldown = ok and ap and ap.cooldown or 60
+  local okt, ttl = pcall(function() return proto.time_to_live end)
+  local dps = M.per_shot(info, {}) * 60 / math.max(cooldown, 1) + M.over_time(info, {})
+  return (cap.robots or 1) * dps * ((okt and ttl or 600) / 60)
 end
 
 -- A thrown capsule read whole: where it lands (the projectile), how far, how often, and what it does there, from the prototypes:

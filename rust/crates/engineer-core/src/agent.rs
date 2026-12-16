@@ -491,6 +491,20 @@ fn owner_cancels(input: &str) -> Option<bool> {
     })
 }
 
+/// Whether the owner's latest words in `input` ask to take everything from somewhere (None: the owner said nothing).
+fn owner_takes_all(input: &str) -> Option<bool> {
+    let owner: Vec<&str> = spoken_lines(input)
+        .into_iter()
+        .filter(|l| l.starts_with("[Your owner says]"))
+        .collect();
+    (!owner.is_empty()).then(|| {
+        owner.iter().any(|l| {
+            rx!(r"\b(everything|all (of )?(it|the|its|that|those|them|items|stuff)|the whole|empty (it|the)|todo)\b", i)
+                .is_match(&strip_label(l))
+        })
+    })
+}
+
 fn gives_ownership(text: &str) -> bool {
     rx!(r"\b(is|are) (now )?yours\b|\b(es|son) tuy[oa]s?\b", i).is_match(text)
 }
@@ -1201,6 +1215,8 @@ struct State {
     fresh_goals: HashMap<String, Instant>,
     /// The owner's latest message asks to cancel or stop.
     owner_cancels: bool,
+    /// The owner's latest message asks to take everything (what `take` with all=true is for).
+    owner_takes_all: bool,
     cli_sessions: IndexMap<String, String>,
     world: String,
     facts: Option<WorldFacts>,
@@ -1397,6 +1413,7 @@ impl Agent {
                 jobs: JobMemory::default(),
                 fresh_goals: HashMap::new(),
                 owner_cancels: false,
+                owner_takes_all: false,
                 cli_sessions: IndexMap::new(),
                 world: String::new(),
                 facts: world.clone(),
@@ -1643,6 +1660,7 @@ impl Agent {
             s.jobs = JobMemory::default();
             s.fresh_goals.clear();
             s.owner_cancels = false;
+            s.owner_takes_all = false;
             // The CLIs' own sessions, with their private homes, go with the conversation.
             match &s.cli {
                 Some(cli) => cli.forget(&self.key),
@@ -1939,6 +1957,9 @@ impl Agent {
             s.jobs.woken(input);
             if let Some(cancels) = owner_cancels(input) {
                 s.owner_cancels = cancels;
+            }
+            if let Some(all) = owner_takes_all(input) {
+                s.owner_takes_all = all;
             }
             for line in input.lines() {
                 let done = line.strip_prefix("goal_done: ");
@@ -2308,6 +2329,17 @@ impl Agent {
                         continue;
                     }
                 }
+                // `take` with all=true empties a chest: its own text says only when the owner explicitly asked. Qwen3.5-9B emptied a
+                // chest of armors, capsules and ammo it had no use for. Refused unless the owner's latest words ask for everything.
+                if name == "take" && tool_input["all"] == true && !self.st.borrow().owner_takes_all
+                {
+                    Self::push_tool_error(
+                        &mut results,
+                        id,
+                        "Your owner didn't ask you to take everything: name the items you need with item and count. To equip yourself, call defense arm: it takes what the plan uses by itself.".into(),
+                    );
+                    continue;
+                }
                 // A call that failed fails the same way again within a turn.
                 let key = format!("{name} {}", stringify_input(&tool_input));
                 if !self.catalog.job_names.contains(name)
@@ -2531,6 +2563,9 @@ impl Agent {
                 for text in &news {
                     if let Some(cancels) = owner_cancels(text) {
                         s.owner_cancels = cancels;
+                    }
+                    if let Some(all) = owner_takes_all(text) {
+                        s.owner_takes_all = all;
                     }
                     s.spoken.push(Spoken {
                         at,
