@@ -1,4 +1,16 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.70
+Date: 16. 12. 2026
+  Changes:
+    - Memory: a memory tool and a short [Memory] index every turn. Chests by role (kit, build, storage, ammo; stash and building use them first), the engineer's vehicles (drive "my tank" to a named place; a spidertron goes by its own autopilot), named places that follow their goal, the owner's standing orders (never removed by themselves) and the engineer's own notes (capped, newest first, expiring). A replace order rebuilds a destroyed vehicle, refuelled and armed. Gone chests and vehicles are dropped with a note.
+    - arm: the grid is planned from sustained power (bursts on batteries), packed with no holes, spare cells on solar panels; weapon roles (short, long, area) are upgraded from chests by rank read from the prototypes, old guns back to the kit chest; damage grenades only until a better area gun is held; before a fight the building items go into the build chest and the gear comes from the kit chest, and back afterwards.
+    - Combat read from prototypes: beams, chains, fire, clouds, stickers over time, per-hit flat resistance, pellets, death effects, mixed damage types; turrets by power, min range and arc (electric turrets only where a pole reaches); ammo range against worm reach; the vehicle chosen by estimate; vehicles fight on the move.
+    - clear finishes at 100%: loose units are hunted, a survivor is followed to another nest only when that fight can be won, clear at a point with only units kills them. Capsules in a fight (poison, slowdown never stacked, grenades at dense groups, combat robots) by who each effect reaches. Turret ammo sized to the threat (10 up to half a stack), reloaded mid-job.
+    - No area shot (rocket, grenade, vehicle weapon) whose blast reaches the shooter; out-ranged by a worm the engineer retreats at 60% health.
+    - A local model that says it is doing something without calling a tool is nudged; equip, defend, fortify and the like count as requests.
+    - Build order: a long hand-mining trip is cut when the line's machines are about to run out of fuel (never one an owner's order waits on); a hand furnace blocked by another item in its output is emptied.
+    - Test harness: combat-dump suite with the owner's combat mods (docs/research/combat-mods), memory suite, more defense cases; evals nauvis-clear-worms, nauvis-memory-chest (quick tier: 19).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.69
 Date: 14. 12. 2026
   Changes:
