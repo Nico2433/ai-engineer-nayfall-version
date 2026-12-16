@@ -631,8 +631,14 @@ local function place(rec, job, plan)
     if e.get_item_count(plan.turret) == 0 then break end
     local side, row = (i % per_row - (per_row - 1) / 2) * 2.2, math.floor(i / per_row) * -2.2
     local ideal = {x = at.x - uy * side + ux * row, y = at.y + ux * side + uy * row}
-    local spot = e.surface.find_non_colliding_position(plan.proto, ideal, 4, 0.5, true)
-    if spot and util.can_build(e.surface, e.force, plan.proto, spot, 0) then
+    -- (Not in a cloud a dying unit left, or burning ground: the turret would stand in it for the whole fight. Where the ideal spot is
+    -- in one, the nearest ground outside it: a few tiles to each side.)
+    local spot
+    for _, o in ipairs({{0, 0}, {5, 0}, {-5, 0}, {0, 5}, {0, -5}, {7, 7}, {-7, 7}, {7, -7}, {-7, -7}}) do
+      local p = e.surface.find_non_colliding_position(plan.proto, {x = ideal.x + o[1], y = ideal.y + o[2]}, 4, 0.5, true)
+      if p and util.can_build(e.surface, e.force, plan.proto, p, 0) and H.burning(H.hazards_at(e.surface, p, 6), p, 2) == 0 then spot = p break end
+    end
+    if spot then
       -- (Facing what it is to shoot: a turret with a narrow arc can't turn round.)
       local facing = math.floor(math.atan2(toward.x - spot.x, spot.y - toward.y) / (math.pi / 2) + 0.5) % 4
       local t = e.surface.create_entity{name = plan.proto, position = spot, force = e.force, raise_built = true,

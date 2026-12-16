@@ -1112,14 +1112,34 @@ end
 local STEP_DIRS = {{0, "east"}, {45, "southeast"}, {90, "south"}, {135, "southwest"}, {180, "west"}, {225, "northwest"}, {270, "north"}, {315, "northeast"}}
 
 -- Burning ground near the engineer (acid splashes, flames: the `fire` entities, any mod's): where not to walk.
-local function hazards(e)
-  return e.surface.find_entities_filtered{type = "fire", position = e.position, radius = 8}
+-- And the clouds that hurt (a dying toxic biter leaves one, a poison capsule makes one): each as {position, radius}, read from the
+-- cloud's own damaging action (data-final-fixes.lua).
+local function hazards_at(surface, position, radius)
+  local list = surface.find_entities_filtered{type = "fire", position = position, radius = radius}
+  local data = prototypes.mod_data["ai-engineer-clouds"]
+  if data then
+    for _, c in ipairs(surface.find_entities_filtered{type = "smoke-with-trigger", position = position, radius = radius + 6}) do
+      local info = data.data[c.name]
+      if info and info.harm then list[#list + 1] = {position = c.position, radius = (info.radius or 3) + 1} end
+    end
+  end
+  return list
 end
 
+local function hazards(e)
+  return hazards_at(e.surface, e.position, 8)
+end
+
+-- How much of `list` is within `within` of `position`: a fire counts one; a cloud one to three, the deeper in, the more.
 local function burning(list, position, within)
   local n = 0
   for _, f in ipairs(list) do
-    if util.distance(f.position, position) <= within then n = n + 1 end
+    local d = util.distance(f.position, position)
+    if f.radius then
+      if d <= math.max(within, f.radius) then n = n + 1 + 2 * math.max(0, 1 - d / f.radius) end
+    elseif d <= within then
+      n = n + 1
+    end
   end
   return n
 end
@@ -1214,7 +1234,7 @@ local function drop_turrets(rec, toward)
       for k = 0, 7 do
         local a = base + (k % 2 == 0 and 1 or -1) * math.ceil(k / 2) * math.pi / 4
         local p = {x = math.floor(e.position.x + r * math.cos(a) + 0.5), y = math.floor(e.position.y + r * math.sin(a) + 0.5)}
-        if util.can_build(e.surface, e.force, proto.name, p, 0) then spot = p break end
+        if util.can_build(e.surface, e.force, proto.name, p, 0) and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then spot = p break end
       end
       if spot then break end
     end
@@ -1596,7 +1616,8 @@ local function find_spot(e, name, ideal, center, radius, planned, slack)
   for _, o in ipairs(OFFSETS) do
     local p = snap(proto, {x = ideal.x + o[1], y = ideal.y + o[2]})
     if math.abs(util.distance(p, center) - radius) <= slack and not overlaps(p, proto, planned)
-      and util.can_build(e.surface, e.force, name, p, 0) and (not needs_power(proto) or powered(e, p)) then
+      and util.can_build(e.surface, e.force, name, p, 0) and (not needs_power(proto) or powered(e, p))
+      and burning(hazards_at(e.surface, p, 6), p, 2) == 0 then
       return p
     end
   end
@@ -2259,7 +2280,7 @@ function M.fortify_tool(rec, args)
 end
 
 -- What kit.lua (the standing kit) reuses from here.
-M.h = {refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
+M.h = {refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
   ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,

@@ -66,7 +66,19 @@ data:extend({{type = "mod-data", name = "ai-engineer-chains", data_type = "ai-en
 
 -- A cloud's lifetime and how often its action repeats have no runtime field: scripts/threat.lua reads them from here.
 local clouds = {}
+-- (Whether what the cloud does is damage, and how far: a cloud a dying unit leaves is something to stand out of, and scripts/defense.lua
+-- keeps off it. Visual-only smoke does no damage and isn't.)
+local function scan_cloud(t, acc, depth)
+  if type(t) ~= "table" or depth > 14 then return end
+  if t.type == "damage" and t.damage then acc.harm = true end
+  for k, v in pairs(t) do
+    if k == "radius" and type(v) == "number" then acc.radius = math.max(acc.radius or 0, v) end
+    if type(v) == "table" then scan_cloud(v, acc, depth + 1) end
+  end
+end
 for name, smoke in pairs(data.raw["smoke-with-trigger"] or {}) do
-  clouds[name] = {duration = smoke.duration, cooldown = smoke.action_cooldown or 30}
+  local acc = {}
+  scan_cloud(smoke.action, acc, 0)
+  clouds[name] = {duration = smoke.duration, cooldown = smoke.action_cooldown or 30, harm = acc.harm or nil, radius = acc.radius}
 end
 data:extend({{type = "mod-data", name = "ai-engineer-clouds", data_type = "ai-engineer.clouds", data = clouds}})

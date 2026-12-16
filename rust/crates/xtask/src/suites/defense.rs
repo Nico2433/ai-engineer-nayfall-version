@@ -4003,11 +4003,11 @@ async fn fights(server: &Server) -> R<()> {
         .mod_lua("local s=game.surfaces[1] local t=s.create_entity{name='gun-turret',position={-168,-150},force='player'} t.insert{name='piercing-rounds-magazine',count=20} storage.refuge=t local r=storage.engineers[0] r.built=r.built or {} r.built[t.unit_number]=t rcon.print(1)")
         .await?;
     num_mod(server, &group(8, 20)).await?;
-    let sticker_ticks = num_mod(
+    let sticker_ticks = number(&modl(
         server,
         "local c=mod('threat').capsule('slowdown-capsule') rcon.print(c and c.sticker_ticks or 0)",
     )
-    .await?;
+    .await?);
     let (mut throws, mut seen, mut closest, mut stuck): (Vec<f64>, f64, f64, f64) =
         (vec![], 0.0, 1e9, 0.0);
     for _ in 0..120 {
@@ -4136,7 +4136,7 @@ async fn mixed(server: &Server) -> R<()> {
              if names[1] then storage.nest[#storage.nest+1]=s.create_entity{{name=names[1],position={{60,{y}}},force='enemy'}} end rcon.print(tostring(names[1]))"
         )
     };
-    let stage = |items: &str| {
+    let prep = |items: &str| {
         format!(
             "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
              for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
@@ -4146,7 +4146,7 @@ async fn mixed(server: &Server) -> R<()> {
     };
     // Both families' spawners side by side, and a loadout with a vehicle for each (flamejet and laser) and turrets with piercing rounds.
     server
-        .lua(&stage("{'laser-cannon-battery-piercing',200},{'flamejet-ammo',200},{'coal',50},{'gun-turret',12},{'piercing-rounds-magazine',300},{'submachine-gun',1}"))
+        .lua(&prep("{'laser-cannon-battery-piercing',200},{'flamejet-ammo',200},{'coal',50},{'gun-turret',12},{'piercing-rounds-magazine',300},{'submachine-gun',1}"))
         .await?;
     server
         .lua("local s=game.surfaces[1] s.create_entity{name='vehicle-laser-tank',position={6,6},force='player'} s.create_entity{name='vehicle-flame-tank',position={-6,6},force='player'} rcon.print(1)")
@@ -4195,6 +4195,150 @@ async fn mixed(server: &Server) -> R<()> {
             r.error
         );
     }
+    tool(&feed, "stop", json!({})).await?;
+
+    // Toxic biters leave a cloud where they die (a smoke the damage of which comes from its own action): the engineer keeps out of it and
+    // doesn't put turrets in it.
+    const H: &str = "local D=mod('defense') local H=D.h ";
+    let cloud = server
+        .mod_lua("local d=prototypes.mod_data['ai-engineer-clouds'].data local names={} for n,i in pairs(d) do if i.harm and n:find('die_cloud') then names[#names+1]=n end end table.sort(names) rcon.print(tostring(names[1]))")
+        .await?;
+    let cloud = cloud.trim();
+    println!("toxic: death cloud {cloud}");
+    check!(
+        "defense/mixed",
+        cloud != "nil",
+        "a harmful death cloud is read from the prototypes"
+    );
+    let at = (-150.0, -150.0);
+    stage(
+        server,
+        at,
+        "{'submachine-gun',1},{'piercing-rounds-magazine',200}",
+    )
+    .await?;
+    let seen = modl(server, &format!(
+            "{H}local s=game.surfaces[1] local e=s.find_entities_filtered{{type='character'}}[1] local c=s.create_entity{{name='{cloud}',position={{e.position.x+1,e.position.y}}}} \
+             rcon.print(#H.hazards(e)..' '..H.burning(H.hazards(e),e.position,1.6))"
+        ))
+        .await?;
+    println!(
+        "toxic: a cloud beside the engineer is seen as (hazards, how deep in): {}",
+        seen.trim()
+    );
+    check!(
+        "defense/mixed",
+        seen.split_whitespace()
+            .nth(1)
+            .and_then(|x| x.parse::<f64>().ok())
+            .unwrap_or(0.0)
+            > 0.0,
+        "the engineer sees a death cloud it stands in: {seen}"
+    );
+    // A real fight: the smallest toxic biters at it; how long in a row it stands in a death cloud.
+    stage(
+        server,
+        at,
+        "{'submachine-gun',1},{'piercing-rounds-magazine',300}",
+    )
+    .await?;
+    let spawned_units = server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local best,bh for n,p in pairs(prototypes.get_entity_filtered{{{{filter='type',type='unit'}}}}) do if n:find('toxic') and n:find('biter') and p.get_max_health()>=70 and (not bh or p.get_max_health()<bh) then best,bh=n,p.get_max_health() end end \
+             for i=1,12 do local u=s.create_entity{{name=best,position={{e.position.x+16+i*0.6,e.position.y+i-6}},force='enemy'}} u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end rcon.print(best..' '..s.count_entities_filtered{{force='enemy',type='unit'}})"
+        ))
+        .await?;
+    println!("toxic fight: units {}", spawned_units.trim());
+    let (mut run, mut longest, mut inside, mut samples) = (0.0, 0.0f64, 0.0, 0.0);
+    for _ in 0..120 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let st = modl(server, &format!(
+            "{H}local s=game.surfaces[1] local e=s.find_entities_filtered{{type='character'}}[1] if not e then rcon.print('-1 0') return end local left=s.count_entities_filtered{{force='enemy',type='unit'}} \
+                 rcon.print(H.burning(H.hazards(e),e.position,1.6)..' '..left)"
+            ))
+            .await?;
+        let mut p = st.split_whitespace();
+        let (burn, left) = (
+            p.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0),
+            p.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0),
+        );
+        if samples < 3.0 {
+            println!("toxic sample: {st}");
+        }
+        samples += 1.0;
+        if burn > 0.0 {
+            run += 1.0;
+            inside += 1.0;
+            longest = longest.max(run);
+        } else {
+            run = 0.0;
+        }
+        if left == 0.0 {
+            break;
+        }
+    }
+    let health = num(
+        server,
+        &format!("local e={E} rcon.print(e and e.health or -1)"),
+    )
+    .await?;
+    println!(
+        "toxic fight: in a cloud {inside} of {samples} samples (longest {longest} in a row, 0.25 s each), health {health:.0}"
+    );
+    check!(
+        "defense/mixed",
+        longest <= 8.0 && health > 0.0,
+        "the engineer doesn't stand in the death clouds ({longest} samples in a row) and lives (health {health:.0})"
+    );
+    // Turrets: put clouds where a nest's turrets would stand and none is put in them.
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    server
+        .lua(&prep(
+            "{'gun-turret',12},{'piercing-rounds-magazine',300},{'submachine-gun',1}",
+        ))
+        .await?;
+    server
+        .lua("local s=game.surfaces[1] storage.nest={} for _,n in ipairs({{'biter-spawner',60,-6},{'biter-spawner',60,6},{'small-worm-turret',56,0},{'small-worm-turret',66,0}}) do storage.nest[#storage.nest+1]=s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end rcon.print(1)")
+        .await?;
+    let started = tool(&feed, "clear", json!({"x": 60, "y": 0})).await?;
+    let (mut turrets, mut in_cloud) = (0.0, 0.0);
+    let mut last = String::new();
+    for _ in 0..200 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let st = modl(server, &format!(
+            "{H}local s=game.surfaces[1] local j=storage.engineers[0].job if not j then rcon.print('done') return end local at=j.at or {{x=50,y=0}} \
+                 local n,bad=0,0 for _,t in ipairs(j.turrets or {{}}) do if t.valid then n=n+1 if H.burning(H.hazards_at(s,t.position,6),t.position,0.5)>0 then bad=bad+1 end end end \
+                 if n==0 then for _,dx in ipairs({{0}}) do for _,dy in ipairs({{0}}) do s.create_entity{{name='{cloud}',position={{at.x+dx,at.y+dy}}}} end end end rcon.print(n..' '..bad)"
+            ))
+            .await?;
+        last = st.trim().to_string();
+        if st.trim() == "done" {
+            break;
+        }
+        let mut p = st.split_whitespace();
+        let (n, bad) = (
+            p.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0),
+            p.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0),
+        );
+        if n > 0.0 {
+            turrets = f64::max(turrets, n);
+            in_cloud += bad;
+            if turrets >= 2.0 {
+                break;
+            }
+        }
+    }
+    feed.poll().await?;
+    println!(
+        "toxic turrets: {started}; placed {turrets}, inside a cloud {in_cloud}, last {last}; ended: {:?} {:?}",
+        feed.of("job_failed").last().map(|e| e["data"].to_string()),
+        feed.of("job_done").last().map(|e| e["data"].to_string())
+    );
+    check!(
+        "defense/mixed",
+        in_cloud == 0.0,
+        "no turret stands in a death cloud ({turrets} placed)"
+    );
     tool(&feed, "stop", json!({})).await?;
     Ok(())
 }
