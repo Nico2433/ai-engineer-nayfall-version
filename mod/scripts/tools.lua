@@ -1394,7 +1394,23 @@ local function lab_advisory(rec, args)
     end
   end
 end
+-- A farm's seed loop (farm.lua) runs by itself: its assembler makes the seeds and its arm brings them back to the tower. Seeds taken out
+-- of it, or things put into it, leave the loop with no seed to return ("crafted 40, returned 0"), so the owner's AI is turned away from
+-- the assembler, and from taking out of the loop's own fuel chests; fuel put into those is welcome.
+local function loop_part_refusal(rec, args, taking)
+  if type(args.x) ~= "number" or type(args.y) ~= "number" then return end
+  for _, entity in ipairs(rec.entity.surface.find_entities_filtered{position = {x = args.x, y = args.y}, radius = 0.5, force = rec.entity.force,
+      type = {"assembling-machine", "container"}}) do
+    if goals.fuel_chest(entity) and (entity.type == "assembling-machine" or taking) then
+      util.fail("The " .. entity.name .. " at " .. serpent.line({args.x, args.y}) .. " is part of a farm goal's seed loop: it makes the seeds and " ..
+        "returns them to the tower by itself, and " .. (taking and "taking from" or "putting into") .. " it by hand breaks the loop. " ..
+        "Leave it alone; goal status says how the farm is doing" .. (taking and "" or ", and its fuel chests may be given fuel"))
+    end
+  end
+end
+
 tools.insert = function(rec, args)
+  loop_part_refusal(rec, args, false)
   local result = jobs.start(rec, "insert", args)
   local advisory = lab_advisory(rec, args)
   if advisory and type(result) == "table" then result.advisory = advisory end
@@ -1424,7 +1440,10 @@ local function external_take(args, where)
   copy.external = true
   return copy
 end
-tools.take = function(rec, args) return jobs.start(rec, "take", external_take(args)) end
+tools.take = function(rec, args)
+  loop_part_refusal(rec, args, true)
+  return jobs.start(rec, "take", external_take(args))
+end
 tools.give = function(rec, args) return jobs.start(rec, "give", args) end
 -- give's "can't get or make it" failure (only that one) says who can bring it, as goals do: jobs.lua uses
 -- this hook, so the wording lives in one place.
@@ -1584,6 +1603,7 @@ tools.steps = function(rec, args)
     step = step.action == "walk_to" and at_place(rec, step) or step
     if POSITIONED[step.action] then number_arg(step, "x"); number_arg(step, "y") end
     if step.action == "mine" then hand_mining_check(rec, step.name, step.count) end
+    if step.action == "take" then loop_part_refusal(rec, step, true) end
     checked[i] = step.action == "take" and external_take(step, "Step " .. i .. ": ") or step
   end
   return jobs.start(rec, "steps", {steps = checked})

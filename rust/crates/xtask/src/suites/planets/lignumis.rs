@@ -410,6 +410,49 @@ pub(super) async fn check_seed_loop(w: &World<'_>, late: bool) -> R<String> {
             && st["status"] == "ACTIVE",
         "built is not complete ({st})"
     );
+    // The owner's AI is turned away from the loop's assembler and from taking out of its fuel chests (a live run took the seeds out by
+    // hand: 40 crafted, none returned); fuel into a fuel chest is allowed.
+    let parts = parse(
+        &w.lua(&format!(
+            r##"{ai}{g}local o = {{}} for _, p in ipairs(F.loop.parts) do if p.role == "assembler" or p.fuel then o[#o + 1] = {{role = p.role or "fuel", x = p.position.x, y = p.position.y}} end end rcon.print(helpers.table_to_json(o))"##
+        ))
+        .await?,
+    )?;
+    let members = list(&parts);
+    check!(
+        case,
+        members.len() >= 2,
+        "the loop's assembler and fuel chests are found ({parts})"
+    );
+    for p in &members {
+        let take = w
+            .game
+            .tool(
+                "take",
+                json!({"x": p["x"], "y": p["y"], "item": "peat", "count": 1}),
+            )
+            .await?;
+        check!(
+            case,
+            !take.ok && take.error.contains("seed loop"),
+            "take from the loop's {} is refused ({take:?})",
+            p["role"]
+        );
+        if p["role"] == "assembler" {
+            let put = w
+                .game
+                .tool(
+                    "insert",
+                    json!({"x": p["x"], "y": p["y"], "item": "wood", "count": 1}),
+                )
+                .await?;
+            check!(
+                case,
+                !put.ok && put.error.contains("seed loop"),
+                "insert into the loop's assembler is refused ({put:?})"
+            );
+        }
+    }
     // Every arm picks up from and drops into what it should, filtered. (A harvest arm already standing keeps its own filter: none.)
     let harvest_filter = if late { "nil" } else { r#""wood""# };
     let wired = parse(
