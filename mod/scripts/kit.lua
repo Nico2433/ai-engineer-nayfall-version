@@ -86,6 +86,44 @@ local function thrown_items()
   end
   return cache.thrown
 end
+-- What a capsule does a second when thrown at what stands in its area (hits only: the damage ones).
+local function capsule_dps(cap)
+  local sum = 0
+  for _, h in ipairs(cap.info.hits) do sum = sum + h.amount * h.count end
+  return sum * 60 / math.max(cap.cooldown, 1)
+end
+
+local function damage_only(cap) return #cap.info.hits > 0 and not cap.sticker and not cap.robots end
+
+-- Whether the area gun it carries, with its ammo to hand, does more than its best damage capsule: from then on damage grenades are
+-- not stocked, crafted or thrown (utility capsules are).
+function M.better_area(e)
+  local area = M.roles(e).area
+  if not (area and area.ammo and e.get_item_count(area.ammo) + (function()
+    local n, ammo, guns = 0, e.get_inventory(defines.inventory.character_ammo), e.get_inventory(defines.inventory.character_guns)
+    for i = 1, #guns do if ammo[i].valid_for_read and ammo[i].name == area.ammo then n = n + ammo[i].count end end
+    return n
+  end)() > 0) then return false end
+  local best = 0
+  for _, name in ipairs(H.items_of_type("capsule")) do
+    local cap = threat.capsule(name)
+    local recipe = e.force.recipes[name]
+    -- (Only what it has or could make now: a better grenade it can't get doesn't keep it from the launcher.)
+    local at_hand = e.get_item_count(name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(name) > 0)
+    if cap and at_hand and damage_only(cap) then best = math.max(best, capsule_dps(cap)) end
+  end
+  return area.dps > best
+end
+
+-- The capsules worth stocking: all of them until a better area gun is at hand, then the utility ones.
+local function usable_capsules(e)
+  local out, better = {}, M.better_area(e)
+  for _, n in ipairs(thrown_items()) do
+    if not (better and damage_only(threat.capsule(n))) then out[#out + 1] = n end
+  end
+  return out
+end
+
 local function heal_names()
   if not cache.heal then
     cache.heal = {}
@@ -253,7 +291,8 @@ local function fill_guns(rec, e, t)
   local want = {}
   local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
   add(r.short); add(r.long); add(r.area)
-  -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held.
+  -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
+  -- (remembered in `displaced`: the arm job puts them in the kit chest).
   for i = 1, #guns do
     if guns[i].valid_for_read then
       local keep = false
@@ -266,8 +305,11 @@ local function fill_guns(rec, e, t)
         waiting = waiting or (held and not placed)
       end
       if not keep and waiting then
+        local name = guns[i].name
         if ammo[i].valid_for_read then util.move_stack(ammo[i], main) end
         util.move_stack(guns[i], main)
+        rec.defense.displaced = rec.defense.displaced or {}
+        rec.defense.displaced[name] = (rec.defense.displaced[name] or 0) + 1
       end
     end
   end
@@ -337,6 +379,7 @@ end
 M.is_kit = is_kit
 
 local function memory_of() return memory end
+function M.kit_chest(rec) return memory.chest(rec, "kit") end
 
 -- Before combat: the building items carried (anything placeable that isn't kit) go into the `build` chest the engineer remembers, so
 -- the pack has room for the kit. {item, count, x, y} steps; nothing without such a chest.
@@ -518,7 +561,7 @@ function M.fetch_plan(rec, more)
   end
   top(H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
   top(heal_names(), function(n) return threat.heal(n) end, t.heals)
-  top(thrown_items(), thrown_score, t.capsules)
+  top(usable_capsules(e), thrown_score, t.capsules)
   if roboport then top(robot_items(), nil, t.robots) end
   local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end)
   if turret and has(turret) then
@@ -570,7 +613,7 @@ local function inventory(rec, e)
   local function entry(name, want) return {item = name, have = name and e.get_item_count(name) or 0, want = want} end
   k.packs = entry(pick(e, H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end), t.packs)
   k.heals = entry(pick(e, heal_names(), function(n) return threat.heal(n) end), t.heals)
-  k.capsules = entry(pick(e, thrown_items(), thrown_score), t.capsules)
+  k.capsules = entry(pick(e, usable_capsules(e), thrown_score), t.capsules)
   k.turret = entry(H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
   k.roboport = entry(pick(e, roboport_items()), 1)
   -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).

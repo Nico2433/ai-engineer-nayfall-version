@@ -24,7 +24,21 @@ local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 24, 40
 local RING_SLACK = 1.5           -- a turret stands within this many tiles of the asked radius, never further
 local WALL_GAP = 3               -- tiles from the turret ring out to the wall arc
 
-local GUN_RANK = {["pistol"] = 1, ["shotgun"] = 2, ["rocket-launcher"] = 2, ["flamethrower"] = 2, ["submachine-gun"] = 3, ["combat-shotgun"] = 3}
+-- How good a gun is against nothing in particular, from its prototype: what its best ammo does a second (area and pellets counted),
+-- with its reach for a tie. (Used where no enemy is at hand to weigh it against; with enemies the resistance math decides.)
+local gun_ranks = {}
+local function gun_rank(name)
+  if gun_ranks[name] then return gun_ranks[name] end
+  local ap = prototypes.item[name].attack_parameters
+  local cats, best = {}, 0
+  for _, c in ipairs(ap and ap.ammo_categories or {}) do cats[c] = true end
+  if ap and ap.ammo_category then cats[ap.ammo_category] = true end
+  for _, a in ipairs(M.ammo_list_ref()) do
+    if cats[a.category] then best = math.max(best, threat.per_shot(threat.ammo(a.name), {}, ap.damage_modifier or 1)) end
+  end
+  gun_ranks[name] = best * 60 / math.max(ap and ap.cooldown or 1, 1) + (ap and ap.range or 0) * 1e-3
+  return gun_ranks[name]
+end
 local TURRET_TYPES = {["ammo-turret"] = true}
 local ARTILLERY_TYPES = {["artillery-turret"] = true, ["artillery-wagon"] = true}
 
@@ -42,6 +56,8 @@ local function ammo_names()
   end
   return ammo_list
 end
+
+M.ammo_list_ref = function() return ammo_names() end
 
 local function items_of_type(kind)
   local out = {}
@@ -809,7 +825,7 @@ function M.arm(rec, args)
       local ap = prototypes.item[g].attack_parameters
       local name, v = choose_ammo(e, e, categories_of(ap), enemies, e.position)
       local value = name and (v * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)) or 0
-      value = value + (GUN_RANK[g] or 0) * 1e-6
+      value = value + gun_rank(g) * 1e-6
       if not best_value or value > best_value then held_gun, best_value = g, value end
     end
   end
@@ -822,13 +838,13 @@ function M.arm(rec, args)
   e.selected_gun_index = 1
   -- A better gun that can be crafted now.
   -- (A gun already in any slot counts as had: the standing kit keeps three.)
-  local have_rank = GUN_RANK[held_gun or ""] or 0
+  local have_rank = held_gun and gun_rank(held_gun) or 0
   for i = 1, #guns do
-    if guns[i].valid_for_read then have_rank = math.max(have_rank, GUN_RANK[guns[i].name] or 0) end
+    if guns[i].valid_for_read then have_rank = math.max(have_rank, gun_rank(guns[i].name)) end
   end
   local better
   for _, g in ipairs(items_of_type("gun")) do
-    if (GUN_RANK[g] or 0) > have_rank and (not better or (GUN_RANK[g] or 0) > (GUN_RANK[better] or 0)) and can_craft(e, g) then better = g end
+    if gun_rank(g) > have_rank and (not better or gun_rank(g) > gun_rank(better)) and can_craft(e, g) then better = g end
   end
   if better and make(better, 1) > 0 then crafting[#crafting + 1] = better end
   if not held_gun and not better then
@@ -1846,6 +1862,16 @@ end
 -- Ammo upkeep: owned turrets and artillery are kept loaded when the engineer is idle
 
 local function upkeep(rec, e)
+  -- The job set aside for a reload goes back on if nothing else took the engineer meanwhile, whatever chain of jobs ended between.
+  local d0 = rec.defense
+  local pending = d0 and d0.resume_after
+  if pending then
+    if rec.job == pending.job then d0.resume_after = nil
+    elseif rec.job == nil and not (rec.starter or rec.held_order) and game.tick - pending.tick > 120 then
+      d0.resume_after = nil
+      if game.tick - pending.tick < 3600 then jobs.resume(rec, pending.job) return end
+    elseif rec.job and rec.job.kind ~= "evade" and not rec.job.aside_upkeep then d0.resume_after = nil end -- (something new took over)
+  end
   local turrets = owned(rec, TURRET_TYPES)
   local arty = owned(rec, ARTILLERY_TYPES)
   local d = rec.defense or {}
@@ -1875,6 +1901,7 @@ local function upkeep(rec, e)
           local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo"}},
             tolerant = true, defense = "upkeep", describe = "reloading a turret under attack"})
           started.kind, started.aside_upkeep = "steps", job
+          d.resume_after = {job = job, tick = game.tick}
           engineer.halt(rec)
           rec.job = started
           d.next_upkeep = game.tick + 300
@@ -2183,6 +2210,19 @@ jobs.kinds.equip = {
         end
       end
     end
+    -- Guns taken out of the slots for better ones: into the kit chest when there is one remembered, else they stay in the pack.
+    local displaced = rec.defense and rec.defense.displaced
+    local kit_chest = M.kit.kit_chest(rec)
+    if displaced and kit_chest then
+      for name, n in pairs(displaced) do
+        local have = math.min(n, main.get_item_count(name))
+        if have > 0 then
+          job.steps[#job.steps + 1] = {action = "insert", item = name, count = have, x = kit_chest.position.x, y = kit_chest.position.y, tag = "return"}
+          back[#back + 1] = name .. " x" .. have
+        end
+      end
+    end
+    if rec.defense then rec.defense.displaced = nil end
     report.returned_unused = #back > 0 and back or nil
     return {equipped = true}
   end,

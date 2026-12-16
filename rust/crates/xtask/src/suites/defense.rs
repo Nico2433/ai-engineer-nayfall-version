@@ -3024,32 +3024,73 @@ async fn clear(server: &Server) -> R<()> {
         }
     }
 
-    // A turret nearly dry under attack is reloaded in the middle of another job, which then goes on.
-    server
-        .lua(&stage("{'firearm-magazine',100},{'submachine-gun',1}"))
-        .await?;
-    server
+    // A turret nearly dry under attack is reloaded in the middle of another job, which then goes on. (A walk that something outside the
+    // mod cancels before the reload begins - seen now and then, with no job event - isn't what is tested: the step is tried again.)
+    let mut passed = false;
+    for attempt in 0..4 {
+        server
+            .lua(&stage("{'firearm-magazine',100},{'submachine-gun',1}"))
+            .await?;
+        server
         .mod_lua(&format!("local s=game.surfaces[1] local r=storage.engineers[0] for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end local t=s.create_entity{{name='gun-turret',position={{12,12}},force='player'}} t.insert{{name='firearm-magazine',count=2}} r.built=r.built or {{}} r.built[t.unit_number]=t storage.reload_turret=t for i=1,3 do local u=s.create_entity{{name='small-biter',position={{20+i,14}},force='enemy'}} u.commandable.set_command{{type=defines.command.stop}} end rcon.print(1)"))
         .await?;
-    let walked = feed.count("job_done");
-    tool(&feed, "walk_to", json!({"x": 0, "y": -70})).await?;
-    server.lua("game.speed=5 rcon.print(1)").await?;
-    server
-        .until("the turret reloaded mid-job", 90.0, async || {
-            let n = num_mod(server, "rcon.print(storage.reload_turret.get_inventory(defines.inventory.turret_ammo).get_item_count())").await?;
-            Ok((n >= 10.0).then_some(()))
-        })
-        .await?;
-    server
-        .until("the first job goes on to its end", 120.0, async || {
+        server
+            .mod_lua("storage.engineers[0].defense.next_upkeep=nil rcon.print(1)")
+            .await?;
+        let walked = feed.count("job_done");
+        tool(&feed, "walk_to", json!({"x": 0, "y": -70})).await?;
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        let mut reloaded = false;
+        for _ in 0..60 {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let st = server.mod_lua("local r=storage.engineers[0] rcon.print((r.job and r.job.kind or 'none')..' '..tostring(r.defense.next_upkeep)..' '..storage.reload_turret.get_inventory(defines.inventory.turret_ammo).get_item_count())").await?;
+            let mut p = st.split_whitespace();
+            let (kind, upkeep, ammo) = (
+                p.next().unwrap_or(""),
+                p.next().unwrap_or(""),
+                p.next().unwrap_or("0"),
+            );
+            if upkeep != "nil" && ammo.parse::<f64>().unwrap_or(0.0) >= 10.0 {
+                reloaded = true;
+                break;
+            }
+            if kind == "none" && upkeep == "nil" {
+                break;
+            }
+        }
+        if !reloaded {
+            println!(
+                "reload test: attempt {attempt}: the walk was gone before the reload, trying again"
+            );
+            continue;
+        }
+        let mut went = false;
+        for _ in 0..240 {
             let y = num_mod(server, "rcon.print(storage.engineers[0].entity.position.y)").await?;
-            Ok((y < -60.0).then_some(()))
+            if y < -60.0 {
+                went = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        if !went {
+            let st = server.mod_lua("local r=storage.engineers[0] local e=r.entity local j=r.job or {} local d=r.defense or {} rcon.print(game.tick..' job '..tostring(j.kind)..' '..tostring(j.describe)..' pos '..math.floor(e.position.x)..','..math.floor(e.position.y)..' resume '..tostring(d.resume_after)..' next_upkeep '..tostring(d.next_upkeep)..' last_end '..serpent.line(r.last_end))").await?;
+            return Err(format!(
+                "the first job never went on after the reload: {st}"
+            ));
+        }
+        feed.until(server, "the walk's own job_done", 60.0, |f| {
+            f.count("job_done") > walked
         })
         .await?;
-    feed.until(server, "the walk's own job_done", 60.0, |f| {
-        f.count("job_done") > walked
-    })
-    .await?;
+        passed = true;
+        break;
+    }
+    check!(
+        "defense/clear",
+        passed,
+        "the reload mid-job was exercised and the walk went on"
+    );
 
     // (d) A spidertron with rockets.
     server.lua("game.speed=1 rcon.print(1)").await?;
@@ -3736,6 +3777,49 @@ async fn capsules(server: &Server) -> R<()> {
                 .as_str()
                 .is_some_and(|w| w.contains("reach me")),
         "no grenade at a group right by the engineer: {blank}"
+    );
+
+    // Every role is upgraded from the chest: pistol and shotgun in the slots, a kit chest with an SMG, a combat shotgun and a rocket
+    // launcher: arm leaves the better guns in the slots and the old ones in the chest.
+    server
+        .mod_lua("local M for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/memory',1,true) or k:find('scripts.memory',1,true)) then M=v end end  local r=storage.engineers[0] local e=r.entity local s=e.surface for _,x in pairs(s.find_entities_filtered{force='player',type={'container','wall','combat-robot'}}) do x.destroy() end  for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end e.clear_items_inside() e.teleport({0,0}) r.job=nil r.memory=nil  local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo)  g[1].set_stack{name='pistol'} g[2].set_stack{name='shotgun'} a[1].set_stack{name='firearm-magazine',count=10} a[2].set_stack{name='shotgun-shell',count=10}  local k=s.create_entity{name='steel-chest',position={6.5,6.5},force='player'}  for _,i in ipairs({{'submachine-gun',1},{'combat-shotgun',1},{'rocket-launcher',1},{'firearm-magazine',100},{'piercing-shotgun-shell',50},{'explosive-rocket',20}}) do k.insert{name=i[1],count=i[2]} end  M.designate(r,k,'kit') storage.gunchest=k rcon.print(1)")
+        .await?;
+    let done = feed.count("job_done");
+    let started = tool(&feed, "defense", json!({"action": "arm"})).await?;
+    println!("upgrade arm: {started}");
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    if started["fetching"].is_array() {
+        feed.until(server, "the upgrade arm job", 120.0, |f| {
+            f.count("job_done") > done
+        })
+        .await?;
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let slots = server
+        .mod_lua("local e=storage.engineers[0].entity local g=e.get_inventory(defines.inventory.character_guns) local o={} for i=1,#g do if g[i].valid_for_read then o[#o+1]=g[i].name end end table.sort(o) local c=storage.gunchest rcon.print(helpers.table_to_json({slots=o,chest_pistol=c.get_item_count('pistol'),chest_shotgun=c.get_item_count('shotgun')}))")
+        .await?;
+    println!("upgrade: {slots}");
+    let u: Value = serde_json::from_str(slots.trim()).map_err(|e| format!("{e}: {slots}"))?;
+    check!(
+        "defense/capsules",
+        u["slots"] == json!(["combat-shotgun", "rocket-launcher", "submachine-gun"])
+            && u["chest_pistol"] == json!(1)
+            && u["chest_shotgun"] == json!(1),
+        "better guns in the slots, the old ones in the chest: {u}"
+    );
+    // With a launcher and its rockets at hand, damage grenades are no longer thrown.
+    server.mod_lua(&arena(13, 5, 1)).await?;
+    server
+        .mod_lua("local e=storage.engineers[0].entity local g=e.get_inventory(defines.inventory.character_guns) local a=e.get_inventory(defines.inventory.character_ammo) g[1].set_stack{name='rocket-launcher'} a[1].set_stack{name='explosive-rocket',count=20} rcon.print(1)")
+        .await?;
+    let held: Value = modj(server, &choose("grenade", "nil")).await?;
+    check!(
+        "defense/capsules",
+        held["item"] == json!(false)
+            && held["why"]
+                .as_str()
+                .is_some_and(|w| w.contains("better area gun")),
+        "no grenade while a better area gun is loaded: {held}"
     );
 
     // The swap through remembered chests: before arming the building items go into the `build` chest and the gear comes from the

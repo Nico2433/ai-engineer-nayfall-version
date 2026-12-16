@@ -8,6 +8,7 @@ local engineer = require("scripts.engineer")
 local threat = require("scripts.threat")
 local defense = require("scripts.defense")
 local H = defense.h
+local kit = require("scripts.kit")
 local M = {}
 
 local OWN_SAFE = {enemy = true, ["not-same"] = true, ["not-friend"] = true}
@@ -113,11 +114,14 @@ function M.choose(rec, units, resist)
     local d = util.distance(e.position, u.position)
     if not nd or d < nd then nearest, nd = u, d end
   end
+  local better_area = kit.better_area(e)
   local why = "nothing worth throwing"
   local best, best_rank
   for _, cap in ipairs(caps) do
     local rank, point, no
-    if cap.robots then
+    if #cap.info.hits > 0 and not cap.sticker and not cap.robots and better_area then
+      no = "a better area gun is loaded"
+    elseif cap.robots then
       local ours = #e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = "combat-robot"}
       if ours < ROBOTS_AT_ONCE and nd <= cap.range then rank, point = 2, nearest.position else no = "robots already out" end
     elseif cap.sticker and #cap.info.hits == 0 and #cap.info.dot == 0 then
