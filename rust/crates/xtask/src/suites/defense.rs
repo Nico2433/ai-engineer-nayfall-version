@@ -3049,10 +3049,22 @@ async fn clear(server: &Server) -> R<()> {
     let walked = feed.count("job_done");
     tool(&feed, "walk_to", json!({"x": 0, "y": -70})).await?;
     server.lua("game.speed=5 rcon.print(1)").await?;
-    feed.until(server, "the walk's own job_done", 120.0, |f| {
-        f.count("job_done") > walked
-    })
-    .await?;
+    // (The three biters are kept where they stand - they wander off now and then, and then there is no attack to reload under.)
+    for _ in 0..480 {
+        server
+            .lua("local n=0 for _,u in pairs(game.surfaces[1].find_entities_filtered{name='small-biter',force='enemy'}) do n=n+1 u.teleport({36+n,14}) u.commandable.set_command{type=defines.command.stop} end rcon.print(n)")
+            .await?;
+        feed.poll().await?;
+        if feed.count("job_done") > walked {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    check!(
+        "defense/clear",
+        feed.count("job_done") > walked,
+        "the walk's own job_done came"
+    );
     // (Where the walk ended is in its own job_done; and the job log must show it set aside for the reload, put back, and ended on its own:
     // a job that vanished with no end event would have no 'done walk'.)
     let log = server
@@ -3569,7 +3581,7 @@ async fn capsules(server: &Server) -> R<()> {
     let arena = |x: i32, n: i32, spread: i32| {
         format!(
             "{CAP}for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end for _,w in pairs(s.find_entities_filtered{{force='player',type={{'wall','combat-robot'}}}}) do w.destroy() end \
-             e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health r.job=nil r.capsule_next=nil r.capsule_clouds=nil \
+             e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health r.job=nil r.capsule_next=nil r.capsule_sent=nil r.capsule_clouds=nil \
              for _,i in ipairs({{{{'poison-capsule',5}},{{'slowdown-capsule',5}},{{'destroyer-capsule',5}},{{'grenade',5}}}}) do e.insert{{name=i[1],count=i[2]}} end \
              storage.units={{}} for i=1,{n} do local u=s.create_entity{{name='medium-biter',position={{{x}+(i%3)*{spread},(i%2)*{spread}-1}},force='enemy'}} u.disabled_by_script=true storage.units[#storage.units+1]=u end rcon.print(1)"
         )
@@ -3677,7 +3689,7 @@ async fn capsules(server: &Server) -> R<()> {
         "no second slowdown while the first holds: {again}"
     );
     server
-        .mod_lua("for _,u in ipairs(storage.units) do for _,st in ipairs(u.stickers) do st.time_to_live=60 end end rcon.print(1)")
+        .mod_lua("storage.engineers[0].capsule_sent=nil for _,u in ipairs(storage.units) do for _,st in ipairs(u.stickers) do st.time_to_live=60 end end rcon.print(1)")
         .await?;
     let late: Value = modj(server, &choose("slowdown-capsule", "nil")).await?;
     check!(
