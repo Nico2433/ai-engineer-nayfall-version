@@ -944,7 +944,7 @@ function M.fetch_plan(rec, more)
   top(heal_names(), function(n) return threat.heal(n) end, t.heals)
   top(usable_capsules(e), thrown_score, t.capsules)
   if roboport then top(robot_items(), nil, t.robots) end
-  local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end)
+  local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end, e)
   if turret and has(turret) then
     need(turret, t.turrets - e.get_item_count(turret))
     local cats = H.categories_of(prototypes.item[turret].place_result.attack_parameters)
@@ -1116,7 +1116,7 @@ function M.tick(rec, e)
   -- On once there is something to defend with (a turret item held or its recipe enabled), or once the engineer was told to defend or
   -- was attacked (defense.lua turns it on); before that the early game is left alone.
   if d.kit_on == nil then
-    local has = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end)
+    local has = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e)
     if not has then return end
   end
   if rec.job or rec.starter or rec.held_order or rec.crafting or e.crafting_queue_size > 0 or e.vehicle then return end

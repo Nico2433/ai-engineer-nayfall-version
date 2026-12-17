@@ -241,6 +241,38 @@ function M.death(proto)
   return out
 end
 
+-- One enemy prototype as the estimates read it: {name, resist, attack, weight (how many), health, range (its attack's)}.
+function M.entry(proto, n)
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  return {name = proto.name, resist = M.resistances(proto), attack = M.attack(proto), weight = n or 1, health = proto.get_max_health(),
+    range = ok and ap and ap.range or 0}
+end
+
+-- What a weapon (`ap`) with `ammo` (or its own attack when it has none: an electric turret's) does a second to a mixed group `enemies`:
+-- the damage after each family's resistances, taken together by time to kill - each one's health and count over what it takes from it.
+function M.value_vs(force, ap, ammo, enemies, turret_name)
+  local st = M.shot_stats(force, ap, ammo, turret_name)
+  local info = ammo and M.ammo(ammo) or M.attack({attack_parameters = ap})
+  if not enemies or #enemies == 0 then return M.per_shot(info, {}, st.mult) * st.rate + M.over_time(info, {}, st.mult) end
+  local hp, time = 0, 0
+  for _, en in ipairs(enemies) do
+    local dps = math.max(M.per_shot(info, en.resist, st.mult) * st.rate + M.over_time(info, en.resist, st.mult), 0.01)
+    local w = en.weight * (en.health or 1)
+    hp, time = hp + w, time + w / dps
+  end
+  return hp / math.max(time, 1e-9)
+end
+
+-- How much punishment a body with `max_health` and `resist` takes from the group's attacks, as a multiple of its health (higher: tougher).
+function M.toughness(max_health, resist, enemies)
+  local sum, taken = 0, 0
+  for _, h in ipairs(M.incoming(enemies or {})) do
+    sum = sum + h.weight * h.amount
+    taken = taken + h.weight * M.after(h.amount, resist[h.type])
+  end
+  return max_health / math.max(sum > 0 and taken / sum or 1, 0.05)
+end
+
 -- The enemies near `center`: {name, resist, attack, weight}, units, worms and spawners (any prototype of an enemy force), by name.
 local ENEMY_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
 function M.enemies(surface, force, center, radius)
@@ -250,7 +282,7 @@ function M.enemies(surface, force, center, radius)
     if e.force ~= force and force.is_enemy(e.force) then
       local entry = by[e.name]
       if not entry then
-        entry = {name = e.name, resist = M.resistances(e.prototype), attack = M.attack(e.prototype), weight = 0}
+        entry = M.entry(e.prototype, 0)
         by[e.name] = entry
         list[#list + 1] = entry
       end

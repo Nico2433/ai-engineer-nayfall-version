@@ -53,6 +53,14 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("choice") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", 34467)?;
+                session.server(o, choice).await?;
+            } else {
+                println!("defense/choice skipped: set FACTORIO_MODS to run it");
+            }
+        }
         if wanted("siege") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", 34466)?;
@@ -5874,6 +5882,75 @@ async fn siege(server: &Server) -> R<()> {
         "defense/siege",
         state.trim().starts_with("3 ") && !state.contains("whole"),
         "the mortar set to the worm leaves the biters in front alone and fires at the worm: {state}"
+    );
+    Ok(())
+}
+
+/// Turret choice by the threat: the same turrets held, different enemies expected. Armoured enemies (a physical decrease swallowing a
+/// small bullet) -> the heavy shot; worms out-ranging the bullets -> the longer reach; a dead zone and a narrow arc cost nothing when
+/// the turrets face the threat and do when they don't.
+async fn choice(server: &Server) -> R<()> {
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(60, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    let mut feed = Feed::new(server.game("defense-choice"));
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let out = modl(
+        server,
+        &format!(
+            "local D=mod('defense') local T=mod('threat') local e={E} e.clear_items_inside() \
+             e.insert{{name='gun-turret',count=6}} e.insert{{name='w93-lcannon-turret',count=6}} e.insert{{name='w93-dcannon-turret',count=6}} \
+             e.insert{{name='piercing-rounds-magazine',count=200}} e.insert{{name='cannon-shell',count=200}} \
+             local held=function(n) return e.get_item_count(n) end local mb=prototypes.entity['medium-biter'] \
+             local function pick(en,bearing) local n,why=D.h.item_for(e.force,'ammo-turret',held,e,nil,{{enemies=en,bearing=bearing}}) return n..' ['..tostring(why):sub(1,260)..']' end \
+             local plain={{T.entry(mb,6)}} \
+             local armoured={{{{name='armoured',resist={{physical={{decrease=30,percent=60}},explosion={{decrease=0,percent=0}}}},attack=T.attack(mb),weight=6,health=400,range=0}}}} \
+             local worms={{T.entry(prototypes.entity['medium-worm-turret'],4),T.entry(mb,2)}} \
+             rcon.print(helpers.table_to_json({{plain=pick(plain,true),armoured=pick(armoured,true),worms=pick(worms,true),worms_blind=pick(worms,nil),armoured_blind=pick(armoured,nil)}}))"
+        ),
+    )
+    .await?;
+    println!("choice: {out}");
+    let v: Value = serde_json::from_str(out.trim()).map_err(|e| format!("{e}: {out}"))?;
+    let name = |k: &str| {
+        v[k].as_str()
+            .unwrap_or("")
+            .split(' ')
+            .next()
+            .unwrap_or("")
+            .to_string()
+    };
+    check!(
+        "defense/choice",
+        name("armoured") != "gun-turret",
+        "armoured enemies: a heavy shot, not the bullets: {}",
+        v["armoured"]
+    );
+    check!(
+        "defense/choice",
+        name("worms") != "gun-turret",
+        "a worm-heavy group: a longer reach than the gun turret's: {}",
+        v["worms"]
+    );
+    // The numbers follow the enemies: the same turret is worth a fraction of its damage against armour.
+    let dps = |k: &str| {
+        let t = v[k].as_str().unwrap_or("");
+        t.split(": ")
+            .nth(1)
+            .and_then(|r| r.split(' ').next())
+            .and_then(|n| n.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+    check!(
+        "defense/choice",
+        dps("plain") > 0.0 && dps("armoured") < dps("plain") * 0.5,
+        "the chosen turret does far less against armour: {} against {}",
+        dps("armoured"),
+        dps("plain")
     );
     Ok(())
 }

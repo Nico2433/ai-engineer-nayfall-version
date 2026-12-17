@@ -264,14 +264,24 @@ local function craftable(e, name)
 end
 
 -- The turret creep plan for a group, or nil and why not.
+-- What a group is expected to bring, for weighing turrets and their ammo: its members and what the nests spawn, by family; the turrets
+-- are put facing the nest, so their arcs count as facing the threat.
+local function expect_of(e, group)
+  local list = {}
+  for _, f in ipairs(foes(e, group)) do list[#list + 1] = threat.entry(f.proto, f.n) end
+  return {enemies = list, bearing = true}
+end
+
 local function turret_plan(rec, group)
   local e = rec.entity
   local held = function(n) return e.get_item_count(n) end
-  local turret = H.item_for(e.force, "ammo-turret", held, e)
+  local expect = expect_of(e, group)
+  local turret, turret_why = H.item_for(e.force, "ammo-turret", held, e, nil, expect)
   if not turret then return nil, "no gun turret can be made yet" end
   local proto = prototypes.item[turret].place_result
   local cats = H.categories_of(proto.attack_parameters)
-  local ammo = H.best_ammo(e, cats, 10) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats) or H.makeable_ammo(e.force, cats)
+  local vs = {force = e.force, ap = proto.attack_parameters, enemies = expect.enemies, turret = proto.name}
+  local ammo = H.best_ammo(e, cats, 10, vs) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats, nil, vs) or H.makeable_ammo(e.force, cats)
   if not ammo then return nil, "no ammo for " .. turret .. " can be made yet" end
   local ap = proto.attack_parameters
   -- Out-ranged by a worm, trade damage for reach when an ammo held reaches past it: the range an ammo gives is the turret's times its
@@ -330,7 +340,7 @@ local function turret_plan(rec, group)
       " (have or can make " .. rounds .. ")"
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
-    seconds = seconds, cost = cost, depth = depth}
+    seconds = seconds, cost = cost, depth = depth, choice = turret_why}
 end
 
 -- How far a vehicle stays from what it shoots at with this gun: well inside its range, past a worm's reach where the gun allows.
@@ -685,12 +695,14 @@ local function siege_plan(rec, group)
   -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
   -- each by its damage and health), the same arithmetic as the assault's.
   local held = function(n) return e.get_item_count(n) end
-  local turret = H.item_for(e.force, "ammo-turret", held, e)
+  local expect = expect_of(e, group)
+  local turret, turret_why = H.item_for(e.force, "ammo-turret", held, e, nil, expect)
   local front
   if turret then
     local proto = prototypes.item[turret].place_result
     local cats = H.categories_of(proto.attack_parameters)
-    local ammo = H.best_ammo(e, cats, 10) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats)
+    local vs = {force = e.force, ap = proto.attack_parameters, enemies = expect.enemies, turret = proto.name}
+    local ammo = H.best_ammo(e, cats, 10, vs) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats, nil, vs)
     if ammo then
       local ap = proto.attack_parameters
       local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
@@ -709,13 +721,13 @@ local function siege_plan(rec, group)
       if have_t < n or have_a < magazines then
         return nil, "siege: " .. n .. " " .. turret .. " (have or can make " .. have_t .. ") and " .. magazines .. " " .. ammo .. " (" .. have_a .. ") for the waves"
       end
-      front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range}
+      front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, choice = turret_why}
     end
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
   local support = support_plan(e, gun.range, front.turret)
   return {gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-    n = front.n, each = front.each, support = support, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+    n = front.n, each = front.each, support = support, choice = front.choice, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
 end
 
 local function choose(rec, job, group)
@@ -1730,7 +1742,7 @@ function M.tool(rec, args)
   local against = {}
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
-    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate}
+    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice}
   started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand", siege = "a fortified position outside every reach; I snipe with my long gun",
     artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..
     "; job_done says what was cleared and what it cost."

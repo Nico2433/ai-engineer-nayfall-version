@@ -93,12 +93,16 @@ end
 
 -- The best ammo (by rank, then name) of `cats` that `holder` (anything with get_item_count) holds, and how many.
 -- The strongest ammo held that fits; `least` leaves out what there is less of.
-local function best_ammo(holder, cats, least)
-  local best, count
+local function best_ammo(holder, cats, least, vs)
+  local best, count, best_value
   for _, a in ipairs(ammo_names()) do
     if cats[a.category] then
       local n = holder.get_item_count(a.name)
-      if n >= (least or 1) and (not best or ammo_rank(a.name) > ammo_rank(best)) then best, count = a.name, n end
+      if n >= (least or 1) then
+        -- (`vs` = {force, ap, enemies, turret}: by the damage a second against those enemies, else by the ammo's raw damage.)
+        local value = vs and threat.value_vs(vs.force, vs.ap, a.name, vs.enemies, vs.turret) or ammo_rank(a.name)
+        if not best or value > best_value then best, count, best_value = a.name, n, value end
+      end
     end
   end
   return best, count
@@ -1783,11 +1787,53 @@ local function find_spot(e, name, ideal, center, radius, planned, slack)
   end
 end
 
--- The item placing a turret or wall, from the prototypes: one held, else one that can be crafted now, else one researched; among
--- turrets one that fires all round and right up close, then one there is plain (not area) ammo for, then the sturdier and
--- farther-reaching; walls by health. (Names never decide: a mod's early turret and the vanilla one are weighed the same way.)
--- A turret that needs power (electric ones, and ammo ones like lens lasers) only counts where `at` is supplied.
-local function item_for(force, entity_type, held_of, e, at)
+-- The item placing a turret or wall, from the prototypes: one held, else one that can be crafted now, else one researched. A turret is
+-- weighed by the threat (turret_value): its damage a second against the enemies expected - their resistances per family, taken
+-- together by time to kill -, its reach against the worms' reach, its toughness against the damage they deal, and its arc and dead zone only
+-- when it can't face the threat; walls by health. (Names never decide: a mod's early turret and the vanilla one are weighed the same way.)
+-- A turret that needs power (electric ones, and ammo ones like lens lasers) only counts where `at` is supplied. `expect`: {enemies (the
+-- list threat.enemies gives, or built from entries), bearing (the threat's direction, if known)}; without it the enemies near the
+-- engineer are read. Second result: the reasoning for the choice (what each candidate was worth, the best first).
+local function turret_value(force, e, proto, held_of, expect)
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  if not (ok and ap) then return nil end
+  local enemies = expect.enemies or {}
+  local best_v, best_ammo = 0, nil
+  if proto.type == "electric-turret" then
+    best_v = threat.value_vs(force, ap, nil, enemies, proto.name)
+  else
+    -- (Ammo in hand or that can be made now first; only without any, what is researched.)
+    for pass = 1, 2 do
+      for _, a in ipairs(ammo_names()) do
+        -- (Not ammo that blows up over a radius round the turret's own ground: the turrets stand where the enemies come.)
+        if proto_categories(proto)[a.category] and threat.blast(a.name) <= 8 then
+          local r = force.recipes[a.name]
+          local ready = held_of(a.name) > 0 or (e and r and r.enabled and e.get_craftable_count(a.name) > 0)
+          if ready or (pass == 2 and r and r.enabled) then
+            local v = threat.value_vs(force, ap, a.name, enemies, proto.name)
+            if v > best_v then best_v, best_ammo = v, a.name end
+          end
+        end
+      end
+      if best_v > 0 then break end
+    end
+  end
+  if best_v <= 0 then return nil end
+  local range = (ap.range or 0) * (best_ammo and threat.ammo(best_ammo).range_mod or 1)
+  local worm = 0
+  for _, en in ipairs(enemies) do if (en.range or 0) > 5 and en.weight > 0 then worm = math.max(worm, en.range) end end
+  local reach = worm > 0 and (range > worm and 1.4 or 0.7) or 1
+  local tough = threat.toughness(proto.get_max_health(), threat.resistances(proto), enemies)
+  local durable = 0.75 + 0.25 * math.min(tough / 800, 2)
+  local narrow = (ap.turn_range or 1) < 1
+  local dead = (ap.min_range or 0) > 0
+  -- (Facing the threat, a narrow arc and a dead zone cost nothing: the enemies come at it from that side. Not knowing where from, they do.)
+  local arc = (narrow and not expect.bearing) and 0.5 or 1
+  local zone = (dead and not expect.bearing) and 0.6 or 1
+  return {value = best_v * reach * durable * arc * zone, dps = best_v, ammo = best_ammo, range = range, tough = tough}
+end
+
+local function item_for(force, entity_type, held_of, e, at, expect)
   local names = {}
   for name, item in pairs(prototypes.item) do
     local placed = item.place_result
@@ -1795,31 +1841,39 @@ local function item_for(force, entity_type, held_of, e, at)
       and (not needs_power(placed) or (at and e and powered(e, at))) then names[#names + 1] = name end
   end
   table.sort(names)
-  local best, best_score
+  if entity_type == "ammo-turret" and not expect then
+    expect = {enemies = e and threat.enemies(e.surface, e.force, at or e.position, 100) or {}}
+  end
+  local best, best_score, why = nil, nil, {}
   for _, n in ipairs(names) do
     local recipe = force.recipes[n]
     local held = held_of(n) > 0
     if held or (recipe and recipe.enabled) then
       local proto = prototypes.item[n].place_result
       local score = proto.get_max_health()
-      if held then score = score + 1e7 end
-      if e and recipe and recipe.enabled and e.get_craftable_count(n) > 0 then score = score + 1e6 end
       if entity_type == "ammo-turret" then
-        local cats = proto_categories(proto)
-        for _, a in ipairs(ammo_names()) do
-          local r = force.recipes[a.name]
-          if cats[a.category] and threat.blast(a.name) == 0 and (held_of(a.name) > 0 or (r and r.enabled)) then score = score + 1e5 break end
+        local v = turret_value(force, e, proto, held_of, expect)
+        if v then
+          -- (What is held beats what has to be made, which beats what is only researched.)
+          -- (Held beats makeable now beats only researched, whatever the values: a turret that can't be had is no choice.)
+          local tier = held and 3 or ((e and recipe and recipe.enabled and e.get_craftable_count(n) > 0) and 2 or 1)
+          score = tier * 1e15 + v.value
+          why[#why + 1] = {item = n, score = score, text = n .. ": " .. string.format("%.0f", v.dps) .. " damage a second against what is expected" ..
+            (v.ammo and (" with " .. v.ammo) or "") .. ", reach " .. math.floor(v.range) .. ", toughness " .. math.floor(v.tough)}
+        else
+          score = -1
         end
-        local ok, ap = pcall(function() return proto.attack_parameters end)
-        score = score + 10 * (ok and ap and ap.range or 0)
-        if proto.type == "electric-turret" then score = score + 1e5 end
-        -- (A dead zone or a narrow arc only when there is nothing else.)
-        if ok and ap and ((ap.min_range or 0) > 0 or (ap.turn_range or 1) < 1) then score = score - 5e7 end
+      else
+        if held then score = score + 1e7 end
+        if e and recipe and recipe.enabled and e.get_craftable_count(n) > 0 then score = score + 1e6 end
       end
       if not best_score or score > best_score then best, best_score = n, score end
     end
   end
-  return best
+  table.sort(why, function(a, b) return a.score > b.score end)
+  local lines = {}
+  for i, w in ipairs(why) do if i <= 4 then lines[#lines + 1] = w.text end end
+  return best, #lines > 0 and table.concat(lines, "; ") or nil
 end
 
 -- The center of the threat for facing the defences: the nearest enemy structure or unit, else where the last attack was.
@@ -1842,7 +1896,9 @@ function M.fortify(rec, args)
   local main = e.get_main_inventory()
   local held = function(n) return main.get_item_count(n) end
 
-  local turret = item_for(e.force, "ammo-turret", held, e, center)
+  local enemies = threat.enemies(e.surface, e.force, center, 100)
+  local theta, threat_text = bearing_to(rec, center)
+  local turret, turret_why = item_for(e.force, "ammo-turret", held, e, center, {enemies = enemies, bearing = theta})
   if not turret then
     util.fail("There is no turret I can build here (none held and no turret recipe is researched" ..
       (e.force.recipes["gun-turret"] and ": research gun-turret" or "") .. ")")
@@ -1850,13 +1906,7 @@ function M.fortify(rec, args)
   local turret_entity = prototypes.item[turret].place_result.name
   -- Every kind of ammo turret it holds (the primary one first): when there are several, the tougher stand in front, facing the threat,
   -- and the fragile (or long-ranged: the ones that need to live to shoot far) behind them, walls in front of all.
-  local incoming = threat.incoming(threat.enemies(e.surface, e.force, center, 100))
-  local function toughness(proto)
-    local resist = threat.resistances(proto)
-    local sum, taken = 0, 0
-    for _, h in ipairs(incoming) do sum = sum + h.weight * h.amount; taken = taken + h.weight * threat.after(h.amount, resist[h.type]) end
-    return proto.get_max_health() / math.max(sum > 0 and taken / sum or 1, 0.05)
-  end
+  local function toughness(proto) return threat.toughness(proto.get_max_health(), threat.resistances(proto), enemies) end
   local kinds = {}
   local function add_kind(item, count)
     local ok, placed = pcall(function() return prototypes.item[item].place_result end)
@@ -1893,12 +1943,13 @@ function M.fortify(rec, args)
   -- (A couple of strong magazines left over don't beat plenty of weaker ones: enough for every turret, then for one.)
   local electric = prototypes.entity[turret_entity].type == "electric-turret"
   local each, enemies_near = AMMO_START, 0
-  local ammo = not electric and (best_ammo(e, cats, AMMO_START * math.max(to_place, 1)) or best_ammo(e, cats, AMMO_START) or craftable_ammo(e, cats)
-    or best_ammo(e, cats) or makeable_ammo(e.force, cats)) or nil
+  -- (The ammo by what it does against the enemies expected, as the turret was chosen; one 10% better doesn't replace what is held.)
+  local vs = {force = e.force, ap = prototypes.entity[turret_entity].attack_parameters, enemies = enemies, turret = turret_entity}
+  local ammo = not electric and (best_ammo(e, cats, AMMO_START * math.max(to_place, 1), vs) or best_ammo(e, cats, AMMO_START, vs) or craftable_ammo(e, cats)
+    or best_ammo(e, cats, nil, vs) or makeable_ammo(e.force, cats)) or nil
   if ammo then each, enemies_near = ammo_for(e, ammo, turret_entity, center, math.max(want, 1)) end
   if not ammo and not electric then notes[#notes + 1] = "no ammo for the turrets can be made yet: they will stand empty" end
 
-  local theta, threat_text = bearing_to(rec, center)
   local first = theta or (-math.pi / 2)
   local spots, spot_kind = {}, {}
   -- Which kind stands where: the ring's places sorted from the one facing the threat round to the one farthest from it; the toughest kind
@@ -1944,7 +1995,8 @@ function M.fortify(rec, args)
     local kind_ammo, kind_each = ammo, each
     if kind.item ~= turret then
       local kcats = proto_categories(prototypes.entity[kind.entity])
-      kind_ammo = best_ammo(e, kcats, AMMO_START) or best_ammo(e, kcats)
+      kind_ammo = best_ammo(e, kcats, AMMO_START, {force = e.force, ap = prototypes.entity[kind.entity].attack_parameters, enemies = enemies, turret = kind.entity})
+        or best_ammo(e, kcats)
       if kind_ammo then kind_each = ammo_for(e, kind_ammo, kind.entity, center, math.max(want, 1)) end
     end
     if kind_ammo then
@@ -2014,6 +2066,7 @@ function M.fortify(rec, args)
     ammo_for = ammo and (enemies_near > 0 and ("about " .. enemies_near .. " enemies near") or "no enemy near: the floor") or nil}
   started.walls = wall_item and {item = wall_item, count = wall_count, gates = gates > 0 and gates or nil} or nil
   started.facing = theta and threat_text or nil
+  started.turret_choice = turret_why
   if layered then
     local by = {}
     for si, p in ipairs(spots) do
