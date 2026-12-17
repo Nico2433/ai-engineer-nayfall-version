@@ -234,6 +234,7 @@ const ARM_CHEST_SETUP: &str = concat!(
     "{'energy-shield-mk2-equipment',60},{'personal-laser-defense-equipment',20},{'exoskeleton-equipment',20},{'personal-roboport-mk2-equipment',20},",
     "{'belt-immunity-equipment',20},{'combat-shotgun',4},{'submachine-gun',4},{'rocket-launcher',4},{'uranium-rounds-magazine',500},",
     "{'piercing-shotgun-shell',500},{'explosive-rocket',500}}) do assert(c.insert{name=i[1],count=i[2]}==i[2],i[1]) end ",
+    "for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/memory',1,true) or k:find('scripts.memory',1,true)) then v.designate(storage.engineers[0],c,'kit') end end ",
     "storage.eval_arm=c rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y}))",
 );
 
@@ -307,6 +308,7 @@ const CLEAR_WORMS_SETUP: &str = concat!(
     "local p=s.find_non_colliding_position('steel-chest',{e.position.x-3,e.position.y+3},8,0.5,true) ",
     "local c=s.create_entity{name='steel-chest',position=p,force=f} ",
     "for _,i in ipairs({{'heavy-armor',1},{'submachine-gun',1},{'gun-turret',20},{'piercing-rounds-magazine',300}}) do assert(c.insert{name=i[1],count=i[2]}==i[2],i[1]) end ",
+    "for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/memory',1,true) or k:find('scripts.memory',1,true)) then v.designate(storage.engineers[0],c,'kit') end end ",
     "storage.eval_clear={unit=e,nest={}} ",
     "for _,n in ipairs({{'biter-spawner',0,-6},{'biter-spawner',0,6},{'medium-worm-turret',-4,0},{'medium-worm-turret',6,0}}) do ",
     "table.insert(storage.eval_clear.nest,s.create_entity{name=n[1],position={x+n[2],y+n[3]},force='enemy'}) end ",
