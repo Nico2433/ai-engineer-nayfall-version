@@ -1671,6 +1671,7 @@ kinds.place = {
       util.fail("Placing " .. job.item .. " at " .. serpent.line(util.pos(job.position)) .. " failed"
         .. (#there > 0 and (": " .. table.concat(there, ", ", 1, math.min(#there, 5)) .. " there") or ""))
     end
+    placed = util.settled(placed, e.surface, e.force, job.entity, job.position) or placed
     local staged_chest, staged_tile, staged_proto
     if job.out_chest and placed.type == "mining-drill" then
       staged_tile = tile_of(placed.drop_position)

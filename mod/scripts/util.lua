@@ -637,4 +637,12 @@ function M.lab_to_make(force, surface, tech)
     (#why > 0 and (" (" .. table.concat(why, "; ") .. ")") or "")
 end
 
+-- A mod can replace what was just built (the mortar turrets are swapped for tilted ones on the build event): the one that stands there now.
+function M.settled(entity, surface, force, proto_name, position)
+  if entity and entity.valid then return entity end
+  local ok, kind = pcall(function() return prototypes.entity[proto_name].type end)
+  if not ok then return nil end
+  return surface.find_entities_filtered{position = position, radius = 2, force = force, type = kind}[1]
+end
+
 return M

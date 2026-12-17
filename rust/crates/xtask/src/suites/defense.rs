@@ -5775,7 +5775,7 @@ async fn siege(server: &Server) -> R<()> {
              for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
              game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
              e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
-             for _,i in ipairs({{{{'sniper-rifle',1}},{{'sniper-magazine-1',80}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             for _,i in ipairs({{{{'sniper-rifle',1}},{{'sniper-magazine-1',80}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}},{{'heavy-mortar-turret',1}},{{'mortar-shrapnel-ammo',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
              storage.nest={{}} for _,n in ipairs({{{{'medium-worm-turret',86,0}},{{'biter-spawner',96,2}}}}) do storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(#storage.nest)"
         ))
         .await?;
@@ -5836,6 +5836,44 @@ async fn siege(server: &Server) -> R<()> {
             && order.first() == Some(&json!("medium-worm-turret"))
             && order.contains(&json!("biter-spawner")),
         "the worm first, then the nest, the engineer unhurt: left {left}, lowest {low:.2}, order {order:?}"
+    );
+    check!(
+        "defense/siege",
+        result["siege"]["support_turrets"] == json!(1),
+        "the mortar in the pack stands in support: {}",
+        result["siege"]
+    );
+    // The mortar's filter on its own: set to the worm it ignores the biters in front of it and fires at the worm.
+    let setup = modl(
+            server,
+            "local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end for _,u in pairs(s.find_entities_filtered{force='player',type={'ammo-turret'}}) do u.destroy() end \
+             local t=s.create_entity{name='heavy-mortar-turret',position={0,150},force='player',direction=defines.direction.south,raise_built=true} t=mod('util').settled(t,s,game.forces.player,'heavy-mortar-turret',{0,150}) t.insert{name='mortar-shrapnel-ammo',count=10} \
+             local w=s.create_entity{name='medium-worm-turret',position={0,210},force='enemy'} storage.worm=w storage.sturret=t storage.bait={} \
+             for i=1,3 do local u=s.create_entity{name='small-biter',position={-6+i*6,180},force='enemy'} u.disabled_by_script=true storage.bait[#storage.bait+1]=u end \
+             rcon.print(1)",
+        )
+        .await?;
+    let set = modl(server, "local D=mod('defense') rcon.print(D.set_target_filter({storage.sturret},{'medium-worm-turret'}))").await?;
+    println!("siege mortar filter set on {} turret ({setup})", set.trim());
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+    let state = server
+        .mod_lua("local b=0 for _,u in ipairs(storage.bait) do if u.valid and u.health>=u.max_health then b=b+1 end end local w=storage.worm rcon.print(b..' '..(w.valid and (w.health<w.max_health and 'hurt' or 'whole') or 'dead'))")
+        .await?;
+    let dbg = server.mod_lua("local t=storage.sturret rcon.print(t.get_item_count('mortar-shrapnel-ammo')..' ammo, status '..tostring(t.status)..', worm health '..(storage.worm.valid and storage.worm.health or 'dead'))").await?;
+    println!("siege mortar filtered: biters untouched / worm: {state} ({dbg})");
+    modl(
+        server,
+        "local D=mod('defense') D.clear_target_filter({storage.sturret}) rcon.print(1)",
+    )
+    .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+    let free = server.mod_lua("local t=storage.sturret local b=0 for _,u in ipairs(storage.bait) do if u.valid then b=b+1 end end rcon.print(t.get_item_count('mortar-shrapnel-ammo')..' ammo, biters left '..b..', worm '..(storage.worm.valid and storage.worm.health or 'dead'))").await?;
+    println!("siege mortar unfiltered: {free}");
+    check!(
+        "defense/siege",
+        state.trim().starts_with("3 ") && !state.contains("whole"),
+        "the mortar set to the worm leaves the biters in front alone and fires at the worm: {state}"
     );
     Ok(())
 }

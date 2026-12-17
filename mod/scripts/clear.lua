@@ -902,6 +902,7 @@ local function place(rec, job, plan)
       local facing = math.floor(math.atan2(toward.x - spot.x, spot.y - toward.y) / (math.pi / 2) + 0.5) % 4
       local t = e.surface.create_entity{name = plan.proto, position = spot, force = e.force, raise_built = true,
         direction = defines.direction[({"north", "east", "south", "west"})[facing + 1]]}
+      t = util.settled(t, e.surface, e.force, plan.proto, spot)
       if t then
         e.remove_item{name = plan.turret, count = 1}
         job.turrets[#job.turrets + 1] = t
@@ -1346,6 +1347,7 @@ local function fortify_siege(rec, job)
       if spot then
         local t = e.surface.create_entity{name = sup.proto, position = spot, force = e.force, raise_built = true,
           direction = defines.direction[({"north", "east", "south", "west"})[math.floor(math.atan2(ux, -uy) / (math.pi / 2) + 0.5) % 4 + 1]]}
+        t = util.settled(t, e.surface, e.force, sup.proto, spot)
         if t then
           e.remove_item{name = sup.item, count = 1}
           job.placed = job.placed + 1
