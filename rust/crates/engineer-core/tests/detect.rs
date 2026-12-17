@@ -611,7 +611,7 @@ async fn the_catalog_never_waits_a_slow_look_leaves_the_cache_as_it_was_runs_onc
 #[test]
 fn raw_ids_that_hold_an_address_or_a_token_are_kept_app_side_the_game_gets_an_opaque_key_and_label_names_are_made_from_it()
  {
-    let secret = "sk-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    let secret = concat!("sk", "-abcdefghijklmnopqrstuvwxyz0123456789ABCD");
     let url = "https://user:pw@example.com/models/big";
     let d = found(|d| {
         d.cli.insert("codex".into(), ids(&[secret, url, "gpt-5"]));

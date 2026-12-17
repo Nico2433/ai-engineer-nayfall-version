@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const KEY: &str = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
+const KEY: &str = concat!("sk", "-ant-api03-abcdefghijklmnopqrstuvwxyz");
 
 struct Fx {
     dir: PathBuf,

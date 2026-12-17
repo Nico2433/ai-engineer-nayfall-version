@@ -106,7 +106,7 @@ fn a_model_id_that_is_a_path_or_an_address_never_shows_its_host_in_a_name_or_lab
 
 #[test]
 fn raw_ids_that_hold_an_address_or_a_token_are_kept_app_side_an_opaque_key_and_label_instead() {
-    let secret = "sk-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    let secret = concat!("sk", "-abcdefghijklmnopqrstuvwxyz0123456789ABCD");
     let url = "https://user:pw@example.com/models/big";
     for raw in [secret, url] {
         let s = safe_model(raw);

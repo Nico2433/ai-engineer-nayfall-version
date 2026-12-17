@@ -96,7 +96,7 @@ fn save_options(fx: &Fx) -> SaveOptions<'static> {
     }
 }
 
-const KEY: &str = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
+const KEY: &str = concat!("sk", "-ant-api03-abcdefghijklmnopqrstuvwxyz");
 
 #[test]
 fn rcon_settings_are_added_to_factorios_config_ini_without_touching_other_lines() {

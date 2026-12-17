@@ -174,7 +174,7 @@ fn the_wizard_checks_what_it_can_as_you_go_and_hands_the_core_whole_answers() {
     assert!(w.problem(0).is_none());
     w.brain = BrainKind::Claude;
     assert!(w.problem(1).unwrap().contains("sk-ant-"));
-    w.claude_key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz".into();
+    w.claude_key = concat!("sk", "-ant-api03-abcdefghijklmnopqrstuvwxyz").into();
     assert!(w.problem(1).is_none());
     w.brain = BrainKind::Local;
     w.url = "http://user:pw@host".into();

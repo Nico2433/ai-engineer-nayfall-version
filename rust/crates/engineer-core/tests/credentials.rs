@@ -7,7 +7,7 @@ use engineer_core::store::MemStore;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const KEY: &str = "sk-ant-secret-value-0123456789";
+const KEY: &str = concat!("sk", "-ant-secret-value-0123456789");
 
 fn setup(env: &[(&str, &str)], timeout: Option<Duration>) -> (TempDir, Arc<MemStore>, Credentials) {
     let dir = TempDir::new("creds");

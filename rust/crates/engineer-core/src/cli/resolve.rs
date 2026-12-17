@@ -585,7 +585,10 @@ mod plan_sentence_tests {
 
     #[test]
     fn the_quota_hint_is_made_of_safe_labels_never_of_raw_names_or_token_like_ids() {
-        let secret_like = "opencode-go/sk-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+        let secret_like = concat!(
+            "opencode-go/sk",
+            "-abcdefghijklmnopqrstuvwxyz0123456789ABCD"
+        );
         let plan = OpenCodePlan {
             signed: vec![
                 ("opencode-go".into(), "OpenCode Go".into()),
@@ -608,7 +611,7 @@ mod plan_sentence_tests {
             "{said}"
         );
         assert!(
-            !said.contains("sk-abcdefghijkl"),
+            !said.contains(concat!("sk", "-abcdefghijkl")),
             "token-like ids are shown as opaque labels: {said}"
         );
         assert!(

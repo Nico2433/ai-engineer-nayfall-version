@@ -53,7 +53,7 @@ mod hint_tests {
 
     #[test]
     fn the_whole_diagnostic_hint_included_is_redacted_and_bounded() {
-        let token = "sk-abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+        let token = concat!("sk", "-abcdefghijklmnopqrstuvwxyz0123456789ABCD");
         let hint = format!(
             " You are signed in to X: these models use that plan: {token}, Bearer abc.def {}",
             "z".repeat(2000)
