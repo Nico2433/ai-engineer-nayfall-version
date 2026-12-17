@@ -730,6 +730,95 @@ local function siege_plan(rec, group)
     n = front.n, each = front.each, support = support, choice = front.choice, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
 end
 
+-- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
+-- most spawners (worms next) and runs the tick it fires: the rocket takes a while to land, and what the engineer puts between itself and
+-- the impact in that time has to pass the blast's radius with a margin (and a safety factor on the speed). Not with an own building or
+-- vehicle inside the blast and its margin, nor with no way to run, nor a swarm outside the blast that would run it down.
+local BIG_BLAST = 8          -- an ammo whose blast over what is its own is wider than this is this kind
+local BLAST_MARGIN = 6
+local ESCAPE_FACTOR = 1.3
+local REACTION = 8           -- ticks before the legs carry it (the shot itself, turning)
+
+-- How fast the engineer runs, tiles a tick: the game's own figure, which counts the research, the exoskeletons the grid runs, the ground
+-- and stickers (LuaControl.character_running_speed).
+local function run_speed(e) return e.character_running_speed end
+
+local function atomic_plan(rec, group)
+  local e = rec.entity
+  if e.vehicle then return nil, "atomic rocket: not from a vehicle" end
+  local guns = e.get_inventory(defines.inventory.character_guns)
+  local gun, ammo, radius, range
+  local held = e.get_main_inventory().get_contents()
+  local slots = e.get_inventory(defines.inventory.character_ammo)
+  for i = 1, #slots do if slots[i].valid_for_read then held[#held + 1] = {name = slots[i].name, count = slots[i].count} end end
+  for _, st in ipairs(held) do
+    local item = prototypes.item[st.name]
+    local own = item.type == "ammo" and threat.blast(st.name) or 0
+    if own and own > BIG_BLAST and not (ammo and own >= radius) then
+      local cat = item.ammo_category and item.ammo_category.name
+      for i = 1, #guns do
+        if guns[i].valid_for_read and H.categories_of(guns[i].prototype.attack_parameters)[cat] then
+          gun, ammo, radius = i, st.name, own
+          range = (guns[i].prototype.attack_parameters.range or 0) * (threat.ammo(st.name).range_mod or 1)
+        end
+      end
+    end
+  end
+  if not ammo then return nil, "atomic rocket: none held, or no launcher for it" end
+  local alive_group = alive(group)
+  local info = threat.ammo(ammo)
+  local mult = threat.shot_stats(e.force, guns[gun].prototype.attack_parameters, ammo).mult
+  local best
+  for _, c in ipairs(alive_group) do
+    local score, spawners, worms = 0, 0, 0
+    for _, t in ipairs(alive_group) do
+      if util.distance(c.position, t.position) <= radius and threat.per_shot(info, threat.resistances(t.prototype), mult) >= t.health then
+        if t.type == "unit-spawner" then score, spawners = score + 10, spawners + 1 else score, worms = score + 3, worms + 1 end
+      end
+    end
+    if not best or score > best.score or (score == best.score and util.distance(e.position, c.position) < util.distance(e.position, best.at)) then
+      best = {score = score, spawners = spawners, worms = worms, at = {x = c.position.x, y = c.position.y}}
+    end
+  end
+  if not best or best.spawners + best.worms < 2 then return nil, "atomic rocket: no point where it kills at least two nests or worms" end
+  -- Nothing of its own near the blast.
+  for _, o in ipairs(e.surface.find_entities_filtered{position = best.at, radius = radius + BLAST_MARGIN, force = e.force}) do
+    if o.type ~= "character" and o.type ~= "character-corpse" and o.type ~= "combat-robot" then
+      return nil, "atomic rocket: my " .. o.name .. " at " .. serpent.line(util.pos(o.position)) .. " is inside the blast (" .. math.floor(radius) ..
+        " tiles) and its margin"
+    end
+  end
+  local fire_d = math.max(range - 1.5, 5)
+  local fire = from_toward(best.at, e.position, fire_d)
+  local flight = threat.flight(ammo)
+  if not flight then return nil, "atomic rocket: how " .. ammo .. " flies can't be read" end
+  local ticks = threat.flight_ticks(flight, fire_d)
+  local speed = run_speed(e)
+  local need = radius + BLAST_MARGIN - fire_d
+  local gain = speed * math.max(ticks - REACTION, 0)
+  if need > 0 and gain < need * ESCAPE_FACTOR then
+    local wanted = need * ESCAPE_FACTOR / math.max(ticks - REACTION, 1)
+    return nil, string.format("atomic rocket: from %d tiles (the launcher's reach) it lands in %.1f s and I run %.1f tiles in that time; the blast reaches %d tiles (+%d margin, x%.1f safety): " ..
+      "short by %.1f tiles, I would need to run %.2f tiles a second instead of %.2f (exoskeletons, or a vehicle)", math.floor(fire_d), ticks / 60, gain,
+      math.floor(radius), BLAST_MARGIN, ESCAPE_FACTOR, need * ESCAPE_FACTOR - gain, wanted * 60, speed * 60)
+  end
+  -- The way out: straight back, free ground.
+  local out = from_toward(best.at, e.position, math.max(radius + BLAST_MARGIN + 12, fire_d + 10))
+  local free = e.surface.find_non_colliding_position("character", out, 8, 1)
+  if not free or util.distance(free, out) > 6 then return nil, "atomic rocket: no free way to run from the impact" end
+  -- A swarm outside the blast that outruns the engineer would catch it on the way.
+  for _, u in ipairs(e.surface.find_entities_filtered{position = best.at, radius = radius + 60, type = {"unit", "spider-unit"}}) do
+    if not hostile(e.force, u) then goto skip end
+    local ok, sp = pcall(function() return u.prototype.speed end)
+    if util.distance(u.position, best.at) > radius and ok and sp and sp > speed then
+      return nil, "atomic rocket: " .. u.name .. "s outside the blast are faster than me (" .. string.format("%.2f", sp * 60) .. " against " .. string.format("%.2f", speed * 60) .. " tiles a second)"
+    end
+    ::skip::
+  end
+  return {gun = gun, ammo = ammo, range = range, radius = radius, impact = best.at, fire = fire, escape = free, flight_ticks = ticks, gain = gain, need = need,
+    spawners = best.spawners, worms = best.worms, n = 0, each = 0}
+end
+
 local function choose(rec, job, group)
   local why = {}
   -- A vehicle named (clear's `vehicle`): it is the way, or the job says why not.
@@ -776,6 +865,10 @@ local function choose(rec, job, group)
   plan, no = foot_plan(rec, group)
   if plan and not blocked then plan.method = "on foot"; return plan end
   why[#why + 1] = plan and blocked or no
+  -- The last resort: an atomic rocket, when the legs allow it.
+  local atomic, atomic_no = atomic_plan(rec, group)
+  if atomic and not blocked then atomic.method = "atomic"; atomic.others = table.concat(why, "; "); return atomic end
+  why[#why + 1] = atomic and blocked or atomic_no
   return nil, table.concat(why, "; ")
 end
 
@@ -814,7 +907,7 @@ local function report(job, stopped)
   local standing = {}
   for _, t in ipairs(job.turrets or {}) do if t.valid then standing[#standing + 1] = util.pos(t.position) end end
   return {nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
-    methods = job.methods, estimate = job.estimate,
+    methods = job.methods, estimate = job.estimate, atomic = job.atomic,
     siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
       support_turrets = job.siege.support and #job.siege.support, position_moves = job.siege.moves, reloads = job.siege.reloads,
       units_that_came_near = job.siege.near},
@@ -998,6 +1091,7 @@ function stages.pick(rec, job)
   elseif plan.method == "vehicle" then next_stage(job, "drive")
   elseif plan.method == "on foot" then next_stage(job, "advance")
   elseif plan.method == "siege" then next_stage(job, "siege_prepare")
+  elseif plan.method == "atomic" then next_stage(job, "atomic_go")
   else next_stage(job, "prepare") end
 end
 
@@ -1458,6 +1552,65 @@ function stages.siege_fire(rec, job)
   e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
 end
 
+---------------------------------------------------------------------------
+-- The atomic rocket: to the firing place, load it, fire, run, wait for it to land.
+
+function stages.atomic_go(rec, job)
+  local e, plan = rec.entity, job.plan
+  if hurt(rec, job) then return end
+  local there, why = walk(rec, job, ground(e, plan.fire), true)
+  if why then return finish(job, why, rec) end
+  if not there then return end
+  local slots = e.get_inventory(defines.inventory.character_ammo)
+  local slot = slots[plan.gun]
+  if slot.valid_for_read and slot.name ~= plan.ammo then util.move_stack(slot, e.get_main_inventory()) end
+  if not slot.valid_for_read then util.move_items(e.get_main_inventory(), slots, plan.ammo, nil, 1) end
+  if not (slot.valid_for_read and slot.name == plan.ammo) then return finish(job, "the atomic rocket couldn't be loaded", rec) end
+  job.atomic_count, job.since = slot.count, game.tick
+  next_stage(job, "atomic_fire")
+end
+
+function stages.atomic_fire(rec, job)
+  local e, plan = rec.entity, job.plan
+  local slot = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
+  if game.tick - job.since > 900 then cease(e) return finish(job, "the atomic rocket wasn't fired", rec) end
+  local fired = not (slot.valid_for_read and slot.name == plan.ammo) or slot.count < job.atomic_count
+  if fired then
+    -- (Running this very tick.)
+    job.fired_tick = game.tick
+    job.fired_from = util.pos(e.position)
+    job.atomic = {used = true, impact = util.pos(plan.impact), blast_radius = plan.radius, fired_from_tiles = math.floor(util.distance(e.position, plan.impact)),
+      flight_seconds = plan.flight_ticks / 60, run_speed = (run_speed(e)) * 60, spawners_in_blast = plan.spawners, worms_in_blast = plan.worms,
+      why = "no other way beat this group: " .. (plan.others or ""),
+      health_before = e.health}
+    e.shooting_state = {state = defines.shooting.not_shooting}
+    e.walking_state = {walking = true, direction = H.step_toward(e, plan.escape.x - e.position.x, plan.escape.y - e.position.y)}
+    next_stage(job, "atomic_flee")
+    return
+  end
+  e.selected_gun_index = plan.gun
+  e.walking_state = {walking = false}
+  e.shooting_state = {state = defines.shooting.shooting_enemies, position = plan.impact}
+end
+
+function stages.atomic_flee(rec, job)
+  local e, plan = rec.entity, job.plan
+  local since = game.tick - job.fired_tick
+  if game.tick % 3 == 0 and since < plan.flight_ticks + 30 then
+    e.walking_state = {walking = true, direction = H.step_toward(e, e.position.x - plan.impact.x, e.position.y - plan.impact.y)}
+  end
+  if since == plan.flight_ticks then
+    job.atomic.distance_at_landing = util.distance(e.position, plan.impact)
+    job.atomic.margin_tiles = job.atomic.distance_at_landing - plan.radius
+  end
+  if since < plan.flight_ticks + 120 then return end
+  e.walking_state = {walking = false}
+  job.atomic.health_after = e.health
+  job.atomic.hurt = math.max(job.atomic.health_before - e.health, 0)
+  job.since = game.tick
+  next_stage(job, "pick")
+end
+
 -- In a car or tank: driven (the drive job's own steering) until it is nearly in range, then it fights without stopping.
 function stages.drive(rec, job)
   local e, v = rec.entity, job.plan.vehicle
@@ -1744,6 +1897,7 @@ function M.tool(rec, args)
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
     vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice}
   started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand", siege = "a fortified position outside every reach; I snipe with my long gun",
+    atomic = "I fire an atomic rocket from the launcher's reach and run from the blast",
     artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..
     "; job_done says what was cleared and what it cost."
   return started

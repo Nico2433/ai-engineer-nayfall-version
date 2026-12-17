@@ -61,6 +61,9 @@ pub async fn run() -> R<()> {
                 println!("defense/choice skipped: set FACTORIO_MODS to run it");
             }
         }
+        if wanted("atomic") {
+            session.server(StartOptions::port(34468), atomic).await?;
+        }
         if wanted("siege") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", 34466)?;
@@ -6003,6 +6006,111 @@ async fn choice(server: &Server) -> R<()> {
         "the chosen turret does far less against armour: {} against {}",
         dps("armoured"),
         dps("plain")
+    );
+    Ok(())
+}
+
+/// The atomic rocket: a cluster nothing else here beats, a launcher and the rocket in the pack. With exoskeletons the engineer fires from
+/// the launcher's reach and runs the tick it fires (the blast landing behind it, unhurt); without, `clear` refuses and says how far short it
+/// falls; with a wall of its own near the impact it refuses; and the impact is put where the spawners are, not on the unit pack to the side.
+async fn atomic(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-atomic"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    // (The launcher outreaches the atomic bomb's blast in the real game, so the legs wouldn't matter; the blast is widened here to one that
+    // the launcher's reach does not clear, so that running is what decides.)
+    modl(
+        server,
+        "mod('threat').ammo('atomic-bomb').own=70 rcon.print(1)",
+    )
+    .await?;
+    let setup = |exo: bool, wall: bool| {
+        format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             e.get_inventory(defines.inventory.character_guns)[1].set_stack{{name='rocket-launcher'}} e.insert{{name='atomic-bomb',count=2}} e.character_running_speed_modifier={slow} \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor'}} local g=e.get_inventory(defines.inventory.character_armor)[1].grid \
+             if {exo} then for i=1,4 do g.put{{name='exoskeleton-equipment'}} end for i=1,3 do g.put{{name='battery-equipment'}} end for _,q in ipairs(g.equipment) do q.energy=q.max_energy end end \
+             storage.nest={{}} for _,n in ipairs({{{{'biter-spawner',150,0}},{{'biter-spawner',156,6}},{{'biter-spawner',146,-7}},{{'biter-spawner',158,-4}},{{'medium-worm-turret',152,3}}}}) do \
+               storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end \
+             storage.pack={{}} for i=1,10 do local u=s.create_entity{{name='small-biter',position={{150+(i%4),26+(i%3)}},force='enemy'}} u.disabled_by_script=true storage.pack[#storage.pack+1]=u end \
+             if {wall} then s.create_entity{{name='stone-wall',position={{152,10}},force='player'}} end rcon.print(#storage.nest)",
+            exo = exo,
+            wall = wall,
+            slow = if exo { 2.0 } else { 0.0 }
+        )
+    };
+    // Without legs for it.
+    server.lua(&setup(false, false)).await?;
+    let slow = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    let probe = modl(server, &format!("local T=mod('threat') local e={E} local g=e.get_inventory(defines.inventory.character_guns) local n={{}} for i=1,#g do n[#n+1]=g[i].valid_for_read and g[i].name or '-' end local b,sp=T.blast('atomic-bomb') local a=T.ammo('atomic-bomb') rcon.print(table.concat(n,',')..' blast '..tostring(b)..' '..tostring(sp)..' own '..tostring(a.own)..' held '..e.get_item_count('atomic-bomb')..' launcher range '..prototypes.item['rocket-launcher'].attack_parameters.range..' mod '..tostring(a.range_mod)..' flight '..serpent.line(T.flight('atomic-bomb'))..' speed '..e.character_running_speed)")).await?;
+    println!("atomic probe: {probe}");
+    println!(
+        "atomic without exoskeletons: {} {}",
+        slow.result, slow.error
+    );
+    check!(
+        "defense/atomic",
+        !slow.ok && slow.error.contains("atomic rocket") && slow.error.contains("short by"),
+        "without the legs it refuses and says how far short it falls: {}",
+        slow.error
+    );
+    // A wall of its own in the blast.
+    server.lua(&setup(true, true)).await?;
+    let walled = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    println!("atomic near own wall: {} {}", walled.result, walled.error);
+    check!(
+        "defense/atomic",
+        !walled.ok && walled.error.contains("inside the blast"),
+        "a wall of its own near the impact refuses it: {}",
+        walled.error
+    );
+    // The way it goes: fired and fled.
+    server.lua(&setup(true, false)).await?;
+
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+
+    println!("atomic started: {} {}", started.result, started.error);
+    check!(
+        "defense/atomic",
+        started.ok,
+        "with exoskeletons it starts: {}",
+        started.error
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the atomic clear", 400.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    if let Some(e) = feed.of("job_failed").get(failed) {
+        return Err(format!("the atomic clear failed: {}", e["data"]));
+    }
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("atomic done: {result}");
+    let left = num(
+        server,
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
+    let hp = num(
+        server,
+        &format!("local e={E} rcon.print(e.health/e.max_health)"),
+    )
+    .await?;
+    check!(
+        "defense/atomic",
+        result["atomic"]["used"] == json!(true) && left == 0.0 && hp > 0.9,
+        "fired, the nest gone and the engineer unhurt: left {left}, health {hp:.2}, {}",
+        result["atomic"]
     );
     Ok(())
 }

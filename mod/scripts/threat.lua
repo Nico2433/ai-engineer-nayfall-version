@@ -381,6 +381,36 @@ function M.robot_context(e)
   return ctx
 end
 
+-- How a round of `ammo_name` flies: {speed (starting), acceleration, max_speed, projectile} from its projectile prototype (nil: not a
+-- projectile). The ticks it takes over a distance: M.flight_ticks.
+function M.flight(ammo_name)
+  local item = prototypes.item[ammo_name]
+  local ok, at = pcall(function() return item and item.get_ammo_type("player") or nil end)
+  if not (ok and at) then return nil end
+  local projectile, speed
+  local function find(node, depth)
+    if type(node) ~= "table" or depth > 12 or projectile then return end
+    if node.type == "projectile" and type(node.projectile) == "string" then projectile, speed = node.projectile, node.starting_speed or 0.3 return end
+    for _, child in pairs(node) do find(child, depth + 1) end
+  end
+  find(at.action, 0)
+  if not projectile then return nil end
+  local pp = prototypes.entity[projectile]
+  local okp, a = pcall(function() return pp.acceleration end)
+  local okm, m = pcall(function() return pp.max_speed end)
+  return {projectile = projectile, speed = speed, acceleration = okp and a or 0, max_speed = okm and m or nil}
+end
+
+function M.flight_ticks(f, d)
+  local v0, a, vmax = f.speed or 0.3, f.acceleration or 0, f.max_speed or math.huge
+  local x, k = 0, 0
+  while x < d and k < 3000 do
+    k = k + 1
+    x = x + math.min(v0 + a * k, vmax)
+  end
+  return k
+end
+
 -- What a shot of `ammo_name` from a weapon with `ap` (attack_parameters) is worth to `force`: the damage multiplier (the weapon's own
 -- modifier and the force's research on the ammo's category, plus the turret research when `turret_name` is a turret) and the shots a
 -- second (cooldown and the gun-speed research), the reach. The one place the research bonuses are read: everything that estimates
