@@ -100,6 +100,21 @@ function M.annotate(id, index, text, default)
     if s and s ~= here then return "(" .. num(x) .. "," .. num(y) .. " on " .. s .. ")" end
     return at(x, y)
   end)
+  -- Places the owner names in the message itself ([gps] links, "(x, y)", "x,y") are the request's points too: the chests there are theirs
+  -- to give (M.current), as the ones at a ping are.
+  storage.request_points = storage.request_points or {}
+  local points = {}
+  local function point(x, y)
+    x, y = tonumber(x), tonumber(y)
+    if x and y and here and #points < 8 then points[#points + 1] = {x = x, y = y, surface = here, tick = game.tick, by = "message", index = index} end
+  end
+  for x, y in plain:gmatch("%(%s*(%-?%d+%.?%d*)%s*,%s*(%-?%d+%.?%d*)%s*%)") do point(x, y) end
+  for x, y in plain:gmatch("%f[%d%-](%-?%d+%.?%d*)%s*,%s*(%-?%d+%.?%d*)%f[%D]") do
+    local dup = false
+    for _, q in ipairs(points) do if q.x == tonumber(x) and q.y == tonumber(y) then dup = true end end
+    if not dup then point(x, y) end
+  end
+  storage.request_points[id] = points
   -- Newest first, the ones sent with this message marked: the model acted on a ping 114 s old rather than the one sent just now.
   -- (`request_since`: when the owner's previous message came; pings after it belong to this request: M.current.)
   storage.msg_tick = storage.msg_tick or {}
@@ -159,6 +174,7 @@ function M.current(id)
   for _, p in ipairs((storage.pings or {})[id] or {}) do
     if p.tick > since then out[#out + 1] = {x = p.x, y = p.y, surface = p.surface, tick = p.tick, by = p.by, index = p.index} end
   end
+  for _, p in ipairs((storage.request_points or {})[id] or {}) do out[#out + 1] = p end
   table.sort(out, function(a, b) return a.tick > b.tick end)
   return out
 end

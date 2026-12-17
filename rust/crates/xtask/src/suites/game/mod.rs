@@ -250,6 +250,12 @@ async fn owner_presence_and_sources(c: &Ctx<'_>) -> R<()> {
         storage.pings[0] = {{by = "Owner", index = 0, force = f.name, x = 1, y = 1, surface = s.name, tick = game.tick - 6840}, {by = "Owner", index = 0, force = f.name, x = 2, y = 2, surface = s.name, tick = game.tick}}
         storage.msg_tick = storage.msg_tick or {} storage.msg_tick[0] = game.tick - 3000
         out.annotated = M.annotate(0, 0, "go there")
+        local c1 = chest(160, 160, "rocket-fuel", 5) local c2 = chest(170, 170, "rocket-fuel", 5) local c3 = chest(180, 180, "rocket-fuel", 5)
+        storage.pings[0] = {} storage.request_points = {}
+        out.text_before = count()
+        M.annotate(0, 0, "the fuel is in the chest at (160, 160), and in [gps=170,170,nauvis] but not 7,8 plates")
+        out.text_after = count()
+        for _, x in ipairs({c1, c2, c3}) do x.destroy() end
         for _, x in ipairs({pinged, pinged_beside, base, given}) do x.destroy() end
         storage.pings[0] = {}
         rcon.print(helpers.table_to_json(out)) end) if not ok then rcon.print(tostring(err)) end"#
@@ -304,6 +310,11 @@ async fn owner_presence_and_sources(c: &Ctx<'_>) -> R<()> {
         r["old_ping"],
         json!(1),
         "a ping of an earlier request no longer counts ({r})"
+    );
+    check!(
+        "game/sources",
+        r["text_after"].as_i64() == r["text_before"].as_i64().map(|n| n + 2),
+        "chests at the coordinates and the [gps] link of the owner's message are sources for that request, the one elsewhere not ({r})"
     );
     check_match!(
         "game/pings",
