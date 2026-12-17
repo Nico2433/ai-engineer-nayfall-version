@@ -19,20 +19,21 @@ local STUCK_EVERY = 60       -- ticks between progress checks
 local REVERSE_TICKS = 90
 local MAX_REPATHS = 4
 local MARGIN = 0.8          -- tiles kept clear round the vehicle's box on the route (dropped when no route has it)
+local BOARD_REACH = 40   -- a vehicle this near is boarded without a judgement of the ground
 local FUEL_FILL = 20
 local AMMO_FILL = 20
 local KINDS = {"car", "spider-vehicle"}
 local FUELS = {"coal", "solid-fuel", "rocket-fuel", "wood"}
 
+-- A place the vehicle is driven to: refused when danger.assess says deadly (worms by their real reach, a spawner with its units out within
+-- its clearance, a quiet one only the ground next to it, ten roaming enemies...). Deaths there are a warning, never a refusal, and the
+-- vehicle's own place is never refused: boarding what is within reach goes ahead.
 local function refuse_danger(rec, target)
-  local surface = rec.entity.surface
-  local base = util.base_near(util.enemy_bases(surface, target, util.NEST_CLEARANCE), target)
-  if base then
-    util.fail(serpent.line(util.pos(target)) .. " is " .. math.floor(util.distance(base.position, target)) .. " tiles from an enemy " ..
-      base.name .. "; its defenders would destroy the vehicle. Pick a spot at least " .. util.NEST_CLEARANCE .. " tiles from it. To attack that nest with the vehicle, call clear with vehicle (it drives there itself and fights from it)")
+  local a = danger.assess(rec.entity.surface, target)
+  if a.level == "deadly" then
+    util.fail(serpent.line(util.pos(target)) .. " is too dangerous (" .. danger.describe(a) .. "). To attack what is there with the vehicle, " ..
+      "call clear with vehicle (it drives there itself and fights from it)")
   end
-  local a = danger.assess(surface, target)
-  if a.level == "deadly" then util.fail(serpent.line(util.pos(target)) .. " is too dangerous (" .. danger.describe(a) .. ")") end
 end
 
 -- The vehicles the engineer could take: its own seat first, then the nearest free ones of its force.
@@ -359,7 +360,17 @@ jobs.kinds.drive = {
         return nil
       end
       if job.stage == "approach" then
-        job.current = job.current or jobs.kinds.walk.start(rec, {x = v.position.x, y = v.position.y})
+        -- Boarding what is within reach is never refused for danger (the owner's tank stood where the engineer had died, by a spawner);
+        -- only a vehicle farther off is a trip to judge.
+        if not job.current then
+          if util.distance(e.position, v.position) <= BOARD_REACH then
+            local box = v.bounding_box
+            local size = math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y)
+            job.current = {target = {x = v.position.x, y = v.position.y}, radius = 1.5 + size / 2, describe = "getting to the " .. v.name}
+          else
+            job.current = jobs.kinds.walk.start(rec, {x = v.position.x, y = v.position.y})
+          end
+        end
         if not jobs.kinds.walk.tick(rec, job.current) then return nil end
         job.current = nil
         local driver = v.get_driver()

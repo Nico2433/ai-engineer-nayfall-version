@@ -3,6 +3,7 @@
 local catalog = require("scripts.catalog")
 local tasks = require("scripts.tasks")
 local util = require("scripts.util")
+local danger = require("scripts.danger")
 local engineer = require("scripts.engineer")
 local gui = require("scripts.gui")
 local jobs = require("scripts.jobs")
@@ -1527,8 +1528,8 @@ tools.drive = function(rec, args)
   -- A spidertron walks there by itself (its autopilot needs no driver), unless the engineer rides it.
   if v.type == "spider-vehicle" and e.vehicle ~= v and args.leave ~= false then
     local at = {x = args.x, y = args.y}
-    local base = util.base_near(util.enemy_bases(v.surface, at, util.NEST_CLEARANCE), at)
-    if base then util.fail("That spot is by an enemy " .. base.name .. "; pick one further from it") end
+    local a = danger.assess(v.surface, at)
+    if a.level == "deadly" then util.fail("That spot is too dangerous (" .. danger.describe(a) .. "); pick another") end
     v.autopilot_destination = at
     memory.drove(rec, v)
     return {sent = known.entity_name, to = util.pos(at), note = "It walks there by itself (no job_done comes): tell your owner it's on its way."}

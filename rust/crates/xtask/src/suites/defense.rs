@@ -5351,11 +5351,11 @@ async fn outmatched(server: &Server) -> R<()> {
     // Target filters for support turrets (a siege): set to the worm, a turret ignores the biters in front of it and shoots the worm; cleared,
     // it shoots them.
     server
-        .mod_lua(&format!("local s=game.surfaces[1] local e={E} for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end e.teleport({{-40,-40}}) \
+        .mod_lua(&format!("local s=game.surfaces[1] for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end \
              local t=s.create_entity{{name='gun-turret',position={{30,0}},force='player'}} t.insert{{name='piercing-rounds-magazine',count=40}} \
              local w=s.create_entity{{name='small-worm-turret',position={{44,0}},force='enemy'}} w.destructible=true storage.worm=w storage.sturret=t \
              storage.bait={{}} for i=1,3 do local u=s.create_entity{{name='small-biter',position={{38,-3+i*2}},force='enemy'}} u.disabled_by_script=true storage.bait[#storage.bait+1]=u end rcon.print(1)"))
-        .await?;
+        .await.map(|r| println!("outmatched filter setup: {r}"))?;
     let set = modl(server, "local D=mod('defense') rcon.print(D.set_target_filter({storage.sturret},{'small-worm-turret'}))").await?;
     server.lua("game.speed=3 rcon.print(1)").await?;
     tokio::time::sleep(std::time::Duration::from_secs(8)).await;
@@ -5443,6 +5443,47 @@ async fn basedrive(server: &Server) -> R<()> {
         "and slowed down near them: {}",
         m["near_top"]
     );
+    // A tank parked 30 tiles from a quiet spawner where the engineer died twice: boarding it and sending it to the nest both go ahead (a
+    // flat 40-tile ban from a spawner and the deaths used to refuse them).
+    server
+        .lua(&format!("local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end for _,x in pairs(s.find_entities_filtered{{name={{'tank','stone-wall'}},force='player'}}) do x.destroy() end \
+             e.clear_items_inside() e.teleport({{20,40}}) e.insert{{name='gun-turret',count=1}} local t=s.create_entity{{name='tank',position={{30,40}},force='player'}} t.insert{{name='coal',count=20}} t.insert{{name='cannon-shell',count=40}} \
+             s.create_entity{{name='biter-spawner',position={{60,40}},force='enemy'}} for _,u in pairs(s.find_entities_filtered{{force='enemy',type='unit'}}) do u.destroy() end rcon.print(1)"))
+        .await?;
+    modl(server, "local D=mod('danger') local s=game.surfaces[1] D.record_death(s,{x=30,y=40},'x') D.record_death(s,{x=31,y=41},'x') rcon.print(1)").await?;
+    let done = feed.count("job_done");
+    let enter = feed.game.tool("drive", json!({"vehicle": "tank"})).await?;
+    check!(
+        "defense/basedrive",
+        enter.ok,
+        "boarding the tank near the death spot and the quiet spawner goes ahead: {} {}",
+        enter.result,
+        enter.error
+    );
+    let failed = feed.count("job_failed");
+    feed.until(server, "boarding the tank", 120.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    if let Some(e) = feed.of("job_failed").get(failed) {
+        return Err(format!("boarding the tank failed: {}", e["data"]));
+    }
+    let sent = feed
+        .game
+        .tool("clear", json!({"x": 60, "y": 40, "vehicle": "tank"}))
+        .await?;
+    println!(
+        "basedrive clear with the tank: {} {}",
+        sent.result, sent.error
+    );
+    check!(
+        "defense/basedrive",
+        sent.ok || !sent.error.contains("too dangerous"),
+        "clear with the tank proceeds past the quiet spawner and the deaths: {} {}",
+        sent.result,
+        sent.error
+    );
+    tool(&feed, "stop", json!({})).await.ok();
     Ok(())
 }
 

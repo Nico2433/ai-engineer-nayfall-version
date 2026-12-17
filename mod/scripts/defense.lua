@@ -1541,7 +1541,7 @@ function M.set_target_filter(turrets, names)
   for _, t in ipairs(turrets) do
     if t.valid and (t.type == "ammo-turret" or t.type == "electric-turret" or t.type == "fluid-turret" or t.type == "artillery-turret") then
       local ok = pcall(function()
-        t.priority_targets = {}
+        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
         for i, name in ipairs(names) do t.set_priority_target(i, name) end
         t.ignore_unprioritised_targets = #names > 0
       end)
@@ -1554,7 +1554,12 @@ end
 -- Back to default targeting.
 function M.clear_target_filter(turrets)
   for _, t in ipairs(turrets) do
-    if t.valid then pcall(function() t.priority_targets = {} t.ignore_unprioritised_targets = false end) end
+    if t.valid then
+      pcall(function()
+        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
+        t.ignore_unprioritised_targets = false
+      end)
+    end
   end
 end
 
