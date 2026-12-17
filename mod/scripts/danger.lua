@@ -8,6 +8,8 @@ local SEARCH = 160              -- tiles around a spot searched for nests and wo
 local WORM_MARGIN = 8           -- tiles kept beyond a worm's range
 local ROAMING = {"unit", "spider-unit", "segmented-unit"}
 local ROAMING_RADIUS = 30
+local SPAWNER_QUIET = 12        -- tiles from a spawner with no units out where its defenders still come at once
+local SPAWNER_UNITS = 30        -- units this near a spawner count as its defenders being out
 local DEATH_RADIUS = 20         -- deaths this close to a spot count against it
 local DEATH_MEMORY = 30 * 3600  -- ticks a death is remembered (30 minutes)
 local ROUTE_STEP = 8            -- tiles between the points checked along a route
@@ -51,7 +53,16 @@ function M.assess(surface, position)
   for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = SEARCH, force = "enemy",
     type = {"unit-spawner", "turret"}}) do
     local d, r = util.distance(enemy.position, position), reach(enemy)
-    if d < r then
+    if enemy.type == "unit-spawner" then
+      -- A spawner doesn't shoot: it is its defenders that kill. Units out round it (awake, or still coming) make its whole clearance
+      -- deadly; a quiet one only the ground next to it (where they come out the moment someone is there).
+      local awake = surface.count_entities_filtered{position = enemy.position, radius = SPAWNER_UNITS, force = "enemy", type = ROAMING} > 0
+      if d < SPAWNER_QUIET or (awake and d < r) then
+        worse("deadly", "within reach of an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away" .. (awake and ", its units are out" or "") .. ")")
+      elseif d < r then
+        worse("risky", "close to a quiet enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away, no units out)")
+      end
+    elseif d < r then
       worse("deadly", "within reach of an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away)")
     elseif d < r * 1.5 then
       worse("risky", "close to an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away)")
@@ -71,9 +82,11 @@ function M.assess(surface, position)
   -- One death alone says nothing (its corpse is always where it died, and a killer still around is found
   -- above); dying there again is a trap the checks above miss.
   local deaths = recent_deaths(surface, position)
-  if deaths >= 2 then worse("deadly", "the engineer died here " .. deaths .. " times in the last 30 minutes") end
+  -- (A warning, never a refusal by itself: a corpse and a tank stood at a spot where it died twice and nothing hostile was left.)
+  local warnings
+  if deaths >= 2 then warnings = {"the engineer died here " .. deaths .. " times in the last 30 minutes"} end
   local name = level == 2 and "deadly" or level == 1 and "risky" or "safe"
-  return {level = name, reasons = #reasons > 0 and reasons or nil}
+  return {level = name, reasons = #reasons > 0 and reasons or nil, warnings = warnings}
 end
 
 -- The worst spot on the straight line from `from` to `to` (the path walked can differ, but it goes the same way).
@@ -95,7 +108,8 @@ end
 
 -- A readable summary: "deadly: within reach of an enemy medium-worm-turret (20 tiles away)".
 function M.describe(a)
-  return a.level .. (a.reasons and (": " .. table.concat(a.reasons, "; ")) or "")
+  return a.level .. (a.reasons and (": " .. table.concat(a.reasons, "; ")) or "") ..
+    (a.warnings and ("; note: " .. table.concat(a.warnings, "; ")) or "")
 end
 
 return M

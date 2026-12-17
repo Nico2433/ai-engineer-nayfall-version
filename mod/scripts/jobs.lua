@@ -244,17 +244,16 @@ end
 local kinds = {}
 
 -- Refuse to send the engineer next to an enemy nest or worm: it would only get killed.
+local CORPSE_NEAR = 8
 local function check_safe(rec, position)
-  local base = util.base_near(util.enemy_bases(rec.entity.surface, position, util.NEST_CLEARANCE), position)
-  if base then
-    util.fail(serpent.line(util.pos(position)) .. " is " .. math.floor(util.distance(base.position, position)) ..
-      " tiles from an enemy " .. base.name .. " at " .. serpent.line(util.pos(base.position)) ..
-      "; its defenders would kill the engineer. Pick a spot at least " .. util.NEST_CLEARANCE .. " tiles from it")
-  end
-  -- Worms by their real range, roaming enemies, and spots where the engineer keeps dying (danger.lua).
+  -- Worms by their real range, spawners with their units out, roaming enemies (danger.lua); nests and worms by a flat distance blocked
+  -- a corpse 38 tiles from a quiet spawner that the owner called safe.
   local a = danger.assess(rec.entity.surface, position)
   if a.level == "deadly" then
-    util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")")
+    local c = rec.corpse
+    local near = c and c.entity and c.entity.valid and c.entity.surface == rec.entity.surface and util.distance(c.entity.position, position) <= CORPSE_NEAR
+    util.fail(serpent.line(util.pos(position)) .. " is too dangerous for the engineer (" .. danger.describe(a) .. ")" ..
+      (near and ". That's where your corpse is: recover_corpse goes in and out for it by itself (force true if the owner asked to try)" or ""))
   end
 end
 
@@ -286,6 +285,20 @@ kinds.walk = {
 -- Walk to the engineer's corpse and take everything back (mining its own corpse, like a player). `force`:
 -- the owner said to try even though it's dangerous. Turns back if the way gets deadly on the way.
 -- `quiet`: the mod started it by itself after a respawn; its end is told without waking the AI.
+-- The engineer's own corpse, once within reach: everything in it at once (mining a character corpse by script is one tick), then
+-- M.corpse_grabbed (the best armor and guns put on). The walk to it, an evade reaction or a hit must not leave it standing beside it.
+-- Returns the job's result, or nil when it isn't within reach (or there is none).
+function M.grab_corpse(rec)
+  local c, e = rec.corpse, rec.entity
+  if not (c and c.entity and c.entity.valid and e and e.valid) or c.entity.surface ~= e.surface then return nil end
+  if util.distance(e.position, c.entity.position) > e.reach_distance - 0.5 then return nil end
+  local before = e.get_main_inventory().get_item_count()
+  if not e.mine_entity(c.entity, true) then return nil end
+  rec.corpse = nil
+  if M.corpse_grabbed then pcall(M.corpse_grabbed, rec) end
+  return {recovered = e.get_main_inventory().get_item_count() - before, inventory = util.contents(e.get_main_inventory()), grabbed_at_once = true}
+end
+
 kinds.recover = {
   start = function(rec, args)
     local c = rec.corpse
@@ -293,7 +306,8 @@ kinds.recover = {
     if c.entity.surface ~= rec.entity.surface then util.fail("The corpse is on " .. c.entity.surface.name .. ", another surface") end
     if not args.force then
       local a = danger.assess_route(rec.entity.surface, rec.entity.position, c.entity.position)
-      if a.level ~= "safe" then
+      -- (Risky is allowed: it is a grab in and out, within reach. Only a deadly way, a current threat, is refused.)
+      if a.level == "deadly" then
         util.fail("Not started: the way to the corpse at " .. serpent.line(util.pos(c.entity.position)) .. " is " ..
           danger.describe(a) .. ". Your owner decides: ask them, or, if they said to try anyway, get armed first " ..
           "(turrets, ammo, armor) and call recover_corpse with force true")
@@ -310,7 +324,12 @@ kinds.recover = {
       local a = danger.assess(e.surface, e.position)
       if a.level == "deadly" then util.fail("Turned back on the way to the corpse: " .. danger.describe(a)) end
     end
+    -- (Within reach is enough: grabbed and away, not walked up to and stood beside while the enemies come.)
+    local got = M.grab_corpse(rec)
+    if got then return got end
     if not approach(rec, job, job.target, 2) then return nil end
+    got = M.grab_corpse(rec)
+    if got then return got end
     local before = e.get_main_inventory().get_item_count()
     e.mine_entity(c.entity, true)
     rec.corpse = nil
@@ -1743,6 +1762,21 @@ kinds.pickup = {
       engineer.halt(rec)
       compat.removed(job.unit) -- (a mod's helper entities for it, like Obsidiax's heater)
       return {picked_up = job.name}
+    end
+    if job.target.type == "character-corpse" then
+      -- (A character's corpse is taken whole in one tick, not mined for seconds.)
+      if rec.corpse and rec.corpse.entity == job.target then
+        local got = M.grab_corpse(rec)
+        if got then return {picked_up = job.name, recovered = got.recovered, inventory = got.inventory} end
+      end
+      if approach(rec, job, job.target.position, e.reach_distance - 1) then
+        local before = e.get_main_inventory().get_item_count()
+        if e.mine_entity(job.target, true) then
+          if M.corpse_grabbed then pcall(M.corpse_grabbed, rec) end
+          return {picked_up = job.name, recovered = e.get_main_inventory().get_item_count() - before}
+        end
+      end
+      return nil
     end
     if not approach(rec, job, job.target.position, e.reach_distance - 0.5) then return nil end
     -- Picking up takes a second or two; one that never finishes would hold up everything else.

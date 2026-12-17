@@ -161,11 +161,83 @@ async fn body(server: &Server) -> R<()> {
         .lua(&format!("local c={ENGINEER} c.teleport({{-60,0}}) c.die()"))
         .await?;
     feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    // (A warning, never a refusal on its own: nothing hostile is there.)
     let walk = feed.game.tool("walk_to", json!({"x": -60, "y": 0})).await?;
     check!(
         "corpse/died-twice",
-        !walk.ok && walk.error.contains("died here 2 times"),
-        "a spot it died at twice is refused: {}",
+        walk.ok,
+        "a spot it died at twice, with nothing hostile there, is walked to: {}",
+        walk.error
+    );
+    let a = super::util::modl(
+        server,
+        "local D = mod('danger') local a = D.assess(game.surfaces[1], {x = -60, y = 0}) rcon.print(a.level .. '|' .. tostring(a.warnings and a.warnings[1]))",
+    )
+    .await?;
+    check_match!(
+        "corpse/died-twice",
+        a.trim(),
+        "^safe\\|the engineer died here 2 times",
+        "the deaths are a warning: {a}"
+    );
+    feed.game.tool("stop", json!({})).await?;
+
+    // A corpse 38 tiles from a quiet spawner (no units out): recover_corpse goes, grabs it at once and comes back; a walk_to at a corpse in a
+    // deadly spot says to use recover_corpse.
+    server
+        .lua(&format!("local c={ENGINEER} c.teleport({{100,100}}) c.insert{{name=\"stone-brick\",count=30}} c.die()"))
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    server
+        .lua("local s=game.surfaces[1] storage.test_spawner=s.create_entity{name='biter-spawner', position={138,100}, force='enemy'} storage.test_spawner.active=false for _, u in pairs(s.find_entities_filtered{type='unit', force='enemy'}) do u.destroy() end rcon.print(1)")
+        .await?;
+    // (A new spawner puts a unit out within a moment: those are cleared, so it is a quiet one.)
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    server.lua("for _, u in pairs(game.surfaces[1].find_entities_filtered{type='unit', force='enemy'}) do u.destroy() end rcon.print(1)").await?;
+    let go = feed.game.tool("recover_corpse", json!({})).await?;
+    check!(
+        "corpse/quiet-spawner",
+        go.ok,
+        "a quiet spawner 38 tiles away doesn't stop it: {}",
+        go.error
+    );
+    server
+        .until("the corpse of the quiet spot taken", 90.0, async || {
+            let n = crate::case::number(&server.lua("rcon.print(#game.surfaces[1].find_entities_filtered{type='character-corpse', position={100,100}, radius=6})").await?);
+            Ok((n == 0.0).then_some(()))
+        })
+        .await?;
+    check_eq!(
+        "corpse/quiet-spawner",
+        crate::case::number(
+            &server
+                .lua("rcon.print(#game.surfaces[1].find_entities_filtered{type='character-corpse', position={100,100}, radius=6})")
+                .await?
+        ),
+        0.0,
+        "grabbed (older corpses of the other cases stand elsewhere)"
+    );
+    check_eq!(
+        "corpse/quiet-spawner",
+        bricks(server).await?,
+        30.0,
+        "with its bricks"
+    );
+    server
+        .lua("storage.test_spawner.destroy() local e = game.surfaces[1].find_entities_filtered{type='character'}[1] e.teleport({0,0}) rcon.print(1)")
+        .await?;
+    server
+        .lua(&format!("local c={ENGINEER} c.teleport({{120,0}}) c.die()"))
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    server
+        .lua("storage.test_worm=game.surfaces[1].create_entity{name='medium-worm-turret', position={125,0}, force='enemy'} rcon.print(1)")
+        .await?;
+    let walk = feed.game.tool("walk_to", json!({"x": 121, "y": 0})).await?;
+    check!(
+        "corpse/walk-hint",
+        !walk.ok && walk.error.contains("recover_corpse"),
+        "walk_to at the corpse names recover_corpse: {}",
         walk.error
     );
     println!("Corpse test passed.");

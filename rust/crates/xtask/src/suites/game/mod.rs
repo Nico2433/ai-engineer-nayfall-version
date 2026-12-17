@@ -150,6 +150,7 @@ async fn body(server: &Server) -> R<()> {
     base::run(&ctx).await?;
     respawn_in_any_controller(&ctx).await?;
     owner_presence_and_sources(&ctx).await?;
+    corpse_grabbed_under_attack(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
     Ok(())
@@ -309,6 +310,54 @@ async fn owner_presence_and_sources(c: &Ctx<'_>) -> R<()> {
         r["annotated"].as_str().unwrap_or(""),
         r"^go there \[NEW ping with this message from Owner at \(2,2\), 0s ago\] \[earlier ping, an old one from Owner at \(1,1\), 114s ago\]$",
         "newest first, this request's marked: {r}"
+    );
+    Ok(())
+}
+
+/// The engineer reaches its corpse with biters coming: everything is taken in one tick, armor and gun put on, and only then the evade
+/// reaction (a live run stood beside the corpse until the enemies came). A hit on the way does the same from within reach.
+async fn corpse_grabbed_under_attack(c: &Ctx<'_>) -> R<()> {
+    let raw = crate::suites::util::modl(
+        c.server,
+        &r#"local ok, err = pcall(function() local J = mod("jobs") local rec = storage.engineers[0] local e = rec.entity local s = e.surface local out = {}
+        e.get_inventory(defines.inventory.character_armor).clear() e.get_inventory(defines.inventory.character_guns).clear()
+        local at = {x = e.position.x + 5, y = e.position.y}
+        local dead = s.create_entity{name = "character", position = at, force = e.force}
+        dead.insert{name = "heavy-armor", count = 1} dead.insert{name = "submachine-gun", count = 1} dead.insert{name = "firearm-magazine", count = 40} dead.insert{name = "iron-plate", count = 200}
+        dead.die()
+        local corpse = s.find_entities_filtered{type = "character-corpse", position = at, radius = 3}[1]
+        rec.corpse = {entity = corpse, position = at, surface = s.name}
+        J.start(rec, "recover", {force = true})
+        local biter = s.create_entity{name = "small-biter", force = "enemy", position = {x = at.x + 12, y = at.y}}
+        local tick = game.tick
+        e.damage(2, game.forces.enemy, "physical", biter)
+        out.same_tick = game.tick == tick
+        out.corpse_left = rec.corpse == nil and not corpse.valid
+        out.plates = e.get_item_count("iron-plate")
+        out.armor = e.get_inventory(defines.inventory.character_armor)[1].valid_for_read and e.get_inventory(defines.inventory.character_armor)[1].name or "none"
+        local gun = e.get_inventory(defines.inventory.character_guns)
+        out.gun = gun[1].valid_for_read and gun[1].name or "none"
+        out.job = rec.job and rec.job.kind or "none"
+        biter.destroy() rec.job = nil
+        rcon.print(helpers.table_to_json(out)) end) if not ok then rcon.print(tostring(err)) end"#
+            .replace('\n', " "),
+    )
+    .await?;
+    let r: Value = serde_json::from_str(raw.trim()).map_err(|e| format!("{e}: {raw}"))?;
+    check!(
+        "game/corpse-grab",
+        r["same_tick"] == json!(true)
+            && r["corpse_left"] == json!(true)
+            && r["plates"] == json!(200)
+            && r["armor"] == json!("heavy-armor")
+            && r["gun"] == json!("submachine-gun"),
+        "everything taken and put on in the tick of the first hit ({r})"
+    );
+    check_eq!(
+        "game/corpse-grab",
+        r["job"],
+        json!("evade"),
+        "and only then the evade reaction ({r})"
     );
     Ok(())
 }

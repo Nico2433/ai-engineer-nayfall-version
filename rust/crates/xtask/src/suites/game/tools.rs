@@ -1223,7 +1223,7 @@ async fn enemies(c: &Ctx<'_>) -> R<()> {
         case,
         "walk_to",
         json!({"x":num(&nest["position"]["x"])+10.,"y":nest["position"]["y"]}),
-        "from an enemy biter-spawner",
+        "within reach of an enemy biter-spawner",
     )
     .await?;
     c.lua(r#"storage.test_nest.destroy()"#).await?;

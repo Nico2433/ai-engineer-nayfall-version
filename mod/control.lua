@@ -390,7 +390,13 @@ script.on_event(defines.events.on_entity_damaged, function(event)
   -- Hostile: any force that is an enemy of the damaged thing's (the biters, a mod's natives), not just the one named `enemy`.
   local attacker = event.force or (event.cause and event.cause.valid and event.cause.force) or nil
   if attacker and entity.force and entity.force.is_enemy(attacker) then
-    if entity.type == "character" then defense.engineer_hit(entity, event)
+    if entity.type == "character" then
+      -- A corpse of its own within reach is taken before anything else (the evade reaction replaces the job that was walking to it).
+      for _, id in ipairs(util.engineer_order()) do
+        local rec = storage.engineers[id]
+        if rec.entity == entity and rec.corpse then jobs.grab_corpse(rec) end
+      end
+      defense.engineer_hit(entity, event)
     elseif entity.type == "car" or entity.type == "spider-vehicle" then defense.ride_hit(entity, event)
     else defense.note_attack(entity) end
   elseif entity.type == "character" and storm.stormy(entity.surface) then
@@ -398,6 +404,8 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     if (source and source.type == "lightning") or (not source and event.damage_type and event.damage_type.name == "electric") then storm.struck(entity) end
   end
 end, damaged_filters)
+-- What a corpse gave back is put on at once: the best armor and guns, the grid filled.
+jobs.corpse_grabbed = function(rec) defense.arm(rec, {surplus = true, quiet = true}) end
 -- Turrets owned by the engineer stay loaded while it is idle (keep-busy on Nauvis does its own).
 script.on_nth_tick(defense.UPKEEP_TICKS, function()
   defense.tick()
