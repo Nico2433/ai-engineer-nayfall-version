@@ -115,7 +115,14 @@ local function step_walk(rec, walk)
   walk.checked = walk.checked or game.tick
   if game.tick - walk.checked >= 30 then
     walk.checked = game.tick
-    if walk.last and util.distance(walk.last, e.position) < 0.15 then
+    -- Stuck is no progress toward the waypoint, not only no movement: a character pressed against a wall slides along it, back and forth,
+    -- moving more than 0.15 each check and never arriving (a live-test run stood 532000 ticks beside a ruin that way).
+    local goal = waypoint and waypoint.position or walk.target
+    local d = util.distance(e.position, goal)
+    if walk.best_index ~= walk.index or not walk.best_d or d < walk.best_d - 0.3 then
+      walk.best_index, walk.best_d, walk.best_tick = walk.index, d, game.tick
+    end
+    if (walk.last and util.distance(walk.last, e.position) < 0.15) or game.tick - walk.best_tick >= STUCK_TICKS then
       walk.stuck = (walk.stuck or 0) + 30
     else
       walk.stuck = 0
@@ -128,7 +135,7 @@ local function step_walk(rec, walk)
     end
     if walk.stuck >= limit then
       walk.ground_only = true
-      walk.stuck, walk.repaths = 0, (walk.repaths or 0) + 1
+      walk.stuck, walk.repaths, walk.best_d = 0, (walk.repaths or 0) + 1, nil
       if walk.repaths > REPATHS then return unstick(rec, walk) end
       walk.path = nil
     end
