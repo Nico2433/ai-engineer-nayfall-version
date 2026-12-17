@@ -4531,7 +4531,9 @@ async fn mixed(server: &Server) -> R<()> {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         let st = modl(server, &format!(
             "{H}local s=game.surfaces[1] local e=s.find_entities_filtered{{type='character'}}[1] if not e then rcon.print('-1 0') return end local left=s.count_entities_filtered{{force='enemy',type='unit'}} \
-                 rcon.print(H.burning(H.hazards(e),e.position,1.6)..' '..left)"
+                 local r=storage.engineers[0] local near,nd=0,999 for _,u in ipairs(s.find_entities_filtered{{position=e.position,radius=30,force='enemy',type='unit'}}) do near=near+1 local d=math.sqrt((u.position.x-e.position.x)^2+(u.position.y-e.position.y)^2) if d<nd then nd=d end end \
+                 local hz=H.hazards(e) local cl={{}} for i,h in ipairs(hz) do if i<=3 then cl[#cl+1]=string.format('%.0f,%.0f r%.1f',h.position and h.position.x or 0,h.position and h.position.y or 0,h.radius or 0) end end \
+                 rcon.print(H.burning(hz,e.position,1.6)..' '..left..' | hp '..string.format('%.0f',e.health)..' near '..near..' nearest '..string.format('%.1f',nd)..' job '..tostring(r.job and (r.job.kind..'/'..tostring(r.job.stance)))..' walk '..tostring(e.walking_state.walking)..'/'..tostring(e.walking_state.direction)..' shoot '..tostring(e.shooting_state.state)..' esc '..tostring(r.job and r.job.escaping)..' slowf '..tostring(e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index or 1].prototype.attack_parameters.movement_slow_down_factor)..' clouds '..#hz..' ['..table.concat(cl,';')..']')"
             ))
             .await?;
         let mut p = st.split_whitespace();
@@ -4539,9 +4541,7 @@ async fn mixed(server: &Server) -> R<()> {
             p.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0),
             p.next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0),
         );
-        if samples < 3.0 {
-            println!("toxic sample: {st}");
-        }
+        println!("toxic sample {samples}: {st}");
         samples += 1.0;
         if burn > 0.0 {
             run += 1.0;
@@ -6404,9 +6404,9 @@ async fn spacing(server: &Server) -> R<()> {
                u.commandable.set_command{{type=defines.command.attack_area,destination={{0,0}},radius=15,distraction=defines.distraction.by_enemy}} end rcon.print(#storage.ring)"
         )
     };
-    let mut sums = vec![[0.0f64; 2]; 2];
-    for (k, r) in [3.5f64, spaced_r].into_iter().enumerate() {
-        for _ in 0..4 {
+    let mut sums = vec![[0.0f64; 2]; 3];
+    for (k, r) in [3.5f64, 5.0, spaced_r].into_iter().enumerate() {
+        for _ in 0..6 {
             server.lua(&wave(r)).await?;
             server.lua("game.speed=5 rcon.print(1)").await?;
             tokio::time::sleep(std::time::Duration::from_secs(14)).await;
@@ -6424,8 +6424,8 @@ async fn spacing(server: &Server) -> R<()> {
         }
     }
     println!(
-        "spacing waves (health left, turrets standing, three waves of six): tight {:?}, spaced (radius {spaced_r}) {:?}",
-        sums[0], sums[1]
+        "spacing waves (health left, turrets standing, six waves of six): tight (radius 3.5) {:?}, a tile or two more (radius 5) {:?}, spaced (radius {spaced_r}) {:?}",
+        sums[0], sums[1], sums[2]
     );
     // (Measured, not asserted: six turrets in a tight ring kept all eighteen standing over three waves of behemoth spitters, the same turrets
     // on the ring fortify would space for the splash kept twelve of eighteen - the spacing the owner asked for lost turrets here, because
