@@ -53,6 +53,14 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("siege") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", 34466)?;
+                session.server(o, siege).await?;
+            } else {
+                println!("defense/siege skipped: set FACTORIO_MODS to run it");
+            }
+        }
         if wanted("layers") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", 34465)?;
@@ -5745,5 +5753,89 @@ async fn layers(server: &Server) -> R<()> {
             r.trim()
         );
     }
+    Ok(())
+}
+
+/// Siege: a medium worm and a nest out-range the turrets; the engineer has the sniper rifle (the combat mods' `sniper-rifle`, whose range
+/// times its ammo's passes the worm's) and turrets for the waves. `clear` chooses the siege, reports the estimate of both ways, the
+/// engineer shoots the worm first and then the nest from outside every reach, and ends unhurt.
+async fn siege(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-siege"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let set = server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0.3,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} \
+             for _,i in ipairs({{{{'sniper-rifle',1}},{{'sniper-magazine-1',80}},{{'gun-turret',8}},{{'piercing-rounds-magazine',200}},{{'stone-wall',20}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             storage.nest={{}} for _,n in ipairs({{{{'medium-worm-turret',86,0}},{{'biter-spawner',96,2}}}}) do storage.nest[#storage.nest+1]=s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end rcon.print(#storage.nest)"
+        ))
+        .await?;
+    println!("siege setup: {set}");
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = tool(&feed, "clear", json!({"x": 90, "y": 0})).await?;
+    println!("siege started: {started}");
+    check!(
+        "defense/siege",
+        started["first"]["method"] == json!("siege")
+            && started["first"]["estimate"]["siege"].is_string()
+            && started["first"]["estimate"]["assault"].is_string(),
+        "clear chooses the siege and reports both estimates: {}",
+        started["first"]
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    let mut low = 1.0f64;
+    let begin = std::time::Instant::now();
+    loop {
+        feed.poll().await?;
+        if feed.count("job_done") > done
+            || feed.count("job_failed") > failed
+            || begin.elapsed().as_secs() > 500
+        {
+            break;
+        }
+        let h = num(
+            server,
+            &format!("local e={E} rcon.print(e.health/e.max_health)"),
+        )
+        .await?;
+        low = low.min(h);
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    if let Some(e) = feed.of("job_failed").get(failed) {
+        return Err(format!("the siege failed: {}", e["data"]));
+    }
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("siege done: {result}");
+    let left = num(
+        server,
+        "local n=0 for _,t in ipairs(storage.nest) do if t.valid then n=n+1 end end rcon.print(n)",
+    )
+    .await?;
+    println!("siege: lowest health {low:.2}, nest members left {left}");
+    let order = result["siege"]["targets_in_order"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    check!(
+        "defense/siege",
+        left == 0.0
+            && low > 0.9
+            && order.first() == Some(&json!("medium-worm-turret"))
+            && order.contains(&json!("biter-spawner")),
+        "the worm first, then the nest, the engineer unhurt: left {left}, lowest {low:.2}, order {order:?}"
+    );
     Ok(())
 }

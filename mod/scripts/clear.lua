@@ -329,7 +329,8 @@ local function turret_plan(rec, group)
     return nil, "need " .. n .. " " .. turret .. " (have or can make " .. turrets .. ") and " .. magazines .. " " .. ammo ..
       " (have or can make " .. rounds .. ")"
   end
-  return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note}
+  return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
+    seconds = seconds, cost = cost, depth = depth}
 end
 
 -- How far a vehicle stays from what it shoots at with this gun: well inside its range, past a worm's reach where the gun allows.
@@ -589,6 +590,134 @@ local function route_threat(rec, to, ignore)
   return nil
 end
 
+
+-- A siege (the group is too strong, or out-ranges the turrets, to assault): a fortified position just outside every reach of the group
+-- (turrets and walls in front, support turrets behind with target filters), and the engineer shooting from it with the gun that out-ranges
+-- the worms - range times its ammo's range modifier - worms first, then the nests that feed the waves, the position moving up as they fall.
+local SIEGE_MARGIN = 5       -- tiles outside the farthest reach, for the engineer
+local SIEGE_FRONT = 2        -- the turrets stand this much nearer the nest than the engineer (still outside every reach)
+
+local function structures(list)
+  local out = {}
+  for _, f in ipairs(list) do if f.proto.type ~= "unit" then out[#out + 1] = f end end
+  return out
+end
+
+-- Where the siege stands for `group`: {first (the nearest member), stand, at (turrets), safe, depth (stand's distance to first)}.
+local function from_toward(from, toward, distance)
+  local x, y = toward.x - from.x, toward.y - from.y
+  local len = math.sqrt(x * x + y * y)
+  if len < 0.1 then x, y, len = -1, 0, 1 end
+  return {x = from.x + x / len * distance, y = from.y + y / len * distance}
+end
+
+local function siege_positions(e, group)
+  local first
+  for _, t in ipairs(group) do
+    if not first or util.distance(e.position, t.position) < util.distance(e.position, first.position) then first = t end
+  end
+  local dist = 0
+  for _, t in ipairs(group) do dist = math.max(dist, reach_of(t) + util.distance(t.position, first.position)) end
+  dist = dist + SIEGE_MARGIN
+  return {first = first, stand = from_toward(first.position, e.position, dist), at = from_toward(first.position, e.position, dist - SIEGE_FRONT),
+    safe = from_toward(first.position, e.position, dist + 14), depth = dist}
+end
+
+-- The loaded (or loadable) gun with the longest effective range: {gun slot, ammo, range, rate, mult, name}.
+local function long_gun(e)
+  local guns, slots, best = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo), nil
+  for i = 1, #guns do
+    local gun = guns[i]
+    if gun.valid_for_read then
+      local ap = gun.prototype.attack_parameters
+      local ammo = slots[i].valid_for_read and slots[i].name or H.best_ammo(e, H.categories_of(ap), 10)
+      if ammo and threat.blast(ammo) == 0 then
+        local range = (ap.range or 0) * (threat.ammo(ammo).range_mod or 1)
+        local stats = threat.shot_stats(e.force, ap, ammo)
+        if not best or range > best.range then best = {gun = i, ammo = ammo, range = range, rate = stats.rate, mult = stats.mult, name = gun.name} end
+      end
+    end
+  end
+  return best
+end
+
+-- Turrets of the pack that reach as far as the gun (mortars, artillery pieces of a turret kind), with ammo to match: they take the targets
+-- the siege names and nothing else.
+local function support_plan(e, reach, front)
+  local best
+  for _, st in ipairs(e.get_main_inventory().get_contents()) do
+    local ok, placed = pcall(function() return prototypes.item[st.name].place_result end)
+    if ok and placed and placed.type == "ammo-turret" and placed.name ~= front then
+      local ap = placed.attack_parameters
+      local ammo = H.best_ammo(e, H.categories_of(ap), 4)
+      if ap and ammo and (ap.range or 0) * (threat.ammo(ammo).range_mod or 1) >= reach * 0.8 and (not best or ap.range > best.range) then
+        best = {item = st.name, proto = placed.name, ammo = ammo, range = ap.range, n = math.min(st.count, 3),
+          each = math.max(math.min(math.floor(e.get_item_count(ammo) / math.min(st.count, 3)), 20), 1)}
+      end
+    end
+  end
+  return best
+end
+
+-- The siege plan, or nil and why not. `waves`: the front turrets are sized for what the nests send over the whole siege.
+local function siege_plan(rec, group)
+  local e = rec.entity
+  local gun = long_gun(e)
+  if not gun then return nil, "siege: no loaded gun" end
+  local pos = siege_positions(e, group)
+  local worst = 0
+  for _, t in ipairs(group) do worst = math.max(worst, reach_of(t)) end
+  if gun.range < pos.depth + 1 then
+    return nil, "siege: " .. gun.name .. " reaches " .. math.floor(gun.range) .. " tiles, the position out of every reach is " .. math.floor(pos.depth) ..
+      " from the nest (the longest reach there is " .. math.floor(worst) .. ")"
+  end
+  local list = foes(e, group)
+  local mine = structures(list)
+  local seconds, _, _ = fight(mine, gun.ammo, gun.rate, gun.mult, {})
+  if not seconds then return nil, "siege: " .. gun.name .. " can't hurt a " .. tostring(select(2, fight(mine, gun.ammo, gun.rate, gun.mult, {}))) end
+  seconds = seconds * 1.3
+  local rounds = seconds * gun.rate * 1.5
+  local have = (e.get_inventory(defines.inventory.character_ammo)[gun.gun].valid_for_read and e.get_inventory(defines.inventory.character_ammo)[gun.gun].count or 0)
+    + e.get_item_count(gun.ammo)
+  if have * math.max(prototypes.item[gun.ammo].magazine_size or 1, 1) < rounds then
+    return nil, "siege: " .. gun.ammo .. " for about " .. math.floor(rounds) .. " shots (have " .. have .. " magazines)"
+  end
+  -- Front turrets for the waves: the units the nests send over the siege (the units present now, the ones a spawn cooldown a nest brings,
+  -- each by its damage and health), the same arithmetic as the assault's.
+  local held = function(n) return e.get_item_count(n) end
+  local turret = H.item_for(e.force, "ammo-turret", held, e)
+  local front
+  if turret then
+    local proto = prototypes.item[turret].place_result
+    local cats = H.categories_of(proto.attack_parameters)
+    local ammo = H.best_ammo(e, cats, 10) or H.craftable_ammo(e, cats) or H.best_ammo(e, cats)
+    if ammo then
+      local ap = proto.attack_parameters
+      local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
+      local units = {}
+      for _, f in ipairs(list) do if f.proto.type == "unit" then units[#units + 1] = f end end
+      local usec, incoming = fight(units, ammo, stats.rate, stats.mult, threat.resistances(proto))
+      local busy = keeping_up(e, group, ammo, stats.rate, stats.mult)
+      local n = 3
+      if usec then n = math.max(math.ceil(math.sqrt(incoming * usec / proto.get_max_health()) * MARGIN), math.ceil(busy * 2) + 1, 3) end
+      -- (The nests keep sending for the whole siege: a turret's rounds cover what arrives in it.)
+      local per_unit = 0
+      for _, f in ipairs(units) do per_unit = per_unit + f.proto.get_max_health() end
+      local magazines = math.max(math.ceil(math.max(busy, 0.3) * seconds * stats.rate * 1.5 / math.max(prototypes.item[ammo].magazine_size or 1, 1)), n * 10)
+      if n > TURRET_CAP then return nil, "siege: the waves would take " .. n .. " " .. turret .. " (over " .. TURRET_CAP .. ")" end
+      local have_t, have_a = held(turret) + craftable(e, turret), held(ammo) + craftable(e, ammo)
+      if have_t < n or have_a < magazines then
+        return nil, "siege: " .. n .. " " .. turret .. " (have or can make " .. have_t .. ") and " .. magazines .. " " .. ammo .. " (" .. have_a .. ") for the waves"
+      end
+      front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range}
+    end
+  end
+  if not front then return nil, "siege: no turret to hold the waves can be made yet" end
+  local support = support_plan(e, gun.range, front.turret)
+  return {gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
+    n = front.n, each = front.each, support = support, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+end
+
 local function choose(rec, job, group)
   local why = {}
   -- A vehicle named (clear's `vehicle`): it is the way, or the job says why not.
@@ -602,6 +731,26 @@ local function choose(rec, job, group)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   why[#why + 1] = job.artillery_why or "no loaded artillery in range"
   local plan, no = turret_plan(rec, group)
+  -- Assault or siege: the siege when the assault can't be done, would put someone inside a worm's reach (a dash in to place turrets) or
+  -- takes a crowd of turrets; the estimate of both goes with the plan.
+  local siege, siege_no = siege_plan(rec, group)
+  if siege then
+    local assault = plan and (plan.n .. " " .. plan.turret .. ", about " .. math.floor(plan.seconds) .. " s" ..
+      ((plan.cost or 0) > 0 and (", standing in a worm's reach for a dash worth about " .. math.floor(plan.cost) .. " damage") or ", no reach crossed")) or
+      ("not possible (" .. no .. ")")
+    local sieging = siege.gun_name .. " (" .. math.floor(siege.range) .. " tiles) from " .. math.floor(siege.depth) .. " tiles, about " ..
+      math.floor(siege.seconds) .. " s and " .. math.floor(siege.rounds) .. " shots, " .. siege.n .. " " .. siege.turret ..
+      " for the waves" .. (siege.support and (" and " .. siege.support.n .. " " .. siege.support.item .. " in support") or "") .. ", nothing inside any reach"
+    local pick_siege = not plan or blocked or (plan.cost or 0) > 0 or plan.n > 6
+    siege.estimate = {assault = assault, siege = sieging,
+      chosen = pick_siege and "siege" or "assault",
+      why = pick_siege and (not plan and "the assault can't be done" or blocked and "the way to the assault's spot is not safe" or
+        (plan.cost or 0) > 0 and "the assault stands in a worm's reach, the siege never does" or "the assault needs " .. plan.n .. " turrets at once") or
+        "the assault crosses no reach and needs few turrets: it's quicker"}
+    if pick_siege then siege.method = "siege"; return siege end
+    if plan and not blocked then plan.method = "turrets"; plan.estimate = siege.estimate; return plan end
+  end
+  if siege_no then why[#why + 1] = siege_no end
   if plan and not blocked then plan.method = "turrets"; return plan end
   why[#why + 1] = plan and blocked or no
   local other = in_the_way(rec.entity, group)
@@ -653,7 +802,10 @@ local function report(job, stopped)
   local standing = {}
   for _, t in ipairs(job.turrets or {}) do if t.valid then standing[#standing + 1] = util.pos(t.position) end end
   return {nests_destroyed = job.spawners - nests, worms_destroyed = job.total - job.spawners - worms, nests_left = nests, worms_left = worms,
-    methods = job.methods,
+    methods = job.methods, estimate = job.estimate,
+    siege = job.siege and {gun = job.plan and job.plan.gun_name, targets_in_order = job.siege.order, walls = job.siege.walls,
+      support_turrets = job.siege.support and #job.siege.support, position_moves = job.siege.moves, reloads = job.siege.reloads,
+      units_that_came_near = job.siege.near},
     turrets_placed = job.placed, turrets_recovered = job.recovered, turrets_lost = job.lost,
     ammo_used = job.ammo_used, reloaded = job.reloaded, reload_gave_up = job.reload_gave_up, reload_why = job.reload_why, artillery_shells_aimed = job.flares, turrets_still_standing = #standing > 0 and standing or nil,
     stopped = stopped, survivors = job.survivors, armed = job.armed,
@@ -666,6 +818,7 @@ end
 
 local function finish(job, stopped, rec)
   if rec then settle(rec, job) end
+  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
   if stopped and job.total == #alive(job.all) and job.placed == 0 and job.flares == 0 then util.fail("Not cleared: " .. stopped) end
   return report(job, stopped)
 end
@@ -824,12 +977,14 @@ function stages.pick(rec, job)
   job.safe, job.stand = nil, nil
   if plan.method == "on foot" or plan.method == "vehicle" then job.stock = stock(rec, job) end
   job.methods[plan.method] = true
+  job.estimate = plan.estimate or job.estimate
   local d = util.pos(group[1].position)
   job.describe = "clearing the nests at " .. serpent.line(d) .. " with " .. plan.method
   if plan.method == "artillery" then next_stage(job, "artillery")
   elseif plan.method == "spidertron" then next_stage(job, "board")
   elseif plan.method == "vehicle" then next_stage(job, "drive")
   elseif plan.method == "on foot" then next_stage(job, "advance")
+  elseif plan.method == "siege" then next_stage(job, "siege_prepare")
   else next_stage(job, "prepare") end
 end
 
@@ -1026,6 +1181,12 @@ function stages.recover(rec, job)
   standing(job) -- (the ones picked up are gone from the list)
   job.lost = job.placed - job.recovered - #job.turrets
   if (job.stalled or 0) >= 2 then return finish(job, "the turrets stopped making headway with " .. plan.ammo) end
+  if job.after_recover then
+    local to = job.after_recover
+    job.after_recover = nil
+    next_stage(job, to)
+    return
+  end
   next_stage(job, "pick")
 end
 
@@ -1113,6 +1274,174 @@ function stages.fight(rec, job)
   end
   if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
   shoot(e, shot, e.position, plan.range)
+end
+
+
+---------------------------------------------------------------------------
+-- Siege stages
+
+local function siege_names(job, first)
+  local out, seen = {}, {}
+  local function add(t) if t.valid and not seen[t.name] then seen[t.name] = true; out[#out + 1] = t.name end end
+  if first then add(first) end
+  for _, t in ipairs(alive(job.group)) do if t.type == "turret" then add(t) end end
+  for _, t in ipairs(alive(job.group)) do add(t) end
+  return out
+end
+
+local function siege_unfilter(job)
+  if job.siege and job.siege.filtered then defense.clear_target_filter(job.siege.filtered) job.siege.filtered = nil end
+end
+
+function stages.siege_prepare(rec, job)
+  local e, plan = rec.entity, job.plan
+  if e.crafting_queue_size > 0 then return end
+  for _, want in ipairs({{plan.turret, plan.n}, {plan.tammo, plan.n * plan.each}}) do
+    local short = want[2] - e.get_item_count(want[1])
+    if short > 0 and H.craft(rec, want[1], short, true) > 0 then return end
+  end
+  local pos = siege_positions(e, job.group)
+  job.siege = job.siege or {moves = 0}
+  job.siege.placed = false
+  job.siege.at, job.siege.first = pos.at, {x = pos.first.position.x, y = pos.first.position.y}
+  job.stand, job.safe, job.first, job.at = ground(e, pos.stand), ground(e, pos.safe), job.siege.first, pos.at
+  job.siege.far = e.surface.find_non_colliding_position("character", pos.safe, 12, 0.5) and true
+  next_stage(job, "siege_muster")
+end
+
+function stages.siege_muster(rec, job)
+  local there, why = walk(rec, job, job.safe, true)
+  if why then return finish(job, why, rec) end
+  if there then next_stage(job, "siege_approach") end
+end
+
+-- Walls an arc in front of the turrets (as many as the pack has), then the front turrets and the support ones behind the engineer.
+local function fortify_siege(rec, job)
+  local e, plan = rec.entity, job.plan
+  local at, first = job.at, job.siege.first
+  local ux, uy = first.x - at.x, first.y - at.y
+  local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
+  ux, uy = ux / len, uy / len
+  local made = place(rec, job, {n = plan.n, turret = plan.turret, proto = plan.proto, ammo = plan.tammo, each = plan.each})
+  if made == 0 then return false end
+  local walls = 0
+  if prototypes.entity["stone-wall"] then
+    for k = -4, 4 do
+      if e.get_item_count("stone-wall") == 0 then break end
+      local p = {x = at.x + ux * 4.5 - uy * k * 1.0, y = at.y + uy * 4.5 + ux * k * 1.0}
+      if util.can_build(e.surface, e.force, "stone-wall", p, 0) and util.distance(p, first) > util.distance(at, first) - 6 then
+        local w = e.surface.create_entity{name = "stone-wall", position = p, force = e.force, raise_built = true}
+        if w then e.remove_item{name = "stone-wall", count = 1} walls = walls + 1 end
+      end
+    end
+  end
+  job.siege.walls = walls
+  job.siege.support = {}
+  local sup = plan.support
+  if sup then
+    for i = 1, sup.n do
+      if e.get_item_count(sup.item) == 0 then break end
+      local want = {x = job.stand.x - ux * 3 - uy * (i - 2) * 3, y = job.stand.y - uy * 3 + ux * (i - 2) * 3}
+      local spot = e.surface.find_non_colliding_position(sup.proto, want, 5, 0.5, true)
+      if spot then
+        local t = e.surface.create_entity{name = sup.proto, position = spot, force = e.force, raise_built = true,
+          direction = defines.direction[({"north", "east", "south", "west"})[math.floor(math.atan2(ux, -uy) / (math.pi / 2) + 0.5) % 4 + 1]]}
+        if t then
+          e.remove_item{name = sup.item, count = 1}
+          job.placed = job.placed + 1
+          job.turrets[#job.turrets + 1] = t
+          job.siege.support[#job.siege.support + 1] = t
+          util.move_from(e, t.get_inventory(defines.inventory.turret_ammo), sup.ammo, nil, sup.each)
+        end
+      end
+    end
+  end
+  job.siege.placed = true
+  return true
+end
+
+function stages.siege_approach(rec, job)
+  if hurt(rec, job) then return end
+  local there, why = walk(rec, job, job.stand, true)
+  if why then return finish(job, why, rec) end
+  if not there then return end
+  if not fortify_siege(rec, job) then return finish(job, "no turret could be placed at the siege's position", rec) end
+  job.since, job.progress = game.tick, game.tick
+  job.siege.target = nil
+  next_stage(job, "siege_fire")
+end
+
+-- The target now: a worm in the gun's reach first (they decide where the position can be), else the nest feeding the waves; the nearest.
+local function siege_target(job, from, range)
+  local best, bd, worm
+  for _, t in ipairs(alive(job.group)) do
+    local d = util.distance(from, t.position)
+    if d <= range - 1 then
+      local is_worm = t.type == "turret"
+      if not best or (is_worm and not worm) or (is_worm == worm and d < bd) then best, bd, worm = t, d, is_worm end
+    end
+  end
+  return best
+end
+
+local function siege_end(rec, job)
+  siege_unfilter(job)
+  engineer.halt(rec)
+  rec.entity.shooting_state = {state = defines.shooting.not_shooting}
+end
+
+function stages.siege_fire(rec, job)
+  local e, plan = rec.entity, job.plan
+  if hurt(rec, job) then siege_end(rec, job) return end
+  if game.tick - job.since > GROUP_TICKS then siege_end(rec, job) return finish(job, "the siege didn't finish the nest in time with " .. plan.gun_name, rec) end
+  local left = alive(job.group)
+  if #left == 0 then
+    siege_end(rec, job)
+    job.stand = job.stand or e.position
+    next_stage(job, "recover")
+    return
+  end
+  if #standing(job) == 0 then siege_end(rec, job) return finish(job, "the waves took every turret of the siege", rec) end
+  local ammo_slot = e.get_inventory(defines.inventory.character_ammo)[plan.gun]
+  if not ammo_slot.valid_for_read then
+    util.move_items(e.get_main_inventory(), e.get_inventory(defines.inventory.character_ammo), plan.ammo, nil, 20)
+    job.siege.reloads = (job.siege.reloads or 0) + 1
+    if not ammo_slot.valid_for_read then siege_end(rec, job) return finish(job, "I ran out of " .. plan.ammo, rec) end
+  end
+  local target = siege_target(job, e.position, plan.range)
+  if not target then
+    -- None in reach from here: the position moves up, outside the reaches of what is left.
+    local pos = siege_positions(e, left)
+    if pos.depth + 1 > plan.range then siege_end(rec, job) return finish(job, "what is left of the nest can't be reached from outside its reach with " .. plan.gun_name, rec) end
+    siege_unfilter(job)
+    job.siege.moves = job.siege.moves + 1
+    job.siege.target = nil
+    next_stage(job, "recover")
+    job.after_recover = "siege_prepare"
+    return
+  end
+  if job.siege.target ~= target.unit_number then
+    job.siege.target = target.unit_number
+    siege_unfilter(job)
+    if #job.siege.support > 0 then
+      local names = siege_names(job, target)
+      if defense.set_target_filter(job.siege.support, names) > 0 then job.siege.filtered = job.siege.support end
+      job.siege.filter_names = names
+    end
+    job.siege.order = job.siege.order or {}
+    job.siege.order[#job.siege.order + 1] = target.name
+  end
+  e.selected_gun_index = plan.gun
+  if game.tick % 5 == 0 then
+    local near = {}
+    for _, u in ipairs(defense.hostile_near(e, 12)) do if u.type ~= "unit-spawner" and u.type ~= "turret" then near[#near + 1] = u end end
+    rec.defense = rec.defense or {}
+    -- (Kiting toward the turrets - back from the nest, never nearer to it.)
+    job.move = #near > 0 and defense.kite(rec, near) or nil
+    job.siege.near = (job.siege.near or 0) + #near
+  end
+  if job.move then e.walking_state = {walking = true, direction = job.move} else e.walking_state = {walking = false} end
+  e.shooting_state = {state = defines.shooting.shooting_enemies, position = target.position}
 end
 
 -- In a car or tank: driven (the drive job's own steering) until it is nearly in range, then it fights without stopping.
@@ -1399,8 +1728,8 @@ function M.tool(rec, args)
   local against = {}
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
-    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against}
-  started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand",
+    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate}
+  started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand", siege = "a fortified position outside every reach; I snipe with my long gun",
     artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..
     "; job_done says what was cleared and what it cost."
   return started
