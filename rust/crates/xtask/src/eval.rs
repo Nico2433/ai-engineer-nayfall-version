@@ -310,7 +310,7 @@ const CLEAR_WORMS_SETUP: &str = concat!(
     "storage.eval_clear={unit=e,nest={}} ",
     "for _,n in ipairs({{'biter-spawner',0,-6},{'biter-spawner',0,6},{'medium-worm-turret',-4,0},{'medium-worm-turret',6,0}}) do ",
     "table.insert(storage.eval_clear.nest,s.create_entity{name=n[1],position={x+n[2],y+n[3]},force='enemy'}) end ",
-    "rcon.print(helpers.table_to_json({x=x,y=y}))",
+    "rcon.print(helpers.table_to_json({x=x,y=y,cx=c.position.x,cy=c.position.y}))",
 );
 
 const SCENARIOS: [Scenario; 19] = [
@@ -410,7 +410,11 @@ const SCENARIOS: [Scenario; 19] = [
     Scenario {
         setup: Some(CLEAR_WORMS_SETUP),
         minutes: 20.0,
-        ..s("nauvis-clear-worms", "nauvis", "clear the nests at {gps}")
+        ..s(
+            "nauvis-clear-worms",
+            "nauvis",
+            "clear the nests at {gps}, the gear is in the chest at {chest}",
+        )
     },
     Scenario {
         setup: Some(ARM_CHEST_SETUP),
@@ -812,6 +816,15 @@ fn milestone_met(statuses: &str, crafts: f64) -> bool {
 }
 
 fn fill_gps(message: &str, setup: &Value, surface: &str) -> String {
+    // (`{chest}`: where the setup put the gear, as `cx`, `cy`: the owner names it in the message, as a real one does.)
+    let message = message.replace(
+        "{chest}",
+        &format!(
+            "[gps={},{},{surface}]",
+            js::stringify(&setup["cx"]),
+            js::stringify(&setup["cy"])
+        ),
+    );
     message.replace(
         "{gps}",
         &format!(
