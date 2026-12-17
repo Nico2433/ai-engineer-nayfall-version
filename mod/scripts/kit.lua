@@ -262,36 +262,61 @@ local function roles(e, has, count)
     if has then ok = has(g) else ok = e.get_main_inventory().get_item_count(g) > 0 or (recipe and recipe.enabled and e.get_craftable_count(g) > 0) end
     if ok then add(g) end
   end
-  local short, long, area
+  -- The loadout is the best SET of up to three guns for the threat, not three fixed ranges:
+  --   general  - the gun for the bulk of what comes: sustained damage, weighed by its reach (short to mid range; a gun that covers short
+  --              range better than another makes the other redundant);
+  --   area     - the gun whose shot hits an area (explosive rockets, flame, chain lightning) for a dense group;
+  --   priority - the gun that kills the big enemy of the place armed for (damage a shot after its resistances, against its health): the
+  --              gun with the longest reach and the heaviest shot when no such enemy is known (a sniper rifle, a railgun).
+  -- A third slot nobody needs stays empty, or holds a close-range backup that is clearly stronger up close than the general gun.
+  local plains, area = {}, nil
   for _, g in ipairs(names) do
     local info = gun_info(e, g, has, count)
     if info.ammo then
-      local function ahead(cur) return cur and cur.enough and not info.enough end -- (one that has the rounds keeps its place)
-      local function behind(cur) return cur and info.enough and not cur.enough end
+      local st = threat.shot_stats(e.force, prototypes.item[g].attack_parameters, info.ammo)
+      info.alpha, info.rate = threat.per_shot(threat.ammo(info.ammo), {}, st.mult), st.rate
       if info.area then
-        if not ahead(area) and (not area or behind(area) or info.dps > area.dps) then area = info end
+        if not area or (info.enough and not area.enough) or (info.enough == area.enough and info.dps > area.dps) then area = info end
       else
-        -- (At the same reach, the one that scatters pellets is the close-quarters gun.)
-        if not ahead(short) and (not short or behind(short) or info.range < short.range or (info.range == short.range and ((info.line and not short.line)
-            or (info.line == short.line and info.dps > short.dps)))) then short = info end
-        -- (At the same reach the plain gun is the long one: the pellet gun is for up close, however much its pellets add up to.)
-        if not ahead(long) and (not long or behind(long) or info.range > long.range or (info.range == long.range and ((long.line and not info.line)
-            or (info.line == long.line and info.dps > long.dps)))) then long = info end
+        plains[#plains + 1] = info
       end
     end
   end
-  -- The priority enemy of the place armed for: if none of the three kills it well, the gun and ammo that do take a slot (the area
-  -- one's when it is an area gun, else the long one's).
+  -- A heavy gun - a shot several times heavier than any other's, fired slower - is no gun for the bulk: it is the priority gun's.
+  local heavy
+  do
+    local top, second_alpha, second_rate = nil, 0, 0
+    for _, p in ipairs(plains) do
+      if not top or p.alpha > top.alpha then
+        if top then second_alpha, second_rate = math.max(second_alpha, top.alpha), math.max(second_rate, top.rate) end
+        top = p
+      else
+        second_alpha, second_rate = math.max(second_alpha, p.alpha), math.max(second_rate, p.rate)
+      end
+    end
+    if top and #plains >= 2 and top.alpha >= 3 * second_alpha and top.rate < second_rate then heavy = top end
+  end
+  local widest = 0
+  for _, p in ipairs(plains) do if p ~= heavy then widest = math.max(widest, p.range) end end
+  -- (A gun whose shot scatters pellets lands them all only up close: half its sum counts for the bulk of what comes.)
+  local function coverage(p) return p.dps * (0.5 + 0.5 * p.range / math.max(widest, 1)) * (p.line and 0.5 or 1) end
+  local general
+  for _, p in ipairs(plains) do
+    if p ~= heavy and (not general or (p.enough and not general.enough) or (p.enough == general.enough and coverage(p) > coverage(general))) then general = p end
+  end
+  if not general then general = heavy; heavy = nil end
+  local notes = {}
+  local priority, backup
   local proto = priority_of(e)
-  if proto then
-    local function role_value(info) return info and info.ammo and value_vs(e, info.name, info.ammo, proto) or 0 end
-    local have = math.max(role_value(short), role_value(long), role_value(area))
+  if proto and general then
     local best
     for _, g in ipairs(names) do
+     if not (area and area.name == g) then -- (A gun fills one slot: the area gun is not the priority one too.)
       local ap = prototypes.item[g].attack_parameters
       local cats = H.categories_of(ap)
       for _, a in ipairs(H.ammo_names()) do
-        if cats[a.category] then
+        -- (Plain ammo: the area gun has its own slot.)
+        if cats[a.category] and threat.blast(a.name) == 0 and threat.ammo(a.name).chain == nil then
           local recipe = e.force.recipes[a.name]
           local ok
           if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(a.name) > 0) end
@@ -306,15 +331,33 @@ local function roles(e, has, count)
           end
         end
       end
+     end
     end
+    local have = value_vs(e, general.name, general.ammo, proto)
     if best and best.value > have * 1.5 then
       local info = {name = best.gun, range = best.ap.range or 0, ammo = best.ammo, enough = true, dps = best.value,
         area = threat.blast(best.ammo) > 0 or threat.ammo(best.ammo).chain ~= nil, line = threat.ammo(best.ammo).line or false,
         priority = proto.name}
-      if info.area then area = info else long = info end
+      if info.area then area = info elseif info.name ~= general.name then priority = info end
+    end
+  elseif general then
+    -- No big enemy known: the long-reach, heavy-shot gun, when it clearly out-reaches and out-hits the general one.
+    for _, p in ipairs(plains) do
+      if p ~= general and p.enough and p.range >= general.range * 1.3 and p.alpha >= general.alpha * 1.5 and (not priority or p.range > priority.range) then priority = p end
+    end
+    if not priority and heavy and heavy ~= general and heavy.enough then priority = heavy end
+  end
+  for _, p in ipairs(plains) do
+    if p ~= general and p ~= priority then
+      -- (A gun that out-reaches the general one is its backup at range; one that out-hits it at shorter reach, up close.)
+      local reach = p.enough and p.range > general.range * 1.1 and p.dps >= general.dps * 0.2
+      local close = p.enough and p.range < general.range and p.dps >= general.dps * 1.3
+      if not backup and (reach or close) then backup = p
+      else notes[#notes + 1] = p.name .. " left out: " .. general.name .. " covers its job (" .. math.floor(general.dps + 0.5) .. " against its " .. math.floor(p.dps + 0.5) .. " damage a second, reach " .. math.floor(general.range) .. " against " .. math.floor(p.range) .. ")" end
     end
   end
-  return {short = short, long = long, area = area}
+  return {general = general, area = area, priority = priority, backup = backup, notes = notes,
+    short = general, long = priority or general}
 end
 
 -- One line for arm's reasoning: the toughest enemy where it is arming for and the gun in hand that hurts it most.
@@ -354,14 +397,32 @@ local function slot_roles(e)
     end
   end
   local plain = {}
-  for _, s in ipairs(list) do if not s.area then plain[#plain + 1] = s end end
-  table.sort(plain, function(a, b) if a.range ~= b.range then return a.range < b.range end return a.slot < b.slot end)
+  local widest = 0
+  for _, s in ipairs(list) do
+    if not s.area then
+      plain[#plain + 1] = s
+      widest = math.max(widest, s.range)
+      if s.ammo then
+        local st = threat.shot_stats(e.force, prototypes.item[s.gun].attack_parameters, s.ammo)
+        s.alpha = threat.per_shot(threat.ammo(s.ammo), {}, st.mult)
+        s.dps = s.alpha * st.rate
+      end
+    end
+  end
+  -- (From what is loaded, never from a name: the gun for the bulk is the one with the most sustained damage weighed by reach; the priority one
+  -- out-reaches it with a heavier shot; what is left is a backup for up close.)
+  local general
+  for _, s in ipairs(plain) do
+    local v = (s.dps or 0) * (0.5 + 0.5 * s.range / math.max(widest, 1)) * ((s.ammo and threat.ammo(s.ammo).line) and 0.5 or 1)
+    s.value = v
+    if not general or v > general.value then general = s end
+  end
   for _, s in ipairs(list) do
     if s.area then s.role = "area"
-    elseif #plain == 1 then s.role = "short and long range"
-    elseif s == plain[1] then s.role = "short range"
-    elseif s == plain[#plain] then s.role = "long range"
-    else s.role = "mid range" end
+    elseif s == general then s.role = "general"
+    elseif general and s.range >= general.range * 1.3 and (s.alpha or 0) >= (general.alpha or 0) * 1.5 then s.role = "priority"
+    elseif general and s.range > general.range then s.role = "long-reach backup"
+    else s.role = "close-range backup" end
   end
   return list
 end
@@ -531,7 +592,7 @@ local function fill_guns(rec, e, t)
   local r = roles(e)
   local want = {}
   local function add(info) if info then for _, w in ipairs(want) do if w.name == info.name then return end end want[#want + 1] = info end end
-  add(r.short); add(r.long); add(r.area)
+  add(r.general); add(r.area); add(r.priority); add(r.backup)
   -- A gun no role wants (the pistol, once a better one fills its role) goes back to the pack, its ammo with it, when something wanted is held
   -- (remembered in `displaced`: the arm job puts them in the kit chest).
   for i = 1, #guns do
@@ -860,7 +921,7 @@ function M.fetch_plan(rec, more)
 
   -- A gun of each role and its ammo.
   local r = roles(e, has, function(n) return e.get_item_count(n) + stock(n) end)
-  for _, info in ipairs({r.short or false, r.long or false, r.area or false}) do
+  for _, info in ipairs({r.general or false, r.area or false, r.priority or false, r.backup or false}) do
     if info then
       if e.get_item_count(info.name) == 0 then need(info.name, 1) end
       need(info.ammo, 2 * prototypes.item[info.ammo].stack_size - e.get_item_count(info.ammo))

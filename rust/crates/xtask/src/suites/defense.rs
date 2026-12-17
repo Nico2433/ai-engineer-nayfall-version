@@ -1380,6 +1380,51 @@ async fn loadout(server: &Server) -> R<()> {
             flown.error
         );
     }
+    // The loadout is a set: general / area / priority. With a big enemy at the place armed for and a railgun at hand it is the SMG for the
+    // bulk, the rocket launcher with explosive rockets for the clump, the railgun for the big one; with only small biters the long-range
+    // heavy gun isn't needed and the shotgun is left out because the SMG covers its job (said why).
+    let set = |priority: bool, railgun: bool| {
+        format!(
+            "local K=mod('kit') local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] e.clear_items_inside() for _,c in ipairs({{'bullet','shotgun-shell'}}) do e.force.set_ammo_damage_modifier(c,0) e.force.set_gun_speed_modifier(c,0) end \
+             for _,i in ipairs({{{{'submachine-gun',1}},{{'shotgun',1}},{{'rocket-launcher',1}},{{'piercing-rounds-magazine',100}},{{'shotgun-shell',100}},{{'explosive-rocket',50}},{{'rocket',50}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             {rail} storage.arm_priority=storage.arm_priority or {{}} storage.arm_priority[e.unit_number]={prio} \
+             local r=K.roles(e,function(n) return e.get_item_count(n)>0 end,function(n) return e.get_item_count(n) end) \
+             local function f(i) return i and (i.name..'+'..i.ammo) or 'none' end rcon.print(f(r.general)..' | '..f(r.area)..' | '..f(r.priority)..' | '..f(r.backup)..' | '..table.concat(r.notes,'; '))",
+            rail = if railgun {
+                "e.insert{name='railgun',count=1} e.insert{name='railgun-ammo',count=50}"
+            } else {
+                ""
+            },
+            prio = if priority {
+                "{name='behemoth-biter',tick=game.tick}"
+            } else {
+                "nil"
+            }
+        )
+    };
+    let with_big = modl(server, &set(true, true)).await?;
+    let small_only = modl(server, &set(false, false)).await?;
+    println!("loadout set with a big enemy: {}", with_big.trim());
+    println!("loadout set, small biters only: {}", small_only.trim());
+    let parts: Vec<&str> = with_big.trim().split(" | ").collect();
+    check!(
+        "defense/loadout",
+        parts.len() >= 4
+            && parts[0].starts_with("submachine-gun")
+            && parts[1].starts_with("rocket-launcher+explosive-rocket")
+            && parts[2].starts_with("railgun"),
+        "general SMG, area the launcher with explosive rockets, priority the railgun: {with_big}"
+    );
+    let small: Vec<&str> = small_only.trim().split(" | ").collect();
+    check!(
+        "defense/loadout",
+        small.len() >= 4
+            && small[0].starts_with("submachine-gun")
+            && small[1].starts_with("rocket-launcher+explosive-rocket")
+            && small[2] == "none"
+            && small[4].contains("shotgun"),
+        "small biters only: SMG, area, no priority gun, and why the shotgun is left out: {small_only}"
+    );
     Ok(())
 }
 
@@ -1647,8 +1692,8 @@ async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
             .to_string()
     };
     for (gun, role) in [
-        ("shotgun", "short range"),
-        ("submachine-gun", "long range"),
+        ("shotgun", "close-range backup"),
+        ("submachine-gun", "general"),
         ("rocket-launcher", "area"),
     ] {
         check_eq!(
