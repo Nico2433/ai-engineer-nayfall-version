@@ -53,6 +53,11 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("layers-gun") {
+            session
+                .server(StartOptions::port(34471), layers_gun)
+                .await?;
+        }
         if wanted("reload") {
             session.server(StartOptions::port(34470), reload).await?;
         }
@@ -6276,6 +6281,63 @@ async fn reload(server: &Server) -> R<()> {
             && out["keeps"] == json!("firearm-magazine")
             && out["changes"] == json!("piercing-rounds-magazine"),
         "the best ammo for the threat, the held kind kept against one 10% better and changed for one 30% better: {out}"
+    );
+    Ok(())
+}
+
+/// The layering with turrets that fire: eight gun turrets, four with the gun turret's own health in front on the threat's side and four
+/// frail ones (health cut to a fifth) behind them, against the same places with the two swapped; the same waves of medium biters from the
+/// east, several each, the frail ones' health and survivors summed. Measured and printed; asserted only when the layout shows an advantage.
+async fn layers_gun(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-layers-gun"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let wave = |swap: bool| {
+        format!(
+            "local s=game.surfaces[1] for _,x in ipairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end for _,x in ipairs(s.find_entities_filtered{{type='ammo-turret',force='player'}}) do x.destroy() end \
+             storage.fr={{}} local front={{{{6,-6}},{{6,-2}},{{6,2}},{{6,6}}}} local back={{{{-6,-6}},{{-6,-2}},{{-6,2}},{{-6,6}}}} \
+             for k=1,2 do for _,p in ipairs(k==1 and front or back) do local frail=(k==1)=={swap} local t=s.create_entity{{name='gun-turret',position=p,direction=defines.direction.east,force='player'}} \
+               t.insert{{name='piercing-rounds-magazine',count=40}} if frail then t.health=80 storage.fr[#storage.fr+1]=t end end end \
+             for i=1,40 do local u=s.create_entity{{name='big-biter',position={{50+(i%5)*2,(i-20)*1.5}},force='enemy'}} \
+               u.commandable.set_command{{type=defines.command.attack_area,destination={{0,0}},radius=15,distraction=defines.distraction.by_enemy}} end rcon.print(#storage.fr)"
+        )
+    };
+    let mut sums = vec![[0.0f64; 3]; 2];
+    for (k, swap) in [false, true].into_iter().enumerate() {
+        for _ in 0..4 {
+            server.lua(&wave(swap)).await?;
+            server.lua("game.speed=5 rcon.print(1)").await?;
+            tokio::time::sleep(std::time::Duration::from_secs(14)).await;
+            let line = server
+                .lua("local h,n=0,0 for _,t in ipairs(storage.fr) do if t.valid then h=h+t.health n=n+1 end end local b=#game.surfaces[1].find_entities_filtered{force='enemy',type='unit'} rcon.print(h..' '..n..' '..b)")
+                .await?;
+            let f: Vec<f64> = line
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            if f.len() == 3 {
+                for i in 0..3 {
+                    sums[k][i] += f[i];
+                }
+            }
+        }
+    }
+    println!(
+        "layers-gun: frail turrets' health, alive, biters left over four waves - behind the tough: {:?}; in front: {:?}",
+        sums[0], sums[1]
+    );
+    check!(
+        "defense/layers-gun",
+        sums[0][0] > sums[1][0] && sums[0][1] > sums[1][1],
+        "the frail turrets keep more health and more of them stand behind the tough ones than in front: {:?} against {:?}",
+        sums[0],
+        sums[1]
     );
     Ok(())
 }
