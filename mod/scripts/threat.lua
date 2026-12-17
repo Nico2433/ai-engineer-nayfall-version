@@ -244,8 +244,21 @@ end
 -- One enemy prototype as the estimates read it: {name, resist, attack, weight (how many), health, range (its attack's)}.
 function M.entry(proto, n)
   local ok, ap = pcall(function() return proto.attack_parameters end)
-  return {name = proto.name, resist = M.resistances(proto), attack = M.attack(proto), weight = n or 1, health = proto.get_max_health(),
-    range = ok and ap and ap.range or 0}
+  local attack = M.attack(proto)
+  -- (The widest area that one of its attacks, or its dying, hurts: a spitter's splash, a worm's, an explosive biter's death.)
+  local okd, death = pcall(M.death, proto)
+  local splash = math.max(attack.radius or 0, okd and death and (death.radius or 0) or 0)
+  return {name = proto.name, resist = M.resistances(proto), attack = attack, weight = n or 1, health = proto.get_max_health(),
+    range = ok and ap and ap.range or 0, splash = splash}
+end
+
+-- The widest splash among the enemies expected (0: all melee or single-target: turrets can stand tight).
+function M.splash(enemies)
+  local widest = 0
+  for _, en in ipairs(enemies or {}) do
+    if en.weight > 0 then widest = math.max(widest, en.splash or 0) end
+  end
+  return widest
 end
 
 -- What a weapon (`ap`) with `ammo` (or its own attack when it has none: an electric turret's) does a second to a mixed group `enemies`:

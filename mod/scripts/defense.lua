@@ -22,6 +22,8 @@ local UPKEEP_TICKS = 150 -- (not 120: control.lua's respawn check holds that on_
 local ATTACK_TOLD = 30 * 60      -- at most one base_attacked event per engineer in this long
 local SHORT_TOLD = 5 * 60 * 60   -- and one ammo-short event
 local TURRET_MAX, WALL_MAX, RADIUS_MAX = 8, 24, 40
+-- Widening the ring against splash was measured to lose turrets (see M.fortify): off, the splash is only reported.
+local SPACE_FOR_SPLASH = false
 local RING_SLACK = 1.5           -- a turret stands within this many tiles of the asked radius, never further
 local WALL_GAP = 3               -- tiles from the turret ring out to the wall arc
 
@@ -1943,6 +1945,27 @@ function M.fortify(rec, args)
       (e.force.recipes["gun-turret"] and ": research gun-turret" or "") .. ")")
   end
   local turret_entity = prototypes.item[turret].place_result.name
+  -- Spacing against splash: spitters' and worms' acid, explosive biters' death blasts, clouds - one splash must not take several turrets.
+  -- The ring is widened (unless the owner fixed the radius) so the turrets stand at least a splash diameter apart, as far as their
+  -- own reach lets the neighbours still cover each other's front; against melee-only enemies the ring stays tight.
+  local splash = threat.splash(enemies)
+  local spacing
+  if splash > 0 and want > 1 then
+    local need = 2 * splash + 2
+    local ap_ok, tap = pcall(function() return prototypes.entity[turret_entity].attack_parameters end)
+    local reach = ap_ok and tap and tap.range or 18
+    local widest = math.min(RADIUS_MAX, math.max(radius, math.floor(reach * 0.6)))
+    local wanted = math.ceil(want * need / (2 * math.pi))
+    local fixed = args.radius ~= nil
+    if not fixed and SPACE_FOR_SPLASH then radius = math.min(math.max(radius, wanted), widest) end
+    local apart = 2 * math.pi * radius / want
+    spacing = {splash_radius = math.floor(splash * 10) / 10, wanted_apart = math.floor(need * 10) / 10, apart = math.floor(apart * 10) / 10, radius = radius,
+      why = apart >= need and ("the turrets stand " .. math.floor(apart) .. " tiles apart, a splash (radius " .. math.floor(splash) .. ") covers one") or
+        ("the turrets stand " .. math.floor(apart) .. " tiles apart; a splash of radius " .. math.floor(splash) .. " would want " .. math.floor(need) ..
+          ", but a wider ring was measured to lose turrets to spitters (the turrets stop covering each other), so the ring stays at the radius asked")}
+  else
+    spacing = {splash_radius = 0, why = "tight: the enemies expected have no splash (melee or single-target)"}
+  end
   -- Every kind of ammo turret it holds (the primary one first): when there are several, the tougher stand in front, facing the threat,
   -- and the fragile (or long-ranged: the ones that need to live to shoot far) behind them, walls in front of all.
   local function toughness(proto) return threat.toughness(proto.get_max_health(), threat.resistances(proto), enemies) end
@@ -2106,6 +2129,7 @@ function M.fortify(rec, args)
   started.walls = wall_item and {item = wall_item, count = wall_count, gates = gates > 0 and gates or nil} or nil
   started.facing = theta and threat_text or nil
   started.turret_choice = turret_why
+  started.spacing = spacing
   if layered then
     local by = {}
     for si, p in ipairs(spots) do

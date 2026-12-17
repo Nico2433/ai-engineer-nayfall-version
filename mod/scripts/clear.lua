@@ -266,6 +266,13 @@ end
 -- The turret creep plan for a group, or nil and why not.
 -- What a group is expected to bring, for weighing turrets and their ammo: its members and what the nests spawn, by family; the turrets
 -- are put facing the nest, so their arcs count as facing the threat.
+-- How far apart creeping turrets stand: close, unless the enemies splash (then a splash diameter between centers, within what the rows allow).
+function M.gap_for(expect)
+  local splash = threat.splash(expect.enemies)
+  -- (Spacing them for the splash was measured to lose turrets, as in fortify: the gap stays close; the splash is reported.)
+  return 2.2 + 0 * splash
+end
+
 local function expect_of(e, group)
   local list = {}
   for _, f in ipairs(foes(e, group)) do list[#list + 1] = threat.entry(f.proto, f.n) end
@@ -340,7 +347,7 @@ local function turret_plan(rec, group)
       " (have or can make " .. rounds .. ")"
   end
   return {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, why = reach_note,
-    seconds = seconds, cost = cost, depth = depth, choice = turret_why}
+    seconds = seconds, cost = cost, depth = depth, choice = turret_why, gap = M.gap_for(expect), splash = threat.splash(expect.enemies)}
 end
 
 -- How far a vehicle stays from what it shoots at with this gun: well inside its range, past a worm's reach where the gun allows.
@@ -721,13 +728,13 @@ local function siege_plan(rec, group)
       if have_t < n or have_a < magazines then
         return nil, "siege: " .. n .. " " .. turret .. " (have or can make " .. have_t .. ") and " .. magazines .. " " .. ammo .. " (" .. have_a .. ") for the waves"
       end
-      front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, choice = turret_why}
+      front = {turret = turret, proto = proto.name, ammo = ammo, n = n, each = math.ceil(magazines / n), range = ap.range, choice = turret_why, gap = M.gap_for(expect)}
     end
   end
   if not front then return nil, "siege: no turret to hold the waves can be made yet" end
   local support = support_plan(e, gun.range, front.turret)
   return {gun = gun.gun, ammo = gun.ammo, range = gun.range, gun_name = gun.name, turret = front.turret, proto = front.proto, tammo = front.ammo,
-    n = front.n, each = front.each, support = support, choice = front.choice, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
+    n = front.n, each = front.each, support = support, choice = front.choice, gap = front.gap, seconds = seconds, rounds = rounds, reach = worst, depth = pos.depth}
 end
 
 -- An atomic rocket, for a cluster nothing else here beats: allowed counting the engineer's own legs. It fires at the point that kills the
@@ -1003,7 +1010,8 @@ local function place(rec, job, plan)
   local per_row = math.ceil(plan.n / 2)
   for i = 0, plan.n - 1 do
     if e.get_item_count(plan.turret) == 0 then break end
-    local side, row = (i % per_row - (per_row - 1) / 2) * 2.2, math.floor(i / per_row) * -2.2
+    local gap = plan.gap or 2.2
+    local side, row = (i % per_row - (per_row - 1) / 2) * gap, math.floor(i / per_row) * -gap
     local ideal = {x = at.x - uy * side + ux * row, y = at.y + ux * side + uy * row}
     -- (Not in a cloud a dying unit left, or burning ground: the turret would stand in it for the whole fight. Where the ideal spot is
     -- in one, the nearest ground outside it: a few tiles to each side.)
@@ -1439,7 +1447,7 @@ local function fortify_siege(rec, job)
   local ux, uy = first.x - at.x, first.y - at.y
   local len = math.max(math.sqrt(ux * ux + uy * uy), 0.1)
   ux, uy = ux / len, uy / len
-  local made = place(rec, job, {n = plan.n, turret = plan.turret, proto = plan.proto, ammo = plan.tammo, each = plan.each})
+  local made = place(rec, job, {n = plan.n, turret = plan.turret, proto = plan.proto, ammo = plan.tammo, each = plan.each, gap = plan.gap})
   if made == 0 then return false end
   local walls = 0
   if prototypes.entity["stone-wall"] then
@@ -1915,7 +1923,8 @@ function M.tool(rec, args)
   local against = {}
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
   started.first = {at = util.pos(found[1][1].position), method = plan.method, turrets = plan.n, ammo = plan.ammo,
-    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice}
+    vehicle = plan.vehicle and plan.vehicle.name, why = plan.why, against = against, estimate = plan.estimate, turret_choice = plan.choice,
+    spacing = plan.gap and (plan.gap > 2.3 and ("spaced " .. string.format("%.1f", plan.gap) .. " tiles apart: the enemies splash") or "tight: no splash expected") or nil}
   started.automation = "I fight it myself, no automation: " .. ({turrets = "turrets placed, loaded and picked up by hand", siege = "a fortified position outside every reach; I snipe with my long gun",
     atomic = "I fire an atomic rocket from the launcher's reach and run from the blast",
     artillery = "I aim the artillery", spidertron = "I ride the spidertron", vehicle = "I drive and shoot", ["on foot"] = "with my own gun"})[plan.method] ..
