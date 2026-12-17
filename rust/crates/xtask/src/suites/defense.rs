@@ -94,6 +94,14 @@ fn wanted(case: &str) -> bool {
     }
 }
 
+/// The owner pings a spot (this request): the chests within a few tiles of it are the engineer's to take from (jobs.allowed_chests).
+async fn ping_at(server: &Server, x: f64, y: f64) -> R<()> {
+    server
+        .mod_lua(&format!("storage.pings=storage.pings or {{}} storage.pings[0]={{{{x={x},y={y},surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}}}} rcon.print(1)"))
+        .await?;
+    Ok(())
+}
+
 async fn num(server: &Server, code: &str) -> R<f64> {
     Ok(number(&server.lua(code).await?))
 }
@@ -1159,6 +1167,7 @@ async fn loadout(server: &Server) -> R<()> {
              storage.loadout_chest=c rcon.print(1)"
         ))
         .await?;
+    ping_at(server, 1.5, 1.5).await?;
     let state = armed_from_chest(server, &mut feed).await?;
     check_grid(&state)?;
     check!(
@@ -1695,6 +1704,7 @@ async fn kit(server: &Server, feed: &mut Feed) -> R<()> {
              r.defense.kit_next=0 rcon.print(1)"
         ))
         .await?;
+    ping_at(server, 146.5, -146.5).await?;
     server
         .until("raw materials taken from the chest", 120.0, async || {
             let n = crate::case::number(&server.mod_lua("rcon.print(storage.kit_chest.valid and storage.kit_chest.get_item_count('iron-plate') or 0)").await?);
@@ -2843,6 +2853,7 @@ async fn clear(server: &Server) -> R<()> {
     server
         .lua("local c=game.surfaces[1].create_entity{name='steel-chest',position={-3.5,3.5},force='player'} c.insert{name='gun-turret',count=12} c.insert{name='piercing-rounds-magazine',count=200} rcon.print(1)")
         .await?;
+    ping_at(server, -3.5, 3.5).await?;
     let r = run(server, &mut feed).await?;
     let (placed, back) = (
         r["turrets_placed"].as_i64().unwrap_or(0),
