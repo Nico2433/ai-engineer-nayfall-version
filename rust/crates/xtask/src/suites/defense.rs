@@ -53,6 +53,9 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("basedrive") {
+            session.server(StartOptions::port(34463), basedrive).await?;
+        }
         if wanted("outmatched") {
             session
                 .server(StartOptions::port(34462), outmatched)
@@ -5164,6 +5167,67 @@ async fn outmatched(server: &Server) -> R<()> {
             && needs.contains("fortify"),
         "outmatched it falls back and says what is needed: {}",
         ev["data"]
+    );
+    Ok(())
+}
+
+/// A tank driven out through a base: three rows of walls with the gaps on alternating sides, the route kept wide of them and the speed
+/// kept down near them: it touches none, and the closest it comes to a wall is measured.
+async fn basedrive(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-basedrive"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{-6,0}}) local t=s.create_entity{{name='tank',position={{-4,2}},force='player'}} t.insert{{name='coal',count=20}} \
+             for col=1,3 do local x=col*14 local gap_low=(col%2==1) for y=-16,16 do local in_gap = gap_low and (y>=-3 and y<=5) or ((not gap_low) and (y>=-5 and y<=3)) if not in_gap then s.create_entity{{name='stone-wall',position={{x+0.5,y+0.5}},force='player'}} end end end rcon.print(1)"
+        ))
+        .await?;
+    server
+        .mod_lua("script.on_nth_tick(1,function() local s=game.surfaces[1] local t=s.find_entities_filtered{name='tank'}[1] local a=storage.bd or {min=99,top=0,near_top=0} storage.bd=a if not (t and t.valid) then return end \
+                  if game.tick%5==0 then local d=99 for _,w in ipairs(s.find_entities_filtered{name='stone-wall',position=t.position,radius=7}) do local dx,dy=math.abs(w.position.x-t.position.x),math.abs(w.position.y-t.position.y) local dd=math.sqrt(math.max(dx-1.5,0)^2+math.max(dy-2,0)^2) if dd<d then d=dd end end \
+                  a.min=math.min(a.min,d) if d<7 then a.near_top=math.max(a.near_top,math.abs(t.speed)) end a.top=math.max(a.top,math.abs(t.speed)) end end) rcon.print(1)")
+        .await?;
+    let done = feed.count("job_done");
+    let failed = feed.count("job_failed");
+    tool(&feed, "drive", json!({"x": 60, "y": 0, "vehicle": "tank"})).await?;
+    server.lua("game.speed=3 rcon.print(1)").await?;
+    feed.until(server, "the drive through the base", 300.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    if let Some(e) = feed.of("job_failed").get(failed) {
+        return Err(format!("the drive failed: {}", e["data"]));
+    }
+    let hits = num_mod(
+        server,
+        "local r=storage.engineers[0] rcon.print((r.defense and r.defense.hit_by_vehicle) or 0)",
+    )
+    .await?;
+    let m = modj(server, "local a=storage.bd rcon.print(helpers.table_to_json({min=a.min,top=a.top,near_top=a.near_top}))").await?;
+    println!(
+        "basedrive: hits {hits}, closest to a wall {} tiles, top speed {} (near walls {})",
+        m["min"], m["top"], m["near_top"]
+    );
+    check!(
+        "defense/basedrive",
+        hits == 0.0,
+        "the tank touched no wall: {hits}"
+    );
+    check!(
+        "defense/basedrive",
+        m["min"].as_f64().unwrap_or(0.0) >= 0.8,
+        "it kept clear of the walls: {}",
+        m["min"]
+    );
+    check!(
+        "defense/basedrive",
+        m["near_top"].as_f64().unwrap_or(1.0) <= 0.2,
+        "and slowed down near them: {}",
+        m["near_top"]
     );
     Ok(())
 }

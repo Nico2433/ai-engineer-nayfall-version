@@ -154,6 +154,14 @@ local function request_path(rec, job, v)
   -- vehicle drives over, like a transport belt, isn't an obstacle to the pathfinder at all: it reads the collision masks.)
   local box = proto.collision_box
   local m = walk.no_margin and 0 or MARGIN
+  -- Inside a base (several of its own buildings round the vehicle) the route keeps a wide berth first, then the usual margin.
+  if not walk.no_margin and not walk.wide_off then
+    local near = 0
+    for _, ent in ipairs(v.surface.find_entities_filtered{position = v.position, radius = 14, force = v.force}) do
+      if ent ~= v and ent ~= rec.entity and ent.is_entity_with_health and threat.collides(proto, ent.prototype) then near = near + 1 end
+    end
+    if near >= 3 then m = MARGIN * 3; walk.wide = true end
+  end
   local padded = {left_top = {x = box.left_top.x - m, y = box.left_top.y - m}, right_bottom = {x = box.right_bottom.x + m, y = box.right_bottom.y + m}}
   walk.request = rec.entity.surface.request_path{bounding_box = padded, collision_mask = proto.collision_mask,
     start = v.position, goal = job.target, force = rec.entity.force, radius = ARRIVE - 0.5, entity_to_ignore = v,
@@ -188,7 +196,7 @@ local function steer(v, job, walk, rec)
   local acceleration = defines.riding.acceleration.accelerating
   local speed = math.abs(v.speed)
   if (util.distance(pos, job.target) < 16 and speed > 0.12) or (math.abs(diff) > 0.3 and speed > 0.1)
-    or (job.obstacle and job.obstacle < 7 and speed > 0.09) then
+    or (job.obstacle and job.obstacle < 14 and speed > 0.03 + 0.009 * job.obstacle) then
     acceleration = defines.riding.acceleration.braking
   end
   job.last_direction = direction
@@ -386,6 +394,11 @@ jobs.kinds.drive = {
         return nil
       end
       -- A car or tank: a path for its own size, then steered along it; stuck means back up and ask again.
+      if walk.no_path and walk.wide and not walk.wide_off then
+        walk.wide_off, walk.wide, walk.no_path = true, nil, nil
+        request_path(rec, job, v)
+        return nil
+      end
       if walk.no_path and not walk.no_margin then
         walk.no_margin, walk.no_path = true, nil
         job.margin_dropped = true
