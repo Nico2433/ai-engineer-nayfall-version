@@ -53,6 +53,9 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("reload") {
+            session.server(StartOptions::port(34470), reload).await?;
+        }
         if wanted("gridkeep") {
             session.server(StartOptions::port(34469), gridkeep).await?;
         }
@@ -6239,6 +6242,40 @@ async fn gridkeep(server: &Server) -> R<()> {
         v["bonus1"].as_f64().unwrap_or(0.0) > 0.0,
         "the movement bonus is present: {}",
         v["bonus1"]
+    );
+    Ok(())
+}
+
+/// Upkeep reloads each turret with the ammo that does most against the enemies near it, and keeps the kind it holds unless another does
+/// 15% more.
+async fn reload(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-reload"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(40, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let out = modj(
+        server,
+        &format!(
+            "local D=mod('defense') local T=mod('threat') local e={E} local s=e.surface e.clear_items_inside() e.insert{{name='firearm-magazine',count=50}} e.insert{{name='piercing-rounds-magazine',count=50}} \
+             for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end local t=s.create_entity{{name='gun-turret',position={{8,8}},force='player'}} \
+             local real=T.value_vs local function pick() local n=D.h.reload_ammo(e,t,1) return n end \
+             local empty=pick() \
+             t.insert{{name='firearm-magazine',count=1}} \
+             T.value_vs=function(f,ap,a) return a=='piercing-rounds-magazine' and 110 or 100 end local keeps=pick() \
+             T.value_vs=function(f,ap,a) return a=='piercing-rounds-magazine' and 130 or 100 end local changes=pick() \
+             T.value_vs=real rcon.print(helpers.table_to_json({{empty=empty,keeps=keeps,changes=changes}}))"
+        ),
+    )
+    .await?;
+    println!("reload ammo: {out}");
+    check!(
+        "defense/reload",
+        out["empty"] == json!("piercing-rounds-magazine")
+            && out["keeps"] == json!("firearm-magazine")
+            && out["changes"] == json!("piercing-rounds-magazine"),
+        "the best ammo for the threat, the held kind kept against one 10% better and changed for one 30% better: {out}"
     );
     Ok(())
 }

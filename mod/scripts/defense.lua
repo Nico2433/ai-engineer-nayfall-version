@@ -2213,6 +2213,26 @@ end
 ---------------------------------------------------------------------------
 -- Ammo upkeep: owned turrets and artillery are kept loaded when the engineer is idle
 
+
+-- The ammo a turret is reloaded with: by what it does against the enemies near it (threat.value_vs, their resistances per family), with
+-- hysteresis - the kind already in it stays unless another does 15% more - from what `holder` carries (`need`: how many it must have).
+local RELOAD_BETTER = 1.15
+local function reload_ammo(holder, t, need)
+  local cats = turret_categories(t)
+  local ok, ap = pcall(function() return t.prototype.attack_parameters end)
+  local enemies = threat.enemies(t.surface, t.force, t.position, 60)
+  local vs = ok and ap and {force = t.force, ap = ap, enemies = enemies, turret = t.name} or nil
+  local name, have = best_ammo(holder, cats, need, vs)
+  local inv = t.get_inventory(defines.inventory.turret_ammo)
+  local current = inv and inv[1] and inv[1].valid_for_read and inv[1].name or nil
+  if vs and current and name and current ~= name and holder.get_item_count(current) >= (need or 1) then
+    if threat.value_vs(vs.force, ap, name, enemies, t.name) < threat.value_vs(vs.force, ap, current, enemies, t.name) * RELOAD_BETTER then
+      name, have = current, holder.get_item_count(current)
+    end
+  end
+  return name, have, vs
+end
+
 local function upkeep(rec, e)
   local turrets = owned(rec, TURRET_TYPES)
   local arty = owned(rec, ARTILLERY_TYPES)
@@ -2237,7 +2257,7 @@ local function upkeep(rec, e)
     for _, l in ipairs(low) do
       if l.n < AMMO_LOW / 2 and #hostile_near(l.t, 35) > 0 and game.tick >= (d.next_upkeep or 0) then
         local cats = turret_categories(l.t)
-        local name, have = best_ammo(e, cats)
+        local name, have = reload_ammo(e, l.t, 1)
         if name and have > 0 then
           local give = math.min(l.fill - l.n, have)
           local started = jobs.kinds.steps.start(rec, {steps = {{action = "insert", item = name, count = give, x = l.t.position.x, y = l.t.position.y, tag = "ammo"}},
@@ -2264,7 +2284,7 @@ local function upkeep(rec, e)
   local missing_kind
   for _, l in ipairs(low) do
     local cats = turret_categories(l.t)
-    local name, have = best_ammo(e, cats)
+    local name, have, vs = reload_ammo(e, l.t, 1)
     have = name and (have - (reserved[name] or 0)) or 0
     local give = math.min(l.fill - l.n, have)
     if give > 0 then
@@ -2277,7 +2297,8 @@ local function upkeep(rec, e)
         if cats[a.category] then
           for _, c in ipairs(chests) do
             local n = c.get_item_count(a.name)
-            if n > 0 and (not found or ammo_rank(a.name) > ammo_rank(found.name)) then found = {name = a.name, chest = c, n = n} end
+            local v = n > 0 and (vs and threat.value_vs(vs.force, vs.ap, a.name, vs.enemies, vs.turret) or ammo_rank(a.name))
+            if n > 0 and (not found or v > found.v) then found = {name = a.name, chest = c, n = n, v = v} end
           end
         end
       end
@@ -2667,7 +2688,7 @@ end
 -- What kit.lua (the standing kit) reuses from here.
 M.h = {grid_why = grid_why, remote_for = remote_for, refuel = refuel, fuel_for = fuel_for, drop_turrets = drop_turrets, step_toward = step_toward, burning = burning, hazards = hazards, hazards_at = hazards_at, best_ammo = best_ammo, own_near = own_near, choose_ammo = choose_ammo, items_of_type = items_of_type, categories_of = categories_of, ammo_names = ammo_names,
   ammo_rank = ammo_rank, craft = craft, can_craft = can_craft, why_not = why_not, surplus_ok = surplus_ok, owned = owned,
-  ammo_count = ammo_count, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
+  ammo_count = ammo_count, reload_ammo = reload_ammo, item_for = item_for, grid_fill = grid_fill, grid_report = grid_report, robots_in = robots_in, weapons_text = weapons_text,
   makeable_ammo = makeable_ammo, craftable_ammo = craftable_ammo,
   armor_value = armor_value, plan_grid = plan_grid, pool_add = pool_add, quality_name = quality_name, KINDS = KINDS, BLAST_MARGIN = BLAST_MARGIN, TURRET_TYPES = TURRET_TYPES, AMMO_START = AMMO_START}
 
