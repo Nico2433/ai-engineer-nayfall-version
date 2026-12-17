@@ -5348,6 +5348,40 @@ async fn outmatched(server: &Server) -> R<()> {
         why.contains("The engineer died") && why.contains("Do not report it as done"),
         "the job ends saying the engineer died: {why}"
     );
+    // Target filters for support turrets (a siege): set to the worm, a turret ignores the biters in front of it and shoots the worm; cleared,
+    // it shoots them.
+    server
+        .mod_lua(&format!("local s=game.surfaces[1] local e={E} for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end e.teleport({{-40,-40}}) \
+             local t=s.create_entity{{name='gun-turret',position={{30,0}},force='player'}} t.insert{{name='piercing-rounds-magazine',count=40}} \
+             local w=s.create_entity{{name='small-worm-turret',position={{44,0}},force='enemy'}} w.destructible=true storage.worm=w storage.sturret=t \
+             storage.bait={{}} for i=1,3 do local u=s.create_entity{{name='small-biter',position={{38,-3+i*2}},force='enemy'}} u.disabled_by_script=true storage.bait[#storage.bait+1]=u end rcon.print(1)"))
+        .await?;
+    let set = modl(server, "local D=mod('defense') rcon.print(D.set_target_filter({storage.sturret},{'small-worm-turret'}))").await?;
+    server.lua("game.speed=3 rcon.print(1)").await?;
+    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+    let state = server.mod_lua("local b=0 for _,u in ipairs(storage.bait) do if u.valid and u.health>=u.max_health then b=b+1 end end local w=storage.worm rcon.print(b..' '..(w.valid and (w.health<w.max_health and 'hurt' or 'whole') or 'dead'))").await?;
+    println!(
+        "outmatched filter: set on {} turret; biters untouched / worm: {}",
+        set.trim(),
+        state.trim()
+    );
+    check!(
+        "defense/outmatched",
+        state.trim().starts_with("3 ") && !state.contains("whole"),
+        "filtered to the worm the turret leaves the biters alone and shoots the worm: {state}"
+    );
+    modl(
+        server,
+        "local D=mod('defense') D.clear_target_filter({storage.sturret}) rcon.print(1)",
+    )
+    .await?;
+    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+    let after = server.mod_lua("local b=0 for _,u in ipairs(storage.bait) do if u.valid then b=b+1 end end rcon.print(b)").await?;
+    check!(
+        "defense/outmatched",
+        after.trim().parse::<f64>().unwrap_or(9.0) < 3.0,
+        "with the filter cleared it shoots them: {after} left of 3"
+    );
     Ok(())
 }
 
