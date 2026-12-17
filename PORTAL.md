@@ -13,7 +13,7 @@ Mods can't reach the internet, so a helper app on your computer connects the gam
 
 ## Commands
 
-- `/ai <message>`: a quick message to your engineer. The AI Engineer shortcut button opens the chat window.
+- `/ai <message>`: a quick message to your engineer. The AI Engineer shortcut button (or Ctrl+Shift+E) opens the chat window.
 - `/ai stop`, `/ai clear`, `/ai autopilot`, `/ai help`
 - `/ai-cam`: follow your engineer with the camera
 

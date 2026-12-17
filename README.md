@@ -39,7 +39,7 @@ The mod keeps the original's name, `ai-engineer`. It is not the same mod as the 
 
 ## Talking to it
 
-- `/ai <message>` sends a quick message. The **AI Engineer** button on the shortcut bar (or its key) opens the chat window, with the log, the task and goal list, the model picker and the Stop button.
+- `/ai <message>` sends a quick message; the reply comes back in game chat when the chat window is closed. `/ai` on its own just says how to use it. The **AI Engineer** button on the shortcut bar (or Ctrl+Shift+E) opens the chat window, with the log, the task and goal list, the model picker and the Stop button.
 - `/ai stop` stops what it's doing, its build order and its goals.
 - `/ai clear` starts a new conversation (the engineer forgets the chat; nothing in your game changes, and its memory stays).
 - `/ai autopilot` turns the autopilot on or off.
@@ -107,6 +107,7 @@ Settings → Mod settings → Map (admins can change them during the game):
 - **Who can talk to engineers** (owner only), **Whitelist**, **Blacklist**.
 - **Allow cheats** (off): also needs the app to offer them for that model, and only for the owner's requests.
 - **Keep pollution away from nests** (on): with autopilot on, holds back drills and buildings so pollution doesn't reach nests.
+- **Chart the map around engineers** (on): reveals the map around each engineer as a player's character would (radars aside, a script character charts nothing by itself).
 - **Take from the force's production** (off): lets the engineer take from your automated chests and belts. Chests you point at in a request, or give it in its memory, are always usable.
 
 ## Models

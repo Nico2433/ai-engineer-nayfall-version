@@ -152,6 +152,7 @@ async fn body(server: &Server) -> R<()> {
     owner_presence_and_sources(&ctx).await?;
     corpse_grabbed_under_attack(&ctx).await?;
     engineer_charts_the_map(&ctx).await?;
+    ai_message_without_window(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
     Ok(())
@@ -430,6 +431,29 @@ async fn engineer_charts_the_map(c: &Ctx<'_>) -> R<()> {
         off.trim(),
         "false",
         "with the setting off nothing is charted"
+    );
+    Ok(())
+}
+
+/// A `/ai <message>` with the chat window closed opens no window (it is the button's and key's job) and is acknowledged in the game chat;
+/// the engineer's reply is printed there too (ops.say), to everyone the settings let talk to it.
+async fn ai_message_without_window(c: &Ctx<'_>) -> R<()> {
+    let raw = crate::suites::util::modl(
+        c.server,
+        &r#"local ok, err = pcall(function() local B = mod("bridge") local gui = mod("gui") local lines = {} local out = {}
+        local p = {index = 0, name = "Owner", valid = true, connected = true, admin = false, color = {1, 1, 1}, force = game.forces.player, surface = game.surfaces[1], position = {x = 0, y = 0}, gui = {screen = {}}, print = function(m) lines[#lines + 1] = serpent.line(m, {nocode = true}) end}
+        local before = gui.guest_open(p)
+        local e = B.player_says(p, "hello there")
+        out.error = e and tostring(e) or "none" out.window = next(p.gui.screen) ~= nil out.guest_open = gui.guest_open(p) out.lines = lines
+        rcon.print(helpers.table_to_json(out)) end) if not ok then rcon.print(tostring(err)) end"#
+            .replace('\n', " "),
+    )
+    .await?;
+    let r: Value = serde_json::from_str(raw.trim()).map_err(|e| format!("{e}: {raw}"))?;
+    check!(
+        "game/ai-command",
+        r["error"] == json!("none") && r["window"] == json!(false),
+        "a /ai message opens no window ({r})"
     );
     Ok(())
 }

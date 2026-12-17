@@ -101,15 +101,16 @@ commands.add_command("ai", {"command-help.ai"}, function(cmd)
   local player = cmd.player_index and game.get_player(cmd.player_index)
   if not player then return end
   local text = cmd.parameter or ""
+  -- `/ai` alone is for quick messages, not the window (its button and key open that): it says how.
   if text:match("^%s*$") then
-    bridge.toggle_window(player)
+    player.print({"ai-engineer.usage"})
     return
   end
   local err = bridge.player_says(player, text)
   if err then player.print(err) end
 end)
 
--- The shortcut bar button and its key: the same as /ai alone.
+-- The shortcut bar button and its key: the chat window.
 local function toggle_window(event)
   local player = game.get_player(event.player_index)
   if not player then return end

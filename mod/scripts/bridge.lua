@@ -110,7 +110,7 @@ function M.not_paired(player)
   return {"ai-engineer.owner-only", p and p.name or best.name or "Engineer"}
 end
 
--- `/ai` alone, the shortcut and its key: the owner's window, else a guest window for the nearest engineer
+-- The shortcut and its key (not `/ai` alone, which says how to talk): the owner's window, else a guest window for the nearest engineer
 -- the map settings let this player talk to (only their own exchanges with it), else why not.
 function M.toggle_window(player)
   local sel, own = roster.selected(player)
