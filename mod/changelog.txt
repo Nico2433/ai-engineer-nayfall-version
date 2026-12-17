@@ -6,6 +6,13 @@ Date: 17. 12. 2026
     - MIGRATION: a save that ran the mod under the old name `ai-engineer` loses the engineer's saved state when loaded with this one (Factorio keeps a mod's `storage` under its name): the engineer is created again, goals, memory and tasks start empty. Buildings, items and the map stay. Mod settings set under the old name are not carried over either.
     - Engineers reveal the map around themselves like a player's character (chart.lua: a chart round them every 32 tiles walked or 10 s; the map setting "Chart the map around engineers", default on); before, only with keep-busy.
     - `/ai` alone no longer opens the chat window: it says how to talk (a message, the reply comes in the game chat) and where the window is (the AI Engineer button, Ctrl+Shift+E).
+    - arm's grid fitting keeps what the plan keeps: only the surplus comes out and only what is missing goes in (exoskeletons keep their charge).
+    - The atomic rocket is fetched from the allowed chests (kit, pinged) only when clear's plan picks it.
+    - A siege's turret target filters are released however the job ends (done, failed, cancelled, replaced).
+    - Turret upkeep reloads each turret with the ammo that does most against the enemies near it.
+    - Defending a place: turrets and walls are placed by fortify, not by hand, once the owner asks to defend it.
+    - Splash is read from the prototypes (attack areas, dying blasts) and reported by fortify and clear; turrets stay in a tight ring (spacing them was measured worse).
+    - Walking: stuck means no progress toward the waypoint, not only no movement (a character pressed against a ruin no longer walks in place).
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.75
 Date: 17. 12. 2026

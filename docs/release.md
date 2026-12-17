@@ -38,8 +38,25 @@ download by hand (console + desktop binaries, README, LICENSE, `bundle.json`).
 The manifest lists, for each file: name, SHA-256, size, and the release asset it is downloaded from, plus `version`, `target` and
 `min_version` (the oldest installed version that may update straight to this one; older ones are told to download by hand).
 
-## 3. Publish a GitHub release (owner)
+## 3. Publish a GitHub release and the mod portal release
 
+`rust/tools/release.sh` does steps 2 and 3 for the version in `mod/info.json`, once it is verified, committed and pushed: it builds the
+mod zip, both bundles and the AppImage, checks that every binary embeds the same mod zip, tags `v<version>`, creates the GitHub release
+with every file (notes from the changelog), and uploads the mod zip to the Factorio mod portal (publishing `ai-engineer-nayfall` the first
+time, with `PORTAL.md` as its description). It stops before building if the versions differ, the tree isn't clean, HEAD isn't
+`origin/main`, the changelog has no entry or the release already exists.
+
+```sh
+rust/tools/release.sh --dry-run                                        # build and check, publish nothing
+MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/release.sh  # sign (asks for the key's password) and publish
+rust/tools/release.sh --no-portal                                      # GitHub only (or --no-github: the portal only)
+```
+
+The portal key is read from `~/.config/factorio-mod-portal.key` (`PORTAL_KEY_FILE`; mode 600, usages *ModPortal: Publish Mods* and
+*Upload Mods*). It is never printed or put on a command line. Without `MINISIGN_KEY` the release is unsigned: it downloads and installs
+by hand, but the app's updater refuses it.
+
+By hand, the rules are:
 Create release `v<version>` in `Nico2433/ai-engineer-nayfall-version` and attach **every file of `rust/dist/release/`**: the manifest and its
 `.minisig` for each target, and the files it names. Not a draft, not a pre-release (the app ignores those). The app only trusts
 asset URLs under `https://github.com/Nico2433/ai-engineer-nayfall-version/releases/download/`.
