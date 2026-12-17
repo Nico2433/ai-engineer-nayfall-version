@@ -744,6 +744,20 @@ const MAX_HAND_REFUSALS: usize = 3;
 const MAX_PLACE_REFUSALS: usize = 3;
 
 /// A `steps` call that crafts, mines or places by hand.
+/// The owner asked to defend, fortify or protect a place (or said it is about to be attacked).
+fn asks_to_defend(input: &str) -> bool {
+    rx!(r"\b(defend|fortify|protect|about to be attacked|under attack)\b")
+        .is_match(&input.to_lowercase())
+}
+
+/// Placing a turret or a wall by hand.
+fn defence_by_hand(name: &str, input: &Value) -> bool {
+    name == "place"
+        && input["item"]
+            .as_str()
+            .is_some_and(|i| i.contains("turret") || i.contains("wall"))
+}
+
 fn steps_by_hand(input: &Value) -> bool {
     input["steps"].as_array().is_some_and(|steps| {
         steps
@@ -1207,6 +1221,8 @@ struct State {
     /// the mining or crafting before it ends the turn.
     one_time: Option<(String, String)>,
     automate: Option<Automate>,
+    /// The owner asked to defend a place and no fortify call has come yet: how many hand-placed turrets or walls were refused.
+    defend: Option<usize>,
     /// The owner's request for action that nothing has closed yet (true: it asks to put something somewhere), so a
     /// silent reply to a later wake is nudged too.
     open_request: Option<bool>,
@@ -1409,6 +1425,7 @@ impl Agent {
                 yours: false,
                 one_time: None,
                 automate: None,
+                defend: None,
                 open_request: None,
                 jobs: JobMemory::default(),
                 fresh_goals: HashMap::new(),
@@ -2007,6 +2024,11 @@ impl Agent {
             if count.is_some() || asks_for_action(input) {
                 self.st.borrow_mut().one_time = count;
             }
+            if asks_to_defend(input) {
+                self.st.borrow_mut().defend = Some(0);
+            } else if asks_for_action(input) {
+                self.st.borrow_mut().defend = None;
+            }
             let automate = automate_target(input);
             if automate.is_some() || asks_for_action(input) {
                 self.st.borrow_mut().automate = automate.map(Automate::new);
@@ -2277,6 +2299,27 @@ impl Agent {
                     };
                     if let Some(refusal) = refusal {
                         Self::push_tool_error(&mut results, id, refusal);
+                        continue;
+                    }
+                }
+                // Qwen3.5-9B placed gun turrets one by one (three of five overlapped) and said they were set up, never calling
+                // fortify, which plans the ring, the ammo and the walls. Refused once while no fortify call has come.
+                if name == "fortify" {
+                    self.st.borrow_mut().defend = None;
+                }
+                if is_local && defence_by_hand(name, &tool_input) {
+                    let refused = {
+                        let mut s = self.st.borrow_mut();
+                        match s.defend {
+                            Some(n) if n < 1 => {
+                                s.defend = Some(n + 1);
+                                true
+                            }
+                            _ => false,
+                        }
+                    };
+                    if refused {
+                        Self::push_tool_error(&mut results, id, "Your owner asked you to defend a place: call fortify with its x, y first (it plans the ring of turrets, loads them and puts walls in front; don't place turrets by hand).".into());
                         continue;
                     }
                 }
@@ -3207,5 +3250,30 @@ impl crate::cli::driver::CliGame for CliTurn<'_> {
     }
     fn started(&self, seconds: f64) {
         self.hooks.timing(seconds, 0);
+    }
+}
+
+#[cfg(test)]
+mod defend_guard_tests {
+    use super::*;
+
+    #[test]
+    fn defend_requests_are_recognised() {
+        assert!(asks_to_defend(
+            "the base at (27.5,0.5) is about to be attacked by biters, defend it"
+        ));
+        assert!(asks_to_defend("Fortify the north gate"));
+        assert!(!asks_to_defend("mine 20 iron plates"));
+    }
+
+    #[test]
+    fn turrets_and_walls_by_hand_are_defence_by_hand() {
+        assert!(defence_by_hand(
+            "place",
+            &json!({"item": "gun-turret", "x": 1, "y": 2})
+        ));
+        assert!(defence_by_hand("place", &json!({"item": "stone-wall"})));
+        assert!(!defence_by_hand("place", &json!({"item": "wooden-chest"})));
+        assert!(!defence_by_hand("fortify", &json!({"item": "gun-turret"})));
     }
 }
