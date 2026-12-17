@@ -4671,6 +4671,10 @@ async fn armchests(server: &Server) -> R<()> {
              chest(6.5,7.5,{{{{'personal-laser-defense-equipment',3}},{{'discharge-defense-equipment',3}},{{'discharge-defense-remote',1}},{{'battery-mk2-equipment',2}},{{'solar-panel-equipment',20}},{{'piercing-rounds-magazine',100}}}}) rcon.print(1)"
         ))
         .await?;
+    // The owner pings the spot (one request): all three chests there count.
+    server
+        .mod_lua("storage.pings=storage.pings or {} storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}} rcon.print(1)")
+        .await?;
     let started = tool(&feed, "defense", json!({"action": "arm"})).await?;
     println!("armchests: {started}");
     let fetching = started["fetching"].to_string();
@@ -4713,6 +4717,42 @@ async fn armchests(server: &Server) -> R<()> {
             == fetching.contains("discharge-defense-remote"),
         "the discharge defense goes in the grid only with its remote: {fetching} / {grid}"
     );
+    // Artillery with no shells: asked to fire, it loads shells from the chests first (here, in a chest at the pinged spot) and fires.
+    server
+        .lua("local s=game.surfaces[1] local t=s.create_entity{name='artillery-turret',position={14,14},force='player'} for _,c in ipairs(s.find_entities_filtered{name='steel-chest',position={7,7},radius=4}) do c.insert{name='artillery-shell',count=20} break end rcon.print(t and 1 or 0)")
+        .await?;
+    server
+        .mod_lua("storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}} rcon.print(1)")
+        .await?;
+    let done = feed.count("job_done");
+    let fire = tool(
+        &feed,
+        "defense",
+        json!({"action": "artillery", "mode": "fire", "x": 120, "y": 0}),
+    )
+    .await?;
+    println!("armchests artillery: {fire}");
+    check!(
+        "defense/armchests",
+        fire["started"]
+            .as_str()
+            .is_some_and(|t| t.contains("loading the artillery")),
+        "asked to fire with no shells it loads them first: {fire}"
+    );
+    feed.until(server, "the loading", 120.0, |f| f.count("job_done") > done)
+        .await?;
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("armchests artillery done: {result}");
+    check!(
+        "defense/armchests",
+        result["shells_in_the_artillery"].as_f64().unwrap_or(0.0) >= 10.0
+            && result["fired"]["flares"].as_f64().unwrap_or(0.0) >= 1.0,
+        "shells went in and it fired: {result}"
+    );
     Ok(())
 }
 
@@ -4745,8 +4785,8 @@ async fn roamers(server: &Server) -> R<()> {
     check!(
         "defense/roamers",
         !near.error.contains("No enemy nests")
-            && (near.result["nearest_nest_tiles"].as_f64().unwrap_or(0.0) > 250.0
-                || near.error.contains("x = 3")),
+            && near.result["nearest_nest_tiles"].as_f64().unwrap_or(0.0) > 50.0
+            && near.result["first"]["at"]["x"].as_f64().unwrap_or(0.0) > 300.0,
         "clear with no point finds the nest 320 tiles from the base (the engineer 70 tiles off it): {} {}",
         near.result,
         near.error
@@ -4802,5 +4842,35 @@ async fn roamers(server: &Server) -> R<()> {
         kind.trim() == "evade",
         "and falls back (the evade job): {kind}"
     );
+    // 4. `clear` with a vehicle named: that is the way (it was not possible to say so), and a vehicle that isn't there is said.
+    server
+        .lua(&stage("local t=s.create_entity{name='tank',position={6,6},force='player'} t.insert{name='coal',count=20} t.insert{name='cannon-shell',count=40}"))
+        .await?;
+    let gone = feed
+        .game
+        .tool("clear", json!({"x": 90, "y": 0, "vehicle": "submarine"}))
+        .await?;
+    check!(
+        "defense/roamers",
+        !gone.ok && gone.error.contains("submarine"),
+        "a vehicle that isn't there is named in the refusal: {} {}",
+        gone.result,
+        gone.error
+    );
+    let driven = feed
+        .game
+        .tool("clear", json!({"x": 90, "y": 0, "vehicle": "tank"}))
+        .await?;
+    println!("roamers vehicle: {} {}", driven.result, driven.error);
+    check!(
+        "defense/roamers",
+        driven.ok
+            && driven.result["first"]["method"] == json!("vehicle")
+            && driven.result["first"]["vehicle"] == json!("tank"),
+        "with the tank named, the tank is the way: {} {}",
+        driven.result,
+        driven.error
+    );
+    tool(&feed, "stop", json!({})).await.ok();
     Ok(())
 }

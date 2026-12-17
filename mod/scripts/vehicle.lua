@@ -29,7 +29,7 @@ local function refuse_danger(rec, target)
   local base = util.base_near(util.enemy_bases(surface, target, util.NEST_CLEARANCE), target)
   if base then
     util.fail(serpent.line(util.pos(target)) .. " is " .. math.floor(util.distance(base.position, target)) .. " tiles from an enemy " ..
-      base.name .. "; its defenders would destroy the vehicle. Pick a spot at least " .. util.NEST_CLEARANCE .. " tiles from it")
+      base.name .. "; its defenders would destroy the vehicle. Pick a spot at least " .. util.NEST_CLEARANCE .. " tiles from it. To attack that nest with the vehicle, call clear with vehicle (it drives there itself and fights from it)")
   end
   local a = danger.assess(surface, target)
   if a.level == "deadly" then util.fail(serpent.line(util.pos(target)) .. " is too dangerous (" .. danger.describe(a) .. ")") end

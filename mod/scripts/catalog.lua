@@ -259,6 +259,7 @@ M.list = {
       place = item_name(),
       radius = int(8, 500, "Default 32 round x, y; 200 near the base"),
       polluted = {type = "boolean"},
+      vehicle = item_name(),
     }),
   },
   job {

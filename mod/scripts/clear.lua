@@ -9,6 +9,7 @@ local jobs = require("scripts.jobs")
 local threat = require("scripts.threat")
 local defense = require("scripts.defense")
 local vehicle = require("scripts.vehicle")
+local memory = require("scripts.memory")
 local H = defense.h
 local M = {}
 
@@ -368,9 +369,19 @@ end
 
 -- The vehicle of ours (cars, tanks, spidertrons) that takes the group losing the least of its health (its guns against their
 -- resistances, their damage against its own), or nil and why not.
-local function vehicle_plan(rec, group)
+-- `only`: the vehicle the owner named (its name, or what it called one of its own): no other is considered.
+local function vehicle_plan(rec, group, only)
   local e = rec.entity
-  local list = e.surface.find_entities_filtered{position = e.position, radius = 80, force = e.force, type = {"car", "spider-vehicle"}}
+  local list = e.surface.find_entities_filtered{position = e.position, radius = only and 300 or 80, force = e.force, type = {"car", "spider-vehicle"}}
+  if only then
+    local known = memory.vehicle(rec, only)
+    local key = only:lower()
+    local keep = {}
+    for _, v in ipairs(list) do
+      if (known and known.entity == v) or v.name:lower():find(key, 1, true) then keep[#keep + 1] = v end
+    end
+    list = keep
+  end
   table.sort(list, function(a, b) return a.unit_number < b.unit_number end)
   local why, best, others = "no car, tank or spidertron of yours is near", nil, {}
   local enemies = threat.enemies(e.surface, e.force, group[1].position, 40)
@@ -582,6 +593,12 @@ end
 
 local function choose(rec, job, group)
   local why = {}
+  -- A vehicle named (clear's `vehicle`): it is the way, or the job says why not.
+  if job.vehicle_only then
+    local plan, no = vehicle_plan(rec, group, job.vehicle_only)
+    if plan then plan.method = plan.vehicle.type == "spider-vehicle" and "spidertron" or "vehicle"; return plan end
+    return nil, "with the " .. job.vehicle_only .. ": " .. no
+  end
   -- (Getting there on foot: turrets and the gun both walk it. A vehicle drives past, or fights.)
   local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
@@ -1337,7 +1354,7 @@ function M.tool(rec, args)
   local found = groups(list, e.position)
   local spawners, worms = counts(list)
   local job = {groups = found, all = list, total = #list, spawners = spawners, stage = "pick", methods = {}, placed = 0, recovered = 0, lost = 0,
-    ammo_used = 0, flares = 0}
+    ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil}
   job.describe = "clearing " .. spawners .. " nests and " .. worms .. " worms"
   -- The loadout first (`arm`), with turrets and their ammo from the chests near or pinged, so what is in them counts.
   local arm_args = {more = {turrets = TURRET_CAP, turret_ammo = math.ceil(CHEST_ROUNDS / TURRET_CAP)}}

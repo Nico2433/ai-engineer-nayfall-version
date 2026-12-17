@@ -1890,6 +1890,18 @@ jobs.on_defense_finished = function(rec, job, ok, result)
   local d = rec.defense or {}
   rec.defense = d
   if job.defense == "arm" then d.arm_done = game.tick end
+  if job.defense == "arty" then
+    local n = 0
+    for _, a in ipairs(M.artillery_of(rec.entity)) do n = n + ammo_count(a) end
+    local result = {shells_in_the_artillery = n}
+    if ok and job.then_fire then
+      local fired, res = pcall(M.artillery, rec, {mode = "fire", x = job.then_fire.x, y = job.then_fire.y, count = job.then_fire.count})
+      result.fired = fired and res or nil
+      result.not_fired = (not fired) and tostring(type(res) == "table" and res.message or res) or nil
+    end
+    util.emit(rec.id, ok and "job_done" or "job_failed", {job = job.describe, result = ok and result or nil, reason = (not ok) and result or nil})
+    return true
+  end
   if job.defense == "upkeep" then
     if job.skipped and #job.skipped > 0 then d.next_upkeep = game.tick + 600 end
     if job.aside_upkeep and rec.job == nil then jobs.resume(rec, job.aside_upkeep) end
@@ -2047,6 +2059,8 @@ local function artillery_of(e)
   return out
 end
 
+M.artillery_of = artillery_of
+
 local function ranges(entity)
   local proto = entity.prototype
   local ok, ap = pcall(function() return proto.attack_parameters end)
@@ -2063,6 +2077,49 @@ local function flare_name()
   for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "artillery-flare"}}) do names[#names + 1] = name end
   table.sort(names)
   return names[1]
+end
+
+-- Artillery that reaches `target` and has no shells: a steps job takes shells from the pack and the chests the owner gave (jobs.allowed_chests)
+-- and puts them into each of those turrets, then fires (on_defense_finished). nil when there is nothing to load or no shells to be had.
+local SHELLS_EACH = 10
+local function load_artillery(rec, list, target, args)
+  local e = rec.entity
+  local want = {}
+  for _, a in ipairs(list) do
+    local _, manual = ranges(a)
+    if util.distance(a.position, target) <= manual and ammo_count(a) == 0 then want[#want + 1] = a end
+  end
+  if #want == 0 then return nil end
+  local chests = jobs.allowed_chests(rec)
+  local function total(name)
+    local n = e.get_item_count(name)
+    for _, c in ipairs(chests) do n = n + c.get_item_count(name) end
+    return n
+  end
+  local item = best_ammo({get_item_count = total}, proto_categories(want[1].prototype))
+  if not item then return nil, "no artillery shells in the pack or in the chests you gave me" end
+  local steps, need = {}, math.min(#want * SHELLS_EACH, total(item))
+  local from_pack = math.min(e.get_item_count(item), need)
+  local left = need - from_pack
+  for _, c in ipairs(chests) do
+    local n = math.min(c.get_item_count(item), left)
+    if n > 0 then
+      steps[#steps + 1] = {action = "take", item = item, count = n, x = c.position.x, y = c.position.y, tag = "shells", group = #steps + 1}
+      left = left - n
+    end
+  end
+  local each = math.max(math.floor(need / #want), 1)
+  local given = 0
+  for _, a in ipairs(want) do
+    if given + each <= need then
+      steps[#steps + 1] = {action = "insert", item = item, count = each, x = a.position.x, y = a.position.y, tag = "shells", group = #steps + 1}
+      given = given + each
+    end
+  end
+  if #steps == 0 then return nil end
+  jobs.start(rec, "steps", {steps = steps, tolerant = true, defense = "arty", describe = "loading " .. given .. " " .. item .. " into " .. #want .. " artillery turret(s)"})
+  rec.job.then_fire = {x = target.x, y = target.y, count = args.count}
+  return {loading = item, shells = given, into = #want}
 end
 
 function M.artillery(rec, args)
@@ -2137,6 +2194,14 @@ function M.artillery(rec, args)
       elseif ammo_count(a) > 0 then loaded_far = math.min(loaded_far or d, d) end
     end
     if reaching == 0 then
+      -- (Shells first: from the pack, then the owner's chests; it fires when they are in.)
+      local loading, why = load_artillery(rec, list, target, args)
+      if loading then
+        out.started = "loading the artillery first: " .. loading.shells .. " " .. loading.loading .. " into " .. loading.into .. " turret(s)"
+        out.note = "It fires at " .. serpent.line(util.pos(target)) .. " once they are loaded; job_done says how many shells went in."
+        return out
+      end
+      if why then util.fail("No loaded artillery reaches " .. serpent.line(util.pos(target)) .. ": " .. why) end
       util.fail("No loaded artillery reaches " .. serpent.line(util.pos(target)) .. " (manual range " .. math.floor(manual_range) .. " tiles" ..
         (loaded_far and (", the nearest loaded one is " .. math.floor(loaded_far) .. " away") or ", none has shells: insert artillery-shell into them") .. ")")
     end

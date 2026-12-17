@@ -402,8 +402,6 @@ end
 
 M.fill_guns = fill_guns
 
-local FETCH_RADIUS = 32
-local PING_RECENT = 2 * 60 * 60
 
 -- Whether an item is combat kit (guns, ammo, armor, equipment, capsules, repair and healing items, turrets, walls, robots).
 local function is_kit(name)
@@ -466,35 +464,17 @@ local function swap_back(rec, e)
   return true
 end
 
--- The force's chests near the engineer and near the spots its owner pinged lately, nearest first.
+-- The chests arm may take from: the remembered kit chests first (the gear is kept there, wherever they are), then jobs.allowed_chests (the
+-- owner's role chests and every container within a few tiles of a spot pinged in this request: the several chests at one ping all count).
 local function chests_near(rec)
-  local e = rec.entity
-  local spots = {e.position}
-  for _, p in ipairs((storage.pings or {})[rec.id] or {}) do
-    if game.tick - p.tick <= PING_RECENT and (p.surface == e.surface.name or p.surface == e.surface.index) then
-      spots[#spots + 1] = {x = p.x, y = p.y}
-    end
-  end
   local out, seen = {}, {}
-  for _, at in ipairs(spots) do
-    for _, c in ipairs(e.surface.find_entities_filtered{position = at, radius = FETCH_RADIUS, force = e.force,
-        type = {"container", "logistic-container"}}) do
-      if not seen[c.unit_number] then seen[c.unit_number] = true; out[#out + 1] = c end
-    end
+  local function add(c)
+    if c and c.valid and c.unit_number and not seen[c.unit_number] then seen[c.unit_number] = true; out[#out + 1] = c end
   end
-  -- (The remembered kit chests are where the gear is kept: they come first wherever they are.)
   local mem = memory_of()
-  local kit = {}
-  for _, c in ipairs(mem and mem.chests(rec, "kit") or {}) do
-    if not seen[c.unit_number] then seen[c.unit_number] = true; kit[#kit + 1] = c end
-  end
-  table.sort(out, function(a, b)
-    local x, y = util.distance(e.position, a.position), util.distance(e.position, b.position)
-    if x ~= y then return x < y end
-    return a.unit_number < b.unit_number
-  end)
-  for _, c in ipairs(out) do kit[#kit + 1] = c end
-  return kit
+  for _, c in ipairs(mem and mem.chests(rec, "kit") or {}) do add(c) end
+  for _, c in ipairs(jobs.allowed_chests(rec)) do add(c) end
+  return out
 end
 
 -- What `arm` takes from the chests for its loadout: {item, count, x, y, unit} per chest, in walking order. The best armor, the
