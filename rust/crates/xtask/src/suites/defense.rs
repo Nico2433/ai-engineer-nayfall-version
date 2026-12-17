@@ -5472,12 +5472,12 @@ async fn target(server: &Server) -> R<()> {
     let gone = |n: &str| held[n].as_f64().unwrap_or(-1.0) == 0.0;
     check!(
         "defense/target",
-        gone("shotgun")
-            && gone("battery-equipment")
+        gone("battery-equipment")
             && gone("solar-panel-equipment")
             && gone("cannon-shell")
-            && gone("light-armor"),
-        "the spare gear is stowed: {held}"
+            && held["shotgun"].as_f64() == Some(1.0)
+            && held["light-armor"].as_f64() == Some(1.0),
+        "the spare gear is stowed, what is equipped stays (the shotgun in a slot, the worn armor): {held}"
     );
     check!(
         "defense/target",
