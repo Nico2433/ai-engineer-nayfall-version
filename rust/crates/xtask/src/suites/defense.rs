@@ -4735,6 +4735,23 @@ async fn roamers(server: &Server) -> R<()> {
              for _,n in ipairs({{{{'biter-spawner',90,-6}},{{'biter-spawner',90,6}},{{'small-worm-turret',86,0}},{{'small-worm-turret',96,0}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end {extra} rcon.print(1)"
         )
     };
+    // 0. "The nearest nest" with no point: found at any distance on charted ground (it was 451 tiles off and clear said none within 200).
+    server
+        .lua(&stage("for _,n in ipairs({{'biter-spawner',320,-6},{'biter-spawner',320,6}}) do s.create_entity{name=n[1],position={n[2],n[3]},force='enemy'} end for _,x in pairs(s.find_entities_filtered{position={90,0},radius=20,force='enemy'}) do x.destroy() end"))
+        .await?;
+    server.lua("local e=game.surfaces[1].find_entities_filtered{type='character'}[1] e.teleport({250,0}) rcon.print(1)").await?;
+    let near = feed.game.tool("clear", json!({})).await?;
+    println!("roamers nearest: {} {}", near.result, near.error);
+    check!(
+        "defense/roamers",
+        !near.error.contains("No enemy nests")
+            && (near.result["nearest_nest_tiles"].as_f64().unwrap_or(0.0) > 250.0
+                || near.error.contains("x = 3")),
+        "clear with no point finds the nest 320 tiles from the base (the engineer 70 tiles off it): {} {}",
+        near.result,
+        near.error
+    );
+    tool(&feed, "stop", json!({})).await.ok();
     // 1. A behemoth biter standing on the way: refused, naming it.
     server
         .lua(&stage("local b=s.create_entity{name='behemoth-biter',position={40,0},force='enemy'} b.commandable.set_command{type=defines.command.stop}"))

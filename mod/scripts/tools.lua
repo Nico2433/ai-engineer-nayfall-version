@@ -1508,9 +1508,16 @@ end
 
 tools.drive = function(rec, args)
   local going = args.x ~= nil or args.y ~= nil
-  -- (Without a name it's vehicle.lua's choice, as before: the seat it's in, else the nearest.)
-  local known = going and args.vehicle and memory.vehicle(rec, args.vehicle)
-  if not known then return vehicle.drive(rec, args) end
+  -- (Without a name it's vehicle.lua's choice, as before: the seat it's in, else the nearest. A name alone: get in.)
+  local known = args.vehicle and (going or true) and memory.vehicle(rec, args.vehicle)
+  if not known or (not going and args.leave) then return vehicle.drive(rec, args) end
+  if not going then
+    -- A vehicle of the owner's named and no place: get into it (walking there first when it stands away).
+    local copy = {}
+    for k, x in pairs(args) do copy[k] = x end
+    copy.vehicle, copy.remembered = known.entity_name, known.id
+    return vehicle.drive(rec, copy)
+  end
   number_arg(args, "x"); number_arg(args, "y")
   local v, e = known.entity, rec.entity
   local far = math.floor(util.distance(v.position, e.position))

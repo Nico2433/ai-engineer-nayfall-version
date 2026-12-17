@@ -51,15 +51,30 @@ local function candidates(e, name)
 end
 
 -- Fuel from the pack into an empty burner vehicle; ammo into its gun slots. Returns what was put in, for the result.
+-- The fuel categories the vehicle's burner takes (read from its prototype), or nil.
+local function fuel_categories(v)
+  local ok, b = pcall(function() return v.prototype.burner_prototype end)
+  local cats = ok and b and b.fuel_categories
+  if not cats then return nil end
+  local set = {}
+  for k, c in pairs(cats) do set[type(k) == "string" and k or c] = true end
+  return set
+end
+
+-- The best fuel the engineer carries for the vehicle (the most energy in its categories), or nil.
+local function carried_fuel(e, v)
+  local cats = fuel_categories(v)
+  return cats and defense.fuel_for(e.get_main_inventory(), cats) or nil
+end
+
 local function supply(rec, e, v)
   local put = {}
   local fuel = v.get_fuel_inventory()
-  if fuel then
-    for _, name in ipairs(FUELS) do
-      if prototypes.item[name] and fuel.is_empty() and fuel.can_insert{name = name, count = 1} and e.get_item_count(name) > 0 then
-        local n = util.move_items(e.get_main_inventory(), fuel, name, nil, FUEL_FILL)
-        if n > 0 then put[#put + 1] = "fuel " .. name .. " x" .. n end
-      end
+  if fuel and fuel.is_empty() then
+    local name = carried_fuel(e, v)
+    if name and fuel.can_insert{name = name, count = 1} then
+      local n = util.move_items(e.get_main_inventory(), fuel, name, nil, FUEL_FILL)
+      if n > 0 then put[#put + 1] = "fuel " .. name .. " x" .. n end
     end
   end
   -- Every gun of the vehicle gets the best ammo the engineer carries for it (defense.fill_vehicle: the same damage logic as arm).
@@ -229,7 +244,8 @@ jobs.kinds.drive = {
   start = function(rec, args)
     local e = rec.entity
     local target = {x = args.x, y = args.y}
-    refuse_danger(rec, target)
+    -- (`enter`: just get in. Where the vehicle stands is where "driving" ends; no danger to judge there.)
+    if not args.enter then refuse_danger(rec, target) end
     local v = e.vehicle
     if not (v and v.valid) then
       local list = candidates(e, args.vehicle)
@@ -241,11 +257,13 @@ jobs.kinds.drive = {
     end
     local fuel = v.get_fuel_inventory()
     if fuel and fuel.is_empty() and v.type == "car" then
-      local have = false
-      for _, name in ipairs(FUELS) do if e.get_item_count(name) > 0 then have = true end end
-      if not have then
-        util.fail("The " .. v.name .. " at " .. serpent.line(util.pos(v.position)) .. " has no fuel and you carry none (coal, solid fuel or wood): insert some into it first")
+      if not carried_fuel(e, v) then
+        util.fail("The " .. v.name .. " at " .. serpent.line(util.pos(v.position)) .. " has no fuel and you carry none that it burns: bring some (or insert it into the vehicle)")
       end
+    end
+    if args.enter then
+      return {target = {x = v.position.x, y = v.position.y}, vehicle = v, leave = false, stage = e.vehicle == v and "drive" or "approach",
+        describe = "getting into the " .. v.name}
     end
     return {target = target, vehicle = v, leave = args.leave ~= false, stage = e.vehicle == v and "drive" or "approach",
       describe = "driving the " .. v.name .. " to " .. serpent.line({args.x, args.y})}
@@ -348,6 +366,13 @@ end
 
 function M.drive(rec, args)
   if args.leave and args.x == nil and args.y == nil then return M.leave_now(rec) end
+  -- A vehicle named and no place: get in.
+  if args.x == nil and args.y == nil and not args.leave then
+    local copy = {}
+    for k, x in pairs(args) do copy[k] = x end
+    copy.enter = true
+    return jobs.start(rec, "drive", copy)
+  end
   if type(args.x) ~= "number" or type(args.y) ~= "number" then util.fail("x and y must be numbers: where to drive (or leave true alone to get out)") end
   return jobs.start(rec, "drive", args)
 end

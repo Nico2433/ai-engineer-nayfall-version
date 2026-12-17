@@ -1301,6 +1301,24 @@ function M.tool(rec, args)
   local center = named and {x = args.x, y = args.y} or home(rec)
   local radius = args.radius or (args.polluted and SCAN) or (named and POINT_RADIUS) or BASE_RADIUS
   local list = targets(e, center, math.min(radius, SCAN), not named, args.polluted)
+  -- "The nearest nest": with no point, no radius and nothing near the base, the nearest group of nests on charted ground at any
+  -- distance (it was 451 tiles away and clear said there was nothing).
+  local far
+  if #list == 0 and not named and not args.polluted and not args.radius then
+    local best, best_d
+    for _, t in ipairs(e.surface.find_entities_filtered{type = {"unit-spawner", "turret"}}) do
+      local p = t.position
+      if hostile(e.force, t) and (util.distance(p, e.position) <= SIGHT
+          or e.force.is_chunk_charted(e.surface, {math.floor(p.x / 32), math.floor(p.y / 32)})) then
+        local d = util.distance(p, e.position)
+        if not best_d or d < best_d then best, best_d = t, d end
+      end
+    end
+    if best then
+      center, far = best.position, math.floor(best_d)
+      list = targets(e, center, 60)
+    end
+  end
   if #list == 0 then
     local units = args.polluted and {} or loose(e, center, math.min(radius, SCAN))
     if #units == 0 then
@@ -1329,7 +1347,7 @@ function M.tool(rec, args)
     job.kind = "clear"
     rec.job.then_job = job
     return {started = job.describe .. " (arming from my chests first)", spawners = spawners, worms = worms, groups = #found,
-      fetching = arming.fetching,
+      fetching = arming.fetching, nearest_nest_tiles = far,
       note = "I fetch the gear first and only then judge the fight; job_done says what was cleared, job_failed what is missing."}
   end
   defense.arm_up(rec, arm_args)
@@ -1340,6 +1358,7 @@ function M.tool(rec, args)
   end
   local started = jobs.start(rec, "clear", job)
   started.spawners, started.worms, started.groups = spawners, worms, #found
+  if far then started.nearest_nest_tiles = far end
   -- (Everything the group has to be beaten with one loadout: a nest of one family and a nest of another side by side are both named.)
   local against = {}
   for _, f in ipairs(foes(e, found[1])) do against[#against + 1] = f.proto.name .. " x" .. f.n end
