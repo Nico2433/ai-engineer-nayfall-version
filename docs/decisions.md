@@ -1,6 +1,22 @@
 # Decisions
 
-Newest first. Each entry says what was decided, why, and what would make us revisit it.
+Newest first. Each entry says what was decided, why, and what would make us revisit it. Entries that a later one replaced are marked **superseded** and kept as history.
+
+**The app today:** a Rust helper (`rust/`: a console program and an eframe/egui desktop window sharing `engineer-core`) that relays between Factorio's RCON and the model; the mod (`mod/`) holds the game logic and the tool catalog. Tests run with `cargo xtask` against a real headless Factorio. Bun and TypeScript are gone.
+
+## 2026-12-17: Chests the owner points at are always sources
+
+**Decision (owner).** The map setting *Take from the force's production* stays off by default, so the engineer doesn't empty the base's automated chests and belts. Chests the owner points at for a request are usable whatever the setting: those at a ping or a position named in the message (`[gps]`, `(x, y)`, `x,y`, within 4 tiles), and the chests in the engineer's memory by role. One rule, `jobs.allowed_chests`, serves `insert`, `give`, fuel, `arm`, `clear`, vehicles and artillery shells; a chest pinged in an earlier request no longer counts.
+
+**Revisit if** owners want a standing "my storage area" wider than memory's role chests.
+
+## 2026-12-16: Combat choices come from the prototypes and the force's research
+
+**Decision (owner).** Every combat choice (guns, ammo, turrets, capsules, combat robots, vehicles, the grid) is valued by one computation, `threat.shot_stats` / `threat.value_vs`: damage per hit per damage type after each enemy's flat and percent resistance, shots a second, range, area, and the force's research bonuses, against the enemies the engineer is sent at (mixed families weighted). No item, entity or mod names in the logic, so modded biters, turrets and vehicles work the same way. Loadouts are a set of roles (general, area, priority), not fixed slots.
+
+**Honesty rule.** What a script character can't do the way a player does is done by script and said in the result: healing items consumed and health added, repair packs drained while health is restored. Where the game API gives the real action (the discharge-defense remote through `use_capsule`, artillery flares, vehicle guns firing from a scripted driver), it is used.
+
+**Revisit if** a choice measured in game disagrees with the estimate (the tests compare kill times with it).
 
 ## 2026-12-15: One `memory` tool; a short index every turn
 
@@ -20,6 +36,70 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 
 **Revisit if** belt- or inserter-fed turret lines get an executor (then upkeep can be verified rather than assumed), or trains are wanted.
 
+## 2026-12-07: Bun and TypeScript are removed
+
+**Decision (owner).** The harness is `cargo xtask` (`rust/crates/xtask`): every suite, the diagnostics, app smoke, planet eval, checks and mod packaging. The root `scripts/`, `package.json`, `bun.lock` and `tsconfig.json` are gone (history is in git); `mod/info.json` is the only version source and the Rust parity fixtures stay as frozen data. Earlier entries that name Bun commands or `scripts/*.ts` are history. [Plan](plans/harness-rust.md), [ledger](plans/harness-rust-ledger.md).
+
+## 2026-12-05: The Bun app is deleted
+
+**Decision (owner, option 1).** The frozen Bun/TypeScript app is removed from the repository: `app/src/{main,setup,detect,profiles,openai,instance}.ts`, its tests, `bun run start/build/build:all/app:service/smoke:app`, `test:cli`/`smoke:cli`, the Rust↔TS interop tests and the TS generators of the Rust parity fixtures (`rust/tools/gen-*.ts`, `gen-test-inventory.py`). What the real-game tests and the eval need moved to `scripts/lib/` (frozen, see its codemap); the planet prompt packs moved to `rust/crates/engineer-core/src/prompts/` (Rust is the source of truth). The Rust parity fixtures (`prompt-parity.json`, `tools.json`, `traces/`) stay as frozen data. Later (option 2) the harness moves to Rust and `scripts/lib/` goes.
+
+## 2026-12-05: A model per engineer
+
+**Decision (owner).** Each engineer can have its own backend and model (local server, Claude API, OpenAI-compatible, Claude Code, Codex, OpenCode), chosen in the window's model drop-downs for the selected engineer, in `/ai model` and in the Rust app. A new engineer starts with its owner's default model. Requests to the same local endpoint still share one fair queue; hosted APIs keep their rate and spend limits. Switching one engineer's model hands off only its own history.
+
+## 2026-12-04: The Rust app is the only app
+
+**Decision (owner).** The Bun/TypeScript app is no longer developed; new features (multi-engineer first) go to the mod and the Rust app only. The TS code stayed only as far as the test harness and the eval needed it (until 2026-12-07, see below); Rust becomes the source of truth for prompts and tool descriptions, and the TS↔Rust parity tests are frozen or removed accordingly. A Bun app connecting to a mod with a newer protocol is refused with a clear message.
+
+## 2026-12-03: Rust app calls the provider APIs directly
+
+**Decision (owner).** The Rust app talks to Claude and OpenAI-compatible APIs with its own HTTP client (reqwest + ring, no redirects, lossless JSON, SSE decoded in-house) instead of the SDKs: neither threatflux-anthropic-sdk nor async-openai accepts a non-redirecting client, and following a redirect could send the key to another server. threatflux was dropped later too: no provider SDK is a dependency today.
+
+## 2026-12-03: Console parity and provider SDKs for the Rust app
+
+*The SDK half is superseded by "Rust app calls the provider APIs directly" (same day); console parity holds.*
+
+**Decision (owner).** The Rust app's console mode does everything the desktop UI does (for environments without a UI), through the same core commands; interactive `--setup` stays and non-interactive subcommands are added. For Claude and OpenAI use the most suitable recommended Rust SDKs (official if one exists), keeping Claude's thinking signatures and unknown fields lossless; OpenAI-compatible APIs stay supported.
+
+## 2026-12-03: Rust app UI design
+
+**Decision (owner).** Design A (single window with a sidebar: Status, Model & keys, Settings, Logs) as the base, with C's 4-step wizard while no model is set up and C's "next step" sentences on the home screen, and B's tray menu (Show, Start/Stop, Quit). The home screen gets a collapsible "Recent activity" section with the last 5 actions, closed by default, with "See all" to Logs. No theme selector in the first version (dark theme). UI testing of the Rust app goes to @pilot (linux-native-qa, the real window on a private Xvfb display), design fixes to @designer. Mockups in docs/design/rust-app/.
+
+## 2026-12-02: Rust app with a native desktop UI
+
+**Decision (owner).** The helper app moves completely to Rust, with a small native desktop UI (no webview, nothing web): start/stop the app, every setting in one place (configuration from the console stays), minimize to the tray on close, optional start with the OS, auto-update, Windows and Linux. The migration must never leave the owner without a working app; local builds use limited CPU (cargo -j). Until the Rust app reaches parity the Bun app stays the shipped one (it did on 2026-12-04; the Bun app is gone since 2026-12-07). Today: an eframe/egui window with a tray icon (`ai-engineer-desktop`) and a console program (`ai-engineer`), both on `engineer-core`, shipped as a Linux AppImage and tar.gz and a Windows zip; updates are minisign-signed manifests (docs/release.md). Provider/model selection: providers are detected (installed CLIs, keyed APIs incl. OpenAI-compatible, local servers) and chosen in two dropdowns, provider then model.
+
+## 2026-12-02: Native API first
+
+**Decision (owner).** Use the Factorio runtime API whenever it does the job (engine filters, native transfers, events, fluid segments, electric networks, prototype filters) instead of hand-made workarounds that cost performance. A workaround is kept only where the API can't answer, with a comment saying why; when a native call and a cache compete, both are measured. Rule recorded in CLAUDE.md.
+
+## 2026-11-30: API keys in the OS credential store
+
+**Decision (owner).** API keys live in the OS credential store (Secret Service, macOS Keychain, Windows Credential Manager) not in config.json, which keeps only the provider and model. Keys already in config.json migrate on start and are removed from the file. Where no store exists, an environment variable or the 0600 file with a warning. Keys never reach the mod or the map. Done together with the model picker. The Bun app did this through Bun.secrets; the Rust app does it itself (Secret Service on Linux through the `secret-service` crate, the Windows Credential Manager, the macOS Keychain), with `credentials.json` (0600) as the fallback setup offers, and `AI_ENGINEER_NO_KEYRING=1` to never use the store.
+
+## 2026-11-30: Any backend the installer wants; small local models stay the target
+
+**Decision (owner).** Whoever installs the mod chooses freely what plays the engineer: Claude API, any OpenAI-compatible API, a local server, or a local CLI (Claude Code, Codex, OpenCode) driving the game tools over MCP with its own file/shell tools off. One backend is active at a time and the owner can switch backend and model live. Optimization still targets a small local model (Qwen3.5-9B): every feature must work for it, and bigger models are a bonus, not a requirement.
+
+## 2026-11-30: Several engineers per owner; shared chat for shared engineers
+
+**Decision (owner).** An owner may create and remove several engineers, each with its own chat (clearable), goals and tasks, all driven by the owner's one app. The host can assign one of its engineers to another player, who then uses it without running an app (the host's model and key play it); any player may instead host their own engineer with their own app. A map setting caps engineers per player. An engineer that several players may use keeps one shared conversation, with each speaker's name, replacing the per-guest private chat (everyone allowed to use it sees what the others asked); only its owner clears it.
+
+## 2026-11-29: General logic first; planet-specific knowledge in optional compat packs
+
+**Decision (owner + orchestrator).** The engineer's logic stays general: everything it knows about a planet comes from the loaded prototypes and the map (sources, recipes, fuels, planting, heating, tips). What can't be derived that way goes into a per-mod compat pack that loads only when that mod is active (`script.active_mods`): hand-written tips for a planet whose mod ships none (Obsidiax), and integration code a mod needs (Obsidiax heats only player/robot builds, so its compat pack gives our scripted builds the same heating, tied to the mod's version and tested). Each supported mod is an optional dependency in `info.json` (`? obsidiax`), which documents support and makes our mod load after it.
+
+**Why.** Most of the work so far (Obsidiax, Lignumis, Gleba Reborn, Fulgora Extended) needed no per-mod code; the few exceptions should be isolated, switched off when the mod is absent, and easy to drop when the mod changes.
+
+## 2026-11-29: The model only sees the planet it is on
+
+**Decision (owner).** Everything the model receives (prompt layers, tool list, tool descriptions and results, hints, the starting kit's suggestions) speaks about the planet the engineer is on. Facts and advice that don't apply there are purged, not merely outweighed: no drill advice on a planet without resource patches, no Nauvis build order hints on Obsidiax, no tools whose actions can't work here. Things that exist only elsewhere appear only as imports to ask the owner for.
+
+**Why.** On Obsidiax (no patches; rock plants are planted and replanted) the local model tried to place a burner mining drill: it had one in its inventory and generic advice in mind. Small models follow whatever is in front of them.
+
+**How we'll check it.** The planet eval cases (optimization phase) record actions that can't work on that planet (a drill with no ore, walking into lava, a recipe locked by surface conditions) as failures.
+
 ## 2026-11-28: Test operations survive a watcher joining
 
 **Decision.** Test-only operations (`test_spawn`, `test_message`, `test_keep_busy`, `test_plan`) work in a "test world": one whose first test operation came before any player joined. Before, any player having joined turned them off for good, so watching a test broke it.
@@ -29,6 +109,8 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 **Revisit if** a real server ever needs test operations refused even when RCON is used before anyone joins.
 
 ## 2026-11-28: A dangerous corpse is the owner's call
+
+*Refined 2026-12-16: "dangerous" means a threat there now (hostiles awake near the way, a worm's real reach); having died there before is a warning, not a refusal, and once within reach the corpse is taken whole in one tick.*
 
 **Decision.** After respawning, the engineer fetches its corpse by itself only when the way is safe. When it isn't, it tells the owner once and carries on with other work; it never risks the trip on its own. The owner can tell it to arm itself and try (`recover_corpse` with `force`), or to forget it.
 
@@ -44,23 +126,13 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 
 **Revisit if** public servers start using it with Claude and keys get drained, or Anthropic's usage policy changes for multi-user apps.
 
-## 2026-11-28: Other players: map settings, whitelist only with paid API models (superseded above)
+## 2026-11-28: Other players: map settings, whitelist only with paid API models (superseded)
 
 **Decision.** Who besides the owner may talk to an engineer is a map setting in the mod (owner only, whitelist, everyone; plus a blacklist that always wins), changed in game. With Claude (a paid API model) "everyone" counts as the whitelist. Cheats need both the map setting and the app offering them. App settings (provider, model, key, RCON) stay in `config.json`, asked only the first time or with `--setup`.
 
 **Why.** The server's admins decide who plays with the engineer, and can change it without restarting anything. Anthropic's usage policy doesn't forbid other players, but the key owner answers for every request made with it and pays for it, so with Claude only people the admins named can reach it. Keys never go in map settings (saved in the map, sent to every player).
 
 **Revisit if** a paid OpenAI-compatible provider is added (it should get `whitelist_only` too), or players ask for per-owner lists instead of one per map.
-
-## 2026-11-28: Keep the helper in TypeScript (Bun)
-
-**Decision.** The minimal relay stays in TypeScript on Bun. No Rust rewrite.
-
-**Why.** Rust has every building block (`rcon`, `reqwest`, `serde`, `ollama-rs`), but no official Anthropic SDK. The community crates (`clust`, `anthropic-sdk`, `misanthropy`) are pre-1.0, and hand-written API types would have to be kept current by us. The official `@anthropic-ai/sdk` tracks prompt caching, compaction, betas and new models for free, and cost per response is the main thing that decides whether players keep the mod running. The existing helper also has 54 passing unit tests.
-
-**Cost accepted.** A Bun-compiled binary is roughly 60-100 MB and idles at roughly 40-60 MB of RAM, against roughly 5 MB for each in Rust. This does not affect game FPS or UPS: the relay is a separate process and the game only sees RCON traffic.
-
-**Revisit if** Anthropic ships an official Rust SDK, or binary size becomes a real distribution problem.
 
 ## 2026-11-28: The mod owns the logic; the helper becomes a minimal relay
 
@@ -70,68 +142,21 @@ Newest first. Each entry says what was decided, why, and what would make us revi
 
 **Rejected alternative.** A mod with no model at all (deterministic command parser plus the existing autopilot). One install and no cost, but it loses free-form natural language.
 
+**Status.** Holding: goals, keep-busy, defense, memory and the tool catalog are in the mod; the app keeps RCON, model requests, conversations, keys and `config.ini`. The relay plan's remaining steps are in [minimal-relay.md](minimal-relay.md).
+
+## 2026-11-28: Keep the helper in TypeScript (Bun) (superseded)
+
+**Superseded** by "Rust app with a native desktop UI" (2026-12-02) and "Bun and TypeScript are removed" (2026-12-07): the helper is a Rust app today, calling the provider APIs with its own HTTP client. Kept as history.
+
+
+**Decision.** The minimal relay stays in TypeScript on Bun. No Rust rewrite.
+
+**Why.** Rust has every building block (`rcon`, `reqwest`, `serde`, `ollama-rs`), but no official Anthropic SDK. The community crates (`clust`, `anthropic-sdk`, `misanthropy`) are pre-1.0, and hand-written API types would have to be kept current by us. The official `@anthropic-ai/sdk` tracks prompt caching, compaction, betas and new models for free, and cost per response is the main thing that decides whether players keep the mod running. The existing helper also has 54 passing unit tests.
+
+**Cost accepted.** A Bun-compiled binary is roughly 60-100 MB and idles at roughly 40-60 MB of RAM, against roughly 5 MB for each in Rust. This does not affect game FPS or UPS: the relay is a separate process and the game only sees RCON traffic.
+
+**Revisit if** Anthropic ships an official Rust SDK, or binary size becomes a real distribution problem.
+
 ## 2026-11-28: Documentation lives in this repository
 
 Project docs go in `docs/` and the codemaps, in English. No external vault.
-
-## 2026-11-29: The model only sees the planet it is on
-
-**Decision (owner).** Everything the model receives (prompt layers, tool list, tool descriptions and results, hints, the starting kit's suggestions) speaks about the planet the engineer is on. Facts and advice that don't apply there are purged, not merely outweighed: no drill advice on a planet without resource patches, no Nauvis build order hints on Obsidiax, no tools whose actions can't work here. Things that exist only elsewhere appear only as imports to ask the owner for.
-
-**Why.** On Obsidiax (no patches; rock plants are planted and replanted) the local model tried to place a burner mining drill: it had one in its inventory and generic advice in mind. Small models follow whatever is in front of them.
-
-**How we'll check it.** The planet eval cases (optimization phase) record actions that can't work on that planet (a drill with no ore, walking into lava, a recipe locked by surface conditions) as failures.
-
-## 2026-11-29: General logic first; planet-specific knowledge in optional compat packs
-
-**Decision (owner + orchestrator).** The engineer's logic stays general: everything it knows about a planet comes from the loaded prototypes and the map (sources, recipes, fuels, planting, heating, tips). What can't be derived that way goes into a per-mod compat pack that loads only when that mod is active (`script.active_mods`): hand-written tips for a planet whose mod ships none (Obsidiax), and integration code a mod needs (Obsidiax heats only player/robot builds, so its compat pack gives our scripted builds the same heating, tied to the mod's version and tested). Each supported mod is an optional dependency in `info.json` (`? obsidiax`), which documents support and makes our mod load after it.
-
-**Why.** Most of the work so far (Obsidiax, Lignumis, Gleba Reborn, Fulgora Extended) needed no per-mod code; the few exceptions should be isolated, switched off when the mod is absent, and easy to drop when the mod changes.
-
-## 2026-11-30: Several engineers per owner; shared chat for shared engineers
-
-**Decision (owner).** An owner may create and remove several engineers, each with its own chat (clearable), goals and tasks, all driven by the owner's one app. The host can assign one of its engineers to another player, who then uses it without running an app (the host's model and key play it); any player may instead host their own engineer with their own app. A map setting caps engineers per player. An engineer that several players may use keeps one shared conversation, with each speaker's name, replacing the per-guest private chat (everyone allowed to use it sees what the others asked); only its owner clears it.
-
-## 2026-11-30: Any backend the installer wants; small local models stay the target
-
-**Decision (owner).** Whoever installs the mod chooses freely what plays the engineer: Claude API, any OpenAI-compatible API, a local server, or a local CLI (Claude Code, Codex, OpenCode) driving the game tools over MCP with its own file/shell tools off. One backend is active at a time and the owner can switch backend and model live. Optimization still targets a small local model (Qwen3.5-9B): every feature must work for it, and bigger models are a bonus, not a requirement.
-
-## 2026-11-30: API keys in the OS credential store
-
-**Decision (owner).** API keys live in the OS credential store (Secret Service, macOS Keychain, Windows Credential Manager) through Bun.secrets, not in config.json, which keeps only the provider and model. Keys already in config.json migrate on start and are removed from the file. Where no store exists, an environment variable or the 0600 file with a warning. Keys never reach the mod or the map. Done together with the model picker.
-
-## 2026-12-02: Native API first
-
-**Decision (owner).** Use the Factorio runtime API whenever it does the job (engine filters, native transfers, events, fluid segments, electric networks, prototype filters) instead of hand-made workarounds that cost performance. A workaround is kept only where the API can't answer, with a comment saying why; when a native call and a cache compete, both are measured. Rule recorded in CLAUDE.md.
-
-## 2026-12-02: Rust app with a native desktop UI
-
-**Decision (owner).** The helper app moves completely to Rust, with a small native desktop UI (no webview, nothing web): start/stop the app, every setting in one place (configuration from the console stays), minimize to the tray on close, optional start with the OS, auto-update, Windows and Linux. The migration must never leave the owner without a working app; local builds use limited CPU (cargo -j). Until the Rust app reaches parity the Bun app stays the shipped one. Provider/model selection: providers are detected (installed CLIs, keyed APIs incl. OpenAI-compatible, local servers) and chosen in two dropdowns, provider then model.
-
-## 2026-12-03: Rust app UI design
-
-**Decision (owner).** Design A (single window with a sidebar: Status, Model & keys, Settings, Logs) as the base, with C's 4-step wizard while no model is set up and C's "next step" sentences on the home screen, and B's tray menu (Show, Start/Stop, Quit). The home screen gets a collapsible "Recent activity" section with the last 5 actions, closed by default, with "See all" to Logs. No theme selector in the first version (dark theme). UI testing of the Rust app goes to @pilot (linux-native-qa, the real window on a private Xvfb display), design fixes to @designer. Mockups in docs/design/rust-app/.
-
-## 2026-12-03: Console parity and provider SDKs for the Rust app
-
-**Decision (owner).** The Rust app's console mode does everything the desktop UI does (for environments without a UI), through the same core commands; interactive `--setup` stays and non-interactive subcommands are added. For Claude and OpenAI use the most suitable recommended Rust SDKs (official if one exists), keeping Claude's thinking signatures and unknown fields lossless; OpenAI-compatible APIs stay supported.
-
-## 2026-12-03: Rust app calls the provider APIs directly
-
-**Decision (owner).** The Rust app talks to Claude and OpenAI-compatible APIs with its own HTTP client (reqwest + ring, no redirects, lossless JSON, SSE decoded in-house) instead of the SDKs: neither threatflux-anthropic-sdk nor async-openai accepts a non-redirecting client, and following a redirect could send the key to another server. threatflux stays only for its API_VERSION constant (or can be dropped).
-
-## 2026-12-04: The Rust app is the only app
-
-**Decision (owner).** The Bun/TypeScript app is no longer developed; new features (multi-engineer first) go to the mod and the Rust app only. The TS code stays only as far as the test harness and the eval need it (scripts/test-*.ts, scripts/eval-planets.ts); Rust becomes the source of truth for prompts and tool descriptions, and the TS↔Rust parity tests are frozen or removed accordingly. A Bun app connecting to a mod with a newer protocol is refused with a clear message.
-
-## 2026-12-05: A model per engineer
-
-**Decision (owner).** Each engineer can have its own backend and model (local server, Claude API, OpenAI-compatible, Claude Code, Codex, OpenCode), chosen in the window's model drop-downs for the selected engineer, in `/ai model` and in the Rust app. A new engineer starts with its owner's default model. Requests to the same local endpoint still share one fair queue; hosted APIs keep their rate and spend limits. Switching one engineer's model hands off only its own history.
-
-## 2026-12-05: The Bun app is deleted
-
-**Decision (owner, option 1).** The frozen Bun/TypeScript app is removed from the repository: `app/src/{main,setup,detect,profiles,openai,instance}.ts`, its tests, `bun run start/build/build:all/app:service/smoke:app`, `test:cli`/`smoke:cli`, the Rust↔TS interop tests and the TS generators of the Rust parity fixtures (`rust/tools/gen-*.ts`, `gen-test-inventory.py`). What the real-game tests and the eval need moved to `scripts/lib/` (frozen, see its codemap); the planet prompt packs moved to `rust/crates/engineer-core/src/prompts/` (Rust is the source of truth). The Rust parity fixtures (`prompt-parity.json`, `tools.json`, `traces/`) stay as frozen data. Later (option 2) the harness moves to Rust and `scripts/lib/` goes.
-
-## 2026-12-07: Bun and TypeScript are removed
-
-**Decision (owner).** The harness is `cargo xtask` (`rust/crates/xtask`): every suite, the diagnostics, app smoke, planet eval, checks and mod packaging. The root `scripts/`, `package.json`, `bun.lock` and `tsconfig.json` are gone (history is in git); `mod/info.json` is the only version source and the Rust parity fixtures stay as frozen data. Earlier entries that name Bun commands or `scripts/*.ts` are history. [Plan](plans/harness-rust.md), [ledger](plans/harness-rust-ledger.md).
