@@ -74,13 +74,14 @@ end
 
 local function carrying(e)
   local out = {}
+  local ctx = threat.robot_context(e)
   for _, s in ipairs(e.get_main_inventory().get_contents()) do
     local cap = threat.capsule(s.name)
     if cap then out[#out + 1] = cap end
   end
   -- (The best robots first: among capsules that put robots out, the one whose robots do the most in all is thrown.)
   table.sort(out, function(a, b)
-    local x, y = threat.robot_worth(a), threat.robot_worth(b)
+    local x, y = threat.robot_worth(a, ctx), threat.robot_worth(b, ctx)
     if x ~= y then return x > y end
     return a.name < b.name
   end)
@@ -225,11 +226,28 @@ function M.choose(rec, units, resist)
   end
   local better_area = kit.better_area(e)
   local why = "nothing worth throwing"
+  -- Robots: the damage ones by what they do to these enemies under the force's research; the ones that soak when a faster group is on the
+  -- engineer's heels and it has to break contact (the most health between them and it).
+  local rctx, fast = threat.robot_context(e), 0
+  for _, u in ipairs(units) do
+    local ok, speed = pcall(function() return u.prototype.speed end)
+    if ok and speed and speed > e.character_running_speed and util.distance(e.position, u.position) <= CHASED then fast = fast + 1 end
+  end
+  local pick_robot, pick_value
+  for _, cap in ipairs(caps) do
+    if cap.robots then
+      local damage, soak = threat.robot_worth(cap, rctx)
+      local value = fast > 0 and soak or damage
+      if not pick_value or value > pick_value then pick_robot, pick_value = cap, value end
+    end
+  end
   local best, best_rank
   for _, cap in ipairs(caps) do
     local rank, point, no
     if #cap.info.hits > 0 and not cap.sticker and not cap.robots and better_area then
       no = "a better area gun is loaded"
+    elseif cap.robots and cap ~= pick_robot then
+      no = "another robot capsule does more here" .. (fast > 0 and " (the one that soaks most, with a faster group chasing)" or "")
     elseif cap.robots then
       local ours = #e.surface.find_entities_filtered{position = e.position, radius = 40, force = e.force, type = "combat-robot"}
       if ours < ROBOTS_AT_ONCE and nd <= cap.range then rank, point = 2, nearest.position else no = "robots already out" end

@@ -132,9 +132,9 @@ local function heal_names()
   return cache.heal
 end
 
-local function thrown_score(n)
+local function thrown_score(n, e)
   local t = threat.capsule(n)
-  local sum = (t.robots and threat.robot_worth(t) or 0) + (t.sticker and 30 or 0)
+  local sum = (t.robots and threat.robot_worth(t, e and threat.robot_context(e) or nil) or 0) + (t.sticker and 30 or 0)
   for _, h in ipairs(t.info.hits) do sum = sum + h.amount * h.count end
   for _, d in ipairs(t.info.dot) do sum = sum + d.amount * 5 end
   return sum
@@ -732,7 +732,7 @@ function M.stow(rec, args)
   local grid = armor.valid_for_read and armor.grid
   local best_capsule, best_score = nil, -1
   for _, n in ipairs(usable_capsules(e)) do
-    if e.get_item_count(n) > 0 and thrown_score(n) > best_score then best_capsule, best_score = n, thrown_score(n) end
+    if e.get_item_count(n) > 0 and thrown_score(n, e) > best_score then best_capsule, best_score = n, thrown_score(n, e) end
   end
   local steps = {}
   for _, s in ipairs(main.get_contents()) do
@@ -942,7 +942,7 @@ function M.fetch_plan(rec, more)
   end
   top(H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end, t.packs)
   top(heal_names(), function(n) return threat.heal(n) end, t.heals)
-  top(usable_capsules(e), thrown_score, t.capsules)
+  top(usable_capsules(e), function(n) return thrown_score(n, e) end, t.capsules)
   if roboport then top(robot_items(), nil, t.robots) end
   local turret = H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) + stock(n) end, e)
   if turret and has(turret) then
@@ -994,7 +994,7 @@ local function inventory(rec, e)
   local function entry(name, want) return {item = name, have = name and e.get_item_count(name) or 0, want = want} end
   k.packs = entry(pick(e, H.items_of_type("repair-tool"), function(n) return prototypes.item[n].speed or 0 end), t.packs)
   k.heals = entry(pick(e, heal_names(), function(n) return threat.heal(n) end), t.heals)
-  k.capsules = entry(pick(e, usable_capsules(e), thrown_score), t.capsules)
+  k.capsules = entry(pick(e, usable_capsules(e), function(n) return thrown_score(n, e) end), t.capsules)
   k.turret = entry(H.item_for(e.force, "ammo-turret", function(n) return e.get_item_count(n) end, e), t.turrets)
   k.roboport = entry(pick(e, roboport_items()), 1)
   -- Where lightning strikes, a couple of rods to put up beside itself (storm.lua).

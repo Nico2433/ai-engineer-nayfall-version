@@ -3905,6 +3905,58 @@ async fn capsules(server: &Server) -> R<()> {
         "destroyer capsules put combat robots out: {robots}"
     );
 
+    // Robots by the threat and the research: each capsule's robots as the force's research (damage and shooting speed of the robot's own
+    // ammo category, the number allowed to follow) and the enemies' resistances make them worth; a faster group on the engineer's heels
+    // gets the capsule whose robots soak the most.
+    let robots = modj(
+        server,
+        "local T=mod('threat') local C=mod('capsule') local e=storage.engineers[0].entity local F=e.force local names={'defender-capsule','distractor-capsule','destroyer-capsule'} \
+         local function best(ctx) local b,bv,all=nil,-1,{} for _,n in ipairs(names) do local cap=T.capsule(n) if cap and cap.robots then local d=T.robot_worth(cap,ctx) all[n]=math.floor(d) if d>bv then b,bv=n,d end end end return {best=b,worth=all} end \
+         local cats={} for _,n in ipairs(names) do local cap=T.capsule(n) if cap and cap.robot then local ok,ap=pcall(function() return prototypes.entity[cap.robot].attack_parameters end) local c=ok and ap and ap.ammo_category cats[n]=type(c)=='string' and c or (c and c.name) end end \
+         local function set(b,l) for _,c in ipairs({'bullet','laser'}) do F.set_ammo_damage_modifier(c,0) F.set_gun_speed_modifier(c,0) end F.set_ammo_damage_modifier('bullet',b) F.set_ammo_damage_modifier('laser',l) end \
+         set(0,0) local flat=best(T.robot_context(e)) set(30,0) local bullet=best(T.robot_context(e)) set(0,30) local laser=best(T.robot_context(e)) set(0,0) \
+         local armoured=T.robot_context(e) armoured.enemies={{name='armoured',resist={physical={decrease=50,percent=90},impact={decrease=50,percent=90}},attack=T.attack(prototypes.entity['medium-biter']),weight=5,health=400,range=0}} local arm=best(armoured) \
+         local keep=F.maximum_following_robot_count F.maximum_following_robot_count=1 local none=best(T.robot_context(e)) F.maximum_following_robot_count=keep \
+         rcon.print(helpers.table_to_json({cats=cats,flat=flat,bullet=bullet,laser=laser,armoured=arm,none=none}))",
+    )
+    .await?;
+    println!("robots by the threat: {robots}");
+    let b = |k: &str| robots[k]["best"].as_str().unwrap_or("").to_string();
+    check!(
+        "defense/capsules",
+        b("bullet") != b("laser")
+            && robots["none"]["worth"]["destroyer-capsule"].as_i64()
+                < robots["flat"]["worth"]["destroyer-capsule"].as_i64(),
+        "research flips the robots chosen (bullet damage researched: {}; laser: {}) and a following limit of one counts one robot: {robots}",
+        b("bullet"),
+        b("laser")
+    );
+    check!(
+        "defense/capsules",
+        b("armoured") != "" && robots["armoured"]["worth"] != robots["flat"]["worth"],
+        "enemies that resist change what the robots are worth: {}",
+        robots["armoured"]
+    );
+    let flee = modj(
+        server,
+        &format!(
+            "{CAP}local T=mod('threat') for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end e.clear_items_inside() e.teleport({{0,0}}) \
+             for _,i in ipairs({{'defender-capsule','distractor-capsule','destroyer-capsule'}}) do e.insert{{name=i,count=5}} end \
+             storage.units={{}} for i=1,4 do local u=s.create_entity{{name='medium-biter',position={{20+(i%3)*2,(i%2)*2-1}},force='enemy'}} u.disabled_by_script=true storage.units[#storage.units+1]=u end \
+             local ctx=T.robot_context(e) local dmg,soak,bd,bs=nil,nil,-1,-1 for _,n in ipairs({{'defender-capsule','distractor-capsule','destroyer-capsule'}}) do local d,sk=T.robot_worth(T.capsule(n),ctx) if d>bd then dmg,bd=n,d end if sk>bs then soak,bs=n,sk end end \
+             r.capsule_next=nil local fleeing=C.choose(r,storage.units) \
+             e.character_running_speed_modifier=5 r.capsule_next=nil local fighting=C.choose(r,storage.units) e.character_running_speed_modifier=0 \
+             rcon.print(helpers.table_to_json({{expect_soak=soak,expect_damage=dmg,fleeing=fleeing and fleeing.cap.name or false,fighting=fighting and fighting.cap.name or false}}))"
+        ),
+    )
+    .await?;
+    println!("robots, fleeing and fighting: {flee}");
+    check!(
+        "defense/capsules",
+        flee["fleeing"] == flee["expect_soak"] && flee["fighting"] == flee["expect_damage"],
+        "chased by a faster group the robots that soak most are thrown, else the ones that do most: {flee}"
+    );
+
     // Area rockets are refused point-blank from a seated engineer (the blast reaches its own vehicle), allowed far off.
     let guard = server
         .mod_lua("local E for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/engineer',1,true) or k:find('scripts.engineer',1,true)) then E=v end end \

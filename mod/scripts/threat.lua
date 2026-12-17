@@ -347,15 +347,38 @@ end
 
 -- What the combat robots a capsule puts out do in all: damage a second times how long they live times how many (the damage over
 -- their lifetime, from the robot's attack and `time_to_live`), the figure to rank robot capsules by. 0 for a capsule with none.
-function M.robot_worth(cap)
+function M.robot_worth(cap, ctx)
   local proto = cap and cap.robot and prototypes.entity[cap.robot]
-  if not proto then return 0 end
-  local info = M.attack(proto)
+  if not proto then return 0, 0 end
   local ok, ap = pcall(function() return proto.attack_parameters end)
-  local cooldown = ok and ap and ap.cooldown or 60
   local okt, ttl = pcall(function() return proto.time_to_live end)
-  local dps = M.per_shot(info, {}) * 60 / math.max(cooldown, 1) + M.over_time(info, {})
-  return (cap.robots or 1) * dps * ((okt and ttl or 600) / 60)
+  local life = ((okt and ttl or 600) / 60) * (ctx and ctx.lifetime or 1)
+  -- (Robots past the number the force lets follow don't follow: only the room that is left counts.)
+  local n = cap.robots or 1
+  if ctx and ctx.room then n = math.min(n, math.max(ctx.room, 0)) end
+  local dps
+  if ctx and ctx.force and ok and ap then
+    -- The robot's shot by the force's research on its ammo category (damage and shooting speed), against the enemies' resistances.
+    dps = M.value_vs(ctx.force, ap, nil, ctx.enemies, nil)
+  else
+    local info = M.attack(proto)
+    local cooldown = ok and ap and ap.cooldown or 60
+    dps = M.per_shot(info, {}) * 60 / math.max(cooldown, 1) + M.over_time(info, {})
+  end
+  -- The second value: what the robots soak, as health they put between the enemies and the engineer, while they live.
+  return n * dps * life, n * proto.get_max_health() * math.min(life / 20, 1)
+end
+
+-- What the robots' worth depends on, read for the character `e`: the enemies near, the force's research, how many more may follow.
+function M.robot_context(e)
+  local ctx = {force = e.force, enemies = M.enemies(e.surface, e.force, e.position, 60), lifetime = 1}
+  local ok, maxn = pcall(function() return e.force.maximum_following_robot_count end)
+  local okf, following = pcall(function() return #e.following_robots end)
+  local okb, bonus = pcall(function() return e.character_maximum_following_robot_count_bonus end)
+  local okl, lifetime = pcall(function() return e.following_robots_lifetime_modifier end)
+  if ok and maxn then ctx.room = maxn + (okb and bonus or 0) - (okf and following or 0) end
+  if okl and lifetime then ctx.lifetime = lifetime end
+  return ctx
 end
 
 -- What a shot of `ammo_name` from a weapon with `ap` (attack_parameters) is worth to `force`: the damage multiplier (the weapon's own
