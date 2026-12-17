@@ -5951,6 +5951,24 @@ async fn siege(server: &Server) -> R<()> {
         state.trim().starts_with("3 ") && !state.contains("whole"),
         "the mortar set to the worm leaves the biters in front alone and fires at the worm: {state}"
     );
+    // The filters go whenever the siege job ends: cancelled (stop), and the engineer dying in the middle of it.
+    let state = "local t=storage.sturret local ok=t.valid and (#t.priority_targets) rcon.print(tostring(t.ignore_unprioritised_targets)..' '..tostring(ok))";
+    let ended = modl(
+        server,
+        "local D=mod('defense') local J=mod('jobs') local r=storage.engineers[0] local t=storage.sturret \
+         D.set_target_filter({t},{'medium-worm-turret'}) r.job={kind='clear',describe='a siege',siege={filtered={t}}} J.cancel(r) \
+         local cancelled=tostring(t.ignore_unprioritised_targets)..' '..#t.priority_targets \
+         D.set_target_filter({t},{'medium-worm-turret'}) r.job={kind='clear',describe='a siege',siege={filtered={t}}} r.entity.die() \
+         rcon.print(cancelled)",
+    )
+    .await?;
+    let dead = server.mod_lua(state).await?;
+    println!("siege filters after stop: {ended}; after the engineer died: {dead}");
+    check!(
+        "defense/siege",
+        ended.trim() == "false 0" && dead.trim() == "false 0",
+        "the target filters are gone after a stop and after the engineer's death: {ended} / {dead}"
+    );
     Ok(())
 }
 

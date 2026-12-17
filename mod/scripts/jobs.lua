@@ -3363,6 +3363,23 @@ kinds.steps = {
 
 -- `auto`: keep-busy's build order started it (see autopilot.lua); its end doesn't wake the AI.
 -- A ring of the last job changes (tick, what happened, who asked, the job's kind): a job that vanishes shows in it. Dumped by the tests.
+-- What a job set on the world that must not outlive it: the target filters a siege put on its support turrets (priority_targets and
+-- ignore_unprioritised_targets) - the turrets would shoot only worms and nests for good. Called wherever a job ends: done, failed,
+-- cancelled, replaced, the engineer dead.
+function M.release(job)
+  local list = job and job.siege and job.siege.filtered
+  if not list then return end
+  for _, t in ipairs(list) do
+    if t.valid then
+      pcall(function()
+        for i = #t.priority_targets, 1, -1 do t.set_priority_target(i, nil) end
+        t.ignore_unprioritised_targets = false
+      end)
+    end
+  end
+  job.siege.filtered = nil
+end
+
 function M.log(rec, tag, job)
   local log = storage.job_log or {}
   storage.job_log = log
@@ -3380,6 +3397,7 @@ function M.start(rec, kind, args, auto)
   -- Every job but the drive job is done on foot (vehicle.lua).
   if kind ~= "drive" then engineer.leave_vehicle(rec) end
   local replaced = rec.job and rec.job.describe
+  M.release(rec.job)
   -- A queued task's job replaced by another (an owner's or the AI's direct job): it goes back to the queue.
   if rec.job and rec.job.task and M.on_task_interrupted then M.on_task_interrupted(rec, rec.job, false) end
   engineer.halt(rec)
@@ -3407,6 +3425,7 @@ function M.cancel(rec)
   -- Stopping a queued task's job pauses the queue (stop means stop), the task back at its front.
   if rec.job and rec.job.task and M.on_task_interrupted then M.on_task_interrupted(rec, rec.job, true) end
   M.log(rec, "cancel", rec.job)
+  M.release(rec.job)
   rec.job = nil
   engineer.halt(rec)
   return had
@@ -3453,6 +3472,7 @@ end
 local function finish(rec, job, ok, result)
   if rec.job ~= job then return end
   M.log(rec, ok and "done" or "failed", job)
+  M.release(job)
   rec.job = nil
   -- (How the last job ended, for a status or a post-mortem: kind, whether it worked, why not.)
   rec.last_end = {tick = game.tick, kind = job.kind, ok = ok, why = (not ok) and tostring(type(result) == "table" and result.message or result):sub(1, 200) or nil}

@@ -355,6 +355,7 @@ script.on_event(defines.events.on_entity_died, function(event)
     local rec = storage.engineers[id]
     if rec.entity == entity then
       local dropped = rec.job
+      jobs.release(dropped)
       rec.job, rec.crafting, rec.died_on = nil, false, entity.surface.name
       local cause = event.cause and event.cause.valid and event.cause.name or nil
       corpse.died(rec, entity, cause)
