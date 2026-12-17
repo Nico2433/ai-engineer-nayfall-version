@@ -53,6 +53,9 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("gridkeep") {
+            session.server(StartOptions::port(34469), gridkeep).await?;
+        }
         if wanted("choice") {
             if std::env::var_os("FACTORIO_MODS").is_some() {
                 let o = super::combat_dump::combat_options("nauvis", 34467)?;
@@ -6121,6 +6124,69 @@ async fn atomic(server: &Server) -> R<()> {
         result["atomic"]["used"] == json!(true) && left == 0.0 && hp > 0.9,
         "fired, the nest gone and the engineer unhurt: left {left}, health {hp:.2}, {}",
         result["atomic"]
+    );
+    Ok(())
+}
+
+/// The grid rebuild keeps what the plan keeps: exoskeletons (and the batteries and generator beside them) stay charged through `arm`'s
+/// fitting, with spare equipment in the pack that makes the plan change, and a grid that already matches the plan is left alone.
+async fn gridkeep(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-gridkeep"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(40, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let state = "local o={} local g=e.get_inventory(defines.inventory.character_armor)[1].grid for _,q in ipairs(g.equipment) do o[#o+1]=q.name..'='..string.format('%.0f',q.energy)..'/'..string.format('%.0f',q.max_energy) end table.sort(o) ";
+    let out = modl(
+        server,
+        &format!(
+            "local D=mod('defense') local e={E} e.clear_items_inside() e.get_inventory(defines.inventory.character_armor).insert{{name='power-armor'}} \
+             local g=e.get_inventory(defines.inventory.character_armor)[1].grid for i=1,6 do g.put{{name='solar-panel-equipment'}} end for i=1,2 do g.put{{name='exoskeleton-equipment'}} end g.put{{name='battery-equipment'}} \
+             for _,q in ipairs(g.equipment) do q.energy=q.max_energy end D.h.grid_fill(g,e.get_main_inventory()) {state} local before=table.concat(o,' ') local speed0=e.character_running_speed local bonus0=g.movement_bonus \
+             D.h.grid_fill(g,e.get_main_inventory()) {state} local same=table.concat(o,' ') \
+             e.insert{{name='energy-shield-equipment',count=2}} e.insert{{name='personal-laser-defense-equipment',count=1}} e.insert{{name='battery-equipment',count=2}} \
+             local fitted,nofit,removed=D.h.grid_fill(g,e.get_main_inventory()) {state} local after=table.concat(o,' ') \
+             rcon.print(helpers.table_to_json({{before=before,same=same,after=after,fitted=fitted,removed=removed,bonus0=bonus0,bonus1=g.movement_bonus}}))"
+        ),
+    )
+    .await?;
+    println!("gridkeep: {out}");
+    let v: Value = serde_json::from_str(out.trim()).map_err(|e| format!("{e}: {out}"))?;
+    check!(
+        "defense/gridkeep",
+        v["before"] == v["same"],
+        "a grid that already matches the plan is left alone: {} / {}",
+        v["before"],
+        v["same"]
+    );
+    let exo = |k: &str| {
+        v[k].as_str()
+            .unwrap_or("")
+            .split(' ')
+            .filter(|t| t.starts_with("exoskeleton-equipment="))
+            .map(|t| t.to_string())
+            .collect::<Vec<_>>()
+    };
+    let full = |l: Vec<String>| {
+        !l.is_empty()
+            && l.iter().all(|t| {
+                let r = t.split('=').nth(1).unwrap_or("");
+                let mut p = r.split('/');
+                p.next() == p.next()
+            })
+    };
+    check!(
+        "defense/gridkeep",
+        full(exo("after")),
+        "the exoskeletons are still there and charged after the plan changed: {}",
+        v["after"]
+    );
+    check!(
+        "defense/gridkeep",
+        v["bonus1"].as_f64().unwrap_or(0.0) > 0.0,
+        "the movement bonus is present: {}",
+        v["bonus1"]
     );
     Ok(())
 }

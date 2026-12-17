@@ -660,13 +660,52 @@ local function grid_fill(grid, inv, keep)
   if not same then
     -- (Room for all of it first: nothing is dropped.)
     if #mine > 0 and inv.count_empty_stacks() < #mine then return {}, {}, {} end
+    -- What stays stays where it is, with the charge it has: only the surplus comes out (the least charged first) and only what is
+    -- missing goes in (put where it fits). Taking everything out and putting it back left every piece empty - exoskeletons without a
+    -- charge, no movement bonus - and moved what the plan kept. If the missing pieces don't fit round the kept ones, the whole grid is
+    -- laid out as planned, each kind getting back the charges it had (the fullest first).
+    local function item_of(q) return q.prototype.take_result and q.prototype.take_result.name or q.name end
+    local charges = {}
     for _, q in ipairs(mine) do
-      local got = grid.take{equipment = q}
-      if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
+      local k = item_of(q)
+      charges[k] = charges[k] or {}
+      table.insert(charges[k], q.energy)
     end
+    for _, list in pairs(charges) do table.sort(list, function(a, b) return a > b end) end
+    local order = {}
+    for _, q in ipairs(mine) do order[#order + 1] = q end
+    table.sort(order, function(a, b) return a.energy > b.energy end)
+    local kept = {}
+    for _, q in ipairs(order) do
+      local k = item_of(q)
+      if (kept[k] or 0) < (after[k] or 0) then kept[k] = (kept[k] or 0) + 1
+      else
+        local got = grid.take{equipment = q}
+        if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
+      end
+    end
+    local used, fits = {}, true
     for _, p in ipairs(plan) do
-      if grid.put{name = p.c.eq, quality = p.c.quality, position = {p.x, p.y}} then
-        inv.remove{name = p.c.item, count = 1, quality = p.c.quality}
+      local k = p.c.item
+      if (used[k] or 0) < (kept[k] or 0) then used[k] = (used[k] or 0) + 1
+      elseif fits then
+        if grid.put{name = p.c.eq, quality = p.c.quality} then inv.remove{name = k, count = 1, quality = p.c.quality} else fits = false end
+      end
+    end
+    if not fits then
+      for _, q in ipairs(grid.equipment) do
+        if KINDS[q.type] then
+          local got = grid.take{equipment = q}
+          if got then inv.insert{name = got.name, count = got.count or 1, quality = got.quality} end
+        end
+      end
+      for _, p in ipairs(plan) do
+        local q = grid.put{name = p.c.eq, quality = p.c.quality, position = {p.x, p.y}}
+        if q then
+          inv.remove{name = p.c.item, count = 1, quality = p.c.quality}
+          local list = charges[p.c.item]
+          if list and #list > 0 then q.energy = math.min(table.remove(list, 1), q.max_energy) end
+        end
       end
     end
     for name, n in pairs(after) do
