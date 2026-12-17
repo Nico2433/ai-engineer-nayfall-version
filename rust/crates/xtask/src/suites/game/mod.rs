@@ -151,6 +151,7 @@ async fn body(server: &Server) -> R<()> {
     respawn_in_any_controller(&ctx).await?;
     owner_presence_and_sources(&ctx).await?;
     corpse_grabbed_under_attack(&ctx).await?;
+    engineer_charts_the_map(&ctx).await?;
     println!("ALL GAME TESTS PASSED");
     let _ = json!(null);
     Ok(())
@@ -369,6 +370,66 @@ async fn corpse_grabbed_under_attack(c: &Ctx<'_>) -> R<()> {
         r["job"],
         json!("evade"),
         "and only then the evade reaction ({r})"
+    );
+    Ok(())
+}
+
+/// An engineer walking into land nobody charted reveals it as it goes (a script character charts nothing by itself; only radars do):
+/// the chunks along its path are charted, with the setting on; with it off, none.
+async fn engineer_charts_the_map(c: &Ctx<'_>) -> R<()> {
+    let line = |y: i64| {
+        format!(
+            "local rec = storage.engineers[0] local e = rec.entity local s = e.surface rec.job = nil e.teleport({{x = 4000.5, y = {y}.5}}) rec.chart = nil rcon.print(1)"
+        )
+    };
+    let charted = |y: i64, x: i64| {
+        format!(
+            "local s = game.surfaces[1] local f = game.forces.player local p = {{math.floor({x} / 32), math.floor({y} / 32)}} rcon.print(tostring(f.is_chunk_charted(s, p) or f.is_chunk_requested_for_charting(s, p)))"
+        )
+    };
+    c.server.mod_lua(&line(4000)).await?;
+    for step in 0..6 {
+        c.server
+            .mod_lua(&format!("local e = storage.engineers[0].entity e.teleport({{x = {}.5, y = 4000.5}}) rcon.print(1)", 4000 + step * 40))
+            .await?;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
+    // (Generated and charted a moment later: waited for.)
+    let mut seen = vec![];
+    for _ in 0..40 {
+        seen.clear();
+        for x in [4000, 4080, 4160, 4200] {
+            seen.push(c.lua(&charted(4000, x)).await?.trim().to_string());
+        }
+        if seen.iter().all(|v| v == "true") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    check!(
+        "game/chart",
+        seen.iter().all(|v| v == "true"),
+        "the chunks along the engineer's path 4000..4200 are charted ({seen:?})"
+    );
+    // The setting off: a new place stays dark.
+    c.server
+        .mod_lua(
+            "settings.global['ai-engineer-chart-around-engineers'] = {value = false} rcon.print(1)",
+        )
+        .await?;
+    c.server
+        .mod_lua("local e = storage.engineers[0].entity e.teleport({x = -4000.5, y = -4000.5}) storage.engineers[0].chart = nil rcon.print(1)")
+        .await?;
+    tokio::time::sleep(Duration::from_millis(4000)).await;
+    let off = c.lua(&charted(-4000, -4000)).await?;
+    c.server
+        .mod_lua("settings.global['ai-engineer-chart-around-engineers'] = {value = true} local e = storage.engineers[0].entity e.teleport({x = 0.5, y = 20.5}) rcon.print(1)")
+        .await?;
+    check_eq!(
+        "game/chart",
+        off.trim(),
+        "false",
+        "with the setting off nothing is charted"
     );
     Ok(())
 }

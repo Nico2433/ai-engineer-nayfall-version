@@ -66,4 +66,12 @@ data:extend({
     default_value = false,
     order = "g",
   },
+  {
+    -- Engineers reveal the map around themselves like a player does (scripts/chart.lua).
+    type = "bool-setting",
+    name = "ai-engineer-chart-around-engineers",
+    setting_type = "runtime-global",
+    default_value = true,
+    order = "h",
+  },
 })

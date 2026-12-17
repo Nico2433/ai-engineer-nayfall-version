@@ -27,6 +27,7 @@ local base_supply = require("scripts.base_supply")
 local farm = require("scripts.farm")
 local outpost = require("scripts.outpost")
 local defense = require("scripts.defense")
+local chart = require("scripts.chart")
 local storm = require("scripts.storm")
 local memory = require("scripts.memory")
 local replace = require("scripts.replace")
@@ -170,6 +171,7 @@ script.on_event(defines.events.on_script_path_request_finished, jobs.path_finish
 -- The corpse comes first (an engineer that just respawned goes back for its things when that's safe), then
 -- the task queue, then keep-busy's build order.
 script.on_nth_tick(30, function(event)
+  chart.tick()
   corpse.tick()
   tasks.tick()
   autopilot.tick(event)

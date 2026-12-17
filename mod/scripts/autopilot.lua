@@ -6045,23 +6045,7 @@ local function run(eid, rec, keep_busy)
       pollution.manage(rec, s.home or rec.entity.position, function(text) tell(rec, text) end)
       turrets_first(rec)
     end
-    -- The engineer reveals the map around it as it goes, like a player.
-    local e = rec.entity
-    local moved = not s.charted_at or util.distance(s.charted_at, e.position) > SIGHT / 2
-    -- Land that wasn't generated yet can't be charted: it's generated where the engineer is and charted
-    -- again a couple of seconds later, until it stays put (or a scouting trip reveals nothing new at its
-    -- end, where it stops between one chart and the next).
-    if moved or (s.chart_again_at and game.tick >= s.chart_again_at) then
-      -- (A headless server charts nothing; there the land generated around it is what's revealed.)
-      local here = not s.generated_at or util.distance(s.generated_at, e.position) > 1
-      if here then
-        e.surface.request_to_generate_chunks(e.position, math.ceil(SIGHT / 32))
-        s.generated_at = {x = e.position.x, y = e.position.y}
-      end
-      e.force.chart(e.surface, {{e.position.x - SIGHT, e.position.y - SIGHT}, {e.position.x + SIGHT, e.position.y + SIGHT}})
-      if moved then s.charted_at = {x = e.position.x, y = e.position.y} end
-      s.chart_again_at = here and game.tick + 120 or nil
-    end
+    -- (The engineer reveals the map around it as it goes: chart.lua, whatever keep-busy does.)
     if vanilla then
       -- (An ore-line planning step takes its turn and a share of the tick's planning budget, with the fluid-line and
       -- outpost searches: any number of engineers planning cost one slice a tick.)
