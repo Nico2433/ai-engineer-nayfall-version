@@ -1,4 +1,15 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.75
+Date: 17. 12. 2026
+  Changes:
+    - Loadout as a set of roles: general, area, priority (and a backup), chosen by the threat; a heavy short-range gun is never the priority gun.
+    - Turrets chosen by the threat (damage a second against the expected enemies' resistances, range against worms, toughness), their ammo by the same value; narrow-arc turrets face the threat (the ones behind the front faced outward); the toughest in front, the fragile behind; target filters for support turrets.
+    - Combat robots chosen by the threat and the research (damage and shooting speed of their category, following-robot limit, lifetime): distractors when fleeing a faster group, destroyers in a fight.
+    - Siege: clear sets a fortified position just outside every reach of a group too costly to assault and wears it down from range with the longest-range gun (worms first, then spawners), support turrets filtered to the target, the position moving as nests fall; the result compares assault and siege.
+    - Atomic rocket as clear's last resort: aimed at the most spawners, fired and outrun at the engineer's own speed, only when the margin at landing, no own structures in the blast and a free way out allow it.
+    - vehicle.lua follows the new danger rule: no flat 40-tile ban from a quiet nest, boarding a vehicle within reach never refused.
+    - Mods that replace a turret when it is built (the mortar) are followed to the new entity.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.72
 Date: 17. 12. 2026
   Changes:
