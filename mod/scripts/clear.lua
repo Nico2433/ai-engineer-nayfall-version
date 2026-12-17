@@ -491,13 +491,104 @@ local function in_the_way(e, group)
 end
 
 -- How to take a group: {method, ...} or nil and why each way fails.
+---------------------------------------------------------------------------
+-- Enemies that roam: units, spider units and segmented units belong to no nest group, so nothing above counts them, and one big one
+-- on the way killed an engineer that had planned 9 turrets for the nest it was going to.
+
+local ROAMER_TYPES = {"unit", "spider-unit", "segmented-unit"}
+local ROAMER_SEEN = 45   -- tiles from a point of the route that roaming enemies are looked for
+
+-- The hostile mobile things within `radius` of `at`.
+local function roamers(e, at, radius)
+  local out = {}
+  for _, u in ipairs(e.surface.find_entities_filtered{position = at, radius = radius, type = ROAMER_TYPES}) do
+    if hostile(e.force, u) then out[#out + 1] = u end
+  end
+  return out
+end
+
+-- Whether the engineer on foot comes through meeting `units` (nothing spawns more): nil when it does, else why not. The guns it has
+-- loaded against their resistances, what they deal to its armor, over the time it takes, against its health, shield and healing.
+local function outmatched(rec, units)
+  local e = rec.entity
+  if #units == 0 or e.vehicle then return nil end
+  local by, list = {}, {}
+  for _, u in ipairs(units) do
+    local f = by[u.name]
+    if not f then f = {proto = u.prototype, n = 0}; by[u.name] = f; list[#list + 1] = f end
+    f.n = f.n + 1
+  end
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  local resist = armor.valid_for_read and threat.resistances(armor.prototype) or {}
+  local shield = armor.valid_for_read and armor.grid and armor.grid.shield or 0
+  local guns, slots = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local why = "no loaded gun against them"
+  for i = 1, #guns do
+    local gun, slot = guns[i], slots[i]
+    if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
+      local ap, category = gun.prototype.attack_parameters, prototypes.item[slot.name].ammo_category.name
+      local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
+      local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
+      local seconds, incoming, blasts = fight(list, slot.name, rate, mult, resist, true)
+      if seconds then
+        local cost = incoming * seconds / 2 + blasts / 2
+        local budget = e.health + shield + healing(e, seconds)
+        local rounds = (slot.count + e.get_item_count(slot.name)) * math.max(prototypes.item[slot.name].magazine_size or 1, 1)
+        if cost * MARGIN <= budget * 0.6 and rounds >= seconds * rate * 1.5 then return nil end
+        why = "about " .. math.floor(cost) .. " damage against " .. math.floor(budget) .. " health, shield and healing with " .. gun.name
+      else why = incoming .. " resists " .. slot.name end
+    end
+  end
+  return why
+end
+
+local function describe_units(units)
+  local by, names = {}, {}
+  for _, u in ipairs(units) do
+    if not by[u.name] then by[u.name] = 0; names[#names + 1] = u.name end
+    by[u.name] = by[u.name] + 1
+  end
+  table.sort(names)
+  for i, n in ipairs(names) do names[i] = by[n] .. " " .. n end
+  return table.concat(names, ", ")
+end
+
+-- The straight way from the engineer to `to`, roaming enemies within ROAMER_SEEN of it, group by group along it: why it isn't
+-- safe on foot, or nil.
+local function route_threat(rec, to, ignore)
+  local e = rec.entity
+  if e.vehicle then return nil end
+  local from = e.position
+  local d = util.distance(from, to)
+  local steps = math.max(math.ceil(d / 25), 1)
+  local seen = {}
+  for i = 0, steps do
+    local p = {x = from.x + (to.x - from.x) * i / steps, y = from.y + (to.y - from.y) * i / steps}
+    local near = {}
+    for _, u in ipairs(roamers(e, p, ROAMER_SEEN)) do
+      -- (What stands at the nest itself is part of the nest's own estimate.)
+      if not seen[u.unit_number] and util.distance(u.position, to) > 40 and not (ignore and ignore(u)) then
+        seen[u.unit_number] = true
+        near[#near + 1] = u
+      end
+    end
+    local why = outmatched(rec, near)
+    if why then
+      return "on foot, " .. describe_units(near) .. " roam near the way (about " .. serpent.line(util.pos(near[1].position)) .. "): " .. why
+    end
+  end
+  return nil
+end
+
 local function choose(rec, job, group)
   local why = {}
+  -- (Getting there on foot: turrets and the gun both walk it. A vehicle drives past, or fights.)
+  local blocked = route_threat(rec, group[1].position)
   if not job.no_artillery and loaded_artillery(rec.entity, group) then return {method = "artillery"} end
   why[#why + 1] = job.artillery_why or "no loaded artillery in range"
   local plan, no = turret_plan(rec, group)
-  if plan then plan.method = "turrets"; return plan end
-  why[#why + 1] = no
+  if plan and not blocked then plan.method = "turrets"; return plan end
+  why[#why + 1] = plan and blocked or no
   local other = in_the_way(rec.entity, group)
   if other then
     why[#why + 1] = "the " .. other.name .. " at " .. serpent.line(util.pos(other.position)) .. " is on a vehicle's straight way: clear it first"
@@ -507,8 +598,8 @@ local function choose(rec, job, group)
     why[#why + 1] = no
   end
   plan, no = foot_plan(rec, group)
-  if plan then plan.method = "on foot"; return plan end
-  why[#why + 1] = no
+  if plan and not blocked then plan.method = "on foot"; return plan end
+  why[#why + 1] = plan and blocked or no
   return nil, table.concat(why, "; ")
 end
 
@@ -1171,9 +1262,35 @@ function stages.hunt(rec, job)
   shoot(e, nearest, e.position, range)
 end
 
+-- While it walks or waits: a roaming enemy coming (outside what the nests there send, which the plan counted) that it would not come
+-- through on foot ends the job at once and the engineer falls back from it (defense.lua), rather than walking on into it.
+local function roamer_alarm(rec, job)
+  local e = rec.entity
+  if e.vehicle then return nil end
+  local near = {}
+  for _, u in ipairs(roamers(e, e.position, ROAMER_SEEN)) do
+    local theirs = job.first ~= nil and util.distance(job.first, u.position) < 60
+    for _, t in ipairs(job.all or {}) do
+      if t.valid and util.distance(t.position, u.position) < 40 then theirs = true break end
+    end
+    if not theirs then near[#near + 1] = u end
+  end
+  local why = outmatched(rec, near)
+  if why then return describe_units(near) .. " coming at " .. serpent.line(util.pos(near[1].position)) .. ", which I can't meet on foot (" .. why .. ")" end
+end
+
 jobs.kinds.clear = {
   start = function(_, args) return args end,
-  tick = function(rec, job) return stages[job.stage](rec, job) end,
+  tick = function(rec, job)
+    if game.tick % 20 == 0 and job.stage ~= "hunt" then
+      local why = roamer_alarm(rec, job)
+      if why then
+        rec.fall_back = {tick = game.tick, why = why}
+        return finish(job, "falling back: " .. why, rec)
+      end
+    end
+    return stages[job.stage](rec, job)
+  end,
 }
 
 -- The `clear` tool.

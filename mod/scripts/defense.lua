@@ -1299,7 +1299,7 @@ jobs.kinds.evade = {
       if game.tick - (job.last_seen or job.started) > REACT_QUIET or game.tick - job.started > REACT_LIMIT then
         return {survived = true, health = math.floor(e.health), turrets_dropped = job.dropped}
       end
-      job.stance = stance(rec, hostile)
+      job.stance = job.keep or stance(rec, hostile)
       job.move, job.to = nil, nil
       if job.stance == "fighting" then
         job.move = M.kite(rec, hostile)
@@ -1310,6 +1310,13 @@ jobs.kinds.evade = {
           job.dropped = drop_turrets(rec, nearest and nearest.position)
         elseif turret or job.stance == "retreating" then
           local at, where = refuge(rec)
+          -- (Home or the turrets on the threat's own side are no way out: away from it, then.)
+          local near = nearest_of(e, list)
+          if near and (util.distance(at, near.position) < util.distance(e.position, near.position) or util.distance(at, near.position) < 30) then
+            local dx, dy = e.position.x - near.position.x, e.position.y - near.position.y
+            local len = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+            at, where = {x = e.position.x + dx / len * 40, y = e.position.y + dy / len * 40}, "away from them (home is on their side)"
+          end
           job.to = where
           if util.distance(e.position, at) > (turret and 3.5 or 6) then
             job.move = step_toward(e, at.x - e.position.x, at.y - e.position.y)
@@ -1433,6 +1440,17 @@ function M.engineer_hit(character, event)
       end
     end
   end
+end
+
+-- A job ended because something it can't meet is coming (clear's roaming-enemy alarm): the engineer falls back from it at once.
+jobs.on_fall_back = function(rec)
+  local why = rec.fall_back and rec.fall_back.why
+  rec.fall_back = nil
+  if rec.job or rec.entity.vehicle then return end
+  rec.defense = rec.defense or {}
+  rec.job = {kind = "evade", defense = "evade", started = game.tick, last_seen = game.tick, stance = "retreating", keep = "retreating",
+    describe = "falling back: " .. tostring(why)}
+  engineer.halt(rec)
 end
 
 -- What observe says while it lasts.

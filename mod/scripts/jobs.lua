@@ -3426,6 +3426,7 @@ function M.tick()
       engineer.defend(rec)
       engineer.care(rec)
     end
+    if rec.fall_back and not rec.job and e and e.valid and M.on_fall_back then M.on_fall_back(rec) end
     if job and e and e.valid then
       local ok, result = pcall(kinds[job.kind].tick, rec, job)
       if not ok and type(result) == "table" and result.pending then

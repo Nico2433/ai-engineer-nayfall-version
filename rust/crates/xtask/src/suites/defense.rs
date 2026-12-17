@@ -53,6 +53,9 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("roamers") {
+            session.server(StartOptions::port(34459), roamers).await?;
+        }
         if wanted("armchests") {
             session.server(StartOptions::port(34458), armchests).await?;
         }
@@ -4709,6 +4712,78 @@ async fn armchests(server: &Server) -> R<()> {
         grid.contains("discharge-defense-equipment")
             == fetching.contains("discharge-defense-remote"),
         "the discharge defense goes in the grid only with its remote: {fetching} / {grid}"
+    );
+    Ok(())
+}
+
+/// The way to a nest with a big roaming enemy on it (the live death: a big stomper nobody counted): refused on foot with the
+/// reason; the same job without it goes; and one that comes while it walks ends the job and the engineer falls back.
+async fn roamers(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-roamers"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    server.lua("local f=game.forces.player for _,n in ipairs({'gun-turret','military','military-2'}) do local t=f.technologies[n] for _,p in pairs(t.prerequisites) do p.researched=true end t.researched=true end rcon.print(1)").await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let stage = |extra: &str| {
+        format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             game.forces.enemy.set_evolution_factor(0,s) e.clear_items_inside() e.teleport({{0,0}}) e.health=e.max_health r=nil \
+             e.get_inventory(defines.inventory.character_armor).insert{{name='heavy-armor'}} for _,i in ipairs({{{{'gun-turret',12}},{{'piercing-rounds-magazine',300}},{{'submachine-gun',1}},{{'firearm-magazine',100}}}}) do e.insert{{name=i[1],count=i[2]}} end \
+             for _,n in ipairs({{{{'biter-spawner',90,-6}},{{'biter-spawner',90,6}},{{'small-worm-turret',86,0}},{{'small-worm-turret',96,0}}}}) do s.create_entity{{name=n[1],position={{n[2],n[3]}},force='enemy'}} end {extra} rcon.print(1)"
+        )
+    };
+    // 1. A behemoth biter standing on the way: refused, naming it.
+    server
+        .lua(&stage("local b=s.create_entity{name='behemoth-biter',position={40,0},force='enemy'} b.commandable.set_command{type=defines.command.stop}"))
+        .await?;
+    let refused = feed.game.tool("clear", json!({"x": 90, "y": 0})).await?;
+    println!("roamers refused: {} {}", refused.result, refused.error);
+    check!(
+        "defense/roamers",
+        !refused.ok && refused.error.contains("behemoth-biter") && refused.error.contains("roam"),
+        "a behemoth on the way is named and the job refused: {} {}",
+        refused.result,
+        refused.error
+    );
+    // 2. The same without it goes.
+    server.lua(&stage("")).await?;
+    let started = feed.game.tool("clear", json!({"x": 90, "y": 0})).await?;
+    check!(
+        "defense/roamers",
+        started.ok,
+        "without it the job starts: {}",
+        started.error
+    );
+    // 3. One that comes while it walks: the job ends and it falls back.
+    let failed = feed.count("job_failed");
+    server
+        .lua("local s=game.surfaces[1] local e=game.surfaces[1].find_entities_filtered{type='character'}[1] local b=s.create_entity{name='behemoth-biter',position={e.position.x+38,e.position.y},force='enemy'} b.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.none} rcon.print(1)")
+        .await?;
+    feed.until(server, "the job ending on the roamer", 60.0, |f| {
+        f.count("job_failed") > failed
+    })
+    .await?;
+    let why = feed
+        .of("job_failed")
+        .get(failed)
+        .map(|e| e["data"].to_string())
+        .unwrap_or_default();
+    println!("roamers: job_failed {why}");
+    check!(
+        "defense/roamers",
+        why.contains("behemoth-biter") && why.contains("falling back"),
+        "it ends the job and says why: {why}"
+    );
+    let kind = server
+        .mod_lua("local j=storage.engineers[0].job rcon.print(j and j.kind or 'none')")
+        .await?;
+    check!(
+        "defense/roamers",
+        kind.trim() == "evade",
+        "and falls back (the evade job): {kind}"
     );
     Ok(())
 }
