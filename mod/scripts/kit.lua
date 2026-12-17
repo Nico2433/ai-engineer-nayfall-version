@@ -195,6 +195,8 @@ local function gun_info(e, g, has, count)
     local ok
     if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(a.name) > 0) end
     local radius = ok and cats[a.category] and threat.blast(a.name) or 0
+    -- (Chain lightning has no blast of its own to keep clear of - safe area: it counts a width of a few targets.)
+    if ok and cats[a.category] and radius == 0 and threat.ammo(a.name).chain ~= nil then radius = 2.5 end
     if radius > 0 then
       local sum = 0
       for _, amount in pairs(threat.ammo(a.name).damage) do sum = sum + amount end
@@ -208,7 +210,7 @@ local function gun_info(e, g, has, count)
     end
   end
   if area_best then best, best_rounds = area_best, area_rounds end
-  return {name = g, range = ap.range or 0, area = best and threat.blast(best) > 0 or false, ammo = best,
+  return {name = g, range = ap.range or 0, area = best and (threat.blast(best) > 0 or threat.ammo(best).chain ~= nil) or false, ammo = best,
     line = best and threat.ammo(best).line or false, enough = (best_rounds or 0) >= ENOUGH_ROUNDS,
     dps = (best_sum or 0) * (best and threat.shot_stats(e.force, ap, best).mult or 1) * (best and threat.shot_stats(e.force, ap, best).rate or 1)}
 end
@@ -257,8 +259,9 @@ local function slot_roles(e)
       local a = ammo[i]
       local ap = guns[i].prototype.attack_parameters
       local radius = a.valid_for_read and threat.blast(a.name) or 0
+      local chained = a.valid_for_read and threat.ammo(a.name).chain ~= nil
       local info = gun_info(e, guns[i].name)
-      list[#list + 1] = {slot = i, gun = guns[i].name, range = ap.range or 0, area = radius > 0 or (not a.valid_for_read and info.area),
+      list[#list + 1] = {slot = i, gun = guns[i].name, range = ap.range or 0, area = radius > 0 or chained or (not a.valid_for_read and info.area),
         ammo = a.valid_for_read and a.name or nil, count = a.valid_for_read and a.count or 0}
     end
   end
@@ -310,8 +313,8 @@ function M.select(rec)
       if en.force ~= e.force and e.force.is_enemy(en.force) then near_count = near_count + 1 end
     end
     local blast = area and threat.blast(area.ammo) or 0
-    if area and near_count >= 3 and nd > blast + H.BLAST_MARGIN and H.own_near(e, nearest.position, blast + H.BLAST_MARGIN) == nil
-      and H.own_near(e, e.position, blast + H.BLAST_MARGIN) == nil then
+    if area and near_count >= 3 and nd <= area.range and (blast == 0 or (nd > blast + H.BLAST_MARGIN and H.own_near(e, nearest.position, blast + H.BLAST_MARGIN) == nil
+      and H.own_near(e, e.position, blast + H.BLAST_MARGIN) == nil)) then
       pick_slot = area
     else
       -- The priority target and the gun for it (M.engage); the old short/long rule when there is none.

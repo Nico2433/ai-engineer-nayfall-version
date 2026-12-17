@@ -1296,6 +1296,19 @@ async fn loadout(server: &Server) -> R<()> {
         "the tank's grid: one reactor, lasers and shields, no empty cell: {tank}"
     );
 
+    // A tesla gun is an area gun that is safe (chain lightning hurts no friend, no blast to keep clear of): against a clump in its reach
+    // it is the gun in hand, with buildings of ours beside the clump too.
+    server
+        .lua(&format!("local s=game.surfaces[1] local e={E} for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end e.clear_items_inside() e.teleport({{40,40}}) e.insert{{name='submachine-gun',count=1}} e.insert{{name='piercing-rounds-magazine',count=50}} e.insert{{name='teslagun',count=1}} e.insert{{name='tesla-ammo',count=20}} \
+             s.create_entity{{name='stone-wall',position={{46,40}},force='player'}} for i=1,5 do local u=s.create_entity{{name='medium-biter',position={{e.position.x+7+(i%3)*0.8,e.position.y+(i%2)}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"))
+        .await?;
+    let pick = modl(server, "local K=mod('kit') local r=storage.engineers[0] local e=r.entity K.select(r) local list=K.slot_roles(e) local o={} for _,s in ipairs(list) do o[#o+1]=s.gun..':'..tostring(s.area) end rcon.print(e.get_inventory(defines.inventory.character_guns)[e.selected_gun_index].name..' | '..table.concat(o,','))").await?;
+    println!("loadout tesla: {}", pick.trim());
+    check!(
+        "defense/loadout",
+        pick.trim().starts_with("teslagun") && pick.contains("teslagun:true"),
+        "against a clump the tesla gun is in hand and counts as area, a wall of ours beside them: {pick}"
+    );
     Ok(())
 }
 
@@ -3453,6 +3466,7 @@ async fn damage_reading(server: &Server) -> R<()> {
     server.lua("rcon.print(1)").await?;
     server.lua(&flat(60, true)).await?;
     const T: &str = "local T for k,v in pairs(package.loaded) do if type(k)=='string' and k:find('threat',1,true) then T=v end end ";
+    println!("tesla ammo: {}", modl(server, "local T=mod('threat') local a=T.ammo('tesla-ammo') rcon.print('own='..tostring(a.own)..' radius='..tostring(a.radius)..' spreads='..tostring(a.spreads)..' chain='..tostring(a.chain)..' line='..tostring(a.line)..' hits='..#(a.hits or {})..' dmg='..serpent.line(a.damage)..' forces='..serpent.line(a.forces))").await?);
     let read = server
         .mod_lua(&format!(
             "{T}local function sum(i) local n=0 for _,v in pairs(i.damage) do n=n+v end return n end \
