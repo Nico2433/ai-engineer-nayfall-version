@@ -53,6 +53,11 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("outmatched") {
+            session
+                .server(StartOptions::port(34462), outmatched)
+                .await?;
+        }
         if wanted("research") {
             session.server(StartOptions::port(34461), research).await?;
         }
@@ -5128,5 +5133,37 @@ async fn research(server: &Server) -> R<()> {
         );
     }
     server.lua("local f=game.forces.player f.set_ammo_damage_modifier('bullet',0) f.set_gun_speed_modifier('bullet',0) rcon.print(1)").await?;
+    Ok(())
+}
+
+/// Outmatched, the engineer says what would make the base hold: unarmed and with no loaded turret, it falls back and names arm and fortify.
+async fn outmatched(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-outmatched"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    server
+        .lua(&format!("local s=game.surfaces[1] local e={E} for _,u in pairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end e.clear_items_inside() e.teleport({{0,0}}) for i=1,12 do local u=s.create_entity{{name='medium-biter',position={{e.position.x+6+i*0.4,e.position.y+(i%3)}},force='enemy'}} u.disabled_by_script=true end rcon.print(1)"))
+        .await?;
+    let before = feed.count("engineer_attacked");
+    modl(server, "local D=mod('defense') local r=storage.engineers[0] local e=r.entity local b=game.surfaces[1].find_entities_filtered{force='enemy',type='unit'}[1] D.engineer_hit(e,{cause=b}) rcon.print(1)").await?;
+    feed.poll().await?;
+    let ev = feed
+        .of("engineer_attacked")
+        .get(before)
+        .cloned()
+        .unwrap_or_default();
+    println!("outmatched: {}", ev["data"]);
+    let needs = ev["data"]["needs"].as_str().unwrap_or("");
+    check!(
+        "defense/outmatched",
+        ev["data"]["reaction"] == json!("retreating")
+            && needs.contains("arm")
+            && needs.contains("fortify"),
+        "outmatched it falls back and says what is needed: {}",
+        ev["data"]
+    );
     Ok(())
 }

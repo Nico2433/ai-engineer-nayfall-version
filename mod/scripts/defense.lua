@@ -1431,8 +1431,18 @@ function M.engineer_hit(character, event)
       end
       if game.tick - (d.hit_told or -HIT_TOLD) >= HIT_TOLD then
         d.hit_told = game.tick
+        -- Outmatched and falling back: what would make the base hold (the owner or the AI can act on it).
+        local needs
+        if now == "retreating" then
+          local want = {}
+          if not armed(e) then want[#want + 1] = "arm (defense arm: a gun with ammo and armor)" end
+          if not loaded_turret(rec, 60) then
+            want[#want + 1] = "fortify the base (loaded turrets: " .. (carried_turret(e) and "I carry some" or "turrets and their ammo in the pack or in a chest I may take from") .. ")"
+          end
+          needs = #want > 0 and ("To hold here I need: " .. table.concat(want, "; ")) or "Turrets are loaded nearby: it is more than they and I hold; more turrets or better ammo."
+        end
         util.emit(rec.id, "engineer_attacked", {attacker = d.hit.attacker, position = d.hit.position, health = math.floor(e.health),
-          max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e),
+          max_health = math.floor(e.max_health), attackers = #hostile, reaction = now, armed = armed(e), needs = needs,
           note = ({fighting = "Fighting back on the move.", standing = "They are faster than me and I have no turret: fighting where I stand.",
             ["to turrets"] = "They are faster than me: going to my turrets (or putting down the ones I carry) and fighting there.",
             retreating = "Too weak or outnumbered: falling back."})[now] .. " The current job waits and goes on afterwards. Call defense arm if unarmed."})
