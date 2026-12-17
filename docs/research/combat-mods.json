@@ -1,15 +1,18 @@
 {
   "mods": {
     "base": "2.1.25",
+    "custom-bonus-gui": "0.2.0",
     "aai-vehicles-chaingunner": "0.8.0",
     "aai-vehicles-flame-tank": "0.8.0",
+    "aai-vehicles-ironclad": "0.8.0",
     "aai-vehicles-laser-tank": "0.8.0",
-    "ai-engineer": "0.2.69",
+    "ai-engineer": "0.2.71",
     "bplib": "2.1.4",
     "elevated-rails": "2.1.25",
     "item-request-proxy-events": "0.4.1",
     "module-category-defaults": "2.3.0",
     "recycler": "2.1.25",
+    "sniper-rifle-improved": "2.1.0",
     "Toxic_biters": "2.1.0",
     "quality": "2.1.25",
     "space-age": "2.1.25",
@@ -18,6 +21,7 @@
     "planet-crucible-assets": "1.0.1",
     "PlanetsLib": "2.5.4",
     "scattergun_turret": "8.1.4",
+    "strategy-mortar-turret": "1.4.1",
     "Explosive_biters": "2.4.0",
     "rigor-module": "2.0.2",
     "planet-crucible": "1.2.17"
@@ -28,6 +32,7 @@
     "electric": "base",
     "explosion": "base",
     "fire": "base",
+    "illumination": "strategy-mortar-turret",
     "impact": "base",
     "laser": "base",
     "physical": "base",
@@ -84,12 +89,85 @@
         "turret_rotation_speed": 0.01,
         "tank_driving": true,
         "immune_to_tree_impacts": true,
+        "collision_layers": [
+          "car",
+          "is_object",
+          "player",
+          "train"
+        ],
         "energy": "burner",
         "fuel_categories": [
           "chemical"
         ],
         "guns": [
           "flame-tank-flamethrower"
+        ]
+      }
+    },
+    "ironclad": {
+      "type": "car",
+      "mod": "aai-vehicles-ironclad",
+      "max_health": 2500,
+      "resistances": {
+        "acid": {
+          "decrease": 0,
+          "percent": 70
+        },
+        "explosion": {
+          "decrease": 15,
+          "percent": 70
+        },
+        "fire": {
+          "decrease": 15,
+          "percent": 60
+        },
+        "impact": {
+          "decrease": 50,
+          "percent": 80
+        },
+        "physical": {
+          "decrease": 15,
+          "percent": 60
+        }
+      },
+      "attack": {
+        "type": "projectile",
+        "range": 80,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 460,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 0,
+        "ammo_categories": [
+          "mortar-bomb",
+          "strategy-mortar-ammo",
+          "physical-mortar-ammo",
+          "electric-mortar-ammo"
+        ]
+      },
+      "vehicle": {
+        "weight": 80000,
+        "braking_force": 18333.3333,
+        "friction_force": 0.002,
+        "consumption": 18333.3333,
+        "effectivity": 1,
+        "rotation_speed": 0.0035000000000000005,
+        "turret_rotation_speed": 0.0058,
+        "tank_driving": true,
+        "immune_to_tree_impacts": true,
+        "collision_layers": [
+          "ground_tile",
+          "train"
+        ],
+        "energy": "burner",
+        "fuel_categories": [
+          "chemical"
+        ],
+        "grid": "6x8",
+        "guns": [
+          "ironclad-mortar",
+          "ironclad-cannon"
         ]
       }
     },
@@ -138,6 +216,12 @@
         "turret_rotation_speed": 0.01,
         "tank_driving": true,
         "immune_to_tree_impacts": false,
+        "collision_layers": [
+          "car",
+          "is_object",
+          "player",
+          "train"
+        ],
         "energy": "burner",
         "fuel_categories": [
           "chemical"
@@ -200,6 +284,12 @@
         "turret_rotation_speed": 0.008300000000000002,
         "tank_driving": true,
         "immune_to_tree_impacts": true,
+        "collision_layers": [
+          "car",
+          "is_object",
+          "player",
+          "train"
+        ],
         "energy": "burner",
         "fuel_categories": [
           "chemical"
@@ -207,6 +297,90 @@
         "grid": "6x8",
         "guns": [
           "laser-tank-cannon"
+        ]
+      }
+    },
+    "mortar-turret": {
+      "type": "ammo-turret",
+      "mod": "strategy-mortar-turret",
+      "max_health": 400,
+      "attack": {
+        "type": "projectile",
+        "range": 50,
+        "min_range": 10,
+        "turn_range": 0.375,
+        "cooldown_ticks": 600,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 0,
+        "ammo_categories": [
+          "strategy-mortar-ammo",
+          "physical-mortar-ammo",
+          "electric-mortar-ammo",
+          "mortar-bomb"
+        ]
+      }
+    },
+    "tilted-mortar-turret": {
+      "type": "ammo-turret",
+      "mod": "strategy-mortar-turret",
+      "max_health": 400,
+      "attack": {
+        "type": "projectile",
+        "range": 50,
+        "min_range": 10,
+        "turn_range": 0.375,
+        "cooldown_ticks": 600,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 0,
+        "ammo_categories": [
+          "strategy-mortar-ammo",
+          "physical-mortar-ammo",
+          "electric-mortar-ammo",
+          "mortar-bomb"
+        ]
+      }
+    },
+    "heavy-mortar-turret": {
+      "type": "ammo-turret",
+      "mod": "strategy-mortar-turret",
+      "max_health": 1200,
+      "attack": {
+        "type": "projectile",
+        "range": 90,
+        "min_range": 25,
+        "turn_range": 0.3,
+        "cooldown_ticks": 900,
+        "damage_modifier": 1.6,
+        "warmup": 0,
+        "movement_slow_down_factor": 0,
+        "ammo_categories": [
+          "strategy-mortar-ammo",
+          "physical-mortar-ammo",
+          "electric-mortar-ammo",
+          "mortar-bomb"
+        ]
+      }
+    },
+    "tilted-heavy-mortar-turret": {
+      "type": "ammo-turret",
+      "mod": "strategy-mortar-turret",
+      "max_health": 1200,
+      "attack": {
+        "type": "projectile",
+        "range": 90,
+        "min_range": 25,
+        "turn_range": 0.3,
+        "cooldown_ticks": 900,
+        "damage_modifier": 1.6,
+        "warmup": 0,
+        "movement_slow_down_factor": 0,
+        "ammo_categories": [
+          "strategy-mortar-ammo",
+          "physical-mortar-ammo",
+          "electric-mortar-ammo",
+          "mortar-bomb"
         ]
       }
     },
@@ -991,7 +1165,8 @@
       "type": "unit",
       "mod": "ArmouredBiters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 50,
       "resistances": {
@@ -1049,7 +1224,8 @@
       "type": "unit",
       "mod": "ArmouredBiters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 200,
       "resistances": {
@@ -1107,7 +1283,8 @@
       "type": "unit",
       "mod": "ArmouredBiters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 800,
       "resistances": {
@@ -1169,7 +1346,8 @@
       "type": "unit",
       "mod": "ArmouredBiters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 6000,
       "resistances": {
@@ -1237,7 +1415,8 @@
       "type": "unit",
       "mod": "ArmouredBiters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 18000,
       "resistances": {
@@ -1305,7 +1484,8 @@
       "type": "unit",
       "mod": "base",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 15,
       "resistances": {
@@ -1342,7 +1522,8 @@
       "type": "unit",
       "mod": "base",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 75,
       "resistances": {
@@ -1387,7 +1568,8 @@
       "type": "unit",
       "mod": "base",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 375,
       "resistances": {
@@ -1432,7 +1614,8 @@
       "type": "unit",
       "mod": "base",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 3000,
       "resistances": {
@@ -1477,7 +1660,8 @@
       "type": "unit",
       "mod": "base",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 10,
       "resistances": {
@@ -1511,7 +1695,8 @@
       "type": "unit",
       "mod": "base",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 50,
       "resistances": {
@@ -1549,7 +1734,8 @@
       "type": "unit",
       "mod": "base",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 200,
       "resistances": {
@@ -1587,7 +1773,8 @@
       "type": "unit",
       "mod": "base",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 1500,
       "resistances": {
@@ -3100,7 +3287,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 15,
       "resistances": {
@@ -3170,7 +3358,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 75,
       "resistances": {
@@ -3240,7 +3429,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 375,
       "resistances": {
@@ -3310,7 +3500,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 3000,
       "resistances": {
@@ -3386,7 +3577,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 50000,
       "resistances": {
@@ -3478,7 +3670,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 50000,
       "resistances": {
@@ -3558,7 +3751,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 500000,
       "resistances": {
@@ -3638,7 +3832,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 100000,
       "resistances": {
@@ -3718,7 +3913,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 150000,
       "resistances": {
@@ -3798,7 +3994,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 200000,
       "resistances": {
@@ -3878,7 +4075,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 250000,
       "resistances": {
@@ -3958,7 +4156,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 300000,
       "resistances": {
@@ -4038,7 +4237,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 350000,
       "resistances": {
@@ -4118,7 +4318,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 400000,
       "resistances": {
@@ -4198,7 +4399,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 450000,
       "resistances": {
@@ -4278,7 +4480,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 10,
       "resistances": {
@@ -4341,7 +4544,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 50,
       "resistances": {
@@ -4404,7 +4608,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 200,
       "resistances": {
@@ -4467,7 +4672,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 1500,
       "resistances": {
@@ -4530,7 +4736,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 40000,
       "resistances": {
@@ -4605,7 +4812,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 30000,
       "resistances": {
@@ -4676,7 +4884,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 300000,
       "resistances": {
@@ -4747,7 +4956,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 60000,
       "resistances": {
@@ -4818,7 +5028,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 90000,
       "resistances": {
@@ -4889,7 +5100,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 120000,
       "resistances": {
@@ -4960,7 +5172,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 150000,
       "resistances": {
@@ -5031,7 +5244,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 180000,
       "resistances": {
@@ -5102,7 +5316,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 210000,
       "resistances": {
@@ -5173,7 +5388,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 240000,
       "resistances": {
@@ -5244,7 +5460,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 270000,
       "resistances": {
@@ -5315,7 +5532,8 @@
       "type": "unit",
       "mod": "Explosive_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 80000,
       "resistances": {
@@ -5390,7 +5608,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 50000,
       "resistances": {
@@ -5474,7 +5693,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 500000,
       "resistances": {
@@ -5558,7 +5778,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 100000,
       "resistances": {
@@ -5642,7 +5863,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 150000,
       "resistances": {
@@ -5726,7 +5948,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 200000,
       "resistances": {
@@ -5810,7 +6033,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 250000,
       "resistances": {
@@ -5894,7 +6118,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 300000,
       "resistances": {
@@ -5978,7 +6203,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 350000,
       "resistances": {
@@ -6062,7 +6288,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 400000,
       "resistances": {
@@ -6146,7 +6373,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 450000,
       "resistances": {
@@ -6231,7 +6459,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 15,
       "resistances": {
@@ -6293,7 +6522,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 75,
       "resistances": {
@@ -6355,7 +6585,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 375,
       "resistances": {
@@ -6417,7 +6648,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 3000,
       "resistances": {
@@ -6485,7 +6717,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 50000,
       "resistances": {
@@ -6724,7 +6957,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 10,
       "resistances": {
@@ -6779,7 +7013,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 50,
       "resistances": {
@@ -6834,7 +7069,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 200,
       "resistances": {
@@ -6889,7 +7125,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 1500,
       "resistances": {
@@ -6944,7 +7181,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 40000,
       "resistances": {
@@ -7011,7 +7249,8 @@
       "mod": "Cold_biters",
       "changed_by": [
         "Toxic_biters",
-        "Cold_biters"
+        "Cold_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 80000,
       "resistances": {
@@ -7077,7 +7316,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 30000,
       "resistances": {
@@ -7148,7 +7388,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 300000,
       "resistances": {
@@ -7219,7 +7460,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 60000,
       "resistances": {
@@ -7290,7 +7532,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 90000,
       "resistances": {
@@ -7361,7 +7604,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 120000,
       "resistances": {
@@ -7432,7 +7676,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 150000,
       "resistances": {
@@ -7503,7 +7748,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 180000,
       "resistances": {
@@ -7574,7 +7820,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 210000,
       "resistances": {
@@ -7645,7 +7892,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 240000,
       "resistances": {
@@ -7716,7 +7964,8 @@
       "type": "unit",
       "mod": "Cold_biters",
       "changed_by": [
-        "Toxic_biters"
+        "Toxic_biters",
+        "strategy-mortar-turret"
       ],
       "max_health": 270000,
       "resistances": {
@@ -8110,6 +8359,9 @@
     "small-toxic-biter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 15,
       "resistances": {
         "acid": {
@@ -8169,6 +8421,9 @@
     "medium-toxic-biter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 75,
       "resistances": {
         "acid": {
@@ -8228,6 +8483,9 @@
     "big-toxic-biter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 375,
       "resistances": {
         "acid": {
@@ -8287,6 +8545,9 @@
     "behemoth-toxic-biter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 3000,
       "resistances": {
         "acid": {
@@ -8348,6 +8609,9 @@
     "maf-boss-toxic-biter-1": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 30000,
       "resistances": {
         "acid": {
@@ -8425,6 +8689,9 @@
     "maf-boss-toxic-biter-10": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 300000,
       "resistances": {
         "acid": {
@@ -8502,6 +8769,9 @@
     "maf-boss-toxic-biter-2": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 60000,
       "resistances": {
         "acid": {
@@ -8579,6 +8849,9 @@
     "maf-boss-toxic-biter-3": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 90000,
       "resistances": {
         "acid": {
@@ -8656,6 +8929,9 @@
     "maf-boss-toxic-biter-4": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 120000,
       "resistances": {
         "acid": {
@@ -8733,6 +9009,9 @@
     "maf-boss-toxic-biter-5": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 150000,
       "resistances": {
         "acid": {
@@ -8810,6 +9089,9 @@
     "maf-boss-toxic-biter-6": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 180000,
       "resistances": {
         "acid": {
@@ -8887,6 +9169,9 @@
     "maf-boss-toxic-biter-7": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 210000,
       "resistances": {
         "acid": {
@@ -8964,6 +9249,9 @@
     "maf-boss-toxic-biter-8": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 240000,
       "resistances": {
         "acid": {
@@ -9041,6 +9329,9 @@
     "maf-boss-toxic-biter-9": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 270000,
       "resistances": {
         "acid": {
@@ -9118,6 +9409,9 @@
     "leviathan-toxic-biter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 50000,
       "resistances": {
         "acid": {
@@ -9199,6 +9493,9 @@
     "small-toxic-spitter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 10,
       "resistances": {
         "acid": {
@@ -9251,6 +9548,9 @@
     "medium-toxic-spitter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 50,
       "resistances": {
         "acid": {
@@ -9303,6 +9603,9 @@
     "big-toxic-spitter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 200,
       "resistances": {
         "acid": {
@@ -9355,6 +9658,9 @@
     "behemoth-toxic-spitter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 1500,
       "resistances": {
         "acid": {
@@ -9407,6 +9713,9 @@
     "leviathan-toxic-spitter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 40000,
       "resistances": {
         "acid": {
@@ -9475,6 +9784,9 @@
     "maf-boss-toxic-spitter-1": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 20000,
       "resistances": {
         "acid": {
@@ -9543,6 +9855,9 @@
     "maf-boss-toxic-spitter-10": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 200000,
       "resistances": {
         "acid": {
@@ -9611,6 +9926,9 @@
     "maf-boss-toxic-spitter-2": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 40000,
       "resistances": {
         "acid": {
@@ -9679,6 +9997,9 @@
     "maf-boss-toxic-spitter-3": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 60000,
       "resistances": {
         "acid": {
@@ -9747,6 +10068,9 @@
     "maf-boss-toxic-spitter-4": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 80000,
       "resistances": {
         "acid": {
@@ -9815,6 +10139,9 @@
     "maf-boss-toxic-spitter-5": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 100000,
       "resistances": {
         "acid": {
@@ -9883,6 +10210,9 @@
     "maf-boss-toxic-spitter-6": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 120000,
       "resistances": {
         "acid": {
@@ -9951,6 +10281,9 @@
     "maf-boss-toxic-spitter-7": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 140000,
       "resistances": {
         "acid": {
@@ -10019,6 +10352,9 @@
     "maf-boss-toxic-spitter-8": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 160000,
       "resistances": {
         "acid": {
@@ -10087,6 +10423,9 @@
     "maf-boss-toxic-spitter-9": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 180000,
       "resistances": {
         "acid": {
@@ -10155,6 +10494,9 @@
     "mother-toxic-spitter": {
       "type": "unit",
       "mod": "Toxic_biters",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
       "max_health": 80000,
       "resistances": {
         "acid": {
@@ -10686,6 +11028,264 @@
         ]
       }
     },
+    "small-wriggler-pentapod": {
+      "type": "unit",
+      "mod": "space-age",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
+      "max_health": 100,
+      "resistances": {
+        "laser": {
+          "decrease": 0,
+          "percent": 50
+        }
+      },
+      "attack": {
+        "type": "projectile",
+        "range": 1.08,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 26,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 1,
+        "ammo_categories": [
+          "melee"
+        ],
+        "ammo_type": {
+          "energy_consumption_j": 0,
+          "damage": [
+            {
+              "type": "physical",
+              "amount": 3.75
+            },
+            {
+              "type": "poison",
+              "amount": 3.75
+            }
+          ]
+        }
+      },
+      "speed_tiles_per_s": 9.6
+    },
+    "small-wriggler-pentapod-premature": {
+      "type": "unit",
+      "mod": "space-age",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
+      "max_health": 100,
+      "resistances": {
+        "laser": {
+          "decrease": 0,
+          "percent": 50
+        }
+      },
+      "attack": {
+        "type": "projectile",
+        "range": 1.08,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 26,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 1,
+        "ammo_categories": [
+          "melee"
+        ],
+        "ammo_type": {
+          "energy_consumption_j": 0,
+          "damage": [
+            {
+              "type": "poison",
+              "amount": -0.9533000000000003
+            },
+            {
+              "type": "physical",
+              "amount": 3.75
+            },
+            {
+              "type": "poison",
+              "amount": 3.75
+            }
+          ]
+        }
+      },
+      "speed_tiles_per_s": 9.6
+    },
+    "medium-wriggler-pentapod": {
+      "type": "unit",
+      "mod": "space-age",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
+      "max_health": 200,
+      "resistances": {
+        "laser": {
+          "decrease": 0,
+          "percent": 50
+        }
+      },
+      "attack": {
+        "type": "projectile",
+        "range": 1.44,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 26,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 1,
+        "ammo_categories": [
+          "melee"
+        ],
+        "ammo_type": {
+          "energy_consumption_j": 0,
+          "damage": [
+            {
+              "type": "physical",
+              "amount": 5.5
+            },
+            {
+              "type": "poison",
+              "amount": 5.5
+            }
+          ]
+        }
+      },
+      "speed_tiles_per_s": 10.8
+    },
+    "medium-wriggler-pentapod-premature": {
+      "type": "unit",
+      "mod": "space-age",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
+      "max_health": 200,
+      "resistances": {
+        "laser": {
+          "decrease": 0,
+          "percent": 50
+        }
+      },
+      "attack": {
+        "type": "projectile",
+        "range": 1.44,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 26,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 1,
+        "ammo_categories": [
+          "melee"
+        ],
+        "ammo_type": {
+          "energy_consumption_j": 0,
+          "damage": [
+            {
+              "type": "poison",
+              "amount": -1.9067
+            },
+            {
+              "type": "physical",
+              "amount": 5.5
+            },
+            {
+              "type": "poison",
+              "amount": 5.5
+            }
+          ]
+        }
+      },
+      "speed_tiles_per_s": 10.8
+    },
+    "big-wriggler-pentapod": {
+      "type": "unit",
+      "mod": "space-age",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
+      "max_health": 400,
+      "resistances": {
+        "laser": {
+          "decrease": 0,
+          "percent": 50
+        }
+      },
+      "attack": {
+        "type": "projectile",
+        "range": 1.8,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 26,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 1,
+        "ammo_categories": [
+          "melee"
+        ],
+        "ammo_type": {
+          "energy_consumption_j": 0,
+          "damage": [
+            {
+              "type": "physical",
+              "amount": 9
+            },
+            {
+              "type": "poison",
+              "amount": 9
+            }
+          ]
+        }
+      },
+      "speed_tiles_per_s": 12
+    },
+    "big-wriggler-pentapod-premature": {
+      "type": "unit",
+      "mod": "space-age",
+      "changed_by": [
+        "strategy-mortar-turret"
+      ],
+      "max_health": 400,
+      "resistances": {
+        "laser": {
+          "decrease": 0,
+          "percent": 50
+        }
+      },
+      "attack": {
+        "type": "projectile",
+        "range": 1.8,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 26,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 1,
+        "ammo_categories": [
+          "melee"
+        ],
+        "ammo_type": {
+          "energy_consumption_j": 0,
+          "damage": [
+            {
+              "type": "poison",
+              "amount": -3.8133
+            },
+            {
+              "type": "physical",
+              "amount": 9
+            },
+            {
+              "type": "poison",
+              "amount": 9
+            }
+          ]
+        }
+      },
+      "speed_tiles_per_s": 12
+    },
     "gleba-spawner": {
       "type": "unit-spawner",
       "mod": "space-age",
@@ -10971,6 +11571,12 @@
   },
   "effects": {
     "medium-explosion": {
+      "type": "explosion"
+    },
+    "tank-explosion": {
+      "type": "explosion"
+    },
+    "gun-turret-explosion": {
       "type": "explosion"
     },
     "laser-turret-explosion": {
@@ -12421,11 +13027,17 @@
         }
       ]
     },
+    "small-wriggler-die": {
+      "type": "explosion"
+    },
+    "medium-wriggler-die": {
+      "type": "explosion"
+    },
+    "big-wriggler-die": {
+      "type": "explosion"
+    },
     "small-wriggler-pentapod-premature": {
       "type": "unit"
-    },
-    "gun-turret-explosion": {
-      "type": "explosion"
     },
     "laser-beam": {
       "type": "beam",
@@ -13001,6 +13613,310 @@
     },
     "laser-cannon-beam-piercing": {
       "type": "explosion"
+    },
+    "mortar-bomb-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "medium-scorchmark-tintable",
+        "grenade-explosion",
+        "explosion"
+      ],
+      "damage": [
+        {
+          "type": "explosion",
+          "amount": 150,
+          "radius": 1.5,
+          "force": "all"
+        },
+        {
+          "type": "explosion",
+          "amount": 50,
+          "radius": 6.5,
+          "force": "all"
+        }
+      ]
+    },
+    "grenade-explosion": {
+      "type": "explosion"
+    },
+    "mortar-muzzle-flash": {
+      "type": "explosion"
+    },
+    "mortar-cluster-bomb-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "medium-scorchmark-tintable",
+        "grenade-explosion",
+        "explosion",
+        "grenade"
+      ],
+      "damage": [
+        {
+          "type": "explosion",
+          "amount": 150,
+          "radius": 1.5,
+          "force": "all"
+        },
+        {
+          "type": "explosion",
+          "amount": 100,
+          "radius": 6.5,
+          "force": "all"
+        }
+      ]
+    },
+    "grenade": {
+      "type": "projectile",
+      "creates": [
+        "grenade-explosion",
+        "small-scorchmark-tintable",
+        "explosion"
+      ],
+      "damage": [
+        {
+          "type": "explosion",
+          "amount": 35,
+          "radius": 6.5,
+          "force": "all"
+        }
+      ],
+      "piercing_damage": 0
+    },
+    "mortar-light-nuclear-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "nuke-explosion",
+        "huge-scorchmark"
+      ],
+      "damage": [
+        {
+          "type": "explosion",
+          "amount": 1000,
+          "radius": 3,
+          "force": "all"
+        },
+        {
+          "type": "explosion",
+          "amount": 250,
+          "radius": 6,
+          "force": "all"
+        },
+        {
+          "type": "explosion",
+          "amount": 100,
+          "radius": 9,
+          "force": "all"
+        }
+      ]
+    },
+    "mortar-shrapnel-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "grenade-explosion",
+        "small-scorchmark-tintable",
+        "shotgun-pellet"
+      ],
+      "damage": [
+        {
+          "type": "explosion",
+          "amount": 30,
+          "radius": 2.5,
+          "force": "enemy"
+        }
+      ]
+    },
+    "mortar-heavy-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "big-artillery-explosion"
+      ],
+      "damage": [
+        {
+          "type": "physical",
+          "amount": 250,
+          "radius": 1.5,
+          "force": "enemy"
+        },
+        {
+          "type": "explosion",
+          "amount": 50,
+          "radius": 4,
+          "force": "enemy"
+        }
+      ]
+    },
+    "mortar-energy-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "medium-explosion",
+        "small-scorchmark-tintable",
+        "mortar-turret-electric-effect",
+        "stun-sticker",
+        "electric-beam-no-damage"
+      ],
+      "damage": [
+        {
+          "type": "electric",
+          "amount": 100,
+          "radius": 8,
+          "force": "enemy"
+        }
+      ]
+    },
+    "mortar-turret-electric-effect": {
+      "type": "temporary-container"
+    },
+    "stun-sticker": {
+      "type": "sticker",
+      "duration_ticks": 180,
+      "damage_interval": 1,
+      "sticker_movement_modifiers": {
+        "target_movement_modifier_from": 0,
+        "target_movement_modifier_to": 0,
+        "target_movement_max_from": -1,
+        "target_movement_max_to": -1
+      },
+      "sticker_vehicle_modifiers": {
+        "vehicle_speed_modifier_from": 1,
+        "vehicle_speed_modifier_to": 1,
+        "vehicle_speed_max_from": -1,
+        "vehicle_speed_max_to": -1,
+        "vehicle_friction_modifier_from": 1,
+        "vehicle_friction_modifier_to": 1
+      }
+    },
+    "electric-beam-no-damage": {
+      "type": "beam",
+      "damage_interval": 20
+    },
+    "mortar-poison-bomb-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "mortar-poison-cloud"
+      ]
+    },
+    "mortar-poison-cloud": {
+      "type": "smoke-with-trigger",
+      "damage": [
+        {
+          "type": "poison",
+          "amount": 10,
+          "radius": 13,
+          "force": "all"
+        },
+        {
+          "type": "poison",
+          "amount": 10,
+          "radius": 13,
+          "force": "all"
+        }
+      ],
+      "creates": [
+        "poison-cloud-visual-dummy"
+      ],
+      "action_cooldown": 30
+    },
+    "poison-cloud-visual-dummy": {
+      "type": "smoke-with-trigger",
+      "action_cooldown": 0
+    },
+    "mortar-slowdown-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "slowdown-capsule-explosion",
+        "slowdown-sticker"
+      ]
+    },
+    "mortar-fire-bomb-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "explosion",
+        "mortar-fire-flame",
+        "fire-sticker",
+        "mortar-fire-stream"
+      ]
+    },
+    "mortar-fire-flame": {
+      "type": "fire",
+      "damage_per_tick": {
+        "type": "fire",
+        "amount": 1.6667
+      }
+    },
+    "mortar-fire-stream": {
+      "type": "stream",
+      "damage": [
+        {
+          "type": "fire",
+          "amount": 0.33329999999999993,
+          "radius": 2,
+          "force": "all"
+        }
+      ],
+      "creates": [
+        "mortar-fire-flame"
+      ]
+    },
+    "mortar-illumination-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "mortar-turret-illumination-effect"
+      ]
+    },
+    "mortar-turret-illumination-effect": {
+      "type": "smoke-with-trigger",
+      "creates": [
+        "illuminating-flare"
+      ],
+      "action_cooldown": 20
+    },
+    "illuminating-flare": {
+      "type": "explosion"
+    },
+    "mortar-hypnosis-projectile-stream": {
+      "type": "stream"
+    },
+    "mortar-defender-robot-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "deployed-defender-robot",
+        "mortar-turret-robot-locator"
+      ]
+    },
+    "deployed-defender-robot": {
+      "type": "combat-robot"
+    },
+    "mortar-turret-robot-locator": {
+      "type": "combat-robot"
+    },
+    "mortar-distractor-robot-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "deployed-distractor-robot",
+        "mortar-turret-robot-locator"
+      ]
+    },
+    "deployed-distractor-robot": {
+      "type": "combat-robot"
+    },
+    "mortar-destroyer-robot-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "deployed-destroyer-robot",
+        "mortar-turret-robot-locator"
+      ]
+    },
+    "deployed-destroyer-robot": {
+      "type": "combat-robot"
+    },
+    "mortar-lure-robot-projectile-stream": {
+      "type": "stream",
+      "creates": [
+        "deployed-lure-robot"
+      ]
+    },
+    "deployed-lure-robot": {
+      "type": "combat-robot"
     }
   },
   "ammo": {
@@ -13081,6 +13997,66 @@
           {
             "type": "physical",
             "amount": 24
+          }
+        ]
+      }
+    },
+    "sniper-magazine-1": {
+      "mod": "sniper-rifle-improved",
+      "category": "rifle-bullet",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 1,
+        "energy_consumption_j": 0,
+        "target_type": "entity",
+        "creates": [
+          "explosion-gunshot",
+          "explosion-hit"
+        ],
+        "damage": [
+          {
+            "type": "physical",
+            "amount": 80
+          }
+        ]
+      }
+    },
+    "sniper-magazine-2": {
+      "mod": "sniper-rifle-improved",
+      "category": "rifle-bullet",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 1,
+        "energy_consumption_j": 0,
+        "target_type": "entity",
+        "creates": [
+          "explosion-gunshot",
+          "explosion-hit"
+        ],
+        "damage": [
+          {
+            "type": "physical",
+            "amount": 120
+          }
+        ]
+      }
+    },
+    "sniper-magazine-3": {
+      "mod": "sniper-rifle-improved",
+      "category": "rifle-bullet",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 1,
+        "energy_consumption_j": 0,
+        "target_type": "entity",
+        "creates": [
+          "explosion-gunshot",
+          "explosion-hit"
+        ],
+        "damage": [
+          {
+            "type": "physical",
+            "amount": 240
           }
         ]
       }
@@ -13507,6 +14483,216 @@
           "laser-cannon-beam-piercing"
         ]
       }
+    },
+    "mortar-bomb": {
+      "mod": "aai-vehicles-ironclad",
+      "category": "mortar-bomb",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 0.33329999999999993,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-bomb-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-cluster-bomb": {
+      "mod": "aai-vehicles-ironclad",
+      "category": "mortar-bomb",
+      "default": {
+        "range_modifier": 0.9,
+        "cooldown_modifier": 0.4,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-cluster-bomb-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-light-nuclear-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "mortar-bomb",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 2.5,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-light-nuclear-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-shrapnel-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "physical-mortar-ammo",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 0.4,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-shrapnel-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-heavy-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "physical-mortar-ammo",
+      "default": {
+        "range_modifier": 1.6,
+        "cooldown_modifier": 2,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-heavy-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-energy-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "electric-mortar-ammo",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 1.3333,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-energy-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-poison-bomb": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 2,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-poison-bomb-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-slowdown-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 2,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-slowdown-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-fire-bomb": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 1.3333,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-fire-bomb-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-illumination-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 1.6667,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-illumination-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-hypnosis-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 2,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-hypnosis-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-defender-robot-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 0.8,
+        "cooldown_modifier": 1.3333,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-defender-robot-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-distractor-robot-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 0.8,
+        "cooldown_modifier": 1.3333,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-distractor-robot-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-destroyer-robot-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 0.8,
+        "cooldown_modifier": 2,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-destroyer-robot-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
+    },
+    "mortar-lure-robot-ammo": {
+      "mod": "strategy-mortar-turret",
+      "category": "strategy-mortar-ammo",
+      "default": {
+        "range_modifier": 1,
+        "cooldown_modifier": 1.1765,
+        "energy_consumption_j": 0,
+        "target_type": "position",
+        "creates": [
+          "mortar-lure-robot-projectile-stream",
+          "mortar-muzzle-flash"
+        ]
+      }
     }
   },
   "guns": {
@@ -13521,6 +14707,35 @@
       "movement_slow_down_factor": 0.6,
       "ammo_categories": [
         "flamethrower"
+      ]
+    },
+    "ironclad-mortar": {
+      "type": "projectile",
+      "range": 80,
+      "min_range": 0,
+      "turn_range": 1,
+      "cooldown_ticks": 460,
+      "damage_modifier": 1,
+      "warmup": 0,
+      "movement_slow_down_factor": 0,
+      "ammo_categories": [
+        "mortar-bomb",
+        "strategy-mortar-ammo",
+        "physical-mortar-ammo",
+        "electric-mortar-ammo"
+      ]
+    },
+    "ironclad-cannon": {
+      "type": "projectile",
+      "range": 30,
+      "min_range": 0,
+      "turn_range": 1,
+      "cooldown_ticks": 90,
+      "damage_modifier": 1,
+      "warmup": 0,
+      "movement_slow_down_factor": 0,
+      "ammo_categories": [
+        "cannon-shell"
       ]
     },
     "vehicle-chaingunner-gun": {
@@ -13550,22 +14765,181 @@
       ]
     }
   },
+  "gun_items": {
+    "w93-modular-gun-hmg": {
+      "mod": "scattergun_turret",
+      "attack": {
+        "type": "projectile",
+        "range": 30,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 10,
+        "damage_modifier": 2,
+        "warmup": 0,
+        "movement_slow_down_factor": 0.75,
+        "ammo_categories": [
+          "bullet"
+        ]
+      }
+    },
+    "vehicle-chaingunner-gun": {
+      "mod": "aai-vehicles-chaingunner",
+      "attack": {
+        "type": "projectile",
+        "range": 20,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 5,
+        "damage_modifier": 2,
+        "warmup": 0,
+        "movement_slow_down_factor": 0.7,
+        "ammo_categories": [
+          "bullet"
+        ]
+      }
+    },
+    "carbine-rifle": {
+      "mod": "sniper-rifle-improved",
+      "attack": {
+        "type": "projectile",
+        "range": 45,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 60,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 0.5,
+        "ammo_categories": [
+          "rifle-bullet"
+        ]
+      }
+    },
+    "sniper-rifle": {
+      "mod": "sniper-rifle-improved",
+      "attack": {
+        "type": "projectile",
+        "range": 63,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 75,
+        "damage_modifier": 1.25,
+        "warmup": 0,
+        "movement_slow_down_factor": 0.5,
+        "ammo_categories": [
+          "rifle-bullet"
+        ]
+      }
+    },
+    "flame-tank-flamethrower": {
+      "mod": "aai-vehicles-flame-tank",
+      "attack": {
+        "type": "stream",
+        "range": 9,
+        "min_range": 3,
+        "turn_range": 1,
+        "cooldown_ticks": 1,
+        "damage_modifier": 1.25,
+        "warmup": 0,
+        "movement_slow_down_factor": 0.6,
+        "ammo_categories": [
+          "flamethrower"
+        ]
+      }
+    },
+    "cold-jetthrower-rifle": {
+      "mod": "Cold_biters",
+      "attack": {
+        "type": "stream",
+        "range": 15,
+        "min_range": 1,
+        "turn_range": 1,
+        "cooldown_ticks": 1,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 0.6,
+        "ammo_categories": [
+          "coldjet-ammo"
+        ]
+      }
+    },
+    "ironclad-cannon": {
+      "mod": "aai-vehicles-ironclad",
+      "attack": {
+        "type": "projectile",
+        "range": 30,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 90,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 0,
+        "ammo_categories": [
+          "cannon-shell"
+        ]
+      }
+    },
+    "ironclad-mortar": {
+      "mod": "aai-vehicles-ironclad",
+      "attack": {
+        "type": "projectile",
+        "range": 80,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 460,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 0,
+        "ammo_categories": [
+          "mortar-bomb",
+          "strategy-mortar-ammo",
+          "physical-mortar-ammo",
+          "electric-mortar-ammo"
+        ]
+      }
+    },
+    "laser-tank-cannon": {
+      "mod": "aai-vehicles-laser-tank",
+      "attack": {
+        "type": "projectile",
+        "range": 30,
+        "min_range": 0,
+        "turn_range": 1,
+        "cooldown_ticks": 40,
+        "damage_modifier": 1,
+        "warmup": 0,
+        "movement_slow_down_factor": 0,
+        "ammo_categories": [
+          "laser-cannon"
+        ]
+      }
+    }
+  },
   "mod_reads": {
     "attack": {
-      "laser-turret": {},
-      "tesla-turret": {},
-      "w93-plaser-turret": {},
+      "laser-turret": {
+        "laser": 10
+      },
+      "tesla-turret": {
+        "electric": 120
+      },
+      "w93-plaser-turret": {
+        "laser": 10
+      },
       "w93-tlaser-turret": {
         "fire": 40
       },
       "w93-beam-turret": {
         "poison": 50
       },
-      "w93-plaser-turret2": {},
+      "w93-plaser-turret2": {
+        "laser": 10
+      },
       "w93-tlaser-turret2": {
         "fire": 40
       },
-      "w93-beam-turret2": {},
+      "w93-beam-turret2": {
+        "electric": 12
+      },
       "small-armoured-biter": {
         "physical": 20
       },
@@ -13609,19 +14983,19 @@
         "explosion": 10
       },
       "medium-explosive-worm-turret": {
-        "explosion": 25
+        "explosion": 35
       },
       "big-explosive-worm-turret": {
-        "explosion": 25
+        "explosion": 35
       },
       "behemoth-explosive-worm-turret": {
-        "explosion": 25
+        "explosion": 35
       },
       "leviathan-explosive-worm-turret": {
-        "explosion": 25
+        "explosion": 35
       },
       "mother-explosive-worm-turret": {
-        "explosion": 110
+        "explosion": 120
       },
       "small-worm-turret": {
         "acid": 1
@@ -13693,46 +15067,46 @@
         "explosion": 10
       },
       "big-explosive-spitter": {
-        "explosion": 25
+        "explosion": 35
       },
       "behemoth-explosive-spitter": {
-        "explosion": 25
+        "explosion": 35
       },
       "leviathan-explosive-spitter": {
-        "explosion": 25
+        "explosion": 35
       },
       "maf-boss-explosive-spitter-1": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-10": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-2": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-3": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-4": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-5": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-6": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-7": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-8": {
-        "explosion": 25
+        "explosion": 45
       },
       "maf-boss-explosive-spitter-9": {
-        "explosion": 25
+        "explosion": 45
       },
       "mother-explosive-spitter": {
-        "explosion": 150
+        "explosion": 200
       },
       "maf-boss-frost-biter-1": {
         "physical": 155,
@@ -13795,70 +15169,70 @@
         "cold": 70
       },
       "small-cold-spitter": {
-        "cold": 9
+        "cold": 1
       },
       "medium-cold-spitter": {
-        "cold": 9
+        "cold": 1
       },
       "big-cold-spitter": {
-        "cold": 10
+        "cold": 3
       },
       "behemoth-cold-spitter": {
-        "cold": 18
+        "cold": 3
       },
       "leviathan-cold-spitter": {
-        "cold": 18
+        "cold": 3
       },
       "mother-cold-spitter": {
-        "cold": 18
+        "cold": 3
       },
       "maf-boss-frost-spitter-1": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-10": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-2": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-3": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-4": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-5": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-6": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-7": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-8": {
-        "cold": 18
+        "cold": 4
       },
       "maf-boss-frost-spitter-9": {
-        "cold": 18
+        "cold": 4
       },
       "small-cold-worm-turret": {
-        "cold": 9
+        "cold": 1
       },
       "medium-cold-worm-turret": {
-        "cold": 10
+        "cold": 3
       },
       "big-cold-worm-turret": {
-        "cold": 10
+        "cold": 3
       },
       "behemoth-cold-worm-turret": {
-        "cold": 18
+        "cold": 3
       },
       "leviathan-cold-worm-turret": {
-        "cold": 18
+        "cold": 3
       },
       "mother-cold-worm-turret": {
-        "cold": 18
+        "cold": 3
       },
       "small-toxic-biter": {
         "physical": 4,
@@ -13910,91 +15284,69 @@
         "toxic": 50
       },
       "small-toxic-spitter": {
-        "toxic": 8,
         "acid": 1
       },
       "medium-toxic-spitter": {
-        "toxic": 8,
         "acid": 1
       },
       "big-toxic-spitter": {
-        "toxic": 8,
         "acid": 1
       },
       "behemoth-toxic-spitter": {
-        "toxic": 32,
         "acid": 1
       },
       "leviathan-toxic-spitter": {
-        "toxic": 32,
         "acid": 1
       },
       "maf-boss-toxic-spitter-1": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-10": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-2": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-3": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-4": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-5": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-6": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-7": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-8": {
-        "toxic": 80,
         "acid": 1
       },
       "maf-boss-toxic-spitter-9": {
-        "toxic": 80,
         "acid": 1
       },
       "mother-toxic-spitter": {
-        "toxic": 50,
         "acid": 1
       },
       "small-toxic-worm-turret": {
-        "toxic": 8,
         "acid": 1
       },
       "medium-toxic-worm-turret": {
-        "toxic": 8,
         "acid": 1
       },
       "big-toxic-worm-turret": {
-        "toxic": 8,
         "acid": 1
       },
       "behemoth-toxic-worm-turret": {
-        "toxic": 32,
         "acid": 1
       },
       "leviathan-toxic-worm-turret": {
-        "toxic": 32,
         "acid": 1
       },
       "mother-toxic-worm-turret": {
-        "toxic": 50,
         "acid": 1
       },
       "small-wriggler-pentapod": {
@@ -14021,7 +15373,9 @@
         "poison": 5.18666672706604,
         "physical": 9
       },
-      "tb_infected_laser_turret": {}
+      "tb_infected_laser_turret": {
+        "laser": 10
+      }
     },
     "ammo": {
       "firearm-magazine": {
@@ -14036,17 +15390,26 @@
       "uranium-rounds-magazine": {
         "physical": 24
       },
+      "sniper-magazine-1": {
+        "physical": 80
+      },
+      "sniper-magazine-2": {
+        "physical": 120
+      },
+      "sniper-magazine-3": {
+        "physical": 240
+      },
       "planet-crucible-firearm-magazine": {
-        "physical": 16
-      },
-      "shotgun-shell": {
-        "physical": 8
-      },
-      "piercing-shotgun-shell": {
         "physical": 12
       },
+      "shotgun-shell": {
+        "physical": 96
+      },
+      "piercing-shotgun-shell": {
+        "physical": 216
+      },
       "w93-uranium-shotgun-shell": {
-        "physical": 20
+        "physical": 320
       },
       "cannon-shell": {
         "physical": 1000,
@@ -14054,7 +15417,7 @@
       },
       "w93-fragmentation-cannon-shell": {
         "explosion": 100,
-        "physical": 8
+        "physical": 288
       },
       "explosive-cannon-shell": {
         "physical": 180,
@@ -14082,7 +15445,7 @@
         "explosion": 200
       },
       "atomic-bomb": {
-        "explosion": 900
+        "explosion": 500400
       },
       "capture-robot-rocket": {},
       "planet-crucible-rocket": {
@@ -14100,19 +15463,69 @@
       "railgun-ammo": {
         "physical": 10000
       },
-      "tesla-ammo": {},
-      "planet-crucible-lens-0": {},
-      "planet-crucible-lens-2": {},
-      "planet-crucible-lens-3": {},
-      "planet-crucible-lens-4": {},
-      "planet-crucible-lens-5": {},
-      "planet-crucible-lens-1": {},
+      "tesla-ammo": {
+        "electric": 30
+      },
+      "planet-crucible-lens-0": {
+        "laser": 30
+      },
+      "planet-crucible-lens-2": {
+        "laser": 20,
+        "acid": 5
+      },
+      "planet-crucible-lens-3": {
+        "laser": 20,
+        "fire": 5
+      },
+      "planet-crucible-lens-4": {
+        "laser": 20,
+        "electric": 5
+      },
+      "planet-crucible-lens-5": {
+        "laser": 20,
+        "poison": 5
+      },
+      "planet-crucible-lens-1": {
+        "laser": 20,
+        "impact": 5
+      },
       "laser-cannon-battery-focussed": {
         "laser": 200
       },
       "laser-cannon-battery-piercing": {
         "laser": 160
-      }
+      },
+      "mortar-bomb": {
+        "explosion": 200
+      },
+      "mortar-cluster-bomb": {
+        "explosion": 530
+      },
+      "mortar-light-nuclear-ammo": {
+        "explosion": 1350
+      },
+      "mortar-shrapnel-ammo": {
+        "explosion": 30,
+        "physical": 960
+      },
+      "mortar-heavy-ammo": {
+        "physical": 250,
+        "explosion": 50
+      },
+      "mortar-energy-ammo": {
+        "electric": 100
+      },
+      "mortar-poison-bomb": {},
+      "mortar-slowdown-ammo": {},
+      "mortar-fire-bomb": {
+        "fire": 6.666666865348816
+      },
+      "mortar-illumination-ammo": {},
+      "mortar-hypnosis-ammo": {},
+      "mortar-defender-robot-ammo": {},
+      "mortar-distractor-robot-ammo": {},
+      "mortar-destroyer-robot-ammo": {},
+      "mortar-lure-robot-ammo": {}
     }
   }
 }

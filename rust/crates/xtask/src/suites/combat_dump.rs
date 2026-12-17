@@ -18,6 +18,10 @@ pub const COMBAT_MODS: &[&str] = &[
     "aai-vehicles-flame-tank",
     "aai-vehicles-laser-tank",
     "planet-crucible",
+    "strategy-mortar-turret",
+    "aai-vehicles-ironclad",
+    "custom-bonus-gui",
+    "sniper-rifle-improved",
 ];
 
 /// The server options of planet case `planet` with the combat mods added (Space Age on).

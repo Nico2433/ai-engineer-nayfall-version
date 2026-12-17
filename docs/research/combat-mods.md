@@ -236,3 +236,53 @@ Ammo and fluid turrets otherwise need no power; electric turrets need no ammo.
 |tb-fire-sticker|5 s|×0.5→1|×0.5→1|
 |slowdown-sticker-small|5 s|×0.75→0.75|×1→1|
 |slowdown-sticker-medium|10 s|×0.5→0.5|×1→1|
+
+## Siege: mortars, the ironclad and the rifles
+
+Added with `strategy-mortar-turret` 1.4.1 (with `aai-vehicles-ironclad` and `custom-bonus-gui`) and `sniper-rifle-improved` 2.1.0.
+
+### Mortar turrets
+
+All four are `ammo-turret`s: they need ammo, no power and no radar or remote; they fire at what is within their range like any ammo turret. Their shot is a **stream** that lands on the target's position (target type `position`), not a hitscan, so it can miss moving enemies and, with `force = all`, hits our own buildings and the engineer inside the blast. The minimum range is real: nothing closer than it is shot at. `threat.lua` now reads min range and arc, and streams.
+
+|turret|type|HP|range (min–max)|arc|every|×dmg|ammo categories|
+|---|---|---|---|---|---|---|---|
+|mortar-turret|ammo-turret|400|10–50|±68°|10 s|×1|strategy-mortar-ammo, physical-mortar-ammo, electric-mortar-ammo, mortar-bomb|
+|tilted-mortar-turret|ammo-turret|400|10–50|±68°|10 s|×1|strategy-mortar-ammo, physical-mortar-ammo, electric-mortar-ammo, mortar-bomb|
+|heavy-mortar-turret|ammo-turret|1200|25–90|±54°|15 s|×1.6|strategy-mortar-ammo, physical-mortar-ammo, electric-mortar-ammo, mortar-bomb|
+|tilted-heavy-mortar-turret|ammo-turret|1200|25–90|±54°|15 s|×1.6|strategy-mortar-ammo, physical-mortar-ammo, electric-mortar-ammo, mortar-bomb|
+
+|mortar ammo|category|range ×|cooldown ×|what it does|
+|---|---|---|---|---|
+|mortar-bomb|mortar-bomb|1|0.3333|150 explosion r1.5 (hits own side too), 50 explosion r6.5 (hits own side too)|
+|mortar-cluster-bomb|mortar-bomb|0.9|0.4|100 explosion r6.5 (hits own side too), 150 explosion r1.5 (hits own side too), 35 explosion r6.5 (hits own side too)|
+|mortar-defender-robot-ammo|strategy-mortar-ammo|0.8|1.3333|no direct damage (effect only)|
+|mortar-destroyer-robot-ammo|strategy-mortar-ammo|0.8|2|no direct damage (effect only)|
+|mortar-distractor-robot-ammo|strategy-mortar-ammo|0.8|1.3333|no direct damage (effect only)|
+|mortar-energy-ammo|electric-mortar-ammo|1|1.3333|100 electric r8|
+|mortar-fire-bomb|strategy-mortar-ammo|1|1.3333|0.3333 fire r2 (hits own side too), 1.6667 fire/tick|
+|mortar-heavy-ammo|physical-mortar-ammo|1.6|2|50 explosion r4, 250 physical r1.5|
+|mortar-hypnosis-ammo|strategy-mortar-ammo|1|2|no direct damage (effect only)|
+|mortar-illumination-ammo|strategy-mortar-ammo|1|1.6667|no direct damage (effect only)|
+|mortar-light-nuclear-ammo|mortar-bomb|1|2.5|100 explosion r9 (hits own side too), 1000 explosion r3 (hits own side too), 250 explosion r6 (hits own side too)|
+|mortar-lure-robot-ammo|strategy-mortar-ammo|1|1.1765|no direct damage (effect only)|
+|mortar-poison-bomb|strategy-mortar-ammo|1|2|10 poison r13 (hits own side too)|
+|mortar-shrapnel-ammo|physical-mortar-ammo|1|0.4|30 explosion r2.5, 8 physical|
+|mortar-slowdown-ammo|strategy-mortar-ammo|1|2|no direct damage (effect only)|
+
+Notes: the poison bomb leaves a cloud (10 poison a hit in r13, `force = all`); the fire bomb leaves fire on the ground; the energy shell stuns (`stun-sticker`) and does 100 electric in r8 to the enemy force only; the three robot shells deploy combat robots instead of damage; the light nuclear shell does up to 1000 explosion in r3, 250 in r6 and 100 in r9 to everyone.
+
+### Ironclad
+
+`ironclad`: a `car` (2500 HP, 80000 weight, chemical fuel, grid 6x8). Its collision layers are `ground_tile, train` with no `player` or `car`: it collides with `ground_tile`, so it is a **boat that moves on water, not on land** (inferred from the layers; not driven in the dump). Guns: `ironclad-cannon` (cannon-shell, range 30, one shot every 1.5 s) and `ironclad-mortar` (range 80, the mortar categories above, one shot every 7.7 s, ×1 damage). Resists physical 15/60, explosion 15/70, fire 15/60, impact 50/80, acid 0/70. `vehicle.lua`'s drive and clear plan for land; a water-only vehicle needs a water route.
+
+### Sniper rifle and carbine
+
+Both are guns in the gun slot, category `rifle-bullet` (new; `sniper-magazine-1..3`), so the engineer's three gun roles (short, long, area) can use them as long range.
+
+|gun|range|every|×dmg|ammo category|damage a shot before ×dmg|
+|---|---|---|---|---|---|
+|sniper-rifle|63|1.25 s|×1.25|rifle-bullet|sniper-magazine-1: 80, sniper-magazine-2: 120, sniper-magazine-3: 240|
+|carbine-rifle|45|1 s|×1|rifle-bullet|sniper-magazine-1: 80, sniper-magazine-2: 120, sniper-magazine-3: 240|
+
+A shot of `sniper-magazine-3` through the sniper rifle is 240 × 1.25 = 300 physical before resistances, once every 1.25 s from 63 tiles; the pistol-class guns are 5–24 a bullet.

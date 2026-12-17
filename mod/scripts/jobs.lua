@@ -33,7 +33,9 @@ local function request_path(rec, walk)
   -- (tested: across a lake, where it stops at the shore without), so the route is planned with the flying collision mask.
   local mask = proto.collision_mask
   local armor = e.get_inventory(defines.inventory.character_armor)[1]
-  if armor and armor.valid_for_read then
+  -- (Not again once a walk got stuck on such a path: it didn't carry it over what it planned over, a cliff line, and the ground path is the
+  -- one that can be followed.)
+  if armor and armor.valid_for_read and not walk.ground_only then
     local ok, flies = pcall(function() return armor.prototype.provides_flight end)
     if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then mask = proto.flying_collision_mask end
   end
@@ -119,7 +121,13 @@ local function step_walk(rec, walk)
       walk.stuck = 0
     end
     walk.last = {x = e.position.x, y = e.position.y}
-    if walk.stuck >= STUCK_TICKS then
+    -- Sooner with enemies about: standing against a cliff while they come is what killed it.
+    local limit = STUCK_TICKS
+    if walk.stuck > 0 and e.surface.count_entities_filtered{position = e.position, radius = 30, force = "enemy", type = {"unit", "spider-unit", "segmented-unit"}, limit = 1} > 0 then
+      limit = STUCK_TICKS / 4
+    end
+    if walk.stuck >= limit then
+      walk.ground_only = true
       walk.stuck, walk.repaths = 0, (walk.repaths or 0) + 1
       if walk.repaths > REPATHS then return unstick(rec, walk) end
       walk.path = nil

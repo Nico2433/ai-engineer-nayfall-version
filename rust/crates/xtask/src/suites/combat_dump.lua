@@ -115,6 +115,11 @@ for name, p in pairs(prototypes.entity) do
       if p.type == "car" or p.type == "spider-vehicle" then
         local v = {}
         for _, key in ipairs({"weight", "braking_force", "friction_force", "consumption", "effectivity", "rotation_speed", "turret_rotation_speed", "tank_driving", "immune_to_tree_impacts"}) do v[key] = num(get(p, key)) end
+        local mask = get(p, "collision_mask")
+        local layers = {}
+        for layer in pairs(mask and mask.layers or {}) do layers[#layers + 1] = layer end
+        table.sort(layers)
+        v.collision_layers = layers
         v.energy = source and "electric" or (get(p, "burner_prototype") and "burner") or (get(p, "void_energy_source_prototype") and "void") or "other"
         local burner = get(p, "burner_prototype")
         if burner then
@@ -148,5 +153,10 @@ for name, item in pairs(prototypes.get_item_filtered{{filter = "type", type = "a
     end
   end
   out.ammo[name] = a
+end
+out.gun_items = {}
+for name, item in pairs(prototypes.get_item_filtered{{filter = "type", type = "gun"}}) do
+  local created, changed = mod_of("gun", name)
+  if MODS[created] or changed then out.gun_items[name] = {mod = created, attack = attack(item.attack_parameters)} end
 end
 rcon.print(helpers.table_to_json(out))
