@@ -348,7 +348,7 @@ local function roles(e, has, count)
     if not priority and heavy and heavy ~= general and heavy.enough and heavy.range >= general.range then priority = heavy end
   end
   for _, p in ipairs(plains) do
-    if p ~= general and p ~= priority then
+    if p ~= general and p ~= priority and not (priority and priority.name == p.name) and not (area and area.name == p.name) then
       -- (A gun that out-reaches the general one is its backup at range; one that out-hits it at shorter reach, up close.)
       local reach = p.enough and p.range > general.range * 1.1 and p.dps >= general.dps * 0.2
       local close = p.enough and p.range < general.range and p.dps >= general.dps * 1.3

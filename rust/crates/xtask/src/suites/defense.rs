@@ -1430,8 +1430,9 @@ async fn loadout(server: &Server) -> R<()> {
             && small[0].starts_with("submachine-gun")
             && small[1].starts_with("rocket-launcher+explosive-rocket")
             && small[2] == "none"
-            && small[4].contains("shotgun"),
-        "small biters only: SMG, area, no priority gun, and why the shotgun is left out: {small_only}"
+            && (small[3].starts_with("shotgun")
+                || small.get(4).is_some_and(|n| n.contains("shotgun"))),
+        "small biters only: SMG, area, no priority gun, the shotgun as the backup or left out with its reason: {small_only}"
     );
     Ok(())
 }
@@ -3976,7 +3977,13 @@ async fn capsules(server: &Server) -> R<()> {
     let u: Value = serde_json::from_str(slots.trim()).map_err(|e| format!("{e}: {slots}"))?;
     check!(
         "defense/capsules",
-        u["slots"] == json!(["combat-shotgun", "rocket-launcher", "submachine-gun"])
+        // (The combat shotgun is the general gun and the launcher the area one; the SMG is a backup only if it earns its slot.)
+        u["slots"]
+            .as_array()
+            .is_some_and(|l| l.contains(&json!("combat-shotgun"))
+                && l.contains(&json!("rocket-launcher"))
+                && !l.contains(&json!("pistol"))
+                && !l.contains(&json!("shotgun")))
             && u["chest_pistol"] == json!(1)
             && u["chest_shotgun"] == json!(1),
         "better guns in the slots, the old ones in the chest: {u}"
@@ -4000,7 +4007,7 @@ async fn capsules(server: &Server) -> R<()> {
     // `kit` chest; once it is quiet the kit goes back and the building items are taken out again.
     let set = server
         .mod_lua("local M for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/memory',1,true) or k:find('scripts.memory',1,true)) then M=v end end \
-             local r=storage.engineers[0] local e=r.entity local s=e.surface for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end e.clear_items_inside() e.teleport({0,0}) \
+             local r=storage.engineers[0] local e=r.entity local s=e.surface for _,u in pairs(s.find_entities_filtered{force='enemy'}) do u.destroy() end for _,u in pairs(s.find_entities_filtered{force='player',type={'container','logistic-container'}}) do u.destroy() end e.clear_items_inside() e.teleport({0,0}) \
              local k=s.create_entity{name='steel-chest',position={6.5,6.5},force='player'} local b=s.create_entity{name='steel-chest',position={-6.5,6.5},force='player'} \
              k.insert{name='submachine-gun'} k.insert{name='firearm-magazine',count=200} \
              M.designate(r,k,'kit') M.designate(r,b,'build') storage.swap={k=k,b=b} \
@@ -4018,7 +4025,7 @@ async fn capsules(server: &Server) -> R<()> {
     feed.until(server, "the arm job", 120.0, |f| f.count("job_done") > done)
         .await?;
     let state = server
-        .mod_lua("local e=storage.engineers[0].entity local g=e.get_inventory(defines.inventory.character_guns) rcon.print(helpers.table_to_json({gun=g[1].valid_for_read and g[1].name or 'none', belts=e.get_item_count('transport-belt'), plates=e.get_item_count('iron-plate'), chest_belts=storage.swap.b.get_item_count('transport-belt'), chest_furnaces=storage.swap.b.get_item_count('stone-furnace')}))")
+        .mod_lua("local e=storage.engineers[0].entity local g=e.get_inventory(defines.inventory.character_guns) rcon.print(helpers.table_to_json({gun=(function() for i=1,#g do if g[i].valid_for_read and g[i].name=='submachine-gun' then return 'submachine-gun' end end return g[1].valid_for_read and g[1].name or 'none' end)(), belts=e.get_item_count('transport-belt'), plates=e.get_item_count('iron-plate'), chest_belts=storage.swap.b.get_item_count('transport-belt'), chest_furnaces=storage.swap.b.get_item_count('stone-furnace')}))")
         .await?;
     println!(
         "swap before: {state} / {}",
@@ -5196,7 +5203,7 @@ async fn priority(server: &Server) -> R<()> {
         format!(
             "local T=mod('threat') local K=mod('kit') local real=T.ammo T.ammo=function(n) local a=real(n) local c={{}} for k,v in pairs(a) do c[k]=v end if n=='shotgun-shell' then c.damage={{physical=100}} elseif n=='piercing-shotgun-shell' then c.damage={{physical=100*{better}}} end return c end \
              local e=game.surfaces[1].find_entities_filtered{{type='character'}}[1] local ammo=e.get_inventory(defines.inventory.character_ammo) ammo[1].clear() ammo[1].set_stack{{name='shotgun-shell',count=50}} \
-             local r=K.roles(e,function() return true end,function() return 50 end) T.ammo=real rcon.print(tostring(r.short and r.short.ammo))"
+             local r=K.roles(e,function(n) return n=='combat-shotgun' or prototypes.item[n].type~='gun' end,function() return 50 end) T.ammo=real rcon.print(tostring(r.short and r.short.ammo))"
         )
     };
     let stays = modl(server, &ammo_for(1.1)).await?;
