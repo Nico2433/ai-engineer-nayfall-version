@@ -1,4 +1,15 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.72
+Date: 17. 12. 2026
+  Changes:
+    - The engineer respawns whenever its owner is connected, in any controller (map editor, god, spectator, remote), at a safe spot when hostiles are near home; the owner in the editor is found by give, come_to_me and follow.
+    - Corpse: taken whole in one tick once within reach (also under a hit), best armor and guns put on at once, then it retreats; recover_corpse accepts risky routes and refuses only deadly ones; walk_to at its corpse points to recover_corpse. Dying somewhere is a warning, never a refusal on its own; a quiet spawner blocks only close by (worms by their real reach).
+    - Chests: one source rule (jobs.allowed_chests): role chests in memory and the chests at the owner's pings or at positions named in the message ([gps], (x, y)); insert, give, fuel, arm and clear use it before crafting. Pings are listed newest first, the request's own marked new.
+    - arm arms against the enemies it is sent to (the request's enemy ping, clear's target, else the nearest hostile group), with a gun for the priority enemy and turrets when a nest needs them; target priority and a gun per target (heavy slow shots for the big one); ammo kept unless another is 15% better; area ammo by area effect; research bonuses read in one place; tesla as a safe area weapon; discharge defense fired with its remote; better combat robots ranked by damage; no atomic rocket in the kit; take all refused unless asked. defense stow puts away spare gear. The grid values weapons per cell counting the power they cost.
+    - clear: the nearest nest group at any distance (from the engineer), with a vehicle if asked, roaming enemies on the way counted; home/base/casa/inicio are known places. drive boards a vehicle with no destination and fuels and arms it from allowed chests; artillery loads its shells before firing. A job the engineer dies in fails and says so.
+    - Grenades and slowdown are led at where the group will be; mech armor flight is used for paths (dropped for the ground path when stuck).
+    - Test harness: combat-dump with the mortar, ironclad and sniper mods; corpse, defense and game cases for all of the above.
+---------------------------------------------------------------------------------------------------
 Version: 0.2.71
 Date: 16. 12. 2026
   Changes:
