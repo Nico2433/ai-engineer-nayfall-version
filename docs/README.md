@@ -11,6 +11,8 @@ Working documentation for this fork of AI Engineer. The current architecture is 
 | [protocol-8.md](protocol-8.md) | The mod/app protocol 8: app and engineer scopes, admission errors, roster, bounded events, a model per engineer. |
 | [release.md](release.md) | Building and publishing the Rust bundles (Bun and TypeScript were removed, see decisions.md). |
 | [plans/harness-rust.md](plans/harness-rust.md) | The finished move of the test harness to `cargo xtask`, with its parity ledger. |
+| [coding-clis.md](coding-clis.md) | Playing through Claude Code, Codex or OpenCode: flags, private homes, what is checked. |
+| [research/combat-mods.md](research/combat-mods.md) | What the game loads for the combat mods used in tests (enemies, turrets, vehicles, weapons). |
 | [roadmap.md](roadmap.md) | New tools, improvements and optimizations, with their status. |
 
 Update the page that a change touches in the same commit as the change.

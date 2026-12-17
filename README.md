@@ -1,41 +1,117 @@
 # AI Engineer
 
-> Fork of [jhacc/ai-engineer](https://github.com/jhacc/ai-engineer), the original project by its authors, under the MIT license (see [LICENSE](LICENSE)). This fork is moving the logic into the mod and turning the helper into a minimal relay; see [docs/](docs/README.md).
+A second engineer for Factorio 2.1 that plays alongside you. Tell it what you want in chat ("mine some iron and build a furnace", "automate green science", "clear the nest I pinged") and it walks, mines, crafts, builds and fights like a player, using only what it carries or what you let it take.
 
-A second engineer for Factorio 2.0+ that plays alongside you. Talk to it in game ("mine some iron and build a furnace") and it walks, mines, crafts and builds like a player, using only what's in its own inventory (or you can enable cheats).
+The engineer is a mod. A small helper app on your computer connects it to the AI model you choose: a model running on your own machine, Claude, any OpenAI-compatible API, or a coding CLI you already pay for. Most of the engineer's work (automating items, building, defending) runs inside the mod without asking the model at all, so it works well even with a small local model.
 
-It runs on a **free AI model on your own computer** (through [Ollama](https://ollama.com)), or on **Claude** with your own Anthropic API key.
+## About this fork
 
-It has two parts:
+This is a fork of [jhacc/ai-engineer](https://github.com/jhacc/ai-engineer), created by Xvv and released under the MIT license. The original (0.1.x, October 2026) introduced the idea: a scripted second character driven by an AI through RCON, a TypeScript/Bun helper app, an early-game autopilot for Nauvis, and goals that hand-feed assemblers for red, green and military science.
 
-- **The mod** (`ai-engineer`), installed like any Factorio mod.
-- **The helper app**, which runs on your computer while you play and connects the game to the AI model. Mods can't reach the internet or other programs, so this small app does it for the game.
+This fork keeps that idea and the license, and changes most of the rest:
 
-### Is the helper app safe?
+- **The helper app is rewritten in Rust**, as a desktop window and a console program that share one core, built for Linux (AppImage and tar.gz) and Windows. The Bun/TypeScript app is gone. The mod ships inside the app, so the app installs the matching mod for you.
+- **The logic moved into the mod.** Goals, build orders, defense and memory run in Lua from the loaded game's prototypes, recipes and tech tree. Nothing is hard-coded to vanilla Nauvis, so the engineer works on modded planets and with modded items.
+- **Planets and mod packs:** starts on Lignumis, Obsidiax, Fulgora (and Fulgora Extended), Gleba (and Gleba Reborn) are handled: farms that replant themselves, cold buildings kept warm, recyclers and sorting cells, fuel that can't be mined, items to import from other planets.
+- **Production goals with belts and fluids:** drill lines on belts, pumpjacks and fluid chains (plastic, sulfuric acid), goals that shrink to fit the space they have and say the rate they really reach.
+- **Defense and extermination:** arming from your chests, armor grids planned by power, turrets placed by threat, ammo upkeep, artillery, vehicles, combat that keeps distance, nest clearing (assault, turret creep, siege), corpse recovery.
+- **Memory:** chests by role, named places, the engineer's vehicles, your standing orders.
+- **Several engineers per player**, shared with other players if you allow it.
+- **More model choices:** local servers and gateways (Ollama, llama.cpp, any Chat Completions server), OpenAI-compatible APIs, Claude Code, Codex and OpenCode, with per-model cheats and reasoning settings and switching in game.
+- **Keys in your system's credential store**, never in the settings file.
+- **A test harness** (`cargo xtask`) that runs every feature against a real headless Factorio, plus an evaluation suite that measures how a local model (Qwen3.5-9B) does on real tasks.
 
-All of its code is in this repository ([`rust/`](rust/)), under the MIT license. The release downloads are built from it by `rust/tools/package.sh` (see [docs/release.md](docs/release.md)); if you'd rather not run a downloaded file, install Rust, clone this repo and run `cargo build --release -p ai-engineer` in `rust/`. Developers check changes from `rust/` with `cargo xtask check` (no Factorio needed) and `cargo xtask test <suite>` (real headless Factorio; `cargo xtask list` names them).
+The mod keeps the original's name, `ai-engineer`. It is not the same mod as the one on the Factorio mod portal, so install it from this fork's releases (see below) and don't mix the two.
 
-What it does on your computer:
+## Install
 
-- **Connects to** Factorio over RCON (`127.0.0.1:27015` unless you change it), and to the model you chose: Ollama on your own computer (`localhost:11434`) or Anthropic's API. Nothing else: no analytics, tracking or auto-updates.
-- **Writes** its settings and saved conversations to its own folder (`%APPDATA%\ai-engineer` on Windows, `~/Library/Application Support/ai-engineer` on a Mac). Your API keys and RCON password are kept in your system's credential store, not in that folder (see [Keys and passwords](#keys-and-passwords)); a key is only sent to the service it's for.
-- **Changes Factorio's `config.ini`** only if you say yes, to turn on RCON with a random password. It saves a backup next to it first (`config.ini.ai-engineer-backup`).
-- Holds local port `47613` (on `127.0.0.1`, unreachable from other computers) so a second copy of the app knows one is already running.
+1. **Download the app** for your system from this fork's [releases](https://github.com/Nico2433/ai-engineer/releases):
+   - **Linux:** `AI-Engineer-<version>-x86_64.AppImage` (make it executable and run it), or the `.tar.gz` bundle.
+   - **Windows:** the `.zip` bundle; unzip it and run `ai-engineer-desktop.exe` (the window) or `ai-engineer.exe` (the console). It isn't signed, so SmartScreen may warn you: "More info" → "Run anyway". The Windows build is cross-compiled and hasn't been tried on a real Windows machine yet.
+   - **macOS:** no build is published. You can build it from source (below); it hasn't been tested there.
+2. **Install the mod** from the app: Settings → Factorio mod, or `ai-engineer mod install` (with the AppImage: `./AI-Engineer-<version>-x86_64.AppImage cli mod install`). It writes the mod into Factorio's mods folder (`%APPDATA%\Factorio\mods`, `~/.factorio/mods`, or Steam's Flatpak folder), removes any other copy of `ai-engineer` and enables it. Other mods are never touched. `FACTORIO_MODS` points it at another folder (a portable install, a custom `write-data`).
+3. **Choose your model** in the app's setup (see [Models](#models)).
+4. **Let the app turn on RCON** in Factorio's `config.ini` (close Factorio first). It saves a backup next to it.
+5. In Factorio, **host a multiplayer game**. A private one is fine; single player doesn't open RCON.
+6. Type `/ai-pair <code>` with the code the app shows. Your engineer appears next to you.
 
-It isn't code-signed because signing certificates cost a yearly fee, which is why Windows and macOS warn about it. Each release lists the SHA-256 checksum of every download (also attached as `SHA256SUMS.txt`). To check yours, run `Get-FileHash ai-engineer.exe` in PowerShell (it prints the checksum in capitals), or `shasum -a 256 ai-engineer-mac-arm64.zip` in a Mac Terminal, and compare.
+**Friends joining your game** need the same mod, byte for byte. Send them the zip from `ai-engineer mod zip <path>` (or the release's mod zip).
 
-If you turn on cheats, the engineer can run Lua commands in your game. These run inside Factorio and can change your save (keep a backup), but can't run programs on your computer.
+## Talking to it
 
-## Setup
+- `/ai <message>` sends a quick message. The **AI Engineer** button on the shortcut bar (or its key) opens the chat window, with the log, the task and goal list, the model picker and the Stop button.
+- `/ai stop` stops what it's doing, its build order and its goals.
+- `/ai clear` starts a new conversation (the engineer forgets the chat; nothing in your game changes, and its memory stays).
+- `/ai autopilot` turns the autopilot on or off.
+- `/ai help` lists every command and the map settings in effect.
+- Ping the map or paste `[gps]` links in a message to point at things: "the gear is in these chests", "clear this nest". Coordinates written as `x,y` count too.
 
-1. **Install the mod** from the Factorio mod portal (in game: Mods → Install → search "AI Engineer").
-2. **Download the helper app** from the [releases page](https://github.com/jhacc/ai-engineer/releases): `ai-engineer.exe` on Windows, or on a Mac `ai-engineer-mac-arm64.zip` (M1 or newer) or `ai-engineer-mac-intel.zip`. The app isn't signed: on Windows click "More info" → "Run anyway" if SmartScreen appears; on a Mac unzip it, then right-click `ai-engineer` → Open → Open (or System Settings → Privacy & Security → "Open Anyway").
-3. **Choose your AI**: set up a [local model](#option-a-a-free-local-model-ollama) or a [Claude API key](#option-b-claude) (below).
-4. **Run the helper app** and answer its questions. It can turn on Factorio's RCON setting for you (close Factorio first). Each time you start it, it goes through the settings again with your last answers filled in, so press Enter to keep each one.
-5. In Factorio, **host a multiplayer game**. It can be private, with just you. Single-player games don't open RCON, which the app needs.
-6. The app shows a code. Type `/ai-pair <code>` in the game chat. Your engineer appears next to you.
+Its replies appear in the chat window, or in game chat when the window is closed.
 
-**Friends joining your game** need exactly the same mod, byte for byte, or Factorio refuses with "mod contents differ despite matching versions". If you installed from the mod portal, they should too. If you built the mod from this repo, `cargo xtask mod package` (in `rust/`) writes `dist/ai-engineer_<version>.zip` and `ai-engineer mod install` installs the same mod and removes any other copy; send that zip to every player (they put it in their mods folder in place of any other `ai-engineer` folder or zip). Bump the version in `mod/info.json` (then run `rust/tools/sync-version.sh`) whenever you share a new build.
+## What it can do
+
+### Automate things (goals)
+
+Ask it to automate something ("automate electronic circuits at 1/s", "set up iron plates") and the mod plans it from the loaded game: the research, the recipes, the machines and how many, power, and where they fit. It builds the line, feeds what it can't belt, and only marks the goal done once the machines have really made the rate for a whole minute. Goals run in the mod with no model requests, with autopilot on or off, and survive saves.
+
+What it builds today: columns of assemblers and furnaces, drill lines on belts, self-running burner lines, pumpjacks and single fluid chains, farms with agricultural towers (including self-seeding ones like Lignumis' gold stromatolites), recycler cells on Fulgora. A goal that doesn't fit builds the largest column that does and says the rate it reaches. Each goal says honestly what is automated and what the engineer carries by hand.
+
+What it doesn't do yet: advanced oil processing and cracking, several fluid inputs into one machine, piped steam machines (Lignumis' steam science), large scaled-out factories. Those goals block with the reason.
+
+### Autopilot
+
+With autopilot on, the engineer keeps busy between your requests, with no model requests:
+
+- **On Nauvis** it runs a build order: burner drills and furnaces for iron, copper, coal and stone; steam power; a lab; red science in an assembler; a coal belt to the boilers; electric drills replacing burner ones; more power when it runs short. Then it automates the next science pack as a goal and researches what its science can pay for.
+- **On other planets** it reads the research frontier and works toward the planet's first science pack: Lignumis' wood science, Obsidiax's red science with its rock farms and obsidian-cube fuel, Fulgora's recycling and red science from a sorting cell.
+
+It goes furthest on Nauvis up to green science. Past that, expect it to slow down or report what it's blocked on.
+
+### Defense and extermination
+
+- `defense arm` gathers its own loadout from your chests (the ones you ping, and its memory's kit chest): the best armor, its equipment grid planned by sustained power with batteries for bursts and no empty cells, and three guns chosen for the threat (a general gun, an area weapon and a heavy gun for the priority enemy), with ammo picked against the enemies' resistances and your research bonuses. `defense stow` puts away what it doesn't need.
+- `fortify` builds a ring of turrets (chosen for the threat, the toughest in front, narrow-arc turrets facing it) with walls, loads them with ammo sized to the attack, and keeps them loaded.
+- `clear` attacks nests and worms: by a point you ping, the nearest group, or the ones your pollution reaches. It picks artillery, turret creep, a vehicle, a siege (a fortified position outside every reach, sniping worms first, support turrets filtered to the target) or, as a last resort, an atomic rocket aimed at the spawners and outrun. It hunts the survivors and refuses fights its estimate says it can't win, saying what's missing.
+- In a fight it keeps moving (strafing across acid, out of poison clouds), throws grenades and slowdown capsules where the group will be, drops combat robots chosen for the threat, never fires an area weapon whose blast reaches itself or your buildings, and retreats when outmatched.
+- It notices when it or your base is attacked, reacts, and tells you. It drives cars, tanks and spidertrons (modded ones too), fights from them on the move, and repairs what it bumps into.
+- On planets with lightning it shelters under attractors or places its own rods.
+- When it dies it respawns (also while you're in the map editor), and recovers its corpse in one grab when the way is safe.
+
+All choices come from the game's prototypes, so modded biters, turrets, weapons and vehicles are handled the same way.
+
+### Memory
+
+The engineer keeps a short memory in your save:
+
+- **Chests by role:** "this chest is yours for storage" (`kit`, `build`, `storage`, `ammo`). It stores surplus in the storage chest, builds from the build chest, and swaps its building items for its kit before a fight.
+- **Places:** "this is the iron outpost". Tools accept place names; places tied to a goal follow it if it moves. `home` and `base` are always known.
+- **Vehicles:** "this tank is yours", "move your tank to the iron outpost", and "if your tank breaks, build a new one".
+- **Your standing orders**, shown to the model every turn. Only you set them; the engineer's own notes are capped and expire.
+
+Gone chests and vehicles are dropped with a note in chat.
+
+### More
+
+- **Several engineers** per player (map setting *Engineers per player*, default 3): `/ai list`, `/ai select`, `/ai create`, `/ai remove`, `/ai assign`, or the picker in the chat window. Other players can talk to an engineer you assign them, or to any if the map settings allow it.
+- **Switching models** in game: `/ai model` lists them, `/ai model <name>` switches the selected engineer.
+- `/ai name <name>` names your engineer. `/ai world` describes what the planet offers around home.
+- **Filming:** `/ai-cam` follows your engineer with the camera, and `/ai-timelapse` saves screenshots for a timelapse.
+
+`/ai-timelapse` saves a screenshot following your engineer every 3 seconds, with your screen's windows (keep the chat window open). `/ai-timelapse wide` takes a wide shot centered where you're standing instead, and `/ai-timelapse both` takes both. A number sets the seconds between frames, and a second one the wide shot's zoom: `/ai-timelapse both 5 0.2`. Type it again to stop. Frames are JPEGs of a few hundred KB each. The screenshots go into `%APPDATA%\Factorio\script-output\ai-engineer-timelapse` (on a Mac, `~/Library/Application Support/factorio/script-output/ai-engineer-timelapse`), always at midday so night doesn't flicker. To turn them into a video, use ffmpeg (the game prints the command when you stop).
+
+### Map settings
+
+Settings → Mod settings → Map (admins can change them during the game):
+
+- **Teleport the engineer when it's stuck** (on).
+- **Who can talk to engineers** (owner only), **Whitelist**, **Blacklist**.
+- **Allow cheats** (off): also needs the app to offer them for that model, and only for the owner's requests.
+- **Keep pollution away from nests** (on): with autopilot on, holds back drills and buildings so pollution doesn't reach nests.
+- **Take from the force's production** (off): lets the engineer take from your automated chests and belts. Chests you point at in a request, or give it in its memory, are always usable.
+
+## Models
+
+The app asks for your model the first time; `--setup` (or the desktop window's settings) changes it later. Every model you set up stays available for switching.
 
 ### Option A: a free local model (Ollama)
 
@@ -73,80 +149,9 @@ Claude plays much better than a small local model, but usage is billed to your o
 
 OpenAI, OpenRouter, or your own server (llama.cpp's `llama-server` with `--jinja`, vLLM, LM Studio). In the helper app, choose option 3 and give the API's address including `/v1` (e.g. `https://api.openai.com/v1`, `http://127.0.0.1:8080/v1`), its key (none for your own server), the model and its context length. With a key, every response is billed to it and automatic turns are limited per message, as with Claude; the app doesn't estimate the cost.
 
-### Option D: use a coding CLI (Claude Code, Codex, OpenCode)
+### Option D: a coding CLI (Claude Code, Codex, OpenCode)
 
-If you already pay for Claude Code, Codex or OpenCode, your engineer can play through it with **no API key in this app**. In the helper app, choose option 4 (Claude Code), 5 (Codex) or 6 (OpenCode), and optionally a model (OpenCode needs one, as `provider/model`; `opencode models` lists them). Log in with Claude Code or Codex themselves first (`claude`, `codex login`). **OpenCode needs no account**: it's free and open source. `--setup` offers (1) one of OpenCode's free models, with no login (the list is what `opencode models` shows without one; free models are rate-limited, and when one hits its limit the engineer says "OpenCode's free model is rate-limited; pick another model with --setup"), (2) a model on a local OpenAI-compatible server (llama-server, Ollama, LM Studio, vLLM: its address up to `/v1` and the model name; if the server wants a key, it's the key you gave for the local model at the same address, kept in the credential store and handed to OpenCode in an environment variable, never written in a config), or (3) signing in to a provider (`opencode auth login`, optional). OpenCode always runs with a database and home of its own for this app in the app's data folder: your own OpenCode database also holds your integrations and remote configuration, so it's never used or copied. Running `--setup` again adds another CLI next to the models you already have, and `model <name>` / `/ai model` switch between them (`model claude-code`, `model codex`, `model opencode`; give a profile a model by editing `cliProfiles` in `config.json`).
-
-**Refused unless it's what was tested.** When a CLI is chosen the app resolves its absolute path (that program is the one run from then on) and asks it for its version: Claude Code 2.x, Codex 0.17x and OpenCode 2.4.x were tested; an older or unreadable version is refused, a newer one is used with a warning in the log. If the machine has administrator policy files for the CLI (`/etc/claude-code/managed-settings.json`, `/etc/codex`, `/etc/opencode`, and their macOS/Windows equivalents), which the CLI reads whatever its home is and the app can't remove, the CLI is **refused** unless its profile in `config.json` has `"allowManagedPolicy": true` (setup asks).
-
-**What the app does.** It serves the game's tools to the CLI over a local connection (`127.0.0.1`, a random port, a random password made for each run) that exists only while the app runs. Each turn it starts the CLI headless with per-run flags, with:
-
-- a **private home for each conversation and CLI** (mode 0700, under `cli/conv/<conversation>/<cli>/` in the app's data folder, with the CLI's working folder next to it): `HOME` and the `XDG_*` folders point into it, so the CLI doesn't read your `CLAUDE.md`/`AGENTS.md`, skills, plugins, hooks, settings, other MCP servers or `~/.agents`. It is kept between turns, which is what lets the CLI's own session resume (the second turn really continues the first, with no summary), and it is deleted when you clear the chat. It holds the conversation as the CLI keeps it (your messages, the game's data, the tool results), so treat that folder like the app's own saved conversations. Only the CLI's login is linked into it (a symlink, so a token it refreshes is written back to the real file): Claude Code's `~/.claude/.credentials.json` and Codex's `auth.json`; if a login is in your desktop keyring instead, the session's `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR` are passed too. The working folder is checked: if it or any folder above it holds `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.claude/`, `.codex/` or `.opencode/` (in your own home only the files count), the turn isn't started.
-- an **allowlist environment**: `PATH`, locale, terminal, proxy and certificate variables, the private home, and the run's password. None of your other variables (API keys, tokens, `SSH_AUTH_SOCK`...) reach the CLI.
-- the CLI's own tools turned off, leaving the game's. The flags (checked against each CLI's `--help`, its config schema and real runs):
-  - **Claude Code**: `-p --output-format stream-json --tools "" --strict-mcp-config --mcp-config <private file> --allowedTools mcp__factorio --disallowedTools <built-ins> --permission-mode dontAsk --permission-prompts none --setting-sources "" --disable-slash-commands --system-prompt <engineer> --system-prompt-snapshot off`, session with `--session-id`/`--resume`, `CLAUDE_CONFIG_DIR` in the private home.
-  - **Codex**: `exec [resume <session>] --json --ignore-user-config --ignore-rules --skip-git-repo-check -` with `CODEX_HOME` in the private home and `-c` for a read-only sandbox, `approval_policy="never"`, only the `factorio` MCP server, `features.shell_tool/unified_exec/view_image/image_generation/plugins/apps/hooks/memories/sleep_tool/goals=false`, `agents.enabled=false`, `skills.include_instructions=false`, `skills.bundled.enabled=false`, `tools.experimental_request_user_input.enabled=false`, `web_search="disabled"`, the engineer prompt as `model_instructions_file`, and a `model_catalog_json` copy of Codex's model list without its built-in `apply_patch` tool (it isn't a switch: the app makes the copy from `codex debug models`).
-  - **OpenCode**: `run --standalone --agent engineer --format json --archived [--session <id>]` with the turn on stdin, a private home, `OPENCODE_DB` pointing at the app-owned database, `OPENCODE_DISABLE_PROJECT_CONFIG=1`, and a static config (`OPENCODE_CONFIG_CONTENT`, which OpenCode expands for `{file:…}`/`{env:…}`, so nothing from the game or the conversation is ever put in it: for a local server it holds only the address and model id from setup) whose only agent denies every action except `factorio_*`; the engineer prompt is the body of an agent file, which OpenCode reads as plain text.
-- every child in its own process group, killed on Stop, when the app exits, crashes or is interrupted, after 10 minutes, and (Linux, macOS) by a small watchdog if the app is killed outright, which also removes the run's temporary folder (the one holding its MCP config and prompt). A new app start removes temporary folders an earlier, killed run left. On Windows the process tree is ended with `taskkill` on Stop and exit, but there is no watchdog and no Job Object: if the app is killed outright, a running CLI finishes its turn before it ends (not tried on Windows or macOS).
-
-**What is checked.** The Rust tests (`rust/crates/engineer-core/tests/cli*.rs`) run stand-in programs, and (with the earlier TypeScript app) a script ran each installed CLI for real behind a fake game and checked: (a) its effective tool inventory is the game's tools only (Claude Code's own init account; Codex's `codex debug prompt-input` with the run's exact flags, plus what its code tool sees; for OpenCode what the model lists, since it has no inventory command), (b) a shell command that writes a file does not run, (c) a canary file in your real home can't be read, (d) a world note containing `{file:<canary>}` and `{env:HOME}` doesn't leak the canary, (e) b and c again in the resumed session, and real continuity: the second turn recalls something only the first turn's tool result held, without the summary path. (OpenCode runs with a free model and no login, and again through your local server when it answers and its key can be read.) If a CLI ever offers or uses a tool that isn't the game's, or Codex calls an MCP server that isn't the game's, the app stops it and fails the turn ("alarm"), and the engineer says only that its CLI backend failed; the details (redacted, bounded) are in the app's log, never in the game's chat.
-
-**What you should still know.** Codex keeps its JavaScript code tool (`exec`/`wait`), which can't be switched off: it runs in an embedded V8 with no files, network, processes or imports, sees only the game's tools (plus its clock and MCP-resource helpers), and is allowed and used for game calls (they appear as the game's MCP calls); the alarm covers non-game MCP items and anything that isn't an MCP call or a message. A coding CLI isn't metered by the app (no cost shown) but your subscription's quota is, so automatic turns are limited per message like a paid API; cheats are never offered to it; each turn starts a program, so it's slower than the API. Tested on Linux with Claude Code 2.1.332, Codex 0.172.0 and OpenCode 2.4.2 (OpenCode's free models were used with no login; through a local server needs its key, which isn't readable by a test that doesn't have it in its environment). A different version may add tools the flags above don't know: the opt-in `AIE_REAL_CLI=claude-code|codex cargo test -p engineer-core --test cli_real -- --ignored --test-threads=1` checks that a shell command is still refused.
-
-### Starting the app automatically (Linux)
-
-The game can't start the app (mods can't run programs). Run it in the background from login (a systemd user service or your desktop's autostart; the desktop app also has a *start with the OS* setting): it waits for you to host a game and reconnects by itself. In game, the host pairs with just `/ai-pair`.
-
-## Playing
-
-- `/ai <message>`, or the chat window (`/ai` on its own opens it), talks to your engineer.
-- `/ai stop`, or the Stop button, stops whatever it's doing.
-- `/ai clear`, or the trash button in the chat window, starts a new chat. Your engineer stops and forgets the earlier conversation, but nothing in your game changes. Every request resends the whole conversation, so starting fresh when you switch tasks keeps a local model quick and Claude's costs down.
-- It reports back when its jobs finish. Its replies appear in the chat window, visible only to you.
-
-### Autopilot
-
-Tick **Autopilot** in the chat window (or type `/ai autopilot`) and your engineer builds the early game by itself between your requests. The mod runs these steps on its own, with no AI requests, so they cost nothing and work with any model:
-
-1. Burner drills and furnaces for iron and copper, coal drill loops, and a stone drill into a chest.
-2. Growth to 10 iron and 2 copper drill/furnace pairs, plus a ring of four coal drills.
-3. Steam power, piped inland to a spot with room to add more boilers and engines.
-4. A lab on a line of poles, kept out of the power plant's area.
-5. Red science for automation, then an assembler that makes red science for logistics and electric mining drills.
-6. A belt that brings coal from two electric drills to the boiler.
-
-7. Then it works through the tech tree. It automates the next science pack (green science first) as a goal (see below), and researches whatever the science it makes can pay for, cheapest first. It also swaps the burner drills for electric drills, and adds boilers and steam engines when power runs short.
-
-While it waits, it collects wood for poles and crafts iron gear wheels, up to 100. Your requests always come first. With Claude, once there's nothing left it can build on its own, the AI takes over. A local model isn't woken for that: small models improvise badly, so autopilot just keeps the base running and tells you what it's blocked on.
-
-### Automating things
-
-Ask your engineer to automate something ("automate electronic circuits", "set up gear production") and it sets a goal. The mod works out from the game's own recipes and tech tree what that takes: the research, the machines and how many of them. Then the engineer does the research, builds the assemblers next to your power network, and keeps them fed with plates from your furnaces. A goal only counts as done once the machines have really made enough for a whole minute. Like the build order, this runs in the mod with no AI requests, so it works the same with a small local model. It works whether autopilot is on or off. Saying stop pauses it.
-
-For now it builds assemblers and furnaces (steel, stone bricks) that it feeds and fuels by hand, which covers red, green and military science. Anything that needs fluids or oil is reported as blocked, with the reason.
-
-Your engineer only listens to you. Other players can't talk to it or see its replies, and nothing they type is ever sent to Claude under your key. With a local model, the app can let every player talk to it instead.
-
-### Filming your engineer
-
-- `/ai-cam` follows your engineer with the camera. You switch to spectator mode while your character waits where you left it (it can't be hurt meanwhile). Scroll to zoom, or type `/ai-cam 0.6`. Type `/ai-cam` again to go back to your character.
-- The chat window also shows what the helper app prints in its terminal (the actions it takes, how long its turns take, the cost) as small grey lines, so viewers can follow along.
-- If your engineer dies, it goes back for its corpse (everything it carried) by itself once it respawns, when the way there is safe. If the corpse lies by nests or worms it tells you and leaves it; tell it to arm itself and try anyway if you want.
-- The list button in the chat window's title bar shows what your engineer is doing, its task queue (ask it for a list of work and it queues it) and its goals, with buttons to reorder, pause, resume and cancel them.
-- `/ai help`, or the **?** button in the chat window, lists every command and what the map settings allow right now.
-- `/ai name <name>` gives your engineer a name (shown above it, on the map and in chat; it answers to it from its next turn).
-- `/ai list`, `/ai select <id>`, `/ai create "name"`, `/ai remove <id> confirm`, `/ai assign <id> <player>` and `/ai unassign <id> <player>` manage several engineers (up to the map setting *Engineers per player*, default 3). The chat window's picker (owner · #n · name) does the same; a player you assign an engineer to can chat with it and watch it, even with access set to Owner only, but stop, clear, autopilot, its name and the model stay yours. Removing an engineer returns what it carries to you; what it built stays.
-- `/ai model` lists the models your app can use and `/ai model <name>` switches the selected engineer to one (see [Switching models](#switching-models)). Each engineer can have its own model: `/ai model default <name>` sets the one new engineers (and those without a model of their own) use, `/ai model all <name>` every engineer of yours.
-- `/ai-timelapse` saves a screenshot following your engineer every 3 seconds, with your screen's windows (keep the chat window open). `/ai-timelapse wide` takes a wide shot centered where you're standing instead, and `/ai-timelapse both` takes both. A number sets the seconds between frames, and a second one the wide shot's zoom: `/ai-timelapse both 5 0.2`. Type it again to stop. Frames are JPEGs of a few hundred KB each. The screenshots go into `%APPDATA%\Factorio\script-output\ai-engineer-timelapse` (on a Mac, `~/Library/Application Support/factorio/script-output/ai-engineer-timelapse`), always at midday so night doesn't flicker. To turn them into a video, use ffmpeg (the game prints the command when you stop).
-
-Map settings (Settings → Mod settings → Map; admins can change them during the game, and they apply at once):
-
-- **Teleport the engineer when it's stuck** (on). When a path can't be found, the engineer jumps to its destination instead of giving up.
-- **Who can talk to engineers** (owner only), **Whitelist**, **Blacklist**: besides each engineer's owner, the whitelisted players, or everyone; names separated by commas or spaces, and the blacklist always wins. The same for every model; with Claude, other players' messages are paid from your API key.
-- **Allow cheats** (off): cheats also need the app to offer them (a local model with cheats on in setup), and only work on the owner's requests.
-- **Keep pollution away from nests** (on): with autopilot on, pause drills and hold back new buildings so the pollution cloud doesn't reach enemy nests.
-
-The app asks its questions only the first time. To change your model, key, connection or your engineer's sense of humor, start it with `--setup`, or edit its `config.json` (the app prints where it is; it holds no keys or passwords). Humor goes from 0 (all business) to 3 (jokes, puns and banter); the default, 2, is a good-humored companion for being stranded on an alien planet together. It never jokes instead of working.
+If you already pay for Claude Code or Codex, or use OpenCode (free, no account), the engineer can play through it with no API key in this app. The CLI runs headless with its own tools turned off and only the game's tools available, in a private home per conversation. Details, flags and what is checked: [docs/coding-clis.md](docs/coding-clis.md).
 
 ### Switching models
 
@@ -161,6 +166,10 @@ Every model you set up has its own settings, asked in `--setup` and kept in `con
 - **Cheats** (off by default, for every kind of model: Claude, local, OpenAI-compatible, Claude Code, Codex, OpenCode): `cheat_items` puts any item in the engineer's inventory and `run_lua` **runs any Lua in your game**, so it can do anything the game's scripts can. They are offered only while the map setting "Allow cheats" is on and only for your own requests (other players' requests never get them; the mod refuses them too). For a coding CLI the cheat tools are on the local connection only in turns where they're allowed (so the CLI sees them only then); leaving them off for a coding CLI is recommended.
 - **Reasoning effort**, where the backend has one: Claude (low/medium/high, as before), OpenAI-compatible servers (`reasoning_effort`, sent only when you set it; `think` stays for servers that only toggle reasoning), local models (`think` on/off), Claude Code (`--effort`), Codex (`model_reasoning_effort`) and OpenCode (it has no flag: the effort is added to the model as a variant, `provider/model#effort`, which only some models define; OpenCode refuses a model without it). The `model` list shows only name and model, never these settings.
 
+### Cheats and reasoning effort, per model
+
+Every model has its own settings, asked in `--setup` and kept in `config.json` (no secrets): **cheats** (off by default; `cheat_items` and `run_lua`, offered only while the map setting allows them and only for your own requests) and **reasoning effort** where the backend has one.
+
 ### Keys and passwords
 
 Your API keys (Anthropic, an OpenAI-compatible API, a local server that wants one) and the RCON password are kept in your system's credential store: the Windows Credential Manager, the macOS Keychain, or on Linux the Secret Service (GNOME Keyring, KWallet). `config.json` only notes where each one comes from and which server it's for, never their values. A key belongs to its server: change a server's address and you're asked for its key again (an old key, or an environment variable, is never sent to a new address unless you confirm it). Server addresses can't carry a password or a `?` part; give the key when asked. Claude's key is only ever sent to `api.anthropic.com`.
@@ -169,6 +178,35 @@ Your API keys (Anthropic, an OpenAI-compatible API, a local server that wants on
 - **Updating from an older version:** keys and the password still in `config.json` are moved into the credential store on the first start, then removed from the file. If something goes wrong (the store gives back something else, or `config.json` can't be rewritten), the file is left as it was and the app says why; it tries again at the next start.
 - **No credential store** (a server without a desktop session, a locked keyring): the app says so. The store gets 10 seconds to answer (a locked keyring may ask you to unlock it); set `AI_ENGINEER_NO_KEYRING=1` to never use it. You can give a key in an environment variable instead (`AI_ENGINEER_ANTHROPIC_API_KEY`, `AI_ENGINEER_OPENAI_API_KEY`, `AI_ENGINEER_LOCAL_API_KEY`, `AI_ENGINEER_RCON_PASSWORD`; the credential store is read first). A variable is used on its own only for that backend's default address (Claude, `http://localhost:11434`, `https://api.openai.com/v1`, `127.0.0.1:27015`); for any other address, setup asks you to confirm it once, and from then on it's used only for that address (Enter keeps using it and stores nothing), or let setup save it in `credentials.json` next to `config.json`, which is **not encrypted** (on Linux and macOS only your user can read it; on Windows it isn't limited to your user). Setup asks before doing that. Keys moved from an older `config.json` go there by themselves on Linux and macOS and move into the store once it works; on Windows they stay in `config.json` until the store works. If the store and `credentials.json` disagree, the app says so instead of picking one. A key the settings say is saved but that can't be read stops the app with a message, rather than running without it.
 
+## Is the helper app safe?
+
+All of its code is in this repository ([`rust/`](rust/)), under the MIT license. The release files are built from it by `rust/tools/package.sh` and `rust/tools/appimage.sh` ([docs/release.md](docs/release.md)), and each release lists the SHA-256 of every file in `SHA256SUMS.txt`. It isn't code-signed.
+
+What it does on your computer:
+
+- **Connects to** Factorio over RCON (`127.0.0.1:27015` unless you change it) and to the model you chose. It also reads this repository's latest GitHub release to tell you about updates (Settings → App & updates; set it to off to never look). Nothing else: no analytics or tracking. An update is installed only if it's signed with the project's key; a build without a key refuses every update.
+- **Writes** its settings and saved conversations to its own folder. Keys and the RCON password go to your system's credential store.
+- **Changes Factorio's `config.ini`** only if you say yes (with a backup), and **writes the mod** into Factorio's mods folder only when you install it.
+- Holds local port `47613` (on `127.0.0.1`) so a second copy knows one is already running.
+
+With cheats on, the engineer can run Lua in your game: it can change your save (keep a backup) but can't run programs on your computer.
+
+### Starting the app automatically (Linux)
+
+The game can't start the app. Run it from login (a systemd user service, your desktop's autostart, or the desktop app's *start with the OS* setting): it waits for you to host a game and reconnects by itself. The host then pairs with just `/ai-pair`.
+
+## Building from source
+
+```sh
+cd rust
+cargo build --release -p ai-engineer -p ai-engineer-desktop   # console and desktop app (the mod is embedded)
+cargo xtask check                                              # format, lint, unit tests (no Factorio needed)
+cargo xtask list                                               # the game test suites
+cargo xtask test game                                          # one suite against a real headless Factorio
+```
+
+Project docs (decisions, roadmap, protocol, release steps) are in [docs/](docs/README.md); the code is mapped in [codemap.md](codemap.md).
+
 ## License
 
-[MIT](LICENSE) © Xvv
+[MIT](LICENSE). The original AI Engineer is © Xvv; this fork's changes are released under the same license.
