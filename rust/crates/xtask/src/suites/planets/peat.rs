@@ -32,7 +32,7 @@ fn num(v: &Value) -> f64 {
 pub(super) async fn check_native(name: &str, w: &World<'_>) -> R<String> {
     let case = "planets/native";
     let native = w
-        .lua(r##"__ai-engineer__ local I for k, v in pairs(package.loaded) do if k:find("scripts.imports") then I = v end end local e = storage.engineers[0].entity local chk = I.checker(e.force, e.surface, e.position) rcon.print(tostring(chk.native("iron-ore")) .. " " .. tostring(chk.native("scrap")))"##)
+        .lua(r##"__ai-engineer-nayfall__ local I for k, v in pairs(package.loaded) do if k:find("scripts.imports") then I = v end end local e = storage.engineers[0].entity local chk = I.checker(e.force, e.surface, e.position) rcon.print(tostring(chk.native("iron-ore")) .. " " .. tostring(chk.native("scrap")))"##)
         .await?;
     if name == "fulgora" {
         check_eq!(
@@ -85,7 +85,7 @@ pub(super) async fn check_native(name: &str, w: &World<'_>) -> R<String> {
 pub(super) async fn check_fuel(name: &str, w: &World<'_>) -> R<String> {
     let case = "planets/fuel";
     let pre = format!(
-        r##"__ai-engineer__ local R, A for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v elseif k:find("scripts.autopilot") then A = v end end local f, s = game.forces.player, game.surfaces["{}"] "##,
+        r##"__ai-engineer-nayfall__ local R, A for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v elseif k:find("scripts.autopilot") then A = v end end local f, s = game.forces.player, game.surfaces["{}"] "##,
         w.surface
     );
     if name == "gleba-reborn" {
@@ -555,7 +555,7 @@ pub(super) async fn check_peat_chest_safety(w: &World<'_>) -> R<String> {
     // with a stand-in record).
     let geometry = parse(
         &w.lua(&tpl(
-            r##"__ai-engineer__ local J for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v end end local s=game.surfaces[@S@] local e=s.find_entities_filtered{type="character"}[1] local proto=prototypes.entity["wooden-chest"] local out={rot={},tie={}} local function tile(d) return {x=math.floor(d.drop_position.x)+0.5,y=math.floor(d.drop_position.y)+0.5} end local function free(dx) local p=s.find_non_colliding_position("burner-mining-drill",{e.position.x+30+dx,e.position.y-30},40,2) return p end for _,dir in ipairs({defines.direction.north,defines.direction.east,defines.direction.south,defines.direction.west}) do local d=s.create_entity{name="burner-mining-drill",position=free(0),direction=dir,force="player"} local rec={entity=e,built={[d.unit_number]=d}} local t=tile(d) local area={{t.x-0.45,t.y-0.45},{t.x+0.45,t.y+0.45}} s.set_tiles({{name=s.get_tile(d.position.x,d.position.y).name,position={math.floor(t.x),math.floor(t.y)}}}) for _,x in pairs(s.find_entities_filtered{area=area}) do if x~=d and x.type~="resource" and x.type~="character" then x.destroy() end end local tree=assert(s.create_entity{name="tree-01",position=t}) local got,why,drill=J.container_at_drill(rec,proto,{x=t.x+0.3,y=t.y-0.2}) out.rot[#out.rot+1]={dir=dir,ok=got~=nil and got.x==t.x and got.y==t.y and drill==d,why=why} tree.destroy() d.destroy() end for round=1,2 do local base=free(10*round) local a,b local function mk(x) return s.create_entity{name="burner-mining-drill",position={base.x+x,base.y},direction=defines.direction.north,force="player"} end if round==1 then a=mk(0) b=mk(3) else b=mk(3) a=mk(0) end local ta,tb=tile(a),tile(b) local mid={x=(ta.x+tb.x)/2,y=(ta.y+tb.y)/2} local rec={entity=e,built={[a.unit_number]=a,[b.unit_number]=b}} local got,_,drill=J.container_at_drill(rec,proto,mid) local low=a.unit_number<b.unit_number and a or b out.tie[#out.tie+1]={round=round,low=drill==low,tile=got~=nil} a.destroy() b.destroy() end rcon.print(helpers.table_to_json(out))"##,
+            r##"__ai-engineer-nayfall__ local J for k, v in pairs(package.loaded) do if k:match("scripts[./]jobs$") or k:match("scripts[./]jobs%.lua$") then J = v end end local s=game.surfaces[@S@] local e=s.find_entities_filtered{type="character"}[1] local proto=prototypes.entity["wooden-chest"] local out={rot={},tie={}} local function tile(d) return {x=math.floor(d.drop_position.x)+0.5,y=math.floor(d.drop_position.y)+0.5} end local function free(dx) local p=s.find_non_colliding_position("burner-mining-drill",{e.position.x+30+dx,e.position.y-30},40,2) return p end for _,dir in ipairs({defines.direction.north,defines.direction.east,defines.direction.south,defines.direction.west}) do local d=s.create_entity{name="burner-mining-drill",position=free(0),direction=dir,force="player"} local rec={entity=e,built={[d.unit_number]=d}} local t=tile(d) local area={{t.x-0.45,t.y-0.45},{t.x+0.45,t.y+0.45}} s.set_tiles({{name=s.get_tile(d.position.x,d.position.y).name,position={math.floor(t.x),math.floor(t.y)}}}) for _,x in pairs(s.find_entities_filtered{area=area}) do if x~=d and x.type~="resource" and x.type~="character" then x.destroy() end end local tree=assert(s.create_entity{name="tree-01",position=t}) local got,why,drill=J.container_at_drill(rec,proto,{x=t.x+0.3,y=t.y-0.2}) out.rot[#out.rot+1]={dir=dir,ok=got~=nil and got.x==t.x and got.y==t.y and drill==d,why=why} tree.destroy() d.destroy() end for round=1,2 do local base=free(10*round) local a,b local function mk(x) return s.create_entity{name="burner-mining-drill",position={base.x+x,base.y},direction=defines.direction.north,force="player"} end if round==1 then a=mk(0) b=mk(3) else b=mk(3) a=mk(0) end local ta,tb=tile(a),tile(b) local mid={x=(ta.x+tb.x)/2,y=(ta.y+tb.y)/2} local rec={entity=e,built={[a.unit_number]=a,[b.unit_number]=b}} local got,_,drill=J.container_at_drill(rec,proto,mid) local low=a.unit_number<b.unit_number and a or b out.tie[#out.tie+1]={round=round,low=drill==low,tile=got~=nil} a.destroy() b.destroy() end rcon.print(helpers.table_to_json(out))"##,
             &[("S", &s)],
         ))
         .await?,
@@ -658,7 +658,7 @@ pub(super) async fn check_burner_plan(w: &World<'_>) -> R<String> {
         ));
     }
     let boxes = w
-        .lua(r##"__ai-engineer__ local P for k, v in pairs(package.loaded) do if k:match("scripts[./]plan$") or k:match("scripts[./]plan%.lua$") then P = v end end local n, bad = 0, {} for name, p in pairs(prototypes.entity) do if p.fluid_energy_source_prototype then n = n + 1 local ok, err = pcall(P.proto_boxes, p) if not ok then bad[#bad + 1] = name .. ": " .. tostring(err) end end end rcon.print(n .. " " .. table.concat(bad, " | "))"##)
+        .lua(r##"__ai-engineer-nayfall__ local P for k, v in pairs(package.loaded) do if k:match("scripts[./]plan$") or k:match("scripts[./]plan%.lua$") then P = v end end local n, bad = 0, {} for name, p in pairs(prototypes.entity) do if p.fluid_energy_source_prototype then n = n + 1 local ok, err = pcall(P.proto_boxes, p) if not ok then bad[#bad + 1] = name .. ": " .. tostring(err) end end end rcon.print(n .. " " .. table.concat(bad, " | "))"##)
         .await?;
     check_match!(
         case,
@@ -744,7 +744,7 @@ pub(super) async fn check_modded(name: &str, w: &World<'_>) -> R<String> {
 pub(super) async fn check_rev(w: &World<'_>) -> R<String> {
     let case = "planets/rev";
     let ai = format!(
-        r#"__ai-engineer__ local s = game.surfaces["{}"] "#,
+        r#"__ai-engineer-nayfall__ local s = game.surfaces["{}"] "#,
         w.surface
     );
     let entry = "local by = storage.world_dynamic[game.forces.player.index] by = by and by[s.index] local n, stale = 0, 0 for _, c in pairs(by or {}) do n = n + 1 if c.stale then stale = stale + 1 end end ";

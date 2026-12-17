@@ -4,12 +4,18 @@
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// The mod zip for this app's version: top folder `ai-engineer_<version>/`, same contents as the former scripts/package-mod.ts.
-pub const MOD_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ai-engineer.zip"));
+/// The mod's name (Factorio's, in info.json): this fork's, so it never clashes with the original AI Engineer on the mod portal or in a mods
+/// folder. The app's own binary and config folder keep the name `ai-engineer`.
+pub const MOD_NAME: &str = "ai-engineer-nayfall";
+/// The original mod's name: never ours to remove, only to disable (the two can't run together: info.json says `! ai-engineer`).
+pub const ORIGINAL_NAME: &str = "ai-engineer";
 
-/// The zip's file name, `ai-engineer_<version>.zip`.
+/// The mod zip for this app's version: top folder `ai-engineer-nayfall_<version>/`, same contents as the former scripts/package-mod.ts.
+pub const MOD_ZIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ai-engineer-nayfall.zip"));
+
+/// The zip's file name, `ai-engineer-nayfall_<version>.zip`.
 pub fn zip_name() -> String {
-    format!("ai-engineer_{}.zip", crate::VERSION)
+    format!("{MOD_NAME}_{}.zip", crate::VERSION)
 }
 
 /// The mods folder to use (`FACTORIO_MODS` wins). It may not exist: callers refuse then.
@@ -56,13 +62,14 @@ fn is_version(v: &str) -> bool {
 }
 
 /// Whether this entry of the mods folder is a copy of this mod, judged by name and by the entry's own type (never following
-/// a link): the `ai-engineer` folder, an `ai-engineer_x.y.z.zip` file, an `ai-engineer_x.y.z` folder. A link with such a name
+/// a link): the `ai-engineer-nayfall` folder, an `ai-engineer-nayfall_x.y.z.zip` file, an `ai-engineer-nayfall_x.y.z` folder (never the
+/// original `ai-engineer`'s, which is another mod). A link with such a name
 /// counts (it is the link that is removed, never its target); an entry of another type with such a name is not ours.
 fn is_ours(name: &str, kind: &std::fs::FileType) -> bool {
-    if name == "ai-engineer" {
+    if name == MOD_NAME {
         return kind.is_dir() || kind.is_symlink();
     }
-    let Some(rest) = name.strip_prefix("ai-engineer_") else {
+    let Some(rest) = name.strip_prefix(&format!("{MOD_NAME}_")) else {
         return false;
     };
     match rest.strip_suffix(".zip") {
@@ -119,7 +126,7 @@ impl Status {
 pub fn status(dir: &Path) -> Status {
     let mut installed = Vec::new();
     for (name, path) in ours(dir).unwrap_or_default() {
-        if name == "ai-engineer" {
+        if name == MOD_NAME {
             let info = std::fs::read_to_string(path.join("info.json"))
                 .ok()
                 .and_then(|t| serde_json::from_str::<Value>(&t).ok());
@@ -128,7 +135,7 @@ pub fn status(dir: &Path) -> Status {
                     .unwrap_or_else(|| "unknown".into()),
             );
         } else {
-            let rest = name.strip_prefix("ai-engineer_").unwrap_or(&name);
+            let rest = name.strip_prefix(&format!("{MOD_NAME}_")).unwrap_or(&name);
             installed.push(rest.strip_suffix(".zip").unwrap_or(rest).to_string());
         }
     }
@@ -140,7 +147,7 @@ pub fn status(dir: &Path) -> Status {
             l["mods"]
                 .as_array()?
                 .iter()
-                .find(|m| m["name"] == "ai-engineer")
+                .find(|m| m["name"] == MOD_NAME)
                 .map(|m| m["enabled"].as_bool().unwrap_or(false))
         });
     Status {
@@ -157,6 +164,8 @@ pub fn status(dir: &Path) -> Status {
 pub struct Installed {
     pub target: PathBuf,
     pub removed: Vec<PathBuf>,
+    /// The original AI Engineer was enabled in mod-list.json and has been disabled (it can't run with this fork); its files are untouched.
+    pub disabled_original: bool,
 }
 
 /// A file made exclusively (never an existing file or a link) under a random name in the folder it will live in; removed
@@ -383,8 +392,8 @@ enum Stage {
 }
 
 /// Installs this version's zip into `dir`, which must exist. The new zip and the new mod-list.json are staged first (a
-/// damaged list or an unwritable folder fails before anything changes), the zip is published, older `ai-engineer` folders and
-/// `ai-engineer_x.y.z(.zip)` entries are retired by renaming them aside (multiplayer needs identical contents), and the list
+/// damaged list or an unwritable folder fails before anything changes), the zip is published, older `ai-engineer-nayfall` folders and
+/// `ai-engineer-nayfall_x.y.z(.zip)` entries are retired by renaming them aside (multiplayer needs identical contents), and the list
 /// is published. Any failure puts everything back; the retired copies are deleted only after all of it worked.
 pub fn install(dir: &Path) -> Result<Installed, String> {
     install_with(dir, MOD_ZIP, &mut |_| Ok(()))
@@ -419,9 +428,17 @@ fn install_with(
         Err(e) => return Err(format!("{}: {e}", list_path.display())),
     };
     let mods = list["mods"].as_array_mut().expect("checked above");
-    match mods.iter_mut().find(|m| m["name"] == "ai-engineer") {
+    match mods.iter_mut().find(|m| m["name"] == MOD_NAME) {
         Some(m) => m["enabled"] = json!(true),
-        None => mods.push(json!({"name": "ai-engineer", "enabled": true})),
+        None => mods.push(json!({"name": MOD_NAME, "enabled": true})),
+    }
+    // The original AI Engineer (another mod, "! ai-engineer" in our info.json) can't be enabled with this one: disabled, never deleted.
+    let mut disabled_original = false;
+    for m in mods.iter_mut() {
+        if m["name"] == ORIGINAL_NAME && m["enabled"].as_bool().unwrap_or(true) {
+            m["enabled"] = json!(false);
+            disabled_original = true;
+        }
     }
     let list_text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
     let target = dir.join(zip_name());
@@ -513,10 +530,14 @@ fn install_with(
     for (_, to) in &aside {
         let _ = remove_entry(to);
     }
-    Ok(Installed { target, removed })
+    Ok(Installed {
+        target,
+        removed,
+        disabled_original,
+    })
 }
 
-/// Writes the zip to `path`. A file path is replaced atomically. A folder gets `ai-engineer_<version>.zip`: left alone when a
+/// Writes the zip to `path`. A file path is replaced atomically. A folder gets `ai-engineer-nayfall_<version>.zip`: left alone when a
 /// file with the same bytes is already there, else written under the first unused name (`… (2).zip`, `… (3).zip`), never over
 /// something that exists. Returns where the zip is.
 pub fn write_zip(path: &Path) -> Result<PathBuf, String> {
@@ -529,7 +550,7 @@ pub fn write_zip(path: &Path) -> Result<PathBuf, String> {
         let name = if n == 1 {
             zip_name()
         } else {
-            format!("ai-engineer_{} ({n}).zip", crate::VERSION)
+            format!("{MOD_NAME}_{} ({n}).zip", crate::VERSION)
         };
         let candidate = path.join(name);
         match candidate.symlink_metadata() {
@@ -616,6 +637,11 @@ pub fn install_text(i: &Installed) -> String {
             "Warning: Factorio is running; it keeps the old mod until it is restarted.".into(),
         );
     }
+    if i.disabled_original {
+        lines.push(
+            "The original AI Engineer was disabled: the two can't run together. Its files were left alone.".into(),
+        );
+    }
     lines.push(format!(
         "Installed {}. Restart Factorio to load it.",
         i.target.display()
@@ -640,29 +666,29 @@ mod tests {
     #[test]
     fn install_replaces_old_copies_enables_and_leaves_other_mods() {
         let d = temp("replace");
-        std::fs::create_dir_all(d.join("ai-engineer")).unwrap();
+        std::fs::create_dir_all(d.join("ai-engineer-nayfall")).unwrap();
         std::fs::write(
-            d.join("ai-engineer/info.json"),
-            r#"{"name":"ai-engineer","version":"0.0.1"}"#,
+            d.join("ai-engineer-nayfall/info.json"),
+            r#"{"name":"ai-engineer-nayfall","version":"0.0.1"}"#,
         )
         .unwrap();
-        std::fs::write(d.join("ai-engineer_0.1.0.zip"), b"old").unwrap();
-        std::fs::create_dir_all(d.join("ai-engineer_0.1.1")).unwrap();
+        std::fs::write(d.join("ai-engineer-nayfall_0.1.0.zip"), b"old").unwrap();
+        std::fs::create_dir_all(d.join("ai-engineer-nayfall_0.1.1")).unwrap();
         std::fs::write(d.join("ai-engineer-extras_1.0.0.zip"), b"other").unwrap();
         std::fs::write(d.join("ai-engineering_1.0.0.zip"), b"other").unwrap();
         std::fs::write(d.join("mod-settings.dat"), b"settings").unwrap();
         std::fs::write(
             d.join("mod-list.json"),
-            r#"{"mods":[{"name":"base","enabled":true},{"name":"ai-engineer","enabled":false},{"name":"other","enabled":true}]}"#,
+            r#"{"mods":[{"name":"base","enabled":true},{"name":"ai-engineer-nayfall","enabled":false},{"name":"other","enabled":true}]}"#,
         )
         .unwrap();
         let done = install(&d).unwrap();
         assert_eq!(done.target, d.join(zip_name()));
         assert_eq!(done.removed.len(), 3);
         assert_eq!(std::fs::read(&done.target).unwrap(), MOD_ZIP);
-        assert!(!d.join("ai-engineer").exists());
-        assert!(!d.join("ai-engineer_0.1.0.zip").exists());
-        assert!(!d.join("ai-engineer_0.1.1").exists());
+        assert!(!d.join("ai-engineer-nayfall").exists());
+        assert!(!d.join("ai-engineer-nayfall_0.1.0.zip").exists());
+        assert!(!d.join("ai-engineer-nayfall_0.1.1").exists());
         for keep in ["ai-engineer-extras_1.0.0.zip", "ai-engineering_1.0.0.zip"] {
             assert_eq!(std::fs::read(d.join(keep)).unwrap(), b"other");
         }
@@ -675,7 +701,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             list,
-            json!({"mods":[{"name":"base","enabled":true},{"name":"ai-engineer","enabled":true},{"name":"other","enabled":true}]})
+            json!({"mods":[{"name":"base","enabled":true},{"name":"ai-engineer-nayfall","enabled":true},{"name":"other","enabled":true}]})
         );
         // No temporary file is left behind.
         let names: Vec<String> = std::fs::read_dir(&d)
@@ -701,7 +727,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             list,
-            json!({"mods":[{"name":"base","enabled":true},{"name":"ai-engineer","enabled":true}]})
+            json!({"mods":[{"name":"base","enabled":true},{"name":"ai-engineer-nayfall","enabled":true}]})
         );
         std::fs::write(
             d.join("mod-list.json"),
@@ -729,10 +755,10 @@ mod tests {
         );
         assert!(!missing.exists());
         std::fs::write(d.join("mod-list.json"), "{ not json").unwrap();
-        std::fs::write(d.join("ai-engineer_0.1.0.zip"), b"old").unwrap();
+        std::fs::write(d.join("ai-engineer-nayfall_0.1.0.zip"), b"old").unwrap();
         assert!(install(&d).unwrap_err().contains("isn't a valid mod list"));
         assert_eq!(
-            std::fs::read(d.join("ai-engineer_0.1.0.zip")).unwrap(),
+            std::fs::read(d.join("ai-engineer-nayfall_0.1.0.zip")).unwrap(),
             b"old"
         );
         assert_eq!(
@@ -747,8 +773,8 @@ mod tests {
         let d = temp("status");
         assert!(status(&d).installed.is_empty());
         assert!(!status(&d).mismatch());
-        std::fs::write(d.join("ai-engineer_0.2.9.zip"), b"x").unwrap();
-        std::fs::write(d.join("ai-engineer_0.2.10.zip"), b"x").unwrap();
+        std::fs::write(d.join("ai-engineer-nayfall_0.2.9.zip"), b"x").unwrap();
+        std::fs::write(d.join("ai-engineer-nayfall_0.2.10.zip"), b"x").unwrap();
         let s = status(&d);
         assert_eq!(s.installed_version(), Some("0.2.10"));
         assert!(s.mismatch());
@@ -822,7 +848,7 @@ mod tests {
     #[test]
     fn the_embedded_zip_is_the_mod_in_package_mod_ts_layout() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let folder = format!("ai-engineer_{}", crate::VERSION);
+        let folder = format!("ai-engineer-nayfall_{}", crate::VERSION);
         let got = entries(MOD_ZIP);
         let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
         let mut sorted = names.clone();
@@ -867,38 +893,42 @@ mod tests {
     fn only_exact_names_of_the_right_type_are_ours() {
         let d = temp("names");
         // Ours: a version folder, a version zip, the `ai-engineer` folder.
-        std::fs::create_dir_all(d.join("ai-engineer")).unwrap();
-        std::fs::create_dir_all(d.join("ai-engineer_1.2.3")).unwrap();
-        std::fs::write(d.join("ai-engineer_1.2.4.zip"), b"x").unwrap();
+        std::fs::create_dir_all(d.join("ai-engineer-nayfall")).unwrap();
+        std::fs::create_dir_all(d.join("ai-engineer-nayfall_1.2.3")).unwrap();
+        std::fs::write(d.join("ai-engineer-nayfall_1.2.4.zip"), b"x").unwrap();
         // Not ours: loose digits and dots, extra parts, other types, other names.
         let keep_files = [
-            "ai-engineer_1.2.zip",
-            "ai-engineer_1..2.zip",
-            "ai-engineer_1.2.3.4.zip",
-            "ai-engineer_.1.2.zip",
-            "ai-engineer_1.2.3.zip.bak",
-            "ai-engineer_1.2.3x.zip",
-            "ai-engineer_...zip",
-            "ai-engineer_1.2.5", // a file where a folder is expected
+            "ai-engineer-nayfall_1.2.zip",
+            "ai-engineer-nayfall_1..2.zip",
+            "ai-engineer-nayfall_1.2.3.4.zip",
+            "ai-engineer-nayfall_.1.2.zip",
+            "ai-engineer-nayfall_1.2.3.zip.bak",
+            "ai-engineer-nayfall_1.2.3x.zip",
+            "ai-engineer-nayfall_...zip",
+            "ai-engineer-nayfall_1.2.5", // a file where a folder is expected
         ];
         for f in keep_files {
             std::fs::write(d.join(f), b"keep").unwrap();
         }
-        std::fs::create_dir_all(d.join("ai-engineer_1.2.6.zip")).unwrap(); // a folder where a file is expected
-        std::fs::create_dir_all(d.join("ai-engineer_1.2")).unwrap();
+        std::fs::create_dir_all(d.join("ai-engineer-nayfall_1.2.6.zip")).unwrap(); // a folder where a file is expected
+        std::fs::create_dir_all(d.join("ai-engineer-nayfall_1.2")).unwrap();
         let done = install(&d).unwrap();
         assert_eq!(
             done.removed
                 .iter()
                 .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
                 .collect::<Vec<_>>(),
-            ["ai-engineer", "ai-engineer_1.2.3", "ai-engineer_1.2.4.zip"]
+            [
+                "ai-engineer-nayfall",
+                "ai-engineer-nayfall_1.2.3",
+                "ai-engineer-nayfall_1.2.4.zip"
+            ]
         );
         for f in keep_files {
             assert_eq!(std::fs::read(d.join(f)).unwrap(), b"keep", "{f}");
         }
-        assert!(d.join("ai-engineer_1.2.6.zip").is_dir());
-        assert!(d.join("ai-engineer_1.2").is_dir());
+        assert!(d.join("ai-engineer-nayfall_1.2.6.zip").is_dir());
+        assert!(d.join("ai-engineer-nayfall_1.2").is_dir());
         assert_eq!(status(&d).installed, vec![crate::VERSION.to_string()]);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -912,8 +942,12 @@ mod tests {
         std::fs::create_dir_all(outside.join("real")).unwrap();
         std::fs::write(outside.join("real/info.json"), b"{}").unwrap();
         std::fs::write(outside.join("victim.zip"), b"victim").unwrap();
-        symlink(outside.join("real"), d.join("ai-engineer")).unwrap();
-        symlink(outside.join("victim.zip"), d.join("ai-engineer_0.1.0.zip")).unwrap();
+        symlink(outside.join("real"), d.join("ai-engineer-nayfall")).unwrap();
+        symlink(
+            outside.join("victim.zip"),
+            d.join("ai-engineer-nayfall_0.1.0.zip"),
+        )
+        .unwrap();
         // The old, predictable temporary name is no longer written through.
         symlink(
             outside.join("victim.zip"),
@@ -921,8 +955,12 @@ mod tests {
         )
         .unwrap();
         install(&d).unwrap();
-        assert!(d.join("ai-engineer").symlink_metadata().is_err());
-        assert!(d.join("ai-engineer_0.1.0.zip").symlink_metadata().is_err());
+        assert!(d.join("ai-engineer-nayfall").symlink_metadata().is_err());
+        assert!(
+            d.join("ai-engineer-nayfall_0.1.0.zip")
+                .symlink_metadata()
+                .is_err()
+        );
         assert_eq!(
             std::fs::read(outside.join("victim.zip")).unwrap(),
             b"victim"
@@ -957,12 +995,12 @@ mod tests {
     fn a_failure_after_publishing_puts_everything_back() {
         for stage in [Stage::PublishZip, Stage::PublishList] {
             let d = temp(&format!("rollback-{stage:?}"));
-            std::fs::create_dir_all(d.join("ai-engineer")).unwrap();
-            std::fs::write(d.join("ai-engineer/info.json"), b"{}").unwrap();
-            std::fs::write(d.join("ai-engineer_0.1.0.zip"), b"old").unwrap();
+            std::fs::create_dir_all(d.join("ai-engineer-nayfall")).unwrap();
+            std::fs::write(d.join("ai-engineer-nayfall/info.json"), b"{}").unwrap();
+            std::fs::write(d.join("ai-engineer-nayfall_0.1.0.zip"), b"old").unwrap();
             // A copy under the new zip's own name (a reinstall of this version).
             std::fs::write(d.join(zip_name()), b"same-name").unwrap();
-            let list = r#"{"mods":[{"name":"base","enabled":true},{"name":"ai-engineer","enabled":false}]}"#;
+            let list = r#"{"mods":[{"name":"base","enabled":true},{"name":"ai-engineer-nayfall","enabled":false}]}"#;
             std::fs::write(d.join("mod-list.json"), list).unwrap();
             let before = names(&d);
             let err = install_with(&d, MOD_ZIP, &mut |s| {
@@ -980,12 +1018,12 @@ mod tests {
                 "{stage:?}: nothing left behind, nothing lost"
             );
             assert_eq!(
-                std::fs::read(d.join("ai-engineer_0.1.0.zip")).unwrap(),
+                std::fs::read(d.join("ai-engineer-nayfall_0.1.0.zip")).unwrap(),
                 b"old"
             );
             assert_eq!(std::fs::read(d.join(zip_name())).unwrap(), b"same-name");
             assert_eq!(
-                std::fs::read(d.join("ai-engineer/info.json")).unwrap(),
+                std::fs::read(d.join("ai-engineer-nayfall/info.json")).unwrap(),
                 b"{}"
             );
             assert_eq!(
@@ -1007,7 +1045,7 @@ mod tests {
         let second = write_zip(&d).unwrap();
         assert_eq!(
             second,
-            d.join(format!("ai-engineer_{} (2).zip", crate::VERSION))
+            d.join(format!("ai-engineer-nayfall_{} (2).zip", crate::VERSION))
         );
         assert_eq!(std::fs::read(&first).unwrap(), b"someone else's file");
         assert_eq!(std::fs::read(&second).unwrap(), MOD_ZIP);
@@ -1020,7 +1058,7 @@ mod tests {
         let third = write_zip(&d).unwrap();
         assert_eq!(
             third,
-            d.join(format!("ai-engineer_{} (3).zip", crate::VERSION))
+            d.join(format!("ai-engineer-nayfall_{} (3).zip", crate::VERSION))
         );
         assert!(
             !names(&d).iter().any(|n| n.starts_with(".aie-")),
@@ -1061,7 +1099,7 @@ mod tests {
     #[test]
     fn a_rollback_names_what_it_could_not_put_back() {
         let d = temp("stuck");
-        std::fs::write(d.join("ai-engineer_0.1.0.zip"), b"old").unwrap();
+        std::fs::write(d.join("ai-engineer-nayfall_0.1.0.zip"), b"old").unwrap();
         let dir = d.clone();
         let err = install_with(&d, MOD_ZIP, &mut |s| {
             if s == Stage::PublishList {
@@ -1075,7 +1113,7 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.starts_with("disk full; couldn't put back:"), "{err}");
-        assert!(err.contains("ai-engineer_0.1.0.zip"), "{err}");
+        assert!(err.contains("ai-engineer-nayfall_0.1.0.zip"), "{err}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1133,6 +1171,39 @@ mod tests {
         rename_noreplace(&d.join("a"), &d.join("c")).unwrap();
         assert_eq!(std::fs::read(d.join("c")).unwrap(), b"a");
         assert!(!d.join("a").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_original_mod_is_disabled_and_never_deleted() {
+        let d = temp("original");
+        std::fs::create_dir_all(d.join("ai-engineer")).unwrap();
+        std::fs::write(d.join("ai-engineer/info.json"), b"{}").unwrap();
+        std::fs::write(d.join("ai-engineer_0.2.0.zip"), b"original").unwrap();
+        std::fs::write(
+            d.join("mod-list.json"),
+            r#"{"mods":[{"name":"base","enabled":true},{"name":"ai-engineer","enabled":true}]}"#,
+        )
+        .unwrap();
+        let done = install(&d).unwrap();
+        assert!(done.disabled_original);
+        assert!(done.removed.is_empty());
+        assert_eq!(
+            std::fs::read(d.join("ai-engineer/info.json")).unwrap(),
+            b"{}"
+        );
+        assert_eq!(
+            std::fs::read(d.join("ai-engineer_0.2.0.zip")).unwrap(),
+            b"original"
+        );
+        let list: Value =
+            serde_json::from_str(&std::fs::read_to_string(d.join("mod-list.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            list,
+            json!({"mods":[{"name":"base","enabled":true},{"name":"ai-engineer","enabled":false},{"name":"ai-engineer-nayfall","enabled":true}]})
+        );
+        assert!(install_text(&done).contains("original AI Engineer was disabled"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

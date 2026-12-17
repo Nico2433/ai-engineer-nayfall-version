@@ -52,7 +52,7 @@ async fn body(server: &Server) -> R<()> {
         let wall = t0.elapsed().as_secs_f64() / 60.0;
         if wall >= next_log {
             next_log += 1.0;
-            // (`__ai-engineer__`: the mod's own Lua state, where its collector mode is set and its heap is; a plain /sc is another
+            // (`__ai-engineer-nayfall__`: the mod's own Lua state, where its collector mode is set and its heap is; a plain /sc is another
             // state with a heap of 447 kb.)
             let raw = server
                 .mod_lua("rcon.print(game.tick .. \" \" .. collectgarbage(\"count\") .. \" \" .. game.surfaces[1].count_entities_filtered{force=\"player\"})")

@@ -15,9 +15,9 @@ data:extend({
     associated_control_input = "ai-engineer-toggle",
     -- Drawn like the game's own (data/base/graphics/icons/shortcut-toolbar/mip): a dark silhouette on
     -- transparency for the default grey button, each file the icon and its half-size mip side by side.
-    icon = "__ai-engineer__/graphics/shortcut-x56.png",
+    icon = "__ai-engineer-nayfall__/graphics/shortcut-x56.png",
     icon_size = 56,
-    small_icon = "__ai-engineer__/graphics/shortcut-x24.png",
+    small_icon = "__ai-engineer-nayfall__/graphics/shortcut-x24.png",
     small_icon_size = 24,
     order = "z[ai-engineer]",
   },
@@ -26,7 +26,7 @@ data:extend({
   {
     type = "sprite",
     name = "aie-size",
-    filename = "__ai-engineer__/graphics/size.png",
+    filename = "__ai-engineer-nayfall__/graphics/size.png",
     size = 32,
     scale = 0.5,
     mipmap_count = 2,
@@ -36,7 +36,7 @@ data:extend({
     -- (The game's list_view is dark: nearly invisible on the title bar's dark buttons.)
     type = "sprite",
     name = "aie-tasks",
-    filename = "__ai-engineer__/graphics/tasks.png",
+    filename = "__ai-engineer-nayfall__/graphics/tasks.png",
     size = 32,
     scale = 0.5,
     mipmap_count = 2,
@@ -45,7 +45,7 @@ data:extend({
   {
     type = "sprite",
     name = "aie-log-lines",
-    filename = "__ai-engineer__/graphics/log-lines.png",
+    filename = "__ai-engineer-nayfall__/graphics/log-lines.png",
     size = 32,
     scale = 0.5,
     mipmap_count = 2,

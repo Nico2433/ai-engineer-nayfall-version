@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::cmp::Ordering;
 
 /// The GitHub repository whose releases are looked at: this fork (the repository's `origin`).
-pub const UPDATE_REPO: &str = "Nico2433/ai-engineer";
+pub const UPDATE_REPO: &str = "Nico2433/ai-engineer-nayfall-version";
 
 pub fn releases_url(repo: &str) -> String {
     format!("https://api.github.com/repos/{repo}/releases/latest")

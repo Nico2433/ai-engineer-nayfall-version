@@ -295,7 +295,7 @@ mod tests {
     use serde_json::json;
     use std::collections::HashMap;
 
-    const REPO: &str = "Nico2433/ai-engineer";
+    const REPO: &str = "Nico2433/ai-engineer-nayfall-version";
 
     struct Mem(HashMap<String, Vec<u8>>);
     impl Fetcher for Mem {

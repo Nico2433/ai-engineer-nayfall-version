@@ -38,7 +38,7 @@ pub(super) async fn check_kit(name: &str, w: &World<'_>) -> R<String> {
 
 // A new body for the same engineer (death, travel) gets no second kit.
 pub(super) async fn check_no_second_kit(w: &World<'_>) -> R<String> {
-    w.lua(r##"__ai-engineer__ local E for k, v in pairs(package.loaded) do if k:find("scripts.engineer") then E = v end end local rec = storage.engineers[0] local s, p = rec.entity.surface, rec.entity.position rec.entity.destroy() E.spawn_at(0, s, game.forces.player, p, {r = 1, g = 1, b = 1}, rec.name) rcon.print(1)"##).await?;
+    w.lua(r##"__ai-engineer-nayfall__ local E for k, v in pairs(package.loaded) do if k:find("scripts.engineer") then E = v end end local rec = storage.engineers[0] local s, p = rec.entity.surface, rec.entity.position rec.entity.destroy() E.spawn_at(0, s, game.forces.player, p, {r = 1, g = 1, b = 1}, rec.name) rcon.print(1)"##).await?;
     let inv = contents(&w.game).await?;
     check_eq!(
         "planets/kit",
@@ -52,7 +52,7 @@ pub(super) async fn check_no_second_kit(w: &World<'_>) -> R<String> {
 // The compat packs loaded (mod/scripts/compat/loader.lua): Obsidiax's only with Obsidiax, none elsewhere (Lignumis is an optional
 // dependency without a pack).
 pub(super) async fn check_compat(name: &str, w: &World<'_>) -> R<String> {
-    let loaded = w.lua(r##"__ai-engineer__ local C for k, v in pairs(package.loaded) do if k:find("scripts.compat.loader") then C = v end end rcon.print(table.concat(C.loaded(), ","))"##).await?;
+    let loaded = w.lua(r##"__ai-engineer-nayfall__ local C for k, v in pairs(package.loaded) do if k:find("scripts.compat.loader") then C = v end end rcon.print(table.concat(C.loaded(), ","))"##).await?;
     check_eq!(
         "planets/compat",
         loaded.as_str(),
@@ -73,7 +73,7 @@ pub(super) async fn check_plant_hints(w: &World<'_>, name: &str) -> R<String> {
     let hint = async |item: &str| -> R<Value> {
         parse(
             &w.lua(&tpl(
-                r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local R, S for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end if k:find("scripts.sources") then S = v end end local ctx = R.context(e.force, e.surface, e.position) local h = R.plant_hint(ctx, "@I@") rcon.print(helpers.table_to_json({text = h and S.plant_text("@I@", h) or false, seed = h and h.seed or false, tower = h and h.tower or false}))"##,
+                r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local R, S for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end if k:find("scripts.sources") then S = v end end local ctx = R.context(e.force, e.surface, e.position) local h = R.plant_hint(ctx, "@I@") rcon.print(helpers.table_to_json({text = h and S.plant_text("@I@", h) or false, seed = h and h.seed or false, tower = h and h.tower or false}))"##,
                 &[("I", &item)],
             ))
             .await?,
@@ -128,7 +128,7 @@ pub(super) async fn check_plant_hints(w: &World<'_>, name: &str) -> R<String> {
 // keep production buildings and storage chests out of its planting area (stash's chest spot, the hand furnace's spot, util.can_build).
 pub(super) async fn check_tower_planners(w: &World<'_>) -> R<String> {
     let r = parse(
-        &w.lua(r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local A, ST, SI, U for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v elseif k:find("scripts.stash") then ST = v elseif k:find("scripts.site") then SI = v elseif k:find("scripts.util") then U = v end end local st = A.H.state(rec) local home = st.home or e.position local p = s.find_non_colliding_position("agricultural-tower", {home.x + 4, home.y}, 20, 1, true) local t = s.create_entity{name = "agricultural-tower", position = p, force = e.force} local box = SI.tower_box(t.prototype, t.position) local function inside(q, h) return q and q.x + h > box.left_top.x and q.x - h < box.right_bottom.x and q.y + h > box.left_top.y and q.y - h < box.right_bottom.y end local chest = ST.spot(rec, st, A.H, {}) local furnace = A.hand_spot(rec, "stone-furnace") rcon.print(helpers.table_to_json({box = box, chest = chest or false, furnace = furnace or false, chest_in = inside(chest, 0.5), furnace_in = inside(furnace, 1), can = U.can_build(s, e.force, "stone-furnace", {x = t.position.x + 3, y = t.position.y + 3}, 0)})) t.destroy()"##)
+        &w.lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local A, ST, SI, U for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v elseif k:find("scripts.stash") then ST = v elseif k:find("scripts.site") then SI = v elseif k:find("scripts.util") then U = v end end local st = A.H.state(rec) local home = st.home or e.position local p = s.find_non_colliding_position("agricultural-tower", {home.x + 4, home.y}, 20, 1, true) local t = s.create_entity{name = "agricultural-tower", position = p, force = e.force} local box = SI.tower_box(t.prototype, t.position) local function inside(q, h) return q and q.x + h > box.left_top.x and q.x - h < box.right_bottom.x and q.y + h > box.left_top.y and q.y - h < box.right_bottom.y end local chest = ST.spot(rec, st, A.H, {}) local furnace = A.hand_spot(rec, "stone-furnace") rcon.print(helpers.table_to_json({box = box, chest = chest or false, furnace = furnace or false, chest_in = inside(chest, 0.5), furnace_in = inside(furnace, 1), can = U.can_build(s, e.force, "stone-furnace", {x = t.position.x + 3, y = t.position.y + 3}, 0)})) t.destroy()"##)
             .await?,
     )?;
     check!(
@@ -162,7 +162,7 @@ pub(super) async fn check_brief_stable(w: &World<'_>, brief: &str) -> R<String> 
         .lua(r##"local f = game.forces.player local names = {} for n, t in pairs(f.technologies) do if t.enabled and not t.researched then names[#names + 1] = n end end table.sort(names) if names[1] then f.technologies[names[1]].researched = true end rcon.print(names[1] or "none")"##)
         .await?;
     let after_research = w.game.world(json!({})).await?["brief"].clone();
-    w.lua("__ai-engineer__ storage.world_static = {} rcon.print(1)")
+    w.lua("__ai-engineer-nayfall__ storage.world_static = {} rcon.print(1)")
         .await?;
     let rebuilt = w.game.world(json!({})).await?["brief"].clone();
     check_eq!(
@@ -311,7 +311,7 @@ fn first_intent(name: &str) -> Option<&'static str> {
 
 pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
     let case = "planets/milestones";
-    let modl = r##"__ai-engineer__ local MS for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then MS = v end end local C, N = MS.choose, MS.next "##;
+    let modl = r##"__ai-engineer-nayfall__ local MS for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then MS = v end end local C, N = MS.choose, MS.next "##;
     let fixtures = w
         .lua(&format!("{modl}{}", MILESTONE_FIXTURES.replace('\n', " ")))
         .await?;
@@ -348,7 +348,7 @@ pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
     // Keep-busy on: off Nauvis the status names the intent and no job starts. (Nauvis: only its route here; test:autopilot runs its
     // build order.)
     if name == "nauvis" {
-        let route = w.lua(r##"__ai-engineer__ local A for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v end end rcon.print(A.route(storage.engineers[0]))"##).await?;
+        let route = w.lua(r##"__ai-engineer-nayfall__ local A for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v end end rcon.print(A.route(storage.engineers[0]))"##).await?;
         check_eq!(
             case,
             route.as_str(),
@@ -363,7 +363,7 @@ pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
     let inv = "local inv = storage.engineers[0].entity.get_main_inventory() ";
     let held = w
         .lua(&format!(
-            "__ai-engineer__ {inv} rcon.print(helpers.table_to_json(inv.get_contents()))"
+            "__ai-engineer-nayfall__ {inv} rcon.print(helpers.table_to_json(inv.get_contents()))"
         ))
         .await?;
     w.game.test_keep_busy(true).await?;
@@ -371,7 +371,7 @@ pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
     let mut job = String::new();
     for _ in 0..40 {
         let out = parse(
-            &w.lua(r##"__ai-engineer__ local rec = storage.engineers[0] local s = rec.auto or {} rcon.print(helpers.table_to_json({doing = s.status or "", route = s.route or "", job = rec.job and rec.job.describe or ""}))"##)
+            &w.lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local s = rec.auto or {} rcon.print(helpers.table_to_json({doing = s.status or "", route = s.route or "", job = rec.job and rec.job.describe or ""}))"##)
                 .await?,
         )?;
         doing = out["doing"].as_str().unwrap_or("").to_string();
@@ -408,7 +408,7 @@ pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
         poll["autopilot"]
     );
     w.lua(&format!(
-        r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity while e.crafting_queue_size > 0 do e.cancel_crafting{{index = 1, count = e.crafting_queue[1].count}} end rec.queued = nil {inv} inv.clear() for _, it in pairs(helpers.json_to_table('{held}') or {{}}) do inv.insert{{name = it.name, count = it.count, quality = it.quality}} end rec.auto = nil storage.milestones = nil storage.trigger_progress = nil rcon.print(1)"##
+        r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity while e.crafting_queue_size > 0 do e.cancel_crafting{{index = 1, count = e.crafting_queue[1].count}} end rec.queued = nil {inv} inv.clear() for _, it in pairs(helpers.json_to_table('{held}') or {{}}) do inv.insert{{name = it.name, count = it.count, quality = it.quality}} end rec.auto = nil storage.milestones = nil storage.trigger_progress = nil rcon.print(1)"##
     ))
     .await?;
     // Off Nauvis keep-busy carries the intent out: a job toward its technology, or a status saying it and what it waits for.
@@ -441,7 +441,7 @@ pub(super) async fn check_milestones(name: &str, w: &World<'_>) -> R<String> {
 // doesn't do says so.
 pub(super) async fn check_trigger_exec(name: &str, w: &World<'_>) -> R<String> {
     let case = "planets/trigger-exec";
-    let pre = r##"__ai-engineer__ local U, A, J for k, v in pairs(package.loaded) do if k:find("scripts.unlock") then U = v elseif k:find("scripts.autopilot") then A = v elseif k:find("scripts.jobs") then J = v end end local rec = storage.engineers[0] local e = rec.entity local f = e.force "##;
+    let pre = r##"__ai-engineer-nayfall__ local U, A, J for k, v in pairs(package.loaded) do if k:find("scripts.unlock") then U = v elseif k:find("scripts.autopilot") then A = v elseif k:find("scripts.jobs") then J = v end end local rec = storage.engineers[0] local e = rec.entity local f = e.force "##;
     let count = |tech: &str| {
         format!(
             r##"(function() local n = 0 for _, x in ipairs(rec.unlocked or {{}}) do if x == "{tech}" then n = n + 1 end end return n end)()"##
@@ -620,7 +620,7 @@ pub(super) async fn check_trigger_exec(name: &str, w: &World<'_>) -> R<String> {
 // goes on, one "Got what I asked for". The request also names a fluid, which the delivery check never looks up as an item.
 pub(super) async fn check_delivery(w: &World<'_>) -> R<String> {
     let case = "planets/delivery";
-    let pre = r##"__ai-engineer__ local A, MS, G, C for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v elseif k:find("scripts.milestones") then MS = v elseif k:find("scripts.goals") then G = v elseif k:find("scripts.cells") then C = v end end local rec = storage.engineers[0] local e = rec.entity "##;
+    let pre = r##"__ai-engineer-nayfall__ local A, MS, G, C for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v elseif k:find("scripts.milestones") then MS = v elseif k:find("scripts.goals") then G = v elseif k:find("scripts.cells") then C = v end end local rec = storage.engineers[0] local e = rec.entity "##;
     // (Feeding: a finished goal of keep-busy's being fed, through goal_work's cells.decide as in the game.)
     w.lua(&format!(
         r##"{pre}aie_rr = nil aie_test = aie_test or {{current = MS.current, carry = A.carry_out, runnable = G.runnable, decide = C.decide}} storage.test_mode = "blocked" local fed = {{id = "gT", item = "stone-brick", origin = "AUTONOMOUS", status = "COMPLETE", surface = e.surface.name}} G.runnable = function(r, kb) if storage.test_mode == "feed" then return {{fed}} end return aie_test.runnable(r, kb) end C.decide = function(r, w, goal, h) if goal == fed then storage.test_mode = "blocked" return {{kind = "walk", args = {{x = r.entity.position.x + 1, y = r.entity.position.y}}, describe = "feeding the stone-brick machines (test)"}} end return aie_test.decide(r, w, goal, h) end local intent = {{kind = "automate", key = "automate:test", pack = "stone-brick", tech = "test-tech", text = "automate stone-brick -> test-tech"}} MS.current = function(r) local c = storage.milestones and storage.milestones[0] local rr = MS.research_rev(r.entity.force) if aie_rr ~= rr then aie_rr = rr if c then c.skip = nil end end if c and c.skip and c.skip[intent.key] then return {{kind = "idle", key = "idle", text = "nothing left to do here"}} end return intent end A.carry_out = function(r) local m = storage.test_mode if m == "enough" then return nil, "test: enough here" end return nil, nil, "test: needs coal", "NEEDS_IMPORT", {{items = {{"coal"}}, fluids = {{"water"}}, count = 14, what = "stone-brick (test)"}} end e.remove_item{{name = "coal", count = 1000}} rec.auto = nil storage.milestones = nil rcon.print(1)"##
@@ -710,7 +710,7 @@ pub(super) async fn check_delivery(w: &World<'_>) -> R<String> {
 // keep-busy asks for it. Run last: it researches.
 pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
     let case = "planets/recycle-step";
-    let pre = r##"__ai-engineer__ local MS, W for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then MS = v end if k:find("scripts.world") then W = v end end local rec = storage.engineers[0] local e = rec.entity "##;
+    let pre = r##"__ai-engineer-nayfall__ local MS, W for k, v in pairs(package.loaded) do if k:find("scripts.milestones") then MS = v end if k:find("scripts.world") then W = v end end local rec = storage.engineers[0] local e = rec.entity "##;
     // (Earlier checks researched things.)
     w.lua("game.forces.player.reset() rcon.print(1)").await?;
     let mut seen = Vec::new();
@@ -748,13 +748,13 @@ pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
         seen.push(text.to_string());
     }
     // (What it can't do by hand, a lab technology past salvage.HAND_UNITS, is asked of the owner.)
-    w.lua(r##"__ai-engineer__ local rec = storage.engineers[0] rec.entity.force.technologies.automation.researched = true rec.auto = nil storage.milestones = nil rcon.print(1)"##)
+    w.lua(r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] rec.entity.force.technologies.automation.researched = true rec.auto = nil storage.milestones = nil rcon.print(1)"##)
         .await?;
     w.game.test_keep_busy(true).await?;
     let mut doing = String::new();
     for _ in 0..40 {
         doing = w
-            .lua(r##"__ai-engineer__ local s = storage.engineers[0].auto or {} rcon.print(s.status or "")"##)
+            .lua(r##"__ai-engineer-nayfall__ local s = storage.engineers[0].auto or {} rcon.print(s.status or "")"##)
             .await?;
         if doing.contains("recycler") {
             break;
@@ -776,7 +776,7 @@ pub(super) async fn check_recycle_step(w: &World<'_>) -> R<String> {
 // green ones (electronics), makes the lab out of them (automation-science-pack) and feeds it red packs (automation).
 pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
     let case = "planets/recycler-build";
-    w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 1, ["lightning-rod"] = 1, ["medium-electric-pole"] = 1, ["processing-unit"] = 5, ["low-density-structure"] = 8, ["iron-gear-wheel"] = 80, ["transport-belt"] = 0, ["solid-fuel"] = 10, battery = 5}) do if c > 0 then e.insert{name = n, count = c} end end rcon.print(1)"##)
+    w.lua(r##"__ai-engineer-nayfall__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 1, ["lightning-rod"] = 1, ["medium-electric-pole"] = 1, ["processing-unit"] = 5, ["low-density-structure"] = 8, ["iron-gear-wheel"] = 80, ["transport-belt"] = 0, ["solid-fuel"] = 10, battery = 5}) do if c > 0 then e.insert{name = n, count = c} end end rcon.print(1)"##)
         .await?;
     // Red science before electronics and automation: the goal takes the research steps itself (the recycle steps) and then builds the
     // sorting cell. Asked for more than the lightning can give (best case, two accumulators) it is accepted at that cap, and says so.
@@ -851,7 +851,7 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
         got = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].clone();
     }
     let chest = w
-        .lua(r##"__ai-engineer__ local n = 0 local e = storage.engineers[0].entity for _, c in ipairs(e.surface.find_entities_filtered{type = "container"}) do n = n + c.get_item_count("electronic-circuit") end rcon.print(n)"##)
+        .lua(r##"__ai-engineer-nayfall__ local n = 0 local e = storage.engineers[0].entity for _, c in ipairs(e.surface.find_entities_filtered{type = "container"}) do n = n + c.get_item_count("electronic-circuit") end rcon.print(n)"##)
         .await?;
     let reason = got["reason"].as_str().unwrap_or("");
     check!(
@@ -867,11 +867,11 @@ pub(super) async fn check_recycler_build(w: &World<'_>) -> R<String> {
         "the circuits reach the goal's chest and it says hand-fed recycling ({got}; {chest} in chests)"
     );
     // (More parts for keep-busy's own run below: the goal used some.)
-    w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for n, c in pairs({["processing-unit"] = 5, ["iron-gear-wheel"] = 80, ["solid-fuel"] = 10}) do e.insert{name = n, count = c} end rcon.print(1)"##)
+    w.lua(r##"__ai-engineer-nayfall__ local e = storage.engineers[0].entity for n, c in pairs({["processing-unit"] = 5, ["iron-gear-wheel"] = 80, ["solid-fuel"] = 10}) do e.insert{name = n, count = c} end rcon.print(1)"##)
         .await?;
     w.game.test_keep_busy(true).await?;
     w.lua("game.speed = 30 rcon.print(1)").await?;
-    let read = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local o = {researched = {}, built = {}, doing = rec.auto and rec.auto.status or "", job = rec.job and rec.job.describe or "", tick = game.tick} for _, n in ipairs({"electronics","automation-science-pack","automation"}) do o.researched[n] = e.force.technologies[n].researched end for _, x in pairs(rec.built or {}) do if x.valid then o.built[x.name] = (o.built[x.name] or 0) + 1 if x.name == "recycler" then o.crafts = x.products_finished o.powered = x.is_connected_to_electric_network() end end end rcon.print(helpers.table_to_json(o))"##;
+    let read = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local o = {researched = {}, built = {}, doing = rec.auto and rec.auto.status or "", job = rec.job and rec.job.describe or "", tick = game.tick} for _, n in ipairs({"electronics","automation-science-pack","automation"}) do o.researched[n] = e.force.technologies[n].researched end for _, x in pairs(rec.built or {}) do if x.valid then o.built[x.name] = (o.built[x.name] or 0) + 1 if x.name == "recycler" then o.crafts = x.products_finished o.powered = x.is_connected_to_electric_network() end end end rcon.print(helpers.table_to_json(o))"##;
     let (mut last, mut said, mut got) = (String::new(), Vec::new(), Value::Null);
     let mut electronics = Value::Null;
     for _ in 0..600 {
@@ -946,15 +946,15 @@ pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool, drill: bool
     } else {
         "copper-plate"
     };
-    w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","electronics","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 2, ["lightning-rod"] = 1, ["medium-electric-pole"] = 2, inserter = 9, ["iron-chest"] = 9, ["steel-chest"] = 9, ["wooden-chest"] = 9, accumulator = 2, ["assembling-machine-1"] = 1}) do e.insert{name = n, count = c} end rcon.print(1)"##)
+    w.lua(r##"__ai-engineer-nayfall__ local e = storage.engineers[0].entity for _, n in ipairs({"recycling","electronics","steel-processing","advanced-circuit","low-density-structure","processing-unit","battery","concrete","holmium-processing","steel-axe"}) do e.force.technologies[n].researched = true end for n, c in pairs({recycler = 2, ["lightning-rod"] = 1, ["medium-electric-pole"] = 2, inserter = 9, ["iron-chest"] = 9, ["steel-chest"] = 9, ["wooden-chest"] = 9, accumulator = 2, ["assembling-machine-1"] = 1}) do e.insert{name = n, count = c} end rcon.print(1)"##)
         .await?;
     if drill {
         // (The scrap drill researched, and one held: the cell stands on the edge of the scrap patch, its input chest fed by the drill.)
-        w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity e.force.recipes["electric-mining-drill"].enabled = true e.insert{name = "electric-mining-drill", count = 1} e.insert{name = "medium-electric-pole", count = 1} rcon.print(1)"##)
+        w.lua(r##"__ai-engineer-nayfall__ local e = storage.engineers[0].entity e.force.recipes["electric-mining-drill"].enabled = true e.insert{name = "electric-mining-drill", count = 1} e.insert{name = "medium-electric-pole", count = 1} rcon.print(1)"##)
             .await?;
     }
     if science {
-        w.lua(r##"__ai-engineer__ local e = storage.engineers[0].entity for _, n in ipairs({"automation-science-pack", "automation"}) do e.force.technologies[n].researched = true end rcon.print(1)"##)
+        w.lua(r##"__ai-engineer-nayfall__ local e = storage.engineers[0].entity for _, n in ipairs({"automation-science-pack", "automation"}) do e.force.technologies[n].researched = true end rcon.print(1)"##)
             .await?;
     }
     // More than the lightning can give: accepted at the cap, and said.
@@ -988,9 +988,9 @@ pub(super) async fn check_sorting_cell(w: &World<'_>, science: bool, drill: bool
             && re(r"sorting cell")?.is_match(goal["fed"].as_str().unwrap_or("")),
         "a {item} goal is a sorting-cell goal ({r})"
     );
-    let strike = r##"__ai-engineer__ local e = storage.engineers[0].entity for _, rod in ipairs(e.surface.find_entities_filtered{name = "lightning-rod", force = e.force}) do e.surface.create_entity{name = "lightning", position = rod.position} end rcon.print(1)"##;
+    let strike = r##"__ai-engineer-nayfall__ local e = storage.engineers[0].entity for _, rod in ipairs(e.surface.find_entities_filtered{name = "lightning-rod", force = e.force}) do e.surface.create_entity{name = "lightning", position = rod.position} end rcon.print(1)"##;
     let read = format!(
-        r##"__ai-engineer__ local e = storage.engineers[0].entity local science = {science} local o = {{drilled = false, hand_fed = 0, held_scrap = e.get_item_count("scrap"), drills = 0, rec = 0, gears = 0, copper = 0, scrap = 0, buffer = 0, overflow = 0, inserters = 0, filtered = 0, acc = 0, asm = 0, packs = 0, tick = game.tick}}
+        r##"__ai-engineer-nayfall__ local e = storage.engineers[0].entity local science = {science} local o = {{drilled = false, hand_fed = 0, held_scrap = e.get_item_count("scrap"), drills = 0, rec = 0, gears = 0, copper = 0, scrap = 0, buffer = 0, overflow = 0, inserters = 0, filtered = 0, acc = 0, asm = 0, packs = 0, tick = game.tick}}
 for _, x in ipairs(e.surface.find_entities_filtered{{force = e.force}}) do if x.name == "recycler" then o.rec = o.rec + 1 elseif x.name == "accumulator" then o.acc = o.acc + 1 elseif x.name == "electric-mining-drill" then o.drills = o.drills + 1 elseif x.name == "assembling-machine-1" then o.asm = o.asm + 1 o.recipe = x.get_recipe() and x.get_recipe().name elseif x.name == "inserter" then o.inserters = o.inserters + 1 if x.use_filters then o.filtered = o.filtered + 1 end end end
 local g for _, goal in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do if goal.recycle and goal.recycle.sort and goal.status ~= "CANCELLED" then g = goal.recycle end end
 if g then o.drilled = g.drilled == true o.hand_fed = g.hand_fed or 0 end
@@ -1161,7 +1161,7 @@ pub(super) async fn check_sorting_fresh(w: &World<'_>) -> R<String> {
             && re(r"sorting cell")?.is_match(goal["fed"].as_str().unwrap_or("")),
         "a fresh start's red science goal is a sorting-cell goal, not blocked ({r})"
     );
-    let read = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity if not e.valid then rcon.print("{}") return end local o = {tick = game.tick, job = rec.job and rec.job.describe or "", status = rec.auto and rec.auto.status or "", rec = 0, ins = 0, asm = 0, acc = 0, packs = 0, researched = {}} for _, n in ipairs({"recycling", "electronics", "automation-science-pack", "automation"}) do o.researched[n] = e.force.technologies[n].researched end
+    let read = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity if not e.valid then rcon.print("{}") return end local o = {tick = game.tick, job = rec.job and rec.job.describe or "", status = rec.auto and rec.auto.status or "", rec = 0, ins = 0, asm = 0, acc = 0, packs = 0, researched = {}} for _, n in ipairs({"recycling", "electronics", "automation-science-pack", "automation"}) do o.researched[n] = e.force.technologies[n].researched end
 for _, x in ipairs(e.surface.find_entities_filtered{force = e.force}) do if x.name == "recycler" then o.rec = o.rec + 1 elseif x.name == "inserter" then o.ins = o.ins + 1 elseif x.name == "assembling-machine-1" then o.asm = o.asm + 1 elseif x.name == "accumulator" then o.acc = o.acc + 1 end end
 o.cell = rec.auto and rec.auto.sort and rec.auto.sort[e.surface.name]
 if o.cell then local p = e.surface.find_entities_filtered{type = "container", position = {o.cell.x - 0.5, o.cell.y - 8.5}, radius = 0.3}[1] o.packs = p and p.get_item_count("automation-science-pack") or 0 end

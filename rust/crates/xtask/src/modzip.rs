@@ -29,10 +29,10 @@ fn walk(dir: &Path, base: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> R<()> {
     Ok(())
 }
 
-/// Every member of the embedded zip is under `ai-engineer_<version>/`, `info.json` carries that version, `LICENSE` is the
+/// Every member of the embedded zip is under `ai-engineer-nayfall_<version>/`, `info.json` carries that version, `LICENSE` is the
 /// repository's, and the files are exactly `mod/`'s (names and bytes) plus `LICENSE`.
 pub fn verify(zip: &[u8], tree: &Path) -> R<usize> {
-    let folder = format!("ai-engineer_{}", engineer_core::VERSION);
+    let folder = format!("ai-engineer-nayfall_{}", engineer_core::VERSION);
     let mut c = Cursor::new(zip);
     let all = zipread::entries(&mut c)?;
     let mut want = BTreeMap::new();
@@ -75,7 +75,7 @@ pub fn verify(zip: &[u8], tree: &Path) -> R<usize> {
     Ok(got.len())
 }
 
-/// Writes `dist/ai-engineer_<version>.zip` (replacing it) after checking the embedded zip.
+/// Writes `dist/ai-engineer-nayfall_<version>.zip` (replacing it) after checking the embedded zip.
 pub fn package() -> R<std::path::PathBuf> {
     let tree = root();
     let n = verify(engineer_core::modinstall::MOD_ZIP, &tree)?;
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn a_zip_missing_the_license_or_with_a_changed_file_is_refused() {
         let tree = root();
-        let folder = format!("ai-engineer_{}", engineer_core::VERSION);
+        let folder = format!("ai-engineer-nayfall_{}", engineer_core::VERSION);
         let mut c = Cursor::new(engineer_core::modinstall::MOD_ZIP);
         let all = zipread::entries(&mut c).unwrap();
         let mut files: Vec<(String, Vec<u8>)> = vec![];

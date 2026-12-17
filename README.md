@@ -21,15 +21,17 @@ This fork keeps that idea and the license, and changes most of the rest:
 - **Keys in your system's credential store**, never in the settings file.
 - **A test harness** (`cargo xtask`) that runs every feature against a real headless Factorio, plus an evaluation suite that measures how a local model (Qwen3.5-9B) does on real tasks.
 
-The mod keeps the original's name, `ai-engineer`. It is not the same mod as the one on the Factorio mod portal, so install it from this fork's releases (see below) and don't mix the two.
+The mod is called `ai-engineer-nayfall` ("AI Engineer (Nayfall version)") so it doesn't clash with the original `ai-engineer` on the Factorio mod portal. The two can't run together: this mod declares the original incompatible, and installing it from the app disables the original in your mod list (its files stay). The helper app, its binaries (`ai-engineer`, `ai-engineer-desktop`) and its settings folder keep their names.
+
+**A save that used the earlier fork under the old mod name `ai-engineer` loses the engineer's state** when loaded with this mod (Factorio keeps a mod's saved data under its name): the engineer is created again, goals and memory start empty. Buildings, items and the map stay.
 
 ## Install
 
-1. **Download the app** for your system from this fork's [releases](https://github.com/Nico2433/ai-engineer/releases):
+1. **Download the app** for your system from this fork's [releases](https://github.com/Nico2433/ai-engineer-nayfall-version/releases):
    - **Linux:** `AI-Engineer-<version>-x86_64.AppImage` (make it executable and run it), or the `.tar.gz` bundle.
    - **Windows:** the `.zip` bundle; unzip it and run `ai-engineer-desktop.exe` (the window) or `ai-engineer.exe` (the console). It isn't signed, so SmartScreen may warn you: "More info" → "Run anyway". The Windows build is cross-compiled and hasn't been tried on a real Windows machine yet.
    - **macOS:** no build is published. You can build it from source (below); it hasn't been tested there.
-2. **Install the mod** from the app: Settings → Factorio mod, or `ai-engineer mod install` (with the AppImage: `./AI-Engineer-<version>-x86_64.AppImage cli mod install`). It writes the mod into Factorio's mods folder (`%APPDATA%\Factorio\mods`, `~/.factorio/mods`, or Steam's Flatpak folder), removes any other copy of `ai-engineer` and enables it. Other mods are never touched. `FACTORIO_MODS` points it at another folder (a portable install, a custom `write-data`).
+2. **Install the mod** from the app: Settings → Factorio mod, or `ai-engineer mod install` (with the AppImage: `./AI-Engineer-<version>-x86_64.AppImage cli mod install`). It writes the mod into Factorio's mods folder (`%APPDATA%\Factorio\mods`, `~/.factorio/mods`, or Steam's Flatpak folder), removes any other copy of `ai-engineer-nayfall`, enables it and disables the original `ai-engineer` if it was enabled (it is never deleted). Other mods are never touched. `FACTORIO_MODS` points it at another folder (a portable install, a custom `write-data`).
 3. **Choose your model** in the app's setup (see [Models](#models)).
 4. **Let the app turn on RCON** in Factorio's `config.ini` (close Factorio first). It saves a backup next to it.
 5. In Factorio, **host a multiplayer game**. A private one is fine; single player doesn't open RCON.

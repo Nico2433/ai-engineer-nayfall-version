@@ -59,7 +59,7 @@ fn run(opts: &ConfigOptions, args: &[&str], hooks: &Hooks<'_>) -> Out {
 fn release_newer() -> Hooks<'static> {
     Hooks {
         release: Some(Ok(
-            json!({"tag_name": "v99.0.0", "html_url": "https://github.com/Nico2433/ai-engineer/releases/tag/x"}),
+            json!({"tag_name": "v99.0.0", "html_url": "https://github.com/Nico2433/ai-engineer-nayfall-version/releases/tag/x"}),
         )),
         ..Hooks::default()
     }

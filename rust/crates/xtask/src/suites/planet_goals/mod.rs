@@ -24,7 +24,9 @@ const VERDICT: &str = "expectation not met: ";
 
 /// The TS `MOD(mods)` prefix: Lua inside the mod, with `M` filled from its loaded modules.
 fn modlua(mods: &str) -> String {
-    format!("__ai-engineer__ local M = {{}} for k, v in pairs(package.loaded) do {mods} end ")
+    format!(
+        "__ai-engineer-nayfall__ local M = {{}} for k, v in pairs(package.loaded) do {mods} end "
+    )
 }
 
 /// JavaScript's `${value}` of a JSON value (a missing field is `undefined`).

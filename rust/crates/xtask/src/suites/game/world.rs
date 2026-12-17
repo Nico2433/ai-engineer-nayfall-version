@@ -573,7 +573,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         json!(false),
         "player removal unpairs the app"
     );
-    check_eq!("game/repair", c.lua("__ai-engineer__ rcon.print(tostring(storage.models[\"app-c\"] == nil and storage.apps[\"app-c\"] == nil))").await?.trim(), "true", "its data is gone");
+    check_eq!("game/repair", c.lua("__ai-engineer-nayfall__ rcon.print(tostring(storage.models[\"app-c\"] == nil and storage.apps[\"app-c\"] == nil))").await?.trim(), "true", "its data is gone");
     // Test owner A's models stay (they're per pairing).
     check_eq!(
         "game/repair",
@@ -581,7 +581,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
         json!(true),
         "A's stay"
     );
-    check_eq!("game/repair", c.lua("__ai-engineer__ storage.apps[\"app-c\"] = nil storage.models[\"app-c\"] = nil rcon.print(\"ok\")").await?.trim(), "ok", "cleaned");
+    check_eq!("game/repair", c.lua("__ai-engineer-nayfall__ storage.apps[\"app-c\"] = nil storage.models[\"app-c\"] = nil rcon.print(\"ok\")").await?.trim(), "ok", "cleaned");
 
     // Map pings: a [gps] in the owner's plain chat is kept, told with their next message (whose own [gps] reads as plain coordinates)
     // and listed by marks with the force's map tags; one from a player who may not talk to the engineer, or from another force, isn't kept.
@@ -696,7 +696,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     // Only the mod itself may set its map settings by script.
     server
         .command(
-            "/sc __ai-engineer__ settings.global[\"ai-engineer-allow-cheats\"] = {value = true}",
+            "/sc __ai-engineer-nayfall__ settings.global[\"ai-engineer-allow-cheats\"] = {value = true}",
         )
         .await?;
     let ran = game

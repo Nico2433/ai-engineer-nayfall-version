@@ -1,9 +1,14 @@
 {
-  "name": "ai-engineer",
-  "version": "0.2.75",
-  "title": "AI Engineer",
-  "author": "Xvv",
+  "name": "ai-engineer-nayfall",
+  "version": "0.2.76",
+  "title": "AI Engineer (Nayfall version)",
+  "author": "Nayfall, based on AI Engineer by Xvv",
   "factorio_version": "2.1",
-  "dependencies": ["base >= 2.0.0", "? obsidiax", "? lignumis"],
-  "description": "A second engineer that plays alongside you, powered by AI."
+  "dependencies": [
+    "base >= 2.0.0",
+    "! ai-engineer",
+    "? obsidiax",
+    "? lignumis"
+  ],
+  "description": "A fork of AI Engineer (by Xvv): a second engineer that plays alongside you, powered by AI. Not compatible with the original mod: enable only one."
 }

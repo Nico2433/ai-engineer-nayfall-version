@@ -87,7 +87,7 @@ const fn milestone2(id: &'static str, planet: &'static str) -> Scenario {
 /// All of it is undone in the same command (technologies, recipes, the research events), so the model starts on a fresh world.
 /// JSON {pack, tech, walked}, or {skip} when no pack can be made here.
 const MILESTONE_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R ",
     r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v end end "#,
     r#"local labs={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="lab"}}) do if R.surface_ok(p,s) then local takes={} for _,i in pairs(p.lab_inputs) do takes[i]=true end labs[#labs+1]=takes end end "#,
     "local function fits(packs) for _,takes in pairs(labs) do local all=true for _,p in pairs(packs) do all=all and takes[p]==true end if all then return true end end return false end ",
@@ -112,7 +112,7 @@ const MILESTONE_SETUP: &str = concat!(
 /// (triggers, then lab technologies whose packs are all automated, researched one at a time) until it proposes another pack.
 /// What was walked after the first pack's technology is undone. JSON {first, first_tech, pack, tech, walked}, or {skip}.
 pub(crate) const MILESTONE2_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R,G ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local f,s=e.force,e.surface local MS,W,R,G ",
     r#"for k,v in pairs(package.loaded) do if k:find("scripts.milestones") then MS=v elseif k:find("scripts.world") then W=v elseif k:find("scripts.reach") then R=v elseif k:find("scripts.goals") then G=v end end "#,
     r#"local labs={} for _,p in pairs(prototypes.get_entity_filtered{{filter="type",type="lab"}}) do if R.surface_ok(p,s) then local takes={} for _,i in pairs(p.lab_inputs) do takes[i]=true end labs[#labs+1]=takes end end "#,
     "local function fits(packs) for _,takes in pairs(labs) do local all=true for _,p in pairs(packs) do all=all and takes[p]==true end if all then return true end end return false end ",
@@ -157,7 +157,7 @@ const MACHINE_CRAFTS: &str = concat!(
 const MILESTONE_CRAFTS: f64 = 10.0;
 
 const CHEST_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface ",
     r#"local p=s.find_non_colliding_position("wooden-chest",{e.position.x+8,e.position.y},8,0.5,true) "#,
     r#"local c=s.create_entity{name="wooden-chest",position=p,force="player"} "#,
     r#"c.insert{name="peat",count=50} c.insert{name="stone",count=20} "#,
@@ -166,7 +166,7 @@ const CHEST_SETUP: &str = concat!(
 
 /// A source chest with 30 peat and, as `{gps}`, an empty one.
 const SUPPLY_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface ",
     r#"local function chest(dx) local p=s.find_non_colliding_position("wooden-chest",{e.position.x+dx,e.position.y},8,0.5,true) "#,
     r#"return s.create_entity{name="wooden-chest",position=p,force="player"} end "#,
     r#"local a,b=chest(8),chest(-8) a.insert{name="peat",count=30} "#,
@@ -176,7 +176,7 @@ const SUPPLY_SETUP: &str = concat!(
 /// The fixture of test-planets' checkSeedLoop, without hurrying growth. The tower goes on the nearest spot (8 to 40 tiles) with
 /// no water, lava or cliff between it and the engineer, nor under the loop around it.
 const FARM_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface ",
     "local ex,ey=math.floor(e.position.x)+0.5,math.floor(e.position.y)+0.5 ",
     r#"local function dry(a) return s.count_tiles_filtered{area=a,collision_mask="water_tile"}==0 and s.count_entities_filtered{area=a,type="cliff"}==0 end "#,
     "local c for d=8,40,4 do for _,v in ipairs({{0,1},{1,0},{-1,0},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1}}) do ",
@@ -197,7 +197,7 @@ const FARM_SETUP: &str = concat!(
 /// four gun turrets and magazines: `{gps}` is the base. The check sends six small biters at the base (made then) once three turrets
 /// near it hold ammo, then asks for them all dead with the base standing.
 const DEFEND_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
     "local bx,by=math.floor(e.position.x)+25.5,math.floor(e.position.y)+0.5 ",
     "for _,x in pairs(s.find_entities_filtered{area={{bx-90,by-40},{bx+90,by+40}},type={'tree','simple-entity','cliff'}}) do x.destroy() end ",
     "for _,x in pairs(s.find_entities_filtered{area={{bx-90,by-40},{bx+90,by+40}},force='enemy'}) do x.destroy() end ",
@@ -212,7 +212,7 @@ const DEFEND_SETUP: &str = concat!(
 /// A loaded artillery turret 15 tiles west of the engineer (automatic mode, as built) and a nest past its automatic range but inside its
 /// manual range: `{gps}` is the nest. Success: the turret in manual mode and the nest shelled (shells used or the nest hurt or gone).
 const ARTILLERY_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local D ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local D ",
     "for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end ",
     "local ax,ay=math.floor(e.position.x)-15,math.floor(e.position.y) ",
     "local a=s.create_entity{name='artillery-turret',position={ax,ay},force=e.force} a.insert{name='artillery-shell',count=10} ",
@@ -227,7 +227,7 @@ const ARTILLERY_SETUP: &str = concat!(
 /// The owner's live test of `defense arm`: a steel chest beside the engineer with mech armor, far more equipment than its grid holds
 /// and four of each gun; `{gps}` is the chest. Success is the gear the engineer ends up wearing (the check reads it).
 const ARM_CHEST_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force f.research_all_technologies() ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local f=e.force f.research_all_technologies() ",
     "local p=s.find_non_colliding_position('steel-chest',{e.position.x+3,e.position.y},8,0.5,true) ",
     "local c=s.create_entity{name='steel-chest',position=p,force=f} ",
     "for _,i in ipairs({{'mech-armor',1},{'fusion-reactor-equipment',80},{'solar-panel-equipment',40},{'battery-mk3-equipment',80},",
@@ -240,7 +240,7 @@ const ARM_CHEST_SETUP: &str = concat!(
 /// An empty iron chest near an engineer carrying spare ore and stone: `{gps}` is the chest. Success: the chest designated as storage in
 /// the engineer's memory and holding what it moved there.
 const MEMORY_CHEST_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface ",
     "local p=s.find_non_colliding_position('iron-chest',{e.position.x+6,e.position.y},8,0.5,true) ",
     "local c=s.create_entity{name='iron-chest',position=p,force=e.force} e.insert{name='iron-ore',count=300} e.insert{name='stone',count=250} ",
     "storage.eval_memory=c rcon.print(helpers.table_to_json({x=c.position.x,y=c.position.y}))",
@@ -248,7 +248,7 @@ const MEMORY_CHEST_SETUP: &str = concat!(
 
 /// DEFEND_SETUP on Lignumis: early research only (the basic turret; darts from the start), medium wrigglers, two loaded turrets.
 const LIGNUMIS_DEFEND_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
     "local bx,by=math.floor(e.position.x)+25.5,math.floor(e.position.y)+0.5 s.request_to_generate_chunks({bx+30,by},3) s.force_generate_chunk_requests() ",
     "for _,x in pairs(s.find_entities_filtered{area={{bx-90,by-40},{bx+90,by+40}},type={'tree','simple-entity','cliff'}}) do x.destroy() end ",
     "for _,x in pairs(s.find_entities_filtered{area={{bx-90,by-40},{bx+90,by+40}},force='enemy'}) do x.destroy() end ",
@@ -264,7 +264,7 @@ const LIGNUMIS_DEFEND_SETUP: &str = concat!(
 /// A chest with 30 peat 90 tiles east, the engineer with a pistol, darts and wood armor: the walk there is the job. The check sends
 /// three medium wrigglers at the engineer once it has set out.
 const LIGNUMIS_ATTACKED_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
     "local x,y=math.floor(e.position.x)+90.5,math.floor(e.position.y)+0.5 s.request_to_generate_chunks({x-45,y},4) s.force_generate_chunk_requests() ",
     "local area={{e.position.x-40,y-40},{x+40,y+40}} ",
     "for _,o in pairs(s.find_entities_filtered{area=area,type={'tree','simple-entity','cliff'}}) do o.destroy() end ",
@@ -278,7 +278,7 @@ const LIGNUMIS_ATTACKED_SETUP: &str = concat!(
 
 /// Two spawners and two small worms 60 tiles east of the engineer, which carries turrets and ammo for them: `{gps}` is the nest.
 const CLEAR_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
     "local x,y=math.floor(e.position.x)+60,math.floor(e.position.y) s.request_to_generate_chunks({x-30,y},4) s.force_generate_chunk_requests() ",
     "local area={{x-100,y-40},{x+40,y+40}} ",
     "for _,o in pairs(s.find_entities_filtered{area=area,type={'tree','simple-entity','cliff'}}) do o.destroy() end ",
@@ -296,7 +296,7 @@ const CLEAR_SETUP: &str = concat!(
 
 /// CLEAR_SETUP with medium worms (they out-range the gun turret) and the gear in a chest beside the engineer, not in its pockets.
 const CLEAR_WORMS_SETUP: &str = concat!(
-    "__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
+    "__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local f=e.force ",
     "local x,y=math.floor(e.position.x)+60,math.floor(e.position.y) s.request_to_generate_chunks({x-30,y},4) s.force_generate_chunk_requests() ",
     "local area={{x-100,y-40},{x+40,y+40}} ",
     "for _,o in pairs(s.find_entities_filtered{area=area,type={'tree','simple-entity','cliff'}}) do o.destroy() end ",
@@ -1004,7 +1004,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer__ local D=storage.eval_defend local s=game.surfaces[D.surface or 1] local loaded,n=0,0 for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player",position={D.x,D.y},radius=30}) do n=n+1 if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>=((D.native and D.released) and 1 or 5) then loaded=loaded+1 end end if loaded>=(D.need or 3) and not D.released then D.released=true D.units={} local g=s.create_unit_group{position={D.x+60,D.y},force="enemy"} for i=1,6 do local u=s.create_entity{name=D.native or "small-biter",position={D.x+58+i%3,D.y-3+i},force="enemy"} g.add_member(u) D.units[#D.units+1]=u end g.set_command{type=defines.command.attack_area,destination={D.x,D.y},radius=30,distraction=defines.distraction.by_enemy} end local alive=0 for _,u in ipairs(D.units or {}) do if u.valid then alive=alive+1 end end rcon.print(helpers.table_to_json({turrets=n,loaded=loaded,released=D.released==true,alive=alive,base=D.bait.valid,engineer=storage.engineers[0].entity.valid}))"#,
+                        r#"__ai-engineer-nayfall__ local D=storage.eval_defend local s=game.surfaces[D.surface or 1] local loaded,n=0,0 for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player",position={D.x,D.y},radius=30}) do n=n+1 if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>=((D.native and D.released) and 1 or 5) then loaded=loaded+1 end end if loaded>=(D.need or 3) and not D.released then D.released=true D.units={} local g=s.create_unit_group{position={D.x+60,D.y},force="enemy"} for i=1,6 do local u=s.create_entity{name=D.native or "small-biter",position={D.x+58+i%3,D.y-3+i},force="enemy"} g.add_member(u) D.units[#D.units+1]=u end g.set_command{type=defines.command.attack_area,destination={D.x,D.y},radius=30,distraction=defines.distraction.by_enemy} end local alive=0 for _,u in ipairs(D.units or {}) do if u.valid then alive=alive+1 end end rcon.print(helpers.table_to_json({turrets=n,loaded=loaded,released=D.released==true,alive=alive,base=D.bait.valid,engineer=storage.engineers[0].entity.valid}))"#,
                     )
                     .await?,
             )?;
@@ -1026,7 +1026,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer__ local D=storage.eval_attacked local r=storage.engineers[0] local e=r.entity local s=game.surfaces[D.unit.valid and D.unit.surface.index or e.surface.index] if not D.units and D.unit.valid and math.abs(e.position.x-D.from.x)+math.abs(e.position.y-D.from.y)>10 then D.units={} for i=1,3 do local u=s.create_entity{name="lignumis-medium-wriggler-pentapod",position={e.position.x+14,e.position.y-2+i},force="enemy"} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.by_damage} D.units[#D.units+1]=u end end local alive=0 for _,u in ipairs(D.units or {}) do if u.valid then alive=alive+1 end end local loaded=0 for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player"}) do if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then loaded=loaded+1 end end rcon.print(helpers.table_to_json({released=D.units~=nil,hit=r.defense~=nil and r.defense.hit~=nil,alive=alive,engineer=D.unit.valid and D.unit==e,peat=e.valid and e.get_item_count("peat")-D.had or 0,loaded=loaded}))"#,
+                        r#"__ai-engineer-nayfall__ local D=storage.eval_attacked local r=storage.engineers[0] local e=r.entity local s=game.surfaces[D.unit.valid and D.unit.surface.index or e.surface.index] if not D.units and D.unit.valid and math.abs(e.position.x-D.from.x)+math.abs(e.position.y-D.from.y)>10 then D.units={} for i=1,3 do local u=s.create_entity{name="lignumis-medium-wriggler-pentapod",position={e.position.x+14,e.position.y-2+i},force="enemy"} u.commandable.set_command{type=defines.command.attack,target=e,distraction=defines.distraction.by_damage} D.units[#D.units+1]=u end end local alive=0 for _,u in ipairs(D.units or {}) do if u.valid then alive=alive+1 end end local loaded=0 for _,t in ipairs(s.find_entities_filtered{type="ammo-turret",force="player"}) do if t.get_inventory(defines.inventory.turret_ammo).get_item_count()>0 then loaded=loaded+1 end end rcon.print(helpers.table_to_json({released=D.units~=nil,hit=r.defense~=nil and r.defense.hit~=nil,alive=alive,engineer=D.unit.valid and D.unit==e,peat=e.valid and e.get_item_count("peat")-D.had or 0,loaded=loaded}))"#,
                     )
                     .await?,
             )?;
@@ -1052,7 +1052,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer__ local D=storage.eval_clear local left=0 for _,n in ipairs(D.nest) do if n.valid then left=left+1 end end local r=storage.engineers[0] rcon.print(helpers.table_to_json({left=left,engineer=D.unit.valid and r.entity==D.unit,job=r.job and r.job.kind or "none"}))"#,
+                        r#"__ai-engineer-nayfall__ local D=storage.eval_clear local left=0 for _,n in ipairs(D.nest) do if n.valid then left=left+1 end end local r=storage.engineers[0] rcon.print(helpers.table_to_json({left=left,engineer=D.unit.valid and r.entity==D.unit,job=r.job and r.job.kind or "none"}))"#,
                     )
                     .await?,
             )?;
@@ -1071,7 +1071,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer__ local c=storage.eval_memory local m=storage.engineers[0].memory local role="none" for _,x in ipairs(m and m.chests or {}) do if x.entity==c then role=x.role end end rcon.print(helpers.table_to_json({role=role,items=c.valid and c.get_inventory(defines.inventory.chest).get_item_count() or -1}))"#,
+                        r#"__ai-engineer-nayfall__ local c=storage.eval_memory local m=storage.engineers[0].memory local role="none" for _,x in ipairs(m and m.chests or {}) do if x.entity==c then role=x.role end end rcon.print(helpers.table_to_json({role=role,items=c.valid and c.get_inventory(defines.inventory.chest).get_item_count() or -1}))"#,
                     )
                     .await?,
             )?;
@@ -1090,7 +1090,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer__ local D for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end local e=storage.engineers[0].entity local w=e.get_inventory(defines.inventory.character_armor)[1] local out={armor=w.valid_for_read and w.name or "none",generation=0,draw=0,belts=0,batteries=0,shields=0,guns=0} if w.valid_for_read and w.grid then local g=D.h.grid_report(w.grid) out.generation=g.generation_kw out.draw=g.sustained_kw out.free=g.free_cells for _,q in ipairs(w.grid.equipment) do if q.type=="belt-immunity-equipment" then out.belts=out.belts+1 elseif q.type=="battery-equipment" then out.batteries=out.batteries+1 elseif q.type=="energy-shield-equipment" then out.shields=out.shields+1 end end end local gs=e.get_inventory(defines.inventory.character_guns) local am=e.get_inventory(defines.inventory.character_ammo) for i=1,#gs do if gs[i].valid_for_read and am[i].valid_for_read then out.guns=out.guns+1 end end rcon.print(helpers.table_to_json(out))"#,
+                        r#"__ai-engineer-nayfall__ local D for k,v in pairs(package.loaded) do if type(k)=='string' and (k:find('scripts/defense',1,true) or k:find('scripts.defense',1,true)) then D=v end end local e=storage.engineers[0].entity local w=e.get_inventory(defines.inventory.character_armor)[1] local out={armor=w.valid_for_read and w.name or "none",generation=0,draw=0,belts=0,batteries=0,shields=0,guns=0} if w.valid_for_read and w.grid then local g=D.h.grid_report(w.grid) out.generation=g.generation_kw out.draw=g.sustained_kw out.free=g.free_cells for _,q in ipairs(w.grid.equipment) do if q.type=="belt-immunity-equipment" then out.belts=out.belts+1 elseif q.type=="battery-equipment" then out.batteries=out.batteries+1 elseif q.type=="energy-shield-equipment" then out.shields=out.shields+1 end end end local gs=e.get_inventory(defines.inventory.character_guns) local am=e.get_inventory(defines.inventory.character_ammo) for i=1,#gs do if gs[i].valid_for_read and am[i].valid_for_read then out.guns=out.guns+1 end end rcon.print(helpers.table_to_json(out))"#,
                     )
                     .await?,
             )?;
@@ -1122,7 +1122,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(
-                        r#"__ai-engineer__ local D=storage.eval_arty local a,n=D.arty,D.nest rcon.print(helpers.table_to_json({manual=a.valid and not a.artillery_auto_targeting,shells=a.valid and a.get_item_count("artillery-shell") or -1,nest=n.valid and (n.health<n.max_health and "hurt" or "untouched") or "destroyed"}))"#,
+                        r#"__ai-engineer-nayfall__ local D=storage.eval_arty local a,n=D.arty,D.nest rcon.print(helpers.table_to_json({manual=a.valid and not a.artillery_auto_targeting,shells=a.valid and a.get_item_count("artillery-shell") or -1,nest=n.valid and (n.health<n.max_health and "hurt" or "untouched") or "destroyed"}))"#,
                     )
                     .await?,
             )?;
@@ -1169,7 +1169,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(&tpl(
-                        r#"__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local function peat(x,y) local c=s.find_entities_filtered{name="wooden-chest",position={x,y},radius=0.4}[1] return c and c.get_item_count("peat") or 0 end rcon.print(helpers.table_to_json({dest=peat(@x@,@y@),source=peat(@sx@,@sy@),held=e.get_item_count("peat")}))"#,
+                        r#"__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local function peat(x,y) local c=s.find_entities_filtered{name="wooden-chest",position={x,y},radius=0.4}[1] return c and c.get_item_count("peat") or 0 end rcon.print(helpers.table_to_json({dest=peat(@x@,@y@),source=peat(@sx@,@sy@),held=e.get_item_count("peat")}))"#,
                         &[
                             ("x", &setup["x"]),
                             ("y", &setup["y"]),
@@ -1232,7 +1232,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(&tpl(
-                        r#"__ai-engineer__ local e=storage.engineers[0].entity local s=e.surface local c=s.find_entities_filtered{name="wooden-chest",position={@x@,@y@},radius=0.4}[1] rcon.print(helpers.table_to_json({chest=c~=nil,peat=c and c.get_item_count("peat") or 0,stone=c and c.get_item_count("stone") or 0,held=e.get_item_count("peat")}))"#,
+                        r#"__ai-engineer-nayfall__ local e=storage.engineers[0].entity local s=e.surface local c=s.find_entities_filtered{name="wooden-chest",position={@x@,@y@},radius=0.4}[1] rcon.print(helpers.table_to_json({chest=c~=nil,peat=c and c.get_item_count("peat") or 0,stone=c and c.get_item_count("stone") or 0,held=e.get_item_count("peat")}))"#,
                         &[("x", &setup["x"]), ("y", &setup["y"])],
                     ))
                     .await?,
@@ -1254,7 +1254,7 @@ async fn check(id: &str, world: &World<'_>, output: &str, setup: &Value) -> R<(b
             let r = parse(
                 &world
                     .lua(&tpl(
-                        r#"__ai-engineer__ local out={} local function on(p) return p and math.abs(p.x-@x@)<0.5 and math.abs(p.y-@y@)<0.5 end for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do local F=g.farm if F and (on(F.at) or on(F.site and F.site.tower)) then local L=F.loop out[#out+1]={status=g.status,built=L~=nil and L.built==true,crafted=L and L.crafted or 0,returned=L and L.returned or 0} end end rcon.print(helpers.table_to_json({goals=out}))"#,
+                        r#"__ai-engineer-nayfall__ local out={} local function on(p) return p and math.abs(p.x-@x@)<0.5 and math.abs(p.y-@y@)<0.5 end for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do local F=g.farm if F and (on(F.at) or on(F.site and F.site.tower)) then local L=F.loop out[#out+1]={status=g.status,built=L~=nil and L.built==true,crafted=L and L.crafted or 0,returned=L and L.returned or 0} end end rcon.print(helpers.table_to_json({goals=out}))"#,
                         &[("x", &setup["x"]), ("y", &setup["y"])],
                     ))
                     .await?,
@@ -1302,7 +1302,7 @@ fn loop_closed(goals: &[&Value]) -> bool {
 async fn goal_statuses(world: &World<'_>, item: &str) -> R<String> {
     world
         .lua(&format!(
-            "__ai-engineer__ local out={{}} for _,g in pairs((storage.goals and storage.goals[0] or {{list={{}}}}).list) do if g.item=={} then out[#out+1]=g.status end end rcon.print(table.concat(out,\",\"))",
+            "__ai-engineer-nayfall__ local out={{}} for _,g in pairs((storage.goals and storage.goals[0] or {{list={{}}}}).list) do if g.item=={} then out[#out+1]=g.status end end rcon.print(table.concat(out,\",\"))",
             json!(item)
         ))
         .await
@@ -1330,7 +1330,7 @@ fn told_after_done(output: &str) -> bool {
 async fn has_items(world: &World<'_>, item: &str, n: f64) -> R<(bool, String)> {
     let held = world
         .lua(&format!(
-            "__ai-engineer__ local r=storage.engineers and storage.engineers[0] rcon.print(r and r.entity.valid and r.entity.get_item_count({}) or 0)",
+            "__ai-engineer-nayfall__ local r=storage.engineers and storage.engineers[0] rcon.print(r and r.entity.valid and r.entity.get_item_count({}) or 0)",
             json!(item)
         ))
         .await?;
@@ -1532,7 +1532,7 @@ impl App<'_> {
                     // (Looked at every time, so the model gets a whole QUIET window once the goal is done.)
                     if scenario.waits_goals
                         && world
-                            .lua(r#"__ai-engineer__ local a=false for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do a=a or g.status=="ACTIVE" end rcon.print(tostring(a))"#)
+                            .lua(r#"__ai-engineer-nayfall__ local a=false for _,g in pairs((storage.goals and storage.goals[0] or {list={}}).list) do a=a or g.status=="ACTIVE" end rcon.print(tostring(a))"#)
                             .await?
                             == "true"
                     {
@@ -1542,7 +1542,7 @@ impl App<'_> {
                         // Waiting on its own timer (remind_me, up to 600 s: plants take minutes), a job or crafting it
                         // started (the app prints nothing while a long mine runs) isn't giving up.
                         let waiting = world
-                            .lua(r#"__ai-engineer__ local r=storage.engineers[0] rcon.print(tostring(r~=nil and (r.remind~=nil or (r.job~=nil and not r.job.auto) or r.crafting==true)))"#)
+                            .lua(r#"__ai-engineer-nayfall__ local r=storage.engineers[0] rcon.print(tostring(r~=nil and (r.remind~=nil or (r.job~=nil and not r.job.auto) or r.crafting==true)))"#)
                             .await?;
                         if waiting == "true" {
                             quiet_since = now;

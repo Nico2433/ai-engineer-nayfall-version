@@ -5,7 +5,7 @@ use super::*;
 use serde_json::json;
 use std::collections::HashMap;
 
-const REPO: &str = "Nico2433/ai-engineer";
+const REPO: &str = "Nico2433/ai-engineer-nayfall-version";
 const LINUX: &str = "x86_64-unknown-linux-gnu";
 
 struct Keys {

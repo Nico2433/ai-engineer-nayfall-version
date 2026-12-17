@@ -6,7 +6,7 @@ Implements the Factorio side of AI Engineer: second characters (several per owne
 
 ## Entry points and manifest
 
-- `info.json`: identifier `ai-engineer`, title `AI Engineer`, author `Xvv`, `factorio_version: "2.1"`, dependencies `base >= 2.0.0` plus the optional `? obsidiax` and `? lignumis` (mods with compat support: they load before ours when present and change nothing when absent). The version (`0.2.75` at this commit) is the project's only version source; `rust/tools/sync-version.sh` copies it into the Rust workspace.
+- `info.json`: identifier `ai-engineer-nayfall`, title `AI Engineer (Nayfall version)`, author `Nayfall, based on AI Engineer by Xvv`, incompatible with the original (`! ai-engineer`), `factorio_version: "2.1"`, dependencies `base >= 2.0.0` plus the optional `? obsidiax` and `? lignumis` (mods with compat support: they load before ours when present and change nothing when absent). The version (`0.2.76` at this commit) is the project's only version source; `rust/tools/sync-version.sh` copies it into the Rust workspace.
 - `control.lua`: runtime entry point; requires `util`, `engineer`, `jobs`, `gui`, `bridge`, `autopilot`, `goals`, `director`, `corpse`, `tasks`, `tools`, `world`, the compat loader (`scripts/compat/loader.lua`), `marks`, `roster`, `base_supply`, `farm`, `outpost`, `defense`, `chart`, `storm`, `memory` and `replace` from `scripts/`. Registers commands and events and delegates their logic to those modules.
 - `settings.lua`: the map settings (below).
 - `data.lua`: the shortcut-bar button and the `ai-engineer-toggle` key (Ctrl+Shift+E, rebindable) that open and close the chat window, and the window's own sprites (`graphics/`: `size.png`, `log-lines.png`, `tasks.png`, `shortcut-x24/x56.png`).

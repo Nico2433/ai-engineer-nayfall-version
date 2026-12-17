@@ -1025,7 +1025,7 @@ async fn power_and_steps(c: &Ctx<'_>) -> R<()> {
         let target = json!({"x":crate::case::number(dx)+0.5,"y":crate::case::number(dy)+0.5});
         let from = c.lua(POSITION).await?;
         for on in [false, true] {
-            c.lua(&format!(r#"__ai-engineer__ settings.global["ai-engineer-teleport-when-stuck"] = {{value = {on}}} rcon.print(1)"#)).await?;
+            c.lua(&format!(r#"__ai-engineer-nayfall__ settings.global["ai-engineer-teleport-when-stuck"] = {{value = {on}}} rcon.print(1)"#)).await?;
             c.tool("walk_to", target.clone()).await?;
             let lake = c.wait_for(JOB, 30_000).await?;
             check_eq!(

@@ -1,7 +1,7 @@
 // Generated once from the former scripts/test-fluid-lines.ts: the suite's Lua, byte for byte. `@x@` marks what the TS interpolated.
 
 /// TS line 21.
-pub const FL_1: &str = r#"__ai-engineer__ local FL, C, G for k, v in pairs(package.loaded) do if k:find("scripts.fluid_line") then FL = v elseif k:find("scripts.cells") then C = v elseif k:find("scripts.goals") then G = v end end local rec = storage.engineers[0] local s = rec.entity.surface local f = game.forces.player local o = rec.entity.position local home = storage.test_home or {x = o.x + 45, y = o.y} local function fake(id, fluid, recipe, pump) return {id = id, item = "sulfur", origin = "PLAYER", status = "ACTIVE", surface = s.name, kit = {inserter = "inserter", chest = "wooden-chest"}, fluid = {fluid = fluid or "water", pump_item = pump or "offshore-pump", pump_entity = pump or "offshore-pump", machine = "chemical-plant", machine_item = "chemical-plant", recipe = recipe or "sulfur"}, tasks = {}, rate = 10} end local function drive(goal, n, avoid) local done, code, why for i = 1, n do FL.clock = (FL.clock or 0) + 1 local S0 = goal.fluid_search local tag = S0 and (tostring(S0.stage) .. ":" .. tostring(S0.row and S0.row.k) .. ":" .. tostring(S0.pi) .. "/" .. tostring(S0.ci) .. "/" .. tostring(S0.ai) .. (S0.att and "a" or "") .. (S0.pcl and "L" or "") .. (S0.pc and "P" or "")) or "none" local p = helpers.create_profiler() local k0 = collectgarbage("count") local b, c, w = FL.step(rec, goal, home, avoid or function() return {} end, C) p.stop() rcon.print({"", "call ", i, " [", tag, "]: ", p, " kb ", math.floor(k0), ">", math.floor(collectgarbage("count"))}) if b then goal.block = b done = true break end if c then code, why = c, w break end end return done, code, why end "#;
+pub const FL_1: &str = r#"__ai-engineer-nayfall__ local FL, C, G for k, v in pairs(package.loaded) do if k:find("scripts.fluid_line") then FL = v elseif k:find("scripts.cells") then C = v elseif k:find("scripts.goals") then G = v end end local rec = storage.engineers[0] local s = rec.entity.surface local f = game.forces.player local o = rec.entity.position local home = storage.test_home or {x = o.x + 45, y = o.y} local function fake(id, fluid, recipe, pump) return {id = id, item = "sulfur", origin = "PLAYER", status = "ACTIVE", surface = s.name, kit = {inserter = "inserter", chest = "wooden-chest"}, fluid = {fluid = fluid or "water", pump_item = pump or "offshore-pump", pump_entity = pump or "offshore-pump", machine = "chemical-plant", machine_item = "chemical-plant", recipe = recipe or "sulfur"}, tasks = {}, rate = 10} end local function drive(goal, n, avoid) local done, code, why for i = 1, n do FL.clock = (FL.clock or 0) + 1 local S0 = goal.fluid_search local tag = S0 and (tostring(S0.stage) .. ":" .. tostring(S0.row and S0.row.k) .. ":" .. tostring(S0.pi) .. "/" .. tostring(S0.ci) .. "/" .. tostring(S0.ai) .. (S0.att and "a" or "") .. (S0.pcl and "L" or "") .. (S0.pc and "P" or "")) or "none" local p = helpers.create_profiler() local k0 = collectgarbage("count") local b, c, w = FL.step(rec, goal, home, avoid or function() return {} end, C) p.stop() rcon.print({"", "call ", i, " [", tag, "]: ", p, " kb ", math.floor(k0), ">", math.floor(collectgarbage("count"))}) if b then goal.block = b done = true break end if c then code, why = c, w break end end return done, code, why end "#;
 
 /// TS line 45.
 pub const PLANWITH_1: &str = r#"@FL@FL.debug = @e2@ @e3@@setup@local goal = @holder@ local done, code, why = drive(goal, 40, @avoidFn@) if done or code then rcon.print("END " .. (done and "done" or tostring(code)) .. " | " .. tostring(why)) end"#;
@@ -19,7 +19,7 @@ pub const WALLS_1: &str = r#"for x = @x0@, @x1@ do for y = @y0@, @y1@ do local w
 pub const BUILD_LINE_1: &str = r#"local g = storage.test_goals[1] local b = g.block local F = b.fluid local pump = s.create_entity{name = "offshore-pump", position = F.pump.position, direction = FL.dir(F.pump.direction), force = f} local m = s.create_entity{name = "chemical-plant", position = F.machine.position, direction = FL.dir(F.machine.direction), force = f} m.set_recipe("sulfur") s.create_entity{name = "wooden-chest", position = F.chest, force = f} s.create_entity{name = "inserter", position = F.inserter.position, direction = FL.dir(F.inserter.direction), force = f} for _, p in ipairs(F.pipes) do s.create_entity{name = "pipe", position = p, force = f} end "#;
 
 /// TS line 160. `always_day`: no lightning (it strikes only at night by default) to destroy the poles.
-pub const FULGORA_SETUP_1: &str = r#"__ai-engineer__ local f = game.forces.player for _, r in pairs({"solid-fuel-from-heavy-oil", "chemical-plant", "offshore-pump", "pipe", "pipe-to-ground", "inserter", "small-electric-pole", "wooden-chest"}) do f.recipes[r].enabled = true end local s = game.surfaces[@e1@] s.always_day = true local e = storage.engineers[0].entity local q = s.find_non_colliding_position("electric-energy-interface", {e.position.x - 6, e.position.y - 6}, 30, 1, true) local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 local pq = s.find_non_colliding_position("small-electric-pole", {q.x + 2, q.y}, 10, 1, true) s.create_entity{name = "small-electric-pole", position = pq, force = "player"} for name, n in pairs({["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 40, ["pipe-to-ground"] = 20, inserter = 2, ["wooden-chest"] = 2, ["small-electric-pole"] = 50}) do e.insert{name = name, count = n} end rcon.print(1)"#;
+pub const FULGORA_SETUP_1: &str = r#"__ai-engineer-nayfall__ local f = game.forces.player for _, r in pairs({"solid-fuel-from-heavy-oil", "chemical-plant", "offshore-pump", "pipe", "pipe-to-ground", "inserter", "small-electric-pole", "wooden-chest"}) do f.recipes[r].enabled = true end local s = game.surfaces[@e1@] s.always_day = true local e = storage.engineers[0].entity local q = s.find_non_colliding_position("electric-energy-interface", {e.position.x - 6, e.position.y - 6}, 30, 1, true) local eei = s.create_entity{name = "electric-energy-interface", position = q, force = "player"} eei.power_production = 10000000 / 60 eei.electric_buffer_size = 100000000 local pq = s.find_non_colliding_position("small-electric-pole", {q.x + 2, q.y}, 10, 1, true) s.create_entity{name = "small-electric-pole", position = pq, force = "player"} for name, n in pairs({["chemical-plant"] = 1, ["offshore-pump"] = 1, pipe = 40, ["pipe-to-ground"] = 20, inserter = 2, ["wooden-chest"] = 2, ["small-electric-pole"] = 50}) do e.insert{name = name, count = n} end rcon.print(1)"#;
 
 /// TS line 171.
 pub const LAKE_1: &str = r#"local cx, cy = @cx@, @cy@ local WATER, LAND = @water@, @land@ for _, x in pairs(s.find_entities_filtered{area = {{cx - 34, cy - 34}, {cx + 34, cy + 44}}}) do if x.type ~= "character" then x.destroy() end end local t = {} for x = cx - 32, cx + 32 do for y = cy - 32, cy + 42 do local water = x >= cx - 14 and x < cx + 4 and y >= cy - 14 and y < cy + 20 if water and x >= cx - 2 and x < cx + 2 and y >= cy - 1 and y < cy + 2 then water = false end if water and x == cx - 1 and y >= cy + 2 then water = false end t[#t + 1] = {name = water and WATER or LAND, position = {x, y}} end end s.set_tiles(t) for y = cy - 30, cy + 30 do local b = s.create_entity{name = "transport-belt", position = {cx + 4.5, y + 0.5}, direction = defines.direction.north, force = "player"} if b and y > cy + 20 then b.get_transport_line(1).insert_at_back({name = "iron-plate", count = 1}) end end "#;
@@ -80,7 +80,7 @@ pub const SAVELOAD_3: &str = r#"@FL@local g = storage.test_goals[1] for i = 1, 8
 pub const SAVELOAD_4: &str = r#"@FL@storage.outpost_turn = nil local a, b = storage.test_goals[1], fake("c1") FL.clock = 7000 local av = function() return {} end FL.step(rec, a, home, av, C) FL.step(rec, b, home, av, C) FL.step(rec, a, home, av, C) local out = {} for _, x in ipairs(storage.outpost_turn.q) do out[#out + 1] = x[1] end FL.clock = nil rcon.print(#out .. " " .. table.concat(out, ","))"#;
 
 /// TS line 310.
-pub const SAVELOAD_6: &str = r#"__ai-engineer__ local out = {} for _, x in ipairs(storage.outpost_turn.q) do out[#out + 1] = x[1] end rcon.print(#out .. " " .. table.concat(out, ","))"#;
+pub const SAVELOAD_6: &str = r#"__ai-engineer-nayfall__ local out = {} for _, x in ipairs(storage.outpost_turn.q) do out[#out + 1] = x[1] end rcon.print(#out .. " " .. table.concat(out, ","))"#;
 
 /// TS line 313.
 pub const SAVELOAD_7: &str = r#"@FL@local g = storage.test_goals[1] local n = 0 local av = function() return {} end for i = 1, 600 do FL.clock = 20000 + i local b = FL.step(rec, g, home, av, C) n = n + 1 if b then g.block = b break end end if not g.block then rcon.print(helpers.table_to_json({n = n, none = true})) return end local F = g.block.fluid rcon.print(helpers.table_to_json({n = n, pump = F.pump.position, machine = F.machine.position, dir = F.machine.direction, pipes = #F.pipes}))"#;
@@ -178,7 +178,7 @@ pub const DESYNC_3: &str = r#"@FL@local g = storage.test_goals[1] local av = fun
 pub const DESYNC_4: &str = r#"@FL@@TRACE@local t = trace(storage.test_goals[1], 50000, 120) rcon.print(helpers.table_to_json(t))"#;
 
 /// TS line 543.
-pub const GC_MODE_1: &str = r#"__ai-engineer__ local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end rcon.print(helpers.table_to_json({ok = U.gc and U.gc.ok, result = U.gc and U.gc.result}))"#;
+pub const GC_MODE_1: &str = r#"__ai-engineer-nayfall__ local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end rcon.print(helpers.table_to_json({ok = U.gc and U.gc.ok, result = U.gc and U.gc.result}))"#;
 
 /// TS line 553.
 pub const OFFSETS_DESYNC_1: &str = r#"@FL@local out = {} for _, m in ipairs({"oil-refinery", "chemical-plant"}) do for _, d in ipairs({{0, 1, 2, 3}, {0, 2}}) do FL.drop_runtime() local t = FL.offsets_total(m, d, 18) FL.drop_runtime() out[#out + 1] = {m = m, d = table.concat(d, ""), t = t, n = FL.offsets_calls(m, d, 18)} end end rcon.print(helpers.table_to_json(out))"#;
@@ -215,7 +215,7 @@ pub const SLICES_3: &str = r#"@FL@@BUILD_ALL@F.verdict, F.sweep = nil, nil FL.cl
 pub const SLICES_4: &str = r#"@FL@local U for k, v in pairs(package.loaded) do if k:match("scripts[./]util$") or k:match("scripts[./]util%.lua$") then U = v end end local g = storage.test_goals[1] local F = g.block.fluid FL.clock = 5000 U.take(24, 5000) local starved = FL.built(rec, g) local code, why, st, pending = FL.diagnose(rec, g, "fresh") local ticks, ans, why2 = 0 for t = 1, 12 do FL.clock = 5000 + t ticks = t ans, why2 = FL.built(rec, g) if ans ~= nil then break end end rcon.print(helpers.table_to_json({starved = starved == nil, pending = pending == true, ticks = ticks, answer = ans == nil and "nil" or tostring(ans), why = why2 or ""}))"#;
 
 /// TS line 627.
-pub const BOXES_1: &str = r#"__ai-engineer__ local P for k, v in pairs(package.loaded) do if k:match("scripts[./]plan$") or k:match("scripts[./]plan%.lua$") then P = v end end "#;
+pub const BOXES_1: &str = r#"__ai-engineer-nayfall__ local P for k, v in pairs(package.loaded) do if k:match("scripts[./]plan$") or k:match("scripts[./]plan%.lua$") then P = v end end "#;
 
 /// TS line 628.
 pub const BOXES_2: &str = r#"@PLAN@local boxes = {{kind = "output", index = 1}, {kind = "input", index = 2}, {kind = "output", index = 3}, {kind = "input", index = 4}} local b = P.bind_boxes(boxes, {inputs = {"a", "b"}, outputs = {"x", "y"}, in_list = {{name = "a", index = 2}, {name = "b", index = 1}}, out_list = {{name = "x", index = 2}, {name = "y"}}}) rcon.print(helpers.table_to_json({a = b and b.inputs.a, b = b and b.inputs.b, x = b and b.outputs.x, y = b and b.outputs.y}))"#;
@@ -367,7 +367,7 @@ pub const FIELD_5: &str = r#"local stale = s.find_entities_filtered{name = "crud
 pub const FIELD_6: &str = r#"for _, x in ipairs(s.find_entities_filtered{name = "pumpjack"}) do x.destroy() end storage.goals[7] = {next = 2, list = {{id = "g9", item = "iron-plate", origin = "PLAYER", status = "ACTIVE", surface = s.name, tasks = {}, rate = 1, block = {area = {left_top = {x = math.floor(o.x) + 20, y = math.floor(o.y) + 4}, right_bottom = {x = math.floor(o.x) + 40, y = math.floor(o.y) + 24}}}}}} G.touch(storage.goals[7].list[1], 7) rcon.print(1)"#;
 
 /// TS line 943.
-pub const FIELD_7: &str = r#"__ai-engineer__ storage.goals[7] = nil rcon.print(1)"#;
+pub const FIELD_7: &str = r#"__ai-engineer-nayfall__ storage.goals[7] = nil rcon.print(1)"#;
 
 /// TS line 944.
 pub const FIELD_8: &str = r#"@FL@G.migrate() rcon.print(1)"#;
@@ -598,7 +598,7 @@ pub const CONCRETE_14: &str = r#"@GOAL@rec.auto = rec.auto or {fails = {}, skip 
 
 /// TS line 1449.
 pub const CONCRETE_15: &str =
-    r#"__ai-engineer__ rcon.print(storage.engineers[0].job == nil and "idle" or "busy")"#;
+    r#"__ai-engineer-nayfall__ rcon.print(storage.engineers[0].job == nil and "idle" or "busy")"#;
 
 /// TS line 1450.
 pub const CONCRETE_16: &str =
@@ -677,7 +677,7 @@ pub const FULGORA_REPAIR_18: &str = r#"@GOAL@local J for k, v in pairs(package.l
 
 /// TS line 1574.
 pub const FULGORA_REPAIR_20: &str =
-    r#"__ai-engineer__ rcon.print(storage.engineers[0].job == nil and "idle" or "busy")"#;
+    r#"__ai-engineer-nayfall__ rcon.print(storage.engineers[0].job == nil and "idle" or "busy")"#;
 
 /// TS line 1576.
 pub const FULGORA_REPAIR_21: &str = r#"@GOAL@rcon.print(s.count_entities_filtered{name = F.ground.entity, position = @ground@, radius = 0.4})"#;
@@ -704,10 +704,10 @@ pub const FULGORA_REPAIR_27: &str = r#"game.speed = 1 rcon.print(1)"#;
 pub const FULGORA_1: &str = r#"@FL@local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local b = goal.block local F = b.fluid local pump = s.find_entities_filtered{name = F.pump.entity, position = F.pump.position, radius = 1}[1] local m = FL.machine(rec, goal) local units, n = 0, 0 for _, v in pairs(F.units) do n = n + 1 if v ~= 0 then units = units + 1 end end local areas = G.areas_on(s.name) rcon.print(helpers.table_to_json({state = FL.port_state(F, pump, m), bound = n, with_unit = units, parts = 2 + #F.pipes + 2 + (F.pole and 1 or 0) + #(F.line or {}), boxes = #b.boxes, areas = #areas, search = goal.fluid_search == nil, sweeps = F.sweeps_checked or 0, verdict = F.verdict and F.verdict.code or "none", box = F.box}))"#;
 
 /// TS line 1628.
-pub const ROW_FULGORA_1: &str = r#"__ai-engineer__ storage.engineers[0].entity.insert{name = "chemical-plant", count = 1} rcon.print(1)"#;
+pub const ROW_FULGORA_1: &str = r#"__ai-engineer-nayfall__ storage.engineers[0].entity.insert{name = "chemical-plant", count = 1} rcon.print(1)"#;
 
 /// TS line 1632.
-pub const ROW_FULGORA_2: &str = r#"__ai-engineer__ rcon.print(game.surfaces[@e1@].count_entities_filtered{name = "chemical-plant"})"#;
+pub const ROW_FULGORA_2: &str = r#"__ai-engineer-nayfall__ rcon.print(game.surfaces[@e1@].count_entities_filtered{name = "chemical-plant"})"#;
 
 /// TS line 1641.
 pub const ROW_FULGORA_3: &str = r#"@FL@local goal for _, x in pairs(storage.goals[0].list) do if x.fluid then goal = x end end local b = goal.block local code, why, st, pend = FL.diagnose(rec, goal, true) local ms = {} for i, sg in ipairs(FL.slots(goal)) do local F = sg.block.fluid local c1, w1 = FL.diagnose(rec, sg, true) ms[#ms + 1] = {i, F.machine.position, c1, w1, FL.machine(rec, sg) ~= nil} end rcon.print(serpent.line({code = code, why = why, pend = pend, placed = b and b.placed, slots = ms, diag = goal.fluid_diag, problem = goal.fluid_problem, st = goal.tasks[#goal.tasks].status, bt = goal.tasks[#goal.tasks - 1].status}, {comment = false}))"#;

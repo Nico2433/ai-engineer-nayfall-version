@@ -1,4 +1,6 @@
--- AI Engineer: a second engineer driven by Claude through the helper app.
+-- AI Engineer (Nayfall version): a second engineer driven by a model through the helper app. A fork of AI Engineer by Xvv.
+-- The mod's name is `ai-engineer-nayfall`; the settings, locale keys, custom inputs and the `aie` command keep the original's `ai-engineer-*`/`aie`
+-- names: info.json declares `! ai-engineer` (incompatible), so the original can never be loaded beside this mod and nothing clashes.
 -- The memory collector in generational mode (docs/plans/fluids-complex.md, planner ticks): the planner's route calls churn a lot of small tables and strings,
 -- and the default (incremental) collector turned that into single calls of 3-9 ms (a row of seven machines: 25 of 174,000 calls over 2.5 ms; none, and 10 MB
 -- instead of 26, in this mode). Set in the main chunk, so it holds on a new game and on every load alike. Nothing in the simulation reads the collector (no

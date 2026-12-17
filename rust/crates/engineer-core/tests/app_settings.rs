@@ -217,7 +217,7 @@ fn update_versions_compare_and_drafts_and_prereleases_are_never_offered() {
     assert_eq!(parse_version("1.2"), None);
     assert_eq!(parse_version("nightly"), None);
     let rel = |tag: &str, extra: Value| {
-        let mut v = json!({"tag_name": tag, "html_url": "https://github.com/Nico2433/ai-engineer/releases/tag/x"});
+        let mut v = json!({"tag_name": tag, "html_url": "https://github.com/Nico2433/ai-engineer-nayfall-version/releases/tag/x"});
         for (k, x) in extra.as_object().unwrap() {
             v[k] = x.clone();
         }

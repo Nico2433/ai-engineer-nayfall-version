@@ -478,9 +478,9 @@ impl Server {
         // The mod: the embedded zip (what a player installs), or a folder copy for historical versions.
         if options.mod_dir.is_some() || options.mod_version.is_some() {
             let from = options.mod_dir.clone().unwrap_or_else(tree_mod);
-            copy_dir(&from, &mods.join("ai-engineer"))?;
+            copy_dir(&from, &mods.join("ai-engineer-nayfall"))?;
             if let Some(v) = &options.mod_version {
-                let info = mods.join("ai-engineer").join("info.json");
+                let info = mods.join("ai-engineer-nayfall").join("info.json");
                 let text = std::fs::read_to_string(&info).map_err(|e| io(&info, e))?;
                 std::fs::write(&info, with_version(&text, v)?).map_err(|e| io(&info, e))?;
             }
@@ -533,7 +533,7 @@ impl Server {
             json!({"name": "quality", "enabled": dlc}),
             json!({"name": "space-age", "enabled": dlc}),
             json!({"name": "recycler", "enabled": dlc}),
-            json!({"name": "ai-engineer", "enabled": true}),
+            json!({"name": "ai-engineer-nayfall", "enabled": true}),
         ];
         list.extend(
             extra
@@ -816,9 +816,10 @@ impl Server {
         self.command(&format!("/sc {code}")).await
     }
 
-    /// `/sc __ai-engineer__ <code>`: Lua inside the mod (its `package.loaded`, its `storage`).
+    /// `/sc __ai-engineer-nayfall__ <code>`: Lua inside the mod (its `package.loaded`, its `storage`).
     pub async fn mod_lua(&self, code: &str) -> R<String> {
-        self.command(&format!("/sc __ai-engineer__ {code}")).await
+        self.command(&format!("/sc __ai-engineer-nayfall__ {code}"))
+            .await
     }
 
     fn json_of(text: &str) -> R<Value> {

@@ -22,7 +22,7 @@ fn q(s: &str) -> String {
 // reports its plantable cells; a foundry freezes away from heat with observe's hint and stays warm by a heat source.
 pub(super) async fn check_obsidiax_site(w: &World<'_>) -> R<String> {
     let case = "planets/site";
-    let ai = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local SI for k, v in pairs(package.loaded) do if k:find("scripts.site") then SI = v end end "##;
+    let ai = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local SI for k, v in pairs(package.loaded) do if k:find("scripts.site") then SI = v end end "##;
     let mut out: Vec<String> = vec![];
     tool(w, "stop", json!({})).await?;
     // (The kit's stone furnace in hand, as at the start of the owner's session; earlier checks may have used it.)
@@ -286,9 +286,9 @@ pub(super) async fn check_obsidiax_site(w: &World<'_>) -> R<String> {
 pub(super) async fn check_seed_goal(w: &World<'_>) -> R<String> {
     let case = "planets/seed-goal";
     let s = q(&w.surface);
-    let ai = "__ai-engineer__ local b = storage.goals[0] ";
+    let ai = "__ai-engineer-nayfall__ local b = storage.goals[0] ";
     w.lua(&tpl(
-        r##"__ai-engineer__ game.forces.player.technologies["rocks-iron-copper"].research_recursive() storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} local b = storage.goals[0] b.list[#b.list + 1] = {id = "gfarm", key = "farm:iron-rock-bacteria:" .. @S@, kind = "farm", item = "iron-rock-bacteria", rate = 10, origin = "PLAYER", root_origin = "PLAYER", status = "PAUSED", paused_from = "ACTIVE", surface = @S@, made = 0, units = {}, samples = {}, trace = {}, tasks = {}, farm = {plant = "iron-rock-tree", seed = "iron-rock-seed", product = "iron-rock-bacteria", products = {"iron-rock-bacteria"}, harvested = 0, seen = 0, tower = "obsidiax-agricultural-tower"}} rcon.print(1)"##,
+        r##"__ai-engineer-nayfall__ game.forces.player.technologies["rocks-iron-copper"].research_recursive() storage.goals = storage.goals or {} storage.goals[0] = storage.goals[0] or {next = 1, list = {}} local b = storage.goals[0] b.list[#b.list + 1] = {id = "gfarm", key = "farm:iron-rock-bacteria:" .. @S@, kind = "farm", item = "iron-rock-bacteria", rate = 10, origin = "PLAYER", root_origin = "PLAYER", status = "PAUSED", paused_from = "ACTIVE", surface = @S@, made = 0, units = {}, samples = {}, trace = {}, tasks = {}, farm = {plant = "iron-rock-tree", seed = "iron-rock-seed", product = "iron-rock-bacteria", products = {"iron-rock-bacteria"}, harvested = 0, seen = 0, tower = "obsidiax-agricultural-tower"}} rcon.print(1)"##,
         &[("S", &s)],
     ))
     .await?;
@@ -354,7 +354,7 @@ pub(super) async fn check_lava_heat(w: &World<'_>) -> R<String> {
     let case = "planets/lava-heat";
     let f = "obsidiax-foundry";
     let h = "obsidiax-heat-pipe";
-    let ai = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end local function lava4(p) local px, py = math.floor(p.x), math.floor(p.y) for dx = -4, 4 do for dy = -4, 4 do if s.get_tile(px + dx, py + dy).name == "lava" then return true end end end return false end local function heat(p, r) return #s.find_entities_filtered{type = {"heat-pipe", "heat-interface", "reactor"}, position = p, radius = r} end "##;
+    let ai = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local U for k, v in pairs(package.loaded) do if k:find("scripts.util") then U = v end end local function lava4(p) local px, py = math.floor(p.x), math.floor(p.y) for dx = -4, 4 do for dy = -4, 4 do if s.get_tile(px + dx, py + dy).name == "lava" then return true end end end return false end local function heat(p, r) return #s.find_entities_filtered{type = {"heat-pipe", "heat-interface", "reactor"}, position = p, radius = r} end "##;
     let at = |p: &Value| format!("{{{}, {}}}", p["x"], p["y"]);
     let state = async |p: &Value| -> R<Value> {
         parse(
@@ -528,7 +528,7 @@ pub(super) async fn check_tower_soil(w: &World<'_>) -> R<String> {
     let case = "planets/tower-soil";
     let t = "burner-agricultural-tower";
     let seed = "gold-stromatolite-seed";
-    let ai = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
+    let ai = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface "##;
     // Three spots 40 tiles apart, each a cleared 21x21 of grass; the first two with natural-gold-soil under 2 cells.
     let spots = parse(
         &w.lua(&tpl(
@@ -863,7 +863,7 @@ pub(super) async fn check_fuel_hint(w: &World<'_>) -> R<String> {
     let reason = r["result"]["reason"].as_str().unwrap_or("").to_string();
     let id = r["result"]["id"].clone();
     let full = tool(w, "goal", json!({"action": "status", "id": id})).await?["result"].to_string();
-    w.lua("__ai-engineer__ storage.goals[0] = nil rcon.print(1)")
+    w.lua("__ai-engineer-nayfall__ storage.goals[0] = nil rcon.print(1)")
         .await?;
     check!(
         case,
@@ -882,8 +882,7 @@ pub(super) async fn check_fuel_hint(w: &World<'_>) -> R<String> {
 // stays warm and works, cubes reach the engineer, the ice foundries burn fuel, packs come out; then the starved-wait text (goals.note_waiting).
 pub(super) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
     let case = "planets/cube-fuel";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     let held = w.lua(&format!(r##"{ai}local c = {{}} for k, v in pairs(e.get_main_inventory().get_contents()) do c[#c + 1] = v.name .. "=" .. v.count end table.sort(c) rcon.print(table.concat(c, ","))"##)).await?;
     check!(
@@ -989,8 +988,7 @@ pub(super) async fn check_cube_fuel(w: &World<'_>) -> R<String> {
 // chest or the owner), turning BLOCKED when nothing changes. Prints the fuels the foundry takes (from the prototypes).
 pub(super) async fn check_cube_cycle(w: &World<'_>, keep: u32, in_tower: bool) -> R<String> {
     let case = "planets/cube-cycle";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     let fuels = w.lua(&format!(r##"{ai}local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end local o = {{}} local b = R.burner(prototypes.entity["obsidiax-foundry"]) for _, x in ipairs(R.fuels()) do if R.burns(b, x.name) then o[#o + 1] = x.name end end table.sort(o) rcon.print(table.concat(o, ","))"##)).await?;
     check!(
@@ -1096,8 +1094,7 @@ pub(super) async fn check_cube_cycle(w: &World<'_>, keep: u32, in_tower: bool) -
 // the farm is automated, the carrying is by hand), and the goal completes. Asserts the farm goal exists and bacteria were taken from its chest.
 pub(super) async fn check_farm_supply(w: &World<'_>) -> R<String> {
     let case = "planets/farm-supply";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}local n = 0 for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do n = n + c.remove_item{{name = "obsidiax-obsidian-cube", count = 1000}} end for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do if c.get_item_count("lucky-coin") > 0 then c.insert{{name = "obsidiax-obsidian-cube", count = 4}} break end end f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(n)"##)).await?;
     let left = w.lua(&format!(r##"{ai}local c = f.get_spawn_position(e.surface) local trees = e.surface.find_entities_filtered{{name = "iron-rock-tree"}} table.sort(trees, function(a, b) local da = (a.position.x - c.x) ^ 2 + (a.position.y - c.y) ^ 2 local db = (b.position.x - c.x) ^ 2 + (b.position.y - c.y) ^ 2 if da ~= db then return da < db end if a.position.x ~= b.position.x then return a.position.x < b.position.x end return a.position.y < b.position.y end) for i = 25, #trees do trees[i].destroy() end rcon.print(#e.surface.find_entities_filtered{{name = "iron-rock-tree"}} .. " " .. e.get_item_count("obsidiax-obsidian-cube"))"##)).await?;
@@ -1145,7 +1142,7 @@ pub(super) async fn check_farm_supply(w: &World<'_>) -> R<String> {
     );
     // The farm's six seeds are spent: the goal making more (from lava) takes the harvest first and builds its line, whatever the red-science goal
     // wants of it (before, that goal carried all off and the loop never started).
-    let seed_state = r##"__ai-engineer__ local sg for _, x in ipairs(storage.goals[0].list) do if x.for_farm then sg = x end end rcon.print(sg and (sg.id .. " " .. sg.status .. " " .. tostring(sg.block ~= nil and sg.block.placed)) or "none")"##;
+    let seed_state = r##"__ai-engineer-nayfall__ local sg for _, x in ipairs(storage.goals[0].list) do if x.for_farm then sg = x end end rcon.print(sg and (sg.id .. " " .. sg.status .. " " .. tostring(sg.block ~= nil and sg.block.placed)) or "none")"##;
     w.lua("game.speed = 10 rcon.print(1)").await?;
     let t0 = Instant::now();
     let mut sgs = w.lua(seed_state).await?;
@@ -1168,8 +1165,7 @@ pub(super) async fn check_farm_supply(w: &World<'_>) -> R<String> {
 // can't be, the goal says how far the nearest lava is. Run until the column is placed or the goal blocks.
 pub(super) async fn check_far_lava(w: &World<'_>) -> R<String> {
     let case = "planets/far-lava";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     let moved = w.lua(&format!(r##"{ai}local s = e.surface local R for k, v in pairs(package.loaded) do if k:find("scripts.power") then R = v end end local c = f.get_spawn_position(s) local best, bd = nil, 0 for r = 30, 150, 20 do for a = 0, 340, 20 do local p = {{x = math.floor(c.x + r * math.cos(math.rad(a))) + 0.5, y = math.floor(c.y + r * math.sin(math.rad(a))) + 0.5}} if s.is_chunk_generated({{math.floor(p.x / 32), math.floor(p.y / 32)}}) and not s.get_tile(p.x, p.y).collides_with("water_tile") and s.can_place_entity{{name = "obsidiax-foundry", position = p}} then local _, d = R.nearest_water(s, p, 256, "lava") if d and d > bd then best, bd = p, d end end end end if not best then rcon.print("none") return end e.teleport(best) rec.auto = rec.auto or {{fails = {{}}, skip = {{}}, skipped = {{}}}} rec.auto.home = best local lava = R.tiles_of("lava") local t = {{}} for _, tl in ipairs(s.find_tiles_filtered{{name = lava, position = best, radius = 170}}) do t[#t + 1] = {{name = "obsidiax-tile", position = tl.position}} end s.set_tiles(t) local pond = nil for _, d in ipairs({{{{60, 0}}, {{-60, 0}}, {{0, 60}}, {{0, -60}}, {{45, 45}}, {{-45, -45}}}}) do local q = {{x = math.floor(best.x + d[1]), y = math.floor(best.y + d[2])}} local ok = true for dx = -4, 9 do for dy = -4, 9 do local tl = s.get_tile(q.x + dx, q.y + dy) if not tl.valid or tl.collides_with("water_tile") then ok = false end end end if ok and not pond and s.is_chunk_generated({{math.floor(q.x / 32), math.floor(q.y / 32)}}) then pond = q end end if pond then local pt = {{}} for dx = 0, 4 do for dy = 0, 4 do pt[#pt + 1] = {{name = lava[1], position = {{pond.x + dx, pond.y + dy}}}} end end s.set_tiles(pt) end local _, d2 = R.nearest_water(s, best, 256, "lava") rcon.print(math.floor(best.x) .. "," .. math.floor(best.y) .. " lava " .. math.floor(d2 or -1) .. " (was " .. math.floor(bd) .. ", " .. #t .. " tiles removed, a 5x5 pond at " .. tostring(pond and pond.x) .. "," .. tostring(pond and pond.y) .. ")")"##)).await?;
     check!(
@@ -1233,8 +1229,7 @@ pub(super) async fn check_far_lava(w: &World<'_>) -> R<String> {
 // goal). A wait that isn't the fuel's own cycle never blocks the goal either.
 pub(super) async fn check_hand_busy(w: &World<'_>) -> R<String> {
     let case = "planets/hand-busy";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     let out = w.lua(&format!(r##"{ai}local A, G for k, v in pairs(package.loaded) do if k:find("scripts.autopilot") then A = v elseif k:find("scripts.goals") then G = v end end for _, t in ipairs({{"obsidiax-welcome", "rocks-iron-copper", "iron-bacteria-basic", "copper-bacteria-basic"}}) do f.technologies[t].researched = true end storage.fuel_for = {{}} local s = e.surface local p = s.find_non_colliding_position("obsidiax-foundry", e.position, 30, 1) local m = s.create_entity{{name = "obsidiax-foundry", position = p, force = f}} m.set_recipe("iron-bacteria-basic") m.insert{{name = "obsidiax-obsidian-cube", count = 3}} m.insert{{name = "iron-rock-bacteria", count = 10}} rec.built = rec.built or {{}} rec.built[m.unit_number] = m rec.auto = rec.auto or {{fails = {{}}, skip = {{}}, skipped = {{}}}} rec.auto.hand_spots = {{["iron-bacteria-basic"] = {{x = m.position.x, y = m.position.y}}}} local action, why = A.hand_smelt(rec, {{}}, "obsidiax-obsidian-cube", 5, f.recipes["copper-bacteria-basic"]) local g = {{id = "gx", item = "x", status = "ACTIVE", origin = "PLAYER", rate = 1, tasks = {{}}, trace = {{}}}} local first = "getting smelt:iron-plate needs smelt:iron-plate itself; waiting" G.note_waiting(rec, g, nil, first) g.waiting.since = game.tick - G.WAIT_BLOCK_TICKS - 1 G.note_waiting(rec, g, nil, first) rcon.print(helpers.table_to_json({{action = action ~= nil, why = why or "", status = g.status}}))"##)).await?;
     let v = parse(&out)?;
@@ -1257,8 +1252,7 @@ pub(super) async fn check_hand_busy(w: &World<'_>) -> R<String> {
 // it chops a tree, instead of failing "blocked by copper-rock-tree" (EXECUTOR_ERROR after three tries).
 pub(super) async fn check_plant_clear(w: &World<'_>) -> R<String> {
     let case = "planets/plant-clear";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     let at = w.lua(&format!(r##"{ai}local G for k, v in pairs(package.loaded) do if k:find("scripts.goals") then G = v end end local p for _, d in ipairs({{{{-14, -14}}, {{-14, 14}}, {{14, 14}}, {{14, -14}}, {{-28, 0}}, {{28, 0}}}}) do local q = e.surface.find_non_colliding_position("wooden-chest", {{e.position.x + d[1], e.position.y + d[2]}}, 6, 1) if not p and q and not G.in_farm_area(rec, q) then p = q end end local t = e.surface.create_entity{{name = "copper-rock-tree", position = p, force = "neutral"}} e.insert{{name = "wooden-chest", count = 1}} rcon.print(t.position.x .. "," .. t.position.y)"##)).await?;
     let (x, y) = at.split_once(',').ok_or("no tree")?;
@@ -1289,8 +1283,7 @@ pub(super) async fn check_plant_clear(w: &World<'_>) -> R<String> {
 // NO_MATERIAL while the farm can be had; it goes on and the farm harvests.
 pub(super) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
     let case = "planets/midrun-exhaust";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(1)"##)).await?;
     let r = tool(
@@ -1359,8 +1352,7 @@ pub(super) async fn check_midrun_exhaust(w: &World<'_>) -> R<String> {
 // seeds to the tower. Asserts the farm harvests well past its starting seeds, that seeds were made and the farm says where they come from.
 pub(super) async fn check_seed_loop(w: &World<'_>) -> R<String> {
     let case = "planets/seed-loop";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}local n = 0 for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do c.remove_item{{name = "obsidiax-obsidian-cube", count = 1000}} end for _, c in pairs(e.surface.find_entities_filtered{{type = "container", force = "neutral"}}) do if c.get_item_count("lucky-coin") > 0 then c.insert{{name = "obsidiax-obsidian-cube", count = 12}} break end end f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} rcon.print(1)"##)).await?;
     let r = tool(
@@ -1409,8 +1401,7 @@ pub(super) async fn check_seed_loop(w: &World<'_>) -> R<String> {
 // Looked for in one tick, it held the game for minutes (the eval's "Factorio didn't answer in time").
 pub(super) async fn check_column_search(w: &World<'_>) -> R<String> {
     let case = "planets/column-search";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}for _, t in ipairs({{"obsidiax-welcome", "rocks-iron-copper", "iron-bacteria-basic", "copper-bacteria-basic", "electronics", "steam-power", "automation-science-pack", "automation"}}) do f.technologies[t].researched = true end storage.fuel_for = {{}} rcon.print(1)"##)).await?;
     let r = tool(
@@ -1472,8 +1463,7 @@ pub(super) async fn check_column_search(w: &World<'_>) -> R<String> {
 // ice foundries make packs.
 pub(super) async fn check_soak(w: &World<'_>) -> R<String> {
     let case = "planets/soak";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     // (The eval's start: nothing researched, no rate given.)
     let r = tool(w, "goal", json!({"item": "automation-science-pack"})).await?;
@@ -1534,8 +1524,7 @@ pub(super) async fn check_soak(w: &World<'_>) -> R<String> {
 // time, so the goals' machines were never fed again (a 40-minute silence in the eval). Said once instead, and the goal goes on.
 pub(super) async fn check_no_coal(w: &World<'_>) -> R<String> {
     let case = "planets/no-coal";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}f.technologies["obsidiax-welcome"].researched = true storage.fuel_for = {{}} for _, t in pairs(e.surface.find_entities_filtered{{name = "wood-rock-tree"}}) do t.destroy() end e.remove_item{{name = "coal", count = 1000}} local p = e.surface.find_non_colliding_position("burner-inserter", {{e.position.x + 3, e.position.y + 3}}, 10, 1) local b = e.surface.create_entity{{name = "burner-inserter", position = p, force = f}} rec.built = rec.built or {{}} rec.built[b.unit_number] = b b.get_fuel_inventory().clear() rcon.print(1)"##)).await?;
     let r = tool(
@@ -1586,8 +1575,7 @@ pub(super) async fn check_no_coal(w: &World<'_>) -> R<String> {
 /// again when research finishes: the same goal goes ACTIVE (keeping its id) within a few seconds.
 pub(super) async fn check_replan(w: &World<'_>) -> R<String> {
     let case = "planets/replan";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do g.status = "CANCELLED" end f.technologies["obsidiax-welcome"].researched = false storage.fuel_for = {{}} rcon.print(1)"##)).await?;
     let r = tool(
@@ -1640,8 +1628,7 @@ pub(super) async fn check_replan(w: &World<'_>) -> R<String> {
 
 pub(super) async fn check_burner_science(w: &World<'_>) -> R<String> {
     let case = "planets/burner-science";
-    let ai =
-        "__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
+    let ai = "__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local f = e.force ";
     tool(w, "stop", json!({})).await?;
     w.lua(&format!(r##"{ai}for _, g in ipairs(storage.goals and storage.goals[0] and storage.goals[0].list or {{}}) do g.status = "CANCELLED" end for _, t in ipairs({{"obsidiax-welcome", "rocks-iron-copper", "iron-bacteria-basic", "copper-bacteria-basic", "electronics", "steam-power", "automation-science-pack", "automation"}}) do f.technologies[t].researched = true end storage.fuel_for = {{}} for n, k in pairs({{["obsidiax-ice-foundry"] = 4, ["burner-inserter"] = 20, ["wooden-chest"] = 6, ["transport-belt"] = 60, ["obsidiax-obsidian-cube"] = 100, coal = 100, ["iron-plate"] = 200, ["copper-plate"] = 100}}) do e.insert{{name = n, count = k}} end rcon.print(1)"##)).await?;
     // Before any recipe gives cubes: still the ice foundry (blocked on its fuel), never an electric assembler nothing can power.

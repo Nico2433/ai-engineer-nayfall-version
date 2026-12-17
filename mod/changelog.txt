@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.76
+Date: 17. 12. 2026
+  Changes:
+    - The mod is renamed `ai-engineer-nayfall` ("AI Engineer (Nayfall version)", a fork of AI Engineer by Xvv) so it doesn't clash with the original on the mod portal or in a mods folder. info.json declares the original `ai-engineer` incompatible (`! ai-engineer`); the settings, locale keys, custom inputs and the `aie` RCON command keep their `ai-engineer-*` names for that reason. Installing from the app disables the original in mod-list.json (its files stay).
+    - MIGRATION: a save that ran the mod under the old name `ai-engineer` loses the engineer's saved state when loaded with this one (Factorio keeps a mod's `storage` under its name): the engineer is created again, goals, memory and tasks start empty. Buildings, items and the map stay. Mod settings set under the old name are not carried over either.
+    - Engineers reveal the map around themselves like a player's character (chart.lua: a chart round them every 32 tiles walked or 10 s; the map setting "Chart the map around engineers", default on); before, only with keep-busy.
+    - `/ai` alone no longer opens the chat window: it says how to talk (a message, the reply comes in the game chat) and where the window is (the AI Engineer button, Ctrl+Shift+E).
+---------------------------------------------------------------------------------------------------
 Version: 0.2.75
 Date: 17. 12. 2026
   Changes:

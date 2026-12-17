@@ -166,7 +166,8 @@ async fn lignumis_checks(
         .await?;
     println!("  chests after maintenance: {clean}");
     // Peat dropped into a goal chest (as a leeching inserter did) is taken out and kept as fuel.
-    let peat = r#"__ai-engineer__ rcon.print(storage.engineers[0].entity.get_item_count("peat"))"#;
+    let peat =
+        r#"__ai-engineer-nayfall__ rcon.print(storage.engineers[0].entity.get_item_count("peat"))"#;
     let before = world.lua(peat).await?;
     world
         .lua(&on(

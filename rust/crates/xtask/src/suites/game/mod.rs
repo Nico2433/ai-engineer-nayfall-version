@@ -84,7 +84,7 @@ impl Ctx<'_> {
         Ok(crate::case::number(&self.lua(code).await?))
     }
 
-    /// The mod's Lua (`/sc __ai-engineer__`), text.
+    /// The mod's Lua (`/sc __ai-engineer-nayfall__`), text.
     pub async fn modlua(&self, code: &str) -> R<String> {
         self.server.mod_lua(code).await
     }

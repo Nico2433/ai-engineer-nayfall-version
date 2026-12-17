@@ -157,7 +157,7 @@ end
 -- A provider picked in the owner's first list: the second shows that provider's models (nothing is chosen yet).
 -- Returns whether the element was that list.
 function M.provider_choice(player, element)
-  if element.name ~= "aie_provider" or element.get_mod() ~= "ai-engineer" then return false end
+  if element.name ~= "aie_provider" or element.get_mod() ~= "ai-engineer-nayfall" then return false end
   local frame = player.gui.screen[PANEL]
   if not (frame and frame.valid and not frame.tags.guest) then return true end
   local view = M.models_of(player.index, frame.tags.shown)
@@ -546,7 +546,7 @@ end
 
 -- The engineer id picked in the window's list (by the ids its rows stood for when drawn), else nil.
 function M.engineer_choice(player, element)
-  if element.name ~= "aie_engineer" or element.get_mod() ~= "ai-engineer" then return nil end
+  if element.name ~= "aie_engineer" or element.get_mod() ~= "ai-engineer-nayfall" then return nil end
   local ids = element.tags and element.tags.ids
   local id = type(ids) == "table" and ids[element.selected_index] or nil
   return type(id) == "number" and id or nil
@@ -562,7 +562,7 @@ end
 
 -- Whether `element` is a part of this mod's current window of `player` (a stale or foreign element is no click of ours).
 function M.is_ours(player, element)
-  if not (element and element.valid and element.get_mod() == "ai-engineer") then return false end
+  if not (element and element.valid and element.get_mod() == "ai-engineer-nayfall") then return false end
   local frame = player.gui.screen[PANEL]
   if not (frame and frame.valid) then return false end
   local e = element
@@ -613,7 +613,7 @@ end
 -- The model name picked in the owner's list (by the name its row stood for when drawn), else nil: another
 -- element, another mod's, a guest's window or nothing picked.
 function M.model_choice(player, element)
-  if element.name ~= "aie_model" or element.get_mod() ~= "ai-engineer" then return nil end
+  if element.name ~= "aie_model" or element.get_mod() ~= "ai-engineer-nayfall" then return nil end
   local frame = player.gui.screen[PANEL]
   if not (frame and frame.valid and not frame.tags.guest) then return nil end
   local names = element.tags and element.tags.names
@@ -689,7 +689,7 @@ end
 
 -- Hovering the log holds its scrolling (from the tick the mouse came in, for HOVER_HOLD).
 function M.hover(player, element, over)
-  if element.name ~= "log" or element.get_mod() ~= "ai-engineer" then return end
+  if element.name ~= "log" or element.get_mod() ~= "ai-engineer-nayfall" then return end
   storage.chat_hover = storage.chat_hover or {}
   storage.chat_hover[player.index] = over and game.tick or nil
 end
@@ -698,7 +698,7 @@ end
 -- the switches or the tasks panel's, leave the log where the player scrolled it.)
 local DONE_READING = {aie_message = true, aie_send = true, aie_stop = true}
 function M.clicked(player, element)
-  if not DONE_READING[element.name] or element.get_mod() ~= "ai-engineer" then return end
+  if not DONE_READING[element.name] or element.get_mod() ~= "ai-engineer-nayfall" then return end
   if storage.chat_hover then storage.chat_hover[player.index] = nil end
   scroll_soon(player)
 end

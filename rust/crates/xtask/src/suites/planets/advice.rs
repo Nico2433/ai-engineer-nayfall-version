@@ -36,7 +36,7 @@ fn positive(v: &Value) -> bool {
 // the order still builds drills first, the preview still there.
 const NAUVIS_HAND_RULE: &str = "Not more than 10 stone by hand: call give or insert with the item you want and its count instead. They take it from the base's drills, furnaces and chests, and if there are none, you build drills for it first, by themselves";
 
-const AI: &str = r##"__ai-engineer__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local J, T for k, v in pairs(package.loaded) do if k:find("scripts.jobs") then J = v elseif k:find("scripts.tools") then T = v end end "##;
+const AI: &str = r##"__ai-engineer-nayfall__ local rec = storage.engineers[0] local e = rec.entity local s = e.surface local J, T for k, v in pairs(package.loaded) do if k:find("scripts.jobs") then J = v elseif k:find("scripts.tools") then T = v end end "##;
 
 struct Preview {
     ran: bool,
@@ -473,7 +473,7 @@ pub(super) async fn check_advice(name: &str, w: &World<'_>) -> R<String> {
 // harvestable, with no wait.
 pub(super) async fn check_starter_chest(w: &World<'_>) -> R<String> {
     let case = "planets/starter-chest";
-    let ai = "__ai-engineer__ local e = storage.engineers[0].entity ";
+    let ai = "__ai-engineer-nayfall__ local e = storage.engineers[0].entity ";
     tool(w, "stop", json!({})).await?;
     let seen = tool(w, "observe", json!({"radius": 32})).await?;
     let chest = list(&seen["result"]["neutral_containers"])
@@ -591,7 +591,7 @@ pub(super) async fn check_starter_chest(w: &World<'_>) -> R<String> {
 pub(super) async fn check_liquids(name: &str, w: &World<'_>) -> R<String> {
     let case = "planets/liquids";
     let ai = format!(
-        r##"__ai-engineer__ local s = game.surfaces["{}"] local e = storage.engineers[0].entity "##,
+        r##"__ai-engineer-nayfall__ local s = game.surfaces["{}"] local e = storage.engineers[0].entity "##,
         w.surface
     );
     let fluid_at = async |p: &Value| -> R<String> {

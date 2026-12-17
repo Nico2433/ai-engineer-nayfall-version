@@ -16,7 +16,7 @@ From `rust/`, a Cargo alias in `.cargo/config.toml` for `run --locked -p xtask -
 | `cargo xtask list` / `test <suite>` | Names matching the old aliases, plus `soak`; prerequisites and selectors listed; existing case/planet/env filters kept. |
 | `cargo xtask diag <base\|lines\|red\|spot> <save> …` | On a copy of the save; same coordinates, radius and output. |
 | `cargo xtask smoke-app` / `eval planets` | Explicit opt-in app smoke and model eval, outside `check`. |
-| `cargo xtask mod package` / `ai-engineer mod install` | The embedded zip to `dist/ai-engineer_<version>.zip`, or installed; reuse `engineer-core/src/modinstall.rs`, no second packager. |
+| `cargo xtask mod package` / `ai-engineer mod install` | The embedded zip to `dist/ai-engineer-nayfall_<version>.zip`, or installed; reuse `engineer-core/src/modinstall.rs`, no second packager. |
 
 xtask holds `server.rs`, `planet.rs`, a small case-helper module, `suites/<name>.rs`, `diag/`, `eval/`; a static command table; plain Rust functions and assertions, no scenario DSL.
 
@@ -24,7 +24,7 @@ xtask holds `server.rs`, `planet.rs`, a small case-helper module, `suites/<name>
 
 - **Server lifecycle** as `scripts/factorio.ts`: binary discovery, isolated write/mod folders, copied save or seed 424242, DLC and required mods, startup settings verified in the running game, loopback-only game and RCON ports, random password, readiness deadline, bounded log tail. Use `engineer-core` `modsettings.rs`, `rcon.rs`, `game.rs`. Stage the embedded zip for ordinary suites; keep explicit historical mod-folder/version overrides. Never the personal installer for a test world.
 - **Watching and teardown:** spectator join, speed restore, watcher-adjusted waits, failure-save capture; explicit close-and-wait with guards for startup errors, panic and interruption; stop watcher and children before removing folders or releasing the lock. Tests: failed creation, occupied ports, wrong startup value, timeout, interruption, repeated start/stop; no orphans, held ports or changed source save.
-- **Helpers:** `lua`, mod-context `lua`, `lua_json`, `tool`, `until(label, deadline, predicate)`, `keep_save`, case-labelled assertions. Raw RCON vs `/sc` vs `/sc __ai-engineer__` kept distinct. Lua copied verbatim (raw strings or `.lua` fixtures via `include_str!`); same return types, truthiness, units, poll cadence, error assertions and timing budgets. `RconGame` for app-facing tests; real wire and save/load checks stay real.
+- **Helpers:** `lua`, mod-context `lua`, `lua_json`, `tool`, `until(label, deadline, predicate)`, `keep_save`, case-labelled assertions. Raw RCON vs `/sc` vs `/sc __ai-engineer-nayfall__` kept distinct. Lua copied verbatim (raw strings or `.lua` fixtures via `include_str!`); same return types, truthiness, units, poll cadence, error assertions and timing budgets. `RconGame` for app-facing tests; real wire and save/load checks stay real.
 - **Resources:** the shared lock `/tmp/claude-1000/factorio-tests.lock` (OS-backed flock) across worktrees, Bun baseline runs, Rust suites, smoke, diag and eval, held from before map creation to child reap; never both versions at once. Limits outside Cargo: builds `-j 2`, serial tests, `MemoryMax=2G`, `MemorySwapMax=0`; Factorio runs under the 4G game budget, low priority, wall timeout. Timing suites on an idle host.
 
 ## Commits and effort (focused days for one contributor, excluding waits)

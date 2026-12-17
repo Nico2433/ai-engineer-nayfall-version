@@ -232,7 +232,7 @@ fn opencode_status_login_and_logout_use_the_apps_own_home_never_the_owners() {
 fn release(tag: &str) -> Hooks<'static> {
     Hooks {
         release: Some(Ok(
-            json!({"tag_name": tag, "html_url": "https://github.com/Nico2433/ai-engineer/releases/tag/x"}),
+            json!({"tag_name": tag, "html_url": "https://github.com/Nico2433/ai-engineer-nayfall-version/releases/tag/x"}),
         )),
         ..Hooks::default()
     }
@@ -492,7 +492,7 @@ fn mod_commands_install_report_and_write_the_zip_in_a_temp_mods_folder() {
         missing.text
     );
     std::fs::create_dir_all(&mods).unwrap();
-    std::fs::write(mods.join("ai-engineer_0.0.1.zip"), b"old").unwrap();
+    std::fs::write(mods.join("ai-engineer-nayfall_0.0.1.zip"), b"old").unwrap();
     let before = fx.run(&["mod", "status"], &hooks);
     assert!(
         before.code == 0
@@ -506,7 +506,7 @@ fn mod_commands_install_report_and_write_the_zip_in_a_temp_mods_folder() {
     assert!(
         done.code == 0
             && done.text.contains("Restart Factorio to load it")
-            && done.text.contains(&format!("ai-engineer_{v}.zip"))
+            && done.text.contains(&format!("ai-engineer-nayfall_{v}.zip"))
             && done.text.contains("Removed"),
         "{}",
         done.text

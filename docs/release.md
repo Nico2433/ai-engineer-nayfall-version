@@ -24,7 +24,7 @@ minisign -G -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # 
 ## 2. Build the mod zip and the bundles
 
 ```sh
-rust/tools/xtask.sh check && rust/tools/xtask.sh mod package        # checks, then dist/ai-engineer_<version>.zip (the launcher caps the cold build at 2 GiB; a bare `cargo xtask` does not)
+rust/tools/xtask.sh check && rust/tools/xtask.sh mod package        # checks, then dist/ai-engineer-nayfall_<version>.zip (the launcher caps the cold build at 2 GiB; a bare `cargo xtask` does not)
 rust/tools/package.sh                       # both targets, into rust/dist (memory-capped, -j 2, lowest priority)
 rust/tools/package.sh x86_64-unknown-linux-gnu
 MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/package.sh    # also signs the manifests
@@ -40,9 +40,9 @@ The manifest lists, for each file: name, SHA-256, size, and the release asset it
 
 ## 3. Publish a GitHub release (owner)
 
-Create release `v<version>` in `Nico2433/ai-engineer` and attach **every file of `rust/dist/release/`**: the manifest and its
+Create release `v<version>` in `Nico2433/ai-engineer-nayfall-version` and attach **every file of `rust/dist/release/`**: the manifest and its
 `.minisig` for each target, and the files it names. Not a draft, not a pre-release (the app ignores those). The app only trusts
-asset URLs under `https://github.com/Nico2433/ai-engineer/releases/download/`.
+asset URLs under `https://github.com/Nico2433/ai-engineer-nayfall-version/releases/download/`.
 
 ## 4. What the app does with it
 

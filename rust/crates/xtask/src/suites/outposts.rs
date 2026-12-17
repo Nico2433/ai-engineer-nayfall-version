@@ -143,7 +143,9 @@ async fn one(session: &Session, name: &str, planet: &str) -> R<String> {
 // Helpers.
 
 fn lua_mod(mods: &str) -> String {
-    format!("__ai-engineer__ local M = {{}} for k, v in pairs(package.loaded) do {mods} end ")
+    format!(
+        "__ai-engineer-nayfall__ local M = {{}} for k, v in pairs(package.loaded) do {mods} end "
+    )
 }
 
 /// `MOD("") + code`.
@@ -1683,17 +1685,17 @@ async fn turnqueue(session: &Session) -> R<String> {
                 Ok(server.lua(code).await?.trim().to_string())
             };
             lua("rcon.print(1)").await?;
-            let after = lua(r#"__ai-engineer__ local q = {} for _, x in ipairs(storage.outpost_turn.q) do q[#q + 1] = x[1] end rcon.print(#q .. " " .. table.concat(q, ","))"#).await?;
+            let after = lua(r#"__ai-engineer-nayfall__ local q = {} for _, x in ipairs(storage.outpost_turn.q) do q[#q + 1] = x[1] end rcon.print(#q .. " " .. table.concat(q, ","))"#).await?;
             println!("  queue after the load: {after}");
             check_eq!(c, after, "2 0:g2,0:g1", "the queue survived the save and load");
-            lua("__ai-engineer__ storage.engineers[0].auto.pause_until = nil game.speed = 20 rcon.print(1)").await?;
+            lua("__ai-engineer-nayfall__ storage.engineers[0].auto.pause_until = nil game.speed = 20 rcon.print(1)").await?;
             server
                 .until_every(
                     "both searches planned after the load",
                     240.0,
                     Duration::from_millis(500),
                     async || {
-                        let n = lua(r#"__ai-engineer__ local n = 0 for _, g in ipairs(storage.goals[0].list) do if g.outpost and g.outpost.places then n = n + 1 end end rcon.print(n)"#).await?;
+                        let n = lua(r#"__ai-engineer-nayfall__ local n = 0 for _, g in ipairs(storage.goals[0].list) do if g.outpost and g.outpost.places then n = n + 1 end end rcon.print(n)"#).await?;
                         Ok((n == "2").then_some(()))
                     },
                 )

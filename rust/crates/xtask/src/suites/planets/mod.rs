@@ -649,7 +649,7 @@ async fn check_categories(w: &World<'_>) -> R<String> {
         r#"game.forces.player.recipes["{hand}"].enabled = true"#
     ))
     .await?;
-    w.lua("__ai-engineer__ storage.world_dynamic = {} rcon.print(1)")
+    w.lua("__ai-engineer-nayfall__ storage.world_dynamic = {} rcon.print(1)")
         .await?;
     let after = craftable().await?;
     check_eq!(
@@ -660,7 +660,7 @@ async fn check_categories(w: &World<'_>) -> R<String> {
     );
     let got = w
         .lua(&tpl(
-            r##"__ai-engineer__ local m = {} for k, v in pairs(package.loaded) do if k:find("scripts.goals") then m.goals = v elseif k:find("scripts.plan") then m.plan = v end end local force, surface = game.forces.player, game.surfaces["@S@"] local g = m.goals.game_graph(force, surface) local r = g.recipe("@M@") local gm = g.machine(r.category) local pm, pc = m.plan.recipe_machine(m.plan.context(force), prototypes.recipe["@M@"]) rcon.print(table.concat({r.category, gm and gm.name or "none", pc or "none", pm and pm.proto.name or "none"}, "|"))"##,
+            r##"__ai-engineer-nayfall__ local m = {} for k, v in pairs(package.loaded) do if k:find("scripts.goals") then m.goals = v elseif k:find("scripts.plan") then m.plan = v end end local force, surface = game.forces.player, game.surfaces["@S@"] local g = m.goals.game_graph(force, surface) local r = g.recipe("@M@") local gm = g.machine(r.category) local pm, pc = m.plan.recipe_machine(m.plan.context(force), prototypes.recipe["@M@"]) rcon.print(table.concat({r.category, gm and gm.name or "none", pc or "none", pm and pm.proto.name or "none"}, "|"))"##,
             &[("S", &w.surface), ("M", &multi)],
         ))
         .await?;
@@ -772,7 +772,7 @@ async fn check_makeable(name: &str, w: &World<'_>) -> R<String> {
         .copied()
         .collect();
     let pre = format!(
-        r##"__ai-engineer__ local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end local f, s = game.forces.player, game.surfaces["{}"] local c = f.get_spawn_position(s) local items = helpers.json_to_table('{}') "##,
+        r##"__ai-engineer-nayfall__ local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end local f, s = game.forces.player, game.surfaces["{}"] local c = f.get_spawn_position(s) local items = helpers.json_to_table('{}') "##,
         w.surface,
         json!(items)
     );
@@ -869,7 +869,7 @@ async fn check_makeable(name: &str, w: &World<'_>) -> R<String> {
 async fn check_uranium(w: &World<'_>) -> R<String> {
     let out = w
         .lua(&tpl(
-            r##"__ai-engineer__ local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end local f, s = game.forces.player, game.surfaces["@S@"] local c = f.get_spawn_position(s) for x = 0, 3 do for y = 0, 3 do s.create_entity{name = "uranium-ore", position = {c.x + 20 + x, c.y + 20 + y}, amount = 1000} end end for _, n in ipairs({"electric-mining-drill", "electronic-circuit", "copper-cable"}) do f.recipes[n].enabled = true end local fl, it = R.context(f, s, c, {fluids = true}), R.context(f, s, c) rcon.print(helpers.table_to_json({present = R.present(fl, "uranium-ore"), drill = R.makeable(fl, "electric-mining-drill"), acid = R.fluid_makeable(fl, "sulfuric-acid"), with_fluids = R.makeable(fl, "uranium-ore"), items_only = R.makeable(it, "uranium-ore")}))"##,
+            r##"__ai-engineer-nayfall__ local R for k, v in pairs(package.loaded) do if k:find("scripts.reach") then R = v end end local f, s = game.forces.player, game.surfaces["@S@"] local c = f.get_spawn_position(s) for x = 0, 3 do for y = 0, 3 do s.create_entity{name = "uranium-ore", position = {c.x + 20 + x, c.y + 20 + y}, amount = 1000} end end for _, n in ipairs({"electric-mining-drill", "electronic-circuit", "copper-cable"}) do f.recipes[n].enabled = true end local fl, it = R.context(f, s, c, {fluids = true}), R.context(f, s, c) rcon.print(helpers.table_to_json({present = R.present(fl, "uranium-ore"), drill = R.makeable(fl, "electric-mining-drill"), acid = R.fluid_makeable(fl, "sulfuric-acid"), with_fluids = R.makeable(fl, "uranium-ore"), items_only = R.makeable(it, "uranium-ore")}))"##,
             &[("S", &w.surface)],
         ))
         .await?;

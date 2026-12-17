@@ -6,7 +6,7 @@ use crate::{R, check, check_eq, check_match};
 use regex::Regex;
 use serde_json::{Value, json};
 
-const FL: &str = r#"__ai-engineer__ local FL for k, v in pairs(package.loaded) do if k:find("scripts.fluid_line") then FL = v end end local s = game.surfaces[1] local f = game.forces.player "#;
+const FL: &str = r#"__ai-engineer-nayfall__ local FL for k, v in pairs(package.loaded) do if k:find("scripts.fluid_line") then FL = v end end local s = game.surfaces[1] local f = game.forces.player "#;
 
 fn parsed(text: &str) -> R<Value> {
     serde_json::from_str(text.trim()).map_err(|e| format!("not JSON ({e}): {text}"))
@@ -246,7 +246,7 @@ pub async fn fluid_lines_and_goals(c: &Ctx<'_>) -> R<()> {
     // not tables): water in, steam out fits it, steam in doesn't.
     let machine_for = parsed(
         &c.lua(concat!(
-            "__ai-engineer__ local P for k, v in pairs(package.loaded) do ",
+            "__ai-engineer-nayfall__ local P for k, v in pairs(package.loaded) do ",
             "if k:match(\"scripts[./]plan$\") or k:match(\"scripts[./]plan%.lua$\") then P = v end end ",
             "local ctx = P.context(game.forces.player, game.surfaces[1]) local r = prototypes.recipe[\"processing-unit\"] ",
             "local m, c = P.recipe_machine(ctx, r) ",

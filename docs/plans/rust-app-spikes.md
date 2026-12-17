@@ -72,7 +72,7 @@ Code: `rust/` workspace (toolchain pinned to 1.100.1 in `rust/rust-toolchain.tom
 
 ## Console parity, second pass (2026-12-03)
 
-Core modules both front ends call: `settings` (behaviour: humor, effort, cheats/think/effort per model, wherever each kind of model keeps them; app settings in `app-settings.json`: update policy, start with the OS; autostart), `updates` (read-only check of the latest GitHub release of `Nico2433/ai-engineer`; `apply` says the updater isn't built), `applog` (`logs/ai-engineer.log`, rotated at 1 MiB; activity = the latest run's lines), `instance` (a `stop <token>` request, the token in a user-only file).
+Core modules both front ends call: `settings` (behaviour: humor, effort, cheats/think/effort per model, wherever each kind of model keeps them; app settings in `app-settings.json`: update policy, start with the OS; autostart), `updates` (read-only check of the latest GitHub release of `Nico2433/ai-engineer-nayfall-version`; `apply` says the updater isn't built), `applog` (`logs/ai-engineer.log`, rotated at 1 MiB; activity = the latest run's lines), `instance` (a `stop <token>` request, the token in a user-only file).
 
 Console: `settings [show|humor|effort|cheats|think|model-effort|name]`, `autostart [status|on|off]`, `update [check|apply|policy]`, `logs [path|tail N]`, `activity [N]`, `pair [--wait N]`, `stop`, `run` (the default), `version`; `status` says whether a copy is running.
 

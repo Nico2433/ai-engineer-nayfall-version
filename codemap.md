@@ -1,4 +1,4 @@
-# AI Engineer architecture (0.2.75)
+# AI Engineer architecture (0.2.76)
 
 [Back to the user guide and local verification](README.md)
 

@@ -648,7 +648,7 @@ end
 
 ops.hello = function(req)
   local owner, player = owner_of(req.app)
-  return {protocol = PROTOCOL, mod_version = script.active_mods["ai-engineer"], session = storage.session, tick = game.tick,
+  return {protocol = PROTOCOL, mod_version = script.active_mods["ai-engineer-nayfall"], session = storage.session, tick = game.tick,
     paired = owner ~= nil, owner = player and player.name or nil, owner_online = player and player.connected or nil,
     pairing = owner ~= nil and pairing_of(req.app) or nil, owner_index = owner,
     cheats_allowed = settings.global["ai-engineer-allow-cheats"].value == true}

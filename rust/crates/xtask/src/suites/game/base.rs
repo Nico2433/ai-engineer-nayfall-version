@@ -5,7 +5,7 @@ use crate::{R, check, check_match};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::time::sleep;
-const BASE: &str = r###"/sc __ai-engineer__ local B, J, A for k,v in pairs(package.loaded) do if k:find("scripts.base_supply") then B=v end if k:find("scripts.jobs") then J=v end if k:find("scripts.autopilot") then A=v end end local rec for _,r in pairs(storage.engineers) do rec=r end local s=game.surfaces[1] local e=rec.entity local T=storage.test_bs "###;
+const BASE: &str = r###"/sc __ai-engineer-nayfall__ local B, J, A for k,v in pairs(package.loaded) do if k:find("scripts.base_supply") then B=v end if k:find("scripts.jobs") then J=v end if k:find("scripts.autopilot") then A=v end end local rec for _,r in pairs(storage.engineers) do rec=r end local s=game.surfaces[1] local e=rec.entity local T=storage.test_bs "###;
 const COUNTS: &str = r###"local o = {} for k, c in pairs(T) do if c.valid and c.type == "container" then o[k] = c.get_item_count("iron-plate") end end local n = 0 for i = 1, 2 do n = n + T.belt.get_transport_line(i).get_item_count("iron-plate") end o.belt = n rcon.print(helpers.table_to_json(o))"###;
 const STEPS: &str = r#"local f, why = B.find(rec, "iron-plate", "normal", 1) if why then rcon.print(why) return end "#;
 fn parse(s: &str) -> R<Value> {
@@ -891,7 +891,7 @@ pub async fn run(c: &Ctx<'_>) -> R<()> {
     .await?;
     cmd("storage.goals[42] = nil rec.built[T.drill and T.drill.valid and T.drill.unit_number or 0] = nil rec.built[T.own and T.own.valid and T.own.unit_number or 0] = nil e.teleport(T.home) storage.test_bs = nil rcon.print(1)").await?;
     let cmd = async |code: &str| {
-        c.server.command(&format!("{}{}","/sc __ai-engineer__ local rec for _,r in pairs(storage.engineers) do rec=r end local s=game.surfaces[1] local e=rec.entity local inv=e.get_main_inventory() ",code)).await
+        c.server.command(&format!("{}{}","/sc __ai-engineer-nayfall__ local rec for _,r in pairs(storage.engineers) do rec=r end local s=game.surfaces[1] local e=rec.entity local inv=e.get_main_inventory() ",code)).await
     };
 
     let ground = r###"local n = 0 for _, x in ipairs(s.find_entities_filtered{type = "item-entity", position = {203.5, 50.5}, radius = 3}) do if x.stack.valid_for_read and x.stack.name == "iron-gear-wheel" then n = n + x.stack.count end end "###;

@@ -127,7 +127,7 @@ async fn body(server: &Server) -> R<()> {
     game.test_spawn(Some((0.0, 0.0)), None, None).await?;
     // USE_BASE=1: the same run with ai-engineer-use-force-production on (the engineer's own base is all the force has).
     if std::env::var("USE_BASE").is_ok_and(|v| v == "1") {
-        server.lua("__ai-engineer__ settings.global[\"ai-engineer-use-force-production\"] = {value = true} rcon.print(\"on\")").await?;
+        server.lua("__ai-engineer-nayfall__ settings.global[\"ai-engineer-use-force-production\"] = {value = true} rcon.print(\"on\")").await?;
         println!("using the base: on");
     }
     let mut after = game.poll(0).await?["seq"].as_i64().unwrap_or(0);
