@@ -1,6 +1,6 @@
 # Plan: keep-busy on any planet (2026-11-30)
 
-Status: steps 1-4 committed (6602edb); steps 5-6 done (CLAUDE.md, autopilot Routes).
+Status: done (steps 1-4 committed in 6602edb; steps 5-6 done: CLAUDE.md, autopilot Routes). Later results are in roadmap.md (the generic bootstrap and milestone ladder rows); test commands are `cargo xtask test planet-goals` (the keep-busy phases) and `cargo xtask eval planets` with `TIER=milestone`.
 
 By GPT (oracle). One off-Nauvis decision branch choosing a technology, a trigger action or an item to automate; existing jobs, goals, farms, fluid lines and labs do the work. A trigger unlocking a pack is progress; a pack milestone is complete only when a line has produced it at a measured rate.
 

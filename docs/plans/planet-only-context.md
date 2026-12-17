@@ -1,5 +1,7 @@
 # Plan: the model only sees the planet it is on (2026-11-29)
 
+Status: done for sections B, A, D, E and C (prompt per planet in `engineer-core/src/prompts/`, `engineer.kit`, tool results by planet, planting awareness, `unavailable_tools` with the per-turn local offer: tool-filtering.md). Open, as the last paragraphs say: keep-busy's vanilla build order still tries its steps off Nauvis (milestones.lua covers the other planets), planet packs beyond Nauvis, and the owner's question about history on travel. Files named `app/src/*.ts` below are `engineer-core/src/{agent,prompt,runner}.rs` today; `test:planets` is `cargo xtask test planets`.
+
 Decision: [../decisions.md](../decisions.md) "The model only sees the planet it is on". Plan by GPT (oracle); order chosen by the owner: B first.
 
 ## B. Prompt describes this planet (first commit)

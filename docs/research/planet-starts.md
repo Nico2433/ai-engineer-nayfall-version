@@ -1,6 +1,6 @@
 # Planet starts: research notes (2026-11-29)
 
-Static inspection of Factorio 2.1.25, Any Planet Start (APS) 1.2.7, Lignumis 2.13.2, Obsidiax 1.0.30 (+ cr-commons 1.0.37). Not a timed playthrough. Game paths are relative to `Factorio/data/`; mod paths to the zip root. Test planets: Nauvis, Gleba, Lignumis, Obsidiax, Fulgora (Ribbonia 1.1.0 has no APS support).
+Static inspection of Factorio 2.1.25, Any Planet Start (APS) 1.2.7, Lignumis 2.13.2, Obsidiax 1.0.30 (+ cr-commons 1.0.37). Not a timed playthrough. Game paths are relative to `Factorio/data/`; mod paths to the zip root. Test planets: Nauvis, Gleba, Lignumis, Obsidiax, Fulgora, plus the two rewrites Gleba Reborn and Fulgora Extended (Ribbonia 1.1.0 has no APS support). The runtime-measured sections carry their dates (2026-12-08 to 12-10, `planets` suite); statements about the engineer's code are as of those dates unless corrected here.
 
 ## 1. First hour by planet
 
@@ -61,7 +61,7 @@ Title key `tips-and-tricks-item-name.<id>`, body `tips-and-tricks-item-descripti
 | Nauvis | none planet-specific; shared base tips (`entity-transfers`, `burner-inserter-refueling`, `electric-network`, ...) | `base/prototypes/tips-and-tricks.lua` |
 | Gleba | `gleba-briefing`, `agriculture`, `spoilables`, `spoilables-result`, `spoilables-research` | `space-age/prototypes/tips-and-tricks.lua` |
 | Lignumis | `lignumis-briefing`, `lignumis-burner-agriculture`, `lignumis-noise`, `lignumis-steam`, `lignumis-escaping` | Lignumis `prototypes/tips-and-tricks.lua` |
-| Obsidiax | none of its own; our compat pack adds five (`ai-engineer-obsidiax-*`) | `mod/scripts/compat/obsidiax.lua` |
+| Obsidiax | none of its own; our compat pack adds six (`ai-engineer-obsidiax-*`) | `mod/scripts/compat/obsidiax.lua` |
 | Fulgora | `fulgora-briefing`, `lightning-mechanics` | `space-age/prototypes/tips-and-tricks.lua:12–50` |
 
 ## 3. Any Planet Start
@@ -88,10 +88,10 @@ dict(pairs) = 05 00 LE32(n) + concat(text(key) + value)
 str(s)      = 03 00 text(s)
 text(s)     = 00 length(n) bytes      # length: U8 if < 255 else FF LE32
 ```
-Header for 2.1.25: `02 00 01 00 19 00 0a 00 00`. No checksum. Sources: wiki.factorio.com Mod_settings_file_format, Property_tree. Insert in `scripts/factorio.ts` after writing `mod-list.json`.
+Header for 2.1.25: `02 00 01 00 19 00 0a 00 00`. No checksum. Sources: wiki.factorio.com Mod_settings_file_format, Property_tree. The harness does this in `rust/crates/xtask/src/server.rs` (encoder: `engineer-core/src/modsettings.rs`) after writing `mod-list.json`, and reads the settings back from the running game.
 
 ## 5. Reproducing starts headlessly
 - `--create` fires no `on_player_created`; APS's surface move and Obsidiax's first-visit setup don't run.
-- `bridge.lua` test spawn falls back to `surface_1` for an unknown surface: assert the surface exists before `test_spawn` and the engineer's surface after.
-- Playerless fixtures: create the planet surface (`game.planets[x].create_surface()`), generate chunks. Gleba/Fulgora work this way (check the starter vault on Fulgora). Lignumis creates its surface in `on_init`. Obsidiax also needs `planet-discovery-obsidiax`, the rock plants, the chest at (4,10) and the frozen dark start (`control.lua:300–417,526–559`).
+- `bridge.lua`'s test spawn used to fall back to `surface_1` for an unknown surface; it now fails for a missing named surface and reports the surface it used, and `start_planet` (`rust/crates/xtask/src/planets.rs`) asserts the planet.
+- Playerless fixtures (`start_planet`): create the planet surface (`game.planets[x].create_surface()`), generate chunks. Gleba/Fulgora work this way (the starter vault on Fulgora is asserted). Lignumis creates its surface in `on_init`. Obsidiax also needs `planet-discovery-obsidiax`, the rock plants, the chest at (4,10) and the frozen dark start (`control.lua:300–417,526–559`).
 - Assert with tile fluids and real mining products, not the world summary: `world.lua` reports only a water-collision boolean.

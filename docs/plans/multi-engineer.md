@@ -1,5 +1,7 @@
 # Multi-engineer
 
+Status: done (steps 1-6 in 0.2.42, step 7 per-engineer models in 0.2.44); the protocol is now 8 ([../protocol-8.md](../protocol-8.md), not the 7 named in places below). Open: the visual checks listed under steps 5 and 7 (the window's picker and drop-downs, the desktop rows), checked only by the fakes so far. Module names in step 4 are `engineer-core/src/{game,runner,inference}.rs` and `ai-engineer/src/{supervisor,session}.rs`.
+
 > Historical: Bun and TypeScript were removed on 2026-12-07; `bun` commands and `*.ts` files named here no longer exist. Current commands: `cargo xtask` (see CLAUDE.md).
 
 Status: implemented in 0.2.42, steps 1-6 (2026-12-05); what is left is the visual checks at the end. Owner decisions: [decisions.md](../decisions.md) "Several engineers per owner; shared chat for shared engineers" (2026-11-30) and "The Rust app is the only app" (2026-12-04). Roadmap row: Multi-engineer.

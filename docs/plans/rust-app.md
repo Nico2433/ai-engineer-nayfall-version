@@ -1,5 +1,7 @@
 # Plan: Rust helper app with a native desktop UI (2026-12-02)
 
+Status: done (the Rust app is the only app since 2026-12-04; Bun deleted 2026-12-05 and 2026-12-07). Milestones 1-6 are in: `engineer-core`, the `ai-engineer` console and the eframe `ai-engineer-desktop` (tray, wizard, all settings, per-engineer rows), the CLI drivers and MCP, and the updater. Milestone 7 is partly open: packaging, signing and the update/rollback drills exist as scripts and tests, but no release is published and the update key is unset (docs/release.md); no native Windows run is recorded (release.md step 5). The crate map is [../../rust/codemap.md](../../rust/codemap.md). The SDK choices in "Provider SDKs" were dropped for direct HTTP (decisions 2026-12-03).
+
 > Historical: Bun and TypeScript were removed on 2026-12-07; `bun` commands and `*.ts` files named here no longer exist. Current commands: `cargo xtask` (see CLAUDE.md).
 
 Owner decision (docs/decisions.md, 2026-12-02). Port the headless helper first; the desktop app is a second front end on the same Rust core. Bun stays the shipped app until Rust passes compatibility, real-game and native Windows/Linux tests. No protocol, Lua or prompt changes mixed into the port. Supersedes the "no auto-updates" README promise; keep the last Bun downloads (incl. macOS) available.

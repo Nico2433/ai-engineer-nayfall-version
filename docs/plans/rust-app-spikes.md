@@ -1,5 +1,7 @@
 # Rust app: milestone 1 spikes (2026-12-02)
 
+Status: historical. The migration these pages tracked is finished (Bun and TypeScript removed 2026-12-07); the body is kept as written and is not updated. Current structure: [rust/codemap.md](../../rust/codemap.md); current commands: `rust/tools/xtask.sh list`.
+
 > Historical: Bun and TypeScript were removed on 2026-12-07; `bun` commands and `*.ts` files named here no longer exist. Current commands: `cargo xtask` (see CLAUDE.md).
 
 Code: `rust/` workspace (toolchain pinned to 1.100.1 in `rust/rust-toolchain.toml`, `Cargo.lock` committed, `cargo fmt` + `cargo clippy --all-targets -D warnings` clean on Linux and `x86_64-pc-windows-gnu`). Machine: KDE Plasma on Wayland (`XDG_CURRENT_DESKTOP=KDE`). All commands used `-j 4`.

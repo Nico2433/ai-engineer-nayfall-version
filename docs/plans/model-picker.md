@@ -1,5 +1,7 @@
 # Plan: secure keys and live model picker
 
+Status: done (secure keys and the live model picker, protocol 5, 0.2.4-0.2.6); extended by per-engineer models (protocol 8, multi-engineer.md step 7). Written for the Bun app: `Bun.secrets`, `app/src/*.ts` and `bun run` below are history. Today the same pieces are `engineer-core` `credentials.rs`/`store.rs` (OS store with a private `credentials.json` fallback), `profiles.rs`/`catalog.rs` (profiles, `ProfileSwitcher`, handoff) and `runner.rs` (the switch at a turn boundary); the owner's `/ai model` and window lists are `bridge.choose_model`.
+
 Roadmap rows "Secure keys" and "Model picker"; decisions 2026-11-30 (free backend choice; API keys in the OS credential store).
 
 Bun 1.4.5: `Bun.secrets.get({service, name})`, `set({service, name, value})`, `delete({service, name})` (the installed `bun-types` declaration is authoritative; the bundled guide's signature differs). On Linux it needs a Secret Service on the user's D-Bus; a locked collection may prompt. `get` returns `null` for a missing key; operation errors throw and must not be read as "no key". Tests use an injectable store, never the real keyring.

@@ -1,5 +1,7 @@
 # Factorio 2.1 API audit (2026-12-01)
 
+Status (checked against `mod/scripts` at 0.2.75): open as a list of inputs, partly applied. Done: item 3 (a farm's harvest counted from `on_tower_mined_plant`, `farm.tower_mined`); parts of item 1 (stack moves by `transfer_from_stack`/`transfer_stack` in `util.lua`, used by roster, defense and kit; `jobs.lua`'s own item moves not re-checked) and item 2 (machines per category by `prototypes.get_entity_filtered` in `plan.lua`; the product index is still rebuilt per context). Not found in the code: items 4-6, 8, 9 (`get_product_amount`, `get_hand_crafting_disabled_for_recipe`, `can_fast_replace`, `flow_last_tick`, `ignore_surface_conditions`); item 7 only in places (`limit = 1` in `site.lua`, `autopilot.lua`); item 10 was replaced by the fluid-segment checks of `fluid_line.lua` (fluids-complex.md). Its file/line references are from 2026-12-01 and have moved.
+
 Read-only audit of the mod against the installed 2.1.25 API docs and changelog. Input for the optimization phase; items 1 and 3 are correctness fixes to do earlier.
 
 ## Top 10

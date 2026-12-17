@@ -1,5 +1,7 @@
 # Plan: patch-fitted mining outposts (2026-11-30)
 
+Status: commits 1-4 done (0.2.8-0.2.10) and shipped as the `mine_patch` tool; commit 5 (a destination port: route the outlet to a declared ore input, `NO_ROUTE` before building) not started: `outpost.lua` still delivers into one new chest. Open: a chest that never fills, more than one belt line, oil/fluid outposts (fluids-complex.md). `app/test/tool-catalog.ts` below is today `parity_catalog()` in `rust/crates/xtask/src/suites/util.rs`; `test:outposts` is `cargo xtask test outposts`.
+
 By GPT (oracle). Ideas from Mining Patch Planner (MIT, (c) 2021 Rimbas); no code copied (if code is ever adapted, ship its MIT notice).
 
 1. Fit an existing belt line to an irregular patch (belt_line.lua): explicit drill slots along the belt; compact row stays the fast path; on failure shifted starts and bounded skipped slots in the four frames; partial target-ore coverage allowed, never a second resource; rank by drills placed, distinct target tiles in reach, fewer belt tiles, coordinates. Keep the stepped cursor, budgets, old layouts, NO_FUEL_SITE. Done: a crescent fixture with no legal compact row delivers the requested plates/min.

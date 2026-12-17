@@ -1,5 +1,7 @@
 # Rust port: test inventory (updated 2026-12-03, after the remaining ports (detect, CLI profiles, cheats/effort, mod settings, protocol))
 
+Status: historical. The migration these pages tracked is finished (Bun and TypeScript removed 2026-12-07); the body is kept as written and is not updated. Current structure: [rust/codemap.md](../../rust/codemap.md); current commands: `rust/tools/xtask.sh list`.
+
 > Historical: Bun and TypeScript were removed on 2026-12-07; `bun` commands and `*.ts` files named here no longer exist. Current commands: `cargo xtask` (see CLAUDE.md).
 
 Counted with `bun test app`: **282 TS tests in 25 files**. `app/test/fakes.ts`, `fake-cli.ts` and `tool-catalog.ts` are helpers. The `64` in `app/test/codemap.md` is stale.

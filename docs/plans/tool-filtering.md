@@ -1,5 +1,7 @@
 # Plan: tool filtering and compact tools for the small local model (2026-12-03)
 
+Status: done (2026-12-03). Shipped: eval parity, `short_description`, `unavailable_tools`, the per-turn frozen local offer (`hidden_tools_now` in `engineer-core/src/agent.rs`, `Catalog::hiding`). The compact tool texts stayed an opt-in (`AIE_COMPACT_TOOLS=1`, off by default) per the decision below; that variable was a TypeScript app setting and the Rust app does not read it (no `short_description` or compact handling in `tools.rs`/`agent.rs`; the field is still in `catalog.lua`), so compact mode is unavailable today and the owner may want to drop the field or port the option. `main.ts`/`Agent.offered` below are `agent.rs`.
+
 Step C of planet-only-context.md: hide a tool only when the whole action is impossible here (ids from the mod, no English parsing), local models only, refreshed between turns; Claude keeps a static catalog. Most savings come from shorter descriptions, not from guessing.
 
 Offer policy (local): core tools always (goal, research, steps, queue, stop, queries, jobs). `mine_patch` hidden when the surface has no eligible patch (existing world facts; unknown = offered). `recover_corpse` hidden when this engineer has no corpse record. `build_ghosts`, `marks` kept. Cheat tools: existing profile + map + owner gates; presentation snapshotted per turn, authorization always live. No `tools` meta-tool in v1.

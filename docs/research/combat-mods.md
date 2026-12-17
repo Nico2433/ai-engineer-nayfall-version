@@ -1,21 +1,21 @@
 # Combat mods on the owner's install: what the game loads
 
-Generated from the running game (Factorio's runtime API, Space Age on, default mod settings) by `FACTORIO_MODS=<mods folder> cargo xtask test combat-dump`, which writes [combat-mods.json](combat-mods.json). Mods: Toxic_biters, ArmouredBiters, Explosive_biters, Cold_biters, scattergun_turret ("Modular Turrets"), the three aai-vehicles tanks and planet-crucible, plus their dependencies. Versions are in the JSON's `mods`. Damage is the prototype's, before research bonuses; "×mod" is the attack's `damage_modifier`, which multiplies it. "r3" is an area of radius 3.
+Generated from the running game (Factorio's runtime API, Space Age on, default mod settings; last run 2026-12-17, mod 0.2.71) by `FACTORIO_MODS=<mods folder> cargo xtask test combat-dump`, which writes [combat-mods.json](combat-mods.json). Mods: Toxic_biters, ArmouredBiters, Explosive_biters, Cold_biters, scattergun_turret ("Modular Turrets"), the three aai-vehicles tanks and planet-crucible, plus their dependencies. Versions are in the JSON's `mods`. Damage is the prototype's, before research bonuses; "×mod" is the attack's `damage_modifier`, which multiplies it. "r3" is an area of radius 3.
 
 New damage types: **cold** (Cold_biters), **toxic** (Toxic_biters).
 
-## What our code may mishandle (checked against the dump)
+## What our code mishandled (checked against the dump), and what it does now
 
-`mod_reads` in the JSON is what `threat.lua` returns for the same prototypes in the same game. The code points are from reading `mod/scripts` at this commit; none of these was reproduced in a fight.
+The first version of this page (2026-12-15, mod 0.2.7x) listed eight things `mod/scripts` did not handle for these mods. All of them were worked on afterwards; the dump was regenerated on 2026-12-17 (`mods.ai-engineer` in the JSON), and `mod_reads` is what `threat.lua` returns for the same prototypes in the same game. Status by reading `mod/scripts` at 0.2.75 and `mod_reads`; none of these was reproduced in a fight except where a `defense`/`corpse`/`game` case says so.
 
-1. **Beam damage is not read.** `threat.lua`'s walk follows `entity_name`, `projectile`, `stream` and `explosion`, not `beam`. It returns no damage for: `w93-plaser-turret`, `w93-plaser-turret2`, `w93-beam-turret2`, `tb_infected_laser_turret`, all six `planet-crucible-lens-*` and `tesla-ammo`; and, outside these mods, for the **vanilla laser turret** and the tesla turret. Where other effects exist it reads only those (the Crucible lenses would be 20–30 laser plus 5 of a second type).
-2. **Death damage is ignored.** Nothing reads `dying_explosion` or `dying_trigger_effect`. Toxic, Explosive and Cold enemies damage everything around them when they die (`force = all` for the clouds), up to hundreds per hit: killing at short range or among own buildings costs more than any estimate says.
-3. **Damage over time is under-read.** Fire `damage_per_tick`, stickers' damage and a cloud's repeated action are not in `threat`'s numbers (flamethrower ammo reads as its one direct hit).
-4. **No minimum range.** No script reads `min_range`: the flame tank (3–9) and most Modular Turrets variants (5 to 75 tiles) can't hit what is close. `engineer.vehicle_range` and `clear.lua`'s plans use `range` only.
-5. **No firing arc.** No script reads `turn_range`. Modular Turrets cover ±10° to ±90°; `fortify` and `clear` place turrets without choosing a direction, and an alphabetically earlier held turret item can be picked over a better one.
-6. **Turrets that need power and ammo.** `planet-crucible-laser-turret` is an `ammo-turret` (lens) on the electric network, 2.4 MW while firing and 48 kW idle: placed as an ammo turret away from power it stays dark.
-7. **Spawners' and units' resistances differ a lot by family** (negative laser resistance on Toxic bosses, high physical on bosses and Armoured). The estimates do read resistances; the gun and ammo choice depends on point 1 being right for energy weapons.
-8. **Vehicles.** All three tanks are `car` with a traversing turret, so the drive code applies. Top speed isn't exposed by the runtime; the laser tank's gun is fed by `laser-cannon` battery ammo, not power.
+1. **Beam damage** is read now: `threat.lua` follows `beam` (a beam ticks every `damage_interval`). `mod_reads` shows laser-turret 10 laser, tesla-turret 120 electric, `w93-plaser-turret` 10, `w93-tlaser-turret` 40 fire, `w93-beam-turret` 50 poison, `w93-beam-turret2` 12 electric, `tb_infected_laser_turret` 10, `tesla-ammo` 30 electric and the six Crucible lenses (30 laser; 20 laser plus 5 of a second type). Only `capture-robot-rocket` and the mortar ammo with no direct damage (poison bomb, slowdown, robots, hypnosis, illumination, lure) read as nothing. (The ammo table below keeps the first dump's "nothing" cells for the lenses and tesla ammo as the 2026-12-15 measurement.)
+2. **Death damage** is read: `threat.lua` follows `dying_trigger_effect` and `dying_explosion`, and since 0.2.71 death clouds that hurt (a dying toxic biter's, a poison capsule's) are hazards like fire: the engineer keeps out of them while walking and kiting and `clear` sets its turrets beside them.
+3. **Damage over time** is read: fire `damage_per_tick`, stickers (and how they slow) and a cloud's repeated action are counted per second on what stays in them (`dot`), not per shot. The flamethrower ammo's "2 fire" in `mod_reads` is its direct hit only.
+4. **Minimum range** is read (`min_range`): `clear.lua` refuses a turret that can't hit closer than the creep distance and keeps a standoff for guns with a blast; `defense.lua` values a turret with a dead zone lower unless it faces a known threat (0.6x, and 0.5x for a narrow arc).
+5. **Firing arc** is read (`turn_range`): `fortify` and `clear` face narrow-arc turrets toward the threat, the toughest in front and the fragile behind (0.2.75).
+6. **Turrets that need power** only count where an electric pole of the force supplies the spot (`defense.lua`), the lens laser turret included.
+7. **Resistances** differ by family and are read by the one valuation behind every combat choice (`threat.shot_stats` / `threat.value_vs`, decisions 2026-12-16), so the gun and ammo choice no longer depends on point 1 alone.
+8. **Vehicles.** The three tanks are `car` with a traversing turret, so the drive code applies; the laser tank's gun is fed by `laser-cannon` battery ammo, not power. The ironclad is a water-only boat by its collision layers (see below); `vehicle.lua` requests paths with the vehicle's own collision mask, but no test drives it, so what it does on land is unverified.
 
 Not covered by the dump: a smoke cloud's duration (not exposed for these), vehicle top speed, and what the mods' own `control.lua` scripts spawn at run time (Toxic_biters creates clouds from script).
 
@@ -243,7 +243,7 @@ Added with `strategy-mortar-turret` 1.4.1 (with `aai-vehicles-ironclad` and `cus
 
 ### Mortar turrets
 
-All four are `ammo-turret`s: they need ammo, no power and no radar or remote; they fire at what is within their range like any ammo turret. Their shot is a **stream** that lands on the target's position (target type `position`), not a hitscan, so it can miss moving enemies and, with `force = all`, hits our own buildings and the engineer inside the blast. The minimum range is real: nothing closer than it is shot at. `threat.lua` now reads min range and arc, and streams.
+All four are `ammo-turret`s: they need ammo, no power and no radar or remote; they fire at what is within their range like any ammo turret. Their shot is a **stream** that lands on the target's position (target type `position`), not a hitscan, so it can miss moving enemies and, with `force = all`, hits our own buildings and the engineer inside the blast. The minimum range is real: nothing closer than it is shot at. `threat.lua` reads min range, arc and streams (see "What our code mishandled").
 
 |turret|type|HP|range (min–max)|arc|every|×dmg|ammo categories|
 |---|---|---|---|---|---|---|---|

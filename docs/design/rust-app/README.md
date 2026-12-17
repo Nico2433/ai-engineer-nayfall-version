@@ -1,6 +1,8 @@
 # Desktop app: three design directions (2026-12-03)
 
-Design only, no production code. Context: [docs/plans/rust-app.md](../../plans/rust-app.md) (egui/eframe, Windows + Linux, tray, start with the OS, auto-update). Every setting comes from the console setup (`app/src/setup.ts`) and the README.
+Status: done and built (checked at 0.2.75): the owner picked A as the base with C's wizard and next-step wording and B's tray menu, implemented in `rust/crates/ai-engineer-desktop` (sidebar pages Status, Model & keys, Settings, Logs; 4-step wizard; tray with Show, Start/Stop, Quit; a collapsible "Recent activity" with the last 5 actions; 720x480 minimum, 900x600 default; Ctrl+Q quits, F5 refreshes the model list). Not built, by decision: the light variant and the Theme choice (`theme.rs`: dark only). The page below is the design as written, mockups are SVG/PNG drawings, not screenshots; since then the window also shows each engineer's row and model (multi-engineer.md).
+
+Design only, no production code at the time. Context: [docs/plans/rust-app.md](../../plans/rust-app.md) (egui/eframe, Windows + Linux, tray, start with the OS, auto-update). Every setting comes from the console setup (`engineer-core/src/setup.rs`, formerly `app/src/setup.ts`) and the README.
 
 Mockups are SVG at 900x600 (1x) with a PNG export of each (made with `rsvg-convert`). They are drawings of egui-style widgets, not screenshots. The window minimum is **720x480**: all layouts below hold at that size (the sidebar and cards shrink, nothing needs a second column).
 

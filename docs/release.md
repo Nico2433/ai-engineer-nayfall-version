@@ -1,5 +1,7 @@
 # Releasing the Rust app (packaging, signing, updates)
 
+Status (checked at 0.2.75): **no GitHub release has been published yet**, and step 1 is not done: `UPDATE_PUBLIC_KEY` in `rust/crates/engineer-core/src/updater.rs` is still `""`, so every build refuses every update ("no update key built in"). The README and PORTAL point at the fork's releases page, which stays empty until steps 1-3 are done. The packaging scripts below exist and are exercised by tests (`updater_tests.rs`, `updater_appimage.rs`); the drills of step 5 have not been run for real.
+
 Nothing here publishes anything by itself. The app refuses every update until the owner has done step 1.
 
 ## 1. Create the update keys (owner, once)
@@ -22,7 +24,7 @@ minisign -G -p ai-engineer-update.pub -s ~/.minisign/ai-engineer-update.key   # 
 ## 2. Build the mod zip and the bundles
 
 ```sh
-cd rust && cargo xtask check && cargo xtask mod package && cd ..   # checks, then dist/ai-engineer_<version>.zip
+rust/tools/xtask.sh check && rust/tools/xtask.sh mod package        # checks, then dist/ai-engineer_<version>.zip (the launcher caps the cold build at 2 GiB; a bare `cargo xtask` does not)
 rust/tools/package.sh                       # both targets, into rust/dist (memory-capped, -j 2, lowest priority)
 rust/tools/package.sh x86_64-unknown-linux-gnu
 MINISIGN_KEY=~/.minisign/ai-engineer-update.key rust/tools/package.sh    # also signs the manifests

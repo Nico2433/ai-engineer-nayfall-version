@@ -1,5 +1,7 @@
 # Plan: fluids in goals, first slice (2026-11-30)
 
+Status: done (commits 1-5, 2026-11-30); superseded by [fluids-complex.md](fluids-complex.md), which carries the rest (underground pipes, mixed feeding, rows, tanks, oil). Commands named below are `cargo xtask test planet-goals` / `fluid-lines` today (`bun run` is gone).
+
 By GPT (oracle). First slice: one dedicated shore cell (one offshore pump, one tile fluid, one machine, one item output into a chest). First case: Obsidiax seeds (1,000 lava -> 1 seed, 10 s, category `obsidiax-ice`, the ice foundry: speed 2, two off-centre south input ports of 1,000; burns obsidian cubes; the special pump has a void energy source and doesn't hard-code lava: the intake tile decides). Second case: Fulgora `solid-fuel-from-heavy-oil` in a powered chemical plant.
 
 | Commit | Change | Done when |

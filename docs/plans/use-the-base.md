@@ -1,5 +1,7 @@
 # Plan: use the base (take from the force's automated production)
 
+Status: done (0.2.7). `base_supply.lua`, map setting `ai-engineer-use-force-production` (default off, `mod/settings.lua`). Since 2026-12-17 chests the owner points at, or that are in the engineer's memory by role, are always sources whatever the setting (`jobs.allowed_chests`, decisions.md). Tests are in `cargo xtask test game` (`test:game` below).
+
 Roadmap row "Use the base"; owner decision 2026-11-30: the whole force, as a map setting.
 
 1. **Map setting** `ai-engineer-use-force-production` (runtime-global), default off pending the owner's choice (other players' builds should be opted in by an admin). Scope: the engineer's force and surface. Off = old behaviour exactly (`give`/`collect`'s existing chest search stays). On replaces that permissive fallback with the safe finder.

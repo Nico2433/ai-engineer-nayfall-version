@@ -1,5 +1,7 @@
 # Plan: planet profile, tips, imports and seven planet tests (2026-11-29)
 
+Status: done (steps A1-D2, 2026-11-29 to 12-03); E (the opt-in eval) is `cargo xtask eval planets` (roadmap). The harness steps (A1-A3) are `rust/crates/xtask/src/{server,planets}.rs` and `suites/planets/` today: `scripts/*.ts` below are history, and `mod-settings.dat` is written by `engineer-core/src/modsettings.rs`. The planet facts are in [../research/planet-starts.md](../research/planet-starts.md).
+
 Research: [../research/planet-starts.md](../research/planet-starts.md). Cases: Nauvis, Gleba, Gleba Reborn, Lignumis, Obsidiax, Fulgora, Fulgora Extended.
 
 ## Verified facts

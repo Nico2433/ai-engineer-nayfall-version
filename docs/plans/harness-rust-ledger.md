@@ -1,5 +1,7 @@
 # Parity ledger: the Factorio harness, eval and repo tools in Rust
 
+Status: historical. The migration these pages tracked is finished (Bun and TypeScript removed 2026-12-07); the body is kept as written and is not updated. Current structure: [rust/codemap.md](../../rust/codemap.md); current commands: `rust/tools/xtask.sh list`.
+
 > History: the migration is complete and Bun/TypeScript were removed on 2026-12-07. The `bun` commands, `scripts/*.ts` files and "pending" notes below describe the state when each entry was written; current commands are `cargo xtask` (see `cargo xtask list`).
 
 Companion of [harness-rust.md](harness-rust.md). One row per thing the TypeScript tooling does; a row is closed only when the Rust command ran the same scenario under the same lock and the result was compared (see "Per-suite parity" in the plan). Nothing is "passed" here unless it ran.

@@ -1,5 +1,7 @@
 # Plan: belt lines sized from rates (2026-11-30)
 
+Status: done for the first slice and the fuel-drill branch (steps 1-4, `lines.lua` + `belt_line.lua`, `cargo xtask test planet-goals`/`lines`); still open as written at the end: dedicated belts (one lane can't carry both ore and fuel: declined with the limit named; no dedicated-belt code in `belt_line.lua`), step 5's remaining fixtures, Gleba stone-brick at a higher rate. Patch-fitted rows followed in outposts.md. Commands named below (`test:planet-goals`, `test:lines`) are `cargo xtask test planet-goals|lines` today.
+
 By GPT (oracle). Add a belt-fed layout to the goal executor; don't generalize the Nauvis bus.
 
 1. Size before choosing the kit (`lines.size(spec, target)`, pure; items/s): crafts/s, ore/s; ore per drill = mining_speed / mining_time x expected ore per mine x (1 + productivity); drills = ceil(ore/s / per drill); furnaces = ceil(crafts/s x energy / crafting_speed). Direct units when at most two burner pairs suffice, belt otherwise (vanilla: 30/min direct; 60/min 2 drills + 4 furnaces; 120/min 4 + 7). One solid mining product, no mining fluid, one solid recipe product at first. Choose before the parts resolve so belts, inserters, chests, poles are procured; old records stay direct; no silent cap.
