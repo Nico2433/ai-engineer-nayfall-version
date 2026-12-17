@@ -751,6 +751,16 @@ local function atomic_plan(rec, group)
   local held = e.get_main_inventory().get_contents()
   local slots = e.get_inventory(defines.inventory.character_ammo)
   for i = 1, #slots do if slots[i].valid_for_read then held[#held + 1] = {name = slots[i].name, count = slots[i].count} end end
+  -- Not in the pack: the chests it may take from (jobs.allowed_chests) - fetched only if this plan is the one chosen.
+  local from_chest
+  for _, c in ipairs(jobs.allowed_chests(rec)) do
+    for _, st in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
+      local it = prototypes.item[st.name]
+      if it.type == "ammo" and (threat.blast(st.name) or 0) > BIG_BLAST then
+        held[#held + 1] = {name = st.name, count = st.count, chest = c}
+      end
+    end
+  end
   for _, st in ipairs(held) do
     local item = prototypes.item[st.name]
     local own = item.type == "ammo" and threat.blast(st.name) or 0
@@ -758,7 +768,7 @@ local function atomic_plan(rec, group)
       local cat = item.ammo_category and item.ammo_category.name
       for i = 1, #guns do
         if guns[i].valid_for_read and H.categories_of(guns[i].prototype.attack_parameters)[cat] then
-          gun, ammo, radius = i, st.name, own
+          gun, ammo, radius, from_chest = i, st.name, own, st.chest
           range = (guns[i].prototype.attack_parameters.range or 0) * (threat.ammo(st.name).range_mod or 1)
         end
       end
@@ -815,7 +825,7 @@ local function atomic_plan(rec, group)
     end
     ::skip::
   end
-  return {gun = gun, ammo = ammo, range = range, radius = radius, impact = best.at, fire = fire, escape = free, flight_ticks = ticks, gain = gain, need = need,
+  return {gun = gun, ammo = ammo, range = range, radius = radius, from_chest = from_chest, impact = best.at, fire = fire, escape = free, flight_ticks = ticks, gain = gain, need = need,
     spawners = best.spawners, worms = best.worms, n = 0, each = 0}
 end
 
@@ -1558,6 +1568,16 @@ end
 function stages.atomic_go(rec, job)
   local e, plan = rec.entity, job.plan
   if hurt(rec, job) then return end
+  -- The rocket is in a chest: fetched now, since this is the plan chosen.
+  if plan.from_chest and e.get_item_count(plan.ammo) == 0 then
+    local c = plan.from_chest
+    if not c.valid or c.get_item_count(plan.ammo) == 0 then return finish(job, "the atomic rocket is no longer in the chest", rec) end
+    local near = walk(rec, job, c.position, false, false, 3)
+    if not near then return end
+    util.move_items(c.get_inventory(defines.inventory.chest), e.get_main_inventory(), plan.ammo, nil, 1)
+    job.atomic_fetched = {from = util.pos(c.position), item = plan.ammo}
+    job.current = nil
+  end
   local there, why = walk(rec, job, ground(e, plan.fire), true)
   if why then return finish(job, why, rec) end
   if not there then return end
@@ -1582,7 +1602,7 @@ function stages.atomic_fire(rec, job)
     job.atomic = {used = true, impact = util.pos(plan.impact), blast_radius = plan.radius, fired_from_tiles = math.floor(util.distance(e.position, plan.impact)),
       flight_seconds = plan.flight_ticks / 60, run_speed = (run_speed(e)) * 60, spawners_in_blast = plan.spawners, worms_in_blast = plan.worms,
       why = "no other way beat this group: " .. (plan.others or ""),
-      health_before = e.health}
+      health_before = e.health, fetched = job.atomic_fetched}
     e.shooting_state = {state = defines.shooting.not_shooting}
     e.walking_state = {walking = true, direction = H.step_toward(e, plan.escape.x - e.position.x, plan.escape.y - e.position.y)}
     next_stage(job, "atomic_flee")

@@ -6125,6 +6125,40 @@ async fn atomic(server: &Server) -> R<()> {
         "fired, the nest gone and the engineer unhurt: left {left}, health {hp:.2}, {}",
         result["atomic"]
     );
+    // The rocket in a chest of its own (not in the pack): fetched only because this plan was chosen.
+    server.lua(&setup(true, false)).await?;
+    modl(server, &format!("local e={E} e.remove_item{{name='atomic-bomb',count=10}} local k=e.surface.create_entity{{name='steel-chest',position={{6.5,6.5}},force='player'}} k.insert{{name='atomic-bomb',count=1}} mod('memory').designate(storage.engineers[0],k,'kit') storage.bombchest=k rcon.print(1)")).await?;
+    let (done, failed) = (feed.count("job_done"), feed.count("job_failed"));
+    let started = feed.game.tool("clear", json!({"x": 152, "y": 0})).await?;
+    check!(
+        "defense/atomic",
+        started.ok,
+        "with the rocket in a chest it starts: {}",
+        started.error
+    );
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the atomic clear from a chest", 400.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    if let Some(e) = feed.of("job_failed").get(failed) {
+        return Err(format!(
+            "the atomic clear from a chest failed: {}",
+            e["data"]
+        ));
+    }
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("atomic from a chest: {}", result["atomic"]);
+    check!(
+        "defense/atomic",
+        result["atomic"]["used"] == json!(true) && result["atomic"]["fetched"].is_object(),
+        "the rocket was fetched from the chest and fired: {}",
+        result["atomic"]
+    );
     Ok(())
 }
 
