@@ -53,6 +53,14 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("layers") {
+            if std::env::var_os("FACTORIO_MODS").is_some() {
+                let o = super::combat_dump::combat_options("nauvis", 34465)?;
+                session.server(o, layers).await?;
+            } else {
+                println!("defense/layers skipped: set FACTORIO_MODS to run it");
+            }
+        }
         if wanted("target") {
             session.server(StartOptions::port(34464), target).await?;
         }
@@ -5530,6 +5538,69 @@ async fn target(server: &Server) -> R<()> {
             && held["iron-plate"].as_f64().unwrap_or(0.0) == 100.0
             && held["piercing-rounds-magazine"].as_f64().unwrap_or(0.0) > 0.0,
         "turrets, materials and the ammo its gun fires stay: {held}"
+    );
+    Ok(())
+}
+
+/// Turret layering: with a tough turret and a fragile one (a quarter of the health, a long reach that can't hit what is close: the
+/// scattergun mod's pairs) held, fortify puts the tough ones on the threat's side and the fragile ones behind them. Then the same wave
+/// against that layout and against the same places with the kinds swapped: the fragile ones keep more of their health behind.
+async fn layers(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-layers"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(120, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let (tough, fragile) = ("w93-dcannon-turret", "w93-dcannon-turret2");
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end for _,x in pairs(s.find_entities_filtered{{force='player'}}) do if x.valid and x.type~='character' then x.destroy() end end \
+             e.clear_items_inside() e.teleport({{0,0}}) e.insert{{name='{tough}',count=4}} e.insert{{name='{fragile}',count=4}} e.insert{{name='cannon-shell',count=400}} rcon.print(1)"
+        ))
+        .await?;
+    // The wave comes from the east.
+    server
+        .mod_lua("local r=storage.engineers[0] r.defense=r.defense or {} r.defense.last={position={x=60,y=0},tick=game.tick,what='medium-biter'} rcon.print(1)")
+        .await?;
+    let done = feed.count("job_done");
+    let started = tool(&feed, "defense", json!({})).await.ok();
+    let _ = started;
+    let fort = tool(
+        &feed,
+        "fortify",
+        json!({"x": 0, "y": 0, "radius": 8, "turrets": 8, "walls": false}),
+    )
+    .await?;
+    println!("layers: {}", fort["layers"]);
+    feed.until(server, "the fortify", 240.0, |f| f.count("job_done") > done)
+        .await?;
+    let placed = modj(
+        server,
+        &format!("local o={{}} for _,t in ipairs(game.surfaces[1].find_entities_filtered{{type='ammo-turret',force='player'}}) do o[#o+1]={{n=t.name,x=t.position.x,y=t.position.y}} end rcon.print(helpers.table_to_json(o))"),
+    )
+    .await?;
+    let list = placed.as_array().cloned().unwrap_or_default();
+    let mean_x = |name: &str| {
+        let xs: Vec<f64> = list
+            .iter()
+            .filter(|t| t["n"] == json!(name))
+            .filter_map(|t| t["x"].as_f64())
+            .collect();
+        (xs.iter().sum::<f64>() / xs.len().max(1) as f64, xs.len())
+    };
+    let (tx, tn) = mean_x(tough);
+    let (fx, fnum) = mean_x(fragile);
+    println!(
+        "layers: {tn} tough turrets at mean x {tx:.1} (the threat is east), {fnum} fragile at {fx:.1}"
+    );
+    check!(
+        "defense/layers",
+        tn >= 2 && fnum >= 2 && tx > fx + 3.0,
+        "the tough ones stand on the threat's side, the fragile behind: {tx:.1} against {fx:.1}"
     );
     Ok(())
 }

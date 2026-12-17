@@ -1818,13 +1818,39 @@ function M.fortify(rec, args)
       (e.force.recipes["gun-turret"] and ": research gun-turret" or "") .. ")")
   end
   local turret_entity = prototypes.item[turret].place_result.name
+  -- Every kind of ammo turret it holds (the primary one first): when there are several, the tougher stand in front, facing the threat,
+  -- and the fragile (or long-ranged: the ones that need to live to shoot far) behind them, walls in front of all.
+  local incoming = threat.incoming(threat.enemies(e.surface, e.force, center, 100))
+  local function toughness(proto)
+    local resist = threat.resistances(proto)
+    local sum, taken = 0, 0
+    for _, h in ipairs(incoming) do sum = sum + h.weight * h.amount; taken = taken + h.weight * threat.after(h.amount, resist[h.type]) end
+    return proto.get_max_health() / math.max(sum > 0 and taken / sum or 1, 0.05)
+  end
+  local kinds = {}
+  local function add_kind(item, count)
+    local ok, placed = pcall(function() return prototypes.item[item].place_result end)
+    if not (ok and placed and placed.type == "ammo-turret") then return end
+    for _, k in ipairs(kinds) do if k.item == item then return end end
+    local okp, ap = pcall(function() return placed.attack_parameters end)
+    kinds[#kinds + 1] = {item = item, entity = placed.name, count = count, tough = toughness(placed), range = okp and ap and ap.range or 0}
+  end
+  add_kind(turret, held(turret) + ((e.force.recipes[turret] and e.force.recipes[turret].enabled) and e.get_craftable_count(turret) or 0))
+  for _, st in ipairs(main.get_contents()) do add_kind(st.name, st.count) end
+  do
+    local have = {}
+    for _, k in ipairs(kinds) do if k.count > 0 then have[#have + 1] = k end end
+    if #have > 0 then kinds = have end
+  end
+  table.sort(kinds, function(a, b) if a.tough ~= b.tough then return a.tough > b.tough end return a.item < b.item end)
   local existing = {}
   for _, t in ipairs(e.surface.find_entities_filtered{type = "ammo-turret", force = e.force, position = center, radius = radius + RING_SLACK + 1}) do
     existing[#existing + 1] = t
   end
   table.sort(existing, function(a, b) return a.unit_number < b.unit_number end)
   local to_place = math.max(want - #existing, 0)
-  local can = held(turret) + (e.force.recipes[turret] and e.force.recipes[turret].enabled and e.get_craftable_count(turret) or 0)
+  local can = 0
+  for _, k in ipairs(kinds) do can = can + k.count end
   local notes = {}
   if to_place > can then
     notes[#notes + 1] = "only " .. can .. " of " .. to_place .. " new turret(s) can be afforded now (" .. why_not(e, turret) .. ")"
@@ -1842,28 +1868,52 @@ function M.fortify(rec, args)
   if ammo then each, enemies_near = ammo_for(e, ammo, turret_entity, center, math.max(want, 1)) end
   if not ammo and not electric then notes[#notes + 1] = "no ammo for the turrets can be made yet: they will stand empty" end
 
-  local theta, threat = bearing_to(rec, center)
+  local theta, threat_text = bearing_to(rec, center)
   local first = theta or (-math.pi / 2)
-  local spots = {}
+  local spots, spot_kind = {}, {}
+  -- Which kind stands where: the ring's places sorted from the one facing the threat round to the one farthest from it; the toughest kind
+  -- takes the first of them, what is left the rest (one kind: as before, round from the threat).
+  local layered = #kinds >= 2 and to_place >= 2
+  local angles = {}
+  for i = 1, to_place do angles[i] = first + (i - 1) * 2 * math.pi / math.max(want, 1) end
+  if layered then
+    local function away(a) return math.abs(((a - first + math.pi) % (2 * math.pi)) - math.pi) end
+    table.sort(angles, function(x, y) return away(x) < away(y) end)
+  end
+  local left = {}
+  for _, k in ipairs(kinds) do left[#left + 1] = {kind = k, n = k.count} end
+  local function next_kind()
+    for _, l in ipairs(left) do if l.n > 0 then l.n = l.n - 1 return l.kind end end
+    return kinds[1]
+  end
   for i = 1, to_place do
-    local a = first + (i - 1) * 2 * math.pi / math.max(want, 1)
+    local a = angles[i]
     local ideal = {x = center.x + radius * math.cos(a), y = center.y + radius * math.sin(a)}
-    local p = find_spot(e, turret_entity, ideal, center, radius, planned, RING_SLACK)
+    local kind = layered and next_kind() or kinds[1]
+    local p = find_spot(e, kind.entity, ideal, center, radius, planned, RING_SLACK)
     if p then
       planned[#planned + 1] = {x = p.x, y = p.y, w = 2, h = 2}
       spots[#spots + 1] = p
+      spot_kind[#spots] = kind
     else
       skipped_plan[#skipped_plan + 1] = {tag = "turret", near = util.pos(ideal), why = "no free spot within " .. RING_SLACK .. " tiles of the ring"}
     end
   end
-  for _, p in ipairs(spots) do
+  for si, p in ipairs(spots) do
     -- (One with a narrow arc looks outward.)
-    local ok, ap = pcall(function() return prototypes.entity[turret_entity].attack_parameters end)
+    local kind = spot_kind[si] or kinds[1]
+    local ok, ap = pcall(function() return prototypes.entity[kind.entity].attack_parameters end)
     local facing = ok and ap and (ap.turn_range or 1) < 1 and (math.abs(p.x - center.x) > math.abs(p.y - center.y)
       and (p.x > center.x and "east" or "west") or (p.y > center.y and "south" or "north")) or nil
-    steps[#steps + 1] = {action = "place", item = turret, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
-    if ammo then
-      steps[#steps + 1] = {action = "insert", item = ammo, count = each, x = p.x, y = p.y, tag = "ammo", group = #steps}
+    steps[#steps + 1] = {action = "place", item = kind.item, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
+    local kind_ammo, kind_each = ammo, each
+    if kind.item ~= turret then
+      local kcats = proto_categories(prototypes.entity[kind.entity])
+      kind_ammo = best_ammo(e, kcats, AMMO_START) or best_ammo(e, kcats)
+      if kind_ammo then kind_each = ammo_for(e, kind_ammo, kind.entity, center, math.max(want, 1)) end
+    end
+    if kind_ammo then
+      steps[#steps + 1] = {action = "insert", item = kind_ammo, count = kind_each, x = p.x, y = p.y, tag = "ammo", group = #steps}
     end
   end
   -- Turrets already standing are topped up.
@@ -1928,7 +1978,16 @@ function M.fortify(rec, args)
     already = #existing > 0 and #existing or nil, ammo = ammo, ammo_each = ammo and each or nil,
     ammo_for = ammo and (enemies_near > 0 and ("about " .. enemies_near .. " enemies near") or "no enemy near: the floor") or nil}
   started.walls = wall_item and {item = wall_item, count = wall_count, gates = gates > 0 and gates or nil} or nil
-  started.facing = theta and threat or nil
+  started.facing = theta and threat_text or nil
+  if layered then
+    local by = {}
+    for si, p in ipairs(spots) do
+      local k = spot_kind[si]
+      by[#by + 1] = k.item .. " at " .. serpent.line(util.pos(p))
+    end
+    started.layers = {order = (function() local o = {} for _, k in ipairs(kinds) do o[#o + 1] = k.item .. " (toughness " .. math.floor(k.tough) .. ")" end return o end)(), placed = by,
+      note = "the tougher kinds in front, facing the threat; the rest behind them"}
+  end
   started.skipped = #skipped_plan > 0 and skipped_plan or nil
   started.note = #notes > 0 and table.concat(notes, "; ") or nil
   started.automation = "Placed and loaded by hand by me; I top the turrets up from my inventory, chests or crafted magazines while idle. Nothing feeds them by belt."
