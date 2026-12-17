@@ -1311,6 +1311,20 @@ jobs.kinds.clear = {
 -- The `clear` tool.
 function M.tool(rec, args)
   local e = rec.entity
+  -- A vehicle named that is not there (destroyed, mined: the owner's tank was) is said before anything is fetched or started.
+  if type(args.vehicle) == "string" then
+    local key = args.vehicle:lower()
+    local known = memory.vehicle(rec, args.vehicle)
+    local have, names = false, {}
+    for _, v in ipairs(e.surface.find_entities_filtered{force = e.force, type = {"car", "spider-vehicle"}}) do
+      names[#names + 1] = v.name .. " at " .. serpent.line(util.pos(v.position))
+      if (known and known.entity == v) or v.name:lower():find(key, 1, true) then have = true end
+    end
+    if not have then
+      util.fail("No vehicle of yours called " .. args.vehicle .. " exists on this surface (it was destroyed or mined) - nothing was fetched or started. " ..
+        (#names > 0 and ("Vehicles you have: " .. table.concat(names, "; ") .. ".") or "You have no car, tank or spidertron here."))
+    end
+  end
   local named = args.x ~= nil or args.y ~= nil
   if named and (type(args.x) ~= "number" or type(args.y) ~= "number") then util.fail("x and y must both be numbers") end
   local center = named and {x = args.x, y = args.y} or home(rec)
@@ -1350,6 +1364,9 @@ function M.tool(rec, args)
     return started
   end
   local found = groups(list, e.position)
+  -- (Where arm gets its threat from when it is asked for next: the nest this was sent to.)
+  rec.defense = rec.defense or {}
+  rec.defense.clear_target = {x = found[1][1].position.x, y = found[1][1].position.y, tick = game.tick}
   local spawners, worms = counts(list)
   local job = {groups = found, all = list, total = #list, spawners = spawners, stage = "pick", methods = {}, placed = 0, recovered = 0, lost = 0,
     ammo_used = 0, flares = 0, vehicle_only = type(args.vehicle) == "string" and args.vehicle or nil}

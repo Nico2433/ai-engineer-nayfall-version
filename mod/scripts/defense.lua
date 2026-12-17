@@ -11,6 +11,7 @@ local jobs = require("scripts.jobs")
 local triggers = require("scripts.triggers")
 local autopilot = require("scripts.autopilot")
 local threat = require("scripts.threat")
+local marks = require("scripts.marks")
 local M = {}
 
 -- Gun turrets: below AMMO_LOW magazines the upkeep tops them up to AMMO_FILL; a new turret gets AMMO_START at once.
@@ -792,8 +793,9 @@ local function weapons_text(e)
 end
 
 -- One short line on why this gun, ammo and armor: the strongest enemy's resistance to what the ammo deals, and the choice.
-local function reasoning(enemies, ammo, ammo_eff, alt, alt_eff, armor, off)
+local function reasoning(enemies, ammo, ammo_eff, alt, alt_eff, armor, off, priority)
   local parts = {}
+  if priority then parts[#parts + 1] = priority end
   local top
   for _, en in ipairs(enemies) do if not top or en.weight > top.weight then top = en end end
   if top then
@@ -822,6 +824,32 @@ end
 -- guns by the damage they really do against what those enemies resist, armor by what it takes off what they deal, read from the
 -- prototypes; never area ammo with own buildings in its blast. Fills the armor's grid, queues the crafting of what's better and
 -- makeable, and says what is on it afterwards and what is missing. Everything reported is read back from the inventories.
+-- Where the engineer is arming for: the point named; else the enemy-side ping of this request (the newest ping with hostile things
+-- near it); else the point `clear` was last sent to; else the enemies near it; else the nearest hostile group on the surface, or where it
+-- was last attacked. Returns the point and a few words on why that one.
+local ARM_ENEMY_TYPES = {"unit", "spider-unit", "segmented-unit", "unit-spawner", "turret"}
+function M.arm_target(rec, args)
+  local e = rec.entity
+  args = args or {}
+  if type(args.x) == "number" and type(args.y) == "number" then return {x = args.x, y = args.y}, "the point named" end
+  for _, p in ipairs(marks.current(rec.id)) do
+    if p.surface == e.surface.name then
+      for _, en in ipairs(e.surface.find_entities_filtered{position = {x = p.x, y = p.y}, radius = 60, type = ARM_ENEMY_TYPES}) do
+        if en.force ~= e.force and e.force.is_enemy(en.force) then return {x = p.x, y = p.y}, "the enemies at your ping" end
+      end
+    end
+  end
+  local d = rec.defense
+  if d and d.clear_target and game.tick - d.clear_target.tick < 20 * 3600 then
+    return {x = d.clear_target.x, y = d.clear_target.y}, "the nest I was sent to"
+  end
+  if #e.surface.find_entities_filtered{position = e.position, radius = 150, type = ARM_ENEMY_TYPES, limit = 1} > 0 then return e.position, "the enemies near me" end
+  local near = e.surface.find_nearest_enemy{position = e.position, max_distance = 800, force = e.force}
+  if near then return {x = near.position.x, y = near.position.y}, "the nearest enemies" end
+  if d and d.last and game.tick - d.last.tick < 20 * 3600 then return d.last.position, "where I was last attacked" end
+  return e.position, "here"
+end
+
 function M.arm(rec, args)
   args = args or {}
   -- (args.surplus: the standing kit's own call: crafts only from spare materials, quietly. A call from the AI crafts what it can.)
@@ -832,9 +860,10 @@ function M.arm(rec, args)
   local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
   local armor = e.get_inventory(defines.inventory.character_armor)
   local missing, crafting, grids = {}, {}, {}
-  local at = (type(args.x) == "number" and type(args.y) == "number") and {x = args.x, y = args.y} or e.position
+  local at, why_there = M.arm_target(rec, args)
   local enemies = threat.enemies(e.surface, e.force, at, 150)
   local incoming = threat.incoming(enemies)
+  if M.kit then M.kit.note_priority(e, enemies) end
 
   -- Gun: the most damage a second with what it can be fed (the pack's ammo and what is loaded).
   local held_gun, best_value
@@ -969,7 +998,8 @@ function M.arm(rec, args)
   local now = M.equipment(rec)
   return {
     equipped = {weapons = weapons_text(e), armor = now and now.armor or nil},
-    reasoning = reasoning(enemies, chosen, chosen_v or 0, alt, alt_v or 0, now and now.armor, kept_off),
+    reasoning = reasoning(enemies, chosen, chosen_v or 0, alt, alt_v or 0, now and now.armor, kept_off,
+      M.kit and M.kit.priority_line(e, enemies, why_there) or nil),
     grids = #grids > 0 and grids or nil,
     vehicles = #vehicle_guns > 0 and vehicle_guns or nil,
     crafting = #crafting > 0 and crafting or nil,

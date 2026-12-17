@@ -215,6 +215,39 @@ local function gun_info(e, g, has, count)
     dps = (best_sum or 0) * (best and threat.shot_stats(e.force, ap, best).mult or 1) * (best and threat.shot_stats(e.force, ap, best).rate or 1)}
 end
 
+---------------------------------------------------------------------------
+-- The priority enemy of the place being armed for: the toughest thing there (the most health). The loadout must hold a gun that can
+-- kill it (a big unit with resistances that the guns for small ones barely scratch), read from the shot math.
+
+local PRIORITY_TICKS = 20 * 3600
+
+-- Remembers the toughest of `enemies` (threat.enemies entries) as the one this engineer arms against.
+function M.note_priority(e, enemies)
+  local top, hp
+  for _, en in ipairs(enemies) do
+    local proto = prototypes.entity[en.name]
+    local ok, health = pcall(function() return proto.get_max_health() end)
+    if ok and proto.type ~= "unit-spawner" and (not hp or health > hp) then top, hp = en.name, health end
+  end
+  storage.arm_priority = storage.arm_priority or {}
+  storage.arm_priority[e.unit_number] = top and {name = top, tick = game.tick} or nil
+end
+
+local function priority_of(e)
+  local t = storage.arm_priority and storage.arm_priority[e.unit_number]
+  if t and game.tick - t.tick < PRIORITY_TICKS and prototypes.entity[t.name] then return prototypes.entity[t.name] end
+end
+
+-- What a gun firing `ammo` is worth against `proto`: a shot's damage after its resistances, capped at its health, times the shots a
+-- second, plus damage over time.
+local function value_vs(e, g, ammo, proto)
+  local ap = prototypes.item[g].attack_parameters
+  local st = threat.shot_stats(e.force, ap, ammo)
+  local info = threat.ammo(ammo)
+  local resist = threat.resistances(proto)
+  return math.min(threat.per_shot(info, resist, st.mult), proto.get_max_health()) * st.rate + threat.over_time(info, resist, st.mult)
+end
+
 -- The three roles over the guns it has or could make (with `has(item)`: over what can be fetched): {short, long, area}, each a
 -- gun_info or nil.
 local function roles(e, has, count)
@@ -247,7 +280,62 @@ local function roles(e, has, count)
       end
     end
   end
+  -- The priority enemy of the place armed for: if none of the three kills it well, the gun and ammo that do take a slot (the area
+  -- one's when it is an area gun, else the long one's).
+  local proto = priority_of(e)
+  if proto then
+    local function role_value(info) return info and info.ammo and value_vs(e, info.name, info.ammo, proto) or 0 end
+    local have = math.max(role_value(short), role_value(long), role_value(area))
+    local best
+    for _, g in ipairs(names) do
+      local ap = prototypes.item[g].attack_parameters
+      local cats = H.categories_of(ap)
+      for _, a in ipairs(H.ammo_names()) do
+        if cats[a.category] then
+          local recipe = e.force.recipes[a.name]
+          local ok
+          if has then ok = has(a.name) else ok = e.get_item_count(a.name) > 0 or (recipe and recipe.enabled and e.get_craftable_count(a.name) > 0) end
+          if ok then
+            local n = count and count(a.name) or e.get_item_count(a.name)
+            local okm, mag = pcall(function() return prototypes.item[a.name].magazine_size end)
+            local rounds = n * (okm and mag or 1)
+            if rounds >= ENOUGH_ROUNDS then
+              local v = value_vs(e, g, a.name, proto)
+              if not best or v > best.value then best = {gun = g, ammo = a.name, value = v, rounds = rounds, ap = ap} end
+            end
+          end
+        end
+      end
+    end
+    if best and best.value > have * 1.5 then
+      local info = {name = best.gun, range = best.ap.range or 0, ammo = best.ammo, enough = true, dps = best.value,
+        area = threat.blast(best.ammo) > 0 or threat.ammo(best.ammo).chain ~= nil, line = threat.ammo(best.ammo).line or false,
+        priority = proto.name}
+      if info.area then area = info else long = info end
+    end
+  end
   return {short = short, long = long, area = area}
+end
+
+-- One line for arm's reasoning: the toughest enemy where it is arming for and the gun in hand that hurts it most.
+function M.priority_line(e, enemies, why_there)
+  local top, hp
+  for _, en in ipairs(enemies) do
+    local proto = prototypes.entity[en.name]
+    local ok, health = pcall(function() return proto.get_max_health() end)
+    if ok and proto.type ~= "unit-spawner" and (not hp or health > hp) then top, hp = proto, health end
+  end
+  if not top then return nil end
+  local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+  local best_gun, best_ammo, best_v
+  for i = 1, #guns do
+    if guns[i].valid_for_read and ammo[i].valid_for_read then
+      local v = value_vs(e, guns[i].name, ammo[i].name, top)
+      if not best_v or v > best_v then best_gun, best_ammo, best_v = guns[i].name, ammo[i].name, v end
+    end
+  end
+  return "priority enemy " .. top.name .. " (" .. math.floor(hp) .. " health, from " .. (why_there or "the target") .. "): " ..
+    (best_gun and (best_gun .. " with " .. best_ammo .. " does about " .. math.floor(best_v) .. " a second to it") or "no loaded gun to hurt it")
 end
 
 -- The role of what is in each gun slot, from the gun and the ammo loaded (never from a name).
@@ -616,7 +704,15 @@ function M.fetch_plan(rec, more)
   end
 
   -- Armor, then what its grid should hold.
-  local incoming = threat.incoming(threat.enemies(e.surface, e.force, e.position, 150))
+  -- Armed for where the enemies are, not where it stands: the enemy-side ping of this request, the nest it is sent to... (defense.arm_target).
+  local at = defense.arm_target(rec)
+  local seen = threat.enemies(e.surface, e.force, at, 150)
+  M.note_priority(e, seen)
+  -- (A nest there: turrets and their ammo come along, what the clear that will follow needs.)
+  if not more and #e.surface.find_entities_filtered{position = at, radius = 60, type = {"unit-spawner", "turret"}, force = "enemy", limit = 1} > 0 then
+    more = {turrets = 12, turret_ammo = 10}
+  end
+  local incoming = threat.incoming(seen)
   local worn = e.get_inventory(defines.inventory.character_armor)[1]
   local armor = worn.valid_for_read and worn.name or nil
   local best = armor and H.armor_value(armor, incoming) or -1

@@ -53,6 +53,9 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("target") {
+            session.server(StartOptions::port(34464), target).await?;
+        }
         if wanted("basedrive") {
             session.server(StartOptions::port(34463), basedrive).await?;
         }
@@ -5288,6 +5291,90 @@ async fn basedrive(server: &Server) -> R<()> {
         m["near_top"].as_f64().unwrap_or(1.0) <= 0.2,
         "and slowed down near them: {}",
         m["near_top"]
+    );
+    Ok(())
+}
+
+/// The owner's live test, arming "to fight those enemies" with two new pings (the enemies far off, the chests at home): the loadout is
+/// for what stands at the enemy ping - the toughest thing there is named, a gun and ammo that hurt it are in, turrets come along for the
+/// nest - not for what is around the engineer (nothing). And a clear with a vehicle that is gone says so before fetching anything.
+async fn target(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-target"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(100, true)).await?;
+    server
+        .lua("game.forces.player.research_all_technologies() rcon.print(1)")
+        .await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{0,0}}) for _,x in pairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end \
+             local function chest(x,y,items) local c=s.create_entity{{name='steel-chest',position={{x,y}},force='player'}} for _,i in ipairs(items) do c.insert{{name=i[1],count=i[2]}} end return c end \
+             chest(6.5,6.5,{{{{'gun-turret',30}},{{'firearm-magazine',200}},{{'submachine-gun',1}},{{'piercing-rounds-magazine',100}},{{'heavy-armor',1}}}}) \
+             chest(7.5,6.5,{{{{'rocket-launcher',1}},{{'rocket',100}},{{'explosive-rocket',100}},{{'shotgun',1}},{{'shotgun-shell',100}}}}) \
+             s.create_entity{{name='behemoth-biter',position={{90,0}},force='enemy'}} s.create_entity{{name='biter-spawner',position={{96,6}},force='enemy'}} for i=1,6 do s.create_entity{{name='small-biter',position={{86+i,-4}},force='enemy'}} end rcon.print(1)"
+        ))
+        .await?;
+    // Two new pings, as the owner made: the enemies, and the chests.
+    server
+        .mod_lua("storage.pings=storage.pings or {} storage.pings[0]={{x=90,y=0,surface=game.surfaces[1].name,tick=game.tick+2,by='owner',index=1},{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}} rcon.print(1)")
+        .await?;
+    let started = tool(&feed, "defense", json!({"action": "arm"})).await?;
+    let fetching = started["fetching"].to_string();
+    println!("target arm: {fetching}");
+    let done = feed.count("job_done");
+    server.lua("game.speed=5 rcon.print(1)").await?;
+    feed.until(server, "the arm job", 240.0, |f| f.count("job_done") > done)
+        .await?;
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    let reasoning = result["reasoning"].as_str().unwrap_or("").to_string();
+    println!(
+        "target reasoning: {reasoning}; weapons {}",
+        result["equipped"]["weapons"]
+    );
+    check!(
+        "defense/target",
+        reasoning.contains("priority enemy behemoth-biter"),
+        "the reasoning names the priority enemy at the ping: {reasoning}"
+    );
+    check!(
+        "defense/target",
+        !reasoning.contains("no enemies seen"),
+        "it armed for the enemies at the ping, not for the empty ground at home: {reasoning}"
+    );
+    check!(
+        "defense/target",
+        fetching.contains("gun-turret"),
+        "turrets come along for the nest: {fetching}"
+    );
+    let weapons = result["equipped"]["weapons"].to_string();
+    check!(
+        "defense/target",
+        weapons.contains("rocket-launcher with") && weapons.contains("explosive-rocket"),
+        "a gun that hurts the big one is in the slots, with explosive rockets: {weapons}"
+    );
+    // A vehicle that is not there: refused at once, nothing fetched.
+    let gone = feed
+        .game
+        .tool(
+            "clear",
+            json!({"x": 90, "y": 0, "vehicle": "vehicle-laser-tank"}),
+        )
+        .await?;
+    check!(
+        "defense/target",
+        !gone.ok
+            && gone.error.contains("nothing was fetched")
+            && gone.error.contains("vehicle-laser-tank"),
+        "clear with a vehicle that is gone says so before fetching: {} {}",
+        gone.result,
+        gone.error
     );
     Ok(())
 }
