@@ -14,6 +14,7 @@ local compat = require("scripts.compat.loader")
 local imports = require("scripts.imports") -- (imports doesn't require jobs)
 local base_supply = require("scripts.base_supply")
 local memory = require("scripts.memory")
+local marks = require("scripts.marks")
 local M = {}
 
 local STUCK_TICKS = 120   -- no movement for this long counts as stuck
@@ -315,7 +316,7 @@ kinds.follow = {
   end,
   tick = function(rec, job)
     local player = job.owner > 0 and game.get_player(job.owner) or nil
-    local character = player and player.connected and player.character
+    local character = player and player.connected and (player.character or player)
     if not (character and character.valid and character.surface == rec.entity.surface) then
       engineer.halt(rec)
       return nil
@@ -1264,11 +1265,12 @@ local function collected(rec, job, target)
     -- of its force and surface; and once there, right before taking, fully: not a fuel chest, not reserved,
     -- reservations read fresh.)
     local on = base_supply.on()
-    local fine = m.valid and not siblings(rec, m) and (not on or (owned(rec, m) and m.force == e.force and m.surface == e.surface))
+    local pointed = job.allowed and m.valid and m.unit_number and job.allowed[m.unit_number]
+    local fine = m.valid and not siblings(rec, m) and (not on or pointed or (owned(rec, m) and m.force == e.force and m.surface == e.surface))
     if fine then
       if not approach(rec, job, m.position, e.reach_distance - 0.5) then return false end
       -- (Right before taking: a building that became a sibling's meanwhile isn't taken from.)
-      fine = not siblings(rec, m) and (not on or own_ok(rec, m, base_supply.reservations(e.surface, true)))
+      fine = not siblings(rec, m) and (not on or pointed or own_ok(rec, m, base_supply.reservations(e.surface, true)))
     end
     if fine then
       local share = math.ceil(need / (#job.collect + (job.again and #job.again or 0)))
@@ -1935,7 +1937,8 @@ kinds.insert = {
     local have = rec.entity.get_item_count(args.item)
     -- With base_supply's setting on: the engineer's own buildings, then the force's production (never the
     -- building it's putting them into), then the rest is planned (M.stock_stage).
-    if args.count and have < math.min(args.count, INSERT_BATCH) and base_supply.on() then
+    if args.count and have < math.min(args.count, INSERT_BATCH)
+        and (base_supply.on() or #M.allowed_chests(rec, args.item, target.unit_number) > 0) then
       M.stock_stage(rec, job, args.item, math.min(args.count, INSERT_BATCH), args.drills_ready, target.unit_number)
       job.plan_args = {x = args.x, y = args.y, item = args.item, count = args.count, drills_ready = args.drills_ready}
       job.describe = "taking " .. args.item .. " from the base for the " .. target.name
@@ -1961,13 +1964,81 @@ kinds.insert = {
   end,
 }
 
+-- Why a building takes no `item`, as a sentence to append: a chest that is full, an ammo slot that takes other ammo categories only.
+function M.refusal_why(target, item)
+  local inv = target.get_inventory(defines.inventory.chest)
+  if inv then
+    local used = 0
+    for i = 1, #inv do if inv[i].valid_for_read then used = used + 1 end end
+    if #inv - used <= 0 or not inv.can_insert({name = item, count = 1}) then
+      return ": it is full (" .. used .. " of " .. #inv .. " slots used)"
+    end
+  end
+  local ammo = target.get_inventory(defines.inventory.turret_ammo) or target.get_inventory(defines.inventory.artillery_turret_ammo)
+    or target.get_inventory(defines.inventory.artillery_wagon_ammo)
+  local category = prototypes.item[item].ammo_category
+  if ammo then
+    local ok, ap = pcall(function() return target.prototype.attack_parameters end)
+    local cats = {}
+    for _, c in ipairs(ok and ap and (ap.ammo_categories or {ap.ammo_category}) or {}) do cats[#cats + 1] = c end
+    if #cats == 0 then
+      -- (An artillery turret's gun isn't in its attack parameters: the shells are its ammo.)
+      cats[1] = target.type:find("artillery") and "artillery-shell" or "its own"
+    end
+    return ": its ammo slots take " .. table.concat(cats, ", ") .. " ammo" .. (category and (", not " .. category.name) or ", and this isn't ammo")
+  end
+  return ""
+end
+
+-- The one source rule for what the engineer may take from containers when it needs an item (insert, give, fuel, and defense's arm fetch),
+-- besides its own buildings (which the setting's own tier already covers): the chests the owner gave a role in memory (kit,
+-- build, storage, ammo); and every container of the force within PING_CHEST_RADIUS of a spot the owner pinged in the current request
+-- (marks.current), whatever the setting `ai-engineer-use-force-production` says: those the owner pointed at are theirs to give. Never the
+-- base's production otherwise. `item`: only those holding it; `exclude`: a unit number left out. Nearest first.
+local PING_CHEST_RADIUS = 4
+function M.allowed_chests(rec, item, exclude)
+  local e = rec.entity
+  local surface = e.surface
+  local seen, out = {}, {}
+  local function add(c)
+    if c and c.valid and c.unit_number and not seen[c.unit_number] and c.unit_number ~= exclude and c.force == e.force and c.surface == surface
+        and (c.type == "container" or c.type == "logistic-container") and (not item or c.get_item_count(item) > 0) and not goals.fuel_chest(c) then
+      seen[c.unit_number] = true
+      out[#out + 1] = c
+    end
+  end
+  for _, role in ipairs({"kit", "build", "storage", "ammo"}) do
+    for _, c in ipairs(memory.chests(rec, role)) do add(c) end
+  end
+  for _, p in ipairs(marks.current(rec.id)) do
+    if p.surface == surface.name then
+      for _, c in ipairs(surface.find_entities_filtered{position = {x = p.x, y = p.y}, radius = PING_CHEST_RADIUS, force = e.force,
+          type = {"container", "logistic-container"}}) do add(c) end
+    end
+  end
+  table.sort(out, function(a, b)
+    local da, db = util.distance(e.position, a.position), util.distance(e.position, b.position)
+    if da ~= db then return da < db end
+    return a.unit_number < b.unit_number
+  end)
+  return out
+end
+
 -- (base_supply on) An order's stock stage: what's short of `target` held is collected from the engineer's
 -- own buildings (only what's ready for a big order that drills should make), then an errand to the force's
 -- production; `exclude` (a unit number) is never taken from. Then, once the base has been looked through,
 -- the order plans only what's still short.
 function M.stock_stage(rec, job, item, target, drills_ready, exclude)
   local have = rec.entity.get_item_count(item)
-  local list = machines_with(rec, item, nil, exclude)
+  local list = base_supply.on() and machines_with(rec, item, nil, exclude) or {}
+  -- (The chests the owner pointed at or gave a role, whatever the setting: M.allowed_chests.)
+  local given = {}
+  for _, m in ipairs(list) do given[m.unit_number] = true end
+  job.allowed = {}
+  for _, c in ipairs(M.allowed_chests(rec, item, exclude)) do
+    job.allowed[c.unit_number] = true
+    if not given[c.unit_number] then list[#list + 1] = c end
+  end
   job.collect = #list > 0 and list or nil
   job.no_wait = M.big_order(rec, item, target - have, drills_ready) or nil
   job.stock = {item = item, target = target, exclude = exclude}
@@ -2056,7 +2127,7 @@ function M.insert_tick(rec, job)
         note = job.target.name .. " already holds " .. fuel_slot.get_item_count(job.item) .. " " .. job.item .. ": its fuel is full"}
     end
     if done + inserted == 0 then
-      util.fail(count == 0 and ("No " .. job.item .. " in inventory") or (job.target.name .. " won't accept " .. job.item))
+      util.fail(count == 0 and ("No " .. job.item .. " in inventory") or (job.target.name .. " won't accept " .. job.item .. M.refusal_why(job.target, job.item)))
     end
     job.done = done + inserted
     local full = not job.target.can_insert({name = job.item})
@@ -2088,6 +2159,12 @@ end
 
 -- Hand items to the owner, or to another player by name when the map settings let them talk to the
 -- engineer: walk up to them (they may be moving) and put the items in their inventory.
+-- (Also for a test's stand-in player.)
+function M.present(rec, player)
+  local character = player and player.connected and (player.character or player)
+  if character and character.valid and character.surface == rec.entity.surface then return character end
+end
+
 local function receiver(rec, name)
   local player
   if name then
@@ -2099,8 +2176,9 @@ local function receiver(rec, name)
   else
     player = rec.owner > 0 and game.get_player(rec.owner) or nil
   end
-  local character = player and player.connected and player.character
-  if character and character.valid and character.surface == rec.entity.surface then return character end
+  -- (Who is here: their character, or, in the map editor, god, spectator or remote view where they have none, the player themself: it has
+  -- a position, a surface and an insert like a character.)
+  return M.present(rec, player)
 end
 
 -- The smelting recipe making `item` from something mined by hand near home (iron-plate from iron-ore), if
@@ -2439,7 +2517,8 @@ kinds.give = {
     job.made, job.drills_ready = args.made, args.drills_ready
     -- With base_supply's setting on: the engineer's own buildings, then the force's production (never waiting
     -- at its machines), then the rest is planned (M.stock_stage).
-    if args.count and have < args.count and not args.made and base_supply.on() then
+    if args.count and have < args.count and not args.made
+        and (base_supply.on() or #M.allowed_chests(rec, args.item) > 0) then
       M.stock_stage(rec, job, args.item, args.count, args.drills_ready)
       job.plan_args = {item = args.item, count = args.count, drills_ready = args.drills_ready}
       job.describe = "taking " .. args.item .. " from the base for " .. (player or "you")
@@ -2643,7 +2722,16 @@ kinds.take = {
     end
     if #taken == 0 then
       local blocked = job.item and output_blocked(job.target, job.item)
-      util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name ..
+      -- (A container says what it does hold: the model looked chest after chest for an item none had.)
+      local holds = ""
+      local output = job.target.get_output_inventory() or job.target.get_inventory(defines.inventory.chest)
+      if output and CHESTS[job.target.type] then
+        local list = {}
+        for _, st in ipairs(output.get_contents()) do list[#list + 1] = st.name .. " x" .. st.count end
+        table.sort(list)
+        holds = #list == 0 and " (it is empty)" or (" (it holds: " .. table.concat(list, ", ", 1, math.min(#list, 12)) .. (#list > 12 and ", ..." or "") .. ")")
+      end
+      util.fail("Nothing to take" .. (job.item and (" (" .. job.item .. ")") or "") .. " from the " .. job.target.name .. holds ..
         (blocked and (": its output is blocked by " .. blocked .. ", so no " .. job.item .. " can come out. Take that out first " ..
           "(take with that item's name), then it goes on")
         or (job.item and making(job.target, job.item) and (" yet: it's still making the first one; take with a count (item " ..

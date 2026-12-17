@@ -100,11 +100,22 @@ function M.annotate(id, index, text, default)
     if s and s ~= here then return "(" .. num(x) .. "," .. num(y) .. " on " .. s .. ")" end
     return at(x, y)
   end)
-  local notes = {}
+  -- Newest first, the ones sent with this message marked: the model acted on a ping 114 s old rather than the one sent just now.
+  -- (`request_since`: when the owner's previous message came; pings after it belong to this request: M.current.)
+  storage.msg_tick = storage.msg_tick or {}
+  storage.request_since = storage.request_since or {}
+  storage.request_since[id] = storage.msg_tick[id] or 0
+  storage.msg_tick[id] = game.tick
+  local mine = {}
   for _, p in ipairs((storage.pings or {})[id] or {}) do
-    if p.index == index and game.tick - p.tick <= RECENT and still_ok(rec, e, p) then
-      notes[#notes + 1] = "[" .. p.by .. " pinged " .. at(p.x, p.y) .. " " .. math.floor((game.tick - p.tick) / 60) .. "s ago]"
-    end
+    if p.index == index and game.tick - p.tick <= RECENT and still_ok(rec, e, p) then mine[#mine + 1] = p end
+  end
+  table.sort(mine, function(a, b) return a.tick > b.tick end)
+  local notes = {}
+  for _, p in ipairs(mine) do
+    local new = p.tick > storage.request_since[id]
+    notes[#notes + 1] = "[" .. (new and "NEW ping with this message" or "earlier ping, an old one") .. " from " .. p.by .. " at " .. at(p.x, p.y) .. ", " ..
+      math.floor((game.tick - p.tick) / 60) .. "s ago]"
   end
   if #notes == 0 then return plain end
   return plain .. " " .. table.concat(notes, " ")
@@ -139,6 +150,17 @@ function M.list(rec)
   for i = #tags, MAX_TAGS + 1, -1 do tags[i] = nil end
   return {pings = #pings > 0 and pings or nil, tags = #tags > 0 and tags or nil, more_tags = more > 0 and more or nil,
     note = (#pings == 0 and #tags == 0) and ("No pings from players you listen to and no map tags within " .. TAG_RADIUS .. " tiles") or nil}
+end
+
+-- The pings of the owner's current request for engineer `id`: those made since the message before it (annotate), newest first.
+function M.current(id)
+  local since = (storage.request_since or {})[id] or 0
+  local out = {}
+  for _, p in ipairs((storage.pings or {})[id] or {}) do
+    if p.tick > since then out[#out + 1] = {x = p.x, y = p.y, surface = p.surface, tick = p.tick, by = p.by, index = p.index} end
+  end
+  table.sort(out, function(a, b) return a.tick > b.tick end)
+  return out
 end
 
 -- A player forgotten: their pings go, and the pings kept for their engineers (control.lua's on_player_removed).

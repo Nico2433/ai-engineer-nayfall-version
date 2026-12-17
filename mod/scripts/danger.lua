@@ -57,9 +57,17 @@ function M.assess(surface, position)
       worse("risky", "close to an enemy " .. enemy.name .. " (" .. math.floor(d) .. " tiles away)")
     end
   end
-  local roaming = surface.count_entities_filtered{position = position, radius = ROAMING_RADIUS, force = "enemy", type = ROAMING}
-  if roaming >= 10 then worse("deadly", roaming .. " enemies roaming nearby")
-  elseif roaming > 0 then worse("risky", roaming .. " enemies roaming nearby") end
+  local roaming, kinds = 0, {}
+  for _, enemy in ipairs(surface.find_entities_filtered{position = position, radius = ROAMING_RADIUS, force = "enemy", type = ROAMING}) do
+    roaming = roaming + 1
+    kinds[enemy.name] = (kinds[enemy.name] or 0) + 1
+  end
+  local named = {}
+  for name, n in pairs(kinds) do named[#named + 1] = n .. " " .. name end
+  table.sort(named)
+  local what = roaming .. " enemies roaming nearby (" .. table.concat(named, ", ") .. ")"
+  if roaming >= 10 then worse("deadly", what)
+  elseif roaming > 0 then worse("risky", what) end
   -- One death alone says nothing (its corpse is always where it died, and a killer still around is found
   -- above); dying there again is a trap the checks above miss.
   local deaths = recent_deaths(surface, position)

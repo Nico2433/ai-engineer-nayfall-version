@@ -876,7 +876,7 @@ async fn check(server: &Server, ctx: &Ctx, built: &Built) -> R<(Value, Value)> {
         of_kind(&poll_a, "message")[1]["data"]["text"]
             .as_str()
             .unwrap_or(""),
-        "^second \\(5,5\\) message \\[Owner pinged \\(3,4\\)",
+        "^second \\(5,5\\) message \\[(NEW|earlier) ping[^\\]]* from Owner at \\(3,4\\)",
         "A's message carries its own ping, not B's"
     );
     check_eq!(

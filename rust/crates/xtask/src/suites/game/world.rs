@@ -605,7 +605,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     check_match!(
         "game/pings",
         pinged["data"]["text"].as_str().unwrap_or(""),
-        "^build the ghost \\(1,2\\) here \\[Owner pinged \\(-65\\.5,-17\\.5\\) \\d+s ago\\]$",
+        "^build the ghost \\(1,2\\) here \\[NEW ping with this message from Owner at \\(-65\\.5,-17\\.5\\), \\d+s ago\\]$",
         "the ping is told with the message"
     );
     let marked = c.tool("marks", json!({})).await?;
@@ -640,7 +640,7 @@ pub async fn prepare_and_protocol(c: &Ctx<'_>) -> R<()> {
     check_match!(
         "game/pings",
         strict,
-        "^a \\[gps=\\.,2\\] b \\(1,2 on gleba\\) c \\(3,4\\) d \\[gps=5,6,\\] \\[Owner pinged",
+        "^a \\[gps=\\.,2\\] b \\(1,2 on gleba\\) c \\(3,4\\) d \\[gps=5,6,\\] \\[(NEW|earlier) ping[^\\]]* from Owner at",
         "strict links: {strict}"
     );
     // With everyone allowed and a second engineer (made by script, gone in the same tick): a link sent to engineer 0 stays its own;

@@ -445,10 +445,54 @@ function M.spawn(player)
 end
 
 -- After dying, the engineer comes back at the starting area (the force's spawn point) of the surface it
--- died on, like a player, never next to the owner (who may be somewhere dangerous).
+-- died on, like a player, never next to the owner (who may be somewhere dangerous). With enemies roaming there (a stomper walked the
+-- base and killed it again at once), a safer spot: beside the force's own turrets farthest from them, else the point of a ring round the
+-- spawn farthest from them. Returns the spot and, when it isn't the spawn, why.
+local RESPAWN_DANGER = 35
+local ENEMY_TYPES = {"unit", "spider-unit", "segmented-unit", "turret", "unit-spawner"}
+function M.safe_respawn_spot(surface, force, spawn)
+  local hostile = {}
+  for _, en in ipairs(surface.find_entities_filtered{position = spawn, radius = 120, type = ENEMY_TYPES}) do
+    if en.force ~= force and force.is_enemy(en.force) then hostile[#hostile + 1] = en.position end
+  end
+  local function room(p)
+    local best
+    for _, h in ipairs(hostile) do
+      local d = util.distance(p, h)
+      if not best or d < best then best = d end
+    end
+    return best or math.huge
+  end
+  if room(spawn) >= RESPAWN_DANGER then return spawn end
+  local best, best_room, why
+  for _, t in ipairs(surface.find_entities_filtered{position = spawn, radius = 120, force = force, type = {"ammo-turret", "electric-turret", "fluid-turret"}}) do
+    local r = room(t.position)
+    if r > RESPAWN_DANGER and (not best_room or r > best_room) then best, best_room, why = t.position, r, "beside its turret" end
+  end
+  if not best then
+    for _, radius in ipairs({30, 60}) do
+      for k = 0, 11 do
+        local a = k * math.pi / 6
+        local p = {x = spawn.x + radius * math.cos(a), y = spawn.y + radius * math.sin(a)}
+        local r = room(p)
+        if surface.can_place_entity{name = "character", position = p} and (not best_room or r > best_room) then
+          best, best_room, why = p, r, "away from them"
+        end
+      end
+    end
+  end
+  if not best then return spawn end
+  return best, why
+end
+
 function M.respawn(player, rec)
   local surface = rec.died_on and game.surfaces[rec.died_on] or game.surfaces.nauvis or player.surface
-  return embody(rec, new_body(surface, player.force, player.force.get_spawn_position(surface), player.color))
+  local spawn = player.force.get_spawn_position(surface)
+  local at, why = M.safe_respawn_spot(surface, player.force, spawn)
+  local out = embody(rec, new_body(surface, player.force, at, player.color))
+  rec.respawn_note = why and ("Came back " .. why .. " at " .. serpent.line(util.pos(rec.entity.position)) ..
+    ", not at the starting area: enemies are near it.") or nil
+  return out
 end
 
 -- Every engineer without a body whose owner is connected comes back (`lookup`: game.get_player; a test passes a stand-in). Whatever the
@@ -461,7 +505,8 @@ function M.respawn_dead(lookup)
       local player = rec.owner > 0 and lookup(rec.owner) or nil
       if player and player.connected then
         M.respawn(player, rec)
-        util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position)})
+        util.emit(rec.id, "engineer_respawned", {position = util.pos(rec.entity.position), note = rec.respawn_note})
+        if rec.respawn_note then gui.note(rec.id, rec.respawn_note) end
         n = n + 1
       end
     end

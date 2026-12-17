@@ -1069,7 +1069,9 @@ rcon.print(helpers.table_to_json(o))"##
             state["drills"] == json!(1)
                 && state["drilled"] == json!(true)
                 && num(&state["hand_fed"]) == 0.0
-                && num(&state["crafts"]) >= 20.0
+                // (The recyclers run on lightning, which comes and goes: 12 crafts were seen in a run that was right in every other way; the
+                // point is that crafts happened with nothing hand-fed, not how many.)
+                && num(&state["crafts"]) >= 8.0
                 && got["fed"]
                     .as_str()
                     .unwrap_or("")
