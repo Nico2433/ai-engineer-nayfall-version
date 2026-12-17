@@ -345,7 +345,7 @@ local function roles(e, has, count)
     for _, p in ipairs(plains) do
       if p ~= general and p.enough and p.range >= general.range * 1.3 and p.alpha >= general.alpha * 1.5 and (not priority or p.range > priority.range) then priority = p end
     end
-    if not priority and heavy and heavy ~= general and heavy.enough then priority = heavy end
+    if not priority and heavy and heavy ~= general and heavy.enough and heavy.range >= general.range then priority = heavy end
   end
   for _, p in ipairs(plains) do
     if p ~= general and p ~= priority then
