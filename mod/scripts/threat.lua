@@ -331,8 +331,19 @@ end
 -- second (cooldown and the gun-speed research), the reach. The one place the research bonuses are read: everything that estimates
 -- a shot (kit roles, target priority, the nest estimate, turret ammo) uses it.
 function M.shot_stats(force, ap, ammo_name, turret_name)
-  local ok, category = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
-  category = ok and category or nil
+  local category
+  if ammo_name then
+    local ok, c = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
+    category = ok and c or nil
+  end
+  -- (An electric turret - laser, tesla - has no ammo item: its category is the one its attack names.)
+  if not category and ap then
+    local ok, c = pcall(function()
+      local cat = ap.ammo_category or (ap.ammo_categories and ap.ammo_categories[1])
+      return type(cat) == "string" and cat or (cat and cat.name)
+    end)
+    category = ok and c or nil
+  end
   local mult = (ap and ap.damage_modifier or 1) * (1 + (category and force.get_ammo_damage_modifier(category) or 0))
   if turret_name then mult = mult * (1 + force.get_turret_attack_modifier(turret_name)) end
   local rate = 60 / math.max(ap and ap.cooldown or 60, 1) * (1 + (category and force.get_gun_speed_modifier(category) or 0))

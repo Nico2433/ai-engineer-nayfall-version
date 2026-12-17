@@ -141,8 +141,7 @@ local function ammo_for(e, ammo, turret_entity, center, n)
   local item = prototypes.item[ammo]
   local floor_, cap = AMMO_START, math.max(math.floor(item.stack_size / 2), AMMO_START)
   local ap = prototypes.entity[turret_entity].attack_parameters
-  local category = item.ammo_category.name
-  local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category)) * (1 + e.force.get_turret_attack_modifier(turret_entity))
+  local mult = threat.shot_stats(e.force, ap, ammo, turret_entity).mult
   local info, size = threat.ammo(ammo), math.max(item.magazine_size or 1, 1)
   local needed, count = 0, 0
   for _, u in ipairs(e.surface.find_entities_filtered{position = center, radius = 50, type = {"unit", "spider-unit", "segmented-unit"}}) do

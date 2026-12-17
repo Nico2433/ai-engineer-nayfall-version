@@ -210,7 +210,7 @@ local function gun_info(e, g, has, count)
   if area_best then best, best_rounds = area_best, area_rounds end
   return {name = g, range = ap.range or 0, area = best and threat.blast(best) > 0 or false, ammo = best,
     line = best and threat.ammo(best).line or false, enough = (best_rounds or 0) >= ENOUGH_ROUNDS,
-    dps = (best_sum or 0) * (ap.damage_modifier or 1) * 60 / math.max(ap.cooldown or 1, 1)}
+    dps = (best_sum or 0) * (best and threat.shot_stats(e.force, ap, best).mult or 1) * (best and threat.shot_stats(e.force, ap, best).rate or 1)}
 end
 
 -- The three roles over the guns it has or could make (with `has(item)`: over what can be fetched): {short, long, area}, each a

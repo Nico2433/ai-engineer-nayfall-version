@@ -53,6 +53,9 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("research") {
+            session.server(StartOptions::port(34461), research).await?;
+        }
         if wanted("priority") {
             session.server(StartOptions::port(34460), priority).await?;
         }
@@ -5048,5 +5051,68 @@ async fn priority(server: &Server) -> R<()> {
         area.trim().starts_with("explosive-rocket"),
         "the area ammo is the explosive rocket: {area}"
     );
+    Ok(())
+}
+
+/// The research bonuses in the estimate: with the bullet damage and gun speed research set by script, the estimated damage a second
+/// of the SMG against a stationary big biter matches the time it takes to kill one in the game (a gun turret too, with the turret research).
+async fn research(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-research"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let at = (-150.0, -150.0);
+    for (damage, speed) in [(0.0, 0.0), (0.6, 0.5)] {
+        revive(server).await?;
+        stage(
+            server,
+            at,
+            "{'submachine-gun',1},{'piercing-rounds-magazine',200}",
+        )
+        .await?;
+        server
+            .lua(&format!("local f=game.forces.player f.set_ammo_damage_modifier('bullet',{damage}) f.set_gun_speed_modifier('bullet',{speed}) rcon.print(1)"))
+            .await?;
+        // The estimate: what the helper says one magazine of this ammo does a second to the medium biter, from the research as it stands.
+        let est = number(
+            &modl(
+                server,
+                "local T=mod('threat') local f=game.forces.player local ap=prototypes.item['submachine-gun'].attack_parameters local st=T.shot_stats(f,ap,'piercing-rounds-magazine') local dps=T.per_shot(T.ammo('piercing-rounds-magazine'),T.resistances(prototypes.entity['medium-biter']),st.mult)*st.rate rcon.print(prototypes.entity['medium-biter'].get_max_health()/dps)",
+            )
+            .await?,
+        );
+        // The measure: a medium biter that stands still (disabled by script) 12 tiles off; ticks from the first hit to its death.
+        server
+            .mod_lua("local s=game.surfaces[1] local e=s.find_entities_filtered{type='character'}[1] local u=s.create_entity{name='medium-biter',position={e.position.x+12,e.position.y},force='enemy'} u.disabled_by_script=true storage.victim=u storage.first=nil storage.dead=nil \
+                      script.on_nth_tick(1,function() local v=storage.victim if not storage.first and v.valid and v.health<v.max_health then storage.first=game.tick end if storage.first and not storage.dead and not v.valid then storage.dead=game.tick end end) rcon.print(1)")
+            .await?;
+        server.lua("game.speed=1 rcon.print(1)").await?;
+        for _ in 0..80 {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            if num_mod(server, "rcon.print(storage.dead and 1 or 0)").await? == 1.0 {
+                break;
+            }
+        }
+        let ticks = num_mod(
+            server,
+            "rcon.print((storage.dead or 0)-(storage.first or 0))",
+        )
+        .await?;
+        server
+            .mod_lua("script.on_nth_tick(1,nil) rcon.print(1)")
+            .await?;
+        let measured = ticks / 60.0;
+        println!(
+            "research: damage +{damage}, gun speed +{speed}: estimated {est:.2} s, measured {measured:.2} s to kill a medium biter"
+        );
+        check!(
+            "defense/research",
+            measured > 0.0 && (measured / est - 1.0).abs() < 0.4,
+            "the estimate follows the research: {est:.2} s against {measured:.2} s (damage +{damage}, speed +{speed})"
+        );
+    }
+    server.lua("local f=game.forces.player f.set_ammo_damage_modifier('bullet',0) f.set_gun_speed_modifier('bullet',0) rcon.print(1)").await?;
     Ok(())
 }

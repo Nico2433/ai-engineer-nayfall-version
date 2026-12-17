@@ -296,10 +296,8 @@ local function turret_plan(rec, group)
   if (ap.min_range or 0) > ap.range - 8 then
     return nil, turret .. " can't hit closer than " .. math.floor(ap.min_range) .. " tiles: no good against a nest it has to creep up on"
   end
-  local category = prototypes.item[ammo].ammo_category.name
-  local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
-    * (1 + e.force.get_turret_attack_modifier(proto.name))
-  local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
+  local stats = threat.shot_stats(e.force, ap, ammo, proto.name)
+  local mult, rate = stats.mult, stats.rate
   local list = foes(e, group)
   local seconds, incoming, blasts = fight(list, ammo, rate, mult, threat.resistances(proto))
   if not seconds then return nil, incoming .. " resists " .. ammo .. ": better ammo is needed" end
@@ -351,8 +349,8 @@ local function vehicle_gun(rec, group, v)
     local blast = gun and slot.valid_for_read and threat.blast(slot.name) or 0
     if gun and slot.valid_for_read and (blast == 0 or standoff(gun.attack_parameters.range, 0, gun.attack_parameters.min_range) >= blast + 2) then
       local ap, category = gun.attack_parameters, prototypes.item[slot.name].ammo_category.name
-      local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
-      local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
+      local stats = threat.shot_stats(e.force, ap, slot.name)
+      local rate, mult = stats.rate, stats.mult
       local seconds, incoming = fight(foes(e, group), slot.name, rate, mult, threat.resistances(v.prototype))
       if not seconds then why = incoming .. " resists " .. slot.name
       elseif incoming * seconds / 2 > v.health * 0.6 then why = "the group would wreck the " .. v.name .. " with " .. slot.name
@@ -445,8 +443,8 @@ local function foot_plan(rec, group)
     local gun, slot = guns[i], slots[i]
     if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
       local ap, category = gun.prototype.attack_parameters, prototypes.item[slot.name].ammo_category.name
-      local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
-      local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
+      local stats = threat.shot_stats(e.force, ap, slot.name)
+      local rate, mult = stats.rate, stats.mult
       local seconds, incoming, blasts = fight(foes(e, group), slot.name, rate, mult, resist, true)
       if seconds then
         -- (What the nest spawns meanwhile takes its share of the shots, as with turrets.)
@@ -538,8 +536,8 @@ local function outmatched(rec, units)
     local gun, slot = guns[i], slots[i]
     if gun.valid_for_read and slot.valid_for_read and threat.blast(slot.name) == 0 then
       local ap, category = gun.prototype.attack_parameters, prototypes.item[slot.name].ammo_category.name
-      local rate = 60 / math.max(ap.cooldown, 1) * (1 + e.force.get_gun_speed_modifier(category))
-      local mult = (ap.damage_modifier or 1) * (1 + e.force.get_ammo_damage_modifier(category))
+      local stats = threat.shot_stats(e.force, ap, slot.name)
+      local rate, mult = stats.rate, stats.mult
       local seconds, incoming, blasts = fight(list, slot.name, rate, mult, resist, true)
       if seconds then
         local cost = incoming * seconds / 2 + blasts / 2
