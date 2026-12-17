@@ -5684,5 +5684,66 @@ async fn layers(server: &Server) -> R<()> {
         tn >= 2 && fnum >= 2 && tx > fx + 3.0,
         "the tough ones stand on the threat's side, the fragile behind: {tx:.1} against {fx:.1}"
     );
+    // The same wave against that layout and against the same places with the kinds swapped (fragile in front, direction kept): the
+    // fragile ones' health afterwards. (The turrets' arcs are narrow and they can't hit anything nearer than 25-45 tiles: a layout that
+    // faces them the wrong way, or stands them where the wave reaches first, loses them.)
+    let wave = |swap: bool| {
+        format!(
+            "local s=game.surfaces[1] local other={{['{tough}']='{fragile}',['{fragile}']='{tough}'}} local pos={{}} \
+             for _,t in ipairs(s.find_entities_filtered{{type='ammo-turret',force='player'}}) do pos[#pos+1]={{n=t.name,x=t.position.x,y=t.position.y,d=t.direction}} t.destroy() end \
+             for _,u in ipairs(s.find_entities_filtered{{force='enemy'}}) do u.destroy() end storage.fr={{}} \
+             for _,p in ipairs(pos) do local name={pick} local t=s.create_entity{{name=name,position={{p.x,p.y}},direction=p.d,force='player'}} \
+               if t then t.insert{{name='cannon-shell',count=30}} if name=='{fragile}' then storage.fr[#storage.fr+1]=t end end end \
+             for i=1,6 do local u=s.create_entity{{name='small-biter',position={{58+(i%3)*2,(i-3)*3}},force='enemy'}} \
+               u.commandable.set_command{{type=defines.command.attack_area,destination={{0,0}},radius=15,distraction=defines.distraction.by_enemy}} end rcon.print(#storage.fr)",
+            pick = if swap { "other[p.n]" } else { "p.n" }
+        )
+    };
+    let mut results = vec![];
+    for swap in [false, true] {
+        let made = server.lua(&wave(swap)).await?;
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        tokio::time::sleep(std::time::Duration::from_secs(16)).await;
+        let line = server
+            .lua("local h,n=0,0 for _,t in ipairs(storage.fr) do if t.valid then h=h+t.health n=n+1 end end local b=#game.surfaces[1].find_entities_filtered{force='enemy',type='unit'} local sh=0 for _,t in ipairs(game.surfaces[1].find_entities_filtered{type='ammo-turret',force='player'}) do sh=sh+t.get_item_count('cannon-shell') end local bh=0 for _,u in ipairs(game.surfaces[1].find_entities_filtered{force='enemy',type='unit'}) do bh=bh+u.health end rcon.print(h..' '..n..' '..b..' '..sh..' '..bh)")
+            .await?;
+        println!(
+            "layers: {} - fragile turrets made {}, health/alive/biters left: {}",
+            if swap { "swapped" } else { "layered" },
+            made.trim(),
+            line.trim()
+        );
+        let f: Vec<f64> = line
+            .split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        results.push(f);
+    }
+    println!("layers: layered {:?}, swapped {:?}", results[0], results[1]);
+    check!(
+        "defense/layers",
+        results[0].len() == 5 && results[1].len() == 5 && results[0][0] > results[1][0],
+        "the fragile ones keep more health behind the tough ones: {:?} against {:?}",
+        results[0],
+        results[1]
+    );
+    // One turret alone against a still target 40 tiles away in its arc, to see that they shoot at all.
+    for dir in ["east", "north"] {
+        let line = server
+            .lua(&format!(
+                "local s=game.surfaces[1] for _,x in ipairs(s.find_entities_filtered{{force='enemy'}}) do x.destroy() end for _,x in ipairs(s.find_entities_filtered{{type='ammo-turret',force='player'}}) do x.destroy() end \
+                 local t=s.create_entity{{name='{tough}',position={{100,100}},direction=defines.direction.{dir},force='player'}} t.insert{{name='cannon-shell',count=10}} \
+                 local u=s.create_entity{{name='medium-biter',position={{140,100}},force='enemy'}} u.disabled_by_script=true storage.probe={{t=t,u=u}} rcon.print(t.direction)"
+            ))
+            .await?;
+        server.lua("game.speed=5 rcon.print(1)").await?;
+        tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+        let r = server.lua("local p=storage.probe rcon.print((p.u.valid and p.u.health or 'dead')..' shells '..p.t.get_item_count('cannon-shell')..' status '..tostring(p.t.status)..' orient '..p.t.orientation)").await?;
+        println!(
+            "layers probe: facing {dir} (direction {}): target health {}",
+            line.trim(),
+            r.trim()
+        );
+    }
     Ok(())
 }

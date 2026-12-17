@@ -1933,8 +1933,13 @@ function M.fortify(rec, args)
     -- (One with a narrow arc looks outward.)
     local kind = spot_kind[si] or kinds[1]
     local ok, ap = pcall(function() return prototypes.entity[kind.entity].attack_parameters end)
-    local facing = ok and ap and (ap.turn_range or 1) < 1 and (math.abs(p.x - center.x) > math.abs(p.y - center.y)
-      and (p.x > center.x and "east" or "west") or (p.y > center.y and "south" or "north")) or nil
+    -- (Toward the threat when it is known - a turret behind the front ones faces the same way they do, its arc being all it has; else outward.)
+    local facing
+    if ok and ap and (ap.turn_range or 1) < 1 then
+      local dx, dy
+      if theta then dx, dy = math.cos(theta), math.sin(theta) else dx, dy = p.x - center.x, p.y - center.y end
+      facing = math.abs(dx) > math.abs(dy) and (dx > 0 and "east" or "west") or (dy > 0 and "south" or "north")
+    end
     steps[#steps + 1] = {action = "place", item = kind.item, x = p.x, y = p.y, direction = facing, tag = "turret", group = #steps + 1}
     local kind_ammo, kind_each = ammo, each
     if kind.item ~= turret then
