@@ -44,17 +44,19 @@
   "agents": {
     "fixer": {
       "skills_add": [
-        "api-designer",
-        "typescript-pro",
-        "javascript-pro",
-        "websocket-engineer",
-        "factorio-modding"
+        "factorio-modding",
+        "rust-engineer",
+        "rust-best-practices",
+        "rust-async-patterns",
+        "rust-testing",
+        "rust-native-ui",
+        "bash-defensive-patterns"
       ]
     },
     "designer": {
       "skills_add": [
-        "headless-web-qa",
-        "linux-native-qa"
+        "linux-native-qa",
+        "rust-native-ui"
       ]
     }
   }
