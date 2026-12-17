@@ -53,6 +53,9 @@ pub async fn run() -> R<()> {
         if wanted("grenades") {
             session.server(StartOptions::port(34456), grenades).await?;
         }
+        if wanted("priority") {
+            session.server(StartOptions::port(34460), priority).await?;
+        }
         if wanted("roamers") {
             session.server(StartOptions::port(34459), roamers).await?;
         }
@@ -4883,5 +4886,80 @@ async fn roamers(server: &Server) -> R<()> {
         driven.error
     );
     tool(&feed, "stop", json!({})).await.ok();
+    Ok(())
+}
+
+/// A big unit among small biters, a slow heavy gun and a fast one: the heavy one (a rocket launcher with plain rockets: a shot of 200,
+/// a shot a second) is for the big one and the fast one (the SMG) for the small ones. Sampled each quarter second: which gun, which target.
+async fn priority(server: &Server) -> R<()> {
+    let mut feed = Feed::new(server.game("defense-priority"));
+    server.lua("rcon.print(1)").await?;
+    server.lua(&flat(200, true)).await?;
+    feed.game.test_spawn(Some((0.0, 0.0)), None, None).await?;
+    feed.poll().await?;
+    set_kit(server, false).await?;
+    let at = (-150.0, -150.0);
+    revive(server).await?;
+    stage(
+        server,
+        at,
+        "{'submachine-gun',1},{'rocket-launcher',1},{'piercing-rounds-magazine',200},{'rocket',60}",
+    )
+    .await?;
+    server
+        .mod_lua("local r=storage.engineers[0] r.engage=nil r.capsule_next=nil rcon.print(1)")
+        .await?;
+    server
+        .lua(&format!(
+            "local s=game.surfaces[1] local e={E} local b=s.create_entity{{name='big-biter',position={{e.position.x+30,e.position.y}},force='enemy'}} b.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} \
+             for i=1,10 do local u=s.create_entity{{name='small-biter',position={{e.position.x+22+i*0.7,e.position.y+(i%4)*1.5-3}},force='enemy'}} u.commandable.set_command{{type=defines.command.attack,target=e,distraction=defines.distraction.none}} end rcon.print(1)"
+        ))
+        .await?;
+    let (mut heavy_big, mut heavy_small, mut fast_small, mut fast_big, mut samples) =
+        (0.0, 0.0, 0.0, 0.0, 0.0);
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let st = server
+            .mod_lua("local r=storage.engineers[0] local g=r.engage if g and g.target and g.target.valid then rcon.print(g.gun..' '..g.target.name) else rcon.print('none') end")
+            .await?;
+        let mut p = st.split_whitespace();
+        let (gun, name) = (p.next().unwrap_or(""), p.next().unwrap_or(""));
+        if gun == "none" || gun.is_empty() {
+            continue;
+        }
+        samples += 1.0;
+        match (gun == "rocket-launcher", name == "big-biter") {
+            (true, true) => heavy_big += 1.0,
+            (true, false) => heavy_small += 1.0,
+            (false, false) => fast_small += 1.0,
+            (false, true) => fast_big += 1.0,
+        }
+        let left = num(
+            server,
+            "rcon.print(#game.surfaces[1].find_entities_filtered{force='enemy',type='unit'})",
+        )
+        .await?;
+        if left == 0.0 {
+            break;
+        }
+    }
+    println!(
+        "priority: {samples} samples; heavy gun on the big one {heavy_big}, on small {heavy_small}; fast gun on small {fast_small}, on the big one {fast_big}"
+    );
+    check!(
+        "defense/priority",
+        samples >= 8.0,
+        "it engaged: {samples} samples"
+    );
+    check!(
+        "defense/priority",
+        heavy_big > heavy_small,
+        "the heavy gun is for the big unit, not for the small ones: {heavy_big} against {heavy_small}"
+    );
+    check!(
+        "defense/priority",
+        fast_small > fast_big || heavy_big > 0.0 && fast_small > 0.0,
+        "the fast gun takes the small ones: {fast_small} on small, {fast_big} on the big one"
+    );
     Ok(())
 }

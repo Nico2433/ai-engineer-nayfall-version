@@ -323,6 +323,12 @@ function M.defend(rec)
       local d = util.distance(e.position, enemy.position)
       if enemy.force ~= e.force and e.force.is_enemy(enemy.force) and (not best_d or d < best_d) then target, best_d = enemy, d end
     end
+    -- The priority target (kit.engage) when the gun in hand is the one picked for it and reaches it.
+    local eng = rec.engage
+    if eng and eng.slot == index and eng.target and eng.target.valid and game.tick - (eng.seen or eng.tick) < 60
+        and util.distance(e.position, eng.target.position) <= range then
+      target = eng.target
+    end
     -- (Area weapons stay quiet with its own buildings in their blast: set by defense.lua.)
     if target and M.shoot_guard and not M.shoot_guard(rec, ammo.name, target.position) then target = nil end
   end

@@ -298,10 +298,15 @@ function M.select(rec)
     if area and near_count >= 3 and nd > blast + H.BLAST_MARGIN and H.own_near(e, nearest.position, blast + H.BLAST_MARGIN) == nil
       and H.own_near(e, e.position, blast + H.BLAST_MARGIN) == nil then
       pick_slot = area
-    elseif short and long and nd <= short.range then
-      pick_slot = short
     else
-      pick_slot = long or short
+      -- The priority target and the gun for it (M.engage); the old short/long rule when there is none.
+      local eng = M.engage(rec)
+      if eng then
+        for _, s in ipairs(loaded) do if s.slot == eng.slot then pick_slot = s end end
+      end
+      if not pick_slot then
+        if short and long and nd <= short.range then pick_slot = short else pick_slot = long or short end
+      end
     end
   end
   -- Pellets would go through something of ours on the way: the other gun instead (the guard holds fire with no other).
@@ -320,6 +325,97 @@ function M.select(rec)
   if pick_slot and pick_slot.slot ~= current then e.selected_gun_index = pick_slot.slot end
 end
 engineer.select_gun = M.select
+
+---------------------------------------------------------------------------
+-- Target priority and the gun per target (what the engineer shoots first, and with which gun).
+--
+-- Each hostile mobile thing within reach of a loaded gun is scored by what it is to the engineer: what it deals a second to the armor
+-- worn, plus a share of its health (a thing that takes long to kill), over how soon it is on the engineer. The biggest score is the
+-- priority target. For a target every non-area gun is worth min(damage of a shot after the target's resistances, the health it has)
+-- times the shots a second: a slow heavy shot is wasted on a small unit (the overkill) and is the gun for a big one; few rounds left
+-- are kept for the priority target. The area gun is left to M.select's clump rule. The pick is kept unless another is clearly
+-- better, so it doesn't flip from tick to tick.
+local KEEP = 1.3        -- a new target or gun must be this much better than the one held
+local KEEP_TICKS = 45   -- held at least this long
+
+local function armor_resistances(e)
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  return armor.valid_for_read and threat.resistances(armor.prototype) or {}
+end
+
+-- {slot, target} for the moment, or nil when nothing is in reach of a loaded gun.
+function M.engage(rec)
+  local e = rec.entity
+  local list = slot_roles(e)
+  local guns = {}
+  local widest = 0
+  for _, s in ipairs(list) do
+    if s.ammo and not s.area then
+      local ap = prototypes.item[s.gun].attack_parameters
+      s.stats = threat.shot_stats(e.force, ap, s.ammo)
+      s.info = threat.ammo(s.ammo)
+      guns[#guns + 1] = s
+      widest = math.max(widest, s.range)
+    end
+  end
+  if #guns == 0 then return nil end
+  local resist = armor_resistances(e)
+  local best, best_score
+  local scored = {}
+  for _, en in ipairs(e.surface.find_entities_filtered{position = e.position, radius = widest, type = {"unit", "spider-unit", "segmented-unit"}}) do
+    if en.force ~= e.force and e.force.is_enemy(en.force) then
+      local d = util.distance(e.position, en.position)
+      local proto = en.prototype
+      local ok, ap = pcall(function() return proto.attack_parameters end)
+      local reach = ok and ap and ap.range or 1
+      local speed = math.max(proto.speed or 0.2, 0.02)
+      local seconds = math.max(d - reach, 0) / speed / 60
+      local score = (threat.dps_of(proto, resist) + 0.05 * en.health) / (1 + seconds / 4)
+      scored[#scored + 1] = {en = en, score = score, d = d}
+      if not best_score or score > best_score then best, best_score = en, score end
+    end
+  end
+  if not best then return nil end
+  -- (Holding the target it had unless the other is clearly worse for it.)
+  local held = rec.engage
+  local target = best
+  if held and held.target and held.target.valid and game.tick - held.tick < KEEP_TICKS then
+    for _, sc in ipairs(scored) do
+      if sc.en == held.target and sc.score * KEEP >= best_score then target = held.target end
+    end
+  end
+  local tresist = threat.resistances(target.prototype)
+  local hp = target.health
+  local d = util.distance(e.position, target.position)
+  local pick, pick_value
+  for _, s in ipairs(guns) do
+    if s.range >= d then
+      local per = threat.per_shot(s.info, tresist, s.stats.mult)
+      local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
+      -- (Rounds left: a gun nearly out is the priority target's, and loses the rest.)
+      local rounds = s.count * (prototypes.item[s.ammo].magazine_size or 1)
+      if rounds < 10 and target ~= best then value = value * rounds / 10 end
+      if not pick_value or value > pick_value then pick, pick_value = s, value end
+    end
+  end
+  if not pick then return nil end
+  local current = held and held.slot
+  if held and held.slot ~= pick.slot and game.tick - held.tick < KEEP_TICKS then
+    for _, s in ipairs(guns) do
+      if s.slot == held.slot and s.range >= d then
+        local per = threat.per_shot(s.info, tresist, s.stats.mult)
+        local value = math.min(per, hp) * s.stats.rate + threat.over_time(s.info, tresist, s.stats.mult)
+        if value * KEEP >= pick_value then pick = s end
+      end
+    end
+  end
+  if not held or held.target ~= target or held.slot ~= pick.slot then
+    rec.engage = {target = target, slot = pick.slot, tick = game.tick, gun = pick.gun, ammo = pick.ammo}
+  end
+  rec.engage.seen = game.tick
+  return rec.engage
+end
+
 
 -- Guns into the slots for the roles that are missing and ammo into every slot (the best by damage; area ammo not near own buildings).
 local function fill_guns(rec, e, t)

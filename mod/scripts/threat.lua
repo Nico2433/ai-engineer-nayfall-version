@@ -326,6 +326,27 @@ function M.robot_worth(cap)
   return (cap.robots or 1) * dps * ((okt and ttl or 600) / 60)
 end
 
+-- What a shot of `ammo_name` from a weapon with `ap` (attack_parameters) is worth to `force`: the damage multiplier (the weapon's own
+-- modifier and the force's research on the ammo's category, plus the turret research when `turret_name` is a turret) and the shots a
+-- second (cooldown and the gun-speed research), the reach. The one place the research bonuses are read: everything that estimates
+-- a shot (kit roles, target priority, the nest estimate, turret ammo) uses it.
+function M.shot_stats(force, ap, ammo_name, turret_name)
+  local ok, category = pcall(function() return prototypes.item[ammo_name].ammo_category.name end)
+  category = ok and category or nil
+  local mult = (ap and ap.damage_modifier or 1) * (1 + (category and force.get_ammo_damage_modifier(category) or 0))
+  if turret_name then mult = mult * (1 + force.get_turret_attack_modifier(turret_name)) end
+  local rate = 60 / math.max(ap and ap.cooldown or 60, 1) * (1 + (category and force.get_gun_speed_modifier(category) or 0))
+  return {mult = mult, rate = rate, range = ap and ap.range or 0, category = category}
+end
+
+-- What an enemy prototype deals a second to a body with `resist`: its attack's hits and over-time damage at its own rate.
+function M.dps_of(proto, resist)
+  local ok, ap = pcall(function() return proto.attack_parameters end)
+  local cooldown = ok and ap and ap.cooldown or 60
+  local info = M.attack(proto)
+  return M.per_shot(info, resist or {}) * 60 / math.max(cooldown, 1) + M.over_time(info, resist or {})
+end
+
 -- A thrown capsule read whole: where it lands (the projectile), how far, how often, and what it does there, from the prototypes:
 -- damage per hit and over time, a sticker (and how it slows), combat robots, the areas (radius, which force, which kinds of entity).
 -- nil for a capsule that isn't thrown or does nothing to an enemy.
