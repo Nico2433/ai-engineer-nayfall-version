@@ -158,6 +158,16 @@ local function gun_info(e, g, has, count)
       best, best_sum, best_rounds = name, sum, rounds
     end
   end
+  -- The ammo the gun has loaded now: kept unless another is clearly better (15% more damage) - the loadout doesn't flip between two
+  -- near ammos as stock counts change.
+  local loaded
+  do
+    local guns, ammo = e.get_inventory(defines.inventory.character_guns), e.get_inventory(defines.inventory.character_ammo)
+    for i = 1, #guns do
+      if guns[i].valid_for_read and guns[i].name == g and ammo[i].valid_for_read then loaded = ammo[i].name end
+    end
+  end
+  local cands = {}
   for _, a in ipairs(H.ammo_names()) do
     local recipe = e.force.recipes[a.name]
     local ok
@@ -168,8 +178,13 @@ local function gun_info(e, g, has, count)
       local n = count and count(a.name) or math.max(e.get_item_count(a.name), recipe and recipe.enabled and e.get_craftable_count(a.name) or 0)
       local okm, mag = pcall(function() return prototypes.item[a.name].magazine_size end)
       local rounds = n * (okm and mag or 1)
+      cands[a.name] = {sum = sum, rounds = rounds}
       pick(a.name, sum, rounds, rounds >= ENOUGH_ROUNDS)
     end
+  end
+  local keep = loaded and cands[loaded]
+  if keep and best ~= loaded and keep.rounds >= ENOUGH_ROUNDS and best_sum < keep.sum * 1.15 then
+    best, best_sum, best_rounds = loaded, keep.sum, keep.rounds
   end
   -- A gun that can fire ammo that hits an area is the area gun, and its ammo is picked by what the blast does to a group (damage times
   -- how many stand inside it, a unit to every ~4 square tiles), not by what one hit does to one target: an explosive rocket over a
