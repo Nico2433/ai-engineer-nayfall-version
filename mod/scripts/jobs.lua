@@ -29,7 +29,15 @@ local function request_path(rec, walk)
   local e = rec.entity
   local proto = prototypes.entity.character
   walk.path, walk.index = nil, 1
-  walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = proto.collision_mask,
+  -- Armor that gives flight (a mech armor, with charge in its grid): a script character in it walks over water, cliffs and buildings
+  -- (tested: across a lake, where it stops at the shore without), so the route is planned with the flying collision mask.
+  local mask = proto.collision_mask
+  local armor = e.get_inventory(defines.inventory.character_armor)[1]
+  if armor and armor.valid_for_read then
+    local ok, flies = pcall(function() return armor.prototype.provides_flight end)
+    if ok and flies and armor.grid and armor.grid.available_in_batteries > 0 and proto.flying_collision_mask then mask = proto.flying_collision_mask end
+  end
+  walk.request = e.surface.request_path{bounding_box = proto.collision_box, collision_mask = mask,
     start = e.position, goal = walk.target, force = e.force, radius = math.max(walk.radius - 0.5, 0.5),
     entity_to_ignore = e, can_open_gates = true, pathfind_flags = {cache = false}}
   storage.path_requests[walk.request] = rec

@@ -1317,6 +1317,66 @@ async fn loadout(server: &Server) -> R<()> {
         pick.trim().starts_with("teslagun") && pick.contains("teslagun:true"),
         "against a clump the tesla gun is in hand and counts as area, a wall of ours beside them: {pick}"
     );
+    // Probe (mech armor flight): what the API says, and whether a script character walks over water in it.
+    let fly = server
+        .lua(&format!("local s=game.surfaces[1] local e={E} e.clear_items_inside() e.teleport({{200,200}}) \
+             local t={{}} for x=206,226 do for y=190,210 do t[#t+1]={{name='water',position={{x,y}}}} end end s.set_tiles(t) \
+             local names={{}} for n,p in pairs(prototypes.get_item_filtered{{{{filter='type',type='armor'}}}}) do local ok,f=pcall(function() return p.provides_flight end) if ok and f then names[#names+1]=n end end \
+             rcon.print('flight armors: '..table.concat(names,',')..' | character flying mask: '..serpent.line(prototypes.entity.character.flying_collision_mask)..' speed '..tostring(prototypes.entity.character.flying_speed))"))
+        .await?;
+    println!("loadout flight: {}", fly.trim());
+    let armor = fly
+        .split('|')
+        .next()
+        .unwrap_or("")
+        .replace("flight armors:", "")
+        .trim()
+        .split(',')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    if !armor.is_empty() {
+        server
+            .lua(&format!("local e={E} e.get_inventory(defines.inventory.character_armor).insert{{name='{armor}'}} local g=e.get_inventory(defines.inventory.character_armor)[1].grid if g then for _,q in ipairs(g.equipment) do if q.max_energy>0 then q.energy=q.max_energy end end end e.walking_state={{walking=true,direction=defines.direction.east}} rcon.print(1)"))
+            .await?;
+        let mut samples = vec![];
+        for _ in 0..8 {
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+            samples.push(server.lua(&format!("local e={E} e.walking_state={{walking=true,direction=defines.direction.east}} rcon.print(math.floor(e.position.x)..' flying='..tostring(e.is_flying)..' h='..tostring(e.flight_height))")).await?.trim().to_string());
+        }
+        println!("loadout flight walk east over a lake (x 206..226) in {armor}: {samples:?}");
+        let control = server.lua(&format!("local e={E} e.get_inventory(defines.inventory.character_armor).clear() e.teleport({{200,200}}) e.walking_state={{walking=true,direction=defines.direction.east}} rcon.print(1)")).await?;
+        let _ = control;
+        tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+        let plain = server.lua(&format!("local e={E} rcon.print(math.floor(e.position.x)..' flying='..tostring(e.is_flying))")).await?;
+        println!("loadout flight control, no armor: {}", plain.trim());
+        let path = server.lua(&format!("local s=game.surfaces[1] local e={E} e.teleport({{200,200}}) e.get_inventory(defines.inventory.character_armor).insert{{name='{armor}'}} local p=prototypes.entity.character rcon.print('layers '..serpent.line(p.collision_mask)..' flying '..serpent.line(p.flying_collision_mask))")).await?;
+        println!("loadout flight masks: {}", path.trim());
+        // walk_to over the lake: planned with the flying mask in the charged mech armor, refused (no path) without it.
+        server
+            .lua(&format!("local e={E} e.teleport({{200,200}}) e.get_inventory(defines.inventory.character_armor)[1].grid.put{{name='battery-equipment'}} for _,q in ipairs(e.get_inventory(defines.inventory.character_armor)[1].grid.equipment) do if q.max_energy>0 then q.energy=q.max_energy end end rcon.print(1)"))
+            .await?;
+        let done = feed.count("job_done");
+        let failed = feed.count("job_failed");
+        let flown = feed
+            .game
+            .tool("walk_to", json!({"x": 240, "y": 200}))
+            .await?;
+        if flown.ok {
+            feed.until(server, "the walk over the lake", 120.0, |f| {
+                f.count("job_done") > done || f.count("job_failed") > failed
+            })
+            .await?;
+        }
+        let x = num(server, &format!("local e={E} rcon.print(e.position.x)")).await?;
+        check!(
+            "defense/loadout",
+            flown.ok && feed.count("job_done") > done && x > 235.0,
+            "in the charged mech armor walk_to goes over the lake: ok {} x {x} {}",
+            flown.ok,
+            flown.error
+        );
+    }
     Ok(())
 }
 
