@@ -4767,6 +4767,44 @@ async fn armchests(server: &Server) -> R<()> {
             && result["fired"]["flares"].as_f64().unwrap_or(0.0) >= 1.0,
         "shells went in and it fired: {result}"
     );
+    // A tank with no fuel and no shells, the engineer carrying none: both are in the chests at the ping, and drive fetches them.
+    server
+        .lua("local s=game.surfaces[1] local e=game.surfaces[1].find_entities_filtered{type='character'}[1] for _,n in ipairs({'coal','wood','solid-fuel','cannon-shell','explosive-cannon-shell'}) do e.remove_item{name=n,count=1000} end \
+              s.create_entity{name='tank',position={-8,-8},force='player'} for _,c in ipairs(s.find_entities_filtered{name='steel-chest',position={7,7},radius=4}) do c.insert{name='coal',count=50} c.insert{name='cannon-shell',count=20} break end rcon.print(1)")
+        .await?;
+    server
+        .mod_lua("storage.pings[0]={{x=7,y=7,surface=game.surfaces[1].name,tick=game.tick+1,by='owner',index=1}} rcon.print(1)")
+        .await?;
+    let done = feed.count("job_done");
+    let failed = feed.count("job_failed");
+    println!("armchests probe: {}", modl(server, "local r=storage.engineers[0] local cs=mod('jobs').allowed_chests(r) local o={} for _,c in ipairs(cs) do o[#o+1]=c.get_item_count('coal')..'/'..c.get_item_count('cannon-shell') end rcon.print(#cs..' chests '..table.concat(o,','))").await?);
+    let drive = tool(
+        &feed,
+        "drive",
+        json!({"x": -40, "y": -8, "vehicle": "tank"}),
+    )
+    .await?;
+    println!("armchests drive: {drive}");
+    feed.until(server, "the drive", 240.0, |f| {
+        f.count("job_done") > done || f.count("job_failed") > failed
+    })
+    .await?;
+    if let Some(e) = feed.of("job_failed").get(failed) {
+        return Err(format!("the drive failed: {}", e["data"]));
+    }
+    let result = feed
+        .of("job_done")
+        .last()
+        .map(|e| e["data"]["result"].clone())
+        .unwrap_or_default();
+    println!("armchests drive done: {result}");
+    check!(
+        "defense/armchests",
+        result["arrived"] == json!(true)
+            && result["supplied"].to_string().contains("fuel")
+            && result["supplied"].to_string().contains("cannon-shell"),
+        "it fetched fuel and shells from the chests at the ping, loaded them and drove: {result}"
+    );
     Ok(())
 }
 

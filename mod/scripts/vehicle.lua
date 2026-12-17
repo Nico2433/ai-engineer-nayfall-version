@@ -67,6 +67,60 @@ local function carried_fuel(e, v)
   return cats and defense.fuel_for(e.get_main_inventory(), cats) or nil
 end
 
+-- What the vehicle needs that the engineer doesn't carry and the chests it may take from hold (jobs.allowed_chests: the owner's role
+-- chests and the ones at a ping): fuel when it has none, and ammo for its guns with none loaded. {chest, item, count} each, by the
+-- fuel's categories and the guns' ammo categories, read from the prototypes.
+local function wanted_from_chests(rec, v)
+  local e = rec.entity
+  local chests = jobs.allowed_chests(rec)
+  local out = {}
+  if #chests == 0 then return out end
+  local function best_in(accepts)
+    local best
+    for _, c in ipairs(chests) do
+      for _, s in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
+        if s.quality == nil or s.quality == "normal" or (type(s.quality) == "table" and s.quality.name == "normal") then
+          local value = accepts(s.name)
+          if value and (not best or value > best.value) then best = {chest = c, item = s.name, count = s.count, value = value} end
+        end
+      end
+    end
+    return best
+  end
+  local fuel = v.get_fuel_inventory()
+  local cats = fuel_categories(v)
+  if fuel and fuel.is_empty() and cats and not carried_fuel(e, v) then
+    local f = best_in(function(name)
+      local item = prototypes.item[name]
+      if (item.fuel_value or 0) <= 0 then return nil end
+      local okc, ic = pcall(function() return item.fuel_categories end)
+      for k, c in pairs(okc and ic or {}) do
+        if cats[type(k) == "string" and k or c] then return item.fuel_value end
+      end
+      return nil
+    end)
+    if f then out[#out + 1] = {chest = f.chest, item = f.item, count = math.min(f.count, FUEL_FILL)} end
+  end
+  local inv = v.get_inventory(defines.inventory.car_ammo) or v.get_inventory(defines.inventory.spider_ammo)
+  local okg, guns = pcall(function() return v.prototype.indexed_guns end)
+  if inv and okg and guns then
+    for i = 1, #inv do
+      local gun = guns[i]
+      if gun and not inv[i].valid_for_read then
+        local acats = defense.h.categories_of(gun.attack_parameters)
+        local a = best_in(function(name)
+          local item = prototypes.item[name]
+          local okc, cat = pcall(function() return item.ammo_category and item.ammo_category.name end)
+          if not (okc and cat and acats[cat]) or e.get_item_count(name) > 0 or threat.too_big(name) then return nil end
+          return threat.ammo(name).damage and 1 or 1
+        end)
+        if a then out[#out + 1] = {chest = a.chest, item = a.item, count = math.min(a.count, 2 * (prototypes.item[a.item].stack_size or 10))} end
+      end
+    end
+  end
+  return out
+end
+
 local function supply(rec, e, v)
   local put = {}
   local fuel = v.get_fuel_inventory()
@@ -258,8 +312,19 @@ jobs.kinds.drive = {
     local fuel = v.get_fuel_inventory()
     if fuel and fuel.is_empty() and v.type == "car" then
       if not carried_fuel(e, v) then
-        util.fail("The " .. v.name .. " at " .. serpent.line(util.pos(v.position)) .. " has no fuel and you carry none that it burns: bring some (or insert it into the vehicle)")
+        local from = wanted_from_chests(rec, v)
+        local has_fuel = false
+        for _, w in ipairs(from) do if (prototypes.item[w.item].fuel_value or 0) > 0 then has_fuel = true end end
+        if not has_fuel then
+          util.fail("The " .. v.name .. " at " .. serpent.line(util.pos(v.position)) .. " has no fuel and you carry none that it burns, and none is in the chests you may take from (the owner's role chests and the ones at a ping): bring some or ping the chest")
+        end
       end
+    end
+    -- Fuel and ammo the chests hold that it needs: fetched first (walking to each, taking what it needs).
+    local fetch = wanted_from_chests(rec, v)
+    if #fetch > 0 and not args.enter then
+      return {target = target, vehicle = v, leave = args.leave ~= false, stage = "fetch", fetch = fetch,
+        describe = "driving the " .. v.name .. " to " .. serpent.line({args.x, args.y}) .. " (fetching fuel and ammo first)"}
     end
     if args.enter then
       return {target = {x = v.position.x, y = v.position.y}, vehicle = v, leave = false, stage = e.vehicle == v and "drive" or "approach",
@@ -273,6 +338,18 @@ jobs.kinds.drive = {
     local v = job.vehicle
     if not v.valid then util.fail("The vehicle is gone") end
     local ok, result = pcall(function()
+      if job.stage == "fetch" then
+        local w = job.fetch[1]
+        if not w then job.stage = e.vehicle == v and "drive" or "approach" return nil end
+        if not w.chest.valid then table.remove(job.fetch, 1) return nil end
+        job.current = job.current or jobs.kinds.walk.start(rec, {x = w.chest.position.x, y = w.chest.position.y})
+        job.current.radius = 3
+        if not jobs.kinds.walk.tick(rec, job.current) then return nil end
+        job.current = nil
+        util.move_items(w.chest.get_inventory(defines.inventory.chest), e.get_main_inventory(), w.item, nil, w.count)
+        table.remove(job.fetch, 1)
+        return nil
+      end
       if job.stage == "approach" then
         job.current = job.current or jobs.kinds.walk.start(rec, {x = v.position.x, y = v.position.y})
         if not jobs.kinds.walk.tick(rec, job.current) then return nil end
